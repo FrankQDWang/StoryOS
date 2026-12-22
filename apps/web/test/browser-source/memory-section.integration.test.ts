@@ -209,7 +209,9 @@ const actions = (number: number) => [...document.querySelectorAll(
 /** Selects the entry `number` in the list, and waits until it shows at the right. */
 async function choose(number: number) {
   if (document.querySelector(`[data-memory-entry="${number}"]`) !== null) return;
-  document.querySelector<HTMLButtonElement>(`[data-memory-item="${number}"]`)!.click();
+  // The item shows when the list of the read shows (issue 2313).
+  const item = await vi.waitFor(() => document.querySelector<HTMLButtonElement>(`[data-memory-item="${number}"]`)!);
+  item.click();
   await expect.poll(() => document.querySelector(`[data-memory-entry="${number}"]`)).not.toBeNull();
 }
 async function press(number: number, control: string) {
@@ -1379,10 +1381,10 @@ it.each([
     await change(4, "语调", "克制。");
     save();
     await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(read === undefined ? 1 : 2);
-    await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: saveState, notice: sentence, current: null });
     // The sentence shows at the answer, before the list of the second read and the focus of the fields (issue 2313).
-    await expect.poll(() => [titles(), focused(), changes(server).length])
-      .toEqual([listedTitles, "edit-text", answer === undefined ? 0 : 1]);
+    await expect.poll(() => [fields(), titles(), focused(), changes(server).length])
+      .toEqual([{ title: "语调", text: "克制。", save: saveState, notice: sentence, current: null }, listedTitles,
+        "edit-text", answer === undefined ? 0 : 1]);
   });
 
 it("sends the same idempotency key at the next 保存 after a failed request, and sends while that change is kept",
@@ -1531,10 +1533,9 @@ it("shows the card again at 记忆 with the fields after a close while a 保存 
   await expect.poll(() => card.events).toEqual(["close card"]);
   answer.give(new TypeError("Failed to fetch"));
   await expect.poll(() => card.events).toEqual(["close card", "show again"]);
-  await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "enabled", notice: UNKNOWN, current: null });
   // The dialog opens a render after "show again" (issue 2313).
-  await expect.poll(cardShown).toBe(true);
-  expect(shownPanel()).toBe("memory");
+  await expect.poll(() => [fields(), cardShown(), shownPanel()])
+    .toEqual([{ title: "语调", text: "克制。", save: "enabled", notice: UNKNOWN, current: null }, true, "memory"]);
 });
 
 it("keeps one change at a time: while 保存 waits, 编辑 of each entry and 删除 of its entry are disabled", async () => {
@@ -1942,11 +1943,10 @@ it("shows the card again with the failed entry after a close when one of two del
   await remove(3);
   closeCard();
   await expect.poll(() => events).toEqual(["close card", "show again"]);
-  await expect.poll(() => actions(deletedNumbers()[1]!)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
-  const failed = deletedNumbers()[1];
   // The dialog opens a render after "show again" (issue 2313).
-  await expect.poll(cardShown).toBe(true);
-  expect([shownPanel(), titles().length, foot(), deletedNumbers().length]).toEqual(["memory", 3, null, 2]);
+  await expect.poll(() => [actions(deletedNumbers()[1]!), cardShown(), shownPanel(), titles().length, foot(),
+    deletedNumbers().length]).toEqual([["删除", "无法删除这条记忆，请稍后再试。"], true, "memory", 3, null, 2]);
+  const failed = deletedNumbers()[1];
   expect(titles()).toContain(ENTRIES.find((item) => item.entry_number === String(failed))!.title);
 });
 

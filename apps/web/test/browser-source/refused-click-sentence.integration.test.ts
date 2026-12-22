@@ -431,8 +431,9 @@ it("a later Rejection click that the page does not refuse removes the sentence o
       transport.release();
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
-      expect({ during, after: statusText(tab.host, proposal), commands: transport.commands.length,
-        unexpected: transport.unexpected }).toEqual({ during: null, after: REJECTION_REFUSED, commands: 1,
+      // The sentence of the refusal can show in a render after the last read (issue 2313).
+      await expect.poll(() => ({ during, after: statusText(tab.host, proposal), commands: transport.commands.length,
+        unexpected: transport.unexpected })).toEqual({ during: null, after: REJECTION_REFUSED, commands: 1,
         unexpected: [] });
     });
   } finally {
@@ -735,14 +736,15 @@ it.each([
     try {
       await display(workspace, [proposal], transport, async (tab, calls) => {
         const from = transport.requests.length;
-        // The test holds the Challenge of the decision until the `act` of the click ended, so that the error of the
-        // render after the end of the decision comes outside of an `act`, also when each task starts late: an `act`
-        // throws the error of a render that it runs (issue 2313).
+        // The Challenge waits until the `act` of the click ends: it would throw the error of a later render (issue 2313).
         transport.control.hold = route;
-        await scriptClick(await controlOf(tab.host, proposal, label));
-        await expect.poll(() => transport.control.held.length).toBe(1);
-        transport.control.hold = undefined;
-        transport.release();
+        try {
+          await scriptClick(await controlOf(tab.host, proposal, label));
+          await expect.poll(() => transport.control.held.length).toBe(1);
+        } finally {
+          transport.control.hold = undefined;
+          transport.release();
+        }
         await expect.poll(() => calls).toContain("onDecisionEnd");
         await expect.poll(() => errors.length).toBe(1);
         await settled(transport);
@@ -897,8 +899,9 @@ it("a copy whose read fails after a later Rejection click shows no sentence of t
       transport.release();
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
-      expect({ after: statusText(tab.host, proposal), commands: transport.commands.length,
-        unexpected: transport.unexpected }).toEqual({ after: REJECTION_REFUSED, commands: 1, unexpected: [] });
+      // The sentence of the refusal can show in a render after the last read (issue 2313).
+      await expect.poll(() => ({ after: statusText(tab.host, proposal), commands: transport.commands.length,
+        unexpected: transport.unexpected })).toEqual({ after: REJECTION_REFUSED, commands: 1, unexpected: [] });
     });
   } finally {
     await test.close();

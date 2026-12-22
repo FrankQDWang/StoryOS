@@ -145,8 +145,8 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  * `answerBeforeHold(names)`, a held request of these names has the answer of the Server at its start. `holdEach` holds
  * each request until `release`. `unavailable` answers the given requests with a 503 problem. `lost` applies the given
  * requests and then loses their response. When `unavailable` has the Author Edit command, the outcome read of each
- * Author Edit that went out also answers a 503 problem, so the input has no known result. A `late` Acceptance applies at the first Proposal read after the next
- * Chapter A read and Editor Session read. `rejection` gives the effect of a Rejection. Before a `conflicted` Rejection,
+ * Author Edit that went out also answers a 503 problem, so the input has no known result. After `applyLate`, a `late`
+ * Acceptance that came applies at the first Proposal read after the next Chapter A read and Editor Session read. `rejection` gives the effect of a Rejection. Before a `conflicted` Rejection,
  * another tab changes the text of Chapter A, and the Operation stays pending. Before a `refused` Rejection, another tab
  * applies the Operation. `decideElsewhere` is a change of the Proposal in another tab: a new Proposal revision, or a
  * rejection of its Operation. As on the Server (`reject_proposal_operations.rs`), a Rejection of an earlier Proposal
@@ -172,8 +172,6 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   reads: string[]; commands?: string[]; proposals?: boolean;
   /** An applied Acceptance has the Editor Session state of this page in its response (ADR 0106). */
   responseState?: boolean | "other_session" | "earlier_base" | "earlier_snapshot" | "other_chapter" | "other_project";
-  /** A `late` Acceptance is applied only after `applyLate`, at the first Proposal read after a Chapter A read and an
-   * Editor Session read. */
   acceptance?: "refused" | "applied" | "late"; switchAfterAcceptance?: boolean;
   /** The Editor Session of each creation, in order. A creation after the last one gets the last one. */
   sessions?: string[];
@@ -188,7 +186,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   const state = { current: CHAPTER, snapshot: { id: EDITOR_SNAPSHOT, position: "0" }, accepted: false,
     rejected: false, revised: false, edited: false, switches: 0, title: "Chapter A", treeRevision: 3,
     projectTitle: "Project A", projectRevision: 1, projectRenames: [] as string[],
-    late: undefined as { chapter: boolean; session: boolean } | undefined, earlierB: false,
+    late: undefined as { chapter: boolean; session: boolean } | undefined, lateSent: false, earlierB: false,
     storedBase: undefined as GetEditorSessionResponse | undefined,
     events: [] as Promise<ProjectActivityEvent>[] };
   const project = () => ({ ...scenario.project.project, title: state.projectTitle, open: open() });
@@ -436,6 +434,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       // A refused Acceptance changes no head, so the Server keeps its Snapshot. An applied one settles a Snapshot.
       const request = JSON.parse(String(init?.body)) as AcceptProposalRequest;
       const input = request.accept_proposal_input;
+      if (acceptance === "late") state.lateSent = true;
       const applied = acceptance === "applied";
       const earlierBase = session().base_snapshot;
       if (applied) {
@@ -560,7 +559,10 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     changeTreeElsewhere() { state.treeRevision += 1; },
     failNext(names: string[]) { for (const name of names) failing.add(name); },
     earlierChapterB(on: boolean) { state.earlierB = on; },
-    applyLate() { if (!state.accepted) state.late = { chapter: false, session: false }; },
+    applyLate() {
+      if (!state.lateSent) throw new Error("The fake got no Acceptance command to apply late.");
+      if (!state.accepted) state.late = { chapter: false, session: false };
+    },
     holdAfter(trigger: string, names: string[]) { armed = { trigger, names }; },
     hold(names: string[]) { holding = new Set(names); },
     holdEach(on: boolean) { holdEach = on; },
@@ -1710,10 +1712,14 @@ const REFUSED_LATER = [CHALLENGE, REJECTION, openProposalsRead(CHAPTER), PROPOSA
  * starts late (issue 2313). On a slow host the two can be one render with one list read; no test covers that order.
  */
 async function reopenAfterDecisionReads(server: ReturnType<typeof fakeServer>, from: number) {
-  await expect.poll(() => ({ reopen: server.inFlight().filter((name) => reopenReads(CHAPTER).includes(name)),
-    decision: [openProposalsRead(CHAPTER), PROPOSAL_READ].every((name) => server.log.started.slice(from).includes(name)) }))
-    .toEqual({ reopen: sorted(reopenReads(CHAPTER)), decision: true });
-  server.release();
+  try {
+    await expect.poll(() => ({ reopen: server.inFlight().filter((name) => reopenReads(CHAPTER).includes(name)),
+      decision: [openProposalsRead(CHAPTER), PROPOSAL_READ]
+        .every((name) => server.log.started.slice(from).includes(name)) }))
+      .toEqual({ reopen: sorted(reopenReads(CHAPTER)), decision: true });
+  } finally {
+    server.release();
+  }
 }
 
 /** The suggestion card of the Proposal, its status, and the Chapter revision and text that the page shows. */
@@ -2119,8 +2125,7 @@ it("opens the Project again when a reload read the Chapter before the Server app
   const before = server.log.started.length;
 
   // The author reloads the page. The Server applies the Acceptance after the reload read the Chapter.
-  // The test names this moment, so that the order of the requests of the first view does not decide it (issue 2313).
-  server.applyLate();
+  server.applyLate(); // The test names the moment, not the order of the requests of the first view (issue 2313).
   const reloaded = await reloadWorkspace(server);
 
   const revision = () => reloaded.querySelector("[data-authoritative-revision-id]")
@@ -2222,8 +2227,7 @@ it("removes the fact of no open suggestion when a reload finds an applied Accept
     // Acceptance at that read, and the list of Chapter A answers after it: the list is empty before and after the
     // reopen, so only the recovery of the Acceptance can remove the fact.
     server.hold([PROPOSAL_READ, openProposalsRead(CHAPTER)]);
-    // The test names the moment of the late Acceptance, so that the order of the requests of the first view does not
-    // decide it (issue 2313).
+    // The test names the moment of the late Acceptance, not the order of the requests of the first view (issue 2313).
     server.applyLate();
     const reloaded = await reloadWorkspace(server);
     const button = () => reloaded.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${CHAPTER_B}"]`);
@@ -2659,9 +2663,13 @@ it.each([
     await userEvent.click(control()!);
     await expect.poll(server.inFlight).toEqual([LIST, PROJECT_READ, PROTOCOL].sort());
     // The sentence shows a render after the flush, and the reads of the open can start before it (issue 2313).
-    await expect.poll(status).toBe("请先保存候选文字。");
-    const during = status();
-    server.release();
+    let during: string | null;
+    try {
+      await expect.poll(status).toBe("请先保存候选文字。");
+      during = status();
+    } finally {
+      server.release();
+    }
     // The requests from the click to the end of the open: the Author Edit and its outcome read, the open, and the reads
     // of the editor part. No decision command goes out.
     const requests = () => server.log.started.slice(from)

@@ -428,10 +428,13 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     held: () => holds.decisions.length,
     release: () => { for (const resolve of holds.decisions.splice(0)) resolve(); },
     heldEdits: () => holds.edits.length,
-    /** The number of decision answers that wait for `releaseAnswers`: the Server applied each of their commands. */
+    /** The number of decision answers that wait for `releaseAnswers`. */
     heldAnswers: () => holds.answers.length,
-    releaseAnswers: () => { for (const resolve of holds.answers.splice(0)) resolve(); },
-    /** The answer of the next decision command that has an answer waits until `releaseAnswers` (issue 2313). */
+    releaseAnswers: () => { holds.nextAnswer = false; for (const resolve of holds.answers.splice(0)) resolve(); },
+    /**
+     * The answer of the next decision command that has an answer waits until `releaseAnswers`. A retry of the status
+     * line sends the stored command with no Challenge, so a test holds its answer with this (issue 2313).
+     */
     holdNextAnswer: () => { holds.nextAnswer = true; },
     releaseEdits: () => { for (const resolve of holds.edits.splice(0)) resolve(); },
     /** From now, each read of the Proposal and of the list waits until `releaseReads`. */

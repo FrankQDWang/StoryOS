@@ -392,8 +392,8 @@ it("shows only the sentence of the wait while the candidate of a reject is away 
       await expect.poll(fake.held).toBe(1);
       fake.release();
       await ended(fake, "rejections");
-      // The read after the command ends the status of the checks a render later (issue 2313).
-      await expect.poll(() => page(view.tab.host)).toMatchObject({ cards: [], statuses: [] });
+      // The read after the command ends the status of the checks a render later, and then the input shows (issue 2313).
+      await expect.poll(() => page(view.tab.host)).toMatchObject({ cards: [], statuses: [], editable: "true" });
     }, { challenges: ["429 1"], props: { challengeTimers: timers } });
 });
 
@@ -426,9 +426,10 @@ it.each([
       expect(references(workspace)).toEqual([referenceOf(workspace)]);
       if (removed) removeDraftReference(workspace.partition.project_scope, key);
       fake.release();
-      await expect.poll(() => ({ commands: answered(fake), cards: page(view.tab.host).cards }))
-        .toEqual({ commands: 1, cards });
-      expect(references(workspace)).toEqual(kept ? [referenceOf(workspace)] : []);
+      // The page ends the reference after the answer of the command (issue 2313).
+      await expect.poll(() => ({ commands: answered(fake), cards: page(view.tab.host).cards,
+        references: references(workspace) }))
+        .toEqual({ commands: 1, cards, references: kept ? [referenceOf(workspace)] : [] });
     }, { references: true });
   });
 
@@ -687,7 +688,6 @@ it.each([
       fake.release();
       await expect.poll(() => acceptPage(view)).toMatchObject({ ...ACCEPT_UNCONFIRMED, texts: ["Base", "Second"] });
       const shown = firstTexts(view);
-      // The retry sends the stored command with no Challenge to hold, so the test holds its answer (issue 2313).
       fake.holdNextAnswer();
       if (place === "card") await view.click("accept");
       else {
@@ -729,7 +729,6 @@ it.each([
         await expect.poll(fake.held).toBe(1);
         fake.release();
         await expect.poll(() => acceptPage(view)).toMatchObject(ACCEPT_UNCONFIRMED);
-        // The retry sends the stored command with no Challenge to hold, so the test holds its answer (issue 2313).
         fake.holdNextAnswer();
         await act(async () => {
           view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
@@ -755,7 +754,6 @@ it("shows the page of the click of main at the retry of the status line of an in
       await view.click("accept");
       await expect.poll(fake.held).toBe(1);
       fake.release();
-      await expect.poll(() => page(view.tab.host).statuses.map(([, , buttons]) => buttons)).toEqual([["重试接受"]]);
       // The cards, their controls, and the input show in effects after the status line (issue 2313).
       await expect.poll(() => acceptPage(view)).toEqual({ ...ACCEPT_UNCONFIRMED, cards: [ID, ID],
         controls: [[ID, "重试接受"], [ID, "重试接受"]], texts: ["Base", "Second"] });
@@ -766,7 +764,6 @@ it("shows the page of the click of main at the retry of the status line of an in
         if (second.at(-1) !== now) second.push(now);
       });
       record.observe(view.tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
-      // The retry sends the stored command with no Challenge to hold, so the test holds its answer (issue 2313).
       fake.holdNextAnswer();
       await act(async () => {
         view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
@@ -793,7 +790,6 @@ it("shows the accepted form at the retry of the status line of an atomic group",
       await expect.poll(fake.held).toBe(1);
       fake.release();
       await expect.poll(() => page(view.tab.host).statuses.map(([, , buttons]) => buttons)).toEqual([["重试接受"]]);
-      // The retry sends the stored command with no Challenge to hold, so the test holds its answer (issue 2313).
       fake.holdNextAnswer();
       await act(async () => {
         view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
