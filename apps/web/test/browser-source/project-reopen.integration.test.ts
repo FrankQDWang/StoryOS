@@ -653,8 +653,8 @@ async function openWorkspace(server: ReturnType<typeof fakeServer>, search = "",
   const shown = () => ({ title: loaded.root.querySelector(".editor-panel h2")?.textContent,
     save: loaded.root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
     failure: loaded.root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure") });
-  // The open of a whole workspace has the time of the other opens of the suite (issue 2313).
-  await expect.poll(() => shown().title, { timeout: 15_000 }).toBe("Chapter A");
+  await expect.poll(() => ({ kind: loaded.state.kind, title: shown().title }))
+    .toEqual({ kind: "project-ready", title: "Chapter A" });
   return { root: loaded.root, shown, state: loaded.state };
 }
 
@@ -2357,6 +2357,8 @@ it.each(ORDERS)("opens a second tab of a Project that another tab writes in with
     const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ], commands: [SESSION_CREATE], proposals: true,
       sessions: [SESSION, LATER_SESSION] });
     await openWorkspace(server);
+    // The first Activity read of the first tab can come after its page shows (issue 2313).
+    await expect.poll(() => server.log.started.includes(ACTIVITY_READ)).toBe(true);
     // The second tab has its own session storage, so it has no Editor Session (ADR 0107).
     sessionStorage.clear();
     await expect.poll(server.inFlight).toEqual([]);
