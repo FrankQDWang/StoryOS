@@ -360,8 +360,13 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
     assert_eq!(
         (
             stored,
-            storyos_core::RunPreview::of_attempt(&items, &[], storyos_core::DecisionShows::Nothing)
-                .and_then(|preview| preview.change_texts),
+            storyos_core::RunPreview::of_attempt(
+                &items,
+                &[],
+                &[],
+                storyos_core::DecisionShows::Nothing
+            )
+            .and_then(|preview| preview.change_texts),
         ),
         (
             true,
@@ -510,6 +515,7 @@ fn the_run_preview_keeps_each_text_that_the_decision_of_the_read_does_not_give()
     let loaded = |items: Vec<NativeStreamItem>| super::LoadedPreview {
         items,
         stored_calls: vec!["call_propose".to_owned(), "call_finish".to_owned()],
+        refused_calls: Vec::new(),
         decision_id: Some("decision-of-the-attempt".to_owned()),
     };
     let advisory = |decision_id: &str| AgentRunDecisionInspect::Advisory {

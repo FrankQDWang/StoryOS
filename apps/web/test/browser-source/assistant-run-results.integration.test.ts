@@ -938,6 +938,38 @@ it("shows 复制 with no time for a stored question with no time or with a time 
   });
 });
 
+// Issue 2527 (case B of its case table): StoryOS opened two locations of a call and refused two. The row of a refused
+// location says that this change was not made and why, with no reason of the model and no jump. The count sentence and
+// the numbers of the rows count only the locations with a Proposal.
+it("shows the row of a refused location and counts only the locations with a Proposal", async () => {
+  const refused = (block: string, reason: string) => ({ ...changeLocation, manuscript_block_id: block,
+    explanation: "The model thinks that this change was made.", outcome: { kind: "refused", reason } });
+  const second = { ...changeLocation, manuscript_block_id: "018f0000-0000-7001-8000-000000000d76",
+    outcome: { ...changeLocation.outcome, operation_id: "018f0000-0000-7001-8000-000000000d77" } };
+  const locations = [changeLocation, refused("018f0000-0000-7001-8000-000000000d78", "conflicting_reservation"), second,
+    refused("018f0000-0000-7001-8000-000000000d79", "changed_head")];
+  const run = { ...completedRun("018f0000-0000-7001-8000-000000000d75", [{ ...proposal, locations }]),
+    decision: { ...completedRun("018f0000-0000-7001-8000-000000000d75", []).decision, locations } };
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([run], { message: "Revise the passage.",
+      correlationId: "018f0000-0000-7001-8000-000000000d7a", idempotencyKey: "018f0000-0000-7001-8000-000000000d7b",
+      snapshotId: "018f0000-0000-7001-8000-000000000d7c", runId: run.run_id });
+    try {
+      const current = () => panel.host.querySelector("[data-assistant-current-run]");
+      await expect.poll(() => current()?.querySelector("[data-proposal-return]")).not.toBeNull();
+      const texts = (selector: string) => [...current()!.querySelectorAll(selector)].map((row) => row.textContent);
+
+      expect({ sentence: texts("p").filter((text) => text?.startsWith("这次修改涉及")),
+        rows: texts(".proposal-locations > p"), jumps: texts("button[data-proposal-location]").length })
+        .toEqual({ sentence: ["这次修改涉及 1 个章节、2 处文字，具体建议在下方。"],
+          rows: [LOCATION, "· 没有改的一处这段有待处理的建议，这次没有改。", "· 第2处修改Keep the narrator voice.",
+            "· 没有改的一处这段在写建议时有了改动，这次没有改。"], jumps: 2 });
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
 // A closed change has no candidate in the manuscript, so its row starts no jump (#2407, found at the review of #2404).
 it.each([["open", 1, 0], ["superseded", 0, 1], ["withdrawn", 0, 1]] as const)(
   "starts a jump only from a location whose Proposal is %s", async (closure, links, closed) => {

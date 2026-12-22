@@ -329,6 +329,47 @@ async fn a_held_block_of_the_current_chapter_gives_not_opened() {
     );
 }
 
+/// Issue 2527: a call changes a Block that an open candidate of an earlier Run holds, and a free
+/// Block. The Proposal opens for the free Block, and the result of the call tells the model which
+/// change did not open and why, with no block id.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_result_of_a_proposal_names_the_change_that_a_held_block_refused() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "d60", 0xd610).await;
+    let a = fixture.blocks(&admin, &fixture.chapter_a).await;
+    let first = (fixture.run(&store, "d62", &format!("SCRIPT:propose_block {}", a[0]))).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let message = format!("SCRIPT:propose_block {} {}", a[0], a[1]);
+    let second = fixture.run(&store, "d63", &message).await;
+    complete(&store, &admin, &fixture.scope, &second).await;
+    let reasons: Vec<Value> = (admin.query(
+        "SELECT jsonb_path_query_array(payload, '$.proposed_edit.locations[*].outcome.reason')::text
+           FROM storyos.model_attempts WHERE run_id = $1::text::uuid AND payload ? 'proposed_edit'",
+        &[&second],
+    ))
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| serde_json::from_str(row.get(/*idx*/ 0)).unwrap())
+    .collect();
+    let refused = storyos_core::LocationRefusal::ConflictingReservation;
+
+    assert_eq!(
+        (propose_edit_calls(&admin, &second).await, reasons),
+        (
+            vec![json!([
+                0,
+                "settled",
+                null,
+                storyos_core::opened_proposal_result(&[(1, Some(refused)), (2, None)])
+            ])],
+            vec![json!(["conflicting_reservation"])]
+        )
+    );
+}
+
 /// Criterion 7: a settled read with no record of its shown Chapters, as a read of before ADR 0117
 /// stored it, gives no Chapter to the open set, and the Chapters of the Working text of each
 /// request stay open as before. With the record, each Block of the read Chapter is open with the

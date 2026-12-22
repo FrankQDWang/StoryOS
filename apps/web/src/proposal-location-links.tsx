@@ -4,7 +4,10 @@ import type {
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import { OpenSymbol } from "./ui-symbols.tsx";
 
-/** The change locations of one Proposal, and a return to the source Chapter. */
+/**
+ * The change locations of one Proposal, and a return to the source Chapter. A location that StoryOS refused has a row
+ * with its reason and no jump, and the numbers of the rows count only the locations with a Proposal (issue 2527).
+ */
 export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavigate }: {
   locations: readonly ProseChangeLocationInspect[];
   tree?: GetManuscriptTreeResponse | undefined;
@@ -14,8 +17,17 @@ export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavi
   return <div className="proposal-locations">
     {locations.map((location, index) => {
       const outcome = location.outcome;
-      if (outcome.kind === "refused") return <p key={`${location.chapter_id}:${location.manuscript_block_id}`}>{location.explanation}</p>;
-      const title = `${tree?.volumes.flatMap(volume => volume.chapters).find(chapter => chapter.chapter_id === location.chapter_id)?.title ?? ""}· 第${locations.slice(0, index + 1).filter(item => item.chapter_id === location.chapter_id).length}处修改`;
+      const chapter = tree?.volumes.flatMap(volume => volume.chapters)
+        .find(item => item.chapter_id === location.chapter_id)?.title ?? "";
+      if (outcome.kind === "refused") {
+        return <p key={`${location.chapter_id}:${location.manuscript_block_id}`}>
+          <span className="location-title">{`${chapter}· 没有改的一处`}</span>
+          <span className="location-reason">{outcome.reason === "conflicting_reservation"
+            ? "这段有待处理的建议，这次没有改。" : "这段在写建议时有了改动，这次没有改。"}</span></p>;
+      }
+      const place = locations.slice(0, index + 1)
+        .filter(item => item.chapter_id === location.chapter_id && item.outcome.kind !== "refused").length;
+      const title = `${chapter}· 第${place}处修改`;
       // A closed change has no candidate in the manuscript, so its row starts no jump.
       if (location.current !== null && location.current.closure !== "open") {
         return <p key={outcome.operation_id} data-proposal-location-closed={outcome.operation_id}>
