@@ -39,6 +39,10 @@ export type BlockProposalProjection = {
   inputRefused?: boolean;
 };
 
+/** `texts`: the candidate text of each covered Operation at the press (#2541), when the control shows a candidate. */
+export type DecisionTarget = { proposalId: string; operationId: string; revisionId: string;
+  texts?: Readonly<Record<string, string>>; operationIds?: readonly string[] | undefined };
+
 /** The reason of an input that the editor refused in a paragraph with an open candidate (ADR 0125). */
 export const CANDIDATE_INPUT_REFUSED = "请先接受或拒绝。";
 
@@ -51,7 +55,7 @@ const PROPOSAL_ATTRIBUTES = [
   "firstLine",
 ] as const;
 
-function candidateNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
+export function candidateNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
   const nodes: ProseMirrorNode[] = [];
   doc.descendants((node) => {
     if (node.type.name === "blockProposal") nodes.push(node);
@@ -236,12 +240,9 @@ function changeMarkup(transaction: Transaction, current: ProseMirrorNode, wanted
 }
 
 const drawCard = (node: ProseMirrorNode) =>
-  DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node)) as { dom: HTMLElement; contentDOM: HTMLElement };
+  DOMSerializer.fromSchema(node.type.schema).serializeNode(node.type.create(node.attrs)) as HTMLElement;
 
-/**
- * Takes the differences of a new drawing over into the shown card. Each part that stays keeps its element, so a press
- * and the focus on a button stay (#2541). A part has one class, and `renderHTML` gives the parts in one order.
- */
+// Each part has one class, and `renderHTML` gives the parts in one order. A part that stays keeps its element (#2541).
 function takeOver(shown: Element, drawn: Element): void {
   // The class does not change, and the editor adds the class of a landing mark to the card.
   for (const name of shown.getAttributeNames()) {
@@ -267,14 +268,13 @@ function takeOver(shown: Element, drawn: Element): void {
   }
 }
 
-// This is a plugin and not `addNodeView`: TipTap gives new functions for its node views when React shows the editor, so
-// the editor would draw the full text again, and the text would move on the screen.
+// Not `addNodeView`: TipTap gives new functions when React shows the editor, and the editor then draws the full text again.
 const keptCards = new Plugin({ props: { nodeViews: { blockProposal: (node) => {
   let shown = node;
-  const { dom, contentDOM } = drawCard(node);
-  return { dom, contentDOM, update: (next) => {
+  const dom = drawCard(node);
+  return { dom, contentDOM: dom.querySelector<HTMLElement>(".block-proposal-text")!, update: (next) => {
     if (nodeKey(next) !== nodeKey(shown) || next.attrs.removal !== shown.attrs.removal) return false;
-    if (next.attrs !== shown.attrs) takeOver(dom, drawCard(next).dom);
+    if (next.attrs !== shown.attrs) takeOver(dom, drawCard(next));
     shown = next;
     return true;
   } };

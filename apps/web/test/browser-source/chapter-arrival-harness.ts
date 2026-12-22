@@ -890,8 +890,8 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
 
 export const RUN = "018f0000-0000-7001-8000-000000000c81";
 // A change location of a Run in Chapter C. Its result then has a return to Chapter C.
-/** The one open suggestion of Chapter A: a replacement of its Block. */
-export function suggestBlockEdit(server: ReturnType<typeof arrivalServer>["server"]) {
+/** The one open suggestion of Chapter A: a replacement of its Block. `fields` changes fields of the Proposal. */
+export function suggestBlockEdit(server: ReturnType<typeof arrivalServer>["server"], fields: object = {}) {
   const revision = "018f0000-0000-7001-8000-000000000474";
   server.lists[CHAPTER] = revision;
   const { project_scope: { project_id: fixtureProject }, proposal } = proposalFixture;
@@ -900,7 +900,7 @@ export function suggestBlockEdit(server: ReturnType<typeof arrivalServer>["serve
       manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
       source: { kind: "agent_run_decision", run_id: "018f0000-0000-7001-8000-000000000472",
         decision_id: "018f0000-0000-7001-8000-000000000473" },
-      operations: proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: BLOCK })) } })
+      operations: proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: BLOCK })), ...fields } })
     .replaceAll(fixtureProject, PROJECT);
   server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse(JSON.parse(answer)));
 }

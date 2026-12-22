@@ -24,6 +24,7 @@ import {
   capturedManuscriptEditFromTransaction,
   capturedCandidateEditFromTransaction,
   hydrateManuscriptBlocks,
+  cardButton,
   isStoryosHydrateTransaction,
   originFromTransaction,
   pageSelection,
@@ -32,8 +33,8 @@ import {
   storyosManuscriptExtensions,
 } from "./manuscript-tiptap-adapter.ts";
 import {
-  CANDIDATE_INPUT_REFUSED, capturedCandidateEdit, projectBlockProposals,
-  type BlockProposalProjection,
+  CANDIDATE_INPUT_REFUSED, candidateNodes, capturedCandidateEdit, projectBlockProposals,
+  type BlockProposalProjection, type DecisionTarget,
 } from "./block-proposal-decoration.ts";
 
 import type { BlockCaret } from "./accepted-removal-caret.ts";
@@ -81,26 +82,9 @@ export interface ManuscriptEditorProps {
   onCandidateSettled?: (proposalId?: string) => void;
   /** Receives the Current Chapter after an Author Undo compensation. */
   onUndoCurrentChapter?: (chapterId: string) => void;
-  onAcceptProposal?: (target: {
-    proposalId: string;
-    operationId: string;
-    revisionId: string;
-    text: string;
-    operationIds?: readonly string[] | undefined;
-  }) => void;
-  onRejectProposal?: (target: {
-    proposalId: string;
-    operationId: string;
-    revisionId: string;
-    text: string;
-    operationIds?: readonly string[] | undefined;
-  }) => void;
-  onWithdrawProposal?: (target: {
-    proposalId: string;
-    operationId: string;
-    revisionId: string;
-    text: string;
-  }) => void;
+  onAcceptProposal?: (target: DecisionTarget) => void;
+  onRejectProposal?: (target: DecisionTarget) => void;
+  onWithdrawProposal?: (target: DecisionTarget) => void;
   onCopyProposal?: (proposalId: string) => void;
   /** The source of the references that the author adds from a selection. */
   referenceSource?: EditorReferenceSource | undefined;
@@ -576,41 +560,34 @@ export function ManuscriptEditor({
 
   useEffect(() => {
     if (editor === null) return;
+    const targetOf = (button: Element): DecisionTarget => {
+      const { proposalId = "", proposalOperationId: operationId = "", proposalRevisionId: revisionId = "" }
+        = button.closest<HTMLElement>("[data-proposal-id]")!.dataset;
+      const all = button.matches("[data-proposal-all], [data-proposal-withdraw]");
+      const cards = candidateNodes(editor.state.doc).filter(({ attrs }) => attrs.proposalId === proposalId
+        && (all || attrs.operationId === operationId));
+      return { proposalId, operationId, revisionId,
+        texts: Object.fromEntries(cards.map((node) => [node.attrs.operationId as string, node.textContent])),
+        ...(all ? { operationIds: cards[0]?.attrs.pendingOperationIds as string[] } : {}) };
+    };
     // A decision is for the text that the author saw at the press, and a new text can come before the click (#2541).
-    let pressed: { button: Element; text: string } | undefined;
+    let pressed: { button: Element; target: DecisionTarget } | undefined;
     const onPress = (event: PointerEvent | KeyboardEvent) => {
       if (event instanceof KeyboardEvent && (event.repeat || event.key !== " " && event.key !== "Enter")) return;
-      const button = event.target instanceof Element ? event.target.closest(".proposal-actions button") : null;
-      const text = button?.closest("[data-proposal-id]")?.querySelector(".block-proposal-text")?.textContent;
-      pressed = button === null || text === null || text === undefined ? undefined : { button, text };
+      const button = cardButton(event.target);
+      if (button !== null) pressed = { button, target: targetOf(button) };
     };
     const onClick = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const acceptButton = target.closest<HTMLButtonElement>("button[data-proposal-accept]");
-      const rejectButton = target.closest<HTMLButtonElement>("button[data-proposal-reject]");
-      const withdrawButton = target.closest<HTMLButtonElement>("button[data-proposal-withdraw]");
-      const copyButton = target.closest<HTMLButtonElement>("button[data-proposal-copy]");
-      const button = acceptButton ?? rejectButton ?? withdrawButton ?? copyButton;
-      const proposal = button?.closest<HTMLElement>("[data-proposal-id]");
-      const proposalId = proposal?.dataset.proposalId;
-      const text = pressed !== undefined && pressed.button === button ? pressed.text
-        : proposal?.querySelector(".block-proposal-text")?.textContent;
+      const button = cardButton(event.target);
+      const press = pressed?.button === button ? pressed?.target : undefined;
       pressed = undefined;
-      if (button === null || button === undefined || proposal === null
-        || proposal === undefined || text === null || text === undefined) return;
-      const decision = {
-        proposalId: proposal.dataset.proposalId ?? "",
-        operationId: proposal.dataset.proposalOperationId ?? "",
-        revisionId: proposal.dataset.proposalRevisionId ?? "",
-        text,
-        ...(button.hasAttribute("data-proposal-all") ? { operationIds: proposalsRef.current.find((item) =>
-          item.proposalId === proposal.dataset.proposalId && item.operationId === proposal.dataset.proposalOperationId)?.pendingOperationIds } : {}),
-      };
-      if (copyButton !== null) onCopyProposalRef.current?.(decision.proposalId);
-      else if (withdrawButton !== null) onWithdrawProposalRef.current?.(decision);
-      else if (acceptButton !== null) onAcceptProposalRef.current?.(decision);
-      else onRejectProposalRef.current?.(decision);
+      if (button === null) return;
+      const current = targetOf(button);
+      const target = { ...current, ...press, revisionId: current.revisionId };
+      if (button.matches("[data-proposal-copy]")) onCopyProposalRef.current?.(target.proposalId);
+      else if (button.matches("[data-proposal-withdraw]")) onWithdrawProposalRef.current?.(target);
+      else if (button.matches("[data-proposal-accept]")) onAcceptProposalRef.current?.(target);
+      else onRejectProposalRef.current?.(target);
     };
     const { dom } = editor.view;
     dom.addEventListener("pointerdown", onPress);

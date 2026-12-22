@@ -579,7 +579,7 @@ export function cardButtonFocused(dom: HTMLElement): boolean {
   return active !== null && dom.contains(active) && cardButton(active) !== null;
 }
 
-const cardButton = (target: EventTarget | null) =>
+export const cardButton = (target: EventTarget | null) =>
   target instanceof Element ? target.closest<HTMLButtonElement>(".proposal-actions button") : null;
 
 // Author Undo and the two Redo keys are not an input of the text (ADR 0125).

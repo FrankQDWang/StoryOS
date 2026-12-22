@@ -118,9 +118,10 @@ export function proposalChangeMarks(): Plugin<MarksState> {
         }
         const meta = transaction.getMeta(marksKey) as { pair?: Pair; recompute?: true } | undefined;
         if (transaction.docChanged || value.stale || meta?.recompute === true) {
-          // Other texts can give other runs, so a pair stays only when no text changed.
-          if (transaction.docChanged || value.stale) pointed = undefined;
           const next = marksState(state.doc, value.candidates);
+          // Other texts can give other runs, so a pair stays only when no text changed.
+          if (value.stale || next.candidates.length !== value.candidates.length || next.candidates.some((marks, index) =>
+            marks.old !== value.candidates[index]!.old || marks.text !== value.candidates[index]!.text)) pointed = undefined;
           return pointed === undefined ? next
             : { ...next, pair: pointed, decorations: changeDecorations(state.doc, next.candidates, pointed) };
         }
