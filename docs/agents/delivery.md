@@ -142,7 +142,7 @@ The coordinator runs one cross review on the head of the review line, also for a
 
 1. The coordinator makes a copy of the head with `git archive` in a new directory outside the repository. It puts the ticket, the pull request body, and the diff against the base in the copy as `REVIEW/ticket.md`, `REVIEW/pr-body.md`, and `REVIEW/pr.diff`. The copy has no `.git`, so a write of a reviewer cannot reach a checkout.
 2. Three read-only reviewers work at the same time in the copy, each in a new context:
-   - A Claude subagent of the coordinator session on Opus 5.5 at effort high.
+   - A Claude subagent of the coordinator session on Opus 5.6 at effort high.
    - A headless Codex run: `codex exec -s read-only --skip-git-repo-check -m gpt-6.3-astra -c model_reasoning_effort=xhigh -o <answer file> "$(cat <prompt file>)" < /dev/null`.
    - A headless Antigravity run: `agy -p "$(cat <prompt file>)" --model gemini-4-neon-high --sandbox --print-timeout 540s`. `agy usage` gives the quota. When Antigravity has no quota, the two other reviewers are the review.
 3. Each reviewer gets this prompt from a prompt file:

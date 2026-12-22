@@ -9,7 +9,7 @@ The executor ran the Codex review of ADR 0070, as many as three Codex rounds on 
 
 ## Consequences
 
-- The three reviewers are a Claude subagent on Opus 5.5 at effort high, a headless Codex run with `gpt-6.3-astra` at effort xhigh, and a headless Antigravity run with Gemini 4 Neon at effort high. Each reviewer gets the ticket, the diff, and the question "Is it a well and clean implementation?".
+- The three reviewers are a Claude subagent on Opus 5.6 at effort high, a headless Codex run with `gpt-6.3-astra` at effort xhigh, and a headless Antigravity run with Gemini 4 Neon at effort high. Each reviewer gets the ticket, the diff, and the question "Is it a well and clean implementation?".
 - The executor runs no review. It sends the coordinator one line with the head of the pull request and ends its turn.
 - When Antigravity has no quota, the two other reviewers are the review.
 - The merge gate needs the acceptance comment of the coordinator that names the head. An aggregate pull request needs one cross review of each batch of the integration branch, and a merged fix of each finding that the coordinator decided to fix.
