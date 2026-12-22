@@ -383,7 +383,6 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
  */
 function EntryEdit({ edit, sentence, cardFocus, canSave, onChange, onCancel, onSave }: {
   edit: Draft;
-  /** 内容 gets the first focus at a show of the card. */
   cardFocus: boolean;
   sentence: string | undefined;
   canSave: boolean;
