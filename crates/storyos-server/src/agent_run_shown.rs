@@ -138,6 +138,12 @@ fn tool_use(tool_use: ToolUse) -> contracts::ToolUseInspect {
             state: state(of),
             urls,
         },
+        ToolUse::ChangeProposal { state: of } => {
+            contracts::ToolUseInspect::ChangeProposal { state: state(of) }
+        }
+        ToolUse::ResearchResult { state: of } => {
+            contracts::ToolUseInspect::ResearchResult { state: state(of) }
+        }
     }
 }
 

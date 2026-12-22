@@ -122,9 +122,9 @@ pub(crate) struct StoredCall {
     /// late observation.
     pub(crate) settlement: Option<String>,
     pub(crate) late_settlement: Option<String>,
-    /// The arguments of a dispatched, settled, or unknown call of an asked revision, else `null`:
-    /// no rule reads the arguments of a call in another state or of a call that the read gets only
-    /// for its Work Note.
+    /// The arguments of a dispatched, settled, or unknown call of an asked revision whose arguments
+    /// `storyos_core::reads_arguments` names, else `null`: no rule reads the arguments of another
+    /// call.
     pub(crate) arguments: serde_json::Value,
     /// The part of the stored result that `storyos_core::result_part` names for the revision.
     pub(crate) result_text: Option<String>,
@@ -153,7 +153,7 @@ impl StoredCall {
 /// with a Work Note, in the order of their RunSteps and calls. Only a call of a Run of the author
 /// has a Work Note (ADR 0144), so a Subrun gets only the calls of `revisions`. Each result is only
 /// its part that the rules read, and only a dispatched, settled, or unknown call of `revisions`
-/// has its arguments.
+/// whose arguments a rule reads has its arguments.
 pub(crate) async fn stored_calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -165,10 +165,13 @@ pub(crate) async fn stored_calls(
             .filter(|revision| storyos_core::result_part(revision) == kind)
             .collect()
     };
+    let with_arguments: Vec<&str> = (revisions.iter().copied())
+        .filter(|revision| storyos_core::reads_arguments(revision))
+        .collect();
     let rows = client
         .query(
             "SELECT call.tool_spec_revision, call.state,
-                    CASE WHEN call.tool_spec_revision = ANY($4::text[])
+                    CASE WHEN call.tool_spec_revision = ANY($8::text[])
                           AND call.state IN ('dispatched', 'settled', 'unknown')
                          THEN call.arguments::text END,
                     CASE WHEN call.tool_spec_revision = ANY($5::text[]) THEN call.result_text
@@ -204,6 +207,7 @@ pub(crate) async fn stored_calls(
                 &part(ResultPart::Whole),
                 &part(ResultPart::Head),
                 &storyos_core::WEB_SEARCH_TOOL_SPEC.revision,
+                &with_arguments,
             ],
         )
         .await

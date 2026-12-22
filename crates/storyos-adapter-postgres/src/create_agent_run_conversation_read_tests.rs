@@ -260,6 +260,10 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
             skill: "internal-comms".to_owned()
         }]
     );
+    assert_eq!(
+        tool_uses(&shown_for(1).timeline),
+        [ToolUse::ChangeProposal { state: done }]
+    );
     let search = |query: &str| ToolUse::KeywordSearch {
         state: done,
         query: query.to_owned(),
@@ -304,7 +308,7 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
             [
                 vec![runs[1].clone()],
                 vec![runs[2].clone()],
-                vec![runs[3].clone(), runs[2].clone()],
+                vec![runs[3].clone(), runs[2].clone(), runs[1].clone()],
                 vec![runs[4].clone()],
                 vec![runs[5].clone()],
             ],

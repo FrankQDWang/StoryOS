@@ -4,13 +4,14 @@
 use serde_json::Value;
 
 use crate::{
-    HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, LOAD_SKILL_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC,
-    READ_MEMORY_ENTRY_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC, SEARCH_MEMORY_TOOL_SPEC,
-    ToolCallState, ToolIntake, WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC,
+    HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, LOAD_SKILL_TOOL_SPEC, PROPOSE_EDIT_TOOL_SPEC,
+    READ_CHAPTER_TOOL_SPEC, READ_MEMORY_ENTRY_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC,
+    SEARCH_MEMORY_TOOL_SPEC, SUBMIT_RESEARCH_TOOL_SPEC, ToolCallState, ToolIntake,
+    WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC,
 };
 
 /// The ToolSpec revisions of the calls that can give a Tool Use.
-pub const TOOL_USE_REVISIONS: [&str; 8] = [
+pub const TOOL_USE_REVISIONS: [&str; 10] = [
     READ_CHAPTER_TOOL_SPEC.revision,
     SEARCH_MANUSCRIPT_TOOL_SPEC.revision,
     HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC.revision,
@@ -19,6 +20,8 @@ pub const TOOL_USE_REVISIONS: [&str; 8] = [
     LOAD_SKILL_TOOL_SPEC.revision,
     WEB_SEARCH_TOOL_SPEC.revision,
     WEB_FETCH_TOOL_SPEC.revision,
+    PROPOSE_EDIT_TOOL_SPEC.revision,
+    SUBMIT_RESEARCH_TOOL_SPEC.revision,
 ];
 
 /// Whether the call of a Tool Use works or is done.
@@ -76,6 +79,14 @@ pub enum ToolUse {
         state: ToolUseState,
         urls: Vec<String>,
     },
+    /// A `propose_edit` call. It is done only when it opened or revised a Proposal.
+    ChangeProposal {
+        state: ToolUseState,
+    },
+    /// A `submit_research` call. It is done only when it recorded the Research Artifact.
+    ResearchResult {
+        state: ToolUseState,
+    },
 }
 
 /// One search result of a web search: the URL that the search server reported, and its title.
@@ -130,6 +141,16 @@ pub fn result_part(revision: &str) -> ResultPart {
     }
 }
 
+/// Whether the Tool Use rule reads the arguments of a call of `revision`. The arguments of a change
+/// and of a research result are long texts, and their Tool Uses give no fact of them.
+pub fn reads_arguments(revision: &str) -> bool {
+    ![
+        PROPOSE_EDIT_TOOL_SPEC.revision,
+        SUBMIT_RESEARCH_TOOL_SPEC.revision,
+    ]
+    .contains(&revision)
+}
+
 /// The Tool Use of one stored call: only of a dispatched or settled call of a Tool of
 /// `TOOL_USE_REVISIONS`. A settled call whose result does not give the facts of its Tool Use gives
 /// none.
@@ -143,6 +164,15 @@ pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
         | ToolCallState::Refused
         | ToolCallState::AwaitingApproval => return None,
     };
+    match call.tool_spec_revision {
+        revision if revision == PROPOSE_EDIT_TOOL_SPEC.revision => {
+            return Some(ToolUse::ChangeProposal { state });
+        }
+        revision if revision == SUBMIT_RESEARCH_TOOL_SPEC.revision => {
+            return Some(ToolUse::ResearchResult { state });
+        }
+        _ => {}
+    }
     let result = (state, call.result_text);
     let spec = crate::tool_spec(call.tool_spec_revision)?;
     Some(match spec.intake(call.arguments).ok()? {
