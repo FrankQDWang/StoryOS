@@ -576,8 +576,11 @@ function firstLineKey(view: EditorView, event: KeyboardEvent, refuse?: (blockIds
 // selected text.
 export function cardButtonFocused(dom: HTMLElement): boolean {
   const active = dom.ownerDocument.activeElement;
-  return active !== null && dom.contains(active) && active.closest(".proposal-actions button") !== null;
+  return active !== null && dom.contains(active) && cardButton(active) !== null;
 }
+
+export const cardButton = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest<HTMLButtonElement>(".proposal-actions button") : null;
 
 // Author Undo and the two Redo keys are not an input of the text (ADR 0125).
 const undoKey = keydownHandler({ "Mod-z": () => true, "Shift-Mod-z": () => true, "Mod-y": () => true });
@@ -684,11 +687,16 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         view.dispatch(view.state.tr.insertText(event.data));
         return true;
       },
-      // A click in the empty area below the last block puts the caret at its end.
       mousedown: (view: EditorView, event: Event) => {
-        if (!(event instanceof MouseEvent) || event.button !== 0 || event.target !== view.dom || !view.editable) {
-          return false;
+        if (!(event instanceof MouseEvent) || event.button !== 0) return false;
+        // A press on a button of a card keeps the focus and the caret in the text. An open composition ends at the press.
+        if (cardButton(event.target) !== null) {
+          if (view.composing || document.activeElement !== view.dom) return false;
+          event.preventDefault();
+          return true;
         }
+        // A click in the empty area below the last block puts the caret at its end.
+        if (event.target !== view.dom || !view.editable) return false;
         const { doc } = view.state;
         const last = doc.lastChild === null ? null : view.nodeDOM(doc.content.size - doc.lastChild.nodeSize);
         if (!(last instanceof HTMLElement) || event.clientY <= last.getBoundingClientRect().bottom) return false;

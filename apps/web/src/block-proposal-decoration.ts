@@ -1,6 +1,6 @@
 import { Node as TiptapNode, type Editor } from "@tiptap/core";
-import { Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { DOMSerializer, Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksPlugin } from "./accepted-at-click.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
@@ -39,6 +39,10 @@ export type BlockProposalProjection = {
   inputRefused?: boolean;
 };
 
+/** `texts`: the candidate text of each covered Operation at the press (#2541), when the control shows a candidate. */
+export type DecisionTarget = { proposalId: string; operationId: string; revisionId: string;
+  texts?: Readonly<Record<string, string>>; operationIds?: readonly string[] | undefined };
+
 /** The reason of an input that the editor refused in a paragraph with an open candidate (ADR 0125). */
 export const CANDIDATE_INPUT_REFUSED = "请先接受或拒绝。";
 
@@ -51,7 +55,7 @@ const PROPOSAL_ATTRIBUTES = [
   "firstLine",
 ] as const;
 
-function candidateNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
+export function candidateNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
   const nodes: ProseMirrorNode[] = [];
   doc.descendants((node) => {
     if (node.type.name === "blockProposal") nodes.push(node);
@@ -235,6 +239,47 @@ function changeMarkup(transaction: Transaction, current: ProseMirrorNode, wanted
   });
 }
 
+const drawCard = (node: ProseMirrorNode) =>
+  DOMSerializer.fromSchema(node.type.schema).serializeNode(node.type.create(node.attrs)) as HTMLElement;
+
+// Each part has one class, and `renderHTML` gives the parts in one order. A part that stays keeps its element (#2541).
+function takeOver(shown: Element, drawn: Element): void {
+  // The class does not change, and the editor adds the class of a landing mark to the card.
+  for (const name of shown.getAttributeNames()) {
+    if (name !== "class" && !drawn.hasAttribute(name)) shown.removeAttribute(name);
+  }
+  for (const { name, value } of drawn.attributes) if (name !== "class") shown.setAttribute(name, value);
+  // The editor owns the candidate text.
+  if (drawn.matches(".block-proposal-text")) return;
+  if (!drawn.matches(".block-proposal, .proposal-actions")) {
+    if (shown.innerHTML !== drawn.innerHTML) shown.replaceChildren(...drawn.childNodes);
+    return;
+  }
+  const parts = [...drawn.children];
+  for (const part of [...shown.children]) {
+    if (!parts.some(({ className }) => className === part.className)) part.remove();
+  }
+  let at = shown.firstElementChild;
+  for (const part of parts) {
+    if (at?.className === part.className) {
+      takeOver(at, part);
+      at = at.nextElementSibling;
+    } else shown.insertBefore(part, at);
+  }
+}
+
+// Not `addNodeView`: TipTap gives new functions when React shows the editor, and the editor then draws the full text again.
+const keptCards = new Plugin({ props: { nodeViews: { blockProposal: (node) => {
+  let shown = node;
+  const dom = drawCard(node);
+  return { dom, contentDOM: dom.querySelector<HTMLElement>(".block-proposal-text")!, update: (next) => {
+    if (nodeKey(next) !== nodeKey(shown) || next.attrs.removal !== shown.attrs.removal) return false;
+    if (next.attrs !== shown.attrs) takeOver(dom, drawCard(next));
+    shown = next;
+    return true;
+  } };
+} } } });
+
 export const blockProposalDecoration = TiptapNode.create({
   name: "blockProposal",
   group: "block",
@@ -250,7 +295,7 @@ export const blockProposalDecoration = TiptapNode.create({
     return [{ tag: "div[data-proposal-id]" }];
   },
   addProseMirrorPlugins() {
-    return [proposalChangeMarks(), heldBlocksPlugin()];
+    return [keptCards, proposalChangeMarks(), heldBlocksPlugin()];
   },
   renderHTML({ node }) {
     const eligible = node.attrs.eligible === true;

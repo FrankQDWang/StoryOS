@@ -7,7 +7,7 @@ import type {
 import type { ArrivalSink } from "./arrival-input.ts";
 import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-editor.tsx";
 import type { EditorReadyState } from "./editor-types.ts";
-import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
+import type { BlockProposalProjection, DecisionTarget } from "./block-proposal-decoration.ts";
 import type { HeldBlock } from "./accepted-at-click.ts";
 import type { OpenCandidate } from "./candidate-input-rule.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
@@ -629,7 +629,7 @@ export function BlockProposalDisplay({
   const projections: BlockProposalProjection[] = [];
   const unavailable: ProposalRead[] = [];
   // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it.
-  const absentTargets: { proposalId: string; operationId: string; blockId: string; text: string;
+  const absentTargets: { proposalId: string; operationId: string; blockId: string;
     rejectEligible: boolean; retryRejection: boolean }[] = [];
   // An Operation whose target left the Chapter keeps its surface and Reject, also when the first Operation is applied.
   const absentTarget = (proposalId: string) => absentTargets.some((item) => item.proposalId === proposalId);
@@ -719,7 +719,7 @@ export function BlockProposalDisplay({
         && !blockCounts.has(operation.manuscript_block_id)) {
         const { rejectEligible, retryRejection } = controlsOf(proposal, operation, condition);
         absentTargets.push({ proposalId: proposal.proposal_id, operationId: operation.operation_id,
-          blockId: operation.manuscript_block_id, text: operation.candidate_text, rejectEligible, retryRejection });
+          blockId: operation.manuscript_block_id, rejectEligible, retryRejection });
       }
       continue;
     }
@@ -747,13 +747,15 @@ export function BlockProposalDisplay({
     });
   }
 
-  const acceptDisplayed = (target: {
-    proposalId: string;
-    operationId: string;
-    revisionId: string;
-    text: string;
-    operationIds?: readonly string[] | undefined;
-  }) => {
+  /** True when a covered Operation or its candidate text is not the one that the author saw at the press (#2541). */
+  const changedSincePress = ({ proposalId, texts, operationIds }: DecisionTarget) => {
+    if (texts === undefined) return false;
+    return projections.some((item) => item.proposalId === proposalId
+      && (operationIds !== undefined || item.operationId in texts) && (item.text !== texts[item.operationId]
+      || operationIds !== undefined && item.pendingOperationIds?.join() !== operationIds.join()));
+  };
+
+  const acceptDisplayed = (target: DecisionTarget) => {
     if (busy()) return;
     const displayed = reads.find(({ proposal }) => proposal?.proposal_id === target.proposalId)?.proposal;
     const receipt = displayed?.validation_receipt;
@@ -763,7 +765,7 @@ export function BlockProposalDisplay({
     if (displayed === undefined || (projection?.eligible !== true
         && projection?.retryPending !== true)
       || displayed.revision_id !== target.revisionId
-      || projection.text !== target.text
+      || changedSincePress(target)
       || receipt?.kind !== "present"
       || (receipt.result !== "valid" && receipt.result !== "conflicted")
       || displayed.operations.find((item) => item.operation_id === target.operationId
@@ -996,9 +998,7 @@ export function BlockProposalDisplay({
     setSettlementRefresh((value) => value + 1);
   };
 
-  const rejectDisplayed = (target: {
-    proposalId: string; operationId: string; revisionId: string; text: string; operationIds?: readonly string[] | undefined;
-  }) => {
+  const rejectDisplayed = (target: DecisionTarget) => {
     if (busy()) return;
     if (pendingRejections.includes(target.proposalId)) {
       retryRejection(target.proposalId);
@@ -1011,7 +1011,7 @@ export function BlockProposalDisplay({
     if (displayed === undefined || workspace === undefined
       || projection?.rejectEligible !== true
       || displayed.revision_id !== target.revisionId
-      || projection.text !== target.text
+      || changedSincePress(target)
       || displayed.operations.find((item) => item.operation_id === target.operationId
         && item.manuscript_block_id === projection.blockId) === undefined) {
       setDecisionMessages((current) => ({ ...current,
@@ -1135,12 +1135,11 @@ export function BlockProposalDisplay({
   /** The control of one Withdrawal call, with its own wait. */
   const withdrawCall = (proposalId: string) => {
     const opened = openWait(proposalId);
-    return { ...withdrawControl, wait: opened.wait, markIdle: () => { opened.close(); finishDecision(); },
+    return { ...withdrawControl, wait: opened.wait, closeWait: opened.close,
+      markIdle: () => { opened.close(); finishDecision(); },
       endAfterCancel: endCall };
   };
-  const withdrawDisplayed = (target: {
-    proposalId: string; operationId: string; revisionId: string; text: string;
-  }) => {
+  const withdrawDisplayed = (target: DecisionTarget) => {
     const displayed = reads.find(({ proposal }) => proposal?.proposal_id === target.proposalId)?.proposal;
     const projection = projections.find((item) => item.proposalId === target.proposalId
       && item.operationId === target.operationId);
@@ -1150,7 +1149,7 @@ export function BlockProposalDisplay({
       ...withdrawCall(target.proposalId), target, pending: pendingWithdrawals.includes(target.proposalId),
       takeAway: (proposalId) => takeAway({ proposalId, revisionId: target.revisionId, operationIds: "*" }),
       busy: busy(), displayedRevisionId: displayed?.revision_id,
-      eligible: projection?.withdrawEligible === true, sessionReady: sessionReady(),
+      eligible: projection?.withdrawEligible === true && !changedSincePress(target), sessionReady: sessionReady(),
     });
   };
   const retryWithdraw = (proposalId: string) => {
@@ -1256,7 +1255,7 @@ export function BlockProposalDisplay({
             <button type="button" className="block-proposal-reject" data-proposal-reject={item.proposalId}
               key={item.operationId} disabled={accepting !== undefined}
               onClick={() => rejectDisplayed({ proposalId: item.proposalId, operationId: item.operationId,
-                revisionId: proposal?.revision_id ?? "", text: item.text,
+                revisionId: proposal?.revision_id ?? "",
                 ...(proposal?.bundle_policy === "atomic" ? { operationIds: proposal.operations
                   .filter((operation) => operation.resolution === "pending").map((operation) => operation.operation_id).sort() } : {}) })}>
               {item.retryRejection ? "重试拒绝" : <><RemoveSymbol />拒绝</>}</button>))}

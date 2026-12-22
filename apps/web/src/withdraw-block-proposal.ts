@@ -208,13 +208,6 @@ export async function retryPendingDisplayedWithdraw(options: Pick<WithdrawTarget
     });
 }
 
-type DisplayedWithdrawTarget = {
-  proposalId: string;
-  operationId: string;
-  revisionId: string;
-  text: string;
-};
-
 type DisplayedWithdrawControl = {
   baseUrl: string;
   fetchImpl: typeof fetch;
@@ -250,7 +243,9 @@ function withdrawEffectMessage(kind: WithdrawProposalResponse["effect"]["kind"])
 }
 
 export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
-  target: DisplayedWithdrawTarget;
+  target: { proposalId: string; revisionId: string };
+  /** Ends the wait of a call that the checks refuse. */
+  closeWait: () => void;
   pending: boolean;
   busy: boolean;
   displayedRevisionId: string | undefined;
@@ -267,6 +262,7 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
   const workspace = input.workspace;
   if (input.displayedRevisionId === undefined || workspace === undefined || !input.eligible
     || !input.sessionReady || input.displayedRevisionId !== input.target.revisionId) {
+    input.closeWait();
     input.report(input.target.proposalId, "候选文字已变化。请检查当前版本。");
     input.refresh();
     return;

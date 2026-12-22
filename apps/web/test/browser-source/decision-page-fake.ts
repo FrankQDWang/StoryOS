@@ -456,6 +456,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     failProposalRead: (fail: boolean) => { failing.read = fail; },
     /** The admission of a 重新生成 supersedes the Proposal, and the open list no longer has it. */
     supersede: () => { state.superseded = true; list.proposals = open; },
+    /** Another source makes the next Proposal Revision: `next` gets the current one. */
+    change: (next: (proposal: Proposal) => Proposal) => setCurrent(next(current)),
     /** Another source makes the next Proposal Revision with this candidate text of the first Operation. */
     revise: (revisionId: string, text: string) => setCurrent({ ...current, revision_id: revisionId,
       candidate_text: text, operations: current.operations.map((item, index) => index === 0
