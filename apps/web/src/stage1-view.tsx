@@ -250,6 +250,8 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
   source_unavailable: "无法撤销：这个操作的记录已不可用。",
 };
 const AUTHOR_UNDO_UNCHANGED_MESSAGE = "这次没有撤销，请稍后再试。";
+const AUTHOR_UNDO_SENTENCES: readonly string[] = [AUTHOR_UNDO_UNCHANGED_MESSAGE,
+  ...Object.values(AUTHOR_UNDO_UNAVAILABLE_MESSAGES)];
 
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
@@ -299,12 +301,13 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setDecisionCalls((calls) => calls.map((call) => call.end === end ? { ...call, phase } : call));
   }, []);
   const decisionCall = useCallback((proposalId: string) => {
+    histories.endRuns();
     const end = () => { onDecisionPhase(end, "ended"); };
     setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
     return end;
-  }, [onDecisionPhase]);
+  }, [histories, onDecisionPhase]);
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); },
-    applied: histories.treeChanged });
+    begins: histories.endRuns, applied: histories.treeChanged });
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
@@ -647,7 +650,7 @@ function ProjectEditorView({
     handOverRef.current = undefined;
     typed.stop();
     if (capture && writing !== undefined && !readOnlyRef.current && !navigationCommandRef.current) {
-      for (const item of typed.held()) writing.capture(item.edit, item.origin, item.blocks, item.move);
+      for (const item of typed.held()) writing.capture(item.edit, item.origin, item.blocks, item.mark);
       typed.end("saved");
     } else {
       showUnsaved(typed);
@@ -693,7 +696,7 @@ function ProjectEditorView({
       // The sentence of an Undo that changed nothing shows until the next Undo or the next input. Each input gives a new
       // projection, and the end of the Undo gives none.
       if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) {
-        setSwitchRecovery((current) => current === AUTHOR_UNDO_UNCHANGED_MESSAGE ? undefined : current);
+        setSwitchRecovery((current) => current !== undefined && AUTHOR_UNDO_SENTENCES.includes(current) ? undefined : current);
       }
       undoing = now.undoing;
       if (now.projection === shown?.projection && now.local === shown.local) return;
@@ -1231,7 +1234,7 @@ function ProjectEditorView({
 
   // The row leaves the tree at the click (ADR 0123).
   const removeFromTree = (noun: "章节" | "卷", item: { item: "chapter" | "volume"; id: string },
-    remove: (expectedTreeRevision: string) => Promise<{ effect: { kind: string } }>) => {
+    remove: (expectedTreeRevision: string) => Promise<{ effect: { kind: string }; receipt: { author_action_sequence: string | null } }>) => {
     if (tree === undefined) return;
     if (structureInFlightRef.current) return;
     if (handOverComposing()) {
@@ -1258,7 +1261,7 @@ function ProjectEditorView({
           if (generation !== switchGenerationRef.current) return;
           const removed = await remove(latestTree.tree_revision);
           applied = removed.effect.kind === "authoritative_applied" || removed.effect.kind === "no_effect";
-          if (applied) change.applied();
+          if (applied) change.applied(undefined, removed.receipt.author_action_sequence);
           if (generation !== switchGenerationRef.current) return;
           if (!applied) {
             setSwitchRecovery(`无法删除${noun}。`);
@@ -1426,8 +1429,8 @@ function ProjectEditorView({
   // Each applied save moves the authoritative revision of the Editor Session.
   const authoritativeRevision = pending?.authoritative_revision_id ?? selectedChapter.chapter.current_revision.revision_id;
   const settlements = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().settlements ?? 0);
-  // The sentence of an Author Undo shows from its start to its end (ADR 0123).
   const historyControls = useRef<HistoryControls>(null);
+  // The sentence of an Author Undo shows from its start to its end (ADR 0123).
   const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
     if (!hasArrivalInput && writing === undefined) return;
@@ -1783,7 +1786,7 @@ function EmptyProjectReadyView({
                   setVolumeRemoval("无法删除章节。");
                   return;
                 }
-                change.applied();
+                change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onChapterCreated);
               }).catch((error: unknown) => {
                 change.end();
@@ -1810,7 +1813,7 @@ function EmptyProjectReadyView({
                   setVolumeRemoval("无法删除卷。");
                   return;
                 }
-                change.applied();
+                change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onVolumeCreated);
               }).catch((error: unknown) => {
                 change.end();

@@ -211,12 +211,12 @@ export const ProjectsSymbol = () => <svg {...symbol} width="15" height="15">
 
 /** 撤销: an arrow that bends to the left. */
 export const UndoSymbol = () => <svg {...symbol} width="15" height="15">
-  <path d="M5.5 3.5 2.5 6.5l3 3 M2.5 6.5h7a4 4 0 0 1 0 8H6.5" {...line} />
+  <path d="M5.5 2 2.5 5l3 3 M2.5 5h7a4 4 0 0 1 0 8H6.5" {...line} />
 </svg>;
 
 /** 重做: an arrow that bends to the right. */
 export const RedoSymbol = () => <svg {...symbol} width="15" height="15">
-  <path d="M10.5 3.5l3 3-3 3 M13.5 6.5h-7a4 4 0 0 0 0 8h3" {...line} />
+  <path d="M10.5 2l3 3-3 3 M13.5 5h-7a4 4 0 0 0 0 8h3" {...line} />
 </svg>;
 
 /** The check in a selected checkbox. */

@@ -34,7 +34,7 @@ export function InlineCreateChapter(props: {
       .then((created) => {
         if (created.effect.kind === "authoritative_applied") {
           closed.current = true;
-          change.applied(created.effect.chapter_id);
+          change.applied(created.effect.chapter_id, created.receipt.author_action_sequence);
           props.onCreated(created.effect.chapter_id);
         } else fail(created.effect.kind === "conflicted" ? "目录已改变，请取消后重新选择位置。" : "无法在此位置创建章，请检查目录。" );
       }).catch((cause: unknown) => {

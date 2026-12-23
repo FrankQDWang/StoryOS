@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "vitest";
 
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import {
   focusManuscriptEnd,
   manuscriptBody,
@@ -115,4 +116,34 @@ it("undoes the admitted Author Actions one at a time, also after a reload", asyn
     reopenedRoot.querySelector("[data-save-state]")?.getAttribute("data-author-undo-frontier")
   ).not.toBe(helloFrontier);
   expect(reopenedEditor.getAttribute("contenteditable")).toBe("true");
+});
+
+it("takes a rename and the letters before and after it back in the order of the author", async () => {
+  const { frame } = await openChapterEditor("StoryOS exact-dist undo order", "Undo Order Novel");
+  const root = appRoot(frame);
+  const editor = manuscriptEditor(root, applicationWindow(frame));
+  const shown = () => [root.querySelector("[data-chapter-title]")?.textContent?.trim(), manuscriptBody(editor)];
+  const title = shown()[0]!;
+  editor.focus();
+  focusManuscriptEnd(editor, applicationWindow(frame));
+  await applyTrustedInput({ operation: "insert_text", text: "one" });
+  await waitSaved(root);
+  await beginTreeAction(frame.contentDocument!, "li[data-chapter-id]", "[data-begin-rename-chapter]");
+  root.querySelector<HTMLButtonElement>("[data-begin-rename-chapter]")!.click();
+  await expect.poll(() => root.querySelector('form[data-rename-chapter] input[name="chapter-title"]')).not.toBeNull();
+  const input = root.querySelector<HTMLInputElement>('form[data-rename-chapter] input[name="chapter-title"]')!;
+  input.value = "New title";
+  input.form!.requestSubmit();
+  await expect.poll(shown).toEqual(["New title", "one"]);
+  await expect.poll(() => root.querySelector('nav[aria-label="稿件目录"]:not([aria-busy])')).not.toBeNull();
+  editor.focus();
+  focusManuscriptEnd(editor, applicationWindow(frame));
+  await applyTrustedInput({ operation: "insert_text", text: "two" });
+  await expect.poll(shown).toEqual(["New title", "onetwo"]);
+  await waitSaved(root);
+  for (const expected of [["New title", "one"], [title, "one"], [title, ""]]) {
+    await applyTrustedInput({ operation: "undo_latest_author_action" });
+    await expect.poll(shown, { timeout: 10_000 }).toEqual(expected);
+    await waitSaved(root);
+  }
 });

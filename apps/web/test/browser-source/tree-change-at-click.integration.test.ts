@@ -114,7 +114,7 @@ function answer(command: Command, input: Input, end: End, volumes: Volume[], mov
     "delete-chapter": { ...deleteChapterFixture.effect, chapter_id: command.id, volume_id: VOLUME },
     "delete-volume": { ...deleteVolumeFixture.effect, volume_id: command.id },
   }[command.schema];
-  return jsonResponse({ effect: { ...effect, tree_revision: "4" } });
+  return jsonResponse({ receipt: updateChapterFixture.receipt, effect: { ...effect, tree_revision: "4" } });
 }
 
 const TREE_SENTENCES = "[data-rename-chapter-error], [data-rename-volume-error], [data-create-chapter-error], [data-create-volume-error]";
