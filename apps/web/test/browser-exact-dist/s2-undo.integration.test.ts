@@ -136,10 +136,11 @@ it("takes a rename and the letters before and after it back in the order of the 
   input.form!.requestSubmit();
   await expect.poll(shown).toEqual(["New title", "one"]);
   await expect.poll(() => root.querySelector('nav[aria-label="稿件目录"]:not([aria-busy])')).not.toBeNull();
-  await applyTrustedInput({ operation: "click_block_end", block: 0 });
+  editor.focus();
+  focusManuscriptEnd(editor, applicationWindow(frame));
   await applyTrustedInput({ operation: "insert_text", text: "two" });
+  await expect.poll(shown).toEqual(["New title", "onetwo"]);
   await waitSaved(root);
-  expect(shown()).toEqual(["New title", "onetwo"]);
   for (const expected of [["New title", "one"], [title, "one"], [title, ""]]) {
     await applyTrustedInput({ operation: "undo_latest_author_action" });
     await expect.poll(shown, { timeout: 10_000 }).toEqual(expected);

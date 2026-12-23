@@ -369,9 +369,10 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
     workspace.server.undoElsewhere();
   }, ["Base"]],
   ["an action of another tab after a rename", async (workspace) => {
+    await typed(workspace, 0, "a");
     await renameB(workspace);
     workspace.server.act("tree", () => { workspace.server.texts[CHAPTER_B]!.title = "Chapter B?"; });
-  }, ["Chapter B?", "Chapter B"]],
+  }, ["Chapter B?", "Chapter B", "Base"]],
   ["a Rejection after a rename", async (workspace) => {
     await typed(workspace, 0, "a");
     await renameB(workspace);
@@ -406,6 +407,9 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
     await expect.poll(() => [workspace.saveState(), workspace.footer()]).toEqual(["saved", ""]);
   }
   expect(presses).toEqual(expected);
+  // Only an act of the Server needs an Author Undo. A Rejection refuses the one for the rename before it.
+  expect(count(workspace, UNDO)).toBe(expected.filter((shown) => shown.startsWith("Chapter")).length
+    + (_name === "a Rejection after a rename" ? 1 : 0));
 });
 
 it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
@@ -450,12 +454,12 @@ it("keeps the redo after a rename that changes nothing, and has no act for it", 
   expect(count(workspace, UNDO)).toBe(0);
 });
 
-it.each([["before", ["Chapter B!", "Base"]], ["after", ["Chapter B", "Basea"]]] as const)(
+it.each([["after", ["Chapter B!", "Base"]], ["before", ["Chapter B", "Basea"]]] as const)(
   "waits for the open save when the Server took it %s a rename", async (order, [title, text]) => {
   const workspace = await start();
   const { server } = workspace;
   // The save goes out first. Its answer comes after the answer of the rename.
-  if (order === "before") server.hold(AUTHOR_EDITS);
+  if (order === "after") server.hold(AUTHOR_EDITS);
   else server.holdAnswer(AUTHOR_EDITS);
   await end(0);
   await userEvent.keyboard("a");
@@ -481,7 +485,9 @@ it("knows that a rename went back also when a letter comes before the answer", a
   await saved(workspace, "Basea\nSecondx\nThird");
   await undo();
   await saved(workspace, "Base\nSecondx\nThird");
+  // The answer closed the rename, so the next step goes at the key.
   await undo();
+  expect(body(workspace)).toBe("Base\nSecond\nThird");
   await saved(workspace, "Base\nSecond\nThird");
   expect([titleB(workspace), count(workspace, UNDO)]).toEqual(["Chapter B", 1]);
 });
