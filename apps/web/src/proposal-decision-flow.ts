@@ -21,12 +21,21 @@ export function decisionLockName(workspace: EditorReadyState, proposalId: string
 }
 
 /**
+ * One decision call of the page, also after the end of the display that started it (#2562). A Chapter switch is refused
+ * while it `waits`. A Withdrawal is `released` when its record is stored. An Acceptance or a Rejection is `answered` when
+ * its locked call ended, and the page can then open again before the call is `ended`.
+ */
+export type PageDecisionCall = { readonly proposalId: string;
+  readonly phase: "waits" | "released" | "answered" | "ended"; readonly end: () => void };
+
+/**
  * The wait of one call of a decision on a 429 of its Command Challenge (#2188). `waiting` is true from the 429 until
  * the next Challenge request starts. The flow sets `cancelled` when the call ends by the cancel of `admission`, so the
- * display reads that mark and not the value that the call threw (#2188 rule 4). `recorded` tells that the call has its
- * stored record (#2541).
+ * display reads that mark and not the value that the call threw (#2188 rule 4). `released` tells that no
+ * Chapter switch is refused for the call from now on: an Acceptance or a Rejection ended, or a Withdrawal has its stored
+ * record (#2541, #2562).
  */
-export type DecisionWait = { admission: ChallengeAdmissionWait; waiting?: (on: boolean) => void; recorded?: () => void;
+export type DecisionWait = { admission: ChallengeAdmissionWait; waiting?: (on: boolean) => void; released?: () => void;
   cancelled?: true };
 /** The display cancelled the wait of the call. The call sent nothing more and wrote nothing (#2188 rule 4). */
 export class DecisionWaitCancelled extends Error {
@@ -193,14 +202,21 @@ async function locked<T>(kind: DecisionKind, target: DecisionTarget, action: () 
   if (globalThis.navigator?.locks === undefined) {
     throw new Error(`Protected ${kind.word} transport lock is unavailable`);
   }
-  return navigator.locks.request(decisionLockName(target.workspace, target.proposalId), action);
+  try {
+    return await navigator.locks.request(decisionLockName(target.workspace, target.proposalId), action);
+  } finally {
+    target.wait?.released?.();
+  }
 }
 
 function decide(kind: DecisionKind, target: DecisionTarget, values: DecisionValues): Promise<DecisionResponse> {
   return locked(kind, target, () => decideLocked(kind, target, values));
 }
 
-/** Sends again the one stored decision of this kind of the Proposal. The read of the flight is inside the lock. */
+/**
+ * Sends again the one stored decision of this kind of the Proposal. The read of the flight is inside the lock. The check
+ * of the page can settle the flight with no lock, so a retry never makes a new flight.
+ */
 function retry(kind: DecisionKind, target: DecisionTarget): Promise<DecisionResponse> {
   return locked(kind, target, async () => {
     const prefix = `${decisionPrefix(kind.command)}:${target.workspace.partition.journal_partition_id}:${target.proposalId}:`;
@@ -217,7 +233,7 @@ function retry(kind: DecisionKind, target: DecisionTarget): Promise<DecisionResp
     const input = decisionInput(flight);
     return decideLocked(kind, target, { proposalRevisionId: input.proposal_revision_id,
       operationIds: decisionMembers(flight.author_visible_decision_ref),
-      validationReceiptId: input.validation_receipt_id, targetRevisionIds: input.target_revisions });
+      validationReceiptId: input.validation_receipt_id, targetRevisionIds: input.target_revisions }, flight);
   });
 }
 
@@ -244,19 +260,20 @@ class UnknownDelivery extends Error {
   }
 }
 
-async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: DecisionValues):
+/** `given` is the flight of a retry. With no `given`, a decision with no flight makes one. */
+async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: DecisionValues, given?: DecisionFlight):
   Promise<DecisionResponse> {
   const { workspace } = target;
   const partition = workspace.partition;
   const key = `${decisionPrefix(kind.command)}:${partition.journal_partition_id}:${target.proposalId}:${values.proposalRevisionId}:${values.operationIds.join(",")}`;
-  let flight = await readFlight(workspace.database, key);
+  let flight = given ?? await readFlight(workspace.database, key);
   if (flight !== undefined && flight.command_kind !== kind.command) throw new Error(kind.unresolved);
   // The one read of the stored form of b277a50e for an HTTP error answer with no proof: the flight `known_problem`
   // with a `problem` (b277a50e wrote the two together). That answer proves nothing, so the flight becomes
   // `delivery_unknown` with no `problem` before each other step, and its group follows it (#2186 rule 4).
   if (flight !== undefined && (flight.settlement as string) === "known_problem") {
-    const { problem: _problem, ...stored } = flight as DecisionFlight & { problem?: unknown };
-    flight = { ...stored, settlement: "delivery_unknown" };
+    const { problem: _problem, ...known } = flight as DecisionFlight & { problem?: unknown };
+    flight = { ...known, settlement: "delivery_unknown" };
     await writeFlight(workspace.database, flight);
   }
   // The read validates the Journal before a new flight writes to it (#2183 rule 8).
@@ -282,7 +299,6 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
     });
     journal = await readAcceptanceJournal(workspace);
   }
-  target.wait?.recorded?.();
   const input = decisionInput(flight);
   const group = journal.groups.find((item) => item.journal_submission_group_id
     === flight.journal_submission_group_id);

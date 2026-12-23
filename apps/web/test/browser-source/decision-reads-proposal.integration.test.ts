@@ -250,6 +250,35 @@ it.each(DECISIONS)("sends %s with a current read as before, with no read before 
   });
 });
 
+// Row 3 of issue 2562. The Proposal keeps its Revision, so the list does not tell that the earlier read is old.
+it.each([
+  { control: "reject", kind: "resolved", planned: rejected({ kind: "resolved" }) },
+  { control: "accept", kind: "refused", planned: accepted({ kind: "refused", reason: "stale_authoritative_head" }) },
+  { control: "reject", kind: "refused", planned: rejected({ kind: "refused", reason: "wrong_admission" }) },
+  { control: "withdraw", kind: "refused", planned: withdrawn({ kind: "refused", reason: "wrong_admission" }) },
+] as const)("shows no ended part again by a read from before the $kind answer of $control", async ({ control, kind, planned }) => {
+  await withCards(control, async (view) => {
+    const parts = () => [...view.tab.host.querySelectorAll(".block-proposal")]
+      .map((card) => card.getAttribute("data-proposal-operation-id"));
+    const earlier = view.fake.current();
+    await click(control);
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    view.fake.holdProposalRead();
+    await view.report(ID);
+    await expect.poll(view.fake.heldProposalReads).toBe(1);
+    // After a refusal, the other part ended: another tab rejected it.
+    if (kind === "refused") view.fake.change((proposal) => ({ ...proposal, ...ended(proposal, 1) }) as Proposal);
+    view.fake.releaseAnswers();
+    await view.ended();
+    view.fake.releaseRead(0, earlier);
+    await frames(2);
+    view.fake.releaseProposalRead();
+    await frames(2);
+    await view.tab.rerender();
+    await expect.poll(parts).toEqual([PARTS[kind === "resolved" ? 1 : 0]]);
+  }, "independent", { answers: [planned] });
+});
+
 it("shows the result of an Acceptance with the Proposal that the decision read", async () => {
   await withCards("accept", async (view) => {
     await view.listAhead();
@@ -626,7 +655,7 @@ it("ends 撤回 when the page goes away in the save before it, and its read has 
 
 describe("in the full workspace", () => {
   useArrivalWorkspace();
-  const SWITCH_REFUSED = "无法切换章节：请先完成当前输入。";
+  const SWITCH_REFUSED = "无法切换章节：请等这次操作完成。";
   const READ = `GET ${P}/proposals/${PROPOSAL}`;
   const ACCEPTED_REVISION = "018f0000-0000-7001-8000-0000002541f1";
 

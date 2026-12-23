@@ -143,6 +143,11 @@ export class ProposalReadCache {
     return { read, latest: read };
   }
 
+  /** Takes away a read of a Proposal in flight, whose answer can have the state before a decision (#2562). */
+  discardOpen(proposalId: string) {
+    if (this.entries.get(proposalId)?.done === undefined) this.entries.delete(proposalId);
+  }
+
   /**
    * Applies the two causes of a refresh. A change of `full` (a settled Author Edit, a decision, an Author Undo) reads
    * again each read with an outcome. A new `refreshKey` reads again each Proposal that its reports name, also after an

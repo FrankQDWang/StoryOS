@@ -46,9 +46,13 @@ interface EditorWritingSnapshot {
   readonly undoing: boolean;
 }
 
-/** Why the quiet entry did not run a structural command. */
-/** `earlier_base`: a save found a later Revision, and the editor waits for the catch-up (ADR 0107). */
-export type QuietRefusal = "incomplete_semantic_intent" | "unsettled_input" | "journal_unavailable" | "earlier_base";
+/**
+ * Why the quiet entry did not run a structural command. `earlier_base`: a save found a later Revision, and the editor
+ * waits for the catch-up (ADR 0107). `decision_runs`: a decision on a candidate waits for its answer.
+ * `decision_unconfirmed`: the Journal has a decision with no known result (#2562).
+ */
+export type QuietRefusal = "incomplete_semantic_intent" | "unsettled_input" | "journal_unavailable" | "earlier_base"
+  | "decision_runs" | "decision_unconfirmed";
 
 /** The only owner of the Pending Edit Projection of one current-writer Editor Session (ADR 0046). */
 export interface EditorSessionWritingController {
@@ -83,11 +87,10 @@ export interface EditorSessionWritingController {
    */
   runAfterQuiesce<Result>(condition: "journaled" | "settled", command: (projection: PendingEditProjection) => Promise<Result>)
     : Promise<{ kind: "ran"; result: Result } | { kind: "refused"; reason: QuietRefusal }>;
-  /**
-   * A decision on a candidate starts. `settled` refuses until the returned function tells that the decision has its
-   * stored record, or that it ended with no record (#2541).
-   */
+  /** A decision on a candidate starts. `settled` refuses until the caller calls the returned function (#2541). */
   startDecision(): () => void;
+  /** A decision ended, also one of an earlier editor part, so an open decision in the shown state can be settled (#2562). */
+  decisionEnded(): void;
   /** True during an IME composition, and while captured input waits outside the Journal. */
   hasIncompleteInput(): boolean;
   /** True while the Journal append of a captured input did not end. */
@@ -141,6 +144,10 @@ export class AuthorUndoUnchangedError extends Error {
 const HARD_INPUT: readonly InputOrigin[] = ["composition_confirmation", "paste", "cut", "drop"];
 const STRUCTURAL_INPUT: readonly InputOrigin[] = ["split_block", "join_blocks", "move_block", "retype_block",
   "set_first_line"];
+
+/** True when the Journal has an Acceptance or a Rejection with no result: only it makes the two counts different. */
+const hasOpenDecision = ({ author_edit_unsettled_intent_count: edits, unsettled_intent_count: all }: PendingEditProjection) =>
+  (edits ?? all) !== all;
 
 function candidateKey(edit: CapturedEdit): string | undefined {
   return "kind" in edit && edit.kind === "candidate_selection"
@@ -218,6 +225,7 @@ export function createEditorSessionWritingController({
   let appendedTotal = 0;
   let captured = 0;
   let installs = 0;
+  let decisionEnds = 0;
   let undoGroupId: string | undefined;
   let lastCompletedAt: number | undefined;
   let idleTimer: TimerHandle | undefined;
@@ -612,6 +620,7 @@ export function createEditorSessionWritingController({
   }).catch(fail);
 
   const refresh = async (): Promise<PendingEditProjection> => {
+    const endsBefore = decisionEnds;
     const capturedBefore = captured;
     const installsBefore = installs;
     let projection: PendingEditProjection;
@@ -622,6 +631,8 @@ export function createEditorSessionWritingController({
       if (stopped) return state.projection;
       throw error;
     }
+    // A read that started before the end of a decision can still have the open decision.
+    if (!stopped && decisionEnds !== endsBefore) return refresh();
     // A read that started before newer input or a newer install is stale (ADR 0046).
     if (!stopped && captured === capturedBefore && installs === installsBefore && unjournaled === 0) install(projection);
     return state.projection;
@@ -785,6 +796,8 @@ export function createEditorSessionWritingController({
       if (condition === "settled") await flush();
       await whenIdle();
       if (earlierBase) return { kind: "refused", reason: "earlier_base" };
+      // Before the read of the Journal, which would show the open decision as 需要处理.
+      if (condition === "settled" && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
       if (hasIncompleteInput()) return { kind: "refused", reason: "incomplete_semantic_intent" };
       let projection: PendingEditProjection;
       try {
@@ -796,7 +809,9 @@ export function createEditorSessionWritingController({
       if (hasIncompleteInput() || captured !== capturedBefore || unjournaled > 0) {
         return { kind: "refused", reason: "incomplete_semantic_intent" };
       }
-      if (condition === "settled" && (projection.unsettled_intent_count > 0 || decisions.size > 0)) {
+      if (condition === "settled" && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
+      if (condition === "settled" && hasOpenDecision(projection)) return { kind: "refused", reason: "decision_unconfirmed" };
+      if (condition === "settled" && projection.unsettled_intent_count > 0) {
         return { kind: "refused", reason: "unsettled_input" };
       }
       return { kind: "ran", result: await command(projection) };
@@ -806,15 +821,19 @@ export function createEditorSessionWritingController({
       decisions.add(decision);
       return () => { decisions.delete(decision); };
     },
+    decisionEnded() {
+      decisionEnds += 1;
+      if (!hasOpenDecision(journal)) return;
+      // A later save, decision, or command comes after the read.
+      void enqueue(async () => { await refresh().catch(() => {}); });
+    },
     hasIncompleteInput,
     hasUnjournaledInput: () => unjournaled > 0,
     undoInProgress: () => abandonUndo !== undefined,
     chapterTextWaits: () => chapterTextWaits,
     proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,
     canAcceptInput(hardBoundary, candidate) {
-      if (stopped || failed || attention
-        || (journal.author_edit_unsettled_intent_count ?? journal.unsettled_intent_count)
-          !== journal.unsettled_intent_count) return false;
+      if (stopped || failed || attention || hasOpenDecision(journal)) return false;
       const key = candidate === undefined ? undefined : `${candidate.proposalId}:${candidate.operationId}`;
       // A record of a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107).
       if (key !== undefined && chapterTextWaits) return false;

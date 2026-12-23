@@ -889,6 +889,62 @@ it("keeps the settlement of a reconciliation that comes while the second send of
   }
 });
 
+/** The first read of the flights of a Proposal gives its result only at `give`. `reading` tells that it has the result. */
+function holdsFlightRead(target: IDBDatabase) {
+  let read!: () => void;
+  const reading = new Promise<void>((resolve) => { read = resolve; });
+  let give!: () => void;
+  const given = new Promise<void>((resolve) => { give = resolve; });
+  let first = true;
+  const database = new Proxy(target, { get(_target, property) {
+    const value: unknown = Reflect.get(target, property);
+    if (property !== "transaction") return typeof value === "function" ? value.bind(target) : value;
+    return (stores: string | string[], mode?: IDBTransactionMode, options?: IDBTransactionOptions) => {
+      const transaction = target.transaction(stores, mode, options);
+      if (stores !== "metadata" || !first) return transaction;
+      first = false;
+      return { objectStore: () => ({ getAll: (range: IDBKeyRange) => {
+        const request = transaction.objectStore("metadata").getAll(range);
+        const held: { result?: unknown; error: null; onsuccess?: () => void } = { error: null };
+        request.onsuccess = () => {
+          held.result = request.result;
+          read();
+          void given.then(() => held.onsuccess?.());
+        };
+        return held;
+      } }) };
+    };
+  } });
+  return { database, reading, give: () => { give(); } };
+}
+
+it("sends nothing at a retry whose Acceptance the check of the page settles after the retry read it (#2562)", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  try {
+    const { workspace } = test;
+    const kind = KINDS.Acceptance;
+    const server = fakeServer(workspace);
+    server.script({ command: ["lost", "lost"] }, kind);
+    await run(kind, workspace, server.fetchImpl, {}).catch(() => undefined);
+    const [flight] = await flights(workspace);
+    const from = server.sent.length;
+    const { database, reading, give } = holdsFlightRead(workspace.database);
+    const retry = run(kind, { ...workspace, database }, server.fetchImpl, { call: "retry" }).then(() => "returns",
+      (error: unknown) => thrown(error));
+    await reading;
+    expect(await reconcileDisplayedAcceptance(workspace, refusedProposal(workspace, flight!),
+      workspace.session.base_snapshot.authoritative_head_revision_id)).toBe("refused");
+    give();
+    expect({ retry: await retry, sent: server.sent.slice(from), flights: await flights(workspace),
+      stored: await stored(workspace, kind), unexpected: server.unexpected }).toEqual({
+      retry: "throws A prior Acceptance decision is unresolved. Reload and inspect its result.", sent: [], flights: [],
+      stored: ["own | refused | delivery delivery_unknown | no flight | attempts connection_lost, connection_lost"],
+      unexpected: [] });
+  } finally {
+    await test.close();
+  }
+});
+
 it("keeps the flight of a new Acceptance attempt when a late reconciliation of the earlier attempt writes its "
   + "refusal (#2183 rule 7)", async () => {
   const test = await openJournalAppendTestWorkspace();
@@ -901,28 +957,7 @@ it("keeps the flight of a new Acceptance attempt when a late reconciliation of t
     const [early] = await flights(workspace) as Extract<DecisionFlight, { command_kind: "acceptProposal" }>[];
     // The view reconciles the earlier attempt with a recorded refusal of its command. The test holds the result of
     // its read of the flight, and gives it after the next attempt.
-    let read!: () => void;
-    const reading = new Promise<void>((resolve) => { read = resolve; });
-    let give!: () => void;
-    const given = new Promise<void>((resolve) => { give = resolve; });
-    const database = new Proxy(workspace.database, { get(target, property) {
-      const value: unknown = Reflect.get(target, property);
-      if (property !== "transaction") return typeof value === "function" ? value.bind(target) : value;
-      return (stores: string | string[], mode?: IDBTransactionMode, options?: IDBTransactionOptions) => {
-        const transaction = target.transaction(stores, mode, options);
-        if (stores !== "metadata") return transaction;
-        return { objectStore: () => ({ getAll: (range: IDBKeyRange) => {
-          const request = transaction.objectStore("metadata").getAll(range);
-          const held: { result?: unknown; error: null; onsuccess?: () => void } = { error: null };
-          request.onsuccess = () => {
-            held.result = request.result;
-            read();
-            void given.then(() => held.onsuccess?.());
-          };
-          return held;
-        } }) };
-      };
-    } });
+    const { database, reading, give } = holdsFlightRead(workspace.database);
     const reconciled = reconcileDisplayedAcceptance({ ...workspace, database }, refusedProposal(workspace, early!),
       workspace.session.base_snapshot.authoritative_head_revision_id);
     await reading;

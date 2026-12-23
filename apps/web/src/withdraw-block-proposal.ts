@@ -91,7 +91,7 @@ function responseMatches(record: WithdrawRecord, response: WithdrawProposalRespo
 
 async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl" | "cryptoImpl"
   | "workspace" | "wait">, record: WithdrawRecord): Promise<WithdrawProposalResponse> {
-  options.wait?.recorded?.();
+  options.wait?.released?.();
   if (record.settlement === "settled" && record.response !== undefined
     && responseMatches(record, record.response)) return record.response;
   let current = record;

@@ -740,9 +740,9 @@ it.each([
       }, { two: true });
   });
 
-// ADR 0123: the stored command of an independent group has one Operation, but the status line cannot read it, so its
-// retry shows the page of `main` at the click. The other Block never shows its candidate as accepted.
-it("shows the page of the click of main at the retry of the status line of an independent group", async () => {
+// ADR 0123: the stored command of an independent group has one Operation. The retry of the status line shows its accepted
+// form, and the other Block never shows its candidate as accepted. The card of the other Operation has no retry.
+it("shows the accepted form of the stored Operation at the retry of the status line of an independent group", async () => {
   const reopen = heldReopen();
   await withDisplay((workspace) => twoOperations(workspace, "independent"),
     [accepted("lost"), accepted("lost"), accepted({ kind: "applied" })], async (view, fake) => {
@@ -751,7 +751,7 @@ it("shows the page of the click of main at the retry of the status line of an in
       fake.release();
       // The cards, their controls, and the input show in effects after the status line (issue 2313).
       await expect.poll(() => acceptPage(view)).toEqual({ ...ACCEPT_UNCONFIRMED, cards: [ID, ID],
-        controls: [[ID, "重试接受"], [ID, "重试接受"]], texts: ["Base", "Second"] });
+        controls: [[ID, "重试接受"]], texts: ["Base", "Second"] });
       const before = acceptPage(view);
       const second = [blockTexts(view)[1]];
       const record = new MutationObserver(() => {
@@ -771,7 +771,8 @@ it("shows the page of the click of main at the retry of the status line of an in
       await expect.poll(() => acceptPage(view)).toMatchObject({ editable: "true", texts: [CANDIDATE, "Second"] });
       record.disconnect();
       expect({ atRetry, held: view.tab.host.querySelector("[data-accepted-text]"), second, commands: answered(fake) })
-        .toEqual({ atRetry: { ...before, controls: [] }, held: null, second: ["Second"], commands: 3 });
+        .toEqual({ atRetry: { ...before, cards: [ID], controls: [], statuses: [[ID, ACCEPTED, []]],
+          texts: [CANDIDATE, "Second"] }, held: null, second: ["Second"], commands: 3 });
     }, { two: true, onAccepted: reopen.onAccepted });
 });
 
