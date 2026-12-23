@@ -424,7 +424,7 @@ function candidateTransport(scenario: ReturnType<typeof createBrowserScenario>, 
       commandDigest: await digestApplyAuthorEdit(request as never),
       idempotencyKey: requestHeaders(init).get("idempotency-key")!, commandId: createJournalUuid(),
       authorCommandAdmissionId: createJournalUuid(), receiptId: createJournalUuid(), priorRevisionId: head });
-    if (target === undefined && firstNoEffect && edits === 1) {
+    if (firstNoEffect && edits === 1) {
       await hold?.();
       const answer = await response();
       return jsonResponse({ ...answer, effect: { kind: "no_effect", reason: "content_unchanged" },
@@ -490,6 +490,32 @@ it("retires a group that revised a Proposal at the next input, with a closed bou
       groups: [...seen.groups.keys()], fences: [...seen.fences.keys()],
     }));
     expect((await retainedHistory(workspace)).records[0]?.author_edit_unit).toBeDefined();
+    expect(unexpected).toEqual([]);
+  } finally {
+    workspace.database.close();
+    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    await deleteJournal(scenario.journalName);
+  }
+});
+
+it("retires a candidate group whose text the Server has already at the next input (#2569)", async () => {
+  const scenario = createBrowserScenario();
+  const text = { body: "Base" };
+  const { fetchImpl, unexpected } = candidateTransport(scenario, () => text.body, { firstNoEffect: true });
+  await deleteJournal(scenario.journalName);
+  const workspace = await openWorkspace(scenario, fetchImpl);
+  try {
+    // One save has a letter and its deletion, so the Server has the text already.
+    const undoGroupId = createJournalUuid();
+    await appendAuthorEdit(workspace, candidateEdit(REVISIONS[0], "Candidate", "!", { undoGroupId }));
+    await appendAuthorEdit(workspace, { ...candidateEdit(REVISIONS[0], "Candidate!", "", { undoGroupId }),
+      from: 9, resultingBody: "Candidate" });
+    expect(await submitOnePendingAuthorEdit({ workspace, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto }))
+      .toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
+    await typeRun(workspace, text, 1, 1);
+    const continued = await readJournalSnapshot(workspace);
+    expect([continued.records.length, continued.groups.length, continued.workingBoundary?.last_sequence])
+      .toEqual([1, 0, 2]);
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
