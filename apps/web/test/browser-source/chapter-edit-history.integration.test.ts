@@ -593,6 +593,10 @@ it("keeps a step of the text when a letter comes before the text of an Author Un
   server.holdAnswer(UNDO);
   await undo();
   await expect.poll(() => server.isHeld(UNDO)).toBe(true);
+  // The answer takes the act off the list, and the text of the Undo is still on its way.
+  server.hold(SESSION_READ);
+  server.release(UNDO);
+  await expect.poll(() => server.isHeld(SESSION_READ)).toBe(true);
   server.hold(AUTHOR_EDITS);
   await end(1);
   await userEvent.keyboard("z");
@@ -601,7 +605,7 @@ it("keeps a step of the text when a letter comes before the text of an Author Un
   await undo();
   expect(body(workspace)).toBe("First new.\nSecond\nThirdw");
   await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
-  server.release(UNDO);
+  server.release(SESSION_READ);
   server.release(AUTHOR_EDITS);
   // The page opens again on the later Revision. This fake gives it the same Editor Session, so the save state is not read.
   await expect.poll(() => [cards(), body(workspace), server.texts[CHAPTER]!.body])
