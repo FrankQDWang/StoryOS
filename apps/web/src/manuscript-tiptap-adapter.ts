@@ -666,12 +666,6 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
       keypress: (view: EditorView) => cardButtonFocused(view.dom),
       paste: keptFromText,
       beforeinput: (view: EditorView, event: Event) => {
-        // The browser has one undo list for the page. Its undo and redo come here from each place of the focus and from
-        // its Edit menu, and they never change the manuscript (#2555).
-        if (event instanceof InputEvent && event.inputType.startsWith("history")) {
-          event.preventDefault();
-          return true;
-        }
         if (keptFromText(view, event)) return true;
         if (!(event instanceof InputEvent) || event.isComposing) return false;
         const deletion = event.inputType.startsWith("delete");

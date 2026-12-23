@@ -78,7 +78,7 @@ import { ProjectDeleteDialog } from "./project-delete-dialog.tsx";
 import { isProjectDeleted, onProjectDeleted } from "./project-deleted.ts";
 import { SkippedCurrentChapterError, UnknownCurrentChapterResultError, setOwnedCurrentChapter }
   from "./set-current-chapter.ts";
-import { navigateProposal, type ProposalDestination, type ProposalFocus, type ProposalNavigation }
+import { navigateProposal, navigationRuns, type ProposalDestination, type ProposalFocus, type ProposalNavigation }
   from "./proposal-navigation.ts";
 import { ProjectSettingsLink } from "./project-settings.tsx";
 import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx";
@@ -174,6 +174,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   shownWork: ShownWork;
   /** Reports a decision call from its start, and gives its end. It lives longer than each editor part (#2425). */
   decisionCall: () => () => void;
+  /** True while a decision call of the page waits for its answer, also one of an earlier Chapter. */
+  decisionRuns: boolean;
   onStatus: (status: ProjectEditorStatus) => void;
   /** An Author Undo reversed a command of the manuscript tree. */
   onUndoTree: () => void;
@@ -429,6 +431,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         handle={editor}
         shownWork={shownWork}
         decisionCall={decisionCall}
+        decisionRuns={decisions > 0}
         copies={copies}
         handOverStore={handOverStore}
         caretStore={caretStore}
@@ -445,8 +448,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, decisionCall, onStatus,
-  onUndoTree,
+  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, decisionCall,
+  decisionRuns, onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
   handOverStore, caretStore, waitingStore, placeStore, activityStore, requestRecord,
@@ -454,6 +457,8 @@ function ProjectEditorView({
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
   const switchGenerationRef = useRef(0);
   const structureInFlightRef = useRef(false);
+  // True while the page opens the Chapter that an Author Undo gave.
+  const undoOpensRef = useRef(false);
   const currentChapterId = state.project.project.open.kind === "current_chapter"
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
@@ -1453,10 +1458,17 @@ function ProjectEditorView({
           onUndoCurrentChapter={(chapterId) => {
             // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
             if (chapterId === currentChapterId) return;
-            void reopen(chapterId).then(onReopened);
+            undoOpensRef.current = true;
+            // The new editor shows before the flag ends, so no key reaches the earlier one after it.
+            void (chapterId !== null ? reopen(chapterId) : openControlledProject({ baseUrl,
+              projectId: state.project.project.project_id, fetchImpl, cryptoImpl }))
+              .then((next) => { flushSync(() => { onReopened(next); }); })
+              .finally(() => { undoOpensRef.current = false; });
           }}
           onUndoTree={onUndoTree}
-          commandRuns={() => structureInFlightRef.current || treeChanges.waits()}
+          undoOpens={() => undoOpensRef.current}
+          commandRuns={() => structureInFlightRef.current || decisionRuns || treeChanges.waits()
+            || navigationRuns(proposalNavigation)}
           blocks={editorBlocks}
           arrival={handOver}
           initialSelection={handOver === undefined ? caret?.selection : handOver.selection()}

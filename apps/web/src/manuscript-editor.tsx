@@ -81,13 +81,15 @@ export interface ManuscriptEditorProps {
   /** The writing controller of the current-writer Editor Session. */
   writing?: EditorSessionWritingController | undefined;
   onCandidateSettled?: (proposalId?: string) => void;
-  /** Receives the Current Chapter after an Author Undo compensation. */
-  onUndoCurrentChapter?: (chapterId: string) => void;
+  /** Receives the Current Chapter after an Author Undo compensation, or `null` when the Project has no Chapter. */
+  onUndoCurrentChapter?: (chapterId: string | null) => void;
+  /** True while the page opens the Chapter that an Author Undo gave. No Author Undo starts then. */
+  undoOpens?: (() => boolean) | undefined;
   /** An Author Undo reversed a command of the manuscript tree. */
   onUndoTree?: (() => void) | undefined;
   /**
-   * True while a command of the tree or a Chapter switch runs. The Undo key outside the editor then starts no Author
-   * Undo: it could reverse an earlier action than that command, or conflict with it (#2555).
+   * True while a command of the tree, a decision, a Chapter switch, or the opening of a candidate runs. The Undo key
+   * outside the editor then starts no Author Undo: it could reverse an earlier action or conflict with it (#2555).
    */
   commandRuns?: (() => boolean) | undefined;
   onAcceptProposal?: (target: DecisionTarget) => void;
@@ -154,7 +156,7 @@ export function ManuscriptEditor({
   openCandidates = noCandidates,
   editable,
   writing,
-  onCandidateSettled, onUndoCurrentChapter, onUndoTree, commandRuns,
+  onCandidateSettled, onUndoCurrentChapter, onUndoTree, undoOpens, commandRuns,
   focusProposal, focusPlace, onPlaceShown, marksLanding = true,
   onAcceptProposal,
   onRejectProposal,
@@ -359,10 +361,14 @@ export function ManuscriptEditor({
   onAuthorUndoRef.current = () => {
     const current = writingRef.current;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105).
-    if (editor === null || current === undefined || arrivalRef.current !== undefined) return true;
-    void current.undo().then((outcome) => {
-      if (outcome !== undefined) onCandidateSettledRef.current?.(outcome.proposalId);
-      if (outcome?.treeChanged === true) onUndoTreeRef.current?.();
+    if (editor === null || current === undefined || arrivalRef.current !== undefined || undoOpens?.() === true) {
+      return true;
+    }
+    void current.undo(() => { onUndoTreeRef.current?.(); }).then((outcome) => {
+      // A Project with no Chapter has no candidate to read.
+      if (outcome !== undefined && outcome.currentChapterId !== null) {
+        onCandidateSettledRef.current?.(outcome.proposalId);
+      }
       if (outcome?.currentChapterId !== undefined) onUndoCurrentChapterRef.current?.(outcome.currentChapterId);
     });
     return true;
@@ -376,7 +382,8 @@ export function ManuscriptEditor({
       const key = pageUndoKey(editor.view, event);
       if (key === undefined) return;
       event.preventDefault();
-      if (key === "undo" && editor.isEditable && !workspaceCovered() && commandRunsRef.current?.() !== true) {
+      if (key === "undo" && !event.repeat && editor.isEditable && !workspaceCovered()
+        && commandRunsRef.current?.() !== true) {
         onAuthorUndoRef.current();
       }
     };

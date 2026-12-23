@@ -51,6 +51,10 @@ export async function installAuthoritativeBaseSnapshot(
   });
 }
 
+/** True when the Undo removed the only Chapter of the Project. */
+const leavesNoChapter = (answer: UndoLatestAuthorActionResponse): boolean =>
+  "project" in answer && answer.project.open.kind === "empty";
+
 export async function undoOwnedLatestAuthorAction(options: {
   workspace: EditorReadyState;
   /** The projection that the editor shows when the Undo starts. */
@@ -61,6 +65,8 @@ export async function undoOwnedLatestAuthorAction(options: {
   isCurrent: () => boolean;
   challengeAdmission: ChallengeAdmissionWait;
   onChallengeWait: () => void;
+  /** The Server answered the Undo. The read of the Editor Session after the answer did not start. */
+  onAnswer?: (answer: UndoLatestAuthorActionResponse) => void;
 }): Promise<UndoLatestAuthorActionResponse | undefined> {
   if (options.projection.save_state !== "saved") {
     throw new Error("Author Undo requires a settled Editor Session");
@@ -92,19 +98,21 @@ export async function undoOwnedLatestAuthorAction(options: {
     idempotencyKey: uuidV7(options.cryptoImpl),
     correlationId: uuidV7(options.cryptoImpl),
   };
-  try {
+  const submit = async () => {
     const settled = await submitUndo(options, frontier, expectedHead, flight);
-    if (settled.effect.kind === "compensated" || settled.effect.kind === "reversal_required") {
+    options.onAnswer?.(settled);
+    // A Project with no Chapter has no text for the Editor Session.
+    if (settled.effect.kind === "reversal_required"
+      || settled.effect.kind === "compensated" && !leavesNoChapter(settled)) {
       await refreshSessionAfterCompensation(options);
     }
     return settled;
+  };
+  try {
+    return await submit();
   } catch (error) {
     if (!options.isCurrent() || historicalAcknowledgementUnavailable(error) || challengeRefused(error)) throw error;
-    const settled = await submitUndo(options, frontier, expectedHead, flight);
-    if (settled.effect.kind === "compensated" || settled.effect.kind === "reversal_required") {
-      await refreshSessionAfterCompensation(options);
-    }
-    return settled;
+    return await submit();
   }
 }
 
