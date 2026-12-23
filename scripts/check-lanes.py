@@ -509,8 +509,11 @@ def stop(lanes, token):
     the stop: the runner reaped its leader. Return False when a process or a Docker resource is not verified as
     ended.
     """
+    # A signal that comes during the change to "ignore" gives a traceback in the output of Python (issue 2537).
+    signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
     for stop_signal in STOP_SIGNALS:
         signal.signal(stop_signal, signal.SIG_IGN)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
     leaders = {lane.process.pid for lane in lanes if lane.process.returncode is None}
     stopped = True
 

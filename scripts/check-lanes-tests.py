@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 import uuid
 
 ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
@@ -296,6 +297,28 @@ class FunctionTests(unittest.TestCase):
             self.assertLessEqual(len(running), 2, lane.name)
         # The lane without a browser starts while the third browser lane waits.
         self.assertLess(lanes[3].started, lanes[2].started)
+
+    def test_the_stop_blocks_its_signals_while_it_changes_their_handlers(self):
+        module, blocked, change = runner_module(), [], signal.signal
+        module.remove_run_resources = lambda _token: True
+
+        def mask():
+            return signal.pthread_sigmask(signal.SIG_BLOCK, []) & set(module.STOP_SIGNALS)
+
+        def observed(number, handler):
+            blocked.append(mask())
+            return change(number, handler)
+
+        handlers = {number: signal.getsignal(number) for number in module.STOP_SIGNALS}
+        try:
+            with unittest.mock.patch.object(signal, "signal", observed):
+                self.assertTrue(module.stop([], "token"))
+        finally:
+            for number, handler in handlers.items():
+                signal.signal(number, handler)
+        self.assertEqual(blocked, [set(module.STOP_SIGNALS)] * len(module.STOP_SIGNALS))
+        # The commands that the stop starts get the mask of the runner, so no signal stays blocked.
+        self.assertEqual(mask(), set())
 
     def test_a_lane_that_does_not_end_in_the_time_limit_fails_the_run(self):
         # The lane and its child in a new session do not obey SIGTERM, as the Vitest run of issue 1728. Each writes
