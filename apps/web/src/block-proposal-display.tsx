@@ -12,6 +12,7 @@ import type { HeldBlock } from "./accepted-at-click.ts";
 import type { OpenCandidate } from "./candidate-input-rule.ts";
 import { paragraphsEqual } from "./manuscript-doc.ts";
 import { editorParagraphs } from "./chapter-copies.ts";
+import type { ChapterHistories } from "./chapter-edit-history.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
@@ -75,10 +76,12 @@ export type SuggestionReadPart = "list" | "proposals";
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
   onAccepted, onDecisionEnd, sentenceStore, shownWork, decisionCall, onDecisionPhase, decisionCalls = NO_CALLS, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
-  requestRecord, ...editorProps
+  requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
   requestRecord?: ReplacedVersionsSource | undefined;
+  /** The undo and redo steps of each Chapter. A decision belongs to the Chapter of its Proposal. */
+  histories?: Pick<ChapterHistories, "of" | "proposalChapters"> | undefined;
   scope: ProjectScope;
   chapterId: string;
   authoritativeRevisionId: string;
@@ -317,13 +320,19 @@ export function BlockProposalDisplay({
     setHeld((current) => current.filter((item) => item.token !== token));
     endTakeAway(proposalId, false);
   };
+  /** After a reload the page can retry a decision of an unknown Chapter. No step is from before it then. */
+  const historyOfProposal = (proposalId: string) => {
+    if (histories === undefined) return editorProps.history;
+    const own = histories.proposalChapters.get(proposalId);
+    return own === undefined ? undefined : histories.of(own).edits;
+  };
   /**
    * An applied answer: the entry keeps only the accepted Operations, and ends at the Revision of the answer. The
    * candidates of the click are not away now, and the references of the other Operations stay.
    */
   const appliedHeld = (token: number | undefined, response: AcceptProposalResponse) => {
     if (response.effect.kind !== "applied") return;
-    editorProps.history?.decided(response.effect.author_action_sequence);
+    historyOfProposal(response.receipt.proposal_id)?.decided(response.effect.author_action_sequence);
     const { revision_id: revisionId } = response.effect.authoritative_revision;
     const accepted = response.receipt.selected_operation_ids;
     const applied = { shownRevisionId: shownRevision.current, revisionId };
@@ -458,6 +467,8 @@ export function BlockProposalDisplay({
     callEnd.current = decisionCallRef.current?.(proposalId);
     if (callEnd.current !== undefined) ownCalls.current.add(callEnd.current);
     release.current = editorProps.writing?.startDecision();
+    const own = reads.find(({ locator }) => locator.proposalId === proposalId)?.proposal?.chapter_id;
+    if (own !== undefined) histories?.proposalChapters.set(proposalId, own);
     setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
     acceptingRef.current = true;
     setAccepting(proposalId);
@@ -550,7 +561,8 @@ export function BlockProposalDisplay({
   onSuggestionListRef.current = onSuggestionList;
   const onSuggestionReadsRef = useRef(onSuggestionReads);
   onSuggestionReadsRef.current = onSuggestionReads;
-  const [suggestionList, setSuggestionList] = useState<{ heads: readonly string[] | undefined; refreshKey: number }>();
+  const [suggestionList, setSuggestionList] = useState<{ heads: readonly string[] | undefined; refreshKey: number;
+    start: number }>();
   useEffect(() => {
     let active = true;
     const record = startSuggestionReadRef.current?.();
@@ -563,7 +575,8 @@ export function BlockProposalDisplay({
       onSuggestionReadsRef.current?.("list", next.kind === "failed");
       setOpenList((current) => canonical(current) === canonical(next) ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
-      setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey });
+      setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey,
+        start: listStart });
       if (next.kind === "listed" && next.complete) {
         setShownListStart(listStart);
         setListChapter(listChapterId);
@@ -623,6 +636,19 @@ export function BlockProposalDisplay({
   }, [scope.owner_user_id, scope.project_id, chapterId, locatorKey, refreshKey,
     settlementRefresh, settlements, listHeads, readAgainCount, outcome.count,
     editorProps.baseUrl, editorProps.fetchImpl]);
+  /** The last list read and the last Proposal reads ended, also when one failed. */
+  const readsEnded = () => suggestionList?.start === listReadStarts.current && shownReadStart === proposalReadStarts.current;
+  // An Author Undo waits here until the page has its candidates. Each entry has the last list read before that Undo.
+  const readWaits = useRef<{ list: number; end: () => void }[]>([]);
+  useEffect(() => {
+    if (!readsEnded()) return;
+    readWaits.current = readWaits.current.filter(({ list, end }) => {
+      if (list === listReadStarts.current) return true;
+      end();
+      return false;
+    });
+  });
+  useEffect(() => () => { for (const { end } of readWaits.current) end(); }, []);
 
   useEffect(() => {
     let active = true;
@@ -1175,6 +1201,8 @@ export function BlockProposalDisplay({
       await onAccepted(true);
       return;
     }
+    historyOfProposal(response.receipt.proposal_id)?.rejected(response.receipt.proposal_id,
+      response.receipt.selected_pending_operation_ids);
     settleOperations(response.receipt.proposal_id, response.receipt.proposal_revision_id,
       response.receipt.selected_pending_operation_ids);
     setSettlementRefresh((value) => value + 1);
@@ -1317,7 +1345,7 @@ export function BlockProposalDisplay({
     },
     refresh: () => setSettlementRefresh((value) => value + 1),
     withdrawn: (proposalId: string, action: string | null) => {
-      editorProps.history?.decided(action);
+      historyOfProposal(proposalId)?.decided(action);
       settleOperations(proposalId, undefined, "*");
     },
     // A withdrawal opens the Project with each check of the first open, as before #1875.
@@ -1405,7 +1433,10 @@ export function BlockProposalDisplay({
               ? current : [...current, proposalId]);
           }
           setSettlementRefresh((value) => value + 1);
+          return new Promise((end) => { readWaits.current.push({ list: listReadStarts.current, end }); });
         }}
+        candidatesRest={() => readsEnded() && openList.kind === "listed" && openList.locators.every((item) =>
+          reads.some(({ proposal }) => proposal?.proposal_id === item.proposalId))}
         onAcceptProposal={acceptDisplayed} onRejectProposal={rejectDisplayed}
         onWithdrawProposal={withdrawDisplayed}
         onCopyProposal={copyDisplayed} />
