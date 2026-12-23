@@ -415,10 +415,11 @@ async fn a_save_that_does_not_take_back_what_it_names_is_an_ordinary_edit() {
     for (case, base) in [
         ("another text", 0x5b80),
         ("a structure change between", 0x5ba0),
+        ("an edit of another Chapter between", 0x5c80),
         ("an action that is not open", 0x5bc0),
         ("an action that does not exist", 0x5be0),
     ] {
-        let (mut page, _chapter_b) = Page::open(&store, &admin, base).await;
+        let (mut page, chapter_b) = Page::open(&store, &admin, base).await;
         let (first, _) = page.save((0, 0, "a"), None).await;
         let change = if case == "another text" {
             (0, 1, "c")
@@ -429,6 +430,16 @@ async fn a_save_that_does_not_take_back_what_it_names_is_an_ordinary_edit() {
         match case {
             "a structure change between" => {
                 page.create_volume().await;
+            }
+            "an edit of another Chapter between" => {
+                let chapter_a = std::mem::replace(&mut page.chapter_id, chapter_b);
+                let head_a = page.head.clone();
+                page.head = chapter_head(&admin, &page.chapter_id).await;
+                edit_in_chapter_of(&admin, &page.editor_session_id, &page.head).await;
+                page.save((0, 0, "b"), None).await;
+                page.chapter_id = chapter_a;
+                page.head = head_a;
+                edit_in_chapter_of(&admin, &page.editor_session_id, &page.head).await;
             }
             "an action that is not open" => {
                 page.save((0, 1, ""), Some(first)).await;
@@ -577,7 +588,7 @@ async fn the_outcome_query_of_a_cut_save_takes_back_what_the_save_names() {
 async fn a_save_never_takes_back_an_action_that_came_at_the_same_time() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    for base in [0x5c80, 0x5ca0, 0x5cc0] {
+    for base in [0x5ca0, 0x5cb0, 0x5cc0] {
         let (mut page, _chapter_b) = Page::open(&store, &admin, base).await;
         let (letter, _) = page.save((0, 0, "a"), None).await;
         let command = page.save_command((0, 1, ""), Some(letter)).await;
@@ -669,6 +680,18 @@ async fn head_candidate(admin: &Client, proposal_id: &str) -> String {
                     (head.proposal_id, head.current_revision_id)
               WHERE head.proposal_id = $1::text::uuid",
             &[&proposal_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0)
+}
+
+async fn chapter_head(admin: &Client, chapter_id: &str) -> String {
+    admin
+        .query_one(
+            "SELECT current_revision_id::text FROM storyos.authoritative_heads
+              WHERE manuscript_object_id = $1::text::uuid",
+            &[&chapter_id],
         )
         .await
         .unwrap()

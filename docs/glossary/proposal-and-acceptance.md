@@ -113,7 +113,7 @@ The Project Scope-local continuous order assigned once to every successfully com
 _Avoid_: UUID order, wall-clock order, mutable action ledger, editor-history index
 
 **Author Undo Frontier**:
-The latest Forward Author Action Sequence that has not been named by a successful Compensation disposition. At most one committed Compensation may name a Forward action; Compensation entries remain in Author Action order for audit but are never themselves undo candidates, while a Reversal Proposal is a new Forward action and does not compensate its source.
+The latest open Author Action Sequence. A Forward action is open while no committed Compensation takes it back. A Compensation names one Forward action, its source, and at most one Compensation names the same source. The Compensation of an Author Undo takes back its source, and the Compensation of a save takes back each open action from its source on ([ADR 0150](../adr/0150-let-a-save-name-the-author-actions-that-it-takes-back.md)). Compensation entries remain in Author Action order for audit but are never themselves undo candidates, while a Reversal Proposal is a new Forward action and does not compensate its source.
 _Avoid_: Maximum Author Action Sequence, compensation of a compensation, redo cursor
 
 **Author Undo Order**:
