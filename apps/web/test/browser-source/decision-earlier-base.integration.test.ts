@@ -122,6 +122,17 @@ it.each(PLACES)("keeps the author in the Chapter after the retry of %s that the 
     }
   });
 
+it.each(CONTROLS)("keeps the author in the Chapter after the retry of %s when another tab only set Chapter B current", async (control) => {
+  const { workspace, find } = await lost(control, false);
+  workspace.server.moveTo(CHAPTER_B);
+  find();
+  await workspace.reload();
+  await expect.poll(() => waits(workspace, control).retry).toBe(1);
+  await retry(control);
+  await expect.poll(() => [workspace.shown().title, workspace.shown().body, cards(), page(workspace), sends(workspace, SWITCH)])
+    .toEqual(["Chapter A", `${control === "accept" ? "First new." : "Base"}\nSecond\nThird`, [], READY, 1]);
+});
+
 it.each(["accept", "reject"] as const)("gives the sentence of %s on a later text also in a page that stayed open", async (control) => {
   const workspace = await open(ONE, (server) => { server.sessionBases = true; });
   elsewhere(workspace);

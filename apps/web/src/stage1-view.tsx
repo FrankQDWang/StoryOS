@@ -121,7 +121,7 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   proposalLocatorStore: Map<string, ProposalLocator[]>;
   onProposalOpened: (state: ControlledProjectState, focus?: ProposalFocus, notice?: string) => void;
   onReopened: (state: ControlledProjectState) => void;
-  onLocalRecoveryContinued: (state: ControlledProjectState) => void;
+  onReopenedAnew: (state: ControlledProjectState) => void;
   /** The title and the revision of the Project, with a waiting rename over them. */
   name: ProjectChange;
   /** The default first line of the paragraphs, with a waiting change over it (ADR 0126). */
@@ -461,7 +461,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
-  state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
+  state, baseUrl, fetchImpl, cryptoImpl, onReopened, onReopenedAnew, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, decisionCall,
   onDecisionPhase, decisionCalls, onStatus, onUndoTree,
   copies,
@@ -734,7 +734,8 @@ function ProjectEditorView({
         placeStore.current = unselected;
       }
       sentenceStore.current = undoSentenceRef.current;
-      onReopened(next);
+      // The input of this editor part ended, so a new one starts, also when the base did not move (#2562).
+      onReopenedAnew(next);
     }
   };
   const catchUp = (chapter?: GetChapterResponse, keepChapter?: true) => {
@@ -1632,7 +1633,7 @@ function ProjectEditorView({
         onContinue={async () => {
           const next = await openControlledProject({ baseUrl,
             projectId: state.project.project.project_id, fetchImpl, cryptoImpl });
-          onLocalRecoveryContinued(next);
+          onReopenedAnew(next);
         }}
       /> : null}
     </>
@@ -2203,7 +2204,7 @@ function Stage1View({
         searchTimers={searchTimers}
         onProposalOpened={(next, focus, notice) => { setProposalFocus(focus); setProposalNotice(notice); take(next); }}
         onReopened={take}
-        onLocalRecoveryContinued={(next) => { take(next); setEditorGeneration((value) => value + 1); }}
+        onReopenedAnew={(next) => { take(next); setEditorGeneration((value) => value + 1); }}
         name={name!}
         paragraphFirstLine={firstLine.shown}
         onProjectActivity={fields.activity}
