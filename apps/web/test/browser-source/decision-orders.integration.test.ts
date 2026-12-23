@@ -8,7 +8,7 @@ import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, RETURN_C, SWIT
   suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
-// Issue 2562: orders of a decision, a Chapter switch, a removal of the tree, and a read of the Proposal.
+// Issue 2562: orders of a decision, a Chapter switch, and a removal of the tree. `decision-reads-proposal` has row 3.
 
 useArrivalWorkspace();
 beforeAll(async () => {
@@ -210,7 +210,7 @@ it.each((["reject", "accept"] as const).flatMap((control) => ["a switch", "a rem
     await userEvent.click(workspace.button(CHAPTER_C));
     await expect.poll(() => workspace.shown().title).toBe("Chapter C");
   });
-it("takes the candidate away in a new part of Chapter A at the answer of its 撤回", async () => {
+it.each(["", ", also after input"])("takes the candidate away in a new part of Chapter A at the answer of its 撤回%s", async (input) => {
   const workspace = await open({ ...ONE, ...RECOVERY });
   await decide(workspace, "withdraw");
   await userEvent.click(workspace.button(CHAPTER_B));
@@ -219,8 +219,12 @@ it("takes the candidate away in a new part of Chapter A at the answer of its 撤
   suggestBlockEdit(workspace.server, { ...ONE, ...RECOVERY });
   await userEvent.click(workspace.button(CHAPTER));
   await expect.poll(() => [workspace.shown().title, cards()]).toEqual(["Chapter A", [FIRST_PART.operation_id]]);
-  await expect.poll(() => element<HTMLButtonElement>("[data-proposal-withdraw]")?.disabled ?? true).toBe(true);
-  expect(retries()).toBe(0);
+  if (input !== "") {
+    // The save reads the Journal, the list, and the Proposal again, and the call still waits.
+    await takesInput(workspace);
+    expect([cards(), [...document.querySelectorAll(".block-proposal button:not(:disabled)")].map((button) => button.textContent)])
+      .toEqual([[FIRST_PART.operation_id], ["复制"]]);
+  }
   Reflect.deleteProperty(workspace.server.lists, CHAPTER);
   reroute(workspace.server, PROPOSAL_READ, async (before) => {
     const read = await (await before()).json() as { proposal: object };
@@ -349,37 +353,6 @@ it("takes input after a load whose check settles an Acceptance that the Server r
   await expect.poll(() => element("[data-proposal-decision]")?.textContent).toBe("上次接受请求已被拒绝，候选文字仍保留。");
   await takesInput(workspace);
   expect([cards(), sends(workspace, ROUTES.accept)]).toEqual([[FIRST_PART.operation_id], TWICE]);
-});
-
-// Row 3.
-it("row 3: a rejected part does not show again by the answer of a read from before the click", async () => {
-  const held: (() => void)[] = [];
-  let holds = false;
-  const workspace = await open(TWO, (server) => {
-    reroute(server, PROPOSAL_READ, async (before) => {
-      const read = await before();
-      if (holds) await new Promise<void>((resolve) => { held.push(resolve); });
-      return read;
-    });
-  });
-  // The save of an Author Edit starts a read of the Proposal.
-  holds = true;
-  await takesInput(workspace);
-  await expect.poll(() => held.length).toBe(1);
-  holds = false;
-  await click(`[data-proposal-operation-id="${FIRST_PART.operation_id}"] [data-proposal-reject]`);
-  await expect.poll(cards).toEqual([OTHER_PART.operation_id]);
-  const seen = new Set<string | null>();
-  const record = new MutationObserver(() => { for (const id of cards()) seen.add(id); });
-  record.observe(document.body, { subtree: true, childList: true });
-  const answered = count(workspace.server.answered, PROPOSAL_READ);
-  held[0]!();
-  await expect.poll(() => count(workspace.server.answered, PROPOSAL_READ)).toBeGreaterThan(answered);
-  // The next save reads the Proposal again, so the page has the held answer before it.
-  await takesInput(workspace);
-  await expect.poll(cards).toEqual([OTHER_PART.operation_id]);
-  record.disconnect();
-  expect([seen.has(FIRST_PART.operation_id), sends(workspace, ROUTES.reject)]).toEqual([false, 1]);
 });
 
 // Row 6.
