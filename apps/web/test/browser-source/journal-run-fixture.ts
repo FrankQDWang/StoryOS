@@ -9,14 +9,28 @@ type RunEdit = (ReplaceSelectionEdit | CandidateSelectionEdit) & { createdAt: st
  * Puts the inputs of one undo group into the Journal, and gives the working set after the first input. The product
  * appends the first and the last input. The records between them are copies of the first record with their own edit, and
  * one transaction writes them, because an append reads each record of the working set again. The append of the last input
- * validates each written record and its digests.
+ * validates each written record and its digests. The other fields of each edit must be those of the first one.
  */
 export async function appendRun(workspace: EditorWorkspace, edits: readonly RunEdit[]): Promise<JournalSnapshot> {
+  requireOneRun(edits);
   await appendAuthorEdit(workspace, edits[0]!);
   const afterFirst = await readJournalSnapshot(workspace);
   if (edits.length > 2) await writeRecords(workspace, afterFirst, edits.slice(1, -1));
   if (edits.length > 1) await appendAuthorEdit(workspace, edits.at(-1)!);
   return afterFirst;
+}
+
+/** The product would refuse a record that does not continue the run, but the copies would hide it. */
+function requireOneRun(edits: readonly RunEdit[]) {
+  // `writeRecords` reads these fields of each edit. `priorText` is the text before the edit.
+  const own = new Set(["from", "to", "text", "resultingBody", "createdAt", "priorText"]);
+  const others = (edit: RunEdit) => JSON.stringify(Object.entries(edit).filter(([field]) => !own.has(field)).sort());
+  edits.forEach((edit, index) => {
+    if (others(edit) !== others(edits[0]!)) throw new Error(`Edit ${index} is not in the run of the first edit.`);
+    if ("priorText" in edit && index > 0 && edit.priorText !== edits[index - 1]!.resultingBody) {
+      throw new Error(`Edit ${index} does not start from the text of the edit before it.`);
+    }
+  });
 }
 
 async function writeRecords(workspace: EditorWorkspace, { records, payloadChains }: JournalSnapshot,

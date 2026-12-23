@@ -363,7 +363,8 @@ it("shows no 正在处理… between two reads of a text that grows", async () =
   await until(start + 3 * 1000 + 900);
   sampling = false;
 
-  expect({ frames: frames > 100, seen, grew: (answer()?.textContent?.length ?? 0) > 24 })
+  // The frame count only proves that the sample ran: a host with load gives fewer frames.
+  expect({ frames: frames > 20, seen, grew: (answer()?.textContent?.length ?? 0) > 24 })
     .toEqual({ frames: true, seen: 0, grew: true });
 });
 
@@ -410,6 +411,7 @@ it("shows a list item and a table row only when the shown text reached them", as
   requestAnimationFrame(sample);
   give({ run_preview: { answer_text: table } });
   await expect.poll(() => answer()?.querySelector("tbody tr:last-child")?.textContent, { timeout: 15000 }).toBe("30等船");
+  await frameEnd();
   sampling = false;
   const counts = (part: "items" | "rows") => new Set(sampled.map((frame) => frame[part])).size;
   const last = sampled.at(-1)!;
@@ -428,7 +430,8 @@ it("shows a list item and a table row only when the shown text reached them", as
 it("stops the follow when the author moves the view up, and follows again at the end", async () => {
   const { give } = await sendMessage();
   const start = performance.now();
-  // The follow does not depend on the time between two reads, so the reads come five times as fast.
+  // The follow does not depend on the time between two reads, so the reads before and after the move of the view come
+  // five times as fast. The three reads after the move have a real wait each, so many frames show new text during them.
   const reads = arrivals(TEXT.length).map(({ at, length }) => ({ at: at / 5, length }));
   const half = Math.floor(reads.length / 2);
   for (const read of reads.slice(0, half)) {
@@ -438,20 +441,23 @@ it("stops the follow when the author moves the view up, and follows again at the
   await expect.poll(() => view().scrollTop, { timeout: 5000 }).toBeGreaterThan(20);
   view().dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
   view().scrollTop = 0;
+  const lengthAtMove = answer()!.textContent!.length;
   for (const read of reads.slice(half, half + 3)) {
-    await until(start + read.at);
     give({ run_preview: { answer_text: TEXT.slice(0, read.length) } });
+    await until(performance.now() + 300);
   }
-  const stayed = view().scrollTop;
+  const stayed = { top: view().scrollTop, grew: answer()!.textContent!.length > lengthAtMove + 10 };
   view().scrollTop = view().scrollHeight;
-  for (const read of reads.slice(half + 3)) {
-    await until(start + read.at);
+  const rest = reads.slice(half + 3);
+  const restart = performance.now() - rest[0]!.at;
+  for (const read of rest) {
+    await until(restart + read.at);
     give({ run_preview: { answer_text: TEXT.slice(0, read.length) } });
   }
   await expect.poll(() => answer()?.textContent?.endsWith("他把铜铃攥紧。"), { timeout: 5000 }).toBe(true);
   await expect.poll(() => view().scrollHeight - view().clientHeight - view().scrollTop, { timeout: 5000 }).toBeLessThan(1);
 
-  expect(stayed).toBe(0);
+  expect(stayed).toEqual({ top: 0, grew: true });
 });
 
 it("shows each text at once and goes to the end at once with reduced motion", async () => {
@@ -553,6 +559,8 @@ it("removes the change texts in the frame in which the Proposal of their call sh
   give({ status: "claimed", run_preview: undefined, results: [resultOf(decision)],
     decision: { kind: "tool_request", decision_id: id(0x10b04), calls: [] } });
   await expect.poll(proposals).toBe(true);
+  // A frame samples this state before the next read.
+  await frameEnd();
   give({ decision });
   // The next request of the Run works: the read has no Decision of it yet, and then the Work Note of its call.
   give({ decision: { kind: "absent" } });
@@ -588,6 +596,8 @@ it.each([["with no earlier Proposal", false], ["after an earlier Proposal", true
     give({ status: "claimed", decision: decision ?? { kind: "tool_request", decision_id: id(0x10b17), calls: [] },
       run_preview: undefined });
     await expect.poll(writing).toBe(false);
+    // A frame samples this state before the next read.
+    await frameEnd();
     give({ decision: { kind: "absent" }, run_preview: { answer_text: "这一处没有改成。" } });
     await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThan(2);
     for (let frame = 0; frame < 3; frame++) await frameEnd();
@@ -724,7 +734,7 @@ it.each([
 });
 
 // Issue 2527, condition (ii) of the coordinator: the panel keeps no change texts, so the line must not go and come back
-// between two slow reads of change texts that grow. Each read comes 1000 ms after the text of the read before it shows,
+// between two slow reads of change texts that grow. Each read comes 400 ms after the text of the read before it shows,
 // and at each frame the line has its texts and its text does not get shorter.
 it("keeps the change texts that grow in each frame between two slow reads", async () => {
   const { give } = await sendMessage();
@@ -791,6 +801,7 @@ it("shows only the new answer after a Steering Input, from its first character",
   give({ run_preview: { answer_text: next } });
   // The end of a text that works waits for more text (ADR 0145), so the wait is for its first 12 characters.
   await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThanOrEqual(12);
+  await frameEnd();
   sampled.stop();
   const shown = sampled.samples.filter((texts) => texts[0] !== first);
 
@@ -830,6 +841,7 @@ it("starts the next answer of the Run at its first character after a text went",
   give({ run_preview: { answer_text: next } });
   // The end of a text that works waits for more text (ADR 0145), so the wait is for its first 12 characters.
   await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThanOrEqual(12);
+  await frameEnd();
   sampled.stop();
   const shown = sampled.samples.filter((text) => text !== "");
 

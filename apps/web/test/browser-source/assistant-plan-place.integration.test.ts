@@ -126,11 +126,14 @@ it.each([
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   await expect.poll(() => text()?.textContent?.includes("第 14 段") === true && lag() < 1, { timeout: 10_000 }).toBe(true);
+  // A frame samples this state before the next read.
+  await frameEnd();
   // A steering input goes to its place in the work, and the plan stays the last part.
   give({ timeline: [SEARCH, INPUT] });
   await expect.poll(() => turn().querySelector("[data-steering-input]")).not.toBeNull();
   await frames(3);
   await atEnd();
+  await frameEnd();
   stop();
   const top = plan()!.getBoundingClientRect().top;
 
@@ -179,6 +182,7 @@ it("moves the plan down below a text that grows until the turn fills the view, w
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   await atEnd();
+  await frameEnd();
   stop();
 
   expect({ rooms: [...new Set(rooms)], down: places.at(-1)! < places[0]!,
@@ -268,6 +272,7 @@ it("keeps the plan directly above the row of a turn with two versions, and the t
   }
   await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段") === true && lag() < 1,
     { timeout: 10_000 }).toBe(true);
+  await frameEnd();
   stop();
   const order = plan()!.nextElementSibling === row() && parts().at(-1) === row();
   const counter = row()!.querySelector("[data-version-counter]")?.textContent;
@@ -287,6 +292,7 @@ it("keeps the plan directly above the row of a turn with two versions, and the t
   });
   toEnd()!.click();
   await atEnd();
+  await frameEnd();
   stopCover();
 
   // The row is 28 px high, and it is 6 px below the plan.

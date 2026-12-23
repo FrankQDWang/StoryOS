@@ -1794,7 +1794,6 @@ it("keeps the Arrival Input from before a wait for a Challenge rate limit at a s
 
     workspace.button(CHAPTER).click();
     // The Arriving Chapter accepts no new input during the wait.
-    await expect.poll(() => workspace.ready().editable).toBe(false);
     await workspace.typeAtEnd("!");
     const waiting = { ...workspace.ready(), notice: workspace.notice(),
       status: workspace.root.querySelector('.manuscript-notice > [role="status"]')?.textContent };
