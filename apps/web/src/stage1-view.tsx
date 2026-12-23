@@ -1421,6 +1421,7 @@ function ProjectEditorView({
             if (failed) failedReadsRef.current.add(part);
             else failedReadsRef.current.delete(part);
           }}
+          savedBlocks={editorParagraphs(savedRevision.blocks)}
           safeToProject={(state.editor.kind !== "editor-ready" && pending === null)
             || selectedChapter.chapter.chapter_id !== currentChapterId
             || saveState === "saved"
