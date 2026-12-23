@@ -185,7 +185,7 @@ export function arrivalServer() {
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
     /** The identity of each next Run that `admitRuns` admits. With no item, the Run is `RUN`. */
     runIds: [] as string[],
-    sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
+    listedProposal: PROPOSAL, sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
     searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
@@ -369,7 +369,7 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000c71", project_scope: scope, chapter_id: listed,
         completeness: server.truncated ? "truncated" : "complete", proposals: server.lists[listed] === undefined ? [] : [{ kind: "block_edit",
-          proposal_id: PROPOSAL, revision_id: server.lists[listed], source: { kind: "agent_run_decision",
+          proposal_id: server.listedProposal, revision_id: server.lists[listed], source: { kind: "agent_run_decision",
             run_id: "018f0000-0000-7001-8000-000000000472", decision_id: "018f0000-0000-7001-8000-000000000473" } }] });
     }
     if (name === `GET ${P}/proposals/${PROPOSAL}` && !server.routes.has(name)

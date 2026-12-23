@@ -458,9 +458,10 @@ export function ManuscriptEditor({
     const current = writingRef.current;
     // From an Author Undo to its result on the page, no other step moves: the next one can need that result. So each
     // press waits, as in an ordinary editor each press counts. A held key does not wait.
-    // During an Undo that already shows, only a step that needs the result waits.
+    // During an Undo that already shows, only a step in a candidate, or one that needs the result, waits.
     if (current?.snapshot().undoing === true || current?.snapshot().undone !== undefined && (current.pressesWait()
-      || history !== undefined && nextMove(editor.state, history, move, rests) === "waits")) {
+      || history !== undefined && (nextMove(editor.state, history, move, rests) === "waits"
+        || history.next(move)?.candidate === true))) {
       if (!repeat) current.pressWaits(move === "undo" ? 1 : -1);
       return;
     }

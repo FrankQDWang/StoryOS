@@ -890,6 +890,8 @@ export function createEditorSessionWritingController({
     const blocks = beforeChange(editorParagraphs(state.projection.blocks), change);
     return blocks === undefined ? undefined : { change, blocks };
   };
+  // The Undo of an Acceptance gives its Proposal a new Revision, which a candidate has at the end of the reads.
+  const textWaits = () => chapterTextWaits || state.undone !== undefined;
   const whenComposed = () => composing ? new Promise<void>((resolve) => { composedWaiters.push(resolve); })
     : Promise.resolve();
   const abandonHidden = () => {
@@ -1164,13 +1166,13 @@ export function createEditorSessionWritingController({
     hasUnjournaledInput: () => unjournaled > 0,
     undoInProgress: () => abandonUndo !== undefined && !undoShows,
     textRests: () => textRests,
-    chapterTextWaits: () => chapterTextWaits,
+    chapterTextWaits: textWaits,
     proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,
     canAcceptInput(hardBoundary, candidate) {
       if (stopped || failed || attention || hasOpenDecision(journal)) return false;
       const key = candidate === undefined ? undefined : `${candidate.proposalId}:${candidate.operationId}`;
       // A record of a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107).
-      if (key !== undefined && chapterTextWaits) return false;
+      if (key !== undefined && textWaits()) return false;
       // Input in the candidate of the open or in-progress group continues it (ADR 0046).
       if (key !== undefined && (key === openCandidate || key === capturedCandidate)) return true;
       return !submissionClosed && (!hardBoundary || pendingIntentCount === 0 && unjournaled === 0);

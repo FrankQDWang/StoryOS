@@ -1,13 +1,14 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { CANDIDATE_WAITS_FOR_CHAPTER } from "../../src/block-proposal-decoration.ts";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, PROPOSAL, SESSION_READ, UNDO, openWorkspace }
   from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer } from "./decision-answer-fixture.ts";
-import { FIRST_PART, ONE, OTHER_PART, ROUTES, SECOND, SESSION, THIRD, TWO, cards, click, keyOf, lostAnswer, reroute,
-  suggest, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SECOND, SESSION, THIRD, TWO, cards, click, keyOf, lostAnswer, reroute,
+  suggest, useDecisionPage, type Inspect, type Workspace } from "./decision-page.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2577, slice 3: ⌘Z after 接受 shows the earlier text and the card at the press, and the Server follows.
@@ -343,4 +344,94 @@ it("gives only the accepted part of a Proposal back, and the other card stays", 
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), cards(), buttons()])
     .toEqual([OLD, [FIRST_PART.operation_id, OTHER_PART.operation_id], [...READY, ...READY]]);
+});
+
+it.each([["⌘Z ⌘Z", undo, "Third"], ["⌘Z ⌘Z ⇧⌘Z", async () => { await undo(); await redo(); }, "Thirdp"]] as const)(
+  "counts the presses of %s before the answer of 接受", async (_name, more, third) => {
+  const workspace = await start();
+  await end(2);
+  await userEvent.keyboard("p");
+  await expect.poll(() => [serverText(workspace), workspace.saveState()]).toEqual([`${OLD}p`, "saved"]);
+  workspace.server.holdAnswer(ROUTES.accept);
+  await click("[data-proposal-accept]");
+  await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
+  await undo();
+  await more();
+  expect([body(workspace), cards()]).toEqual([`${OLD}p`, PART]);
+  workspace.server.release(ROUTES.accept);
+  await expect.poll(() => [body(workspace), serverText(workspace), buttons(), workspace.saveState(), workspace.shown().editable])
+    .toEqual([`Base\nSecond\n${third}`, `Base\nSecond\n${third}`, READY, "saved", true]);
+});
+
+const P2 = "018f0000-0000-7001-8000-000000257771";
+/** The list of the Chapter has the Proposal `P2` with the Operation `operation` from now on. */
+function listOther(server: Workspace["server"], operation: object) {
+  server.listedProposal = P2;
+  server.lists[CHAPTER] ??= "018f0000-0000-7001-8000-000000257772";
+  const read = server.routes.get(PROPOSAL_READ)!;
+  server.routes.set(`GET ${P}/proposals/${P2}`, async () => {
+    const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
+    return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, closure: "open",
+      revision_id: server.lists[CHAPTER]!, operations: [operation] } });
+  });
+}
+const proposals = () => [...document.querySelectorAll(".block-proposal")].map((card) => card.getAttribute("data-proposal-id"));
+
+it("shows the text with no card of the 接受 when another candidate has its paragraph", async () => {
+  const workspace = await start();
+  workspace.server.holdAnswer(ROUTES.accept);
+  await click("[data-proposal-accept]");
+  await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
+  workspace.server.release(ROUTES.accept);
+  listOther(workspace.server, { ...FIRST_PART, operation_id: OTHER_PART.operation_id, candidate_text: "Other." });
+  await expect.poll(() => [body(workspace), proposals(), workspace.saveState(), workspace.shown().editable])
+    .toEqual([NEW, [P2], "saved", true]);
+  workspace.server.hold(UNDO);
+  expect(await frameOfUndo(() => [body(workspace), proposals()])).toEqual([OLD, [P2]]);
+  await heldUndo(workspace);
+  workspace.server.release(UNDO);
+  await expect.poll(() => [body(workspace), serverText(workspace), proposals(), buttons()]).toEqual([OLD, OLD, [P2], READY]);
+});
+
+it("keeps the card in each frame when the Server gives a new Proposal in its place", async () => {
+  const workspace = await start();
+  await accepted(workspace);
+  workspace.server.hold(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  listOther(workspace.server, FIRST_PART);
+  const frames = new Set<string>();
+  let watches = true;
+  const watch = () => {
+    if (!watches) return;
+    frames.add(JSON.stringify([body(workspace), cards(), buttons().map(([name]) => name)]));
+    requestAnimationFrame(watch);
+  };
+  watch();
+  workspace.server.release(UNDO);
+  await expect.poll(() => [proposals(), buttons()]).toEqual([[P2], READY]);
+  watches = false;
+  expect([...frames]).toEqual([JSON.stringify([OLD, PART, ["接受", "拒绝"]])]);
+});
+
+it("does nothing at a press on another card during the wait, and refuses a letter in it with a sentence", async () => {
+  const workspace = await start({ ...TWO, bundle_policy: "independent" });
+  const card = ({ operation_id: id }: typeof FIRST_PART, inside = "") =>
+    `.block-proposal[data-proposal-operation-id="${id}"] ${inside}`;
+  await click(card(OTHER_PART, "[data-proposal-accept]"));
+  await expect.poll(() => [cards(), body(workspace), workspace.saveState(), workspace.shown().editable])
+    .toEqual([PART, "Base\nSecond new.\nThird", "saved", true]);
+  workspace.server.hold(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  for (const button of document.querySelectorAll<HTMLElement>(card(FIRST_PART, "button"))) button.click();
+  expect([count(workspace, ROUTES.accept), count(workspace, ROUTES.reject)]).toEqual([1, 0]);
+  const text = () => document.querySelector(card(FIRST_PART, ".block-proposal-text"))?.textContent;
+  await userEvent.click(document.querySelector(card(FIRST_PART, ".block-proposal-text"))!);
+  await userEvent.keyboard("{End}y");
+  await expect.poll(() => document.querySelector(card(FIRST_PART))?.textContent).toContain(CANDIDATE_WAITS_FOR_CHAPTER);
+  expect(text()).toBe("First new.");
+  workspace.server.release(UNDO);
+  await expect.poll(() => [body(workspace), buttons(), workspace.saveState(), text(), count(workspace, AUTHOR_EDITS)])
+    .toEqual([OLD, [...READY, ...READY], "saved", "First new.", 0]);
 });

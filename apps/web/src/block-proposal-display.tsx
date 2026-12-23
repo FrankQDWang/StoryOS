@@ -890,7 +890,9 @@ export function BlockProposalDisplay({
       && (proposal.kind === "block_edit" || proposal.kind === "reversal")
       && operation !== undefined
       && blockCounts.get(operation.manuscript_block_id) === 1
-      && (safeToProject || targetsSaved(proposal));
+      && (safeToProject || targetsSaved(proposal)
+        // An Undo that already shows changes the text of its Blocks before the save. Their cards stay.
+        || writing?.undone?.cards.some(({ blockId }) => blockId === operation.manuscript_block_id) === true);
     if (!anchored || proposal === undefined || operation === undefined) {
       unavailable.push({ locator, proposal });
       if (proposal !== undefined && operation !== undefined && safeToProject
@@ -932,7 +934,8 @@ export function BlockProposalDisplay({
 
   // The cards of an Acceptance that ⌘Z took back show at once. The Server gives no card back while another open candidate
   // has one of its Blocks (`undo_acceptance_link`).
-  const returned = writing?.undone?.cards ?? undoneHeld?.cards ?? [];
+  const returned = (writing?.undone?.cards ?? undoneHeld?.cards ?? [])
+    .filter(({ sourceRunId }) => replaced?.includes(sourceRunId) !== true);
   if (!returned.some((card) => openCandidates.some((other) => other.blockId === card.blockId
     && other.proposalId !== card.proposalId))) {
     for (const card of returned) {
