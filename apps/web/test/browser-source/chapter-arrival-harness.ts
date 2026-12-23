@@ -691,7 +691,12 @@ const ACCEPTANCE_STORES = ["intents", "submission_groups", "transport_capsules",
 // `opens` is the number of the next opens of the Journal that fail. Each test starts with no fault.
 export const journalFaults = { acceptanceRead: false, snapshotRead: false, opens: 0 };
 
+// The page of an ended test can still open the Journal, for example when the test ended during an arrival. Such a
+// connection closes at once, because an open one blocks the deletion of the Journal in each later test.
+let endJournal = () => {};
 const resetJournal = () => {
+  let ended = false;
+  endJournal = () => { ended = true; };
   journalFaults.acceptanceRead = false;
   journalFaults.snapshotRead = false;
   journalFaults.opens = 0;
@@ -703,6 +708,7 @@ const resetJournal = () => {
     const request = openJournal(name, version);
     request.addEventListener("success", () => {
       const database = request.result;
+      if (ended) { database.close(); return; }
       trackDatabase(database, openDatabases);
       const transaction = database.transaction.bind(database);
       database.transaction = ((stores, mode, options) => {
@@ -722,7 +728,7 @@ const cleanUp = async () => {
   const unexpected = closed.flatMap((server) => server.unexpected);
   for (const unmount of unmounts.splice(0)) unmount();
   const open = closed.map((server) => server.watch.open);
-  Reflect.deleteProperty(indexedDB, "open");
+  endJournal();
   closeTrackedDatabases(openDatabases);
   document.body.replaceChildren();
   sessionStorage.clear();

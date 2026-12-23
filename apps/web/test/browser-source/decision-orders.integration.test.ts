@@ -208,7 +208,7 @@ it.each((["reject", "accept"] as const).flatMap((control) => ["a switch", "a rem
     await takesInput(workspace, 0);
     // The decision ended, so the switch goes.
     await userEvent.click(workspace.button(CHAPTER_C));
-    await expect.poll(() => workspace.shown().title).toBe("Chapter C");
+    await expect.poll(workspace.ready).toEqual({ title: "Chapter C", body: "Gamma", editable: true, alert: undefined });
   });
 it.each(["", ", also after input"])("takes the candidate away in a new part of Chapter A at the answer of its 撤回%s", async (input) => {
   const workspace = await open({ ...ONE, ...RECOVERY });
