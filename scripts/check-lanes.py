@@ -38,8 +38,10 @@ POSTGRES_SHARDS = 4
 # At most this count of browser lanes runs at the same time (issue 1712). In two runs of `make check-full` on
 # 2026-11-20, a journey wait did not succeed in time when three or four browser lanes ran at the same time.
 BROWSER_LANE_LIMIT = 2
-# This file takes approximately 204 s, so it gets its own browser process, and the other files share one.
-# Four browser processes did not connect within the Vitest timeout in 3 of 6 runs of `make check` on 2026-11-19.
+# This file takes approximately 257 s, so it gets a lane of its own. The other files took 816 s in one lane on
+# 2026-12-23, so they go into shards (issue 2574). BROWSER_LANE_LIMIT gives the count of browser processes at one
+# time: four did not connect within the Vitest timeout in 3 of 6 runs of `make check` on 2026-11-19.
+BROWSER_SOURCE_SHARDS = 3
 SEPARATE_BROWSER_SOURCE_FILES = ("test/browser-source/journal-working-set.integration.test.ts",)
 # Google Chrome can fail to start when two instances start at the same time, so the starts of a run have
 # this gap: in a test on 2026-11-19, 1 of 20 starts at the same time failed, and 0 of 40 with a gap.
@@ -166,18 +168,21 @@ def test_files(web, directory):
 
 
 def browser_source_lanes(root):
+    """A lane for each separate file; the other files, in the order of their names, go to the shards in turn."""
     web = root / "apps/web"
     files = test_files(web, "test/browser-source")
     missing = [file for file in SEPARATE_BROWSER_SOURCE_FILES if file not in files]
     if missing:
         raise ValueError(f"browser-source: a separate file does not exist: {', '.join(missing)}")
+    others = [file for file in files if file not in SEPARATE_BROWSER_SOURCE_FILES]
     groups = [[file] for file in SEPARATE_BROWSER_SOURCE_FILES]
-    groups.append([file for file in files if file not in SEPARATE_BROWSER_SOURCE_FILES])
+    groups += [others[index::BROWSER_SOURCE_SHARDS] for index in range(BROWSER_SOURCE_SHARDS)]
     if sorted(file for group in groups for file in group) != files:
         raise ValueError("browser-source: a file of the project is in no lane or in more than one lane")
     names = [f"browser-{Path(file).name.removesuffix('.test.ts').removesuffix('.integration')}"
              for file in SEPARATE_BROWSER_SOURCE_FILES]
-    return [vitest_lane(root, name, "browser-source", group) for name, group in zip([*names, "browser-source"], groups)]
+    names += [f"browser-source-{index + 1}" for index in range(BROWSER_SOURCE_SHARDS)]
+    return [vitest_lane(root, name, "browser-source", group) for name, group in zip(names, groups)]
 
 
 def journey_shards(root):
