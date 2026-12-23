@@ -6,7 +6,7 @@ import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts"
 import { FIRST_APPEND_EDIT, createPausableDigestCrypto, holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { REVISION } from "./scenario.ts";
 import {
-  ACTIVE_SESSION_KEY, CANDIDATE_REVISION, OPERATION, PROPOSAL, T0, candidateTyped, openWaitEditor, typed,
+  ACTIVE_SESSION_KEY, CANDIDATE_REVISION, OPERATION, OTHER_CHAPTER, PROPOSAL, T0, candidateTyped, openWaitEditor, typed,
 } from "./wait-editor.ts";
 
 type WaitEditor = Awaited<ReturnType<typeof openWaitEditor>>;
@@ -406,6 +406,89 @@ it("starts a new undo group for input during the request of a run that followed 
   } finally {
     release();
     releaseSecond();
+    await editor.close();
+  }
+});
+
+// Issue 2561: the save of Chapter text gives no Proposal a new Revision, and the save of a candidate does.
+const NO_INPUT = { text: false, first: false, same: false, other: false };
+/** What the gate accepts: Chapter text, a candidate, another candidate of its Proposal, and one of another Proposal. */
+const accepted = ({ writing }: WaitEditor, hardBoundary = false) => ({ text: writing.canAcceptInput(hardBoundary),
+  first: writing.canAcceptInput(hardBoundary, { proposalId: PROPOSAL, operationId: OPERATION }),
+  same: writing.canAcceptInput(hardBoundary, { proposalId: PROPOSAL, operationId: OTHER_CHAPTER }),
+  other: writing.canAcceptInput(hardBoundary, { proposalId: OTHER_CHAPTER, operationId: OTHER_CHAPTER }) });
+const both = (editor: WaitEditor) => [accepted(editor), accepted(editor, true)];
+
+it("accepts the first input in a candidate during a save of text, and none in a second one until all is saved", async () => {
+  const release: (() => void)[] = [];
+  const [authorEditGate, secondAuthorEditGate] = [0, 1].map(() =>
+    new Promise<void>((resolve) => { release.push(resolve); })) as [Promise<void>, Promise<void>];
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate,
+    secondAuthorEditGate });
+  try {
+    const gate: Record<string, unknown> = {};
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    gate.captured = both(editor);
+    void editor.writing.flush();
+    await expect.poll(() => editor.authorEdits.length).toBe(1);
+    gate.sent = both(editor);
+    editor.writing.capture(candidateTyped("Candidate", "!"), "typing");
+    gate.candidate = both(editor);
+    release[0]!();
+    void editor.writing.flush();
+    await expect.poll(() => editor.authorEdits.length).toBe(2);
+    gate.candidateSent = both(editor);
+    release[1]!();
+    await expect.poll(() => editor.writing.snapshot().projection.save_state).toBe("saved");
+    gate.saved = both(editor);
+    const all = { text: true, first: true, same: true, other: true };
+    const candidates = { ...all, text: false };
+    const one = { ...NO_INPUT, first: true };
+    expect(gate).toEqual({ captured: [all, candidates], sent: [candidates, candidates], candidate: [one, one],
+      candidateSent: [one, one], saved: [all, all] });
+    // The candidate names the Chapter Head that the save of the text gave.
+    expect(editor.authorEdits).toMatchObject([{ expected: REVISION },
+      { expected: editor.workspace.session.base_snapshot.authoritative_head_revision_id, target: CANDIDATE_REVISION }]);
+    expect(editor.workspace.session.base_snapshot.authoritative_head_revision_id).not.toBe(REVISION);
+  } finally {
+    for (const end of release) end();
+    await editor.close();
+  }
+});
+
+it.each([
+  ["the end of input", (editor: WaitEditor) => { editor.writing.endInput(); }],
+  ["a Journal failure", (editor: WaitEditor) => { editor.writing.fail(new Error("Journal")); }],
+  ["the close of the editor", (editor: WaitEditor) => { editor.writing.close(); }],
+  ["the input bound", (editor: WaitEditor) => {
+    for (let index = 0; index < 241; index += 1) editor.writing.capture(typed("Base!", "x"), "typing");
+  }],
+  ["a conflicted save", (editor: WaitEditor) => editor.writing.flush()],
+] as [string, (editor: WaitEditor) => unknown][])("accepts no input in a candidate after %s", async (_name, end) => {
+  const editor = await openWaitEditor({ firstResult: "conflicted", times: [T0], rateLimit: false });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    expect(accepted(editor).first).toBe(true);
+    await end(editor);
+    expect(both(editor)).toEqual([NO_INPUT, NO_INPUT]);
+  } finally {
+    await editor.close();
+  }
+});
+
+it("accepts no first input in a candidate after a reload until the text of the Journal is saved", async () => {
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    const reopened = await editor.open();
+    const later = editor.controller(reopened);
+    const candidate = { proposalId: PROPOSAL, operationId: OPERATION };
+    const before = later.canAcceptInput(false, candidate);
+    await later.flush();
+    expect([before, later.canAcceptInput(false, candidate)]).toEqual([false, true]);
+    later.close();
+  } finally {
     await editor.close();
   }
 });

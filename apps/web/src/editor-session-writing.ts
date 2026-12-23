@@ -233,6 +233,9 @@ export function createEditorSessionWritingController({
   let openCandidate: string | undefined;
   // The candidate of the latest captured input. It continues before its Journal append completes.
   let capturedCandidate: string | undefined;
+  // True while a candidate input can be unsettled, from an earlier part of the Journal too. Its save gives its Proposal
+  // a new Revision.
+  let candidateUnsettled = pendingIntentCount > 0;
   const held: Captured[] = [];
   const successors = new Map<string, string>();
   const listeners = new Set<() => void>();
@@ -355,6 +358,7 @@ export function createEditorSessionWritingController({
     const groupSettled = count < pendingIntentCount;
     pendingIntentCount = count;
     if (pendingIntentCount === 0) pendingTarget = undefined;
+    if (pendingIntentCount === 0 && unjournaled === 0) candidateUnsettled = false;
     if (projection.save_state === "saved" && pendingIntentCount === 0) submissionClosed = false;
     // Records that follow the settled group keep their undo group, so later input can continue their run.
     if (pendingIntentCount === 0) undoGroupId = undefined;
@@ -659,6 +663,7 @@ export function createEditorSessionWritingController({
       if (HARD_INPUT.includes(origin)) submissionClosed = true;
       const key = candidateKey(edit);
       capturedCandidate = key;
+      if (key !== undefined) candidateUnsettled = true;
       if (key !== undefined && "kind" in edit && edit.kind === "candidate_selection") {
         setCandidate(key, [edit.target.revision_id], edit.resultingBody);
       }
@@ -782,6 +787,8 @@ export function createEditorSessionWritingController({
       // Input in the candidate of the open or in-progress group continues it (ADR 0046).
       const key = candidate === undefined ? undefined : `${candidate.proposalId}:${candidate.operationId}`;
       if (key !== undefined && (key === openCandidate || key === capturedCandidate)) return true;
+      // The save of Chapter text changes no Proposal, so the first input in a candidate follows it (#2561).
+      if (key !== undefined && !candidateUnsettled && !inputStopped && !inputEnded) return true;
       return !submissionClosed && (!hardBoundary || pendingIntentCount === 0 && unjournaled === 0);
     },
     endInput() {

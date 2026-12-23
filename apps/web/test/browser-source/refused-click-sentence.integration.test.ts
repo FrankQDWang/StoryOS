@@ -19,6 +19,8 @@ import { jsonResponse } from "./scenario.ts";
 const CHANGED = "候选文字已变化。请检查当前版本。";
 const INPUT = "请先完成当前输入。";
 const SAVE = "请先保存候选文字。";
+/** The text of the Chapter is not saved (#2561). */
+const NOT_SAVED = "稿件还没有保存好，这次没有执行。";
 const COPY_FAILED = "候选文字暂不能复制。请检查当前版本。";
 const COPIED = "已复制候选文字。";
 const RECOVERY = "候选文字的恢复材料冲突，正文保持不变。";
@@ -184,10 +186,10 @@ async function compose(host: HTMLElement, proposal?: Proposal) {
   await expect.poll(() => surface.textContent?.includes("zhong")).toBe(true);
 }
 
-/** Types one character at the end of the last paragraph of the Chapter, which has no candidate. */
-async function typeInParagraph(host: HTMLElement) {
+/** Types one character at the end of the last paragraph of the Chapter, which has no candidate, or of `text`. */
+async function typeInParagraph(host: HTMLElement, text = ":scope > p:last-of-type") {
   const surface = await inputEditor(host);
-  const node = surface.querySelector(":scope > p:last-of-type")!.firstChild!;
+  const node = surface.querySelector(text)!.firstChild!;
   surface.focus();
   window.getSelection()!.setBaseAndExtent(node, node.textContent!.length, node, node.textContent!.length);
   document.dispatchEvent(new Event("selectionchange"));
@@ -222,8 +224,7 @@ async function display(workspace: EditorReadyState, proposals: Proposal[], trans
 }
 
 /**
- * `safeToProject` as the page gives it (stage1-view.tsx:1278-1282): a Proposal shows only while the text of the
- * editor is saved. A getter, so each render of the display reads the save state of that render.
+ * `safeToProject` with no `savedBlocks`: a Proposal shows only while the text of the editor is saved. A getter, so each render of the display reads the save state of that render.
  */
 const projectedWhenSaved = (writing: Parameters<Extract<Parameters<typeof renderTab>[4], Function>>[0]) => ({
   get safeToProject() { return writing.snapshot().projection.save_state === "saved"; } });
@@ -341,8 +342,8 @@ it.each([
 it.each([
   { name: "Acceptance", label: "接受" },
   { name: "Rejection", label: "拒绝" },
-])("$name: a click whose flush does not save the text shows the sentence of the unsaved text, with the requests and "
-  + "calls of 2e916820", async ({ label }) => {
+])("$name: a click whose flush does not save the text shows the sentence of the unsaved text, sends no command, and "
+  + "opens nothing again", async ({ label }) => {
   const test = await openBlocksWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
@@ -356,8 +357,8 @@ it.each([
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
         ...await after(workspace, transport, tab, calls, from) })
-        .toEqual({ status: SAVE, authorEdits: ["challenge"], requests: [LIST(workspace), READ(workspace, proposal)],
-          challenges: 0, commands: 0, calls: ["onAccepted false", "onDecisionEnd"], stored: [], unexpected: [],
+        .toEqual({ status: NOT_SAVED, authorEdits: ["challenge"], requests: [LIST(workspace)],
+          challenges: 0, commands: 0, calls: ["onDecisionEnd"], stored: [], unexpected: [],
           failures: 1 });
     });
   } finally {
@@ -530,12 +531,13 @@ it("a Withdrawal click while a decision of another Proposal runs keeps the sente
 });
 
 // Rule 2: an Accept or a Reject click that returns because another decision of the display runs is not a refusal
-// (block-proposal-display.tsx:570, :768). The first Proposal gets `请先保存候选文字。`. Then a Withdrawal of the second
-// Proposal waits at its Command Challenge, so that decision runs during the click.
+// (block-proposal-display.tsx:570, :768). The save of input in the first candidate fails, so the first Proposal gets
+// `请先保存候选文字。`. Then a Withdrawal of the second Proposal waits at its Command Challenge, so that decision runs
+// during the click.
 it.each([
   { name: "Accept", label: "接受" },
   { name: "Reject", label: "拒绝" },
-])("$name: a click while a decision of another Proposal runs keeps the sentence of the unsaved text", async ({ label }) => {
+])("$name: a click while a decision of another Proposal runs keeps the sentence of the unsaved candidate", async ({ label }) => {
   const test = await openBlocksWorkspace(3);
   const { workspace } = test;
   const first = candidateFor(workspace);
@@ -544,7 +546,7 @@ it.each([
   const transport = transportFor(workspace, second, [withdrawn({ kind: "resolved" })], [first], "503");
   try {
     await display(workspace, [first, second], transport, async (tab, calls) => {
-      await typeInParagraph(tab.host);
+      await typeInParagraph(tab.host, ".block-proposal-text");
       await userEvent.click(await controlOf(tab.host, first, "接受"));
       await expect.poll(() => statusText(tab.host, first)).toBe(SAVE);
       transport.control.hold = "withdrawals";
@@ -910,7 +912,7 @@ it("a copy whose read fails after a later Rejection click shows no sentence of t
 
 // Rule 2 (round 1) and ADR 0123: the candidate of a Rejection goes at the click, so during the flush the author cannot
 // copy it, and no copy can be a later click. The Rejection that the flush then refuses shows the candidate again with
-// its condition. `decisionMessages` gets `请先保存候选文字。` as on 2e916820.
+// its condition and the sentence of the text that is not saved (#2561).
 it("a Rejection whose flush ends with the text not saved shows the candidate again after a flush with no copy control",
   async () => {
     const test = await openBlocksWorkspace();
@@ -928,8 +930,8 @@ it("a Rejection whose flush ends with the text not saved shows the candidate aga
         await expect.poll(() => calls).toContain("onDecisionEnd");
         await settled(transport);
         expect({ status: statusText(tab.host, proposal), calls, commands: transport.commands.length,
-          unexpected: transport.unexpected }).toEqual({ status: `${RECOVERY}请先保存候选文字。`,
-          calls: ["onAccepted false", "onDecisionEnd"], commands: 0, unexpected: [] });
+          unexpected: transport.unexpected }).toEqual({ status: `${RECOVERY}${NOT_SAVED}`,
+          calls: ["onDecisionEnd"], commands: 0, unexpected: [] });
       });
     } finally {
       await test.close();
