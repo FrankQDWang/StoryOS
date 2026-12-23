@@ -83,7 +83,7 @@ export interface EditorSessionWritingController {
    * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026), or `null`
    * when the Project has no Chapter. `onTreeChanged` runs at the answer of the Server, when the Undo reversed a command
    * of the manuscript tree. Input that abandons the Undo does not stop it. `freeBlockId` is a Block of the Chapter with
-   * no open candidate. Gives `passed` when the act of the Server that was next is not next any more: the input before the
+   * no open candidate. Gives `passed` when the act of the Server that was next is no longer next, because the input before the
    * press is later, or the Server has no way back to it. The same press then goes on to the next step or act.
    */
   undo(onTreeChanged?: () => void, freeBlockId?: string): Promise<{ proposalId: string | undefined;
