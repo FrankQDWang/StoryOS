@@ -3,29 +3,19 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { projectBlockProposals, type BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
-import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { storyosEditorProps, storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
+import { BY, CHANGED, CONDITION, ID, OTHER, R2, R3, REF, ROUTE, TEXT, part, press, withCards, type By, type Control,
+  type View }
+  from "./card-button-harness.ts";
 import { P, PROPOSAL, openWorkspace, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { accepted, rejected, server, withdrawn } from "./decision-page-fake.ts";
 import { frames } from "./frames.ts";
-import { SECOND_BLOCK, THIRD_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
-  type Proposal } from "./proposal-display-harness.ts";
+import { SECOND_BLOCK, THIRD_BLOCK, type Proposal } from "./proposal-display-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Part (a) of issue 2541: a card keeps its buttons when it changes, so a press and the focus on a button stay, and a
 // decision is for the text that the author saw at the press.
-
-const ID = proposalFixture.proposal.proposal_id;
-const OTHER = "018f0000-0000-7001-8000-0000002541a1";
-const [R2, R3] = ["018f0000-0000-7001-8000-0000002541b2", "018f0000-0000-7001-8000-0000002541b3"];
-const CONDITION = "018f0000-0000-7001-8000-0000002541b4";
-const REF: string = "proposal_recovery_conflict_ref";
-const TEXT = proposalFixture.proposal.operations[0]!.candidate_text;
-const CHANGED = "候选文字已变化。请检查当前版本。";
-const ROUTE = { accept: "acceptances", reject: "rejections", withdraw: "withdrawals", copy: "" } as const;
-type Control = keyof typeof ROUTE;
 
 beforeAll(async () => {
   const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
@@ -33,138 +23,6 @@ beforeAll(async () => {
   document.head.append(styles);
   await loaded;
 });
-
-type Bundle = "atomic" | "independent";
-const PARTS = [ID, "018f0000-0000-7001-8000-0000002541d1", "018f0000-0000-7001-8000-0000002541d2"] as const;
-/** The part of the main Proposal on the paragraph `at`. */
-const part = (operation: Proposal["operations"][number], at: 0 | 1 | 2) => ({ ...operation, operation_id: PARTS[at],
-  manuscript_block_id: [BLOCK, SECOND_BLOCK, THIRD_BLOCK][at]!, ...at === 0 ? {} : { candidate_text: `Part ${at}.` } });
-
-/**
- * The paragraphs Base, Second, and Third. Base and Second have a candidate each: of two Proposals, or with `bundle` of
- * one Proposal with two parts. 撤回 and 复制 show at a recovery conflict.
- */
-async function withCards(control: Control, check: (view: View) => Promise<void>, bundle?: Bundle) {
-  const test = await openBlocksWorkspace(3);
-  const base = candidateFor(test.workspace);
-  const main = { ...base, ...control === "withdraw" || control === "copy" ? { base_authoritative_revision_id: CONDITION,
-    condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } } : {},
-    ...bundle === undefined ? {} : { bundle_policy: bundle, operations: [part(base.operations[0]!, 0),
-      part(base.operations[0]!, 1)] },
-  } as Proposal;
-  const other = { ...base, proposal_id: OTHER, revision_id: "018f0000-0000-7001-8000-0000002541b0",
-    manuscript_block_id: SECOND_BLOCK, operations: base.operations.map((item) => ({ ...item,
-      operation_id: "018f0000-0000-7001-8000-0000002541c1", manuscript_block_id: SECOND_BLOCK })) } as Proposal;
-  const fake = server(test.workspace, main, [control === "accept" ? accepted({ kind: "applied" })
-    : control === "withdraw" ? withdrawn({ kind: "resolved" }) : rejected({ kind: "resolved" })],
-  bundle === undefined ? [other] : [], [],
-  { holdAnswers: true, holdEdits: true, revisions: [R2] });
-  // The Proposal Revision of each decision command.
-  const decided: string[] = [];
-  const send = fake.fetchImpl;
-  const fetchImpl: typeof fetch = (input, init) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (/\/(acceptances|rejections|withdrawals)$/.test(url)) {
-      decided.push(/"proposal_revision_id":"([^"]+)"/.exec(String(init?.body))?.[1] ?? "no revision");
-    }
-    return send(input, init);
-  };
-  const props = { refreshKey: 0, reportedAt: new Map<string, number>() };
-  // Each end of a read of the list or of the Proposals in the display.
-  const ends: string[] = [];
-  let writing: ReturnType<typeof createEditorSessionWritingController>;
-  await withActEnvironment(async () => {
-    const tab = await renderTab(test.workspace, (bundle === undefined ? [main, other] : [main]).map((item) => ({ proposalId: item.proposal_id,
-      runId: item.source.run_id, decisionId: item.source.decision_id })), fetchImpl, undefined, (made) => {
-      writing = made;
-      return { get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
-        onSuggestionReads: (read: string) => { ends.push(read); } };
-    });
-    try {
-      const view = viewOf(tab, fake, control, decided, writing, async (id) => {
-        props.reportedAt = new Map([[id, props.refreshKey += 1]]);
-        await tab.rerender();
-      }, other, ends);
-      await decisionControlsReady(view.card);
-      if (bundle === undefined) await decisionControlsReady(() => view.card(OTHER));
-      await check(view);
-      expect({ unexpected: fake.unexpected, failures: tab.failures }).toEqual({ unexpected: [], failures: [] });
-    } finally {
-      await tab.unmount(); fake.releaseEdits(); fake.releaseAnswers(); fake.releaseList(); fake.releaseProposalRead();
-      await test.close();
-    }
-  });
-}
-type View = ReturnType<typeof viewOf>;
-
-function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typeof server>, control: Control,
-  decided: string[], writing: ReturnType<typeof createEditorSessionWritingController>,
-  report: (id: string) => Promise<void>, other: Proposal, ends: string[]) {
-  const dom = tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
-  const card = (id = ID) => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${id}"]`);
-  const button = (kind = control) => card()?.querySelector<HTMLButtonElement>(`button[data-proposal-${kind}]`) ?? null;
-  const place = (node: Node, at: number) => {
-    dom.focus();
-    getSelection()!.collapse(node, at);
-    document.dispatchEvent(new Event("selectionchange"));
-  };
-  const revisionShown = (id: string, revision: string) =>
-    expect.poll(() => card(id)?.getAttribute("data-proposal-revision-id")).toBe(revision);
-  /** The list answers, and the display has the answers of the list and of the Proposals. */
-  const listed = async () => {
-    if (fake.heldList() === 0) return;
-    fake.releaseList();
-    await expect.poll(() => ends).toEqual(expect.arrayContaining(["list", "proposals"]));
-    await frames(2);
-  };
-  return { tab, dom, fake, card, button, decided, listed,
-    text: () => card()?.querySelector(".block-proposal-text")?.textContent,
-    statuses: () => JSON.stringify(page(tab.host).statuses),
-    /** Where the focus is, and the text before the caret of the page. */
-    focus: () => ({ on: document.activeElement === dom ? "the text" : document.activeElement === document.body ? "the page"
-      : document.activeElement?.textContent, before: getSelection()?.anchorNode?.textContent?.slice(0,
-      getSelection()?.anchorOffset) }),
-    caretInCandidate: () => { place(card()!.querySelector(".block-proposal-text")!.firstChild!, 3); return frames(1); },
-    caretInSecond: () => { place(dom.querySelectorAll(":scope > p")[1]!.firstChild!, 3); return frames(1); },
-    async type(text: string) {
-      await this.caretInCandidate();
-      await applyTrustedInput({ operation: "insert_text", text });
-      await expect.poll(fake.heldEdits).toBe(1);
-    },
-    /** The save of the author settles, and the read of its Revision answers before the list. */
-    async saved() {
-      ends.splice(0);
-      fake.holdList(); fake.holdProposalRead();
-      fake.releaseEdits();
-      await expect.poll(() => [fake.heldList(), fake.heldProposalReads() > 0]).toEqual([1, true]);
-      fake.releaseProposalRead();
-      await revisionShown(ID, R2);
-    },
-    /** A Run makes the next Revision of the candidate, or of the other candidate, and its read answers before the list. */
-    async revise(id: string, next: string | ((proposal: Proposal) => object) = TEXT) {
-      ends.splice(0);
-      fake.holdList(); fake.holdProposalRead();
-      if (id !== ID) Object.assign(other, { revision_id: R3 });
-      else if (typeof next === "string") fake.revise(R2, next);
-      else fake.change((proposal) => ({ ...proposal, revision_id: R2, ...next(proposal) }) as Proposal);
-      await report(id);
-      await expect.poll(() => [fake.heldList(), fake.heldProposalReads()]).toEqual([1, 1]);
-      fake.releaseProposalRead();
-      await revisionShown(id, id === ID ? R2 : R3);
-    },
-    /** The end of each read and of each request of the writing controller. */
-    async settled() { await listed(); await writing.flush(); await writing.whenIdle(); } };
-}
-
-const press = { mouse: { down: (control: Control) => applyTrustedInput({ operation: "pointer_down",
-  selector: `[data-proposal-id="${ID}"] button[data-proposal-${control}]` }),
-up: () => applyTrustedInput({ operation: "pointer_up" }) },
-Space: { down: async (control: Control) => {
-  document.querySelector<HTMLButtonElement>(`[data-proposal-id="${ID}"] button[data-proposal-${control}]`)!.focus();
-  await applyTrustedInput({ operation: "space_down" });
-}, up: () => applyTrustedInput({ operation: "space_up" }) } };
-type By = keyof typeof press;
-const BY: By[] = ["mouse", "Space"];
 
 it.each<{ change: "the own save" | "another candidate"; control: Control; by: By }>(BY.flatMap((by) => [
   ...(["accept", "reject"] as const).map((control) => ({ change: "the own save" as const, control, by })),
@@ -250,10 +108,13 @@ it.each(PART_CHANGES.flatMap((row) => ([["accept", "atomic"], ["reject", "atomic
     }, bundle);
   });
 
-it("compares both parts when a Growth makes one part atomic in the press", async () => {
-  await withCards("accept", async (view) => {
-    await press.mouse.down("accept");
-    await view.revise(ID, ({ operations }) => ({ bundle_policy: "atomic", operations: [...operations, part(operations[0]!, 2)] }));
+it.each((["accept", "reject"] as const).flatMap((control) => [{ control, place: "a paragraph", block: THIRD_BLOCK },
+  { control, place: "a paragraph that is not in the Chapter", block: CONDITION }]))(
+  "sends no $control when a Growth on $place makes the one part atomic in the press", async ({ control, block }) => {
+  await withCards(control, async (view) => {
+    await press.mouse.down(control);
+    await view.revise(ID, ({ operations }) => ({ bundle_policy: "atomic", operations: [...operations,
+      { ...part(operations[0]!, 2), manuscript_block_id: block }] }));
     await press.mouse.up();
     await expect.poll(view.statuses).toContain(CHANGED);
     await view.settled();

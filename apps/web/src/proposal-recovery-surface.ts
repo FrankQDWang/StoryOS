@@ -11,10 +11,11 @@ export function proposalConditionKind(proposal: BlockProposalInspect): ProposalC
     ? condition.kind : "absent";
 }
 
+/** `clicked`: a later click on a control has its own sentence, so the last refusal of an Acceptance does not show. */
 export function recoveryStatus(proposal: BlockProposalInspect,
-  posture: SessionPosture): string | undefined {
+  posture: SessionPosture, clicked = false): string | undefined {
   const condition = proposalConditionKind(proposal);
-  const refusal = proposal.latest_acceptance_refusal;
+  const refusal = clicked ? { kind: "absent" as const } : proposal.latest_acceptance_refusal;
   const refused = posture === "blocked" || (refusal.kind === "present"
     && (refusal.reason === "stale_writer" || refusal.reason === "session_changed"));
   const sessionNote = posture === "current" ? "" : SESSION_NOTE;
@@ -34,8 +35,7 @@ export function recoveryStatus(proposal: BlockProposalInspect,
   if (posture !== "current") {
     return "当前编辑会话不能写入。候选文字仍然有效。系统不会自动提交。";
   }
-  if (proposal.latest_acceptance_refusal.kind === "present"
-    && proposal.latest_acceptance_refusal.reason === "invalid_challenge") {
+  if (refusal.kind === "present" && refusal.reason === "invalid_challenge") {
     return "上次接受请求已被拒绝，候选文字仍保留。";
   }
   return undefined;

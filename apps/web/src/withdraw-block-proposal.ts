@@ -91,6 +91,7 @@ function responseMatches(record: WithdrawRecord, response: WithdrawProposalRespo
 
 async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl" | "cryptoImpl"
   | "workspace" | "wait">, record: WithdrawRecord): Promise<WithdrawProposalResponse> {
+  options.wait?.recorded?.();
   if (record.settlement === "settled" && record.response !== undefined
     && responseMatches(record, record.response)) return record.response;
   let current = record;
@@ -253,6 +254,8 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
   sessionReady: boolean;
   /** Takes the candidates of the Proposal away after the checks (ADR 0123). */
   takeAway: (proposalId: string) => void;
+  /** The Proposal for the command after the save of the input, or the sentence of a click that sends no command. */
+  decisionProposal: () => Promise<{ revision_id: string } | string>;
 }): void {
   if (input.busy) return;
   if (input.pending) {
@@ -271,10 +274,15 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
   input.takeAway(input.target.proposalId);
   void (async () => {
     try {
+      const decided = await input.decisionProposal();
+      if (typeof decided === "string") {
+        input.report(input.target.proposalId, decided);
+        return;
+      }
       const response = await withdrawDisplayedBlockProposal({
         baseUrl: input.baseUrl, fetchImpl: input.fetchImpl, cryptoImpl: input.cryptoImpl,
         workspace, proposalId: input.target.proposalId,
-        proposalRevisionId: input.target.revisionId,
+        proposalRevisionId: decided.revision_id,
         targetRevisionId: input.authoritativeRevisionId, wait: input.wait,
       });
       if (response.receipt.proposal_id !== input.target.proposalId) {

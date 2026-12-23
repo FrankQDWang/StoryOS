@@ -118,13 +118,16 @@ const REASONS: Record<Route, Record<string, readonly string[]>> = {
     no_effect: ["unsupported_cause", "terminal_supersession", "closure_not_open"] },
 };
 const AUTHOR_EDIT = RELEASE_1_OPERATIONS.applyAuthorEdit;
+/** The Validation Receipt of the Proposal Revision `revisionId` that an Author Edit or another source made. */
+export const receiptOf = (revisionId: string) => revisionId.replace(/^018f0000/, "018f0001");
 /**
  * The options of the fake for the decisions that show at the click (ADR 0123). `holdDecisions`: each good decision
  * Challenge waits until `release`. `holdEdits`: each Author Edit command waits until `releaseEdits`. `revisions`: the
  * Proposal Revision that each Author Edit in a candidate makes, in order. `holdAnswers`: the Server applies each
- * decision command, and its answer waits until `releaseAnswers`.
+ * decision command, and its answer waits until `releaseAnswers`. `refuseEdits`: the Server refuses each Author Edit.
  */
 export type FakeOptions = { holdDecisions?: boolean; holdEdits?: boolean; holdAnswers?: boolean; revisions?: string[];
+  refuseEdits?: boolean;
   otherChapters?: string[] };
 /** A request that the fake does not serve. */
 class UnexpectedRequest extends Error {}
@@ -148,14 +151,15 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   // The current Revision of the Proposal: an Author Edit in a candidate, or `revise`, makes the next one.
   let current = proposal;
   const setCurrent = (next: Proposal) => {
-    current = next;
+    if (next.proposal_id === current.proposal_id) current = next;
+    else others.splice(others.findIndex((item) => item.proposal_id === next.proposal_id), 1, next);
     list.proposals = list.proposals.map((item) => item.proposal_id === next.proposal_id ? next : item);
   };
   const revisions = [...options.revisions ?? []];
   const otherChapters = options.otherChapters ?? [];
   const holds = { decisions: [] as (() => void)[], edits: [] as (() => void)[], reads: [] as (() => void)[],
-    answers: [] as (() => void)[], nextAnswer: false,
-    holdReads: false, list: [] as (() => void)[], read: [] as (() => void)[], holdList: false, holdRead: false };
+    answers: [] as (() => void)[], nextAnswer: false, holdReads: false, list: [] as (() => void)[],
+    read: [] as ((earlier?: Proposal) => void)[], holdList: false, holdRead: false };
   // A list or a read of the Proposal that answers 503 project_store_unavailable.
   const failing = { list: false, read: false };
   const editorSession = createBrowserScenario().session;
@@ -220,10 +224,19 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const authorEdit = async (request: Request, key: string): Promise<Response> => {
     const body = JSON.parse(await request.text()) as ApplyAuthorEditRequest;
     const target = body.proposal_target;
+    const head = body.expected_authoritative_revision_id;
+    if (options.refuseEdits === true) {
+      const answer = createAppliedAuthorEditResponse({ request: body, commandDigest: await digestApplyAuthorEdit(body),
+        idempotencyKey: key });
+      return jsonResponse({ ...answer, effect: { kind: "refused", reason: "target_mismatch" }, receipt: { ...answer.receipt,
+        result: "refused", prior_heads: [head], resulting_heads: [head], authoritative_revision_ids: [],
+        authoritative_commit_ids: [], author_action_sequence: null } });
+    }
     const revised = revisions.shift();
-    const operation = current.operations.find((item) => item.operation_id === target?.operation_id);
-    if (target === undefined || target === null || target.proposal_id !== current.proposal_id
-      || target.revision_id !== current.revision_id || revised === undefined || operation === undefined) {
+    const edited = [current, ...others].find((item) => item.proposal_id === target?.proposal_id);
+    const operation = edited?.operations.find((item) => item.operation_id === target?.operation_id);
+    if (edited === undefined || target?.revision_id !== edited.revision_id || revised === undefined
+      || operation === undefined) {
       return refuse(request, "an Author Edit that the fake does not give");
     }
     let text = operation.candidate_text;
@@ -231,15 +244,15 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       if (primitive.kind !== "replace_selection") return refuse(request, "an Author Edit that the fake does not give");
       text = `${text.slice(0, primitive.from)}${primitive.text}${text.slice(primitive.to)}`;
     }
-    const operations = current.operations.map((item) => item.operation_id === operation.operation_id
+    const operations = edited.operations.map((item) => item.operation_id === operation.operation_id
       ? { ...item, candidate_text: text } : item);
     edits.push(body);
-    setCurrent({ ...current, revision_id: revised, operations,
-      candidate_text: operations[0]!.candidate_text });
+    // Each Proposal Revision has its own Validation Receipt.
+    setCurrent({ ...edited, revision_id: revised, operations, candidate_text: operations[0]!.candidate_text,
+      validation_receipt: { ...edited.validation_receipt, validation_receipt_id: receiptOf(revised) } });
     if (options.holdEdits === true) await new Promise<void>((resolve) => { holds.edits.push(resolve); });
     const applied = createAppliedAuthorEditResponse({ request: body, receiptId: revised,
       commandDigest: await digestApplyAuthorEdit(body), idempotencyKey: key });
-    const head = body.expected_authoritative_revision_id;
     return jsonResponse({ ...applied, effect: { kind: "proposal_revised", proposal_revision_id: revised,
       author_action_sequence: "1" }, receipt: { ...applied.receipt, result: "proposal_revised", prior_heads: [head],
       resulting_heads: [head], proposal_revision_ids: [revised], authoritative_revision_ids: [],
@@ -265,7 +278,10 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     }
     if (method === "GET" && holds.holdRead && (url.pathname === proposalPath
       || others.some((item) => url.pathname === `${project}/proposals/${item.proposal_id}`))) {
-      await new Promise<void>((resolve) => { holds.read.push(resolve); });
+      const earlier = await new Promise<Proposal | undefined>((resolve) => { holds.read.push(resolve); });
+      if (earlier !== undefined) {
+        return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: earlier });
+      }
     }
     const failed = jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable", message: "No." },
       503);
@@ -342,7 +358,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     const nonce = request.headers.get("x-storyos-anti-forgery") ?? "";
     const body = await request.text();
     const input = Object.values(JSON.parse(body) as Record<string, { correlation_id?: string;
-      selected_operation_ids?: string[]; selected_pending_operation_ids?: string[]; proposal_revision_id?: string }>)
+      selected_operation_ids?: string[]; selected_pending_operation_ids?: string[]; proposal_revision_id?: string;
+      validation_receipt_id?: string }>)
       .find((value) => typeof value === "object");
     const challenge = challenges.get(key);
     const planned = answers[0];
@@ -373,6 +390,12 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     if (route !== "acceptances"
       && stale !== (typeof planned[1] !== "string" && planned[1].reason === "stale_proposal_revision")) {
       return refuse(request, "a Proposal Revision that the planned answer does not have");
+    }
+    // For a current Revision with the receipt of another one, the Server gives `invalid_validation`
+    // (crates/storyos-core/src/accept_proposal.rs, `accept_proposal`).
+    if (route === "acceptances" && !stale && typeof planned[1] !== "string" && planned[1].kind === "applied"
+      && input?.validation_receipt_id !== current.validation_receipt.validation_receipt_id) {
+      return refuse(request, "a Validation Receipt of another Proposal Revision");
     }
     commands.push({ route, key, nonce, correlation: input?.correlation_id ?? "" });
     answers.shift();
@@ -412,7 +435,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     }
     return jsonResponse(route === "acceptances"
       ? await acceptanceAnswer(body, key, workspace, proposal.proposal_id,
-        answer.kind === "applied" ? appliedEffect(workspace, proposal, selected) : effect)
+        answer.kind === "applied" ? appliedEffect(workspace, current, selected) : effect)
       : await rejectionAnswer(body, key, workspace, proposal.proposal_id,
         answer.kind === "resolved" ? undefined : effect));
   };
@@ -450,6 +473,11 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     heldList: () => holds.list.length,
     heldProposalReads: () => holds.read.length,
     releaseList: () => { holds.holdList = false; for (const resolve of holds.list.splice(0)) resolve(); },
+    /** The held read `at` of a Proposal answers, with `earlier` when the Server read it before a change. The others wait. */
+    releaseRead: (at: number, earlier?: Proposal) => { holds.read.splice(at, 1)[0]?.(earlier); },
+    current: () => current,
+    /** Another source opens `proposal`: the list and its read have it. */
+    open: (added: Proposal) => { others.push(added); open.push(added); list.proposals = [...list.proposals, added]; },
     releaseProposalRead: () => { holds.holdRead = false; for (const resolve of holds.read.splice(0)) resolve(); },
     /** From now, each read of a list, or of the Proposal, answers 503, or not. */
     failList: (fail: boolean) => { failing.list = fail; },
@@ -457,9 +485,14 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     /** The admission of a 重新生成 supersedes the Proposal, and the open list no longer has it. */
     supersede: () => { state.superseded = true; list.proposals = open; },
     /** Another source makes the next Proposal Revision: `next` gets the current one. */
-    change: (next: (proposal: Proposal) => Proposal) => setCurrent(next(current)),
+    change: (next: (proposal: Proposal) => Proposal) => {
+      const made = next(current);
+      setCurrent(made.validation_receipt.kind !== "present" ? made : { ...made, validation_receipt: {
+        ...made.validation_receipt, validation_receipt_id: receiptOf(made.revision_id) } });
+    },
     /** Another source makes the next Proposal Revision with this candidate text of the first Operation. */
     revise: (revisionId: string, text: string) => setCurrent({ ...current, revision_id: revisionId,
+      validation_receipt: { ...current.validation_receipt, validation_receipt_id: receiptOf(revisionId) },
       candidate_text: text, operations: current.operations.map((item, index) => index === 0
         ? { ...item, candidate_text: text } : item) }) };
 }

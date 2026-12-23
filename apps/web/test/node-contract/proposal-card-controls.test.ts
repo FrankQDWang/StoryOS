@@ -13,7 +13,7 @@ const READY: ProposalCardFacts = {
     receiptResult: "valid", problemCode: undefined },
   operation: { reservationState: "unresolved", removal: false, candidateEmpty: false },
   local: { allRead: true, journalChecked: true, recoveryUnavailable: false, journalPending: false, sessionOpen: true,
-    sessionBlocked: false, editable: true, clickInFlight: false, allHeadsKnown: true, pendingAcceptance: false,
+    sessionBlocked: false, editable: true, clickInFlight: false, pendingAcceptance: false,
     pendingRejection: false, pendingWithdraw: false },
 };
 const READY_CONTROLS: ProposalCardControls = { eligible: true, candidateEditable: true, retryPending: false,
@@ -85,8 +85,7 @@ const rows: [name: string, input: ProposalCardFacts, controls: Partial<ProposalC
     { ...NOT_READY, copyEligible: true, sessionEligible: false }],
   ["an editor that is not editable", facts({ local: { editable: false } }), NOT_READY],
   ["a click in flight", facts({ local: { clickInFlight: true } }), NOT_READY],
-  ["a head that is not known", facts({ local: { allHeadsKnown: false } }), { eligible: false, rejectEligible: false }],
-  ["a head that is not known with a recovery conflict", facts(RECOVERY, { local: { allHeadsKnown: false } }),
+  ["a listed Proposal that is not read, with a recovery conflict", facts(RECOVERY, { local: { allRead: false } }),
     { ...RECOVERY_CONTROLS, rejectEligible: false, withdrawEligible: false }],
   ["a pending Acceptance of the Journal", facts(JOURNAL_ACCEPTANCE), { ...NOT_READY, retryPending: true }],
   ["a pending Acceptance of the Journal with a known problem",

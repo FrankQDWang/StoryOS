@@ -259,9 +259,9 @@ it.each(["reject", "accept"] as const)("shows the candidate again with the refus
   } });
 });
 
-it("keeps the candidate away while the save before a reject makes a new Proposal Revision, and shows it with the "
-  + "refusal of the stale Revision", async () => {
-  await withDisplay(candidateFor, [rejected(STALE)], async (view, fake) => {
+it("keeps the candidate away while the save before a reject makes a new Proposal Revision, and rejects that Revision "
+  + "(#2541)", async () => {
+  await withDisplay(candidateFor, [rejected({ kind: "resolved" })], async (view, fake) => {
     await typeInCandidate(view, fake, FIRST_OPERATION, "!");
     await view.click("reject");
     const atClick = view.pages().length;
@@ -273,12 +273,7 @@ it("keeps the candidate away while the save before a reject makes a new Proposal
     expect(shownFromClick(view, atClick)).toEqual([]);
     fake.release();
     await ended(fake, "rejections");
-    // The status shows before the controls and the input of the next checks (issue 2313).
-    await expect.poll(() => ({ page: page(view.tab.host),
-      text: view.card()?.querySelector(".block-proposal-text")?.textContent,
-      revision: view.card()?.getAttribute("data-proposal-revision-id") }))
-      .toEqual({ page: { cards: [ID], controls: [[ID, "接受"], [ID, "拒绝"]], editable: "true",
-        statuses: [[ID, REJECT_REFUSED, []]] }, text: `${proposalFixture.proposal.candidate_text}!`, revision: REVISED });
+    await expect.poll(() => page(view.tab.host)).toMatchObject({ cards: [], statuses: [], editable: "true" });
   }, { fake: { holdEdits: true, revisions: [REVISED] } });
 });
 
@@ -289,7 +284,7 @@ it.each([
     away: [FIRST_OPERATION] },
 ])("keeps each candidate of $name away while the save of the first Operation makes a new Revision", async ({
   bundle, operation, away }) => {
-  await withDisplay((workspace) => twoOperations(workspace, bundle), [rejected(STALE)], async (view, fake) => {
+  await withDisplay((workspace) => twoOperations(workspace, bundle), [rejected({ kind: "resolved" })], async (view, fake) => {
     await typeInCandidate(view, fake, FIRST_OPERATION, "!");
     await view.click("reject", operation);
     const shownOperations = [view.operations()];
@@ -434,7 +429,7 @@ it.each([
   });
 
 it("gives the candidate reference of the message draft the Proposal Revision of the save before a reject", async () => {
-  await withDisplay(candidateFor, [rejected(STALE)], async (view, fake, workspace) => {
+  await withDisplay(candidateFor, [rejected({ kind: "refused", reason: "wrong_admission" })], async (view, fake, workspace) => {
     addReference(workspace);
     await typeInCandidate(view, fake, FIRST_OPERATION, "!");
     await view.click("reject");
@@ -581,7 +576,7 @@ const failedReopen = async (settled: boolean) => { if (settled) throw new Error(
 it.each([
   { name: "conflicted", answers: [accepted({ kind: "conflicted" })], after: { statuses: [[ID, CONFLICTED, []]] } },
   { name: "invalid", answers: [accepted({ kind: "invalid" })], after: { statuses: [[ID, INVALID, []]] } },
-  { name: "refused", answers: [accepted(STALE)],
+  { name: "refused", answers: [accepted({ kind: "refused", reason: "not_eligible" })],
     after: { statuses: [[ID, "此次接受已被拒绝，候选文字仍保留。", []]] } },
   { name: "a 503", answers: [accepted("503")], after: ACCEPT_UNCONFIRMED },
   { name: "no answer", answers: [accepted("lost"), accepted("lost")], after: ACCEPT_UNCONFIRMED },

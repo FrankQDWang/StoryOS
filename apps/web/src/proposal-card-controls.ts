@@ -36,8 +36,6 @@ export type ProposalCardFacts = {
     editable: boolean;
     /** A decision click of this Proposal is in flight. */
     clickInFlight: boolean;
-    /** The page has a current read of each listed Proposal head. */
-    allHeadsKnown: boolean;
     pendingAcceptance: boolean;
     pendingRejection: boolean;
     pendingWithdraw: boolean;
@@ -64,9 +62,9 @@ const acceptableValidation = (result: string | undefined) => result === "valid" 
  * not read the resolution of the Operation.
  */
 export function proposalCardControls({ proposal, operation, local }: ProposalCardFacts): ProposalCardControls {
-  const editReady = local.allRead && local.journalChecked && !local.recoveryUnavailable && !local.journalPending
+  // A click with a read that is not current reads its Proposal itself (#2541).
+  const controlsReady = local.allRead && local.journalChecked && !local.recoveryUnavailable && !local.journalPending
     && local.sessionOpen && !local.sessionBlocked && local.editable && !local.clickInFlight;
-  const controlsReady = editReady && local.allHeadsKnown;
   const open = proposal.closure === "open";
   const recoveryConflict = proposal.condition === "proposal_recovery_conflict";
   const eligible = controlsReady
@@ -80,7 +78,7 @@ export function proposalCardControls({ proposal, operation, local }: ProposalCar
   return {
     eligible,
     // A removal has no candidate to edit (decision 13 of #2215).
-    candidateEditable: editReady && open && !operation.removal && !recoveryConflict
+    candidateEditable: controlsReady && open && !operation.removal && !recoveryConflict
       && proposal.generation === "ready" && proposal.validation !== "invalid" && !local.pendingAcceptance,
     retryPending: local.pendingAcceptance && proposal.problemCode === undefined && !local.clickInFlight,
     rejectEligible: controlsReady && open,

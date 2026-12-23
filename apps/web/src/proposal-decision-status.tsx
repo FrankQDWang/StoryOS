@@ -45,7 +45,7 @@ export function ProposalDecisionStatus({
   acceptanceRefusal: AcceptanceRefusalStatus | undefined;
   /**
    * The sentence of a refused click on Accept, Reject, or Withdraw, or of a failed copy (#2190). It shows after the
-   * status of the condition or of the refusal, or alone.
+   * status of a condition that is still true, or alone.
    */
   refusedClick: string | undefined;
   acceptanceChecked: boolean;
@@ -58,6 +58,8 @@ export function ProposalDecisionStatus({
   // An Acceptance problem that proves the request did nothing. It shows only while its record is the latest decision
   // record of the Proposal, and then before the result of an earlier Rejection (#2183 rule 4).
   const noEffect = problem !== undefined && NO_EFFECT_PROBLEM_CODES.includes(problem.code);
+  // The sentence of the last click takes the place of the result of an earlier decision (#2541).
+  const clicked = refusedClick !== undefined;
   if (away) {
     const shown = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (accepted ? "已接受，正文已更新。" : undefined)
       ?? (!acceptanceChecked && proposal !== undefined
@@ -66,12 +68,12 @@ export function ProposalDecisionStatus({
   }
   const message = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (pendingRejection
     ? "拒绝结果尚未确认。请重试同一操作。"
-    : rejectionResult === "conflicted" && !noEffect ? "正文已变化，拒绝结果请检查。"
-      : (rejectionResult === "refused" || rejectionResult === "pre_admission_problem") && !noEffect
+    : rejectionResult === "conflicted" && !noEffect && !clicked ? "正文已变化，拒绝结果请检查。"
+      : (rejectionResult === "refused" || rejectionResult === "pre_admission_problem") && !noEffect && !clicked
         ? "此次拒绝未生效，请检查当前候选文字。"
         : pendingWithdraw
           ? "撤回结果尚未确认。请重试同一操作。"
-          : noEffect
+          : noEffect && !clicked
             ? "上次接受请求已被拒绝，候选文字仍保留。"
             : pendingAcceptance
               ? proposal?.operation_resolution === "applied"
@@ -83,8 +85,9 @@ export function ProposalDecisionStatus({
                 : proposal === undefined ? decisionMessage
                   // The size refusal of this Acceptance shows before an earlier recovery state (ADR 0136).
                   : [(acceptanceRefusal?.reason === "chapter_too_large" && !acceptanceRefusal.earlier
-                    ? refusalText(acceptanceRefusal) : undefined) ?? recoveryStatus(proposal, posture)
-                    ?? (acceptanceRefusal === undefined ? undefined : refusalText(acceptanceRefusal)), refusedClick]
+                    && !clicked ? refusalText(acceptanceRefusal) : undefined) ?? recoveryStatus(proposal, posture, clicked)
+                    ?? (acceptanceRefusal === undefined || clicked ? undefined : refusalText(acceptanceRefusal)),
+                  refusedClick]
                     .filter((part) => part !== undefined).join("") || undefined);
   if (message === undefined) return null;
   return (
