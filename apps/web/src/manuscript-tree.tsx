@@ -66,7 +66,7 @@ function CreateVolumeForm({
     }).then((created) => {
       if (created.effect.kind === "authoritative_applied") {
         closed.current = true;
-        change.applied(created.effect.volume_id);
+        change.applied(created.effect.volume_id, created.receipt.author_action_sequence);
         onCreated();
       } else fail(created.effect.kind === "conflicted" ? TREE_CHANGED_SENTENCE : "无法创建卷，请检查标题。");
     }).catch((error: unknown) => {

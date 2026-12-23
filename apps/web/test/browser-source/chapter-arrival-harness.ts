@@ -7,6 +7,7 @@ import cancelFixture from "../../../../generated/golden-wire/storyos-public-rele
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
+import createVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-volume.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
@@ -95,8 +96,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * complete.
  * `answered` has each request whose response is complete. With `acceptEdits`, each Author Edit applies the primitives of
  * its units, in their order, to the text of the Current Chapter, and `editRequests` has its request.
- * With `undoEdits`, an Undo compensates the latest Author Edit of `acceptEdits`, or rename of Chapter B, that no Undo
- * compensated, as the Server does. A name in `refuse` of the open
+ * With `undoEdits`, an Undo compensates the latest Author Action that no Undo compensated, as the Server does: an Author
+ * Edit of `acceptEdits`, a command of the tree, or a switch. A name in `refuse` of the open
  * suggestions of a Chapter fails its read. `moveTo` changes the Current Chapter as another tab does. `switches` has the
  * expected and the new Current Chapter of each Set Current Chapter command. As the Server does, the fake refuses a command
  * whose expected Current Chapter is not the Current Chapter with the conflict `stale_current_chapter`. With
@@ -156,6 +157,10 @@ export function arrivalServer() {
     editRefusal: undefined as string | undefined, undoEdits: false,
     /** False when another action is between a letter and its undo: each save is then an ordinary edit (ADR 0150). */
     compensates: true,
+    /** The Volumes after Volume A. */
+    laterVolumes: [] as { id: string; title: string }[],
+    /** Applies an edit of the text of a candidate, and gives its new Proposal Revision and the undo of the edit. */
+    reviseCandidate: undefined as undefined | ((primitives: readonly Primitive[]) => { revision: string; back: () => void }),
     /** The Blocks of Chapter A with an open candidate. */
     candidateBlocks: async (): Promise<string[]> => [],
     /** The state of the Editor Session, as the answer of an applied command has it. */
@@ -218,6 +223,18 @@ export function arrivalServer() {
       texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
     },
+    /**
+     * An Author Action that is no edit of the Chapter, over the text `prior` of the Current Chapter. `back` is its undo.
+     * The Undo of an Acceptance has a Revision, and the Undo of a command of the tree has only a commit. A `plain` action
+     * is a switch, a Withdrawal, or an edit of a candidate, and its Undo has none of the two (`UndoRecords` of
+     * `crates/storyos-server/src/undo_latest_author_action.rs`).
+     */
+    act(act: "tree" | "acceptance" | "plain" | "barrier", back?: () => void, prior = texts[current]!): string {
+      actions.push({ sequence: String(nextAction()), prior, act, ...back === undefined ? {} : { back } });
+      return actions.at(-1)!.sequence;
+    },
+    /** Another tab takes the latest action of the tree back. */
+    undoElsewhere() { actions.pop()!.back!(); },
     /** The base of the Editor Session `id` moves to its Chapter now, as at a command of that Session. */
     moveBase(id: string) {
       const base = bases.get(id);
@@ -256,7 +273,7 @@ export function arrivalServer() {
   };
   const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
   /** The Author Actions of `acceptEdits` that no Undo compensated, with the text of the Chapter before each one. */
-  const actions: { sequence: string; prior: Text; renamed?: true }[] = [];
+  const actions: { sequence: string; prior: Text; act?: "tree" | "acceptance" | "plain" | "barrier"; back?: () => void }[] = [];
   // As on the Server, a later Author Action has a higher number, also after a rename, which keeps the base.
   let lastAction = 0;
   const nextAction = () => { lastAction = Math.max(lastAction, Number(snapshot.position)) + 1; return lastAction; };
@@ -270,6 +287,28 @@ export function arrivalServer() {
         target_refs: [`manuscript:${base.chapter}`], materialized_revision: revisionOf(base.text),
         materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
           value_hex_lowercase: await sha256(base.text.body) } } };
+  };
+  /** The Chapters of the tree in this order. */
+  const order = (entries: readonly (readonly [string, Text])[]) => {
+    for (const id of Object.keys(texts)) Reflect.deleteProperty(texts, id);
+    Object.assign(texts, Object.fromEntries(entries));
+  };
+  /** With `undoEdits`, a command of the tree is an Author Action, and its Undo gives the Chapters from before it. */
+  const treeAction = (back?: () => void) => {
+    if (!server.undoEdits) return null;
+    const before = Object.entries(texts);
+    return server.act("tree", back ?? (() => { order(before.map(([id, text]) => [id, texts[id] ?? text])); }));
+  };
+  /** The answer of an Author Edit on an earlier Chapter Head than `head`. */
+  const staleHead = (request: Record<string, unknown>, init: RequestInit | undefined, head: string) => {
+    const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
+      idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
+    return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
+      editor_session_state: null,
+      effect: { kind: "conflicted", reason: "stale_authoritative_head", current_authoritative_revision_id: head },
+      receipt: { ...answer.receipt, result: "conflicted", expected_heads: [request.expected_authoritative_revision_id],
+        prior_heads: [head], resulting_heads: [head], authoritative_revision_ids: [], authoritative_commit_ids: [],
+        author_action_sequence: null } });
   };
   // With `emptyAfterSwitch`, the Project becomes empty after the response of the switch.
   let empty = false;
@@ -333,7 +372,9 @@ export function arrivalServer() {
         correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope, tree_revision: String(treeRevision),
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
         volumes: [{ volume_id: VOLUME, title: server.volumeTitle, order: "1", chapters: Object.keys(texts)
-          .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) })) }] });
+          .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) })) },
+        ...server.laterVolumes.map(({ id, title }, index) => ({ volume_id: id, title, order: String(index + 2),
+          chapters: [] }))] });
     }
     if (name === CHALLENGE && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (name === CHALLENGE && server.limited) {
@@ -369,18 +410,27 @@ export function arrivalServer() {
     if (name === UNDO && server.undoEdits) {
       const request = JSON.parse(String(init?.body)) as { correlation_id: string;
         undo_latest_author_action_input: { expected_author_undo_frontier_sequence: string } };
-      const action = actions.pop()!;
-      if (request.undo_latest_author_action_input.expected_author_undo_frontier_sequence !== action.sequence) {
-        throw new Error("unexpected Author Undo Frontier");
-      }
-      // The Undo of a rename has a commit and no Revision, and it keeps the base of the Editor Session.
-      if (action.renamed) {
-        texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title: action.prior.title };
-        treeRevision += 1;
-        const { authoritative_revision: _none, ...effect } = undoFixture.effect;
+      const action = actions.at(-1)!;
+      const latest = actions.at(-1)?.sequence ?? null;
+      if (request.undo_latest_author_action_input.expected_author_undo_frontier_sequence !== latest) {
         return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
-          receipt: { ...undoFixture.receipt, authoritative_revision_ids: [] },
-          effect: { ...effect, source_sequence: action.sequence } });
+          receipt: { ...undoFixture.receipt, result: "conflicted", authoritative_revision_ids: [], authoritative_commit_ids: [] },
+          effect: { kind: "conflicted", reason: "frontier_mismatch", current_author_undo_frontier_sequence: latest } });
+      }
+      if (action.act === "barrier") {
+        return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
+          receipt: { ...undoFixture.receipt, result: "unavailable" }, effect: { kind: "unavailable", reason: "barrier" } });
+      }
+      actions.pop();
+      action.back?.();
+      const author_undo_frontier_sequence = actions.at(-1)?.sequence ?? null;
+      if (action.act === "tree" || action.act === "plain") {
+        const { authoritative_revision: _none, authoritative_commit_id: commit, ...effect } = undoFixture.effect;
+        const tree = action.act === "tree";
+        if (tree) treeRevision += 1;
+        return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
+          receipt: { ...undoFixture.receipt, authoritative_revision_ids: [], ...tree ? {} : { authoritative_commit_ids: [] } },
+          effect: { ...effect, ...tree ? { authoritative_commit_id: commit } : {}, author_undo_frontier_sequence, source_sequence: action.sequence } });
       }
       const prior = texts[current]!.revision;
       const revision = `018f0000-0000-7001-8000-00000000097${actions.length}`;
@@ -388,12 +438,14 @@ export function arrivalServer() {
       const position = String(nextAction());
       snapshot = { id: `018f0000-0000-7001-8000-00000000098${actions.length}`, position };
       return jsonResponse({ ...undoFixture, correlation_id: request.correlation_id, project_scope: scope,
+        ...action.act === "acceptance" ? { proposal_id: PROPOSAL } : {},
         project: { ...undoFixture.project, open: { kind: "current_chapter", current_chapter_id: current } },
         receipt: { ...undoFixture.receipt, project_scope: scope, idempotency_key: requestHeaders(init)
           .get("idempotency-key") ?? "", expected_heads: [prior], prior_heads: [prior], resulting_heads: [revision],
           authoritative_revision_ids: [revision], author_action_sequence: position },
         effect: { ...undoFixture.effect, authoritative_revision: revisionOf(texts[current]!),
-          author_action_sequence: position, project_activity_position: position, source_sequence: action.sequence } });
+          author_undo_frontier_sequence, author_action_sequence: position, project_activity_position: position,
+          source_sequence: action.sequence } });
     }
     if (name === UNDO && server.undo) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -447,14 +499,7 @@ export function arrivalServer() {
       const idempotencyKey = requestHeaders(init).get("idempotency-key") ?? "";
       const head = texts[request.chapter_id]!.revision;
       if (request.expected_authoritative_revision_id !== head) {
-        const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
-          idempotencyKey });
-        return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
-          editor_session_state: null,
-          effect: { kind: "conflicted", reason: "stale_authoritative_head", current_authoritative_revision_id: head },
-          receipt: { ...answer.receipt, result: "conflicted", expected_heads: [request.expected_authoritative_revision_id],
-            prior_heads: [head], resulting_heads: [head], authoritative_revision_ids: [], authoritative_commit_ids: [],
-            author_action_sequence: null } });
+        return staleHead(request, init, head);
       }
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
       // The places of a primitive are in its Block, and the one Block of a text with no `blocks` is its body.
@@ -496,12 +541,26 @@ export function arrivalServer() {
     if (name === AUTHOR_EDITS && server.acceptEdits) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       server.editRequests.push(request);
-      // The fake Server has no candidate edit.
-      if (request.proposal_target != null) {
-        server.unexpected.push(`${name} of a candidate`);
-        throw new Error("unexpected candidate edit");
-      }
+      const now = texts[current]!.revision;
+      if (server.undoEdits && request.expected_authoritative_revision_id !== now) return staleHead(request, init, now);
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
+      if (request.proposal_target != null) {
+        if (server.reviseCandidate === undefined) {
+          server.unexpected.push(`${name} of a candidate`);
+          throw new Error("unexpected candidate edit");
+        }
+        const { revision, back } = server.reviseCandidate(units.flatMap((unit) => unit.normalized_primitives));
+        const author_action_sequence = server.act("plain", back);
+        const head = texts[current]!.revision;
+        const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
+          idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
+        return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
+          editor_session_state: null,
+          effect: { kind: "proposal_revised", proposal_revision_id: revision, author_action_sequence },
+          receipt: { ...answer.receipt, result: "proposal_revised", resulting_heads: [head],
+            proposal_revision_ids: [revision], authoritative_revision_ids: [], authoritative_commit_ids: [],
+            author_action_sequence } });
+      }
       // As the Server does, it refuses an edit of a Block with an open candidate (ADR 0125).
       const held = current === CHAPTER ? await server.candidateBlocks() : [];
       if (units.some((unit) => unit.normalized_primitives.some((primitive) => held.includes(primitive.manuscript_block_id!)))) {
@@ -526,7 +585,7 @@ export function arrivalServer() {
       // each one is an edit and the text is the one from before the named action. Else an equal text has no effect.
       const named = actions.findIndex(({ sequence }) => sequence === request.compensated_source_sequence);
       const same = (text: Text) => paragraphsEqual(revisionOf(text).blocks, blocks);
-      if (named !== -1 && server.compensates && same(actions[named]!.prior) && !actions.slice(named).some(({ renamed }) => renamed)) {
+      if (named !== -1 && server.compensates && same(actions[named]!.prior) && !actions.slice(named).some(({ act }) => act !== undefined)) {
         actions.length = named;
       } else if (same(texts[current]!)) {
         const kept = createAppliedAuthorEditResponse({ request, priorRevisionId: prior, commandDigest: editDigest!,
@@ -611,18 +670,32 @@ export function arrivalServer() {
         create_chapter_input: { title: string; expected_tree_revision: string } }).create_chapter_input;
       server.createRevisions.push(expected);
       if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
+      const author_action_sequence = treeAction();
       const created = texts[CHAPTER_D] === undefined ? CHAPTER_D : CHAPTER_E;
       texts[created] = { revision: uuidV7(crypto), title, body: "" };
       treeRevision += 1;
-      return jsonResponse({ effect: { ...createChapterFixture.effect, chapter_id: created, volume_id: VOLUME, title,
+      return jsonResponse({ receipt: { ...createChapterFixture.receipt, author_action_sequence },
+        effect: { ...createChapterFixture.effect, chapter_id: created, volume_id: VOLUME, title,
         order: String(Object.keys(texts).length), current_chapter_id: current, tree_revision: String(treeRevision) } });
+    }
+    if (name === `POST ${P}/volumes` && server.undoEdits) {
+      const { title } = (JSON.parse(String(init?.body)) as { create_volume_input: { title: string } }).create_volume_input;
+      const created = { id: uuidV7(crypto), title };
+      const author_action_sequence = treeAction(() => { server.laterVolumes.splice(server.laterVolumes.indexOf(created), 1); });
+      server.laterVolumes.push(created);
+      treeRevision += 1;
+      return jsonResponse({ ...createVolumeFixture, receipt: { ...createVolumeFixture.receipt, author_action_sequence },
+        effect: { ...createVolumeFixture.effect, volume_id: created.id, title, order: String(server.laterVolumes.length + 1),
+          tree_revision: String(treeRevision) } });
     }
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {
       const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,
         PROJECT)) as typeof deleteChapterFixture;
+      const author_action_sequence = treeAction();
       server.deleteElsewhere(CHAPTER_C);
       treeRevision += 1;
       return jsonResponse({ ...reply, project: { ...reply.project, open: open() },
+        receipt: { ...reply.receipt, author_action_sequence },
         effect: { ...reply.effect, chapter_id: CHAPTER_C, volume_id: VOLUME, tree_revision: String(treeRevision) } });
     }
     const switchInput = name !== SWITCH ? undefined : (JSON.parse(String(init?.body)) as {
@@ -649,10 +722,14 @@ export function arrivalServer() {
         effect, receipt: { ...setCurrentChapterFixture.receipt, result: effect.kind } });
     }
     if (name === SWITCH) {
+      // As the Server does, a switch is an Author Action, and its Undo opens the earlier Chapter (ADR 0026).
+      const earlier = current;
+      const before = texts[earlier]!;
+      if (server.undoEdits) server.act("plain", () => { current = earlier; server.moveSnapshot(); }, before);
       current = (JSON.parse(String(init?.body)) as { set_current_chapter_input: { chapter_id: string } })
         .set_current_chapter_input.chapter_id;
-      const position = Number(snapshot.position) + 1;
-      snapshot = { id: `018f0000-0000-7001-8000-00000000094${position}`, position: String(position) };
+      const position = server.undoEdits ? lastAction : Number(snapshot.position) + 1;
+      snapshot = { id: `018f0000-0000-7001-8000-0000000094${String(position).padStart(2, "0")}`, position: String(position) };
       const revision = texts[current]!.revision;
       const { editor_session_id: own } = (JSON.parse(String(init?.body)) as { set_current_chapter_input: { editor_session_id: string } })
         .set_current_chapter_input;
@@ -673,12 +750,26 @@ export function arrivalServer() {
     if (name === `PATCH ${P}/chapters/${CHAPTER_B}`) {
       const input = (JSON.parse(String(init?.body)) as { update_chapter_input: { title: string; order: string } })
         .update_chapter_input;
+      const { title } = texts[CHAPTER_B]!;
+      const entries = Object.entries(texts);
+      const from = entries.findIndex(([id]) => id === CHAPTER_B);
+      if (server.undoEdits && title === input.title && input.order === String(from + 1)) {
+        return jsonResponse({ receipt: updateChapterFixture.receipt, effect: { kind: "no_effect", reason: "unchanged" } });
+      }
+      const author_action_sequence = treeAction(() => {
+        const now = Object.entries(texts);
+        now.splice(from, 0, ...now.splice(now.findIndex(([id]) => id === CHAPTER_B), 1));
+        order(now);
+        texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title };
+      });
       if (server.undoEdits) {
-        actions.push({ sequence: String(nextAction()), prior: texts[CHAPTER_B]!, renamed: true });
+        entries.splice(Number(input.order) - 1, 0, ...entries.splice(from, 1));
+        order(entries);
       }
       texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title: input.title };
       treeRevision += 1;
-      return jsonResponse({ effect: { ...updateChapterFixture.effect, chapter_id: CHAPTER_B, title: input.title,
+      return jsonResponse({ receipt: { ...updateChapterFixture.receipt, author_action_sequence },
+        effect: { ...updateChapterFixture.effect, chapter_id: CHAPTER_B, title: input.title,
         order: input.order, tree_revision: String(treeRevision) } });
     }
     const route = server.routes.get(name);

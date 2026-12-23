@@ -44,7 +44,7 @@ import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard } from "./selection-card.tsx";
-import { HISTORY_MOVE, moveHistory, selectedPlaces, type ChapterEditHistory, type HistoryEdit, type HistoryMove,
+import { HISTORY_MOVE, moveHistory, selectedPlaces, type ChapterEditHistory, type HistoryEdit, type HistoryMove, type InputMark,
   type Selected } from "./chapter-edit-history.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import {
@@ -84,7 +84,10 @@ export interface ManuscriptEditorProps {
   writing?: EditorSessionWritingController | undefined;
   /** The undo and redo steps of the Chapter. They stay when the editor starts again. */
   history?: ChapterEditHistory | undefined;
-  onCandidateSettled?: (proposalId?: string) => void;
+  /** Reads the candidates again after an Author Undo. The promise ends when the page has them, or when a read failed. */
+  onCandidateSettled?: (proposalId?: string) => Promise<void> | void;
+  /** False while the page can miss an open candidate: the reads of the candidates run, or one failed. */
+  candidatesRest?: (() => boolean) | undefined;
   /**
    * Receives the end of each Author Undo: the Current Chapter after a compensation, `null` when the Project has no
    * Chapter, or `undefined` at each other end.
@@ -93,7 +96,7 @@ export interface ManuscriptEditorProps {
   /** True while the page opens the Chapter that an Author Undo gave. No Author Undo starts then. */
   undoOpens?: (() => boolean) | undefined;
   /** An Author Undo reversed a command of the manuscript tree. */
-  onUndoTree?: (() => void) | undefined;
+  onUndoTree?: (() => Promise<void>) | undefined;
   /**
    * True while a command of the tree, a decision, a Chapter switch, or the opening of a candidate runs. The Undo key
    * then does nothing: it could reverse an earlier action or conflict with it (#2555, #2562).
@@ -173,7 +176,7 @@ export function ManuscriptEditor({
   editable,
   writing,
   history,
-  onCandidateSettled, onUndoCurrentChapter, onUndoTree, undoOpens, commandRuns,
+  onCandidateSettled, candidatesRest, onUndoCurrentChapter, onUndoTree, undoOpens, commandRuns,
   focusProposal, focusPlace, onPlaceShown, marksLanding = true,
   onAcceptProposal,
   onRejectProposal,
@@ -250,6 +253,8 @@ export function ManuscriptEditor({
   inputRef.current = arrival ?? writing;
   const onCandidateSettledRef = useRef(onCandidateSettled);
   const onUndoCurrentChapterRef = useRef(onUndoCurrentChapter);
+  const candidatesRestRef = useRef(candidatesRest);
+  candidatesRestRef.current = candidatesRest;
   const onUndoTreeRef = useRef(onUndoTree);
   onUndoTreeRef.current = onUndoTree;
   const commandRunsRef = useRef(commandRuns);
@@ -347,9 +352,10 @@ export function ManuscriptEditor({
         if (transaction.docChanged) selectedRef.current = selectedAfter;
         else takeSelection(selectedAfter);
       }
-      const move = transaction.getMeta(HISTORY_MOVE) as HistoryMove | undefined;
+      const mark = transaction.getMeta(HISTORY_MOVE) as InputMark | undefined ?? {};
       const record = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">, run: boolean) => {
-        if (move === undefined) historyRef.current?.record({ ...edit, selectedBefore, selectedAfter, run });
+        if (mark.move === undefined) historyRef.current?.record(
+          { ...edit, mark, selectedBefore, selectedAfter, run }, commandRunsRef.current?.());
       };
       if (isStoryosHydrateTransaction(transaction) || !transaction.docChanged) {
         if (!current.view.composing && !composingRef.current) observedBlocksRef.current = nextBlocks;
@@ -379,7 +385,7 @@ export function ManuscriptEditor({
           },
           expectedProposalHeads: proposal.expectedHeads,
           priorText, from, to, text, resultingBody,
-        }, origin, undefined, move);
+        }, origin, undefined, mark);
         return;
       }
       if (current.view.composing || composingRef.current) {
@@ -419,25 +425,33 @@ export function ManuscriptEditor({
       const given: unknown = transaction.getMeta("storyos.origin");
       record({ candidate: false, before, after: nextBlocks }, origin !== "split_block"
         && (given === undefined || given === "composition_confirmation"));
-      inputRef.current?.capture(edit, origin, nextBlocks, move);
+      inputRef.current?.capture(edit, origin, nextBlocks, mark);
     },
   }, []);
 
   onHistoryKeyRef.current = (move, repeat) => {
     // While a command runs, it is the latest act of the author, and no key can take it back yet (#2562).
-    if (editor === null || !editor.isEditable || undoOpens?.() === true || commandRunsRef.current?.() === true) return;
-    if (history !== undefined && moveHistory(editor, history, move)) return;
+    if (editor === null || editor.isDestroyed || !editor.isEditable || undoOpens?.() === true || commandRunsRef.current?.() === true) return;
     const current = writingRef.current;
+    // From an Author Undo to its result on the page, no other step moves: the next one can need that result.
+    if (current?.snapshot().undoing === true) return;
+    // An Arriving Chapter shows a copy of its text and no candidate.
+    const rests = ({ candidate }: { candidate: boolean }) => arrivalRef.current === undefined
+      && (candidate ? candidatesRestRef.current?.() !== false : current?.textRests() !== false);
+    if (history !== undefined && moveHistory(editor, history, move, rests)) return;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105). A held key stops here: each
     // Author Undo takes an earlier action of the Project back, which can be outside this text.
     if (move === "redo" || repeat || current === undefined || arrivalRef.current !== undefined) return;
     const open = openCandidatesKey.getState(editor.state) ?? [];
     const free = observedBlocksRef.current.find((block) =>
       !open.some((candidate) => candidate.blockId === block.manuscript_block_id));
-    void current.undo(() => { onUndoTreeRef.current?.(); }, free?.manuscript_block_id).then((outcome) => {
-      // A Project with no Chapter has no candidate to read.
-      if (outcome !== undefined && outcome.currentChapterId !== null) {
-        onCandidateSettledRef.current?.(outcome.proposalId);
+    // A Project with no Chapter has no candidate to read.
+    const show = (outcome: { proposalId: string | undefined; currentChapterId?: string | null | undefined }) =>
+      outcome.currentChapterId === null ? undefined : onCandidateSettledRef.current?.(outcome.proposalId);
+    void current.undo(() => onUndoTreeRef.current?.(), free?.manuscript_block_id, show).then((outcome) => {
+      if (outcome === "passed") {
+        onHistoryKeyRef.current("undo", false);
+        return;
       }
       onUndoCurrentChapterRef.current?.(outcome?.currentChapterId);
     });
@@ -774,11 +788,13 @@ export function ManuscriptEditor({
         .setMeta("storyos.origin", "composition_confirmation"));
     };
     /** A composition is an input of a run of typing. */
-    const recordComposed = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">) => {
+    const recordComposed = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">): InputMark => {
+      const mark: InputMark = {};
       const start = compositionStartRef.current;
       selectedRef.current = selectedPlaces(editor.state.doc, editor.state.selection);
-      historyRef.current?.record({ ...edit, run: true, selectedAfter: selectedRef.current,
-        selectedBefore: start === undefined ? undefined : selectedPlaces(start.doc, start) });
+      historyRef.current?.record({ ...edit, mark, run: true, selectedAfter: selectedRef.current,
+        selectedBefore: start === undefined ? undefined : selectedPlaces(start.doc, start) }, commandRunsRef.current?.());
+      return mark;
     };
     const onCompositionEnd = (event: CompositionEvent): void => {
       composingRef.current = false;
@@ -827,7 +843,7 @@ export function ManuscriptEditor({
             refuseComposed(event.data);
             return;
           }
-          recordComposed(candidateTexts(captured.edit));
+          const mark = recordComposed(candidateTexts(captured.edit));
           sink.capture({
             kind: "candidate_selection",
             target: {
@@ -838,7 +854,7 @@ export function ManuscriptEditor({
             },
             expectedProposalHeads: proposal.expectedHeads,
             priorText, from, to, text, resultingBody,
-          }, "composition_confirmation");
+          }, "composition_confirmation", undefined, mark);
         }
         return;
       }
@@ -859,8 +875,8 @@ export function ManuscriptEditor({
         sink.fail(new Error("Manuscript replacement is not a supported Block edit"));
         return;
       }
-      recordComposed({ candidate: false, before, after: nextBlocks });
-      sink.capture(edit, "composition_confirmation", nextBlocks);
+      const mark = recordComposed({ candidate: false, before, after: nextBlocks });
+      sink.capture(edit, "composition_confirmation", nextBlocks, mark);
     };
     // The editor takes the selection of the page after the first letter in it (#2019).
     const onBeforeInput = (): void => {

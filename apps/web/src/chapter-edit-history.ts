@@ -5,6 +5,8 @@ import { TextSelection } from "@tiptap/pm/state";
 import { openCandidatesKey } from "./candidate-input-rule.ts";
 import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type ManuscriptParagraph }
   from "./manuscript-doc.ts";
+import type { UndoLatestAuthorActionUnavailableReason }
+  from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { manuscriptContentWithCandidates, projectFirstLine } from "./manuscript-tiptap-adapter.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
@@ -12,8 +14,22 @@ type Blocks = readonly ManuscriptParagraph[];
 type Place = { readonly owner: string; readonly offset: number };
 export type Selected = { readonly anchor: Place; readonly head: Place } | undefined;
 
+export type HistoryMove = "undo" | "redo";
+/** One input of the author, from the editor to its save. The save gives it its place among the actions of the Server. */
+export interface InputMark {
+  /** The input is an undo or a redo of the page, or the save with no change before an Author Undo. */
+  readonly move?: HistoryMove | "cancel";
+  /** The save with no change takes back only saves that are later than this act of the Server. */
+  readonly above?: bigint | undefined;
+  /** The latest action that the page knew when the save went out. */
+  after?: bigint;
+  /** The Author Action of the save. */
+  action?: bigint;
+}
+
 /** One edit of the author. The text of a candidate is one Block with the identity of the candidate. */
 export interface HistoryEdit {
+  readonly mark: InputMark;
   readonly candidate: boolean;
   readonly before: Blocks;
   readonly after: Blocks;
@@ -24,7 +40,43 @@ export interface HistoryEdit {
 }
 /** The adjacent Blocks after the Block `anchor` that one step changed. */
 export interface HistoryStep extends HistoryEdit { readonly anchor: string | undefined }
-export type HistoryMove = "undo" | "redo";
+
+/**
+ * The Author Actions that only Author Undo takes back, by their Author Action Sequence (ADR 0151): a command of the
+ * tree, an Acceptance, or a Withdrawal. One list for the page, and it has an action until the Frontier is below it.
+ */
+export class ServerActs {
+  #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly at: number }[] = [];
+  #count = 0;
+  #known = 0n;
+
+  /** An act with no `chapterId` belongs to each Chapter. */
+  add(action: bigint, chapterId?: string): void {
+    this.see(action);
+    if (!this.#acts.some((act) => act.action === action)) this.#acts.push({ action, chapterId, at: this.#count++ });
+  }
+
+  /** The latest action that the page knows. */
+  get known(): bigint { return this.#known; }
+  see(action: bigint): void { if (action > this.#known) this.#known = action; }
+
+  latest(chapterId: string | undefined): bigint | undefined {
+    return this.#acts.reduce<bigint | undefined>((latest, { action, chapterId: of }) =>
+      (of === undefined || of === chapterId) && (latest === undefined || action > latest) ? action : latest, undefined);
+  }
+
+  /** No Author Undo goes back past `action`, so it and each act before it leave. */
+  noWayPast(action: bigint): void { this.#acts = this.#acts.filter((act) => act.action > action); }
+
+  /** Starts a read of the Author Undo Frontier. Its answer tells nothing about an act that came after this start. */
+  readFrontier(): (frontier: string | null | undefined) => void {
+    const started = this.#count;
+    return (frontier) => {
+      const open = BigInt(frontier ?? 0);
+      this.#acts = this.#acts.filter(({ action, at }) => at >= started || action <= open);
+    };
+  }
+}
 
 const sameSelection = (left: Selected, right: Selected) => JSON.stringify(left) === JSON.stringify(right);
 
@@ -59,11 +111,49 @@ export class ChapterEditHistory {
   #undo: HistoryStep[] = [];
   #redo: HistoryStep[] = [];
   #runs = false;
+  readonly #acts: ServerActs;
+  readonly #chapterId: string | undefined;
 
-  /** A run of typing with no other act between its inputs is one step, for each input method. */
-  record(edit: HistoryEdit): void {
+  constructor(acts = new ServerActs(), chapterId?: string) {
+    this.#acts = acts;
+    this.#chapterId = chapterId;
+  }
+
+  /** The answer of the Server gave `action` to a decision of this Chapter, or no action when nothing changed. */
+  decided(action: string | null): void {
+    if (action == null) return;
+    this.#acts.add(BigInt(action), this.#chapterId);
+    this.endRedo();
+  }
+
+  /** A Rejection has no way back, so the steps in the text of its candidates leave. */
+  rejected(proposalId: string, operationIds: readonly string[]): void {
+    const owners = operationIds.map((operationId) => `${proposalId}:${operationId}`);
+    const stays = (step: HistoryStep) => !step.candidate || !owners.includes(step.before[0]!.manuscript_block_id);
+    this.#undo = this.#undo.filter(stays);
+    this.#redo = this.#redo.filter(stays);
+  }
+
+  /**
+   * The act of the Server that ⌘Z takes back before the next step. An act with an unknown place counts too: the save
+   * of the step is on its way.
+   */
+  act(): bigint | undefined {
+    const act = this.#acts.latest(this.#chapterId);
+    const mark = this.#undo.at(-1)?.mark;
+    if (act === undefined || mark === undefined) return act;
+    const { action, after } = mark;
+    return action !== undefined ? action > act ? undefined : act : after === undefined || after >= act ? undefined : act;
+  }
+
+  /**
+   * A run of typing with no other act between its inputs is one step, for each input method. While a command runs, the
+   * Server can take it between two saves, so a step then has the inputs of one save.
+   */
+  record(edit: HistoryEdit, commandRuns = false): void {
     const last = this.#undo.at(-1);
     const joins = this.#runs && edit.run && last !== undefined && last.candidate === edit.candidate
+      && !(commandRuns && last.mark.after !== undefined)
       && sameSelection(last.selectedAfter, edit.selectedBefore);
     const start = joins ? replaced(edit.before, indexIn(edit.before, last.anchor, last.after), last.after, last.before)
       : undefined;
@@ -78,6 +168,7 @@ export class ChapterEditHistory {
   }
 
   endRun(): void { this.#runs = false; }
+  endRedo(): void { this.#redo = []; }
 
   next(move: HistoryMove): HistoryStep | undefined {
     return (move === "undo" ? this.#undo : this.#redo).at(-1);
@@ -121,6 +212,16 @@ export class OpenSaves {
     return at === -1 ? undefined : this.#saves[at + 1]!.action;
   }
 
+  /**
+   * The first of the saves after the act `above` that together change nothing: letters and their deletions. The text
+   * from before it is `blocks`, and it is the earliest such save.
+   */
+  cancels(blocks: Blocks, above: bigint | undefined): string | undefined {
+    const at = this.#states(blocks).slice(0, -1).findIndex((same, index) => same && this.#saves.slice(index + 1)
+      .every(({ action }) => action !== undefined && (above === undefined || BigInt(action) > above)));
+    return at === -1 ? undefined : this.#saves[at + 1]!.action;
+  }
+
   settled(action: string, blocks: Blocks, takenBack: string | undefined): void {
     const from = takenBack === undefined ? -1 : this.#saves.findIndex((save) => save.action === takenBack);
     if (from === -1) this.#saves.push({ action, blocks });
@@ -131,22 +232,40 @@ export class OpenSaves {
 export interface ChapterHistory {
   readonly edits: ChapterEditHistory;
   readonly saves: OpenSaves;
-  /** The Author Actions that were an undo or a redo of the page, of each Chapter. Author Undo takes none of them back. */
-  readonly ownActions: Set<string>;
+  readonly acts: ServerActs;
+  /**
+   * The Author Actions of each Chapter that no Author Undo takes back, with the reason: each undo and redo of the page,
+   * and each action that the Server refused to take back.
+   */
+  readonly noWayBack: Map<string, UndoLatestAuthorActionUnavailableReason>;
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
 export function createChapterHistories() {
   const histories = new Map<string, ChapterHistory>();
-  const ownActions = new Set<string>();
+  const noWayBack: ChapterHistory["noWayBack"] = new Map();
+  const acts = new ServerActs();
   return {
+    /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
+    proposalChapters: new Map<string, string>(),
     of(chapterId: string): ChapterHistory {
       let history = histories.get(chapterId);
       if (history === undefined) {
-        history = { edits: new ChapterEditHistory(), saves: new OpenSaves(), ownActions };
+        history = { edits: new ChapterEditHistory(acts, chapterId), saves: new OpenSaves(), acts, noWayBack };
         histories.set(chapterId, history);
       }
       return history;
+    },
+    /** A click of a command ends each run of typing, so no step has inputs from before and after that command. */
+    endRuns(): void { for (const { edits } of histories.values()) edits.endRun(); },
+    /** The answer of the Server gave `action` to a command of the tree, or no action when nothing changed. */
+    treeChanged(action: string | null): void {
+      if (action === null) return;
+      acts.add(BigInt(action));
+      for (const { edits } of histories.values()) {
+        edits.endRun();
+        edits.endRedo();
+      }
     },
   };
 }
@@ -172,17 +291,21 @@ function positionOf(doc: Node, { owner, offset }: Place): number | undefined {
   return found;
 }
 
-/** The meta of a transaction that is an undo or a redo of the page. */
+/** The meta of a transaction that is an undo or a redo of the page: its `InputMark`. */
 export const HISTORY_MOVE = "storyos.historyMove";
 
 /**
  * Gives the next step to the editor as an input of the author, so the rules of an input apply to it. A refused input
  * keeps the step. A step applies only to the text that it was made on. Another tab, the Server, or a decision of its
- * candidate can change that text: then the step leaves, and the step before it is next. Gives false with no step left.
+ * candidate can change that text: then the step leaves, and the step before it is next. It leaves only when `rests` says
+ * that the page shows the latest text, or the latest candidates, that it can have. Else the press ends there. Gives false
+ * with no step left, and when an act of the Server is before the next step.
  */
-export function moveHistory(editor: Editor, history: ChapterEditHistory, move: HistoryMove): boolean {
+export function moveHistory(editor: Editor, history: ChapterEditHistory, move: HistoryMove,
+  rests: (step: HistoryStep) => boolean): boolean {
   for (let step = history.next(move); step !== undefined; step = history.next(move)) {
-    if (applyStep(editor, history, move, step)) return true;
+    if (move === "undo" && history.act() !== undefined) return false;
+    if (applyStep(editor, history, move, step) || !rests(step)) return true;
     history.drop(move);
   }
   return false;
@@ -217,7 +340,8 @@ function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMov
   });
   const next = replaced(shown, at, have, want);
   if (next === undefined) return false;
-  const transaction = state.tr.setMeta(HISTORY_MOVE, move);
+  const mark: InputMark = { move };
+  const transaction = state.tr.setMeta(HISTORY_MOVE, mark);
   const [had, has] = [have[0], want[0]];
   if (have.length === 1 && want.length === 1 && paragraphsEqual([{ ...had!, text: "" }], [{ ...has!, text: "" }])) {
     const change = contiguousUtf16Replace(had!.text, has!.text)!;
@@ -240,7 +364,7 @@ function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMov
   }
   editor.view.dispatch(transaction.scrollIntoView());
   if (editor.state === state) return true;
-  history.moved(move, { ...step, ...move === "undo" ? { before: want, after: have } : { before: have, after: want } });
+  history.moved(move, { ...step, mark, ...move === "undo" ? { before: want, after: have } : { before: have, after: want } });
   editor.view.focus();
   return true;
 }

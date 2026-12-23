@@ -225,7 +225,7 @@ type DisplayedWithdrawControl = {
   report: (proposalId: string, message: string) => void;
   refresh: () => void;
   /** A resolved Withdrawal closed this Proposal. Its Operations do not show from the reads before it (#1979). */
-  withdrawn: (proposalId: string) => void;
+  withdrawn: (proposalId: string, action: string | null) => void;
   onAccepted: () => Promise<void>;
   /** The wait of this call on a 429 of its Command Challenge (#2188). */
   wait?: DecisionWait | undefined;
@@ -293,7 +293,7 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
       }
       input.report(input.target.proposalId, withdrawEffectMessage(response.effect.kind));
       if (response.effect.kind === "resolved") {
-        input.withdrawn(response.receipt.proposal_id);
+        input.withdrawn(response.receipt.proposal_id, response.effect.author_action_sequence);
       }
       input.refresh();
       await input.onAccepted();
@@ -324,7 +324,7 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
       });
       input.report(input.proposalId, withdrawEffectMessage(response.effect.kind));
       if (response.effect.kind === "resolved") {
-        input.withdrawn(response.receipt.proposal_id);
+        input.withdrawn(response.receipt.proposal_id, response.effect.author_action_sequence);
       }
       input.refresh();
       await input.onAccepted();

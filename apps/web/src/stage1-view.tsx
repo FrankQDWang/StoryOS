@@ -185,7 +185,7 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   decisionCalls: readonly PageDecisionCall[];
   onStatus: (status: ProjectEditorStatus) => void;
   /** An Author Undo reversed a command of the manuscript tree. */
-  onUndoTree: () => void;
+  onUndoTree: () => Promise<void>;
   copies: ChapterCopies;
   /** The Arrival Input that a switch gives to the next editor part for its hand-over (ADR 0105). */
   handOverStore: { current: ArrivalInput | undefined };
@@ -300,11 +300,13 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setDecisionCalls((calls) => calls.map((call) => call.end === end ? { ...call, phase } : call));
   }, []);
   const decisionCall = useCallback((proposalId: string) => {
+    histories.endRuns();
     const end = () => { onDecisionPhase(end, "ended"); };
     setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
     return end;
-  }, [onDecisionPhase]);
-  const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); } });
+  }, [histories, onDecisionPhase]);
+  const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { void readTree(); },
+    begins: histories.endRuns, applied: histories.treeChanged });
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
@@ -324,18 +326,18 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const showTree = ({ sequence, tree: read }: TreeRead, first = false) => {
     const open = state;
     const index = opens.current.of.get(open) ?? 0;
-    void read.then((next) => {
+    return read.then((next) => {
       const taken = changes.take(sequence, next);
       // An open whose first read is older than the shown tree gets the shown tree, which is not the tree of its read.
       setTreeOpen((now) => now !== undefined && now.index > index ? now
         : taken || (first && now?.index !== index) ? { open, first: first && taken, index } : now);
     }).catch(() => { changes.readFailed(sequence); });
   };
-  const readTree = () => { showTree(startTreeRead({ baseUrl, projectId, fetchImpl })); };
+  const readTree = () => showTree(startTreeRead({ baseUrl, projectId, fetchImpl }));
   // Until the new tree arrives, the list shows the last tree. The first tree read of a state can be a read of its open.
   useEffect(() => {
     opens.current.of.set(state, opens.current.count += 1);
-    showTree(state.reads?.takeTree() ?? startTreeRead({ baseUrl, projectId, fetchImpl }), true);
+    void showTree(state.reads?.takeTree() ?? startTreeRead({ baseUrl, projectId, fetchImpl }), true);
   }, [baseUrl, fetchImpl, projectId, state]);
   // A Chapter that the author creates, moves, renames, or removes changes the Chapter part of the draft labels.
   useEffect(() => {
@@ -355,7 +357,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   // the tree also when it does not open, or when a later click or a failure ends its switch.
   const openCreatedChapter = (chapterId: string) => {
     caretStore.current = { chapterId, selection: CHAPTER_START };
-    readTree();
+    void readTree();
     editor.current?.openCreatedChapter(chapterId);
   };
   const canChangeCurrentChapter = state.editor.kind === "editor-ready";
@@ -647,7 +649,7 @@ function ProjectEditorView({
     handOverRef.current = undefined;
     typed.stop();
     if (capture && writing !== undefined && !readOnlyRef.current && !navigationCommandRef.current) {
-      for (const item of typed.held()) writing.capture(item.edit, item.origin, item.blocks, item.move);
+      for (const item of typed.held()) writing.capture(item.edit, item.origin, item.blocks, item.mark);
       typed.end("saved");
     } else {
       showUnsaved(typed);
@@ -1231,7 +1233,7 @@ function ProjectEditorView({
 
   // The row leaves the tree at the click (ADR 0123).
   const removeFromTree = (noun: "章节" | "卷", item: { item: "chapter" | "volume"; id: string },
-    remove: (expectedTreeRevision: string) => Promise<{ effect: { kind: string } }>) => {
+    remove: (expectedTreeRevision: string) => Promise<{ effect: { kind: string }; receipt: { author_action_sequence: string | null } }>) => {
     if (tree === undefined) return;
     if (structureInFlightRef.current) return;
     if (handOverComposing()) {
@@ -1258,7 +1260,7 @@ function ProjectEditorView({
           if (generation !== switchGenerationRef.current) return;
           const removed = await remove(latestTree.tree_revision);
           applied = removed.effect.kind === "authoritative_applied" || removed.effect.kind === "no_effect";
-          if (applied) change.applied();
+          if (applied) change.applied(undefined, removed.receipt.author_action_sequence);
           if (generation !== switchGenerationRef.current) return;
           if (!applied) {
             setSwitchRecovery(`无法删除${noun}。`);
@@ -1477,6 +1479,7 @@ function ProjectEditorView({
               // An Arriving Chapter that accepts no input moves the Block of the place into view.
               place: !accepting && place?.chapterId === arrival ? place : undefined, history: histories.of(arrival).edits }}
           history={histories.of(selectedChapter.chapter.chapter_id).edits}
+          histories={histories}
           scope={state.project.project_scope}
           chapterId={selectedChapter.chapter.chapter_id}
           authoritativeRevisionId={selectedChapter.chapter.chapter_id === currentChapterId
@@ -1780,7 +1783,7 @@ function EmptyProjectReadyView({
                   setVolumeRemoval("无法删除章节。");
                   return;
                 }
-                change.applied();
+                change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onChapterCreated);
               }).catch((error: unknown) => {
                 change.end();
@@ -1807,7 +1810,7 @@ function EmptyProjectReadyView({
                   setVolumeRemoval("无法删除卷。");
                   return;
                 }
-                change.applied();
+                change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onVolumeCreated);
               }).catch((error: unknown) => {
                 change.end();

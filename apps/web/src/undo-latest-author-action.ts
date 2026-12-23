@@ -75,8 +75,12 @@ export async function undoOwnedLatestAuthorAction(options: {
   isCurrent: () => boolean;
   challengeAdmission: ChallengeAdmissionWait;
   onChallengeWait: () => void;
+  /** The Author Undo Frontier that the read gave, also when input abandoned the Undo. */
+  onFrontier?: (frontier: string | null | undefined) => void;
   /** True for a latest action that no Author Undo takes back: an undo or a redo of the page (ADR 0150). */
   keeps?: (frontier: string) => boolean;
+  /** The command of the Undo goes out now. */
+  onSend?: () => void;
   /** The Server answered the Undo. The read of the Editor Session after the answer did not start. */
   onAnswer?: (answer: UndoLatestAuthorActionResponse) => void;
 }): Promise<UndoLatestAuthorActionResponse | UndoUnchanged | undefined> {
@@ -99,6 +103,7 @@ export async function undoOwnedLatestAuthorAction(options: {
       !== options.workspace.partition.editor_session_id) {
     throw new Error("Author Undo requires the current Editor Session");
   }
+  options.onFrontier?.(canonical.author_undo_frontier_sequence);
   if (canonical.base_snapshot.chapter_id !== base.chapter_id
     || canonical.base_snapshot.authoritative_head_revision_id !== base.authoritative_head_revision_id) {
     return { unchanged: true, earlierBase: true };
@@ -163,6 +168,7 @@ async function submitUndo(
     isCurrent: () => boolean;
     challengeAdmission: ChallengeAdmissionWait;
     onChallengeWait: () => void;
+    onSend?: () => void;
   },
   frontier: string,
   expectedHead: string,
@@ -192,6 +198,7 @@ async function submitUndo(
   if (!options.isCurrent()) throw new Error("Undo view changed");
   const lost = flight.open;
   flight.open = true;
+  options.onSend?.();
   return undoLatestAuthorAction({
     baseUrl: options.baseUrl,
     projectId: options.workspace.partition.project_scope.project_id,

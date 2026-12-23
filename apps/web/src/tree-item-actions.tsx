@@ -107,7 +107,7 @@ export function TreeItemActions({
       : updateOwnedVolume({ ...update, volumeId: itemId })
     ).then((updated) => {
       if (updated.effect.kind === "authoritative_applied" || updated.effect.kind === "no_effect") {
-        change.applied();
+        change.applied(undefined, updated.receipt.author_action_sequence);
         onUpdated();
       } else if (updated.effect.kind === "conflicted") fail(TREE_CHANGED_SENTENCE);
       else fail(move ? `无法移动${text.noun}。` : `无法重命名${text.noun}。`);

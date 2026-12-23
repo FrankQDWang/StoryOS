@@ -49,7 +49,7 @@ it("shows the title of a rename in another tab after a Volume creation opens the
       // Another tab renames the Project before the Volume creation opens the Project again.
       state.title = "Renamed in another tab";
       state.revision += 1;
-      return jsonResponse({ effect: { kind: "authoritative_applied", volume_id: VOLUME, tree_revision: "2",
+      return jsonResponse({ receipt: { author_action_sequence: "2" }, effect: { kind: "authoritative_applied", volume_id: VOLUME, tree_revision: "2",
         order: "1" } });
     }
     if (path === `/api/v1/projects/${PROJECT}` && method === "PATCH") {

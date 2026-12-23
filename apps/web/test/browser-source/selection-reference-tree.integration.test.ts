@@ -157,7 +157,8 @@ it("gives an added reference the Chapter number of the outline after a Chapter i
     }
     if (path === `/api/v1/projects/${PROJECT}/volumes/${VOLUME_Z}/chapters` && method === "POST") {
       created = true;
-      return jsonResponse({ effect: { kind: "authoritative_applied", chapter_id: PROLOGUE, tree_revision: "4" } });
+      return jsonResponse({ receipt: { author_action_sequence: "4" },
+        effect: { kind: "authoritative_applied", chapter_id: PROLOGUE, tree_revision: "4" } });
     }
     return undefined;
   }, async (root) => {
