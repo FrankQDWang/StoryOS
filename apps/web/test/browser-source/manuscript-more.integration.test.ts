@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import { page as testPage, userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, UNDO, openWorkspace } from "./chapter-arrival-harness.ts";
-import { SECOND, click, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
+import { FIRST_PART, ONE, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 
 // Issue 2577: the ⋯ of the manuscript has 撤销 and 重做, with the effect of the keys.
@@ -255,6 +255,39 @@ it("has 撤销 for a save from before the load, and not for an undo of the page"
   await choose("undo");
   await expect.poll(() => [workspace.server.texts[CHAPTER]!.blocks![0]!.first_line, workspace.saveState()])
     .toEqual(["indented", "saved"]);
+  await shows(false, true);
+});
+
+it("has no row while an Author Undo runs, and while a step waits for the candidates", async () => {
+  const workspace = await start((server) => {
+    const blocks = [[BLOCK, "Base"], [SECOND, "Second"], [THIRD, "Third"]]
+      .map(([id, text]) => ({ manuscript_block_id: id!, text: text! }));
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond\nThird" };
+  });
+  const { server } = workspace;
+  const list = openProposals(CHAPTER);
+  suggest(server, ONE);
+  await applyTrustedInput({ operation: "click_block_end", block: 1 });
+  await userEvent.keyboard("v");
+  await expect.poll(() => cards()).toEqual([FIRST_PART.operation_id]);
+  await userEvent.click(element(".block-proposal-text")!);
+  await userEvent.keyboard("{End}y");
+  await expect.poll(() => [workspace.saveState(), server.editRequests.at(-1)!.proposal_target != null]).toEqual(["saved", true]);
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [cards(), workspace.saveState(), server.isHeld(list)]).toEqual([[], "saved", false]);
+  await click(MORE);
+  await follows(true, false);
+  server.silent = (name) => name === list;
+  await click('[data-manuscript-menu] [data-menu-row="undo"]');
+  await expect.poll(() => [workspace.shown().body, workspace.footer()]).toEqual(["Base\nSecondv\nThird", "正在撤销…"]);
+  await shows(false, false);
+  // A letter ends the state of the Undo. The page still does not know the candidate of the next step.
+  await applyTrustedInput({ operation: "click_block_end", block: 2 });
+  await userEvent.keyboard("z");
+  await expect.poll(() => [workspace.saveState(), workspace.footer()]).toEqual(["saved", ""]);
+  await shows(true, false);
+  await choose("undo");
+  await saved(workspace, "Base\nSecondv\nThird");
   await shows(false, true);
 });
 

@@ -9,6 +9,7 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { AUTHOR_EDITS, P, PROPOSAL, openWorkspace, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
+import { receiptOf } from "./decision-page-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // A decision that a failed test held keeps its Web Lock, so the next test cannot decide.
@@ -69,14 +70,34 @@ export function suggest(server: Server, fields: object) {
   const read = server.routes.get(PROPOSAL_READ)!;
   const ended = new Map<string, "applied" | "rejected">();
   let closure = "open";
-  const list = server.lists[CHAPTER]!;
+  // An edit of the text of a candidate gives the Proposal its next Revision.
+  let edited: { revision: string; texts: Readonly<Record<string, string>> } | undefined;
+  let revisions = 0;
+  server.reviseCandidate = (primitives) => {
+    const prior = edited;
+    const { operation_id: id, candidate_text: first } = ONE.operations[0]!;
+    const text = primitives.reduce((now, { from, to, text: put }) => now.slice(0, from) + put + now.slice(to),
+      edited?.texts[id] ?? first);
+    edited = { revision: `018f0000-0000-7001-8000-0000002577${String(revisions += 1).padStart(2, "0")}`,
+      texts: { ...edited?.texts, [id]: text } };
+    list = server.lists[CHAPTER] = edited.revision;
+    return { revision: edited.revision, back: () => {
+      const { revision } = edited!;
+      edited = { revision: `${revision.slice(0, -4)}8${revision.slice(-3)}`, texts: prior?.texts ?? {} };
+      list = server.lists[CHAPTER] = edited.revision;
+    } };
+  };
+  let list = server.lists[CHAPTER]!;
   const proposal = async () => {
     const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
-    const operations = answer.proposal.operations.map((operation) => {
+    const operations = answer.proposal.operations.map((read) => {
+      const operation = { ...read, candidate_text: edited?.texts[read.operation_id] ?? read.candidate_text };
       const resolution = ended.get(operation.operation_id);
       return resolution === undefined ? operation : { ...operation, resolution, reservation_state: "resolved" };
     });
-    return { ...answer, proposal: { ...answer.proposal, closure, operations,
+    const now = edited === undefined ? {} : { revision_id: edited.revision, candidate_text: operations[0]!.candidate_text,
+      validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(edited.revision) } };
+    return { ...answer, proposal: { ...answer.proposal, ...now, closure, operations,
       operation_resolution: operations[0]!.resolution, reservation_state: operations[0]!.reservation_state } };
   };
   server.candidateBlocks = async () => closure !== "open" ? [] : (await proposal()).proposal.operations
@@ -121,7 +142,7 @@ export function suggest(server: Server, fields: object) {
     closure = "withdrawn";
     Reflect.deleteProperty(server.lists, CHAPTER);
     if (!server.undoEdits) return answer;
-    const author_action_sequence = server.act("decision", () => { closure = "open"; server.lists[CHAPTER] = list; });
+    const author_action_sequence = server.act("plain", () => { closure = "open"; server.lists[CHAPTER] = list; });
     return { ...answer, effect: { ...answer.effect, author_action_sequence } };
   });
   command(ROUTES.accept, async (body, key) => {
@@ -144,7 +165,7 @@ export function suggest(server: Server, fields: object) {
     const text = next.map((block) => block.text).join("\n");
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: next, body: text };
     server.moveBase(own);
-    const sequence = !server.undoEdits ? {} : { author_action_sequence: server.act("decision", () => {
+    const sequence = !server.undoEdits ? {} : { author_action_sequence: server.act("acceptance", () => {
       for (const id of ids) ended.delete(id);
       server.lists[CHAPTER] = list;
     }, prior) };
