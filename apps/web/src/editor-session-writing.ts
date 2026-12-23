@@ -793,11 +793,11 @@ export function createEditorSessionWritingController({
       if (stopped || failed || attention
         || (journal.author_edit_unsettled_intent_count ?? journal.unsettled_intent_count)
           !== journal.unsettled_intent_count) return false;
-      // Input in the candidate of the open or in-progress group continues it (ADR 0046).
       const key = candidate === undefined ? undefined : `${candidate.proposalId}:${candidate.operationId}`;
-      if (key !== undefined && (key === openCandidate || key === capturedCandidate)) return true;
       // A record of a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107).
       if (key !== undefined && chapterTextWaits) return false;
+      // Input in the candidate of the open or in-progress group continues it (ADR 0046).
+      if (key !== undefined && (key === openCandidate || key === capturedCandidate)) return true;
       return !submissionClosed && (!hardBoundary || pendingIntentCount === 0 && unjournaled === 0);
     },
     endInput() {

@@ -7,6 +7,7 @@ import { recordPages } from "./at-click-support.ts";
 import { AUTHOR_EDITS, P, PROPOSAL, SESSION_READ, UNDO, openProposals, openWorkspace, suggestBlockEdit, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
+import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Issue 2561: the cards of the candidates stay while the author types in another paragraph and the page saves it. The
@@ -429,6 +430,52 @@ it.each(Object.keys(INPUTS).flatMap((input) => [[input, "before"], [input, "afte
     await userEvent.keyboard("c");
     await expect.poll(() => [candidate().textContent.length, reason()]).toEqual([CANDIDATE.length + 1, undefined]);
   });
+
+/** The Journal of the page, and the target of each input in it, in the order of the input. */
+async function journalOfPage() {
+  const name = (await indexedDB.databases()).map((item) => item.name!).find((item) => item.includes(PROJECT))!;
+  const targets = async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(name);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const request = database.transaction("intents").objectStore("intents").getAll();
+      const records = await new Promise<{ local_intent_sequence: number; proposal_target?: object }[]>((resolve) => {
+        request.onsuccess = () => resolve(request.result);
+      });
+      return records.sort((left, right) => left.local_intent_sequence - right.local_intent_sequence)
+        .map((record) => record.proposal_target === undefined ? "Chapter" : "candidate");
+    } finally {
+      database.close();
+    }
+  };
+  return { name, targets };
+}
+// The group of the candidate is open until the text of the Chapter is in the Journal, and the hold keeps it out.
+it("refuses input in a candidate again after text of the Chapter that is not in the Journal", async () => {
+  const workspace = await withCards("one candidate");
+  workspace.server.hold(AUTHOR_EDITS);
+  await userEvent.click(candidate());
+  await userEvent.keyboard("c");
+  const journal = await journalOfPage();
+  await expect.poll(journal.targets).toEqual(["candidate"]);
+  const text = candidate().textContent;
+  const hold = await holdJournalStore(journal.name, "intents");
+  try {
+    await applyTrustedInput({ operation: "click_block_end", block: 2 });
+    await userEvent.keyboard("x");
+    await expect.poll(() => paragraph(2).textContent).toBe("Thirdx");
+    await userEvent.click(candidate());
+    await userEvent.keyboard("Q");
+    await expect.poll(reason).toBe(NOT_CHANGED);
+  } finally {
+    await hold.release();
+  }
+  await expect.poll(journal.targets).toEqual(["candidate", "Chapter"]);
+  expect([candidate().textContent, paragraph(2).textContent]).toEqual([text, "Thirdx"]);
+});
 
 it("shows the reason of the latest refused input on the card", async () => {
   const workspace = await withCards("one candidate");

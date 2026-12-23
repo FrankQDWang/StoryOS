@@ -440,6 +440,8 @@ it("accepts the first input in a candidate only while no text of the Chapter wai
     gates.saved = gate();
     editor.writing.capture(candidateTyped("Candidate", "!"), "typing");
     gates.candidate = gate();
+    // The group of the candidate stays open until the text of the Chapter is in the Journal.
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
     editor.writing.capture(typed("Base!", "?"), "typing");
     gates.after = gate();
     void editor.writing.flush();
