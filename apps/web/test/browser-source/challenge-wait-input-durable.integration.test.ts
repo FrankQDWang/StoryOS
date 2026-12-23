@@ -1,4 +1,5 @@
 import { afterAll, expect, it } from "vitest";
+import "../support/short-poll.ts";
 
 import type { GetManuscriptTreeResponse }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";

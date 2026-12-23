@@ -4,6 +4,7 @@ import { userEvent } from "vitest/browser";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_C, RETURN_C, SESSION_READ, SWITCH, UNDO, openWorkspace,
   seedRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";

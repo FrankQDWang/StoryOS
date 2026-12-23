@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import "../support/short-poll.ts";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { sendMessage, view } from "./assistant-workspace.ts";
@@ -102,6 +103,7 @@ it("shows a change that the model writes as one closed live line after its Work 
     const sampled = eachFrame(() => `${work().at(-1)}`);
     give({ run_preview: { work_notes: ["把结尾收短。"], change_texts: [CHANGE.slice(0, 30)] } });
     await expect.poll(() => turn().querySelector("[data-run-preview-change]")?.textContent, PACED).toBe(CHANGE.slice(0, 30));
+    await frameEnd();
     sampled.stop();
     // The open list shows the text that arrived at once.
     line()!.click();
@@ -147,6 +149,7 @@ it("shows a start of the text that came when the author opens the line while the
   const opened = texts()![0]!;
   const lengths = eachFrame(() => texts()?.[0] ?? "");
   await expect.poll(texts, PACED).toEqual([long]);
+  await frameEnd();
   lengths.stop();
   const { samples } = lengths;
 
@@ -189,6 +192,8 @@ it("shows the live line or the done step in each frame, and the Proposal from th
     && turn().textContent!.includes("写了修改建议"), processing: work().includes(PROCESSING), rows: proposalRows() }));
   give({ run_preview: { change_texts: [CHANGE] } });
   await expect.poll(() => turn().querySelector("[data-run-preview-change]")?.textContent, PACED).toBe(CHANGE);
+  // A frame samples this state before the next read.
+  await frameEnd();
   give({ decision: request() });
   await expect.poll(() => workspace.server.watch.last.read).toBe(true);
   await frames(3);

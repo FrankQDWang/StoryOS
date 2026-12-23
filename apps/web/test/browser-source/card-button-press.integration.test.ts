@@ -5,6 +5,7 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import { projectBlockProposals, type BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import { storyosEditorProps, storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { BY, CHANGED, CONDITION, ID, OTHER, R2, R3, REF, ROUTE, TEXT, part, press, withCards, type By, type Control,
   type View }
   from "./card-button-harness.ts";

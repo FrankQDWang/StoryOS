@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 
 import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { AUTHOR_EDITS, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER, OWNER, PROJECT, requestResult } from "./scenario.ts";
 

@@ -1,5 +1,6 @@
 import { act } from "react";
 import { expect, it, onTestFinished } from "vitest";
+import "../support/short-poll.ts";
 import { digestAcceptProposal, digestRejectProposalOperations, digestWithdrawProposal }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalEffect, AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }

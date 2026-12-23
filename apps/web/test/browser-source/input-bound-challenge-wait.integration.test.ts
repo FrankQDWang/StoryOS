@@ -15,6 +15,7 @@ import {
   manuscriptEditor,
   manuscriptIsEditable,
 } from "../support/manuscript-surface.ts";
+import "../support/short-poll.ts";
 import {
   CHAPTER,
   OWNER,
