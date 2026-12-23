@@ -1,0 +1,51 @@
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+
+import type { HistoryMove } from "./chapter-edit-history.ts";
+import { Menu } from "./menu.tsx";
+import { SymbolButton } from "./symbol-button.tsx";
+import { MoreSymbol, RedoSymbol, UndoSymbol } from "./ui-symbols.tsx";
+
+/** What the editor of the shown Chapter gives to a control outside it. */
+export interface HistoryControls {
+  /** True when a press of the key of `move` now changes something, or shows a sentence. */
+  can(move: HistoryMove): boolean;
+  /** Does what one press of the key of `move` does. */
+  run(move: HistoryMove): void;
+  focus(): void;
+}
+
+/** The ⋯ of the manuscript: 撤销 and 重做. Another row needs a decision of the author. */
+export function ManuscriptMore({ controls }: { controls: RefObject<HistoryControls | null> }) {
+  const [open, setOpen] = useState(false);
+  const control = useRef<HTMLButtonElement>(null);
+  const chosen = useRef(false);
+  // An open menu follows the editor, the saves, and the commands. Not each of them tells its change, so the menu looks
+  // at them in each frame.
+  const [, show] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let frame = 0;
+    const look = () => {
+      show(`${controls.current?.can("undo")} ${controls.current?.can("redo")}`);
+      frame = requestAnimationFrame(look);
+    };
+    look();
+    return () => { cancelAnimationFrame(frame); };
+  }, [open, controls]);
+  const row = (key: HistoryMove, label: string, keys: string, symbol: ReactNode) => ({ key, label, keys, symbol,
+    disabled: controls.current?.can(key) !== true,
+    onChoose: () => { chosen.current = true; controls.current?.run(key); } });
+  return <>
+    <SymbolButton ref={control} className="symbol-button manuscript-more" data-manuscript-more="" name="更多"
+      aria-haspopup="menu" aria-expanded={open}
+      onClick={() => { chosen.current = false; setOpen(!open); }}><MoreSymbol /></SymbolButton>
+    {!open ? null : <Menu label="更多" marker="data-manuscript-menu" control={control} onClose={() => setOpen(false)}
+      place={() => {
+        const box = control.current?.getBoundingClientRect();
+        return { x: box?.right ?? 0, y: (box?.bottom ?? 0) + 4, width: 172, edge: "right", side: "below" };
+      }}
+      // After a choice the author types on, so the editor gets the focus with its caret.
+      focusBack={() => { if (chosen.current) controls.current?.focus(); else control.current?.focus(); }}
+      groups={[{ rows: [row("undo", "撤销", "⌘Z", <UndoSymbol />), row("redo", "重做", "⇧⌘Z", <RedoSymbol />)] }]} />}
+  </>;
+}

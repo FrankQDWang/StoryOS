@@ -36,6 +36,7 @@ import { ArrivalNoticeSlot, type ArrivalNotice, type UnsavedArrival } from "./ar
 import { acceptedRemovalCaret, reopenWithCaret, type BlockCaret } from "./accepted-removal-caret.ts";
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
 import type { PageDecisionCall } from "./proposal-decision-flow.ts";
+import { ManuscriptMore, type HistoryControls } from "./manuscript-more.tsx";
 import { createChapterHistories, type ChapterHistories } from "./chapter-edit-history.ts";
 import { chapterText, createChapterCopies, editorParagraphs, type ChapterCopies } from "./chapter-copies.ts";
 import { deleteOwnedChapter } from "./delete-chapter.ts";
@@ -1428,6 +1429,7 @@ function ProjectEditorView({
   // Each applied save moves the authoritative revision of the Editor Session.
   const authoritativeRevision = pending?.authoritative_revision_id ?? selectedChapter.chapter.current_revision.revision_id;
   const settlements = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().settlements ?? 0);
+  const historyControls = useRef<HistoryControls>(null);
   // The sentence of an Author Undo shows from its start to its end (ADR 0123).
   const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
@@ -1461,6 +1463,7 @@ function ProjectEditorView({
     ? state.editor.session.base_snapshot.materialized_revision : selectedChapter.chapter.current_revision;
   return (
     <>
+      <ManuscriptMore controls={historyControls} />
       <div className="manuscript-notice">
         {switchWaiting !== undefined ? <p role="status">{CHAPTER_SWITCH_WAITING_SENTENCE}</p>
           : (switchRecovery ?? proposalNotice) === undefined ? null : (
@@ -1478,6 +1481,7 @@ function ProjectEditorView({
               initialSelection: input.focusAt(),
               // An Arriving Chapter that accepts no input moves the Block of the place into view.
               place: !accepting && place?.chapterId === arrival ? place : undefined, history: histories.of(arrival).edits }}
+          historyControls={historyControls}
           history={histories.of(selectedChapter.chapter.chapter_id).edits}
           histories={histories}
           scope={state.project.project_scope}

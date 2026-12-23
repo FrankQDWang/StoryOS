@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  type RefObject } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -44,7 +45,8 @@ import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard } from "./selection-card.tsx";
-import { HISTORY_MOVE, moveHistory, selectedPlaces, type ChapterEditHistory, type HistoryEdit, type HistoryMove, type InputMark,
+import type { HistoryControls } from "./manuscript-more.tsx";
+import { HISTORY_MOVE, moveHistory, nextMove, selectedPlaces, type ChapterEditHistory, type HistoryEdit, type HistoryMove, type InputMark,
   type Selected } from "./chapter-edit-history.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import {
@@ -84,6 +86,8 @@ export interface ManuscriptEditorProps {
   writing?: EditorSessionWritingController | undefined;
   /** The undo and redo steps of the Chapter. They stay when the editor starts again. */
   history?: ChapterEditHistory | undefined;
+  /** Gets the undo and the redo of this editor, for the ⋯ of the manuscript. */
+  historyControls?: RefObject<HistoryControls | null> | undefined;
   /** Reads the candidates again after an Author Undo. The promise ends when the page has them, or when a read failed. */
   onCandidateSettled?: (proposalId?: string) => Promise<void> | void;
   /** False while the page can miss an open candidate: the reads of the candidates run, or one failed. */
@@ -175,7 +179,7 @@ export function ManuscriptEditor({
   openCandidates = noCandidates,
   editable,
   writing,
-  history,
+  history, historyControls,
   onCandidateSettled, candidatesRest, onUndoCurrentChapter, onUndoTree, undoOpens, commandRuns,
   focusProposal, focusPlace, onPlaceShown, marksLanding = true,
   onAcceptProposal,
@@ -429,15 +433,26 @@ export function ManuscriptEditor({
     },
   }, []);
 
+  // While a command runs, it is the latest act of the author, and no key can take it back yet (#2562). From an Author
+  // Undo to its result on the page, no other step moves: the next one can need that result.
+  const historyWaits = () => editor === null || editor.isDestroyed || !editor.isEditable || undoOpens?.() === true
+    || commandRunsRef.current?.() === true || writingRef.current?.snapshot().undoing === true;
+  // An Arriving Chapter shows a copy of its text and no candidate.
+  const rests = ({ candidate }: { candidate: boolean }) => arrivalRef.current === undefined
+    && (candidate ? candidatesRestRef.current?.() !== false : writingRef.current?.textRests() !== false);
+  useImperativeHandle(historyControls, () => ({
+    can: (move) => {
+      if (editor === null || historyWaits()) return false;
+      const next = history === undefined ? undefined : nextMove(editor.state, history, move, rests);
+      return next === "step" || move === "undo" && next !== "waits" && arrivalRef.current === undefined
+        && writingRef.current?.canUndo(next === "act") === true;
+    },
+    run: (move) => { onHistoryKeyRef.current(move, false); },
+    focus: () => { editor?.view.focus(); },
+  }));
   onHistoryKeyRef.current = (move, repeat) => {
-    // While a command runs, it is the latest act of the author, and no key can take it back yet (#2562).
-    if (editor === null || editor.isDestroyed || !editor.isEditable || undoOpens?.() === true || commandRunsRef.current?.() === true) return;
+    if (editor === null || historyWaits()) return;
     const current = writingRef.current;
-    // From an Author Undo to its result on the page, no other step moves: the next one can need that result.
-    if (current?.snapshot().undoing === true) return;
-    // An Arriving Chapter shows a copy of its text and no candidate.
-    const rests = ({ candidate }: { candidate: boolean }) => arrivalRef.current === undefined
-      && (candidate ? candidatesRestRef.current?.() !== false : current?.textRests() !== false);
     if (history !== undefined && moveHistory(editor, history, move, rests)) return;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105). A held key stops here: each
     // Author Undo takes an earlier action of the Project back, which can be outside this text.

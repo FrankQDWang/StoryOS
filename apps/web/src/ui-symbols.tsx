@@ -209,6 +209,16 @@ export const ProjectsSymbol = () => <svg {...symbol} width="15" height="15">
   <rect x="9" y="9" width="4.5" height="4.5" rx="1" {...line} />
 </svg>;
 
+/** 撤销: an arrow that bends to the left. */
+export const UndoSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M5.5 2 2.5 5l3 3 M2.5 5h7a4 4 0 0 1 0 8H6.5" {...line} />
+</svg>;
+
+/** 重做: an arrow that bends to the right. */
+export const RedoSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M10.5 2l3 3-3 3 M13.5 5h-7a4 4 0 0 0 0 8h3" {...line} />
+</svg>;
+
 /** The check in a selected checkbox. */
 export const BoxCheckSymbol = () => <svg {...symbol} width="10" height="10">
   <path d={CHECK.path} {...line} />

@@ -1,0 +1,321 @@
+import { expect, it } from "vitest";
+import { page as testPage, userEvent } from "vitest/browser";
+
+import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
+import { FIRST_PART, ONE, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { BLOCK, CHAPTER } from "./scenario.ts";
+
+// Issue 2577: the ⋯ of the manuscript has 撤销 and 重做, with the effect of the keys.
+useDecisionPage();
+
+const MORE = "[data-manuscript-more]";
+const element = (selector: string) => document.querySelector<HTMLElement>(selector);
+const rows = () => [...document.querySelectorAll<HTMLButtonElement>("[data-manuscript-menu] [data-menu-row]")]
+  .map((row) => [row.textContent, !row.disabled]);
+const menu = (undo: boolean, redo: boolean) => [["撤销⌘Z", undo], ["重做⇧⌘Z", redo]];
+const follows = (undo: boolean, redo: boolean) => expect.poll(rows).toEqual(menu(undo, redo));
+const choose = async (row: "undo" | "redo") => {
+  await click(MORE);
+  await click(`[data-manuscript-menu] [data-menu-row="${row}"]`);
+};
+const shows = async (undo: boolean, redo: boolean) => {
+  await click(MORE);
+  expect(rows()).toEqual(menu(undo, redo));
+  await userEvent.keyboard("{Escape}");
+  expect([element("[data-manuscript-menu]"), document.activeElement]).toEqual([null, element(MORE)]);
+};
+const saved = async (workspace: Workspace, text: string) => {
+  await expect.poll(() => [workspace.shown().body, workspace.server.texts[CHAPTER]!.body, workspace.saveState()])
+    .toEqual([text, text, "saved"]);
+};
+const start = (prepare: (server: Workspace["server"]) => void = () => {}) => openWorkspace((server) => {
+  Object.assign(server, { acceptEdits: true, undoEdits: true });
+  prepare(server);
+});
+const RENAME_B = `PATCH ${P}/chapters/${CHAPTER_B}`;
+const rename = async () => {
+  await click(`[data-chapter-menu="${CHAPTER_B}"]`);
+  await click('[data-menu-row="rename"]');
+  await userEvent.keyboard("{End}!{Enter}");
+};
+const typeAtEnd = async (text: string) => {
+  await applyTrustedInput({ operation: "click_block_end", block: 0 });
+  await userEvent.keyboard(text);
+};
+
+it("stands at the top right of the manuscript column, also after a scroll, and shows its name at hover", async () => {
+  await testPage.viewport(1440, 800);
+  await start((server) => {
+    const blocks = Array.from({ length: 80 }, (_, at) => ({ text: `Line ${at}`,
+      manuscript_block_id: at === 0 ? BLOCK : `018f0000-0000-7001-8000-0000002577${String(at).padStart(2, "0")}` }));
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: blocks.map((block) => block.text).join("\n") };
+  });
+  const panel = element(".editor-panel")!;
+  const place = () => {
+    const [box, column] = [element(MORE)!.getBoundingClientRect(), panel.getBoundingClientRect()];
+    return { size: [box.width, box.height], top: box.top - column.top, right: Math.round(column.right - box.right) };
+  };
+  const expected = { size: [28, 28], top: 6, right: 14 };
+  expect(place()).toEqual(expected);
+  panel.scrollTop = 900;
+  await new Promise(requestAnimationFrame);
+  expect([panel.scrollTop, place()]).toEqual([900, expected]);
+  await userEvent.hover(element(MORE)!);
+  await expect.poll(() => element("[data-hover-name]")?.textContent).toBe("更多");
+  await click(MORE);
+  const [button, box] = [element(MORE)!, element("[data-manuscript-menu]")!].map((item) => item.getBoundingClientRect());
+  expect([box!.width, box!.top - button!.bottom, box!.right - button!.right]).toEqual([172, 4, 0]);
+  await click("[data-assistant-toggle]");
+  expect(place()).toEqual(expected);
+});
+
+it("has the two rows disabled with no change, and a press on one does nothing", async () => {
+  const workspace = await start();
+  await click(MORE);
+  expect(rows()).toEqual(menu(false, false));
+  element('[data-manuscript-menu] [data-menu-row="undo"]')!.click();
+  await userEvent.keyboard("{Enter}");
+  expect(rows()).toEqual(menu(false, false));
+  expect(workspace.server.requests.filter((name) => name === UNDO || name === AUTHOR_EDITS)).toEqual([]);
+});
+
+it("takes the typed text back at the press and gives it again, and the author types on", async () => {
+  const workspace = await start();
+  await typeAtEnd("abc");
+  await shows(true, false);
+  workspace.server.silent = (name) => name.startsWith("POST");
+  await choose("undo");
+  expect([workspace.shown().body, element("[data-manuscript-menu]"), document.activeElement === workspace.editor()])
+    .toEqual(["Base", null, true]);
+  workspace.server.silent = () => false;
+  await choose("redo");
+  await userEvent.keyboard("d");
+  await expect.poll(() => workspace.shown().body).toBe("Baseabcd");
+  await shows(true, false);
+});
+
+it.each([["{Enter}", "Base"], ["{ArrowDown}{Enter}", "Baseab"]])(
+  "takes the row of %s when both rows are active", async (keys, text) => {
+  const workspace = await start();
+  await typeAtEnd("a");
+  await applyTrustedInput({ operation: "click_block_start", block: 0 });
+  await typeAtEnd("b");
+  await choose("undo");
+  expect(workspace.shown().body).toBe("Basea");
+  await click(MORE);
+  expect(rows()).toEqual(menu(true, true));
+  await userEvent.keyboard(keys);
+  expect(workspace.shown().body).toBe(text);
+});
+
+it("shows the arrow of each row", async () => {
+  await start();
+  await click(MORE);
+  expect(["undo", "redo"].map((row) => {
+    const box = element(`[data-menu-row="${row}"] svg`)!.getBoundingClientRect();
+    return [box.width, box.height, element(`[data-menu-row="${row}"] path`)!.getAttribute("d")];
+  })).toEqual([[15, 15, "M5.5 2 2.5 5l3 3 M2.5 5h7a4 4 0 0 1 0 8H6.5"],
+    [15, 15, "M10.5 2l3 3-3 3 M13.5 5h-7a4 4 0 0 0 0 8h3"]]);
+});
+
+it("has 撤销 disabled directly after the undo of a saved text, with no action before it", async () => {
+  const workspace = await start();
+  await typeAtEnd("a");
+  await saved(workspace, "Basea");
+  workspace.server.hold(AUTHOR_EDITS);
+  await choose("undo");
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await click(MORE);
+  expect(rows()).toEqual(menu(false, true));
+  workspace.server.release(AUTHOR_EDITS);
+  await saved(workspace, "Base");
+  await new Promise(requestAnimationFrame);
+  expect(rows()).toEqual(menu(false, true));
+});
+
+it("has 撤销 disabled after a letter and its deletion, with no action before them", async () => {
+  const workspace = await start();
+  await typeAtEnd("a");
+  await saved(workspace, "Basea");
+  await userEvent.keyboard("{Backspace}");
+  await saved(workspace, "Base");
+  await shows(false, false);
+});
+
+it("follows the state in an open menu", async () => {
+  const workspace = await start();
+  await rename();
+  await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B!");
+  await click(MORE);
+  await follows(true, false);
+  await userEvent.keyboard("{Escape}");
+  workspace.server.hold(UNDO);
+  await choose("undo");
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  // The Author Undo runs, so a press does nothing.
+  await click(MORE);
+  await follows(false, false);
+  workspace.server.release(UNDO);
+  await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
+  await userEvent.keyboard("{Escape}");
+  await typeAtEnd("a");
+  await saved(workspace, "Basea");
+  // A command runs, so a press does nothing. Its answer comes under the open menu.
+  workspace.server.hold(RENAME_B);
+  await rename();
+  await expect.poll(() => workspace.server.isHeld(RENAME_B)).toBe(true);
+  await click(MORE);
+  await follows(false, false);
+  workspace.server.release(RENAME_B);
+  await follows(true, false);
+});
+
+it("disables the rows of an open menu when the editor stops its input", async () => {
+  const workspace = await start();
+  await typeAtEnd("a");
+  await saved(workspace, "Basea");
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter B", false]);
+  await workspace.copy(CHAPTER);
+  // The Chapter arrives with its step. Then the Server refuses the Challenge of the switch.
+  workspace.server.hold(CHALLENGE);
+  await userEvent.click(workspace.button(CHAPTER));
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter A", true]);
+  await click(MORE);
+  await follows(true, false);
+  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  workspace.server.limited = true;
+  workspace.server.release(CHALLENGE);
+  await expect.poll(() => workspace.shown().editable).toBe(false);
+  await follows(false, false);
+});
+
+it("keeps the selected words after a choice, and gives the focus to the manuscript from the assistant", async () => {
+  const workspace = await start((server) => { server.assistance = true; });
+  await typeAtEnd("a");
+  await applyTrustedInput({ operation: "click_block_start", block: 0 });
+  await userEvent.keyboard("b{Shift>}{ArrowRight}{ArrowRight}{/Shift}");
+  expect(getSelection()!.toString()).toBe("Ba");
+  await click(MORE);
+  await userEvent.keyboard("{Escape}");
+  await click('textarea[name="assistant-message"]');
+  await choose("undo");
+  expect([workspace.shown().body, document.activeElement === workspace.editor()]).toEqual(["Basea", true]);
+  await userEvent.keyboard("x");
+  await expect.poll(() => workspace.shown().body).toBe("xBasea");
+});
+
+it.each([["the key", () => userEvent.keyboard("{Meta>}z{/Meta}")], ["the menu", () => choose("undo")]] as const)(
+  "puts the next letter at the end of the paragraph that an undo through the Server changed, by %s", async (_name, press) => {
+  const workspace = await start((server) => {
+    const blocks = [[BLOCK, "One two"], [SECOND, "Second"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! }));
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "One two\nSecond" };
+  });
+  await applyTrustedInput({ operation: "click_block_end", block: 1 });
+  await userEvent.keyboard("a");
+  await saved(workspace, "One two\nSeconda");
+  await workspace.reload();
+  await applyTrustedInput({ operation: "click_block_start", block: 0 });
+  await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}");
+  await press();
+  await saved(workspace, "One two\nSecond");
+  await userEvent.keyboard("x");
+  await expect.poll(() => workspace.shown().body).toBe("One two\nSecondx");
+});
+
+it("takes a rename back through the Server, and the caret stays", async () => {
+  const workspace = await start();
+  await applyTrustedInput({ operation: "click_block_start", block: 0 });
+  await userEvent.keyboard("{ArrowRight}");
+  await rename();
+  await expect.poll(() => [workspace.server.answered.includes(RENAME_B),
+    workspace.button(CHAPTER_B).textContent]).toEqual([true, "Chapter B!"]);
+  await choose("undo");
+  await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
+  await userEvent.keyboard("x");
+  await saved(workspace, "Bxase");
+});
+
+it("has 撤销 for a save from before the load, and not for an undo of the page", async () => {
+  const workspace = await start((server) => { server.compensates = false; });
+  await typeAtEnd("a");
+  await saved(workspace, "Basea");
+  await choose("undo");
+  await saved(workspace, "Base");
+  await shows(false, true);
+  await workspace.reload();
+  await shows(true, false);
+  // The undo of a first line is no Compensation, so the page has no way back past it.
+  await userEvent.keyboard("{Escape}");
+  await applyTrustedInput({ operation: "click_block_start", block: 0 });
+  await userEvent.keyboard("{Backspace}");
+  await expect.poll(() => [workspace.server.texts[CHAPTER]!.blocks![0]!.first_line, workspace.saveState()])
+    .toEqual(["flush", "saved"]);
+  await choose("undo");
+  await expect.poll(() => [workspace.server.texts[CHAPTER]!.blocks![0]!.first_line, workspace.saveState()])
+    .toEqual(["indented", "saved"]);
+  await shows(false, true);
+});
+
+it("has no row while an Author Undo runs, and while a step waits for the candidates", async () => {
+  const workspace = await start((server) => {
+    const blocks = [[BLOCK, "Base"], [SECOND, "Second"], [THIRD, "Third"]]
+      .map(([id, text]) => ({ manuscript_block_id: id!, text: text! }));
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond\nThird" };
+  });
+  const { server } = workspace;
+  const list = openProposals(CHAPTER);
+  suggest(server, ONE);
+  await applyTrustedInput({ operation: "click_block_end", block: 1 });
+  await userEvent.keyboard("v");
+  await expect.poll(() => cards()).toEqual([FIRST_PART.operation_id]);
+  await userEvent.click(element(".block-proposal-text")!);
+  await userEvent.keyboard("{End}y");
+  await expect.poll(() => [workspace.saveState(), server.editRequests.at(-1)!.proposal_target != null]).toEqual(["saved", true]);
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [cards(), workspace.saveState(), server.isHeld(list)]).toEqual([[], "saved", false]);
+  await click(MORE);
+  await follows(true, false);
+  server.silent = (name) => name === list;
+  await click('[data-manuscript-menu] [data-menu-row="undo"]');
+  await expect.poll(() => [workspace.shown().body, workspace.footer()]).toEqual(["Base\nSecondv\nThird", "正在撤销…"]);
+  await shows(false, false);
+  // A letter ends the state of the Undo. The page still does not know the candidate of the next step.
+  await applyTrustedInput({ operation: "click_block_end", block: 2 });
+  await userEvent.keyboard("z");
+  await expect.poll(() => [workspace.saveState(), workspace.footer()]).toEqual(["saved", ""]);
+  await shows(true, false);
+  await choose("undo");
+  await saved(workspace, "Base\nSecondv\nThird");
+  await shows(false, true);
+});
+
+it("has no row until the tree shows the undo of a rename", async () => {
+  const workspace = await start();
+  const tree = `GET ${P}/manuscript/tree`;
+  const titleB = () => element(`[data-chapter-id="${CHAPTER_B}"] [data-chapter-title]`)?.textContent;
+  await typeAtEnd("a");
+  await saved(workspace, "Basea");
+  await rename();
+  await expect.poll(() => [titleB(), workspace.saveState()]).toEqual(["Chapter B!", "saved"]);
+  await click(MORE);
+  await follows(true, false);
+  workspace.server.hold(tree);
+  await click('[data-manuscript-menu] [data-menu-row="undo"]');
+  await expect.poll(() => workspace.server.isHeld(tree)).toBe(true);
+  await shows(false, false);
+  workspace.server.release(tree);
+  await expect.poll(titleB).toBe("Chapter B");
+  await click(MORE);
+  await follows(true, false);
+});
+
+it("leaves the undo key to the open menu", async () => {
+  const workspace = await start();
+  await typeAtEnd("a");
+  await saved(workspace, "Basea");
+  await click(MORE);
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  expect([workspace.shown().body, rows()]).toEqual(["Basea", menu(true, false)]);
+});

@@ -92,6 +92,11 @@ export interface EditorSessionWritingController {
     show?: (outcome: { proposalId: string | undefined }) => Promise<void> | void): Promise<{ proposalId: string | undefined;
     currentChapterId?: string | null | undefined } | "passed" | undefined>;
   /**
+   * True when an Author Undo now has an action to take back. With `act`, the page has an act of the Server. Else the
+   * Frontier says it, so the open saves must have their answers.
+   */
+  canUndo(act: boolean): boolean;
+  /**
    * Runs a structural command after the editor is quiet. `journaled` needs every captured input in the Journal.
    * `settled` also submits and needs no unsettled input.
    */
@@ -524,7 +529,7 @@ export function createEditorSessionWritingController({
       },
       takesBack: (count, blocks) => {
         const [taken, base] = [marks.slice(0, count), workspace.session.base_snapshot.materialized_revision.blocks];
-        const saves = history?.saves.at(base);
+        const saves = history?.saves.at(base, workspace.session.author_undo_frontier_sequence);
         const cancel = taken.find((mark) => mark?.move === "cancel");
         return cancel !== undefined ? saves?.cancels(blocks, cancel.above)
           : taken.some((mark) => mark?.move === "undo") ? saves?.after(blocks) : undefined;
@@ -789,6 +794,16 @@ export function createEditorSessionWritingController({
     refresh,
     flush,
     whenIdle,
+    canUndo(act) {
+      if (abandonUndo !== undefined || stopped || inputEnded) return false;
+      if (act) return true;
+      if (journal.save_state !== "saved" || unjournaled > 0 || pendingIntentCount > 0) return false;
+      const { author_undo_frontier_sequence: latest, base_snapshot: base } = workspace.session;
+      const { blocks } = base.materialized_revision;
+      const saves = history?.saves.at(blocks, latest);
+      const frontier = saves?.cancels(blocks, undefined) === undefined ? latest : saves.frontier(blocks);
+      return frontier != null && !history?.noWayBack.has(frontier);
+    },
     undo(onTreeChanged, freeBlockId, show) {
       if (abandonUndo !== undefined || stopped || inputEnded) return Promise.resolve(undefined);
       let abandoned = false;
