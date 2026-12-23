@@ -323,6 +323,7 @@ export function BlockProposalDisplay({
    */
   const appliedHeld = (token: number | undefined, response: AcceptProposalResponse) => {
     if (response.effect.kind !== "applied") return;
+    editorProps.history?.decided(response.effect.author_action_sequence);
     const { revision_id: revisionId } = response.effect.authoritative_revision;
     const accepted = response.receipt.selected_operation_ids;
     const applied = { shownRevisionId: shownRevision.current, revisionId };
@@ -1315,7 +1316,10 @@ export function BlockProposalDisplay({
       }
     },
     refresh: () => setSettlementRefresh((value) => value + 1),
-    withdrawn: (proposalId: string) => settleOperations(proposalId, undefined, "*"),
+    withdrawn: (proposalId: string, action: string | null) => {
+      editorProps.history?.decided(action);
+      settleOperations(proposalId, undefined, "*");
+    },
     // A withdrawal opens the Project with each check of the first open, as before #1875.
     onAccepted: () => onAccepted(false),
   };

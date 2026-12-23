@@ -122,7 +122,7 @@ The page keeps its own Page Undo Steps before the Frontier ([ADR 0151](../adr/01
 _Avoid_: Silent history skip
 
 **Page Undo Step**:
-One change of the author to the text of a Chapter or of a candidate that the page can take back and do again at the key: a run of typing, or one paste, cut, drop, Enter, or paragraph command. The page keeps the steps of each Chapter in memory until a reload. The result goes to the Server as an Author Edit ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
+One change of the author to the text of a Chapter or of a candidate that the page can take back and do again at the key: a run of typing, or one paste, cut, drop, Enter, or paragraph command. The page keeps the steps of each Chapter in memory until a reload, in one order with the actions that only Author Undo takes back. The result goes to the Server as an Author Edit ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
 _Avoid_: Author Undo, durable redo, editor history as truth
 
 **Head Lineage Revision**:
@@ -138,7 +138,7 @@ The declared Author Undo result of one Forward author-owned command kind and app
 _Avoid_: Undo support flag, best-effort inverse, compensation selected by Receipt shape
 
 **Author Undo**:
-An explicit-editor-command Author Command Admission that requests reversal of the exact Author Undo Frontier through its registered typed Core handler and records one immutable routing Receipt. A successful compensation appends its own Author Action Sequence entry naming that source, but is never a later undo target. Author Undo never skips a Barrier, applies a generic inverse patch, depends on editor history as truth, or creates a durable generic redo. The page asks for it when it has no Page Undo Step, and never for the action of a save that a Page Undo Step made ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
+An explicit-editor-command Author Command Admission that requests reversal of the exact Author Undo Frontier through its registered typed Core handler and records one immutable routing Receipt. A successful compensation appends its own Author Action Sequence entry naming that source, but is never a later undo target. Author Undo never skips a Barrier, applies a generic inverse patch, depends on editor history as truth, or creates a durable generic redo. The page asks for it when no Page Undo Step is the latest act, and never for the action of a save that a Page Undo Step made ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
 _Avoid_: Page Undo Step, arbitrary history rollback, universal inverse, redo stack
 
 **Reversal Proposal**:

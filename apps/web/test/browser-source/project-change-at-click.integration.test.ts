@@ -555,11 +555,11 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     }
     if (name === `DELETE ${API}/chapters/${CHAPTER}`) {
       empty = true; changed = true;
-      return jsonResponse({ effect: { ...deleteChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME } });
+      return jsonResponse({ receipt: deleteChapterFixture.receipt, effect: { ...deleteChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME } });
     }
     if (name === `POST ${API}/volumes/${VOLUME}/chapters`) {
       empty = false; changed = true;
-      return jsonResponse({ effect: { ...createChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME,
+      return jsonResponse({ receipt: createChapterFixture.receipt, effect: { ...createChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME,
         title: "Chapter A", order: "1", current_chapter_id: CHAPTER } });
     }
     if (empty && name === `GET ${API}/manuscript/tree`) {

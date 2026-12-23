@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { withCards, type View } from "./card-button-harness.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, UNDO, openWorkspace } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace }
+import { FIRST_PART, ONE, RECOVERY, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace }
   from "./decision-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 
@@ -41,10 +41,13 @@ const typed = async (workspace: Workspace, block: number, text: string) => {
   await userEvent.keyboard(text);
   await expect.poll(() => workspace.saveState()).toBe("saved");
 };
-async function renameB(workspace: Workspace) {
+const clickRenameB = async (typedTitle = "{End}!") => {
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);
   await click('[data-menu-row="rename"]');
-  await userEvent.keyboard("{End}!{Enter}");
+  await userEvent.keyboard(`${typedTitle}{Enter}`);
+};
+async function renameB(workspace: Workspace) {
+  await clickRenameB();
   await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
   await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B!");
 }
@@ -335,9 +338,48 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
     await expect.poll(() => workspace.server.editRequests.length).toBe(sent + 1);
     await saved(workspace, "Base\nSecond\nThird");
   }, ["Chapter B"]],
-  ["an undo with a rename in its range", async (workspace) => {
+  ["a rename", async (workspace) => {
     await typed(workspace, 0, "a");
     await renameB(workspace);
+  }, ["Chapter B", "Base"]],
+  ["a letter from after a rename, at the same place as the letter before it", async (workspace) => {
+    await typed(workspace, 0, "a");
+    await renameB(workspace);
+    await typed(workspace, 0, "b");
+  }, ["Basea", "Chapter B", "Base"]],
+  ["a letter that the author typed before the answer of a rename", async (workspace) => {
+    workspace.server.holdAnswer(RENAME_B);
+    await clickRenameB();
+    await expect.poll(() => workspace.server.isHeld(RENAME_B)).toBe(true);
+    await typed(workspace, 0, "a");
+    workspace.server.release(RENAME_B);
+    await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
+  }, ["Base", "Chapter B"]],
+  ["a rename that the Server took after a later letter", async (workspace) => {
+    workspace.server.hold(RENAME_B);
+    await clickRenameB();
+    await expect.poll(() => workspace.server.isHeld(RENAME_B)).toBe(true);
+    await typed(workspace, 0, "a");
+    workspace.server.release(RENAME_B);
+    await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
+  }, ["Chapter B", "Base"]],
+  ["a rename that another tab took back", async (workspace) => {
+    await typed(workspace, 0, "a");
+    await renameB(workspace);
+    workspace.server.undoElsewhere();
+  }, ["Base"]],
+  ["an action of another tab after a rename", async (workspace) => {
+    await renameB(workspace);
+    workspace.server.act("tree", () => { workspace.server.texts[CHAPTER_B]!.title = "Chapter B?"; });
+  }, ["Chapter B?", "Chapter B"]],
+  ["a Rejection after a rename", async (workspace) => {
+    await typed(workspace, 0, "a");
+    await renameB(workspace);
+    workspace.server.act("barrier");
+  }, ["Base", NO_WAY_BACK]],
+  ["an undo with an action of another tab in its range", async (workspace) => {
+    await typed(workspace, 0, "a");
+    workspace.server.act("tree", () => {});
   }, ["Base", NO_WAY_BACK]],
   ["an undo that the Server makes no Compensation", async (workspace) => {
     workspace.server.compensates = false;
@@ -391,6 +433,80 @@ it("gives the caret of the command back with the redo of 删除段落", async ()
   await redo();
   await userEvent.keyboard("x");
   await saved(workspace, "Base\nxThird");
+});
+
+it("keeps the redo after a rename that changes nothing, and has no act for it", async () => {
+  const workspace = await start();
+  await typed(workspace, 0, "a");
+  await undo();
+  await saved(workspace, "Base\nSecond\nThird");
+  await clickRenameB("{End}");
+  await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
+  await end(0);
+  await redo();
+  await saved(workspace, "Basea\nSecond\nThird");
+  await undo();
+  await saved(workspace, "Base\nSecond\nThird");
+  expect(count(workspace, UNDO)).toBe(0);
+});
+
+it.each([["before", ["Chapter B!", "Base"]], ["after", ["Chapter B", "Basea"]]] as const)(
+  "waits for the open save when the Server took it %s a rename", async (order, [title, text]) => {
+  const workspace = await start();
+  const { server } = workspace;
+  // The save goes out first. Its answer comes after the answer of the rename.
+  if (order === "before") server.hold(AUTHOR_EDITS);
+  else server.holdAnswer(AUTHOR_EDITS);
+  await end(0);
+  await userEvent.keyboard("a");
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await renameB(workspace);
+  await undo();
+  expect(count(workspace, UNDO)).toBe(0);
+  server.release(AUTHOR_EDITS);
+  await expect.poll(() => [titleB(workspace), body(workspace), workspace.saveState(), workspace.footer()])
+    .toEqual([title, `${text}\nSecond\nThird`, "saved", ""]);
+});
+
+it("knows that a rename went back also when a letter comes before the answer", async () => {
+  const workspace = await start();
+  await typed(workspace, 1, "x");
+  await renameB(workspace);
+  workspace.server.holdAnswer(UNDO);
+  await undo();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await end(0);
+  await userEvent.keyboard("a");
+  workspace.server.release(UNDO);
+  await saved(workspace, "Basea\nSecondx\nThird");
+  await undo();
+  await saved(workspace, "Base\nSecondx\nThird");
+  await undo();
+  await saved(workspace, "Base\nSecond\nThird");
+  expect([titleB(workspace), count(workspace, UNDO)]).toEqual(["Chapter B", 1]);
+});
+
+it.each([["接受", "accept", ONE, "First new."], ["撤回", "withdraw", { ...ONE, ...RECOVERY }, "Base"]] as const)(
+  "takes the letter after %s back, then the decision, and then the letter before it", async (_name, control, fields, text) => {
+  const workspace = await start();
+  await typed(workspace, 2, "x");
+  suggest(workspace.server, fields);
+  await typed(workspace, 2, "w");
+  await expect.poll(() => cards()).toEqual([FIRST_PART.operation_id]);
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => [cards(), body(workspace), workspace.saveState()])
+    .toEqual([[], `${text}\nSecond\nThirdxw`, "saved"]);
+  await typed(workspace, 1, "y");
+  await undo();
+  await saved(workspace, `${text}\nSecond\nThirdxw`);
+  expect([cards(), count(workspace, UNDO)]).toEqual([[], 0]);
+  await undo();
+  await expect.poll(() => cards()).toEqual([FIRST_PART.operation_id]);
+  await expect.poll(() => [workspace.server.texts[CHAPTER]!.body, workspace.saveState(), workspace.footer()])
+    .toEqual(["Base\nSecond\nThirdxw", "saved", ""]);
+  await undo();
+  await expect.poll(() => workspace.server.texts[CHAPTER]!.body).toBe("Base\nSecond\nThird");
+  expect([cards(), count(workspace, UNDO)]).toEqual([[FIRST_PART.operation_id], 1]);
 });
 
 it("puts no letter back when the undo of the page is the latest action", async () => {

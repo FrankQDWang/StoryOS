@@ -300,11 +300,13 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setDecisionCalls((calls) => calls.map((call) => call.end === end ? { ...call, phase } : call));
   }, []);
   const decisionCall = useCallback((proposalId: string) => {
+    histories.endRuns();
     const end = () => { onDecisionPhase(end, "ended"); };
     setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
     return end;
-  }, [onDecisionPhase]);
-  const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); } });
+  }, [histories, onDecisionPhase]);
+  const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); },
+    begins: histories.endRuns, applied: histories.treeChanged });
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
@@ -647,7 +649,7 @@ function ProjectEditorView({
     handOverRef.current = undefined;
     typed.stop();
     if (capture && writing !== undefined && !readOnlyRef.current && !navigationCommandRef.current) {
-      for (const item of typed.held()) writing.capture(item.edit, item.origin, item.blocks, item.move);
+      for (const item of typed.held()) writing.capture(item.edit, item.origin, item.blocks, item.mark);
       typed.end("saved");
     } else {
       showUnsaved(typed);
@@ -1231,7 +1233,7 @@ function ProjectEditorView({
 
   // The row leaves the tree at the click (ADR 0123).
   const removeFromTree = (noun: "章节" | "卷", item: { item: "chapter" | "volume"; id: string },
-    remove: (expectedTreeRevision: string) => Promise<{ effect: { kind: string } }>) => {
+    remove: (expectedTreeRevision: string) => Promise<{ effect: { kind: string }; receipt: { author_action_sequence: string | null } }>) => {
     if (tree === undefined) return;
     if (structureInFlightRef.current) return;
     if (handOverComposing()) {
@@ -1258,7 +1260,7 @@ function ProjectEditorView({
           if (generation !== switchGenerationRef.current) return;
           const removed = await remove(latestTree.tree_revision);
           applied = removed.effect.kind === "authoritative_applied" || removed.effect.kind === "no_effect";
-          if (applied) change.applied();
+          if (applied) change.applied(undefined, removed.receipt.author_action_sequence);
           if (generation !== switchGenerationRef.current) return;
           if (!applied) {
             setSwitchRecovery(`无法删除${noun}。`);
@@ -1780,7 +1782,7 @@ function EmptyProjectReadyView({
                   setVolumeRemoval("无法删除章节。");
                   return;
                 }
-                change.applied();
+                change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onChapterCreated);
               }).catch((error: unknown) => {
                 change.end();
@@ -1807,7 +1809,7 @@ function EmptyProjectReadyView({
                   setVolumeRemoval("无法删除卷。");
                   return;
                 }
-                change.applied();
+                change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onVolumeCreated);
               }).catch((error: unknown) => {
                 change.end();

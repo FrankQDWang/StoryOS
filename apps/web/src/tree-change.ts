@@ -145,8 +145,8 @@ export const leftField = (field: HTMLElement): boolean => field.checkVisibility(
 export type TreeChangeEnd = {
   /** The tree revision of the tree that the change starts on. */
   revision: string;
-  /** The Server applied the change, or it had no effect. */
-  applied: (id?: string) => void;
+  /** The Server applied the change, or it had no effect and gave no Author Action. */
+  applied: (id?: string, action?: string | null) => void;
   end: () => void;
 };
 
@@ -200,9 +200,11 @@ const newOf = (change: TreeChange): NewTreeItem | undefined =>
 type WaitingRow = { sent: () => void; end: (end: WorkEnd) => void };
 /**
  * `work` gets each change as work of the page (#2342). A change that the Server did not apply leaves the tree unknown,
- * so a tree read that starts after its end is work too: `read` starts it.
+ * so a tree read that starts after its end is work too: `read` starts it. `begins` runs at each change, and `applied` at
+ * its answer with the Author Action.
  */
-type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void };
+type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void;
+  applied: (action: string | null) => void };
 /** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
 export function useTreeChanges(started: () => number, initial: Tree): TreeChanges<Tree>;
 export function useTreeChanges(started: () => number, initial: undefined, work: TreeWork): TreeChanges;
@@ -267,6 +269,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
       if (now.record !== undefined || now.tree === undefined) return undefined;
       const token = {};
       put({ ...now, record: { token, change: next, base: now.tree, clickedAt: started() } });
+      work?.begins();
       let phase: "waiting" | "applied" | "ended" = "waiting";
       const own = work?.shown.start();
       const ends = own === undefined ? [] : [own];
@@ -278,10 +281,11 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
       const mine = () => current.current.record?.token === token ? current.current.record : undefined;
       return {
         revision: now.tree.tree_revision,
-        applied: (id) => {
+        applied: (id, action = null) => {
           const at = mine();
           if (phase !== "waiting") return;
           phase = "applied";
+          work?.applied(action);
           const answered = id !== undefined && (next.kind === "create-chapter" || next.kind === "create-volume")
             ? { ...next, id } : next;
           // The work that waits for this change can need the id before the page shows the new row.

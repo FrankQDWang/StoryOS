@@ -44,7 +44,7 @@ import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard } from "./selection-card.tsx";
-import { HISTORY_MOVE, moveHistory, selectedPlaces, type ChapterEditHistory, type HistoryEdit, type HistoryMove,
+import { HISTORY_MOVE, moveHistory, selectedPlaces, type ChapterEditHistory, type HistoryEdit, type HistoryMove, type InputMark,
   type Selected } from "./chapter-edit-history.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import {
@@ -347,9 +347,9 @@ export function ManuscriptEditor({
         if (transaction.docChanged) selectedRef.current = selectedAfter;
         else takeSelection(selectedAfter);
       }
-      const move = transaction.getMeta(HISTORY_MOVE) as HistoryMove | undefined;
+      const mark = transaction.getMeta(HISTORY_MOVE) as InputMark | undefined ?? {};
       const record = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">, run: boolean) => {
-        if (move === undefined) historyRef.current?.record({ ...edit, selectedBefore, selectedAfter, run });
+        if (mark.move === undefined) historyRef.current?.record({ ...edit, mark, selectedBefore, selectedAfter, run });
       };
       if (isStoryosHydrateTransaction(transaction) || !transaction.docChanged) {
         if (!current.view.composing && !composingRef.current) observedBlocksRef.current = nextBlocks;
@@ -379,7 +379,7 @@ export function ManuscriptEditor({
           },
           expectedProposalHeads: proposal.expectedHeads,
           priorText, from, to, text, resultingBody,
-        }, origin, undefined, move);
+        }, origin, undefined, mark);
         return;
       }
       if (current.view.composing || composingRef.current) {
@@ -419,13 +419,13 @@ export function ManuscriptEditor({
       const given: unknown = transaction.getMeta("storyos.origin");
       record({ candidate: false, before, after: nextBlocks }, origin !== "split_block"
         && (given === undefined || given === "composition_confirmation"));
-      inputRef.current?.capture(edit, origin, nextBlocks, move);
+      inputRef.current?.capture(edit, origin, nextBlocks, mark);
     },
   }, []);
 
   onHistoryKeyRef.current = (move, repeat) => {
     // While a command runs, it is the latest act of the author, and no key can take it back yet (#2562).
-    if (editor === null || !editor.isEditable || undoOpens?.() === true || commandRunsRef.current?.() === true) return;
+    if (editor === null || editor.isDestroyed || !editor.isEditable || undoOpens?.() === true || commandRunsRef.current?.() === true) return;
     if (history !== undefined && moveHistory(editor, history, move)) return;
     const current = writingRef.current;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105). A held key stops here: each
@@ -435,6 +435,10 @@ export function ManuscriptEditor({
     const free = observedBlocksRef.current.find((block) =>
       !open.some((candidate) => candidate.blockId === block.manuscript_block_id));
     void current.undo(() => { onUndoTreeRef.current?.(); }, free?.manuscript_block_id).then((outcome) => {
+      if (outcome === "passed") {
+        onHistoryKeyRef.current("undo", false);
+        return;
+      }
       // A Project with no Chapter has no candidate to read.
       if (outcome !== undefined && outcome.currentChapterId !== null) {
         onCandidateSettledRef.current?.(outcome.proposalId);
@@ -774,11 +778,13 @@ export function ManuscriptEditor({
         .setMeta("storyos.origin", "composition_confirmation"));
     };
     /** A composition is an input of a run of typing. */
-    const recordComposed = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">) => {
+    const recordComposed = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">): InputMark => {
+      const mark: InputMark = {};
       const start = compositionStartRef.current;
       selectedRef.current = selectedPlaces(editor.state.doc, editor.state.selection);
-      historyRef.current?.record({ ...edit, run: true, selectedAfter: selectedRef.current,
+      historyRef.current?.record({ ...edit, mark, run: true, selectedAfter: selectedRef.current,
         selectedBefore: start === undefined ? undefined : selectedPlaces(start.doc, start) });
+      return mark;
     };
     const onCompositionEnd = (event: CompositionEvent): void => {
       composingRef.current = false;
@@ -827,7 +833,7 @@ export function ManuscriptEditor({
             refuseComposed(event.data);
             return;
           }
-          recordComposed(candidateTexts(captured.edit));
+          const mark = recordComposed(candidateTexts(captured.edit));
           sink.capture({
             kind: "candidate_selection",
             target: {
@@ -838,7 +844,7 @@ export function ManuscriptEditor({
             },
             expectedProposalHeads: proposal.expectedHeads,
             priorText, from, to, text, resultingBody,
-          }, "composition_confirmation");
+          }, "composition_confirmation", undefined, mark);
         }
         return;
       }
@@ -859,8 +865,8 @@ export function ManuscriptEditor({
         sink.fail(new Error("Manuscript replacement is not a supported Block edit"));
         return;
       }
-      recordComposed({ candidate: false, before, after: nextBlocks });
-      sink.capture(edit, "composition_confirmation", nextBlocks);
+      const mark = recordComposed({ candidate: false, before, after: nextBlocks });
+      sink.capture(edit, "composition_confirmation", nextBlocks, mark);
     };
     // The editor takes the selection of the page after the first letter in it (#2019).
     const onBeforeInput = (): void => {

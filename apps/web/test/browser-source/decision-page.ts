@@ -69,6 +69,7 @@ export function suggest(server: Server, fields: object) {
   const read = server.routes.get(PROPOSAL_READ)!;
   const ended = new Map<string, "applied" | "rejected">();
   let closure = "open";
+  const list = server.lists[CHAPTER]!;
   const proposal = async () => {
     const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
     const operations = answer.proposal.operations.map((operation) => {
@@ -104,7 +105,10 @@ export function suggest(server: Server, fields: object) {
   command(ROUTES.reject, async (body, key) => {
     const input = (JSON.parse(body) as RejectProposalOperationsRequest).reject_proposal_operations_input;
     const conflict = onHead(input) ? undefined : { kind: "conflicted", reason: "changed_head" };
-    if (conflict === undefined) await settle(input.selected_pending_operation_ids, "rejected");
+    if (conflict === undefined) {
+      await settle(input.selected_pending_operation_ids, "rejected");
+      if (server.undoEdits) server.act("barrier");
+    }
     return rejectionAnswer(body, key, SESSION, PROPOSAL, conflict);
   });
   command(ROUTES.withdraw, async (body, key) => {
@@ -116,7 +120,9 @@ export function suggest(server: Server, fields: object) {
     }
     closure = "withdrawn";
     Reflect.deleteProperty(server.lists, CHAPTER);
-    return answer;
+    if (!server.undoEdits) return answer;
+    const author_action_sequence = server.act("decision", () => { closure = "open"; server.lists[CHAPTER] = list; });
+    return { ...answer, effect: { ...answer.effect, author_action_sequence } };
   });
   command(ROUTES.accept, async (body, key) => {
     const { selected_operation_ids: ids, editor_session_id: own, expected_authoritative_revision_id: expected }
@@ -129,6 +135,7 @@ export function suggest(server: Server, fields: object) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",
         message: "The Acceptance binding conflicts." }, 409);
     }
+    const prior = server.texts[CHAPTER]!;
     await settle(ids, "applied");
     server.editElsewhere(CHAPTER);
     const { revision, blocks } = server.texts[CHAPTER]!;
@@ -137,7 +144,11 @@ export function suggest(server: Server, fields: object) {
     const text = next.map((block) => block.text).join("\n");
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: next, body: text };
     server.moveBase(own);
-    return acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "applied",
+    const sequence = !server.undoEdits ? {} : { author_action_sequence: server.act("decision", () => {
+      for (const id of ids) ended.delete(id);
+      server.lists[CHAPTER] = list;
+    }, prior) };
+    return acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "applied", ...sequence,
       authoritative_commit_id: "018f0000-0000-7001-8000-000000256204",
       authoritative_revision: { revision_id: revision, body: text,
         blocks: next.map((block) => ({ ...block, block_kind: "paragraph" })) } as { revision_id: string } });
