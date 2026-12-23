@@ -33,6 +33,7 @@ import {
   readJournalSnapshot,
   rebuildPendingProjection,
   validateJournalSnapshot,
+  serverHasCandidateText,
 } from "./local-edit-journal.ts";
 import { blocksOnCurrent, candidateConflict, candidateConflicts, keepCandidateText, namedBlockIds, stepsOnCurrent,
   type EarlierBaseText } from "./earlier-base-catch-up.ts";
@@ -709,8 +710,7 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
   const refused = candidateConflicts(snapshot, base.chapter_id);
   // A row of a recovery that ended is not open work for the catch-up of an open candidate (ADR 0135).
   if (decisions === "recovery" && refused.length === 0) return undefined;
-  const revisedCandidate = new Set(snapshot.groups.flatMap((group) => group.settlement.kind
-    === "zero_authority_receipt_settled" && group.settlement.effect.kind === "proposal_revised"
+  const savedCandidate = new Set(snapshot.groups.flatMap((group) => serverHasCandidateText(group)
     ? group.ordered_coverage.map((item) => item.local_intent_sequence) : []));
   // The work that the author retained for manual re-entry, or that the removal of its Chapter closed, is not open.
   const closed = retainedRecoverySequences(snapshot);
@@ -733,7 +733,7 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
         && settlement.effect.reason === "stale_authoritative_head");
   };
   if (!snapshot.groups.every(known) || snapshot.records.some((record) => record.proposal_target !== undefined
-    && !revisedCandidate.has(record.local_intent_sequence) && !closed.has(record.local_intent_sequence))) {
+    && !savedCandidate.has(record.local_intent_sequence) && !closed.has(record.local_intent_sequence))) {
     return undefined;
   }
   const text = { base: base.materialized_revision.blocks,

@@ -9,6 +9,7 @@ import {
   candidateTextsFromJournal,
   readJournalSnapshot,
   rebuildPendingProjection,
+  serverHasCandidateText,
 } from "./local-edit-journal.ts";
 import type { JournalAuthorEdit } from "./local-edit-journal.ts";
 import type {
@@ -156,7 +157,7 @@ function candidateKey(edit: CapturedEdit): string | undefined {
 
 /** The settlement of the latest Journal group for one Proposal operation. */
 async function candidateOutcome(workspace: EditorWorkspace, key: string)
-  : Promise<{ kind: "revised"; from: string; to: string } | { kind: "unknown" } | { kind: "other" }> {
+  : Promise<{ kind: "revised"; from: string; to: string } | { kind: "unknown" } | { kind: "unchanged" } | { kind: "other" }> {
   const groups = (await readJournalSnapshot(workspace)).groups.filter((group) => {
     const target = group.frozen_request_body.proposal_target;
     return target != null && `${target.proposal_id}:${target.operation_id}` === key;
@@ -167,7 +168,7 @@ async function candidateOutcome(workspace: EditorWorkspace, key: string)
   return group.settlement.kind === "zero_authority_receipt_settled" && group.settlement.effect.kind === "proposal_revised"
     ? { kind: "revised", from: group.frozen_request_body.proposal_target!.revision_id,
       to: group.settlement.effect.proposal_revision_id }
-    : { kind: "other" };
+    : { kind: serverHasCandidateText(group) ? "unchanged" : "other" };
 }
 
 /**

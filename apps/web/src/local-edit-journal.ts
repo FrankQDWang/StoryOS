@@ -912,6 +912,14 @@ function checkpointHasHead(
   return false;
 }
 
+/**
+ * True when the Server has the text of a candidate group: it revised the Proposal, or it answered that the candidate has
+ * that text already. The checkpoint of the group has the text of the Chapter, so it proves nothing here (#2569).
+ */
+export const serverHasCandidateText = ({ frozen_request_body: request, settlement }: JournalSubmissionGroup): boolean =>
+  request.proposal_target != null && settlement.kind === "zero_authority_receipt_settled"
+    && (settlement.effect.kind === "proposal_revised" || settlement.effect.kind === "no_effect");
+
 /** True when the final text of a proven `no_effect` group is the checkpoint of its payload chain. */
 function noEffectMatchesCheckpoint(proof: NonNullable<ReturnType<typeof noEffectProof>>): boolean {
   const checkpointBlocks = checkpointBlocksForChain(proof.chain);
@@ -966,11 +974,9 @@ function pendingProjectionFromSnapshot(
     if (isAppliedSettlement(group)) {
       for (const item of group.ordered_coverage) resolvedSequences.add(item.local_intent_sequence);
     } else if (isZeroAuthoritySettlement(group)) {
-      // A revised Proposal settles the group in each Chapter. On another Chapter the checkpoint proves no effect.
+      // A candidate text that the Server has settles the group in each Chapter. On another Chapter the checkpoint proves no effect.
       const proof = groupTargetsCurrentChapter ? undefined : noEffectProof(group, snapshot);
-      if ((group.frozen_request_body.proposal_target !== undefined
-          && group.settlement.kind === "zero_authority_receipt_settled"
-          && group.settlement.effect.kind === "proposal_revised")
+      if (serverHasCandidateText(group)
         || (groupTargetsCurrentChapter ? provenNoEffectAgainstDurableBase(group, snapshot, base)
           : proof !== undefined && noEffectMatchesCheckpoint(proof))) {
         for (const item of group.ordered_coverage) resolvedSequences.add(item.local_intent_sequence);
@@ -1057,6 +1063,7 @@ function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBase
       return false;
     }
     if (settlement.effect.kind === "no_effect") {
+      if (serverHasCandidateText(group)) return true;
       if (!otherChapter) {
         return provenNoEffectAgainstDurableBase(group, snapshot, base);
       }
