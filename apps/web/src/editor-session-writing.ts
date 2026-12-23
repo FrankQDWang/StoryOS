@@ -563,6 +563,7 @@ export function createEditorSessionWritingController({
         if (action === undefined) return;
         if (request.compensated_source_sequence != null
           || marked.some((mark) => mark?.move !== undefined)) history.noWayBack.set(action, "barrier");
+        if (marked.filter((mark) => mark?.move !== undefined).at(-1)?.move === "redo") history.redone.add(action);
         if (settlement.kind !== "applied_receipt_settled") return;
         // An ordinary edit is the latest open action. A Compensation is not in the frontier (ADR 0150).
         const frontier = workspace.session.author_undo_frontier_sequence;
@@ -777,10 +778,11 @@ export function createEditorSessionWritingController({
   let textRests = true;
   /**
    * What stops an Author Undo of `frontier`: the reason that the action has no way back, which holds in each Chapter, or
-   * else the other Chapter that has the action (ADR 0152).
+   * else the other Chapter that has the action (ADR 0152). A redo of the page has its way back in its own Chapter.
    */
   const undoStop = (frontier: string): { reason?: UndoLatestAuthorActionUnavailableReason; later?: string } => {
-    const [reason, later] = [history?.noWayBack.get(frontier), laterChapter(workspace.session)];
+    const later = laterChapter(workspace.session);
+    const reason = later !== undefined && history?.redone.has(frontier) ? undefined : history?.noWayBack.get(frontier);
     return reason !== undefined ? { reason } : later !== undefined ? { later } : {};
   };
 

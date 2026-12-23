@@ -264,12 +264,15 @@ export interface ChapterHistory {
    * and each action that the Server refused to take back.
    */
   readonly noWayBack: Map<string, UndoLatestAuthorActionUnavailableReason>;
+  /** The ones of `noWayBack` that a redo of the page made. In their Chapter, the page has the step to take them back. */
+  readonly redone: Set<string>;
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
 export function createChapterHistories() {
   const histories = new Map<string, ChapterHistory>();
   const noWayBack: ChapterHistory["noWayBack"] = new Map();
+  const redone: ChapterHistory["redone"] = new Set();
   const acts = new ServerActs();
   return {
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
@@ -277,7 +280,7 @@ export function createChapterHistories() {
     of(chapterId: string): ChapterHistory {
       let history = histories.get(chapterId);
       if (history === undefined) {
-        history = { edits: new ChapterEditHistory(acts, chapterId), saves: new OpenSaves(), acts, noWayBack };
+        history = { edits: new ChapterEditHistory(acts, chapterId), saves: new OpenSaves(), acts, noWayBack, redone };
         histories.set(chapterId, history);
       }
       return history;

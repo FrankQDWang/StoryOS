@@ -798,6 +798,36 @@ it("keeps a letter from before a rename while a later letter in another Chapter 
   expect(count(workspace, UNDO)).toBe(1);
 });
 
+it("keeps a rename and the letter before it while a redo in another Chapter is in their way", async () => {
+  const workspace = await start();
+  await openChapter(workspace, CHAPTER_B, "Chapter B");
+  const text = body(workspace);
+  await userEvent.click(workspace.editor());
+  await userEvent.keyboard("{End}z");
+  await expect.poll(() => [workspace.server.texts[CHAPTER_B]!.body, workspace.saveState()]).toEqual([`${text}z`, "saved"]);
+  await renameB(workspace);
+  await openChapter(workspace, CHAPTER, "Chapter A");
+  await typed(workspace, 0, "x");
+  await undo();
+  await saved(workspace, "Base\nSecond\nThird");
+  await redo();
+  await saved(workspace, "Basex\nSecond\nThird");
+  await openChapter(workspace, CHAPTER_B, "Chapter B!");
+  for (const _press of ["first", "second"]) {
+    await undo();
+    await expect.poll(() => [body(workspace), titleB(workspace), workspace.shown().alert, workspace.footer()])
+      .toEqual([`${text}z`, "Chapter B!", laterIn("Chapter A"), ""]);
+  }
+  await openChapter(workspace, CHAPTER, "Chapter A");
+  await undo();
+  await saved(workspace, "Base\nSecond\nThird");
+  await openChapter(workspace, CHAPTER_B, "Chapter B!");
+  await undo();
+  await expect.poll(() => [titleB(workspace), body(workspace), workspace.footer()]).toEqual(["Chapter B", `${text}z`, ""]);
+  await undo();
+  await expect.poll(() => [workspace.server.texts[CHAPTER_B]!.body, workspace.saveState()]).toEqual([text, "saved"]);
+});
+
 it.each([true, false])("passes over a Rejection of another Chapter as over one of its own, with a letter to take back: %s", async (
   letter) => {
   const workspace = await start();
