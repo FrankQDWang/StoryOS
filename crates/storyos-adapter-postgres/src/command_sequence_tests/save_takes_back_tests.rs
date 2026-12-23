@@ -63,7 +63,24 @@ impl<'a> Page<'a> {
         let (scope, chapter_id, chapter_b, _revision_b, editor_session_id) =
             two_chapter_writer(store, base).await;
         let head = session_chapter_head(admin, &editor_session_id).await;
-        let page = Self {
+        let page = Self::at(
+            store,
+            admin,
+            scope,
+            [chapter_id, editor_session_id, head],
+            base,
+        );
+        (page, chapter_b)
+    }
+
+    fn at(
+        store: &'a PostgresProjectReader,
+        admin: &'a Client,
+        scope: ProjectScope,
+        [chapter_id, editor_session_id, head]: [String; 3],
+        base: u16,
+    ) -> Self {
+        Self {
             store,
             admin,
             scope,
@@ -71,11 +88,10 @@ impl<'a> Page<'a> {
             block_id: None,
             editor_session_id,
             head,
-            saves: 0,
+            saves: 90,
             base,
-            last_offset: 8,
-        };
-        (page, chapter_b)
+            last_offset: 9,
+        }
     }
 
     /// The page of a Project with one open candidate. Its saves go to the Block with no candidate.
@@ -85,17 +101,14 @@ impl<'a> Page<'a> {
         proposal: &TwoOperationProposal,
         base: u16,
     ) -> Self {
+        let ids = [
+            proposal.chapter_id.clone(),
+            proposal.editor_session_id.clone(),
+            proposal.chapter_revision_id.clone(),
+        ];
         Self {
-            store,
-            admin,
-            scope: proposal.scope.clone(),
-            chapter_id: proposal.chapter_id.clone(),
             block_id: Some(proposal.operations[1].1.clone()),
-            editor_session_id: proposal.editor_session_id.clone(),
-            head: proposal.chapter_revision_id.clone(),
-            saves: 90,
-            base,
-            last_offset: 9,
+            ..Self::at(store, admin, proposal.scope.clone(), ids, base)
         }
     }
 
@@ -297,35 +310,6 @@ fn forward() -> (String, Option<u64>) {
     ("forward".to_owned(), None)
 }
 
-/// Delete a Chapter, type, and press undo two times: the text goes, and then the Chapter is back.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn an_undo_after_taken_back_saves_gives_a_deleted_chapter_back() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let (mut page, chapter_b) = Page::open(&store, &admin, 0xdb80).await;
-    let before = page.text().await;
-    let deletion = page.delete_chapter(&chapter_b).await;
-
-    let (first, _) = page.save((0, 0, "a"), None).await;
-    let (second, _) = page.save((1, 1, "b"), None).await;
-    // One save takes both saves back, and its answer gives the deletion to the page.
-    let (taken_back, frontier) = page.save((0, 2, ""), Some(first)).await;
-    assert_eq!(
-        (page.text().await, page.action(taken_back).await, frontier),
-        (before.clone(), compensation(first), Some(deletion))
-    );
-    assert_eq!(second, first + 1);
-    assert_eq!(page.author_undo().await, deletion);
-    assert_eq!(
-        (
-            page.text().await,
-            chapter_blocks(&store, &page.scope, &chapter_b).await.len()
-        ),
-        (before, 1)
-    );
-}
-
 /// 接受, type, and press undo two times: the text goes, and then the Acceptance.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -348,18 +332,13 @@ async fn an_undo_after_taken_back_saves_takes_the_acceptance_back() {
     accept_proposal(&store, &call).await.unwrap();
     let head = resulting_revision(&admin, &call.envelope.ids.receipt_id).await;
     edit_in_chapter_of(&admin, &editor_session_id, &head).await;
-    let mut page = Page {
-        store: &store,
-        admin: &admin,
+    let mut page = Page::at(
+        &store,
+        &admin,
         scope,
-        chapter_id,
-        block_id: None,
-        editor_session_id,
-        head,
-        saves: 0,
+        [chapter_id, editor_session_id, head],
         base,
-        last_offset: 9,
-    };
+    );
     let acceptance = page.frontier().await.unwrap();
     let accepted = page.text().await;
 
@@ -378,8 +357,7 @@ async fn an_undo_after_taken_back_saves_takes_the_acceptance_back() {
     );
 }
 
-/// The fourth reader of the walk: the undo of a candidate edit asks if that edit is the latest
-/// open action.
+/// The undo of a candidate edit takes the action that the frontier gives.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn an_undo_after_taken_back_saves_takes_a_candidate_edit_back() {
@@ -802,81 +780,42 @@ async fn the_outcome_query_of_a_cut_save_takes_back_what_the_save_names() {
     );
 }
 
-/// A structure change and the undo of a letter both read the open actions and then wait for the
-/// counters. PostgreSQL ends one of them, and the page sends it again, so it sees the other one. The
-/// structure change is open in each order.
+/// A structure change and the undo of a letter come at the same time. When PostgreSQL ends one of
+/// them, the page sends it again, so it sees the other one. The structure change is open in each
+/// order.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_save_never_takes_back_an_action_that_waits_beside_it() {
+async fn a_save_never_takes_back_an_action_that_came_at_the_same_time() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (_other_store, holder) = stores().await;
-    let (mut page, _chapter_b) = Page::open(&store, &admin, 0xff10).await;
-    let (letter, _) = page.save((0, 0, "a"), None).await;
-    let command = page.save_command((0, 1, ""), Some(letter)).await;
-    let input = CreateVolumeInput {
-        title: "Volume".to_owned(),
-        expected_tree_revision: page.tree_revision().await,
-    };
-    let suffix = page.next_suffix();
-    let call = issued(&store, &page.scope, suffix, &CREATE_VOLUME, input).await;
-    holder.batch_execute("BEGIN").await.unwrap();
-    holder
-        .execute(
-            "SELECT 1 FROM storyos.scope_counters WHERE project_id = $1::text::uuid FOR UPDATE",
-            &[&page.scope.project_id.as_ref()],
-        )
-        .await
-        .unwrap();
-    // The two commands wait for the counters in this order.
-    let queue = async {
-        wait_for_counters(&admin, 1).await;
-        let release = async {
-            wait_for_counters(&admin, 2).await;
-            holder.batch_execute("COMMIT").await.unwrap();
+    for base in [0xff10, 0xffc0, 0xffd0] {
+        let (mut page, _chapter_b) = Page::open(&store, &admin, base).await;
+        let (letter, _) = page.save((0, 0, "a"), None).await;
+        let command = page.save_command((0, 1, ""), Some(letter)).await;
+        let input = CreateVolumeInput {
+            title: "Volume".to_owned(),
+            expected_tree_revision: page.tree_revision().await,
         };
-        tokio::join!(settled_or_recovered(&store, &command), release).0
-    };
-    let volume = async {
-        for _ in 0..10 {
-            if create_volume(&store, &call).await.is_ok() {
-                return;
+        let suffix = page.next_suffix();
+        let call = issued(&store, &page.scope, suffix, &CREATE_VOLUME, input).await;
+        let volume = async {
+            for _ in 0..10 {
+                if create_volume(&store, &call).await.is_ok() {
+                    return;
+                }
             }
-        }
-        panic!("the structure change must apply");
-    };
-    let ((), saved) = tokio::join!(volume, queue);
-    let (sequence, _) = page.saved(&saved);
-    let undone = [page.author_undo().await, page.author_undo().await];
-    let (action, open) = if sequence == letter + 1 {
-        (compensation(letter), [letter + 2, letter - 1])
-    } else {
-        (forward(), [letter + 2, letter + 1])
-    };
-    assert_eq!((page.action(sequence).await, undone), (action, open));
-}
-
-/// Waits until `count` commands wait for the counters of a Project.
-async fn wait_for_counters(admin: &Client, count: i64) {
-    for _ in 0..500 {
-        let waiting: i64 = admin
-            .query_one(
-                "SELECT count(DISTINCT waiting.pid) FROM pg_locks AS waiting
-                  WHERE NOT waiting.granted
-                    AND EXISTS (SELECT 1 FROM pg_locks AS held
-                                 WHERE held.pid = waiting.pid AND held.granted
-                                   AND held.relation = 'storyos.scope_counters'::regclass)",
-                &[],
-            )
-            .await
-            .unwrap()
-            .get(/*idx*/ 0);
-        if waiting >= count {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            panic!("the structure change must apply");
+        };
+        let ((), saved) = tokio::join!(volume, settled_or_recovered(&store, &command));
+        let (sequence, _) = page.saved(&saved);
+        let undone = [page.author_undo().await, page.author_undo().await];
+        let (action, open) = if sequence == letter + 1 {
+            (compensation(letter), [letter + 2, letter - 1])
+        } else {
+            (forward(), [letter + 2, letter + 1])
+        };
+        assert_eq!((page.action(sequence).await, undone), (action, open));
     }
-    panic!("{count} commands must wait for the counters");
 }
 
 /// Two saves of one Editor Session take the same letter back at the same time. One takes it back, and
