@@ -666,6 +666,21 @@ it.each(["waits", "takes a letter"])("keeps a step in a candidate until its card
   expect(count(workspace, UNDO)).toBe(1);
 });
 
+it("takes the next letter back when the tree shows the undo of a rename, with no wait for the candidates", async () => {
+  const workspace = await start();
+  await typed(workspace, 0, "x");
+  await renameB(workspace);
+  const list = openProposals(CHAPTER);
+  await expect.poll(() => count(workspace, list)).toBe(workspace.server.answered.filter((name) => name === list).length);
+  workspace.server.hold(list);
+  await undo();
+  await expect.poll(() => [titleB(workspace), workspace.footer(), workspace.server.isHeld(list)]).toEqual(["Chapter B", "", true]);
+  await undo();
+  expect(body(workspace)).toBe("Base\nSecond\nThird");
+  workspace.server.release(list);
+  await saved(workspace, "Base\nSecond\nThird");
+});
+
 it.each(["ab", "abc"])("reaches a rename before the letters %s with their deletions", async (letters) => {
   const workspace = await start();
   await renameB(workspace);

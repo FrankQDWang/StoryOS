@@ -84,7 +84,8 @@ export interface EditorSessionWritingController {
    * when the Project has no Chapter. `onTreeChanged` runs at the answer of the Server, when the Undo reversed a command
    * of the manuscript tree. Input that abandons the Undo does not stop it. `freeBlockId` is a Block of the Chapter with
    * no open candidate. `show` starts the reads of the result. The state of the Undo shows, and the page moves no other
-   * step, until their end and the end of the read of `onTreeChanged`, or until new input. Gives `passed` when the act of the Server that was next is no longer next, because the input before the
+   * step, until their end, or until new input. After the Undo of a command of the tree, only the read of `onTreeChanged`
+   * counts. Gives `passed` when the act of the Server that was next is no longer next, because the input before the
    * press is later, or the Server has no way back to it. The same press then goes on to the next step or act.
    */
   undo(onTreeChanged?: () => Promise<void> | void, freeBlockId?: string,
@@ -899,7 +900,9 @@ export function createEditorSessionWritingController({
         work?.(result === "passed" ? "gone" : result === undefined ? "not_saved" : "saved");
         if (typeof result === "object") {
           undoShows = abandonUndo === abandon;
-          void Promise.all([show?.(result), treeRead]).finally(ended);
+          const read = show?.(result);
+          // The Undo of a command of the tree changes no text and no candidate.
+          void Promise.resolve(treeRead ?? read).finally(ended);
         } else ended();
         return result;
       }, (error: unknown) => {
