@@ -780,9 +780,12 @@ it("keeps a letter from before a rename while a later letter in another Chapter 
   await openChapter(workspace, CHAPTER, "Chapter A");
   await typed(workspace, 0, "x");
   await openChapter(workspace, CHAPTER_B, "Chapter B!");
-  await undo();
-  await expect.poll(() => [workspace.shown().alert, workspace.footer()]).toEqual([laterIn("Chapter A"), ""]);
-  expect(body(workspace)).toBe(`${text}z`);
+  // The rename stays between the two letters, so also a second press does not reach the letter of this Chapter.
+  for (const _press of ["first", "second"]) {
+    await undo();
+    await expect.poll(() => [body(workspace), workspace.shown().alert, workspace.footer()])
+      .toEqual([`${text}z`, laterIn("Chapter A"), ""]);
+  }
   await openChapter(workspace, CHAPTER, "Chapter A");
   await undo();
   await saved(workspace, "Base\nSecond\nThird");
