@@ -155,7 +155,7 @@ export function arrivalServer() {
     // The idempotency key of each Command Challenge that the fake issued.
     challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
     editRefusal: undefined as string | undefined, undoEdits: false, lostEdits: 0,
-    proposal: undefined as typeof proposalFixture.proposal | undefined,
+    proposal: undefined as typeof proposalFixture.proposal | undefined, proposalEdited: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
@@ -288,6 +288,7 @@ export function arrivalServer() {
     const revision = uuidV7(crypto);
     server.proposal = { ...proposal, revision_id: revision, candidate_text: text,
       operations: proposal.operations.map((item) => item === operation ? { ...item, candidate_text: text } : item) };
+    server.proposalEdited = true;
     server.lists[proposal.chapter_id] = revision;
     const position = String(Number(snapshot.position) + 1);
     snapshot = { ...snapshot, position };
@@ -970,7 +971,8 @@ export function suggestBlockEdit(server: ReturnType<typeof arrivalServer>["serve
     .replaceAll(fixtureProject, PROJECT);
   const suggested = JSON.parse(answer) as typeof proposalFixture;
   server.proposal = suggested.proposal;
-  server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse({ ...suggested, proposal: server.proposal }));
+  server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse(server.proposalEdited
+    ? { ...suggested, proposal: server.proposal } : suggested));
 }
 export const RETURN_C = { chapter_id: CHAPTER_C, manuscript_block_id: BLOCK,
   base_authoritative_revision_id: "018f0000-0000-7001-8000-000000000806", candidate_text: "Gamma two.",

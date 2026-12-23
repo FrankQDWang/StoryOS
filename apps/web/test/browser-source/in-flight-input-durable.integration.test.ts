@@ -441,11 +441,14 @@ it("accepts the first input in a candidate during a save of text, and none in a 
     release[1]!();
     await expect.poll(() => editor.writing.snapshot().projection.save_state).toBe("saved");
     gate.saved = both(editor);
+    // The saved candidate input holds no candidate back in the save of later text.
+    editor.writing.capture(typed("Base!", "?"), "typing");
+    gate.later = both(editor);
     const all = { text: true, first: true, same: true, other: true };
     const candidates = { ...all, text: false };
     const one = { ...NO_INPUT, first: true };
     expect(gate).toEqual({ captured: [all, candidates], sent: [candidates, candidates], candidate: [one, one],
-      candidateSent: [one, one], saved: [all, all] });
+      candidateSent: [one, one], saved: [all, all], later: [all, candidates] });
     // The candidate names the Chapter Head that the save of the text gave.
     expect(editor.authorEdits).toMatchObject([{ expected: REVISION },
       { expected: editor.workspace.session.base_snapshot.authoritative_head_revision_id, target: CANDIDATE_REVISION }]);
