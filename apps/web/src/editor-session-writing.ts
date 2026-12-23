@@ -22,7 +22,7 @@ import { flattenChapterBody, type ManuscriptParagraph } from "./manuscript-doc.t
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { undoOwnedLatestAuthorAction } from "./undo-latest-author-action.ts";
+import { leavesChapter, undoOwnedLatestAuthorAction } from "./undo-latest-author-action.ts";
 import { uuidV7 } from "./client-identity.ts";
 
 /** One edit that the editor captures. The controller adds the input origin, the undo group, and the time. */
@@ -128,6 +128,16 @@ export class AuthorUndoUnavailableError extends Error {
   }
 }
 
+/** The Author Undo changed nothing at the Server. The editor stays writable. */
+export class AuthorUndoUnchangedError extends Error {
+  /** The base of the page can be an earlier one. */
+  readonly earlierBase: boolean;
+  constructor(earlierBase: boolean) {
+    super("Author Undo changed nothing");
+    this.earlierBase = earlierBase;
+  }
+}
+
 const HARD_INPUT: readonly InputOrigin[] = ["composition_confirmation", "paste", "cut", "drop"];
 const STRUCTURAL_INPUT: readonly InputOrigin[] = ["split_block", "join_blocks", "move_block", "retype_block",
   "set_first_line"];
@@ -172,6 +182,7 @@ export function createEditorSessionWritingController({
   submitGroup = submitOnePendingAuthorEdit,
   onFailure,
   onEarlierBase,
+  onUndoLeaves,
   shownWork,
   now = Date.now,
   setTimeoutImpl = (callback, timeout) => globalThis.setTimeout(callback, timeout),
@@ -188,6 +199,8 @@ export function createEditorSessionWritingController({
    * catches up with the text that the editor shows (ADR 0107). Without it, the save requires attention.
    */
   onEarlierBase?: () => void;
+  /** An Author Undo leaves the Chapter. The caller takes no input until its reopen ended. */
+  onUndoLeaves?: () => void;
   /** Gets each Author Undo as work of the page (#2342). */
   shownWork?: Pick<ShownWork, "start"> | undefined;
   now?: () => number;
@@ -714,7 +727,9 @@ export function createEditorSessionWritingController({
           const settled = await undoOwnedLatestAuthorAction({ workspace, projection: journal, baseUrl, fetchImpl,
             cryptoImpl, isCurrent, challengeAdmission: undoAdmission,
             // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
-            onAnswer: ({ effect }) => {
+            onAnswer: (answer) => {
+              const { effect } = answer;
+              if (isCurrent() && leavesChapter(answer, workspace.session.base_snapshot.chapter_id)) onUndoLeaves?.();
               if (effect.kind === "compensated" && effect.authoritative_commit_id !== undefined
                 && effect.authoritative_revision === undefined) onTreeChanged?.();
             },
@@ -723,13 +738,20 @@ export function createEditorSessionWritingController({
               waited = true;
             } });
           if (!isCurrent() || settled === undefined) return undefined;
+          if ("unchanged" in settled) {
+            // A Challenge wait showed the projection as saving.
+            if (waited) await refresh();
+            if (isCurrent()) onFailure(new AuthorUndoUnchangedError(settled.earlierBase));
+            return undefined;
+          }
           const proposalId = "proposal_id" in settled ? settled.proposal_id ?? undefined : undefined;
           switch (settled.effect.kind) {
             case "reversal_required":
               if (waited) await refresh();
               return { proposalId };
             case "compensated":
-              await refresh();
+              // The reopen at another Chapter reads the Journal itself.
+              if (!leavesChapter(settled, workspace.session.base_snapshot.chapter_id)) await refresh();
               // Input during the read abandons the Undo, so the editor keeps its Chapter.
               return { proposalId, currentChapterId: !isCurrent() || !("project" in settled) ? undefined
                 : settled.project.open.kind === "empty" ? null : settled.project.open.current_chapter_id };

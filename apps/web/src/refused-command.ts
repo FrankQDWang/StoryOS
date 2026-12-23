@@ -21,6 +21,13 @@ export function commandRefusalCode(error: unknown): string | undefined {
   return problemCode(error.responseBody) ?? "";
 }
 
+/** Whether `error` is a 4xx answer with a problem of StoryOS. Such an answer proves that the command changed nothing. */
+export function refusedByStoryOS(error: unknown): boolean {
+  if (!commandRefusalCode(error)) return false;
+  const problem = JSON.parse((error as StoryOSProtocolError).responseBody!) as { schema_id?: unknown };
+  return problem.schema_id === "storyos.problem.v1";
+}
+
 function problemCode(body: string | undefined): string | undefined {
   if (typeof body !== "string") return undefined;
   try {

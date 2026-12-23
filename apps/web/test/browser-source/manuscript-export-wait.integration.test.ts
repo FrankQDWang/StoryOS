@@ -317,8 +317,10 @@ it.each([
   { name: "an Accept with no known result", held: ACCEPT,
     prepare: suggest,
     start: clickAccept },
-  { name: "an Author Undo that fails", held: UNDO,
-    prepare: (server: Server) => { server.undo = true; },
+  { name: "an Author Undo with no known result", held: UNDO,
+    prepare: (server: Server) => {
+      Object.assign(server, { undo: true, undoAnswer: () => { throw new TypeError("Failed to fetch"); } });
+    },
     start: async (workspace: Workspace) => {
       focusManuscriptEnd(workspace.editor(), window);
       await applyTrustedInput({ operation: "undo_latest_author_action" });
@@ -361,15 +363,17 @@ it.each([
       await expect.poll(() => document.querySelector("button[data-proposal-reject]")).not.toBeNull();
       click("button[data-proposal-reject]");
     } },
-  { name: "an unavailable Author Undo", held: UNDO,
-    prepare: (server: Server) => {
-      server.undo = true;
-      server.undoAnswer = { ...forProject(undoFixture), effect: { kind: "unavailable", reason: "no_undoable_action" } };
-    },
+  // With no answer of the test, the Server refuses the Undo with a 404.
+  ...[{ name: "an unavailable Author Undo", undoAnswer: { ...forProject(undoFixture),
+    receipt: { ...forProject(undoFixture).receipt, result: "refused", author_action_sequence: null,
+      authoritative_commit_ids: [], authoritative_revision_ids: [] },
+    effect: { kind: "unavailable", reason: "no_frontier" } } },
+  { name: "a refused Author Undo", undoAnswer: undefined }].map(({ name, undoAnswer }) => ({ name, held: UNDO,
+    prepare: (server: Server) => { Object.assign(server, { undo: true, undoAnswer }); },
     start: async (workspace: Workspace) => {
       focusManuscriptEnd(workspace.editor(), window);
       await applyTrustedInput({ operation: "undo_latest_author_action" });
-    } },
+    } })),
 ])("gives one sentence after $name, and 重试 exports", async ({ held, prepare, start }) => {
   let made: string[] = [];
   const workspace = await openWorkspace((server) => {

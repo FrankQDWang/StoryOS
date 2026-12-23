@@ -81,15 +81,18 @@ export interface ManuscriptEditorProps {
   /** The writing controller of the current-writer Editor Session. */
   writing?: EditorSessionWritingController | undefined;
   onCandidateSettled?: (proposalId?: string) => void;
-  /** Receives the Current Chapter after an Author Undo compensation, or `null` when the Project has no Chapter. */
-  onUndoCurrentChapter?: (chapterId: string | null) => void;
+  /**
+   * Receives the end of each Author Undo: the Current Chapter after a compensation, `null` when the Project has no
+   * Chapter, or `undefined` at each other end.
+   */
+  onUndoCurrentChapter?: (chapterId: string | null | undefined) => void;
   /** True while the page opens the Chapter that an Author Undo gave. No Author Undo starts then. */
   undoOpens?: (() => boolean) | undefined;
   /** An Author Undo reversed a command of the manuscript tree. */
   onUndoTree?: (() => void) | undefined;
   /**
    * True while a command of the tree, a decision, a Chapter switch, or the opening of a candidate runs. The Undo key
-   * outside the editor then starts no Author Undo: it could reverse an earlier action or conflict with it (#2555).
+   * then starts no Author Undo: it could reverse an earlier action or conflict with it (#2555, #2562).
    */
   commandRuns?: (() => boolean) | undefined;
   onAcceptProposal?: (target: DecisionTarget) => void;
@@ -386,7 +389,8 @@ export function ManuscriptEditor({
   onAuthorUndoRef.current = () => {
     const current = writingRef.current;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105).
-    if (editor === null || current === undefined || arrivalRef.current !== undefined || undoOpens?.() === true) {
+    if (editor === null || current === undefined || arrivalRef.current !== undefined || undoOpens?.() === true
+      || commandRunsRef.current?.() === true) {
       return true;
     }
     void current.undo(() => { onUndoTreeRef.current?.(); }).then((outcome) => {
@@ -394,7 +398,7 @@ export function ManuscriptEditor({
       if (outcome !== undefined && outcome.currentChapterId !== null) {
         onCandidateSettledRef.current?.(outcome.proposalId);
       }
-      if (outcome?.currentChapterId !== undefined) onUndoCurrentChapterRef.current?.(outcome.currentChapterId);
+      onUndoCurrentChapterRef.current?.(outcome?.currentChapterId);
     });
     return true;
   };
@@ -407,10 +411,7 @@ export function ManuscriptEditor({
       const key = pageUndoKey(editor.view, event);
       if (key === undefined) return;
       event.preventDefault();
-      if (key === "undo" && !event.repeat && editor.isEditable && !workspaceCovered()
-        && commandRunsRef.current?.() !== true) {
-        onAuthorUndoRef.current();
-      }
+      if (key === "undo" && !event.repeat && editor.isEditable && !workspaceCovered()) onAuthorUndoRef.current();
     };
     document.addEventListener("keydown", pressed);
     return () => { document.removeEventListener("keydown", pressed); };
