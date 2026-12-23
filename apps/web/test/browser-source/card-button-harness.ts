@@ -32,11 +32,11 @@ export const part = (operation: Proposal["operations"][number], at: 0 | 1 | 2) =
  * one Proposal with two parts. 撤回 and 复制 show at a recovery conflict.
  */
 export async function withCards(control: Control, check: (view: View) => Promise<void>, bundle?: Bundle,
-  options: { answers?: Planned[]; holdDecisions?: true; refuseEdits?: true; noConflict?: true;
+  options: { answers?: Planned[]; holdDecisions?: true; refuseEdits?: true;
     holdFirstReads?: true; onAccepted?: () => Promise<void> } = {}) {
   const test = await openBlocksWorkspace(3);
   const base = candidateFor(test.workspace);
-  const main = { ...base, ...(control === "withdraw" || control === "copy") && !options.noConflict ? { base_authoritative_revision_id: CONDITION,
+  const main = { ...base, ...(control === "withdraw" || control === "copy") ? { base_authoritative_revision_id: CONDITION,
     condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } } : {},
     ...bundle === undefined ? {} : { bundle_policy: bundle, operations: [part(base.operations[0]!, 0),
       part(base.operations[0]!, 1)] },

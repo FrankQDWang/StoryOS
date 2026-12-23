@@ -278,37 +278,15 @@ it("waits for the save before 撤回", async () => {
   });
 });
 
-it.each([{ read: false }, { read: true }])(
-  "sends 撤回 after a save that failed, with a read of its own: $read", async ({ read }) => {
-    await withCards("withdraw", async (view) => {
-      await view.typeIn(OTHER_OPERATION, "!");
-      await expect.poll(() => view.tab.failures.length).toBe(1);
-      if (read) await view.listAhead();
-      await click("withdraw");
-      if (read) {
-        await expect.poll(view.fake.heldProposalReads).toBe(2);
-        view.fake.releaseRead(-1);
-      }
-      await expect.poll(view.fake.heldAnswers).toBe(1);
-      expect(view.decided).toEqual([read ? R2 : FIRST]);
-    }, undefined, { refuseEdits: true });
-  });
-
-it("sends 撤回 when the page shows a text that the Server does not have, after a save that failed", async () => {
+// The card in 需要处理 has no decision button (#2561).
+it("shows no 撤回 after a save that failed", async () => {
   await withCards("withdraw", async (view) => {
-    await view.typeIn(view.fake.current().operations[0]!.operation_id, "!");
+    expect(view.button()).not.toBeNull();
+    await view.typeIn(OTHER_OPERATION, "!");
     await expect.poll(() => view.tab.failures.length).toBe(1);
-    view.fake.change(conflicted("proposal_recovery_conflict"));
-    await view.readAgain();
-    await expect.poll(view.button).not.toBeNull();
-    expect(view.text()).toBe(`!${TEXT}`);
-    await view.listAhead();
-    await click("withdraw");
-    await expect.poll(view.fake.heldProposalReads).toBe(2);
-    view.fake.releaseRead(-1);
-    await expect.poll(view.fake.heldAnswers).toBe(1);
-    expect(view.decided).toEqual([R2]);
-  }, undefined, { refuseEdits: true, noConflict: true });
+    await expect.poll(view.button).toBeNull();
+    expect([view.card() === null, view.decided]).toEqual([false, []]);
+  }, undefined, { refuseEdits: true });
 });
 
 /** An IME composition at the end of the third paragraph, which has no candidate, and a click of 撤回 in it. */
@@ -332,16 +310,6 @@ it("sends no 撤回 during a composition", async () => {
     await notSent(view, "请先完成当前输入。");
     await applyImeComposition({ operation: "cancel" });
   });
-});
-
-it("sends 撤回 during a composition after a save that failed", async () => {
-  await withCards("withdraw", async (view) => {
-    await view.typeIn(OTHER_OPERATION, "!");
-    await expect.poll(() => view.tab.failures.length).toBe(1);
-    await withdrawInComposition(view);
-    await expect.poll(view.fake.heldAnswers).toBe(1);
-    expect(view.decided).toEqual([FIRST]);
-  }, undefined, { refuseEdits: true });
 });
 
 it("takes no input at the first open before the read of each Proposal", async () => {
