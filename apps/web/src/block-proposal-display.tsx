@@ -12,7 +12,7 @@ import type { HeldBlock } from "./accepted-at-click.ts";
 import type { OpenCandidate } from "./candidate-input-rule.ts";
 import { paragraphsEqual } from "./manuscript-doc.ts";
 import { editorParagraphs } from "./chapter-copies.ts";
-import type { ChapterHistories } from "./chapter-edit-history.ts";
+import type { ChapterHistories, HistoryMove } from "./chapter-edit-history.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
@@ -312,10 +312,15 @@ export function BlockProposalDisplay({
     const own = histories?.proposalChapters.get(proposalId);
     return own === undefined ? undefined : histories!.of(own);
   };
-  const undoDecision = () => {
+  const undoDecision = (move: HistoryMove) => {
     const running = shownHeld.filter((item) => item.proposalId === accepting).at(-1);
     const history = running === undefined ? undefined : chapterHistory(running.proposalId);
     if (running === undefined || history === undefined) return false;
+    // ⇧⌘Z takes a waiting press away. The Acceptance has no redo: its card is back, with 接受.
+    if (move === "redo") {
+      history.undoAtOpen = Math.min(history.undoAtOpen, Math.max(1, history.undoAtOpen - 1));
+      return true;
+    }
     history.undoAtOpen += 1;
     setUndoneToken(running.token);
     return true;

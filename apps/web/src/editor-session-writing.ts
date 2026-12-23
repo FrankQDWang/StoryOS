@@ -108,6 +108,8 @@ export interface EditorSessionWritingController {
    * away. New input, and an Undo with no result, take each one away.
    */
   pressWaits(move: 1 | -1): void;
+  /** True while a press of ⌘Z waits. Each later press then waits too, so that the presses keep their order. */
+  pressesWait(): boolean;
   /** Takes one waiting press of ⌘Z. False with none. */
   takeWaitingPress(): boolean;
   /**
@@ -795,7 +797,7 @@ export function createEditorSessionWritingController({
   const flushNow = async (): Promise<boolean> => {
     clearIdle();
     // Records enter the Journal in the order of capture, and groups settle in that order.
-    const through = appendedTotal + unjournaled;
+    const through = appendedTotal + unjournaled - (holds ? held.length : 0);
     const unsettledBefore = () => pendingIntentCount - Math.max(0, appendedTotal - through);
     for (;;) {
       if (pendingIntentCount > 0 || unjournaled > 0) submissionClosed = true;
@@ -882,7 +884,10 @@ export function createEditorSessionWritingController({
   };
   const whenComposed = () => composing ? new Promise<void>((resolve) => { composedWaiters.push(resolve); })
     : Promise.resolve();
-  const abandonHidden = () => { if (state.undone === undefined) abandonUndo?.(); };
+  const abandonHidden = () => {
+    if (state.undone === undefined) abandonUndo?.();
+    else waitingPresses = 0;
+  };
   if (opened !== undefined) showBack(opened.act, opened.change, opened.blocks);
 
   return {
@@ -915,6 +920,7 @@ export function createEditorSessionWritingController({
     },
     abandonUndo: abandonHidden,
     undoAtOpen: () => (history?.undoAtOpen ?? 0) > 0,
+    pressesWait: () => waitingPresses > 0,
     pressWaits(move) { waitingPresses = Math.max(0, waitingPresses + move); },
     takeWaitingPress() {
       if (waitingPresses === 0) return false;

@@ -381,7 +381,8 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
   let shown: Blocks = [];
   if (step.candidate) {
     state.doc.forEach((node) => {
-      if (node.type.name === "blockProposal" && ownerOf(node) === from[0]!.manuscript_block_id) {
+      if (node.type.name === "blockProposal" && ownerOf(node) === from[0]!.manuscript_block_id
+        && node.attrs.buttonsWait !== true) {
         shown = [{ manuscript_block_id: ownerOf(node), text: node.textContent }];
       }
     });

@@ -160,8 +160,13 @@ export function suggest(server: Server, fields: object) {
     await settle(ids, "applied");
     server.editElsewhere(CHAPTER);
     const { revision, blocks } = server.texts[CHAPTER]!;
-    const next = blocks!.map((block) => ({ ...block, text: selected.find((item) =>
-      item.manuscript_block_id === block.manuscript_block_id)?.candidate_text ?? block.text }));
+    // Each line feed of a candidate starts a new paragraph (`split_accepted_candidate`), and a removal has none.
+    const next = blocks!.flatMap((block) => {
+      const operation = selected.find((item) => item.manuscript_block_id === block.manuscript_block_id);
+      return operation === undefined ? [block] : operation.operation_kind === "removal" ? []
+        : operation.candidate_text.split("\n").map((text, at) => ({ ...block, text,
+          ...at === 0 ? {} : { manuscript_block_id: `018f0000-0000-7001-8000-00000025770${at}` } }));
+    });
     const text = next.map((block) => block.text).join("\n");
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: next, body: text };
     server.moveBase(own);

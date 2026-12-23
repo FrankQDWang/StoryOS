@@ -285,9 +285,9 @@ it("has no row while an Author Undo runs, and while a step waits for the candida
   await follows(true, false);
   server.silent = (name) => name === list;
   await click('[data-manuscript-menu] [data-menu-row="undo"]');
-  await expect.poll(() => [workspace.shown().body, workspace.footer()]).toEqual(["Base\nSecondv\nThird", "正在撤销…"]);
+  await expect.poll(() => [workspace.shown().body, workspace.footer()]).toEqual(["Base\nSecondv\nThird", ""]);
   await shows(false, false);
-  // A letter ends the state of the Undo. The page still does not know the candidate of the next step.
+  // The text takes a letter. The page still does not know the candidate of the next step.
   await applyTrustedInput({ operation: "click_block_end", block: 2 });
   await userEvent.keyboard("z");
   await expect.poll(() => [workspace.saveState(), workspace.footer()]).toEqual(["saved", ""]);

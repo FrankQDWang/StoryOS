@@ -88,8 +88,8 @@ export interface ManuscriptEditorProps {
   history?: ChapterEditHistory | undefined;
   /** Gets the undo and the redo of this editor, for the ⋯ of the manuscript. */
   historyControls?: RefObject<HistoryControls | null> | undefined;
-  /** ⌘Z during an Acceptance of this Chapter (ADR 0153). False with none. */
-  onUndoDecision?: (() => boolean) | undefined;
+  /** ⌘Z or ⇧⌘Z during an Acceptance of this Chapter (ADR 0153). False with none. */
+  onUndoDecision?: ((move: HistoryMove) => boolean) | undefined;
   /** Reads the candidates again after an Author Undo. The promise ends when the page has them, or when a read failed. */
   onCandidateSettled?: (proposalId?: string) => Promise<void> | void;
   /** False while the page can miss an open candidate: the reads of the candidates run, or one failed. */
@@ -453,12 +453,14 @@ export function ManuscriptEditor({
     focus: () => { editor?.view.focus(); },
   }));
   onHistoryKeyRef.current = (move, repeat) => {
-    if (move === "undo" && !repeat && arrivalRef.current === undefined && onUndoDecision?.() === true) return;
+    if (!repeat && arrivalRef.current === undefined && onUndoDecision?.(move) === true) return;
     if (editor === null || historyWaits()) return;
     const current = writingRef.current;
     // From an Author Undo to its result on the page, no other step moves: the next one can need that result. So each
     // press waits, as in an ordinary editor each press counts. A held key does not wait.
-    if (current?.snapshot().undoing === true) {
+    // During an Undo that already shows, only a step that needs the result waits.
+    if (current?.snapshot().undoing === true || current?.snapshot().undone !== undefined && (current.pressesWait()
+      || history !== undefined && nextMove(editor.state, history, move, rests) === "waits")) {
       if (!repeat) current.pressWaits(move === "undo" ? 1 : -1);
       return;
     }
