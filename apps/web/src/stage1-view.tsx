@@ -45,7 +45,7 @@ import type {
 } from "./editor-types.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
-import { AuthorUndoUnavailableError, InputBoundStopError, createEditorSessionWritingController }
+import { AuthorUndoUnavailableError, AuthorUndoUnchangedError, InputBoundStopError, createEditorSessionWritingController }
   from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
@@ -188,6 +188,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   waitingStore: { current: WaitingSelection | undefined };
   /** The search match that the next editor part of its Chapter selects: of a switch that a search result started. */
   placeStore: { current: SearchPlace | undefined };
+  /** The sentence that the next editor part shows: of an Author Undo that changed nothing, before a catch-up. */
+  sentenceStore: { current: string | undefined };
   /** The place of the tab in the Project Activity stream. It stays through the change of the editor part. */
   activityStore: { current: ActivityTabPosition | undefined };
   /** The request record of the assistant panel, for the candidates that a 重新生成 takes away. */
@@ -237,6 +239,7 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
   no_frontier: "没有可以撤销的操作。",
   source_unavailable: "无法撤销：这个操作的记录已不可用。",
 };
+const AUTHOR_UNDO_UNCHANGED_MESSAGE = "这次没有撤销，请稍后再试。";
 
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
@@ -262,6 +265,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     : { chapterId: state.chapter.chapter.chapter_id, selection: props.startCaret });
   const waitingStore = useRef<WaitingSelection | undefined>(undefined);
   const placeStore = useRef<SearchPlace | undefined>(undefined);
+  const sentenceStore = useRef<string | undefined>(undefined);
   const activityStore = useRef<ActivityTabPosition | undefined>(undefined);
   // The start of the read of an open is not known here, so the open writes only a copy that does not exist.
   useEffect(() => {
@@ -437,6 +441,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         caretStore={caretStore}
         waitingStore={waitingStore}
         placeStore={placeStore}
+        sentenceStore={sentenceStore}
         activityStore={activityStore}
         requestRecord={requestRecord}
         onUndoTree={readTree}
@@ -452,7 +457,7 @@ function ProjectEditorView({
   decisionRuns, onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
-  handOverStore, caretStore, waitingStore, placeStore, activityStore, requestRecord,
+  handOverStore, caretStore, waitingStore, placeStore, sentenceStore, activityStore, requestRecord,
 }: ProjectEditorViewProps) {
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
   const switchGenerationRef = useRef(0);
@@ -506,7 +511,8 @@ function ProjectEditorView({
     setResultUnknownState(value);
   };
   const [selectedChapter, setSelectedChapter] = useState<GetChapterResponse>(state.chapter);
-  const [switchRecovery, setSwitchRecovery] = useState<string>();
+  const [switchRecovery, setSwitchRecovery] = useState(sentenceStore.current);
+  useEffect(() => { sentenceStore.current = undefined; }, []);
   // The Chapter whose switch waits for the Retry-After of a Command Challenge rate limit (#1679).
   const [switchWaiting, setSwitchWaiting] = useState<string>();
   // The Arriving Chapter of a selection in the contents, from the selection to the end of its switch. The editor of the
@@ -604,7 +610,12 @@ function ProjectEditorView({
   const writing = useMemo(() => editorState.kind === "editor-ready"
     ? createEditorSessionWritingController({ workspace: editorState, baseUrl, fetchImpl, cryptoImpl, ...writingTimers,
       onFailure: (error) => { onEditorFailureRef.current(error); },
-      onEarlierBase: () => { onEarlierBaseRef.current(); }, shownWork })
+      onEarlierBase: () => { onEarlierBaseRef.current(); }, onUndoLeaves: (chapterId) => {
+        // No key reaches this editor from the answer to the reopen.
+        if (chapterId !== null) serverChapterRef.current = chapterId;
+        movedRef.current = true;
+        flushSync(() => { setReadOnly(true); });
+      }, shownWork })
     : undefined, [editorState, baseUrl, fetchImpl, cryptoImpl, writingTimers, shownWork]);
   useEffect(() => () => { writing?.close(); }, [writing]);
   // Ends the hand-over: each held edit goes to the normal capture entry in its order, or the notice shows the input.
@@ -651,9 +662,15 @@ function ProjectEditorView({
   useEffect(() => {
     // A change of only the Undo state or the candidates does not touch the save state or the failure (ADR 0123).
     let shown: { projection: PendingEditProjection; local: boolean } | undefined;
+    let undoing = false;
     return writing?.subscribe(() => {
       if (selectedChapterIdRef.current !== currentChapterId) return;
       const now = writing.snapshot();
+      // The sentence of an Undo that changed nothing shows until the next Undo or the next input.
+      if (now.local || now.undoing && !undoing) {
+        setSwitchRecovery((current) => current === AUTHOR_UNDO_UNCHANGED_MESSAGE ? undefined : current);
+      }
+      undoing = now.undoing;
       if (now.projection === shown?.projection && now.local === shown.local) return;
       shown = now;
       const { projection, local } = now;
@@ -685,6 +702,8 @@ function ProjectEditorView({
   const [catchingUp, setCatchingUp] = useState(false);
   const frontReadRef = useRef<Promise<GetChapterResponse | undefined>>(undefined);
   const keptRef = useRef<readonly ManuscriptParagraph[]>(undefined);
+  const undoSentenceRef = useRef<string>(undefined);
+  undoSentenceRef.current = switchRecovery === AUTHOR_UNDO_UNCHANGED_MESSAGE ? switchRecovery : undefined;
   const reopenWith = async (shown: readonly ManuscriptParagraph[], read: GetChapterResponse | undefined) => {
     const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, shown, chapter: read });
     if (next.kind === "chapter-kept") keptRef.current = shown;
@@ -694,6 +713,7 @@ function ProjectEditorView({
       if (next.kind === "project-ready" && unselected?.chapterId === next.chapter.chapter.chapter_id) {
         placeStore.current = unselected;
       }
+      sentenceStore.current = undoSentenceRef.current;
       onReopened(next);
     }
   };
@@ -717,6 +737,7 @@ function ProjectEditorView({
   onEarlierBaseRef.current = () => {
     if (!structureInFlightRef.current) catchUp();
   };
+  const checkFrontRef = useRef<() => void>(() => {});
   // When the tab comes to the front, it waits for the end of an open IME composition, saves its input, and reads the
   // Chapter one time. At a later Revision, the reopen uses that read. A save that finds a later Revision during the
   // check also uses it.
@@ -764,6 +785,7 @@ function ProjectEditorView({
         if (chapter !== undefined && !structureInFlightRef.current) catchUp(chapter);
       });
     };
+    checkFrontRef.current = front;
     document.addEventListener("visibilitychange", front);
     return () => { document.removeEventListener("visibilitychange", front); };
   }, [writing]);
@@ -1258,6 +1280,11 @@ function ProjectEditorView({
     }
     if (error instanceof AuthorUndoUnavailableError) {
       setSwitchRecovery(AUTHOR_UNDO_UNAVAILABLE_MESSAGES[error.reason]);
+      return;
+    }
+    if (error instanceof AuthorUndoUnchangedError) {
+      setSwitchRecovery(AUTHOR_UNDO_UNCHANGED_MESSAGE);
+      if (error.earlierBase) checkFrontRef.current();
       return;
     }
     if (error instanceof InputBoundStopError) setSwitchRecovery(INPUT_BOUND_STOP_MESSAGE);

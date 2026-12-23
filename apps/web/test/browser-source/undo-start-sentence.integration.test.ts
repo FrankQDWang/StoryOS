@@ -47,12 +47,12 @@ it.each([
   { name: "compensated", answer: compensated as unknown, undos: 1, end: SAVED as object },
   { name: "unavailable", answer: unavailable, undos: 1, end: { ...SAVED, alert: "没有可以撤销的操作。" } },
   { name: "reversal_required", answer: reversal, undos: 1, end: SAVED },
-  // The end of the Undo state keeps the failure and the read-only editor of the answer.
-  { name: "conflicted", answer: conflicted, undos: 1,
+  { name: "conflicted", answer: conflicted, undos: 1, end: { ...SAVED, alert: "这次没有撤销，请稍后再试。" } },
+  { name: "a refused request", answer: undefined, undos: 2, end: { ...SAVED, alert: "这次没有撤销，请稍后再试。" } },
+  // The end of the Undo state keeps the failure and the read-only editor of an answer that the page does not know.
+  { name: "with no known effect", answer: { ...conflicted, effect: { kind: "later" } }, undos: 1,
     end: { line: "需要处理", failure: "Author Undo did not compensate" } },
-  { name: "a refused request", answer: undefined, undos: 2,
-    end: { line: "需要处理", failure: "StoryOS command failed with HTTP 404" } },
-])("shows 正在撤销… from the key until the end $name, and then the page of main", async ({ answer, undos, end }) => {
+])("shows 正在撤销… from the key until the end $name, and then the page of that end", async ({ answer, undos, end }) => {
   const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = answer; });
   const before = line(workspace);
   const sent = workspace.server.requests.length;

@@ -7,7 +7,7 @@ import {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ChallengeAdmissionWait } from "./challenge-admission-wait.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
-import { challengeRefused } from "./refused-command.ts";
+import { challengeRefused, commandRefusalCode } from "./refused-command.ts";
 import type {
   EditorBaseSnapshot,
   UndoLatestAuthorActionRequest,
@@ -26,7 +26,13 @@ type UndoSubmission = {
   idempotencyKey: string;
   correlationId: string;
   nonce?: string;
+  /** The Server changed something, or a request of this Undo has no known result. */
+  changed?: boolean;
 };
+
+/** The Undo changed nothing at the Server. With `earlierBase`, the base of the page can be an earlier one. */
+export type UndoUnchanged = { unchanged: true; earlierBase: boolean };
+const UNCHANGED: UndoUnchanged = { unchanged: true, earlierBase: false };
 
 export async function installAuthoritativeBaseSnapshot(
   workspace: EditorWorkspace,
@@ -51,9 +57,10 @@ export async function installAuthoritativeBaseSnapshot(
   });
 }
 
-/** True when the Undo removed the only Chapter of the Project. */
-const leavesNoChapter = (answer: UndoLatestAuthorActionResponse): boolean =>
-  "project" in answer && answer.project.open.kind === "empty";
+/** True when the Undo gives the Project another Current Chapter than `chapterId`, or none. */
+export const leavesChapter = (answer: UndoLatestAuthorActionResponse, chapterId: string): boolean =>
+  answer.effect.kind === "compensated" && "project" in answer
+    && (answer.project.open.kind === "empty" || answer.project.open.current_chapter_id !== chapterId);
 
 export async function undoOwnedLatestAuthorAction(options: {
   workspace: EditorReadyState;
@@ -67,30 +74,31 @@ export async function undoOwnedLatestAuthorAction(options: {
   onChallengeWait: () => void;
   /** The Server answered the Undo. The read of the Editor Session after the answer did not start. */
   onAnswer?: (answer: UndoLatestAuthorActionResponse) => void;
-}): Promise<UndoLatestAuthorActionResponse | undefined> {
-  if (options.projection.save_state !== "saved") {
-    throw new Error("Author Undo requires a settled Editor Session");
-  }
+}): Promise<UndoLatestAuthorActionResponse | UndoUnchanged | undefined> {
+  if (options.projection.save_state !== "saved") return UNCHANGED;
+  const base = options.workspace.session.base_snapshot;
   const canonical = await getEditorSession({
     baseUrl: options.baseUrl,
     projectId: options.workspace.partition.project_scope.project_id,
     editorSessionId: options.workspace.partition.editor_session_id,
     fetchImpl: options.fetchImpl,
-  });
+  }).catch(() => undefined);
+  if (canonical === undefined) return UNCHANGED;
   if (canonical.project_scope.owner_user_id
       !== options.workspace.partition.project_scope.owner_user_id
     || canonical.project_scope.project_id
       !== options.workspace.partition.project_scope.project_id
     || canonical.editor_session.editor_session_id
-      !== options.workspace.partition.editor_session_id
-    || canonical.base_snapshot.chapter_id
-      !== options.workspace.session.base_snapshot.chapter_id
-    || canonical.base_snapshot.authoritative_head_revision_id
-      !== options.workspace.session.base_snapshot.authoritative_head_revision_id) {
+      !== options.workspace.partition.editor_session_id) {
     throw new Error("Author Undo requires the current Editor Session");
   }
+  if (canonical.base_snapshot.chapter_id !== base.chapter_id
+    || canonical.base_snapshot.authoritative_head_revision_id !== base.authoritative_head_revision_id) {
+    return { unchanged: true, earlierBase: true };
+  }
   if (!options.isCurrent()) throw new Error("Undo view changed");
-  options.workspace.session = canonical;
+  // The base of the Local Edit Journal stays, because each append compares the two.
+  options.workspace.session = { ...canonical, base_snapshot: base };
   const frontier = canonical.author_undo_frontier_sequence;
   const expectedHead = canonical.base_snapshot.authoritative_head_revision_id;
   if (!positiveU64(frontier)) return undefined;
@@ -101,18 +109,24 @@ export async function undoOwnedLatestAuthorAction(options: {
   const submit = async () => {
     const settled = await submitUndo(options, frontier, expectedHead, flight);
     options.onAnswer?.(settled);
-    // A Project with no Chapter has no text for the Editor Session.
+    if (settled.effect.kind === "conflicted") return { unchanged: true, earlierBase: true } as const;
+    // The reopen at another Chapter installs its own base, so the page keeps the base of its Chapter until then.
     if (settled.effect.kind === "reversal_required"
-      || settled.effect.kind === "compensated" && !leavesNoChapter(settled)) {
+      || settled.effect.kind === "compensated" && !leavesChapter(settled, base.chapter_id)) {
+      flight.changed = true;
       await refreshSessionAfterCompensation(options);
     }
     return settled;
   };
+  const ended = (error: unknown): UndoUnchanged => {
+    if (flight.changed || !options.isCurrent() || historicalAcknowledgementUnavailable(error)) throw error;
+    return UNCHANGED;
+  };
   try {
     return await submit();
   } catch (error) {
-    if (!options.isCurrent() || historicalAcknowledgementUnavailable(error) || challengeRefused(error)) throw error;
-    return await submit();
+    if (!options.isCurrent() || historicalAcknowledgementUnavailable(error) || challengeRefused(error)) return ended(error);
+    return await submit().catch(ended);
   }
 }
 
@@ -177,6 +191,10 @@ async function submitUndo(
     idempotencyKey: flight.idempotencyKey,
     antiForgery: flight.nonce,
     request,
+  }).catch((error: unknown) => {
+    // Only a refusal with a code of StoryOS proves that the Server changed nothing.
+    if (!commandRefusalCode(error)) flight.changed = true;
+    throw error;
   });
 }
 

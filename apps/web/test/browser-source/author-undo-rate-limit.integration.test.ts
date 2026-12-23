@@ -10,6 +10,7 @@ import { applyImeComposition, applyTrustedInput } from "../support/browser-comma
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import {
+  CHAPTER,
   SESSION,
   createBrowserScenario,
   jsonResponse,
@@ -36,7 +37,8 @@ async function openUndoEditor() {
   const firstChallengeRead = gate();
   const refusedChallenges = new Set([1]);
   const gates = { firstChallenge, undoResponse };
-  const responses: { undo: unknown } = { undo: undoFixture };
+  const responses: { undo: unknown } = { undo: { ...undoFixture, project: { ...undoFixture.project,
+    open: { kind: "current_chapter", current_chapter_id: CHAPTER } } } };
   let sessionReads = 0;
   const undoChallengeKeys: string[] = [];
   const undoKeys: string[] = [];

@@ -189,6 +189,8 @@ export function arrivalServer() {
       for (const id of Object.keys(texts)) Reflect.deleteProperty(texts, id);
       empty = true;
     },
+    /** The Editor Session gets a new base Snapshot with no other change. */
+    moveSnapshot() { snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) }; },
     /** Another tab makes `chapterId` the Current Chapter. */
     moveTo(chapterId: string) { current = chapterId; },
     currentChapter: () => current,

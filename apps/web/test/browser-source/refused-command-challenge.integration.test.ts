@@ -62,7 +62,9 @@ type Digest = (request: never, cryptoImpl?: Crypto) => Promise<unknown>;
 type Command = { send: () => Promise<unknown>; digest: Digest; read?: unknown; accepted?: Accepted;
   close?: () => Promise<void>;
   /** The module does not repeat a failed send by itself, so the next call of the author repeats it. */
-  repeatsOnNextCall?: true };
+  repeatsOnNextCall?: true;
+  /** The result of a send whose Challenge the Server refused, of a module that gives a result and no error. */
+  refused?: unknown };
 type Answer = "challenge_invalid" | "unavailable" | "accepted";
 /** The answer to the command number `sent` (from 1), which has the idempotency key number `key`. */
 type Script = (sent: number, key: number) => Answer | Promise<Answer>;
@@ -150,6 +152,7 @@ async function undoCommand(_projectId: string, fetchImpl: typeof fetch): Promise
   return { close: test.close, digest: digestUndoLatestAuthorAction,
     read: { ...workspace.session, author_undo_frontier_sequence: "3" },
     accepted: () => ({ effect: { kind: "unavailable", reason: "no_undoable_action" } }),
+    refused: { unchanged: true, earlierBase: false },
     send: () => undoOwnedLatestAuthorAction({ workspace, projection, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, isCurrent: () => true, challengeAdmission: createChallengeAdmissionWait(),
       onChallengeWait: () => {} }) };
@@ -272,7 +275,8 @@ describe.each(Object.keys(COMMANDS))("%s", (name) => {
   it("sends the next try with a new idempotency key and a new Challenge after a refused Challenge", async () => {
     const { server, command } = await connected(name, refusesFirstKey);
     try {
-      await expect(command.send()).rejects.toMatchObject({ status: 422 });
+      if (command.refused !== undefined) expect(await command.send()).toEqual(command.refused);
+      else await expect(command.send()).rejects.toMatchObject({ status: 422 });
       expect(await command.send()).toEqual(server.accepted[0]);
       expect(server.accepted).toHaveLength(1);
       expect(server.sent).toEqual([

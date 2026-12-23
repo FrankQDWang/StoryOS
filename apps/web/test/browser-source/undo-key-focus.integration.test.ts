@@ -221,7 +221,7 @@ it.each([
 ] satisfies [string, Place][])(
   "opens Chapter A by the Author Undo of a switch, and starts no second one from %s before it", async (_name, place) => {
   const workspace = await typed((server) => {
-    server.undoAnswer = () => { server.moveTo(CHAPTER); return structural(inChapterA); };
+    server.undoAnswer = () => { server.moveTo(CHAPTER); server.moveSnapshot(); return structural(inChapterA); };
   });
   await userEvent.click(workspace.button(CHAPTER_B));
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable, "arriving" in workspace.ready()])
@@ -232,7 +232,7 @@ it.each([
   await undoesOnce(workspace);
   await expect.poll(() => workspace.server.isHeld(PROJECT_READ)).toBe(true);
   await place(workspace);
-  expect(workspace.shown()).toMatchObject({ title: "Chapter B", editable: true });
+  expect(workspace.shown()).toMatchObject({ title: "Chapter B", editable: false });
   expect(await undo()).toEqual(NOTHING);
   workspace.server.release(PROJECT_READ);
   await expect.poll(() => [workspace.shown().title, seen(workspace)]).toEqual(["Chapter A", { ...UNCHANGED, undos: 1 }]);
