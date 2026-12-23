@@ -1,165 +1,19 @@
-import { afterEach, beforeAll, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, RETURN_C, SWITCH, VOLUME, openWorkspace, seedRun,
-  suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { acceptanceAnswer } from "./decision-answer-fixture.ts";
+import { CHAPTER_B, CHAPTER_C, PROPOSAL, READ_B, RETURN_C, SWITCH, VOLUME, seedRun, suggestBlockEdit } from "./chapter-arrival-harness.ts";
+import { answer, buttons, cards, click, decide, element, FIRST_PART, keyOf, lostAnswer, ONE, open, OTHER_PART, page,
+  PROPOSAL_READ, R2, READY, RECOVERY, reroute, retries, ROUTES, sends, SESSION, suggest, takesInput, TWO,
+  useDecisionPage, type Workspace, type Server, type Control }
+  from "./decision-page.ts";
+import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2562: orders of a decision, a Chapter switch, and a removal of the tree. `decision-reads-proposal` has row 3.
 
-useArrivalWorkspace();
-beforeAll(async () => {
-  const styles = Object.assign(document.createElement("link"),
-    { rel: "stylesheet", href: "/src/writing-workspace.css" });
-  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
-  document.head.append(styles);
-  await loaded;
-});
+useDecisionPage();
 
-// A decision that a failed test held keeps its Web Lock, so the next test cannot decide.
-let releaseAll = () => {};
-afterEach(() => { releaseAll(); });
-
-type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
-type Server = Workspace["server"];
-type Control = "accept" | "reject" | "withdraw";
-type Answer = (init?: RequestInit) => Response | Promise<Response>;
-type Inspect = typeof proposalFixture.proposal;
-const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
-const SESSION = { partition: { project_scope: SCOPE }, session: { base_snapshot: { chapter_id: CHAPTER } } };
-const SECOND = "018f0000-0000-7001-8000-0000000000b2";
-const THIRD = "018f0000-0000-7001-8000-0000000000b3";
-const PROPOSAL_READ = `GET ${P}/proposals/${PROPOSAL}`;
-const R2 = "018f0000-0000-7001-8000-000000256201";
-const decisionOf = (path: string) => `POST ${P}/proposals/${PROPOSAL}/${path}`;
-const ROUTES = { accept: decisionOf("acceptances"), reject: decisionOf("rejections"), withdraw: decisionOf("withdrawals") };
-const CONDITION = "018f0000-0000-7001-8000-000000256202";
-const RECOVERY = { condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict",
-  proposal_recovery_conflict_ref: CONDITION } };
-const FIRST_PART = { ...proposalFixture.proposal.operations[0]!, manuscript_block_id: BLOCK, candidate_text: "First new." };
-const OTHER_PART = { ...FIRST_PART, operation_id: "018f0000-0000-7001-8000-000000256203", manuscript_block_id: SECOND,
-  candidate_text: "Second new." };
-const ONE = { candidate_text: FIRST_PART.candidate_text, operations: [FIRST_PART] };
-const TWO = { ...ONE, operations: [FIRST_PART, OTHER_PART] };
-const element = <Item extends HTMLElement>(selector: string) => document.querySelector<Item>(selector);
-const click = async (selector: string) => {
-  await expect.poll(() => element(`${selector}:not(:disabled)`)).not.toBeNull();
-  await userEvent.click(element(selector)!);
-};
-const keyOf = (init?: RequestInit) => new Headers(init?.headers).get("idempotency-key") ?? "";
-const lostAnswer = () => { throw new TypeError("Failed to fetch"); };
-
-/**
- * The open Proposal of Chapter A, and its decisions as on the Server (crates/storyos-adapter-postgres/src:
- * accept_proposal.rs, reject_proposal_operations.rs, withdraw_proposal.rs): a decision settles only its Operations and
- * keeps the Proposal Revision, and the list has the Proposal while an Operation is pending.
- */
-function suggest(server: Server, fields: object) {
-  suggestBlockEdit(server, fields);
-  const read = server.routes.get(PROPOSAL_READ)!;
-  const ended = new Map<string, "applied" | "rejected">();
-  let closure = "open";
-  const proposal = async () => {
-    const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
-    const operations = answer.proposal.operations.map((operation) => {
-      const resolution = ended.get(operation.operation_id);
-      return resolution === undefined ? operation : { ...operation, resolution, reservation_state: "resolved" };
-    });
-    return { ...answer, proposal: { ...answer.proposal, closure, operations,
-      operation_resolution: operations[0]!.resolution, reservation_state: operations[0]!.reservation_state } };
-  };
-  const settle = async (ids: readonly string[], resolution: "applied" | "rejected") => {
-    for (const id of ids) ended.set(id, resolution);
-    if ((await proposal()).proposal.operations.every((item) => item.resolution !== "pending")) {
-      Reflect.deleteProperty(server.lists, CHAPTER);
-    }
-  };
-  server.routes.set(PROPOSAL_READ, async () => jsonResponse(await proposal()));
-  server.routes.set(ROUTES.reject, async (init) => {
-    const body = String(init?.body);
-    await settle((JSON.parse(body) as { reject_proposal_operations_input: { selected_pending_operation_ids: string[] } })
-      .reject_proposal_operations_input.selected_pending_operation_ids, "rejected");
-    return jsonResponse(await rejectionAnswer(body, keyOf(init), SESSION, PROPOSAL));
-  });
-  server.routes.set(ROUTES.withdraw, async (init) => {
-    closure = "withdrawn";
-    Reflect.deleteProperty(server.lists, CHAPTER);
-    return jsonResponse(await withdrawalAnswer(String(init?.body), keyOf(init), SESSION,
-      { ...proposalFixture.proposal, proposal_id: PROPOSAL }, "valid"));
-  });
-  server.routes.set(ROUTES.accept, async (init) => {
-    const body = String(init?.body);
-    const ids = (JSON.parse(body) as { accept_proposal_input: { selected_operation_ids: string[] } })
-      .accept_proposal_input.selected_operation_ids;
-    const selected = (await proposal()).proposal.operations.filter((item) => ids.includes(item.operation_id));
-    await settle(ids, "applied");
-    server.editElsewhere(CHAPTER);
-    const { revision, blocks } = server.texts[CHAPTER]!;
-    const next = blocks!.map((block) => ({ ...block, text: selected.find((item) =>
-      item.manuscript_block_id === block.manuscript_block_id)?.candidate_text ?? block.text }));
-    const text = next.map((block) => block.text).join("\n");
-    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: next, body: text };
-    return jsonResponse(await acceptanceAnswer(body, keyOf(init), SESSION, PROPOSAL, { kind: "applied",
-      authoritative_commit_id: "018f0000-0000-7001-8000-000000256204",
-      authoritative_revision: { revision_id: revision, body: text,
-        blocks: next.map((block) => ({ ...block, block_kind: "paragraph" })) } as { revision_id: string } }));
-  });
-}
-/** Puts `answer` in the place of the answer of a route. It gets the answer from before. */
-const reroute = (server: Server, name: string, answer: (before: Answer, init?: RequestInit) => Response | Promise<Response>) => {
-  const before = server.routes.get(name) as Answer;
-  server.routes.set(name, (init) => answer(before, init));
-};
-async function open(fields: object, prepare: (server: Server) => void = () => {}) {
-  const blocks = [[BLOCK, "Base"], [SECOND, "Second"], [THIRD, "Third"]].map(([id, text]) =>
-    ({ manuscript_block_id: id!, text: text! }));
-  const workspace = await openWorkspace((server) => {
-    server.acceptEdits = true;
-    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond\nThird" };
-    suggest(server, fields);
-    prepare(server);
-    releaseAll = () => { for (const name of Object.values(ROUTES)) if (server.isHeld(name)) server.release(name); };
-  });
-  await expect.poll(() => element("[data-proposal-reject], [data-proposal-withdraw]")).not.toBeNull();
-  return workspace;
-}
-const count = (names: readonly string[], name: string) => names.filter((item) => item === name).length;
-const sends = (workspace: Workspace, name: string) => count(workspace.server.requests, name);
-/** Clicks the control of a decision, and holds the answer of the Server. */
-async function decide(workspace: Workspace, control: Control) {
-  workspace.server.holdAnswer(ROUTES[control]);
-  await click(`[data-proposal-${control}]`);
-  await expect.poll(() => workspace.server.isHeld(ROUTES[control])).toBe(true);
-}
-/** Gives the held answer, and waits until the page has it. */
-async function answer(workspace: Workspace, control: Control) {
-  const before = count(workspace.server.answered, ROUTES[control]);
-  workspace.server.release(ROUTES[control]);
-  await expect.poll(() => count(workspace.server.answered, ROUTES[control])).toBe(before + 1);
-}
-const buttons = (text: string, place: "card" | "status line") => [...document.querySelectorAll<HTMLButtonElement>("button")]
-  .filter((button) => button.textContent === text && !button.disabled
-    && (button.closest("[data-manuscript-editor]") !== null) === (place === "card"));
-const retries = () => [...document.querySelectorAll("button")].filter((button) => button.textContent?.startsWith("重试")).length;
-/** The Operations of the cards on the page. */
-const cards = () => [...document.querySelectorAll("[data-proposal-operation-id].block-proposal")]
-  .map((card) => card.getAttribute("data-proposal-operation-id"));
-/** The page after a decision that the Server resolved: the editor takes input, with no 需要处理 and no retry. */
-const READY = { editable: true, save: "saved", retries: 0 };
-const page = (workspace: Workspace) => ({ editable: workspace.shown().editable, save: workspace.saveState(), retries: retries() });
-/** Types at the end of a paragraph. The text shows it, and one Author Edit saves it. */
-async function takesInput(workspace: Workspace, block = 2) {
-  await expect.poll(() => page(workspace)).toEqual(READY);
-  const before = count(workspace.server.answered, AUTHOR_EDITS);
-  await applyTrustedInput({ operation: "click_block_end", block });
-  await userEvent.keyboard("w");
-  await expect.poll(() => count(workspace.server.answered, AUTHOR_EDITS)).toBe(before + 1);
-  await expect.poll(workspace.saveState).toBe("saved");
-  expect(workspace.shown().body.split("\n")[block]).toMatch(/w$/);
-}
 const WAITS = "请等这次操作完成。";
 const RETRY_FIRST = "无法切换章节：请先重试未确认的操作。";
 const alert = (workspace: Workspace) => workspace.shown().alert;

@@ -6,6 +6,7 @@ import type { SuggestionReadPart } from "../../src/block-proposal-display.tsx";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission }
   from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { COMMANDS, accepted, rejected, server, withdrawn, type Planned, type Route } from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { SECOND_BLOCK, candidateFor, openBlocksWorkspace, page, renderTab, stored, withActEnvironment,

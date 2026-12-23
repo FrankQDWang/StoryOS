@@ -13,6 +13,7 @@ import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
 import { retainLocalRecovery } from "../../src/local-edit-recovery.ts";
 import { recoveryPrefix } from "../../src/local-recovery-record.ts";
 import { examinePartition } from "../../src/journal-version-5-upgrade.ts";
+import { appendRun } from "./journal-run-fixture.ts";
 import {
   BLOCK, OWNER, PROJECT, SESSION, chapterRevision, createAppliedAuthorEditResponse,
   createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
@@ -135,20 +136,15 @@ async function openWorkspace(scenario: ReturnType<typeof createBrowserScenario>,
   return workspace;
 }
 
-/** Types `count` inputs of one undo group, and gives the working set after the first input. */
-async function typeRun(workspace: EditorWorkspace, text: { body: string }, run: number, count: number) {
+/** Puts `count` inputs of one undo group into the Journal, and gives the working set after the first input. */
+function typeRun(workspace: EditorWorkspace, text: { body: string }, run: number, count: number) {
   const undoGroupId = createJournalUuid();
-  let afterFirst: JournalSnapshot | undefined;
-  for (let offset = 0; offset < count; offset++) {
+  return appendRun(workspace, Array.from({ length: count }, (_value, offset) => {
     const from = text.body.length;
     text.body += "a";
-    await appendAuthorEdit(workspace, { from, to: from, text: "a",
-      resultingBody: text.body, inputOrigin: "typing", undoGroupId,
-      createdAt: new Date(Date.UTC(2026, 7, 15, 8) + run * 10000 + offset).toISOString(),
-    });
-    if (offset === 0) afterFirst = await readJournalSnapshot(workspace);
-  }
-  return afterFirst!;
+    return { from, to: from, text: "a", resultingBody: text.body, inputOrigin: "typing" as const, undoGroupId,
+      createdAt: new Date(Date.UTC(2026, 7, 15, 8) + run * 10000 + offset).toISOString() };
+  }));
 }
 
 it("retires each saved and collected group before the next input", async () => {
@@ -658,8 +654,8 @@ it("continues the input after 2,400 candidate records with no Chapter edit, and 
   const workspace = await openWorkspace(scenario, fetchImpl);
   let candidate = "Candidate";
   const edit = (batch: number, offset: number, undoGroupId: string) => {
-    const value = { ...candidateEdit(revision(batch), candidate, "a", { undoGroupId,
-      createdAt: new Date(Date.UTC(2026, 7, 15, 8) + batch * 10000 + offset).toISOString() }) };
+    const value = { ...candidateEdit(revision(batch), candidate, "a", { undoGroupId }),
+      createdAt: new Date(Date.UTC(2026, 7, 15, 8) + batch * 10000 + offset).toISOString() };
     candidate += "a";
     return value;
   };
@@ -668,13 +664,11 @@ it("continues the input after 2,400 candidate records with no Chapter edit, and 
   try {
     for (let batch = 0; batch < 10; batch++) {
       const undoGroupId = createJournalUuid();
-      for (let offset = 0; offset < 240; offset++) {
-        await appendAuthorEdit(workspace, edit(batch, offset, undoGroupId));
-        if (offset === 0 && batch > 0) {
-          const afterFirst = await readJournalSnapshot(workspace);
-          afterFirstInputs.push([afterFirst.records.length, afterFirst.workingBoundary?.last_sequence,
-            afterFirst.workingBoundary !== undefined && "closed_group" in afterFirst.workingBoundary]);
-        }
+      const afterFirst = await appendRun(workspace,
+        Array.from({ length: 240 }, (_value, offset) => edit(batch, offset, undoGroupId)));
+      if (batch > 0) {
+        afterFirstInputs.push([afterFirst.records.length, afterFirst.workingBoundary?.last_sequence,
+          afterFirst.workingBoundary !== undefined && "closed_group" in afterFirst.workingBoundary]);
       }
       expect(await submitOnePendingAuthorEdit({ workspace, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto }))
         .toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });

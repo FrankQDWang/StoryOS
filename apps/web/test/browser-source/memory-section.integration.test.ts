@@ -1,6 +1,7 @@
 import type { Root } from "react-dom/client";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import "../support/short-poll.ts";
 
 import type { MemoryEntryInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { relativeTime } from "../../src/relative-time.ts";

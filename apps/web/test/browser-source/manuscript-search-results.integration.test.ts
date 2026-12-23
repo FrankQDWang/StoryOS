@@ -9,6 +9,7 @@ import {
   journalFaults, openWorkspace, openProposals, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import "../support/short-poll.ts";
 
 useArrivalWorkspace();
 // An earlier test can leave the page scrolled, so each test starts at the top of the page.

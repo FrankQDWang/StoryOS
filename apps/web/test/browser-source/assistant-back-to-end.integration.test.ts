@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { messageField as field, send, sendMessage, view } from "./assistant-workspace.ts";
 import { frameEnd, frames } from "./frames.ts";

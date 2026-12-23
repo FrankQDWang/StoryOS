@@ -6,7 +6,7 @@ import { NO_EFFECT_PROBLEM_CODES } from "./proposal-card-controls.ts";
 /** The Core refusal of the latest Acceptance of a Proposal Revision. `earlier` marks a refusal that the Local Edit Journal kept from an earlier page. */
 export type AcceptanceRefusalStatus = { revisionId: string; reason: AcceptProposalRefusalReason; earlier: boolean };
 
-function refusalText(refusal: AcceptanceRefusalStatus): string {
+export function refusalText(refusal: AcceptanceRefusalStatus): string {
   return refusal.reason === "missing_target" ? "目标段落已不在本章中，接受未生效。拒绝会关闭此候选。"
     : refusal.reason === "chapter_too_large" ? "这一章已经太长，这次接受没有执行，候选文字仍保留。请把一部分内容放到新的一章。"
       : `${refusal.earlier ? "上次" : "此次"}接受已被拒绝，候选文字仍保留。`;

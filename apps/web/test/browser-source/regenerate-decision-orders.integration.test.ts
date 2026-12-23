@@ -1,5 +1,6 @@
 import { act } from "react";
 import { expect, it } from "vitest";
+import "../support/short-poll.ts";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";

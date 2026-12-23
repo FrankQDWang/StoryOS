@@ -2,6 +2,7 @@ import { beforeEach, expect, it } from "vitest";
 import { PIN_TOP } from "../../src/question-pin.tsx";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
+import "../support/short-poll.ts";
 import { CHAPTER } from "./scenario.ts";
 import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { send, sendMessage as sendFirst, view } from "./assistant-workspace.ts";
