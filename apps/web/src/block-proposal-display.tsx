@@ -715,8 +715,7 @@ export function BlockProposalDisplay({
       journalPending: journalPendingIds.length > 0, sessionOpen: editorProps.persistWorkspace !== undefined,
       // While a Block is held, no decision starts (ADR 0123).
       sessionBlocked: sessionBlockedIds.includes(proposal.proposal_id),
-      editable: editorProps.editable && shownHeld.length === 0
-        && editorProps.writing?.snapshot().projection.save_state !== "needs_attention",
+      editable: editorProps.editable && shownHeld.length === 0,
       clickInFlight: accepting === proposal.proposal_id,
       pendingAcceptance: pendingAcceptances.includes(proposal.proposal_id),
       pendingRejection: pendingRejections.includes(proposal.proposal_id),
@@ -1230,7 +1229,9 @@ export function BlockProposalDisplay({
     if (busy()) return;
     const pending = pendingWithdrawals.includes(target.proposalId);
     const eligible = projection?.withdrawEligible === true && !changedSincePress(target);
-    if (!pending && eligible && editorProps.writing?.hasIncompleteInput()) {
+    // A failed save does not stop a Withdrawal, so an incomplete input does not stop it then.
+    if (!pending && eligible && editorProps.writing?.hasIncompleteInput()
+      && editorProps.writing.snapshot().projection.save_state !== "needs_attention") {
       refuseAtOnce(target.proposalId, "请先完成当前输入。");
       return;
     }

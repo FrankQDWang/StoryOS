@@ -154,23 +154,6 @@ it("keeps the card through ⌘Z on the page body during a save, and undoes the l
     .toEqual([[AUTHOR_EDITS, UNDO], "Base\nSecond\nThird", [{ count: 1, unavailable: false }]]);
 });
 
-it.each([
-  ["one candidate", []], ["a recovery conflict", ["复制"]],
-] as const)("keeps the card of %s in 需要处理 with no decision button, also after a reload", async (card, left) => {
-  const workspace = await withCards(card, (server) => { server.editRefusal = "target_mismatch"; });
-  const before = cards();
-  await userEvent.keyboard("x");
-  await expect.poll(workspace.saveState).toBe("needs_attention");
-  await expect.poll(buttons).toEqual(left);
-  expect(cards()).toEqual(before);
-  await workspace.reload();
-  await expect.poll(() => [workspace.saveState(), cards().count]).toEqual(["needs_attention", 1]);
-  await expect.poll(() => workspace.server.answered.filter((name) => name === `GET ${P}/proposals/${PROPOSAL}`).length)
-    .toBeGreaterThan(1);
-  await new Promise((resolve) => { setTimeout(resolve, 300); });
-  expect(buttons()).toEqual(left);
-});
-
 // The candidate of a Run can come after the author typed in its paragraph, and before the save of that text.
 it.each([
   ["one candidate", 0, 1], ["an atomic Proposal", 1, 2], ["two candidates", 1, 2],
@@ -325,8 +308,27 @@ it.each(DECISIONS.flatMap(([control]) => [[control, "x"], [control, "x{Backspace
       .toEqual([[], "Base", keys === "x" ? "Thirdx" : "Third"]);
   });
 
+// The failed save makes the editor read-only, so its card has no decision button. After a reload the buttons are there.
+it.each(DECISIONS)("keeps the card in 需要处理, and sends no command for a click on %s after a reload", async (control) => {
+  const commands: Command[] = [];
+  const workspace = await withCards(cardOf(control),
+    (server) => { answers(server, commands); server.editRefusal = "target_mismatch"; });
+  const before = cards();
+  await userEvent.keyboard("x");
+  await expect.poll(workspace.saveState).toBe("needs_attention");
+  await expect.poll(buttons).toEqual(control === "withdraw" ? ["复制"] : []);
+  expect(cards()).toEqual(before);
+  await workspace.reload();
+  await expect.poll(() => button(control)).not.toBeNull();
+  expect([workspace.saveState(), paragraph(2).textContent]).toEqual(["needs_attention", "Thirdx"]);
+  await userEvent.click(button(control)!);
+  await expect.poll(status).toContain(NOT_SAVED);
+  await expect.poll(() => button(control)?.disabled).toBe(false);
+  expect([commands, workspace.saveState(), cards().count]).toEqual([[], "needs_attention", 1]);
+});
+
 const candidate = () => document.querySelector<HTMLElement>(".block-proposal-text")!;
-it("names the candidate text when only its save fails", async () => {
+it.each(["accept", "reject"] as const)("names the candidate text for a click on %s when only its save fails", async (control) => {
   const commands: Command[] = [];
   const workspace = await withCards("one candidate",
     (server) => { answers(server, commands); server.refuse.add(AUTHOR_EDITS); });
@@ -334,9 +336,9 @@ it("names the candidate text when only its save fails", async () => {
   await userEvent.keyboard("c");
   await expect.poll(() => candidate().textContent).toHaveLength(CANDIDATE.length + 1);
   const sentences = recordPages(status);
-  await userEvent.click(button("accept")!);
+  await userEvent.click(button(control)!);
   await expect.poll(() => sent(workspace, AUTHOR_EDITS)).toBe(1);
-  await expect.poll(() => button("accept")).not.toBeNull();
+  await expect.poll(() => button(control)).not.toBeNull();
   // The page then opens the Project again, and the sentence goes with the earlier page.
   expect(sentences.stop().filter((text) => text.includes("请先保存候选文字。") || text.includes(NOT_SAVED)))
     .toEqual(["请先保存候选文字。"]);
