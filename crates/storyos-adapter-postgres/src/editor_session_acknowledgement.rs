@@ -1,4 +1,4 @@
-use storyos_application::EditorSession;
+use storyos_application::{AuthorUndoFrontierPlace, EditorSession};
 
 /// The facts of a first Create Editor Session acknowledgement that later commands can change.
 ///
@@ -11,7 +11,7 @@ pub(crate) struct EditorSessionAcknowledgement {
     pub(crate) authoritative_revision_id: String,
     pub(crate) project_activity_position: u64,
     pub(crate) created_at: String,
-    pub(crate) author_undo_frontier_sequence: Option<u64>,
+    pub(crate) author_undo_frontier: Option<AuthorUndoFrontierPlace>,
 }
 
 pub(crate) fn encode_editor_session_acknowledgement(session: &EditorSession) -> String {
@@ -23,8 +23,13 @@ pub(crate) fn encode_editor_session_acknowledgement(session: &EditorSession) -> 
         "project_activity_position": snapshot.project_activity_position.to_string(),
         "created_at": snapshot.created_at,
         "author_undo_frontier_sequence": session
-            .author_undo_frontier_sequence
-            .map(|sequence| sequence.to_string()),
+            .author_undo_frontier
+            .as_ref()
+            .map(|frontier| frontier.sequence.to_string()),
+        "author_undo_frontier_chapter_id": session
+            .author_undo_frontier
+            .as_ref()
+            .and_then(|frontier| frontier.chapter_id.as_deref()),
     })
     .to_string()
 }
@@ -32,13 +37,18 @@ pub(crate) fn encode_editor_session_acknowledgement(session: &EditorSession) -> 
 /// Decodes a stored acknowledgement. Any other shape is damaged evidence.
 ///
 /// An acknowledgement from before ADR 0107 also has a `writer` object, which the decoder ignores.
+/// One from before ADR 0152 does not name the Chapter of the Author Undo Frontier.
 pub(crate) fn decode_editor_session_acknowledgement(
     payload: &str,
 ) -> Result<EditorSessionAcknowledgement, ()> {
     let value: serde_json::Value = serde_json::from_str(payload).map_err(|_| ())?;
     let object = value.as_object().ok_or(())?;
     let earlier_writer = object.get("writer").map(serde_json::Value::is_object);
-    if earlier_writer == Some(false) || object.len() != 6 + usize::from(earlier_writer.is_some()) {
+    let frontier_chapter = object.get("author_undo_frontier_chapter_id");
+    if earlier_writer == Some(false)
+        || object.len()
+            != 6 + usize::from(earlier_writer.is_some()) + usize::from(frontier_chapter.is_some())
+    {
         return Err(());
     }
     let text = |key: &str| {
@@ -47,9 +57,17 @@ pub(crate) fn decode_editor_session_acknowledgement(
             .and_then(serde_json::Value::as_str)
             .ok_or(())
     };
-    let author_undo_frontier_sequence = match object.get("author_undo_frontier_sequence") {
-        Some(serde_json::Value::Null) => None,
-        Some(serde_json::Value::String(sequence)) => Some(decimal(sequence)?),
+    let chapter_id = match frontier_chapter {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(chapter_id)) => Some(chapter_id.clone()),
+        Some(_) => return Err(()),
+    };
+    let author_undo_frontier = match object.get("author_undo_frontier_sequence") {
+        Some(serde_json::Value::Null) if chapter_id.is_none() => None,
+        Some(serde_json::Value::String(sequence)) => Some(AuthorUndoFrontierPlace {
+            sequence: decimal(sequence)?,
+            chapter_id,
+        }),
         _ => return Err(()),
     };
     Ok(EditorSessionAcknowledgement {
@@ -58,7 +76,7 @@ pub(crate) fn decode_editor_session_acknowledgement(
         authoritative_revision_id: text("authoritative_revision_id")?.to_owned(),
         project_activity_position: decimal(text("project_activity_position")?)?,
         created_at: text("created_at")?.to_owned(),
-        author_undo_frontier_sequence,
+        author_undo_frontier,
     })
 }
 

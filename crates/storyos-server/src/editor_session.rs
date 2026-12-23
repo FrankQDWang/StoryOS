@@ -180,6 +180,7 @@ pub(super) async fn get_editor_session(
         editor_session: response.editor_session,
         base_snapshot: response.base_snapshot,
         author_undo_frontier_sequence: response.author_undo_frontier_sequence,
+        author_undo_frontier_chapter_id: response.author_undo_frontier_chapter_id,
     }))
 }
 
@@ -208,15 +209,18 @@ fn create_response(
         editor_session: state.editor_session,
         base_snapshot: state.base_snapshot,
         author_undo_frontier_sequence: state.author_undo_frontier_sequence,
+        author_undo_frontier_chapter_id: state.author_undo_frontier_chapter_id,
     }
 }
 
 /// The binding, the base Snapshot, and the Author Undo Frontier of `session`, as the read of the
 /// Editor Session gives them.
 pub(super) fn session_state(session: EditorSession) -> contracts::EditorSessionState {
-    let author_undo_frontier_sequence = session
-        .author_undo_frontier_sequence
-        .map(|sequence| sequence.to_string());
+    let (author_undo_frontier_sequence, author_undo_frontier_chapter_id) =
+        match session.author_undo_frontier {
+            Some(frontier) => (Some(frontier.sequence.to_string()), frontier.chapter_id),
+            None => (None, None),
+        };
     let chapter_id = session.base_snapshot.chapter_id.clone();
     contracts::EditorSessionState {
         editor_session: contracts::EditorSessionBinding {
@@ -249,6 +253,7 @@ pub(super) fn session_state(session: EditorSession) -> contracts::EditorSessionS
             created_at: session.base_snapshot.created_at,
         },
         author_undo_frontier_sequence,
+        author_undo_frontier_chapter_id,
     }
 }
 

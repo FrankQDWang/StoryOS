@@ -300,7 +300,8 @@ export function sessionWithState(
   session: GetEditorSessionResponse,
   state: NonNullable<ApplyAuthorEditResponse["editor_session_state"]>,
 ): GetEditorSessionResponse {
-  const { author_undo_frontier_sequence: _earlierFrontier, ...rest } = session;
+  const { author_undo_frontier_sequence: _earlierFrontier,
+    author_undo_frontier_chapter_id: _earlierChapter, ...rest } = session;
   return {
     ...rest,
     schema_id: "storyos.query.editor-session.response.v2",
@@ -308,6 +309,8 @@ export function sessionWithState(
     base_snapshot: state.base_snapshot,
     ...(state.author_undo_frontier_sequence
       ? { author_undo_frontier_sequence: state.author_undo_frontier_sequence } : {}),
+    ...(state.author_undo_frontier_chapter_id
+      ? { author_undo_frontier_chapter_id: state.author_undo_frontier_chapter_id } : {}),
   };
 }
 

@@ -50,7 +50,7 @@ import type {
 } from "./editor-types.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
-import { AuthorUndoUnavailableError, AuthorUndoUnchangedError, InputBoundStopError, createEditorSessionWritingController }
+import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnchangedError, InputBoundStopError, createEditorSessionWritingController }
   from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
@@ -250,8 +250,11 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
   source_unavailable: "无法撤销：这个操作的记录已不可用。",
 };
 const AUTHOR_UNDO_UNCHANGED_MESSAGE = "这次没有撤销，请稍后再试。";
-const AUTHOR_UNDO_SENTENCES: readonly string[] = [AUTHOR_UNDO_UNCHANGED_MESSAGE,
-  ...Object.values(AUTHOR_UNDO_UNAVAILABLE_MESSAGES)];
+const AUTHOR_UNDO_LATER_CHAPTER = "无法撤销：最近的修改在";
+const laterChapterMessage = (title: string | undefined) =>
+  `${AUTHOR_UNDO_LATER_CHAPTER}${title === undefined ? "其他章节" : `《${title}》`}里，请先到那一章撤销。`;
+const isAuthorUndoSentence = (sentence: string) => sentence === AUTHOR_UNDO_UNCHANGED_MESSAGE
+  || sentence.startsWith(AUTHOR_UNDO_LATER_CHAPTER) || Object.values(AUTHOR_UNDO_UNAVAILABLE_MESSAGES).includes(sentence);
 
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
@@ -696,7 +699,7 @@ function ProjectEditorView({
       // The sentence of an Undo that changed nothing shows until the next Undo or the next input. Each input gives a new
       // projection, and the end of the Undo gives none.
       if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) {
-        setSwitchRecovery((current) => current !== undefined && AUTHOR_UNDO_SENTENCES.includes(current) ? undefined : current);
+        setSwitchRecovery((current) => current !== undefined && isAuthorUndoSentence(current) ? undefined : current);
       }
       undoing = now.undoing;
       if (now.projection === shown?.projection && now.local === shown.local) return;
@@ -1319,6 +1322,11 @@ function ProjectEditorView({
       setSwitchRecovery(AUTHOR_UNDO_UNAVAILABLE_MESSAGES[error.reason]);
       return;
     }
+    if (error instanceof AuthorUndoLaterChapterError) {
+      setSwitchRecovery(laterChapterMessage(shownTree?.volumes.flatMap((volume) => volume.chapters)
+        .find((chapter) => chapter.chapter_id === error.chapterId)?.title));
+      return;
+    }
     if (error instanceof AuthorUndoUnchangedError) {
       if (saveStateRef.current === "needs_attention") return;
       setSwitchRecovery(AUTHOR_UNDO_UNCHANGED_MESSAGE);
@@ -1546,7 +1554,7 @@ function ProjectEditorView({
               if (undone.resumes) setReadOnly(false);
               runWaiting();
             };
-            // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
+            // The Undo of a new Chapter, or of the removal of a Chapter, can open another Chapter.
             if (chapterId === undefined || chapterId === currentChapterId) {
               ended();
               return;

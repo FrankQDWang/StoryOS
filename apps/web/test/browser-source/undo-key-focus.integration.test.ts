@@ -224,12 +224,15 @@ it.each([
   await expect.poll(() => workspace.shown().alert).toBe(BARRIER);
 });
 
-// The Undo of a Chapter switch opens the earlier Chapter. The editor of the later one stays until then.
+/** The latest open action is a command of the tree, so an Author Undo goes out from each Chapter (ADR 0152). */
+const treeCommand = ({ server }: Workspace) => { server.act("tree", () => {}); };
+
+// The Undo of the removal of the shown Chapter opens it again. The editor of the later one stays until then.
 it.each([
   ["the page body", pageBody],
   ["the manuscript", () => applyTrustedInput({ operation: "click_block_end", block: 0 })],
 ] satisfies [string, Place][])(
-  "opens Chapter A by the Author Undo of a switch, and starts no second one from %s before it", async (_name, place) => {
+  "opens Chapter A by the Author Undo of its removal, and starts no second one from %s before it", async (_name, place) => {
   const workspace = await typed((server) => {
     server.undoAnswer = () => { server.moveTo(CHAPTER); server.moveSnapshot(); return structural(inChapterA); };
   });
@@ -237,6 +240,7 @@ it.each([
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable, "arriving" in workspace.ready()])
     .toEqual(["Chapter B", true, false]);
   await expect.poll(workspace.saveState).toBe("saved");
+  treeCommand(workspace);
   await pageBody(workspace);
   workspace.server.hold(PROJECT_READ);
   await undoesOnce(workspace);
@@ -427,6 +431,7 @@ it.each(STATES)("starts no Author Undo while %s", async (_name, enter, prepare, 
     .toEqual([title, true, false]);
   await expect.poll(workspace.saveState).toBe("saved");
   // The key starts an Author Undo again after the end of the work.
+  treeCommand(workspace);
   await pageBody(workspace);
   workspace.server.undoAnswer = barrier;
   await undoesOnce(workspace);
@@ -450,6 +455,7 @@ it.each([
   _name, end) => {
   const workspace = await typed((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); server.undoAnswer = barrier; });
   await end(workspace);
+  treeCommand(workspace);
   await pageBody(workspace);
   await undoesOnce(workspace);
   workspace.server.release(READ_C);
@@ -467,6 +473,7 @@ it("starts no Author Undo in another Chapter until the answer of 撤回 comes", 
   expect([await undo(), seen(workspace).undos]).toEqual([NOTHING, 0]);
   workspace.server.release(WITHDRAW);
   await expect.poll(() => workspace.server.answered.includes(WITHDRAW)).toBe(true);
+  treeCommand(workspace);
   await expect.poll(async () => (await undo()).undoing || seen(workspace).undos > 0).toBe(true);
 });
 
@@ -551,13 +558,17 @@ it("starts no Author Undo by a key that another part of the page used", async ()
   expect([await undo(), seen(workspace)]).toEqual([NOTHING, UNCHANGED]);
 });
 
-it("starts no second Author Undo while one runs", async () => {
+it("starts no second Author Undo until the end of the first", async () => {
   const workspace = await typed();
   await pageBody(workspace);
   workspace.server.hold(UNDO);
   await undo();
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
   await undo();
+  await new Promise(requestAnimationFrame);
+  expect(seen(workspace)).toEqual({ ...UNCHANGED, undos: 1 });
+  // Then the second press has no action to take back.
+  workspace.server.undo = false;
   workspace.server.release(UNDO);
   await expect.poll(() => [seen(workspace), undoing()]).toEqual([UNDONE, false]);
 });

@@ -362,6 +362,9 @@ pub struct EditorSessionState {
     pub base_snapshot: EditorBaseSnapshot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_undo_frontier_sequence: Option<String>,
+    // The Chapter of the action at `author_undo_frontier_sequence`. A command of the tree has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_undo_frontier_chapter_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -374,6 +377,9 @@ pub struct CreateEditorSessionResponse {
     pub base_snapshot: EditorBaseSnapshot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_undo_frontier_sequence: Option<String>,
+    // The Chapter of the action at `author_undo_frontier_sequence`. A command of the tree has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_undo_frontier_chapter_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -386,6 +392,9 @@ pub struct GetEditorSessionResponse {
     pub base_snapshot: EditorBaseSnapshot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_undo_frontier_sequence: Option<String>,
+    // The Chapter of the action at `author_undo_frontier_sequence`. A command of the tree has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_undo_frontier_chapter_id: Option<String>,
 }
 
 pub use crate::project_command_targets::project_command_kind;

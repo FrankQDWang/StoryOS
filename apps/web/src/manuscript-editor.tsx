@@ -46,8 +46,8 @@ import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard } from "./selection-card.tsx";
 import type { HistoryControls } from "./manuscript-more.tsx";
-import { HISTORY_MOVE, moveHistory, nextMove, selectedPlaces, type ChapterEditHistory, type HistoryEdit, type HistoryMove, type InputMark,
-  type Selected } from "./chapter-edit-history.ts";
+import { HISTORY_MOVE, changedEnd, moveHistory, nextMove, selectedPlaces, type ChapterEditHistory, type HistoryEdit,
+  type HistoryMove, type InputMark, type Selected } from "./chapter-edit-history.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import {
   rebaseDraftReferences, showAcceptedSplits, trackableDraftReferences, trackDraftReferences,
@@ -433,16 +433,15 @@ export function ManuscriptEditor({
     },
   }, []);
 
-  // While a command runs, it is the latest act of the author, and no key can take it back yet (#2562). From an Author
-  // Undo to its result on the page, no other step moves: the next one can need that result.
+  // While a command runs, it is the latest act of the author, and no key can take it back yet (#2562).
   const historyWaits = () => editor === null || editor.isDestroyed || !editor.isEditable || undoOpens?.() === true
-    || commandRunsRef.current?.() === true || writingRef.current?.snapshot().undoing === true;
+    || commandRunsRef.current?.() === true;
   // An Arriving Chapter shows a copy of its text and no candidate.
   const rests = ({ candidate }: { candidate: boolean }) => arrivalRef.current === undefined
     && (candidate ? candidatesRestRef.current?.() !== false : writingRef.current?.textRests() !== false);
   useImperativeHandle(historyControls, () => ({
     can: (move) => {
-      if (editor === null || historyWaits()) return false;
+      if (editor === null || historyWaits() || writingRef.current?.snapshot().undoing === true) return false;
       const next = history === undefined ? undefined : nextMove(editor.state, history, move, rests);
       return next === "step" || move === "undo" && next !== "waits" && arrivalRef.current === undefined
         && writingRef.current?.canUndo(next === "act") === true;
@@ -453,6 +452,12 @@ export function ManuscriptEditor({
   onHistoryKeyRef.current = (move, repeat) => {
     if (editor === null || historyWaits()) return;
     const current = writingRef.current;
+    // From an Author Undo to its result on the page, no other step moves: the next one can need that result. So each
+    // press waits, as in an ordinary editor each press counts. A held key does not wait.
+    if (current?.snapshot().undoing === true) {
+      if (!repeat) current.pressWaits(move === "undo" ? 1 : -1);
+      return;
+    }
     if (history !== undefined && moveHistory(editor, history, move, rests)) return;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105). A held key stops here: each
     // Author Undo takes an earlier action of the Project back, which can be outside this text.
@@ -460,12 +465,18 @@ export function ManuscriptEditor({
     const open = openCandidatesKey.getState(editor.state) ?? [];
     const free = observedBlocksRef.current.find((block) =>
       !open.some((candidate) => candidate.blockId === block.manuscript_block_id));
-    // A Project with no Chapter has no candidate to read.
-    const show = (outcome: { proposalId: string | undefined; currentChapterId?: string | null | undefined }) =>
-      outcome.currentChapterId === null ? undefined : onCandidateSettledRef.current?.(outcome.proposalId);
-    void current.undo(() => onUndoTreeRef.current?.(), free?.manuscript_block_id, show).then((outcome) => {
+    // An Undo that leaves this Chapter has no result here.
+    const show = (outcome: { proposalId: string | undefined }) => undoOpens?.() === true ? undefined
+      : onCandidateSettledRef.current?.(outcome.proposalId);
+    const waiting = () => {
+      while (writingRef.current === current && !current.snapshot().undoing && current.takeWaitingPress()) {
+        onHistoryKeyRef.current("undo", false);
+      }
+    };
+    void current.undo(() => onUndoTreeRef.current?.(), free?.manuscript_block_id, show, waiting).then((outcome) => {
       if (outcome === "passed") {
         onHistoryKeyRef.current("undo", false);
+        waiting();
         return;
       }
       onUndoCurrentChapterRef.current?.(outcome?.currentChapterId);
@@ -752,7 +763,8 @@ export function ManuscriptEditor({
     if (capturedInputRef.current === inputAtRender && (renderedKey !== identityKey || (rendered !== undefined
       && !paragraphsEqual(rendered, blocks) && written?.projection.save_state === "saved"
       && written.projection.unsettled_intent_count === 0))) {
-      hydrateManuscriptBlocks(editor, blocks);
+      hydrateManuscriptBlocks(editor, blocks, rendered === undefined ? undefined : changedEnd(rendered, blocks),
+        written?.undoing);
       projectBlockProposals(editor, cardsOf(proposals));
     }
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)

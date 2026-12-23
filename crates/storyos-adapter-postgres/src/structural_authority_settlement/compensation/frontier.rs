@@ -27,10 +27,14 @@ pub(crate) enum ObservedStructureIdentity {
     },
     Chapter {
         chapter_id: String,
+        /// The Current Chapter at the creation. The first Chapter of a Project has none.
+        prior_current_chapter_id: Option<String>,
     },
     ChapterDelete {
         chapter_id: String,
         prior_current_chapter_id: Option<String>,
+        /// The Current Chapter after the removal.
+        resulting_current_chapter_id: Option<String>,
     },
     ChapterUpdate {
         chapter_id: String,
@@ -53,7 +57,8 @@ pub(super) async fn load_structure_frontier(
                     commit.resulting_manuscript_tree_revision::text,
                     commit.affected_volume_id::text, commit.affected_chapter_id::text,
                     payload.payload->>'prior_title', payload.payload->>'prior_order',
-                    payload.payload->>'prior_current_chapter_id'
+                    payload.payload->>'prior_current_chapter_id',
+                    payload.payload->>'current_chapter_id'
                FROM storyos.author_action_entries AS action
                JOIN storyos.authoritative_commits AS commit
                  ON (commit.owner_user_id, commit.project_id, commit.receipt_id,
@@ -138,6 +143,7 @@ pub(super) async fn load_structure_frontier(
             ObservedStructureIdentity::ChapterDelete {
                 chapter_id,
                 prior_current_chapter_id: row.get(/*idx*/ 10),
+                resulting_current_chapter_id: row.get(/*idx*/ 11),
             }
         }
         (StructureCommand::CreateChapter, None, Some(chapter_id))
@@ -146,7 +152,14 @@ pub(super) async fn load_structure_frontier(
                 && prior_revision_id.is_none()
                 && head_revision_id.is_some() =>
         {
-            ObservedStructureIdentity::Chapter { chapter_id }
+            // A creation keeps the Current Chapter, or makes the first Chapter current.
+            let prior_current_chapter_id = row
+                .get::<_, Option<String>>(/*idx*/ 11)
+                .filter(|current| *current != chapter_id);
+            ObservedStructureIdentity::Chapter {
+                chapter_id,
+                prior_current_chapter_id,
+            }
         }
         _ => return Ok(None),
     };

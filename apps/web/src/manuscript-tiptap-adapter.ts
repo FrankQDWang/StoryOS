@@ -69,12 +69,19 @@ export function isStoryosHydrateTransaction(transaction: { getMeta: (key: string
   return transaction.getMeta(STORYOS_HYDRATE) === true;
 }
 
-export function hydrateManuscriptBlocks(editor: Editor, blocks: readonly ManuscriptParagraph[]): void {
+/** Gives the editor the text `blocks`. The caret goes to `caret`. With `scrolls`, it comes into view. */
+export function hydrateManuscriptBlocks(editor: Editor, blocks: readonly ManuscriptParagraph[],
+  caret?: { blockId: string; offset: number }, scrolls = false): void {
   const next = editor.schema.nodeFromJSON(manuscriptBlocksJson(blocks));
   const transaction = editor.state.tr.replaceWith(0, editor.state.doc.content.size, next);
   transaction.setMeta(STORYOS_HYDRATE, true);
   transaction.setMeta("addToHistory", false);
-  editor.view.dispatch(transaction);
+  transaction.doc.forEach((node, start) => {
+    if (node.attrs.id === caret?.blockId) {
+      transaction.setSelection(TextSelection.create(transaction.doc, start + 1 + Math.min(caret!.offset, node.content.size)));
+    }
+  });
+  editor.view.dispatch(scrolls ? transaction.scrollIntoView() : transaction);
 }
 
 export function originFromTransaction(

@@ -10,6 +10,7 @@ import { historicalAcknowledgementUnavailable } from "./historical-acknowledgeme
 import { challengeRefused, refusedByStoryOS } from "./refused-command.ts";
 import type {
   EditorBaseSnapshot,
+  GetEditorSessionResponse,
   UndoLatestAuthorActionRequest,
   UndoLatestAuthorActionResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -65,6 +66,12 @@ export const leavesChapter = (answer: UndoLatestAuthorActionResponse, chapterId:
   answer.effect.kind === "compensated" && answer.effect.authoritative_revision === undefined && "project" in answer
     && (answer.project.open.kind === "empty" || answer.project.open.current_chapter_id !== chapterId);
 
+/** The Chapter of the latest open action when it is another one than the Chapter of the page (ADR 0152). */
+export function laterChapter(session: GetEditorSessionResponse): string | undefined {
+  const chapterId = session.author_undo_frontier_chapter_id;
+  return chapterId == null || chapterId === session.base_snapshot.chapter_id ? undefined : chapterId;
+}
+
 export async function undoOwnedLatestAuthorAction(options: {
   workspace: EditorReadyState;
   /** The projection that the editor shows when the Undo starts. */
@@ -113,7 +120,7 @@ export async function undoOwnedLatestAuthorAction(options: {
   options.workspace.session = { ...canonical, base_snapshot: base };
   const frontier = canonical.author_undo_frontier_sequence;
   const expectedHead = canonical.base_snapshot.authoritative_head_revision_id;
-  if (!positiveU64(frontier) || options.keeps?.(frontier) === true) return undefined;
+  if (!positiveU64(frontier) || laterChapter(canonical) !== undefined || options.keeps?.(frontier) === true) return undefined;
   const flight: UndoSubmission = {
     idempotencyKey: uuidV7(options.cryptoImpl),
     correlationId: uuidV7(options.cryptoImpl),

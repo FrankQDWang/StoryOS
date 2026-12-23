@@ -287,7 +287,7 @@ async fn session_from_row(
             blocks,
             created_at: row.get(10),
         },
-        author_undo_frontier_sequence: latest_open_author_action(client, scope)
+        author_undo_frontier: latest_open_author_action(client, scope)
             .await
             .map_err(EditorSessionError::Unavailable)?,
     })
@@ -378,7 +378,7 @@ async fn replay_session(
             blocks,
             created_at: acknowledgement.created_at,
         },
-        author_undo_frontier_sequence: acknowledgement.author_undo_frontier_sequence,
+        author_undo_frontier: acknowledgement.author_undo_frontier,
     })
 }
 

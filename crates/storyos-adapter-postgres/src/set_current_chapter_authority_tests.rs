@@ -1,9 +1,8 @@
 use super::*;
 use storyos_application::{
     ChapterId, ChapterNode, ChapterSelectionAuthority, EditorSessionId, GetManuscriptTree,
-    OpenChapter, ProjectScope, SetCurrentChapterInput, SetCurrentChapterSettlement, UndoApplied,
-    UndoRecords, VolumeId, VolumeNode, get_manuscript_tree, issue_project_command_challenge,
-    open_chapter, open_project,
+    OpenChapter, ProjectScope, SetCurrentChapterInput, SetCurrentChapterSettlement, VolumeId,
+    VolumeNode, get_manuscript_tree, issue_project_command_challenge, open_chapter, open_project,
 };
 use storyos_core::{ReceiptResult, TransitionOutcome};
 use tokio_postgres::NoTls;
@@ -11,7 +10,6 @@ use tokio_postgres::NoTls;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_structure::{SET_CURRENT_CHAPTER, outcome_code};
 use crate::shared_tests::command_sequence_support::{command_call, command_issue, undo_named};
-use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::set_current_chapter_authority::{open_session, seed_two_chapters};
 
 const USER_A: &str = "018f0000-0000-7001-8000-000000000001";
@@ -212,12 +210,12 @@ async fn set_current_chapter_classifies_its_outcomes_and_keeps_each_project_sequ
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn author_undo_restores_prior_current_chapter_or_stays_unavailable() {
+async fn author_undo_does_not_take_a_switch_of_the_chapter_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL")
         .expect("run through scripts/verify-project-scope.sh");
     let store = PostgresProjectReader::new(runtime_url);
-    let (scope, volume_id, chapter_a, chapter_b) =
+    let (scope, _volume_id, chapter_a, chapter_b) =
         seed_two_chapters(&store, USER_A, "f830", "f832", "f834", "f836").await;
     let editor_session_id = open_session(&store, &scope, "f838").await;
     let OpenChapter::Found(opened_b) =
@@ -240,7 +238,7 @@ async fn author_undo_restores_prior_current_chapter_or_stays_unavailable() {
     .await;
     let authority =
         switch_authority(&switched).expect("the switch must write a Forward Author Action");
-    let compensated = undo_named(
+    let refused = undo_named(
         &store,
         &scope,
         &editor_session_id,
@@ -249,15 +247,21 @@ async fn author_undo_restores_prior_current_chapter_or_stays_unavailable() {
         "f83c",
     )
     .await;
-    let TransitionOutcome::Applied(UndoApplied {
-        source_sequence,
-        records: UndoRecords::CurrentChapter { snapshot_id, .. },
-        ..
-    }) = compensated.outcome.clone()
-    else {
-        panic!("Set Current Chapter Undo must write Current Chapter Compensation");
-    };
-    assert_eq!(source_sequence, authority.author_action_sequence);
+    assert!(matches!(
+        refused.outcome,
+        TransitionOutcome::Conflicted(
+            storyos_core::UndoLatestAuthorActionConflict::FrontierMismatch
+        )
+    ));
+    // The latest open action is the creation of Chapter B, directly before the switch.
+    let admin = open_admin().await;
+    assert_eq!(
+        crate::open_author_action::latest_open_author_action(&admin, &scope)
+            .await
+            .unwrap()
+            .map(|frontier| frontier.sequence),
+        Some(authority.author_action_sequence - 1)
+    );
     assert_eq!(
         open_project(&store, &scope)
             .await
@@ -265,153 +269,6 @@ async fn author_undo_restores_prior_current_chapter_or_stays_unavailable() {
             .expect("the Project remains in exact Scope")
             .project
             .current_chapter_id,
-        Some(ChapterId::new(chapter_a.clone()))
+        Some(ChapterId::new(chapter_b))
     );
-    let GetManuscriptTree::Found(tree) = get_manuscript_tree(&store, &scope).await.unwrap() else {
-        panic!("the tree remains after Current Chapter Compensation");
-    };
-    assert_eq!(tree.tree_revision, 4);
-    assert_eq!(tree.snapshot.snapshot_id, snapshot_id);
-    assert_eq!(
-        tree.volumes,
-        vec![VolumeNode {
-            volume_id: VolumeId::new(volume_id),
-            title: "Volume A".to_owned(),
-            order: 1,
-            chapters: vec![
-                ChapterNode {
-                    chapter_id: ChapterId::new(chapter_a.clone()),
-                    title: "Chapter A".to_owned(),
-                    order: 1,
-                },
-                ChapterNode {
-                    chapter_id: ChapterId::new(chapter_b.clone()),
-                    title: "Chapter B".to_owned(),
-                    order: 2,
-                },
-            ],
-        }]
-    );
-    let admin = open_admin().await;
-    let after_restore: serde_json::Value = json_of(
-        &admin,
-        "SELECT jsonb_build_object(
-                          'forward_switch_actions', (
-                            SELECT count(*) FROM storyos.author_action_entries
-                             WHERE project_id = $1::text::uuid
-                               AND disposition = 'forward'
-                               AND receipt_id = $2::text::uuid
-                          ),
-                          'compensation_actions', (
-                            SELECT count(*) FROM storyos.author_action_entries
-                             WHERE project_id = $1::text::uuid
-                               AND disposition = 'compensation'
-                               AND compensated_source_sequence = $3::text::numeric
-                               AND authoritative_commit_id IS NULL
-                          ),
-                          'compensation_commits', (
-                            SELECT count(*) FROM storyos.authoritative_commits
-                             WHERE project_id = $1::text::uuid
-                               AND receipt_id = $4::text::uuid
-                          )
-                        )::text",
-        &[
-            &scope.project_id.as_ref(),
-            &switched.ids.receipt_id,
-            &source_sequence.to_string(),
-            &compensated.ids.receipt_id,
-        ],
-    )
-    .await;
-    assert_eq!(
-        after_restore,
-        serde_json::json!({
-            "forward_switch_actions": 1,
-            "compensation_actions": 1,
-            "compensation_commits": 0,
-        })
-    );
-
-    let (blocked_scope, _, blocked_a, blocked_b) =
-        seed_two_chapters(&store, USER_A, "f840", "f842", "f844", "f846").await;
-    let blocked_session = open_session(&store, &blocked_scope, "f848").await;
-    let OpenChapter::Found(blocked_opened) =
-        open_chapter(&store, &blocked_scope, &ChapterId::new(blocked_b.clone()))
-            .await
-            .unwrap()
-    else {
-        panic!("the blocked Project Chapter B must open");
-    };
-    let blocked_switch = switch_current(
-        &store,
-        &blocked_scope,
-        "f84a",
-        &blocked_session,
-        &blocked_b,
-        &blocked_a,
-        blocked_opened.chapter.revision_id.as_ref(),
-    )
-    .await;
-    let blocked_authority = switch_authority(&blocked_switch)
-        .expect("the blocked switch must write a Forward Author Action");
-    admin
-        .execute(
-            "UPDATE storyos.project_activity_event_payloads
-                SET payload = jsonb_set(
-                  payload,
-                  '{prior_chapter_id}',
-                  to_jsonb($3::text)
-                )
-              WHERE project_id = $1::text::uuid AND receipt_id = $2::text::uuid",
-            &[
-                &blocked_scope.project_id.as_ref(),
-                &blocked_switch.ids.receipt_id,
-                &MISSING,
-            ],
-        )
-        .await
-        .unwrap();
-    let blocked = undo_named(
-        &store,
-        &blocked_scope,
-        &blocked_session,
-        blocked_authority.author_action_sequence,
-        blocked_opened.chapter.revision_id.as_ref(),
-        "f84c",
-    )
-    .await;
-    assert!(matches!(
-        blocked.outcome,
-        TransitionOutcome::Refused(storyos_core::UndoLatestAuthorActionUnavailable::Barrier)
-    ));
-    assert_eq!(
-        open_project(&store, &blocked_scope)
-            .await
-            .unwrap()
-            .expect("the blocked Project remains in exact Scope")
-            .project
-            .current_chapter_id,
-        Some(ChapterId::new(blocked_b))
-    );
-    let invented = admin
-        .query_one(
-            "SELECT count(*) FROM storyos.manuscript_objects
-              WHERE project_id = $1::text::uuid
-                AND manuscript_object_id = $2::text::uuid",
-            &[&blocked_scope.project_id.as_ref(), &MISSING],
-        )
-        .await
-        .unwrap()
-        .get::<_, i64>(0);
-    assert_eq!(invented, 0);
-    let blocked_actions = admin
-        .query_one(
-            "SELECT count(*) FROM storyos.author_action_entries
-              WHERE project_id = $1::text::uuid AND receipt_id = $2::text::uuid",
-            &[&blocked_scope.project_id.as_ref(), &blocked.ids.receipt_id],
-        )
-        .await
-        .unwrap()
-        .get::<_, i64>(0);
-    assert_eq!(blocked_actions, 0);
 }

@@ -1,5 +1,7 @@
 use crate::statement_cache::Client;
-use storyos_application::{EditorSessionId, UndoLatestAuthorActionInput, UpdateProjectInput};
+use storyos_application::{
+    EditorSessionId, UndoLatestAuthorActionInput, UndoRecords, UpdateProjectInput,
+};
 use storyos_core::{ReceiptResult, TransitionOutcome};
 
 use crate::shared_tests::create_volume_authority::{NamedEdit, apply_named_edit};
@@ -13,7 +15,8 @@ use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
 use crate::shared_tests::command_sequence_retry::in_progress_retry;
 use crate::shared_tests::command_sequence_rollback::failed_then_settled;
 use crate::shared_tests::command_sequence_support::{
-    CommandCall, issued, replayed_outcome, stores, two_chapter_writer,
+    CommandCall, issued, replayed_outcome, run_without_foreign_keys, stores, two_chapter_writer,
+    with_new_request_ids,
 };
 use crate::shared_tests::command_sequence_undo::{
     Case, issued_undo, latest_forward, session_chapter_head, undo, undo_call,
@@ -22,7 +25,7 @@ use crate::shared_tests::command_sequence_undo::{
 /// The cases whose Author Undo applies, in the order of their result rows.
 const APPLIED: [Case; 8] = [
     Case::CreateVolume,
-    Case::SetCurrentChapter,
+    Case::CreateChapter,
     Case::WithdrawProposal,
     Case::ApplyAuthorEdit,
     Case::EditProposalCandidate,
@@ -82,10 +85,9 @@ async fn every_undo_outcome_replays_its_first_settlement_and_writes_only_its_rec
     }
 
     // Receipt, Author Action, Activity, Commit, and Snapshot rows of each outcome. A Structure
-    // or Current Chapter Compensation writes a canonical Snapshot and no Activity event. The
+    // Compensation writes a canonical Snapshot and no Activity event. The
     // Snapshot count joins the Activity rows, so it is zero.
     let structure = ("authoritative_applied", [1, 1, 0, 1, 0]);
-    let current_chapter = ("authoritative_applied", [1, 1, 0, 0, 0]);
     let proposal = ("authoritative_applied", [1, 1, 0, 0, 0]);
     let revision = ("authoritative_applied", [1, 1, 1, 1, 1]);
     // The Receipt of a Reversal records `authoritative_applied` and a Forward Author Action, as
@@ -99,18 +101,8 @@ async fn every_undo_outcome_replays_its_first_settlement_and_writes_only_its_rec
             .map(|(result_kind, rows)| (result_kind.as_str(), *rows))
             .collect::<Vec<_>>(),
         vec![
-            structure,
-            current_chapter,
-            proposal,
-            revision,
-            proposal,
-            proposal,
-            revision,
-            reversal,
-            conflicted,
-            refused,
-            conflicted,
-            refused,
+            structure, structure, proposal, revision, proposal, proposal, revision, reversal,
+            conflicted, refused, conflicted, refused,
         ]
     );
     // The `undo_acceptance_receipts` row of each outcome. An Acceptance conflict writes none, as
@@ -251,7 +243,7 @@ async fn a_damaged_undo_replay_is_a_store_fault() {
         (Case::AcceptProposal, 0x3e10, |receipt_id: &str| {
             format!("DELETE FROM storyos.authoritative_commits WHERE receipt_id = '{receipt_id}'")
         }),
-        (Case::SetCurrentChapter, 0x3e20, |receipt_id: &str| {
+        (Case::CreateChapter, 0x3e20, |receipt_id: &str| {
             format!(
                 "UPDATE storyos.author_action_entries SET disposition = 'forward',
                         compensated_source_sequence = NULL
@@ -263,6 +255,53 @@ async fn a_damaged_undo_replay_is_a_store_fault() {
         observed.push(damaged_replay(&store, &admin, &call, damage).await);
     }
     assert_eq!(observed, vec![ReplayError::Unavailable; 3]);
+}
+
+/// A switch of the Chapter has no Author Undo (ADR 0152). An exact retry of an earlier one gives
+/// its first acknowledgement.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_stored_compensation_of_a_chapter_switch_replays() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = plain(&undo_call(&store, &admin, Case::CreateVolume, /*base*/ 0x3e30).await);
+    let first = undo(&store, &call).await.unwrap();
+    run_without_foreign_keys(
+        &admin,
+        &format!(
+            "UPDATE storyos.domain_receipts AS source
+                SET command_kind = 'setCurrentChapter'
+               FROM storyos.author_action_entries AS compensation
+               JOIN storyos.author_action_entries AS forward
+                 ON (forward.project_id, forward.author_action_sequence) =
+                    (compensation.project_id, compensation.compensated_source_sequence)
+              WHERE compensation.receipt_id = '{}'
+                AND source.receipt_id = forward.receipt_id",
+            call.envelope.ids.receipt_id
+        ),
+    )
+    .await;
+    let retry = undo(&store, &with_new_request_ids(&call)).await.unwrap();
+    let (TransitionOutcome::Applied(first), TransitionOutcome::Applied(retry)) =
+        (first.outcome, retry.outcome)
+    else {
+        panic!("both answers must be applied");
+    };
+    let UndoRecords::Structure {
+        snapshot_id,
+        project_activity_position,
+        ..
+    } = first.records
+    else {
+        panic!("the undo of a creation has structure records");
+    };
+    assert_eq!(
+        retry.records,
+        UndoRecords::CurrentChapter {
+            snapshot_id,
+            project_activity_position,
+        }
+    );
 }
 
 /// A Project setting command writes no Author Action (ADR 0076). Thus Author Undo after a

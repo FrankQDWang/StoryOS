@@ -177,7 +177,7 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
             &undo_call(
                 &store,
                 &admin,
-                UndoCase::SetCurrentChapter,
+                UndoCase::CreateChapter,
                 /*base*/ 0x8c00,
             )
             .await,

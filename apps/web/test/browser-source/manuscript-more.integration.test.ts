@@ -311,6 +311,19 @@ it("has no row until the tree shows the undo of a rename", async () => {
   await follows(true, false);
 });
 
+it("has 撤销 when the latest change is in another Chapter, and shows its sentence", async () => {
+  const workspace = await start();
+  await typeAtEnd("a");
+  await saved(workspace, "Basea");
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])
+    .toEqual(["Chapter B", false, true]);
+  await shows(true, false);
+  await choose("undo");
+  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。");
+  await shows(true, false);
+});
+
 it("leaves the undo key to the open menu", async () => {
   const workspace = await start();
   await typeAtEnd("a");

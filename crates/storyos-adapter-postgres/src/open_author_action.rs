@@ -1,7 +1,7 @@
 //! The open Author Actions of a Project: the Forward actions that no Compensation takes back
 //! (ADR 0150). A switch of the Chapter is never open, because it changes no text and no tree. The latest one is the Author Undo Frontier.
 
-use storyos_application::ProjectScope;
+use storyos_application::{AuthorUndoFrontierPlace, ProjectScope};
 
 use crate::statement_cache::Client;
 
@@ -80,18 +80,31 @@ pub(crate) use open_author_actions;
 pub(crate) async fn latest_open_author_action(
     client: &Client,
     scope: &ProjectScope,
-) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Option<AuthorUndoFrontierPlace>, Box<dyn std::error::Error + Send + Sync>> {
     let row = client
         .query_opt(
             concat!(
-                "SELECT author_action_sequence::text FROM (",
+                "SELECT open_action.author_action_sequence::text, admission.chapter_object_id::text
+                   FROM (",
                 open_author_actions!(latest, owner: "$1::text::uuid", project: "$2::text::uuid"),
-                ") AS open_action"
+                ") AS open_action
+              LEFT JOIN storyos.domain_receipts AS receipt
+                     ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
+                        ($1::text::uuid, $2::text::uuid, open_action.receipt_id)
+              LEFT JOIN storyos.author_command_admissions AS admission
+                     ON (admission.owner_user_id, admission.project_id,
+                         admission.author_command_admission_id) =
+                        (receipt.owner_user_id, receipt.project_id,
+                         receipt.author_command_admission_id)"
             ),
             &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
         )
         .await?;
-    Ok(row
-        .map(|row| row.get::<_, String>(/*idx*/ 0).parse())
-        .transpose()?)
+    row.map(|row| {
+        Ok(AuthorUndoFrontierPlace {
+            sequence: row.get::<_, String>(/*idx*/ 0).parse()?,
+            chapter_id: row.get(/*idx*/ 1),
+        })
+    })
+    .transpose()
 }

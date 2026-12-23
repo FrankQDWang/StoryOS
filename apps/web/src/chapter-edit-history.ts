@@ -90,6 +90,20 @@ function changedBlocks(before: Blocks, after: Blocks): Pick<HistoryStep, "anchor
     after: after.slice(start, after.length - end) };
 }
 
+/** The end of the change from `from` to `to`: an ordinary editor puts the caret there after an undo. */
+export function changedEnd(from: Blocks, to: Blocks): { blockId: string; offset: number } | undefined {
+  const { anchor, before, after } = changedBlocks(from, to);
+  const last = after.at(-1);
+  if (last === undefined) {
+    const blockId = anchor ?? to[0]?.manuscript_block_id;
+    return blockId === undefined ? undefined : { blockId, offset: anchor === undefined ? 0 : Infinity };
+  }
+  const had = before.find((block) => block.manuscript_block_id === last.manuscript_block_id);
+  const change = had === undefined ? undefined : contiguousUtf16Replace(had.text, last.text);
+  return { blockId: last.manuscript_block_id,
+    offset: change === undefined ? last.text.length : change.from + change.text.length };
+}
+
 /** The index of `changed` in `blocks` after the Block `anchor`, or -1. */
 function indexIn(blocks: Blocks, anchor: string | undefined, changed: Blocks): number {
   const indexOf = (id: string) => blocks.findIndex((block) => block.manuscript_block_id === id);

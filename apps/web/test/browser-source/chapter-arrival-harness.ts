@@ -230,7 +230,8 @@ export function arrivalServer() {
      * `crates/storyos-server/src/undo_latest_author_action.rs`).
      */
     act(act: "tree" | "acceptance" | "plain" | "barrier", back?: () => void, prior = texts[current]!): string {
-      actions.push({ sequence: String(nextAction()), prior, act, ...back === undefined ? {} : { back } });
+      actions.push({ sequence: String(nextAction()), prior, act, ...back === undefined ? {} : { back },
+        ...act === "tree" ? {} : { chapter: current } });
       return actions.at(-1)!.sequence;
     },
     /** Another tab takes the latest action of the tree back. */
@@ -268,12 +269,15 @@ export function arrivalServer() {
     // As the Server does, the Author Undo Frontier is the latest Author Action that no Undo compensated
     // (`crates/storyos-adapter-postgres/src/editor_session.rs`).
     const frontier = actions.at(-1)?.sequence ?? (server.undo ? "1" : undefined);
+    const chapter = actions.at(-1)?.chapter;
     return { ...scenario.session, ...(frontier === undefined ? {} : { author_undo_frontier_sequence: frontier }),
+      ...(chapter === undefined ? {} : { author_undo_frontier_chapter_id: chapter }),
       base_snapshot: { ...base, snapshot_id: snapshot.id, project_activity_position: snapshot.position } };
   };
   const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
   /** The Author Actions of `acceptEdits` that no Undo compensated, with the text of the Chapter before each one. */
-  const actions: { sequence: string; prior: Text; act?: "tree" | "acceptance" | "plain" | "barrier"; back?: () => void }[] = [];
+  const actions: { sequence: string; prior: Text; act?: "tree" | "acceptance" | "plain" | "barrier"; back?: () => void;
+    chapter?: string }[] = [];
   // As on the Server, a later Author Action has a higher number, also after a rename, which keeps the base.
   let lastAction = 0;
   const nextAction = () => { lastAction = Math.max(lastAction, Number(snapshot.position)) + 1; return lastAction; };
@@ -296,8 +300,12 @@ export function arrivalServer() {
   /** With `undoEdits`, a command of the tree is an Author Action, and its Undo gives the Chapters from before it. */
   const treeAction = (back?: () => void) => {
     if (!server.undoEdits) return null;
-    const before = Object.entries(texts);
-    return server.act("tree", back ?? (() => { order(before.map(([id, text]) => [id, texts[id] ?? text])); }));
+    const [before, prior] = [Object.entries(texts), current];
+    return server.act("tree", back ?? (() => {
+      order(before.map(([id, text]) => [id, texts[id] ?? text]));
+      // The Undo of a creation opens the Chapter from before it.
+      if (texts[current] === undefined) current = prior;
+    }));
   };
   /** The answer of an Author Edit on an earlier Chapter Head than `head`. */
   const staleHead = (request: Record<string, unknown>, init: RequestInit | undefined, head: string) => {
@@ -422,7 +430,9 @@ export function arrivalServer() {
           receipt: { ...undoFixture.receipt, result: "unavailable" }, effect: { kind: "unavailable", reason: "barrier" } });
       }
       actions.pop();
+      const shown = current;
       action.back?.();
+      if (current !== shown) server.moveSnapshot();
       const author_undo_frontier_sequence = actions.at(-1)?.sequence ?? null;
       if (action.act === "tree" || action.act === "plain") {
         const { authoritative_revision: _none, authoritative_commit_id: commit, ...effect } = undoFixture.effect;
@@ -585,7 +595,7 @@ export function arrivalServer() {
       // each one is an edit and the text is the one from before the named action. Else an equal text has no effect.
       const named = actions.findIndex(({ sequence }) => sequence === request.compensated_source_sequence);
       const same = (text: Text) => paragraphsEqual(revisionOf(text).blocks, blocks);
-      if (named !== -1 && server.compensates && same(actions[named]!.prior) && !actions.slice(named).some(({ act }) => act !== undefined)) {
+      if (named !== -1 && server.compensates && same(actions[named]!.prior) && !actions.slice(named).some(({ act, chapter }) => act !== undefined || chapter !== current)) {
         actions.length = named;
       } else if (same(texts[current]!)) {
         const kept = createAppliedAuthorEditResponse({ request, priorRevisionId: prior, commandDigest: editDigest!,
@@ -594,7 +604,7 @@ export function arrivalServer() {
           editor_session_state: null, effect: { kind: "no_effect", reason: "content_unchanged" },
           receipt: { ...kept.receipt, result: "no_effect", resulting_heads: [prior], authoritative_revision_ids: [],
             authoritative_commit_ids: [], author_action_sequence: null } });
-      } else actions.push({ sequence: String(position), prior: texts[current]! });
+      } else actions.push({ sequence: String(position), prior: texts[current]!, chapter: current });
       texts[current] = { ...texts[current]!, revision, body, blocks };
       snapshot = { id: `018f0000-0000-7001-8000-00000095${String(position).padStart(4, "0")}`, position: String(position) };
       // As the Server does, the base of the Editor Session moves to the new Revision, and the answer has that state
@@ -691,8 +701,14 @@ export function arrivalServer() {
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {
       const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,
         PROJECT)) as typeof deleteChapterFixture;
-      const author_action_sequence = treeAction();
+      const [prior, entries] = [current, Object.entries(texts)];
+      const author_action_sequence = treeAction(() => {
+        order(entries.map(([id, text]) => [id, texts[id] ?? text]));
+        // As the Server does, only in place of the Chapter that the removal opened.
+        if (current === opened) current = prior;
+      });
       server.deleteElsewhere(CHAPTER_C);
+      const opened = current;
       treeRevision += 1;
       return jsonResponse({ ...reply, project: { ...reply.project, open: open() },
         receipt: { ...reply.receipt, author_action_sequence },
@@ -722,10 +738,8 @@ export function arrivalServer() {
         effect, receipt: { ...setCurrentChapterFixture.receipt, result: effect.kind } });
     }
     if (name === SWITCH) {
-      // As the Server does, a switch is an Author Action, and its Undo opens the earlier Chapter (ADR 0026).
-      const earlier = current;
-      const before = texts[earlier]!;
-      if (server.undoEdits) server.act("plain", () => { current = earlier; server.moveSnapshot(); }, before);
+      // As on the Server, a switch takes a number of the Author Actions, and no Undo takes it back (ADR 0152).
+      if (server.undoEdits) nextAction();
       current = (JSON.parse(String(init?.body)) as { set_current_chapter_input: { chapter_id: string } })
         .set_current_chapter_input.chapter_id;
       const position = server.undoEdits ? lastAction : Number(snapshot.position) + 1;

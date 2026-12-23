@@ -238,17 +238,33 @@ pub(crate) async fn update_session_base(
 }
 
 /// Moves the base Snapshot of each Editor Session on the Chapter `removed_chapter_id` to the
-/// Chapter Revision `revision_id`. Each base gets a new canonical Snapshot of its own at
+/// current Head of `chapter_id`. Each base gets a new canonical Snapshot of its own at
 /// `project_activity_position`, because the Snapshot ID is the key of a base row and a browser with
 /// no stored Activity cursor starts the Activity stream from its base Snapshot.
-pub(crate) async fn update_session_bases_on_chapter(
+pub(crate) async fn rebind_sessions_on_removed_chapter(
     client: &Client,
     scope: &ProjectScope,
     removed_chapter_id: &str,
     chapter_id: &str,
-    revision_id: &str,
     project_activity_position: u64,
 ) -> Result<(), ProjectCommandError> {
+    let revision_id = client
+        .query_opt(
+            "SELECT head.current_revision_id::text
+               FROM storyos.authoritative_heads AS head
+              WHERE head.owner_user_id = $1::text::uuid
+                AND head.project_id = $2::text::uuid
+                AND head.manuscript_object_id = $3::text::uuid",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &chapter_id,
+            ],
+        )
+        .await
+        .map_err(unavailable)?
+        .map(|row| row.get::<_, String>(/*idx*/ 0))
+        .ok_or_else(|| unavailable("the Current Chapter has no authoritative head"))?;
     let sessions = client
         .query(
             "SELECT editor_session_id::text FROM storyos.editor_session_base_snapshots
@@ -279,7 +295,7 @@ pub(crate) async fn update_session_bases_on_chapter(
             scope,
             &editor_session_id,
             chapter_id,
-            revision_id,
+            &revision_id,
             &snapshot_id,
             project_activity_position,
         )
