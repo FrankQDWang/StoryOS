@@ -626,7 +626,7 @@ it("ends 撤回 when the page goes away in the save before it, and its read has 
 
 describe("in the full workspace", () => {
   useArrivalWorkspace();
-  const SWITCH_REFUSED = "无法切换章节：请先完成当前输入。";
+  const SWITCH_REFUSED = "无法切换章节：请等这次操作完成。";
   const READ = `GET ${P}/proposals/${PROPOSAL}`;
   const ACCEPTED_REVISION = "018f0000-0000-7001-8000-0000002541f1";
 

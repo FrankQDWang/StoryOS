@@ -1,7 +1,7 @@
 import type { GetProposalResponse, ProjectScope, SetCurrentChapterResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { getProposal } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { openControlledProject } from "./boot.ts";
-import { openSelectedChapter } from "./chapter-navigation.ts";
+import { DECISION_RUNS_SENTENCE, openSelectedChapter } from "./chapter-navigation.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
 import { setOwnedCurrentChapter, SkippedCurrentChapterError, UnknownCurrentChapterResultError }
   from "./set-current-chapter.ts";
@@ -64,9 +64,11 @@ export function navigateProposal(options: {
       // An earlier navigation moved the base of this editor and settled its input, and its reopen wrote a new base to
       // the Local Edit Journal, so only the incomplete-input check applies (#1911).
       const moved = options.writing !== undefined && navigation.movedBy === options.writing;
-      const quiet = moved ? { kind: options.writing!.hasIncompleteInput() ? "refused" : "ran" }
+      const quiet = moved
+        ? options.writing!.hasIncompleteInput() ? { kind: "refused", reason: undefined } as const : { kind: "ran" } as const
         : await options.writing?.runAfterQuiesce("settled", async () => undefined);
       if (!latest()) return;
+      if (quiet?.kind === "refused" && quiet.reason === "decision_runs") throw new Error(DECISION_RUNS_SENTENCE);
       if (quiet?.kind !== "ran" || state.editor.kind !== "editor-ready") throw new Error("请先完成当前输入。");
       const scope = state.project.project_scope;
       const focus = destination.focus;

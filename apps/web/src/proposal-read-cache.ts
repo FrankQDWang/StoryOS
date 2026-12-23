@@ -143,6 +143,11 @@ export class ProposalReadCache {
     return { read, latest: read };
   }
 
+  /** Takes away the read of a Proposal, also one in flight, so the next run reads it again. */
+  discard(proposalId: string) {
+    this.entries.delete(proposalId);
+  }
+
   /**
    * Applies the two causes of a refresh. A change of `full` (a settled Author Edit, a decision, an Author Undo) reads
    * again each read with an outcome. A new `refreshKey` reads again each Proposal that its reports name, also after an

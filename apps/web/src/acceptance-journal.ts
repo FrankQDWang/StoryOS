@@ -399,6 +399,19 @@ export async function hasPendingDisplayedAcceptance(workspace: EditorReadyState,
   });
 }
 
+/** The Proposal Revision of each stored Acceptance with no known result, by its Proposal. */
+export async function storedAcceptanceRevisions(workspace: EditorWorkspace): Promise<Record<string, string>> {
+  const prefix = `acceptance:${workspace.partition.journal_partition_id}:`;
+  const request = workspace.database.transaction("metadata", "readonly").objectStore("metadata")
+    .getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+  const flights = await new Promise<AcceptanceFlight[]>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result as AcceptanceFlight[]);
+    request.onerror = () => reject(request.error ?? new Error("Acceptance record read failed"));
+  });
+  return Object.fromEntries(flights.map((flight) => [flight.proposalId,
+    flight.author_visible_decision_ref.revision_id]));
+}
+
 /**
  * The result of the Acceptance record of `proposal`. `applied_not_shown` is an applied Acceptance whose view still
  * shows the Chapter Head before it: the open read the Chapter before the Server applied the Acceptance.

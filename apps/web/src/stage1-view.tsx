@@ -27,6 +27,7 @@ import { acceptedProjectState } from "./editor-session.ts";
 import {
   CHAPTER_SWITCH_WAITING_SENTENCE,
   chapterSwitchRecoveryMessage,
+  DECISION_RUNS_SENTENCE,
   openSelectedChapter,
   selectedChapterSurface,
 } from "./chapter-navigation.ts";
@@ -176,6 +177,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   decisionCall: () => () => void;
   /** True while a decision call of the page waits for its answer, also one of an earlier Chapter. */
   decisionRuns: boolean;
+  /** The number of ended decision calls of the page, also of an earlier editor part. */
+  decisionEnds: number;
   onStatus: (status: ProjectEditorStatus) => void;
   /** An Author Undo reversed a command of the manuscript tree. */
   onUndoTree: () => void;
@@ -282,6 +285,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const [shownWork] = useState(createShownWork);
   // The decision calls of the page that wait for their answer. A send waits for them as for the save (#2425).
   const [decisions, setDecisions] = useState(0);
+  const [decisionEnds, setDecisionEnds] = useState(0);
   const decisionCall = useCallback(() => {
     let open = true;
     setDecisions((count) => count + 1);
@@ -289,6 +293,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       if (!open) return;
       open = false;
       setDecisions((count) => count - 1);
+      setDecisionEnds((count) => count + 1);
     };
   }, []);
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); } });
@@ -436,6 +441,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         shownWork={shownWork}
         decisionCall={decisionCall}
         decisionRuns={decisions > 0}
+        decisionEnds={decisionEnds}
         copies={copies}
         handOverStore={handOverStore}
         caretStore={caretStore}
@@ -454,7 +460,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, decisionCall,
-  decisionRuns, onStatus, onUndoTree,
+  decisionRuns, decisionEnds, onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
   handOverStore, caretStore, waitingStore, placeStore, sentenceStore, activityStore, requestRecord,
@@ -619,6 +625,8 @@ function ProjectEditorView({
       }, shownWork })
     : undefined, [editorState, baseUrl, fetchImpl, cryptoImpl, writingTimers, shownWork]);
   useEffect(() => () => { writing?.close(); }, [writing]);
+  // Also for an end between the read of the Journal by the open and the start of this part.
+  useLayoutEffect(() => { if (decisionEnds > 0) writing?.decisionEnded(); }, [writing, decisionEnds]);
   // Ends the hand-over: each held edit goes to the normal capture entry in its order, or the notice shows the input.
   const endHandOver = (typed: ArrivalInput, capture: boolean) => {
     handOverRef.current = undefined;
@@ -1247,6 +1255,7 @@ function ProjectEditorView({
           catchUp();
         } else if (quiet.kind === "refused" && generation === switchGenerationRef.current) {
           setSwitchRecovery(quiet.reason === "incomplete_semantic_intent" ? `无法删除${noun}：请先完成当前输入。`
+            : quiet.reason === "decision_runs" ? `无法删除${noun}：${DECISION_RUNS_SENTENCE}`
             : quiet.reason === "journal_unavailable" ? `无法删除${noun}：本地编辑需要恢复。` : `无法删除${noun}。`);
         }
       } catch (error: unknown) {
@@ -1471,6 +1480,7 @@ function ProjectEditorView({
           onDecisionEnd={copies.proposalsChanged}
           shownWork={shownWork}
           decisionCall={decisionCall}
+          decisionEnds={decisionEnds}
           challengeTimers={writingTimers}
           onAccepted={async (settled, accepted, removed) => {
             // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the

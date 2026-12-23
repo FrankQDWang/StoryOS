@@ -127,9 +127,13 @@ export function selectedChapterSurface(options: {
 /** The sentence while a Chapter switch waits for the Retry-After of a Command Challenge rate limit (#1689). */
 export const CHAPTER_SWITCH_WAITING_SENTENCE = "操作有些频繁，稍等片刻会自动打开这一章。";
 
+/** The end of each sentence that refuses a command while a decision on a candidate runs (#2562). */
+export const DECISION_RUNS_SENTENCE = "请等这次操作完成。";
+
 export function chapterSwitchRecoveryMessage(
   reason: QuietRefusal | Exclude<OpenSelectedChapter, { kind: "opened" }>["kind"],
 ): string {
+  if (reason === "decision_runs") return `无法切换章节：${DECISION_RUNS_SENTENCE}`;
   if (reason === "incomplete_semantic_intent" || reason === "unsettled_input") return "无法切换章节：请先完成当前输入。";
   if (reason === "journal_unavailable") {
     return "无法切换章节：本地编辑需要恢复。";
