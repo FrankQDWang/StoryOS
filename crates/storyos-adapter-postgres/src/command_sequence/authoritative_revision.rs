@@ -28,6 +28,7 @@ pub(crate) struct RevisionSequences {
 }
 
 /// The Author Action disposition of one applied outcome (ADR 0076).
+#[derive(Clone, Copy)]
 pub(crate) enum ActionDisposition {
     Forward,
     /// The Compensation of the Forward Author Action at `source_sequence`.

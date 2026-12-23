@@ -1,0 +1,88 @@
+//! The open Author Actions of a Project: the Forward actions that no Compensation takes back
+//! (ADR 0150). The latest one is the Author Undo Frontier.
+
+use storyos_application::ProjectScope;
+
+use crate::statement_cache::Client;
+
+/// The one query of the open Author Actions, from the latest to the earliest. The walk reads no
+/// action after `last`. With `floor` NULL, it ends at the first open action. With a sequence, it
+/// goes on to that sequence.
+///
+/// No action from the source of a Compensation to the Compensation is open. An Author Undo takes
+/// back the latest open action, and a save takes back each open action from its source on. So the
+/// walk goes from a Compensation to the action before its source, and each Forward action that it
+/// meets is open. Each command that writes an action is Serializable and updates the counters of
+/// the Project, so it saw each action with a lower sequence.
+///
+/// A stored source that is not lower than its Compensation would make the walk run with no end. The
+/// cast of its text to a number then fails the read.
+macro_rules! open_author_actions {
+    (owner: $owner:literal, project: $project:literal, last: $last:literal, floor: $floor:literal) => {
+        concat!(
+            "WITH RECURSIVE walk(author_action_sequence, receipt_id, is_open, below) AS (
+                 SELECT NULL::numeric, NULL::uuid, false, ",
+            $last,
+            "::numeric + 1
+               UNION ALL
+                 SELECT action.author_action_sequence, action.receipt_id,
+                        action.disposition = 'forward',
+                        CASE WHEN action.disposition = 'forward'
+                             THEN action.author_action_sequence
+                             WHEN action.compensated_source_sequence
+                                  < action.author_action_sequence
+                             THEN action.compensated_source_sequence
+                             ELSE ('Compensation ' || action.author_action_sequence
+                                   || ' has a source that is not earlier')::numeric END
+                   FROM walk
+             CROSS JOIN LATERAL (
+                   SELECT entry.author_action_sequence, entry.receipt_id, entry.disposition,
+                          entry.compensated_source_sequence
+                     FROM storyos.author_action_entries AS entry
+                    WHERE entry.owner_user_id = ",
+            $owner,
+            "
+                      AND entry.project_id = ",
+            $project,
+            "
+                      AND entry.author_action_sequence < walk.below
+                 ORDER BY entry.author_action_sequence DESC
+                    LIMIT 1
+                 ) AS action
+                  WHERE CASE WHEN ",
+            $floor,
+            "::numeric IS NULL THEN NOT walk.is_open
+                             ELSE walk.below > ",
+            $floor,
+            "::numeric END
+             )
+             SELECT author_action_sequence, receipt_id FROM walk WHERE is_open"
+        )
+    };
+    // The latest open action now.
+    (latest, owner: $owner:literal, project: $project:literal) => {
+        $crate::open_author_action::open_author_actions!(owner: $owner, project: $project,
+            last: "18446744073709551615", floor: "NULL")
+    };
+}
+pub(crate) use open_author_actions;
+
+/// The Author Undo Frontier of a Project: its latest open Author Action.
+pub(crate) async fn latest_open_author_action(
+    client: &Client,
+    scope: &ProjectScope,
+) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
+    let row = client
+        .query_opt(
+            concat!(
+                "SELECT author_action_sequence::text FROM (",
+                open_author_actions!(latest, owner: "$1::text::uuid", project: "$2::text::uuid"),
+                ") AS open_action"
+            ),
+            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
+        )
+        .await?;
+    Ok(row
+        .map(|row| row.get::<_, String>(/*idx*/ 0).parse())
+        .transpose()?)
+}

@@ -47,6 +47,8 @@ pub struct ApplyAuthorEditCommand {
     pub observed_ownership_partition: String,
     pub editor_contract_revision: String,
     pub undo_group_id: String,
+    /// The earliest Author Action that the undo steps of this save take back (ADR 0150).
+    pub compensated_source_sequence: Option<u64>,
     pub completed_intent_record_id: String,
     pub local_intent_sequence: u64,
     pub author_edit_units: Vec<AuthorEditUnit>,

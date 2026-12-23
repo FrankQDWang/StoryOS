@@ -127,6 +127,12 @@ pub(super) async fn apply_author_edit(
         observed_ownership_partition: body.observed_ownership_partition.clone(),
         editor_contract_revision: body.editor_contract_revision.clone(),
         undo_group_id: body.undo_group_id.clone(),
+        compensated_source_sequence: body
+            .compensated_source_sequence
+            .as_deref()
+            .map(str::parse)
+            .transpose()
+            .map_err(|_| invalid_request())?,
         completed_intent_record_id: body.completed_intent_record_id.clone(),
         local_intent_sequence: body
             .local_intent_sequence

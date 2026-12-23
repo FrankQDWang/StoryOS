@@ -4,12 +4,14 @@
 use storyos_application::UndoRecords;
 
 use crate::command_replay::{CommandReplay, ReplayFault};
+use crate::open_author_action::open_author_actions;
 use crate::undo_compensation::{
     AcceptanceChildReplay, CompensationReplay, ForwardCommand, UndoDisposition,
 };
 
 /// The effect query of an Author Undo. It takes the owner, Project, and Receipt identities.
-pub(super) const UNDO_REPLAY_EFFECT: &str = "SELECT jsonb_build_object(
+pub(super) const UNDO_REPLAY_EFFECT: &str = concat!(
+    "SELECT jsonb_build_object(
         'compensated_source_sequence', action.compensated_source_sequence::text,
         'authoritative_commit_id', authoritative_commit.authoritative_commit_id::text,
         'source_command_kind', source_receipt.command_kind,
@@ -22,29 +24,20 @@ pub(super) const UNDO_REPLAY_EFFECT: &str = "SELECT jsonb_build_object(
         'acceptance_proposal_id', child.proposal_id::text,
         'acceptance_proposal_revision_id', child.proposal_revision_id::text,
         'author_undo_frontier_sequence', (
-          SELECT forward.author_action_sequence::text
-            FROM storyos.author_action_entries AS forward
-            JOIN storyos.domain_receipts AS forward_receipt
-              ON (forward_receipt.owner_user_id, forward_receipt.project_id,
-                  forward_receipt.receipt_id) =
-                 (forward.owner_user_id, forward.project_id, forward.receipt_id)
-       LEFT JOIN storyos.author_action_entries AS compensation
-              ON compensation.owner_user_id = forward.owner_user_id
-             AND compensation.project_id = forward.project_id
-             AND compensation.disposition = 'compensation'
-             AND compensation.compensated_source_sequence = forward.author_action_sequence
-       LEFT JOIN storyos.domain_receipts AS compensation_receipt
-              ON (compensation_receipt.owner_user_id, compensation_receipt.project_id,
-                  compensation_receipt.receipt_id) =
-                 (compensation.owner_user_id, compensation.project_id, compensation.receipt_id)
-             AND compensation_receipt.created_at <= receipt.created_at
-           WHERE (forward.owner_user_id, forward.project_id) =
-                 (receipt.owner_user_id, receipt.project_id)
-             AND forward.disposition = 'forward'
-             AND forward_receipt.created_at <= receipt.created_at
-             AND compensation_receipt.receipt_id IS NULL
-        ORDER BY forward.author_action_sequence DESC
-           LIMIT 1))::text
+          SELECT open_action.author_action_sequence::text FROM (",
+    open_author_actions!(owner: "receipt.owner_user_id", project: "receipt.project_id",
+        // The last action whose Receipt is not later than this Receipt.
+        last: "(SELECT max(earlier.author_action_sequence)
+                  FROM storyos.author_action_entries AS earlier
+                  JOIN storyos.domain_receipts AS earlier_receipt
+                    ON (earlier_receipt.owner_user_id, earlier_receipt.project_id,
+                        earlier_receipt.receipt_id) =
+                       (earlier.owner_user_id, earlier.project_id, earlier.receipt_id)
+                 WHERE (earlier.owner_user_id, earlier.project_id) =
+                       (receipt.owner_user_id, receipt.project_id)
+                   AND earlier_receipt.created_at <= receipt.created_at)",
+        floor: "NULL"),
+    ") AS open_action))::text
    FROM storyos.domain_receipts AS receipt
 LEFT JOIN storyos.author_action_entries AS action
      ON (action.owner_user_id, action.project_id, action.receipt_id) =
@@ -89,7 +82,8 @@ LEFT JOIN LATERAL (
        ) AS compensation_snapshot ON true
   WHERE receipt.owner_user_id = $1::text::uuid
     AND receipt.project_id = $2::text::uuid
-    AND receipt.receipt_id = $3::text::uuid";
+    AND receipt.receipt_id = $3::text::uuid"
+);
 
 /// The decoded effect row of one settled Author Undo.
 pub(super) struct UndoReplay {

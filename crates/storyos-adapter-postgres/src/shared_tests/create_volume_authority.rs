@@ -125,6 +125,7 @@ pub(crate) async fn adjusted_edit_command(
         proposal_target,
         editor_contract_revision: "storyos.editor-contract.release-1.v3".to_owned(),
         undo_group_id: format!("018f0000-0000-7001-8000-00000004{suffix}"),
+        compensated_source_sequence: None,
         completed_intent_record_id: format!("018f0000-0000-7001-8000-00000005{suffix}"),
         local_intent_sequence,
         author_edit_units: vec![AuthorEditUnit {
@@ -162,6 +163,9 @@ pub(crate) async fn adjusted_edit_command(
             "revision_id": target.revision_id,
             "manuscript_block_id": target.manuscript_block_id,
         });
+    }
+    if let Some(sequence) = command.compensated_source_sequence {
+        payload["compensated_source_sequence"] = sequence.to_string().into();
     }
     command.canonical_command_bytes = serde_json::to_vec(&payload).unwrap();
     command.challenge_binding.canonical_command_digest = format!(

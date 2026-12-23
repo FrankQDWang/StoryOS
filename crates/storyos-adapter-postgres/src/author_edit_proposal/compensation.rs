@@ -182,6 +182,7 @@ pub(crate) struct ObservedProposalFrontier {
     pub base_authoritative_revision_id: String,
 }
 
+/// Reads the candidate edit at `sequence`, the latest open Author Action.
 async fn load_proposal_frontier(
     client: &Client,
     command: &UndoRequest,
@@ -231,17 +232,11 @@ async fn load_proposal_frontier(
                     validation.proposal_revision_id) =
                    (revision.owner_user_id, revision.project_id, revision.proposal_id,
                     revision.revision_id)
-              LEFT JOIN storyos.author_action_entries AS compensation
-                ON compensation.owner_user_id = action.owner_user_id
-               AND compensation.project_id = action.project_id
-               AND compensation.disposition = 'compensation'
-               AND compensation.compensated_source_sequence = action.author_action_sequence
               WHERE action.owner_user_id = $1::text::uuid
                 AND action.project_id = $2::text::uuid
                 AND action.author_action_sequence = $3::text::numeric
-                AND action.disposition = 'forward'
                 AND receipt.result_kind = 'proposal_revised'
-                AND compensation.author_action_sequence IS NULL
+                AND action.disposition = 'forward'
                 -- Without the edited Operation, only the primary candidate is exact.
                 AND (revision.edited_operation_id IS NOT NULL
                   OR validation.manuscript_block_id = proposal.manuscript_block_id)

@@ -43,26 +43,34 @@ enum Edit {
     InvalidSelection,
     /// An edit whose Chapter is larger than the store holds (ADR 0136): a refusal of the Core.
     ChapterTooLarge,
+    /// The undo of a letter, which names the edit of the letter (ADR 0150).
+    TakesBack,
+    /// The undo of a letter and its deletion, so the body stays unchanged (ADR 0150).
+    TakesBackUnchanged,
 }
 
-const EDITS: [Edit; 6] = [
+const EDITS: [Edit; 8] = [
     Edit::Prose,
     Edit::ProposalCandidate,
     Edit::Unchanged,
     Edit::StaleHead,
     Edit::InvalidSelection,
     Edit::ChapterTooLarge,
+    Edit::TakesBack,
+    Edit::TakesBackUnchanged,
 ];
 
 /// The Receipt result kind and the Receipt, Author Action, Activity, Commit, and Snapshot rows of
 /// each case, in the order of `EDITS`.
-const RECORDS: [(&str, [i64; 5]); 6] = [
+const RECORDS: [(&str, [i64; 5]); 8] = [
     ("authoritative_applied", [1, 1, 1, 1, 1]),
     ("proposal_revised", [1, 1, 0, 0, 0]),
     ("no_effect", [1, 0, 0, 0, 0]),
     ("conflicted", [1, 0, 0, 0, 0]),
     ("refused", [1, 0, 0, 0, 0]),
     ("refused", [1, 0, 0, 0, 0]),
+    ("authoritative_applied", [1, 1, 1, 1, 1]),
+    ("authoritative_applied", [1, 1, 1, 1, 1]),
 ];
 
 /// The Author Edit of `edit` in a new Project, with its issued Command Challenge.
@@ -175,28 +183,73 @@ async fn edit_command(
             )
             .await
         }
+        Edit::TakesBack | Edit::TakesBackUnchanged => {
+            let letter = named_edit_command(
+                store,
+                &scope,
+                named(&suffix, &head, /*local_intent_sequence*/ 1, "x"),
+            )
+            .await;
+            let (after_letter, source) = applied(&store.apply_author_edit(&letter).await.unwrap());
+            let (second, third) = (format!("{:04x}", base + 10), format!("{:04x}", base + 11));
+            let (from_revision, to) = if let Edit::TakesBack = edit {
+                (after_letter, 1)
+            } else {
+                let deletion = adjusted_edit_command(
+                    store,
+                    &scope,
+                    named(&second, &after_letter, /*local_intent_sequence*/ 2, ""),
+                    |command| select(command, 0, 1),
+                )
+                .await;
+                let deleted = store.apply_author_edit(&deletion).await.unwrap();
+                (applied(&deleted).0, 0)
+            };
+            adjusted_edit_command(
+                store,
+                &scope,
+                named(&third, &from_revision, /*local_intent_sequence*/ 3, ""),
+                |command| {
+                    select(command, 0, to);
+                    command.compensated_source_sequence = Some(source);
+                },
+            )
+            .await
+        }
         Edit::InvalidSelection => {
             adjusted_edit_command(
                 store,
                 &scope,
                 named(&suffix, &head, /*local_intent_sequence*/ 1, "x"),
-                |command| {
-                    let unit = &mut command.author_edit_units[0];
-                    unit.selection_snapshot.from = 999;
-                    unit.selection_snapshot.to = 999;
-                    if let storyos_core::AuthorEditPrimitive::ReplaceBlockSelection {
-                        from,
-                        to,
-                        ..
-                    } = &mut unit.normalized_primitives[0]
-                    {
-                        (*from, *to) = (999, 999);
-                    }
-                },
+                |command| select(command, 999, 999),
             )
             .await
         }
     }
+}
+
+/// Sets the range that the one replacement of `command` replaces.
+fn select(command: &mut ApplyAuthorEditCommand, start: u32, end: u32) {
+    let unit = &mut command.author_edit_units[0];
+    (unit.selection_snapshot.from, unit.selection_snapshot.to) = (start, end);
+    if let storyos_core::AuthorEditPrimitive::ReplaceBlockSelection { from, to, .. } =
+        &mut unit.normalized_primitives[0]
+    {
+        (*from, *to) = (start, end);
+    }
+}
+
+/// The new Chapter Head and the Author Action of an applied Author Edit.
+fn applied(settlement: &AuthorEditSettlement) -> (String, u64) {
+    let AuthorEditSettlementEffect::AuthoritativeApplied {
+        ids,
+        author_action_sequence,
+        ..
+    } = &settlement.effect
+    else {
+        panic!("the edit must apply, got {settlement:?}");
+    };
+    (ids.revision_id.clone(), *author_action_sequence)
 }
 
 /// The command of `command` with new request identities, as an exact retry sends it.
@@ -257,7 +310,9 @@ async fn every_author_edit_outcome_replays_its_first_settlement_and_writes_only_
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
-    let bases: [u16; EDITS.len()] = [0x3800, 0x3810, 0x3820, 0x3830, 0x3840, 0x3850];
+    let bases: [u16; EDITS.len()] = [
+        0x3800, 0x3810, 0x3820, 0x3830, 0x3840, 0x3850, 0xff20, 0xff30,
+    ];
     for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
         let first = store.apply_author_edit(&command).await.unwrap();
@@ -286,7 +341,9 @@ async fn a_failing_settle_step_rolls_back_every_row_and_a_later_settle_step_comp
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
-    let bases: [u16; EDITS.len()] = [0x3860, 0x3870, 0x3880, 0x3890, 0x38a0, 0x38b0];
+    let bases: [u16; EDITS.len()] = [
+        0x3860, 0x3870, 0x3880, 0x3890, 0x38a0, 0x38b0, 0xff40, 0xff50,
+    ];
     for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
         let failed = store
@@ -328,7 +385,9 @@ async fn a_cut_after_the_admit_step_leaves_one_admission_and_an_exact_retry_conf
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
-    let bases: [u16; EDITS.len()] = [0x38c0, 0x38d0, 0x38e0, 0x38f0, 0x3900, 0x3910];
+    let bases: [u16; EDITS.len()] = [
+        0x38c0, 0x38d0, 0x38e0, 0x38f0, 0x3900, 0x3910, 0xff60, 0xff70,
+    ];
     for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
         let cut = store
@@ -657,7 +716,7 @@ async fn a_replay_refuses_a_changed_binding_and_fails_on_a_damaged_receipt_shape
 }
 
 /// The outcome query of one Author Edit, as the Server sends it after a cut.
-async fn outcome_result(
+pub(super) async fn outcome_result(
     store: &PostgresProjectReader,
     command: &ApplyAuthorEditCommand,
 ) -> Result<
@@ -677,7 +736,7 @@ async fn outcome_result(
     .await
 }
 
-async fn outcome(
+pub(super) async fn outcome(
     store: &PostgresProjectReader,
     command: &ApplyAuthorEditCommand,
 ) -> storyos_application::ApplyAuthorEditOutcome {
@@ -709,8 +768,12 @@ async fn the_outcome_query_settles_a_cut_admission_with_the_receipt_of_an_uninte
     let (store, admin) = stores().await;
     let mut recovered = Vec::new();
     let mut uninterrupted = Vec::new();
-    let cut_bases: [u16; EDITS.len()] = [0x3a00, 0x3a10, 0x3a20, 0x3a30, 0x3a40, 0x3a50];
-    let direct_bases: [u16; EDITS.len()] = [0x3b00, 0x3b10, 0x3b20, 0x3b30, 0x3b40, 0x3b50];
+    let cut_bases: [u16; EDITS.len()] = [
+        0x3a00, 0x3a10, 0x3a20, 0x3a30, 0x3a40, 0x3a50, 0xff80, 0xff90,
+    ];
+    let direct_bases: [u16; EDITS.len()] = [
+        0x3b00, 0x3b10, 0x3b20, 0x3b30, 0x3b40, 0x3b50, 0xffa0, 0xffb0,
+    ];
     for ((edit, cut_base), direct_base) in EDITS.into_iter().zip(cut_bases).zip(direct_bases) {
         let command = edit_command(&store, &admin, edit, cut_base).await;
         store

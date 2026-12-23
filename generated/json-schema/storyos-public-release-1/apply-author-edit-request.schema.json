@@ -281,6 +281,12 @@
     "command_schema": {
       "type": "string"
     },
+    "compensated_source_sequence": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "completed_intent_record_id": {
       "type": "string"
     },

@@ -16,6 +16,7 @@ use crate::command_sequence::{
     AppliedVariant, AuthoritativeRevision, ReceiptHeads, RevisionSequences, SelectsRecords,
     SettlementProfile, SingleRecordSet, unavailable,
 };
+use crate::open_author_action::latest_open_author_action;
 use crate::set_current_chapter::{CurrentChapterCompensation, ObservedCurrentChapterFrontier};
 use crate::structural_authority_settlement::{
     CurrentChapterSequences, ObservedStructureFrontier, StructureCompensation,
@@ -278,13 +279,9 @@ impl SettlementProfile for UndoCompensation {
             | UndoFamily::CurrentChapter(_)
             | UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_) => {
-                crate::editor_session::current_author_undo_frontier_sequence(
-                    client,
-                    envelope.project_scope.owner_user_id.as_ref(),
-                    envelope.project_scope.project_id.as_ref(),
-                )
-                .await
-                .map_err(super::undo_from_session)?
+                latest_open_author_action(client, &envelope.project_scope)
+                    .await
+                    .map_err(unavailable)?
             }
         };
         Ok(UndoApplied {

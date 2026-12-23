@@ -9,6 +9,7 @@ use super::*;
 use crate::editor_session_acknowledgement::{
     decode_editor_session_acknowledgement, encode_editor_session_acknowledgement,
 };
+use crate::open_author_action::latest_open_author_action;
 
 impl EditorSessionStore for PostgresProjectReader {
     async fn create_editor_session(
@@ -286,12 +287,9 @@ async fn session_from_row(
             blocks,
             created_at: row.get(10),
         },
-        author_undo_frontier_sequence: current_author_undo_frontier_sequence(
-            client,
-            scope.owner_user_id.as_ref(),
-            scope.project_id.as_ref(),
-        )
-        .await?,
+        author_undo_frontier_sequence: latest_open_author_action(client, scope)
+            .await
+            .map_err(EditorSessionError::Unavailable)?,
     })
 }
 
@@ -416,46 +414,6 @@ async fn materialized_payload(
 
 fn damaged(message: &str) -> EditorSessionError {
     EditorSessionError::Unavailable(message.into())
-}
-
-pub(super) async fn current_author_undo_frontier_sequence(
-    client: &crate::statement_cache::Client,
-    owner_user_id: &str,
-    project_id: &str,
-) -> Result<Option<u64>, EditorSessionError> {
-    load_author_undo_frontier(client, owner_user_id, project_id).await
-}
-
-async fn load_author_undo_frontier(
-    client: &crate::statement_cache::Client,
-    owner_user_id: &str,
-    project_id: &str,
-) -> Result<Option<u64>, EditorSessionError> {
-    let row = client
-        .query_opt(
-            "SELECT action.author_action_sequence::text
-                   FROM storyos.author_action_entries AS action
-              LEFT JOIN storyos.author_action_entries AS compensation
-                     ON compensation.owner_user_id = action.owner_user_id
-                    AND compensation.project_id = action.project_id
-                    AND compensation.disposition = 'compensation'
-                    AND compensation.compensated_source_sequence = action.author_action_sequence
-                  WHERE action.owner_user_id = $1::text::uuid
-                    AND action.project_id = $2::text::uuid
-                    AND action.disposition = 'forward'
-                    AND compensation.author_action_sequence IS NULL
-               ORDER BY action.author_action_sequence DESC
-                  LIMIT 1",
-            &[&owner_user_id, &project_id],
-        )
-        .await
-        .map_err(session_database_error)?;
-    row.map(|row| {
-        row.get::<_, String>(0)
-            .parse::<u64>()
-            .map_err(|error| EditorSessionError::Unavailable(Box::new(error)))
-    })
-    .transpose()
 }
 
 fn session_challenge_error(error: ProjectCommandChallengeError) -> EditorSessionError {

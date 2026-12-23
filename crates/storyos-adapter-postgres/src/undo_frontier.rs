@@ -4,6 +4,7 @@ use storyos_core::AuthorUndoFrontierKind;
 use crate::accept_proposal::{AcceptanceCompensation, LoadedAcceptance};
 use crate::author_edit::{ObservedProseFrontier, ProseCompensation};
 use crate::author_edit_proposal::{ObservedProposalFrontier, ProposalEditCompensation};
+use crate::open_author_action::open_author_actions;
 use crate::set_current_chapter::{CurrentChapterCompensation, ObservedCurrentChapterFrontier};
 use crate::structural_authority_settlement::{ObservedStructureFrontier, StructureCompensation};
 use crate::undo_compensation::{CompensationAdapter, ForwardCommand, UndoDisposition, UndoRequest};
@@ -25,7 +26,8 @@ pub(crate) async fn load_observed_frontier(
 ) -> Result<Option<ObservedFrontier>, ProjectCommandError> {
     let row = client
         .query_opt(
-            "SELECT frontier.author_action_sequence::text,
+            concat!(
+                "SELECT frontier.author_action_sequence::text,
                     frontier.command_kind,
                     frontier.result_kind
                FROM storyos.projects AS project
@@ -33,25 +35,18 @@ pub(crate) async fn load_observed_frontier(
                 SELECT action.author_action_sequence,
                        receipt.command_kind,
                        receipt.result_kind
-                  FROM storyos.author_action_entries AS action
+                  FROM (",
+                open_author_actions!(latest, owner: "project.owner_user_id",
+                    project: "project.project_id"),
+                ") AS action
                   JOIN storyos.domain_receipts AS receipt
                     ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
-                       (action.owner_user_id, action.project_id, action.receipt_id)
-             LEFT JOIN storyos.author_action_entries AS compensation
-                    ON compensation.owner_user_id = action.owner_user_id
-                   AND compensation.project_id = action.project_id
-                   AND compensation.disposition = 'compensation'
-                   AND compensation.compensated_source_sequence = action.author_action_sequence
-                 WHERE action.owner_user_id = project.owner_user_id
-                   AND action.project_id = project.project_id
-                   AND action.disposition = 'forward'
-                   AND compensation.author_action_sequence IS NULL
-              ORDER BY action.author_action_sequence DESC
-                 LIMIT 1
+                       (project.owner_user_id, project.project_id, action.receipt_id)
           ) AS frontier ON true
               WHERE project.owner_user_id = $1::text::uuid
                 AND project.project_id = $2::text::uuid
-              FOR UPDATE OF project",
+              FOR UPDATE OF project"
+            ),
             &[
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),

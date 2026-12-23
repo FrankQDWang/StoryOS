@@ -219,6 +219,7 @@ mod memory_work_schedule;
 mod model_attempt_items;
 mod model_attempt_record;
 mod model_registration;
+mod open_author_action;
 mod open_block_proposal;
 mod open_blocks;
 mod open_proposal_list;

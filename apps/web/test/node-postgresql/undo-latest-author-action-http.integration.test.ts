@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
 
-import { getChapter, getEditorSession, getProject, getProposal } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { getApplyAuthorEditOutcome, getChapter, getEditorSession, getProject, getProposal } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { USER_A, UUID_V7, assertForeignRefused, createStory, drainLeftoverWork, openProposal, problemOf, serverForFile,
 } from "../support/http-harness.ts";
 import type { CommandInput, TestProject, TestStory } from "../support/http-harness.ts";
@@ -232,4 +232,62 @@ test("root undo of an author withdrawal reopens the Proposal under the existing 
   assert.deepEqual(await opened.chapter(), opened.before);
   const foreign = await problemOf(story.as("session-b").send("undoLatestAuthorAction", undoInput));
   assert.ok(foreign.status === 404 && !foreign.body.includes(USER_A));
+});
+
+test("a save that names an action takes it back, and each answer tells the page so", async () => {
+  const story = await createStory(server, { title: "Undo By A Save Novel", chapters: ["Chapter A", "Chapter B"] });
+  const [chapterId = "", removedId = ""] = story.chapterIds;
+  const call = { baseUrl: story.baseUrl, projectId: story.projectId, fetchImpl: story.fetchImpl };
+  const editorSessionId = (await story.openEditorSession()).editor_session.editor_session_id;
+  const revision = async () => (await getChapter({ ...call, chapterId })).chapter.current_revision;
+  const sessionFrontier = async () => (await getEditorSession({ ...call, editorSessionId })).author_undo_frontier_sequence;
+  await story.send("deleteChapter", { request: {
+    command_schema: "storyos.command.delete-chapter.request.v1",
+    delete_chapter_input: { expected_tree_revision: await story.treeRevision(), ...story.binding() },
+  }, path: { chapterId: removedId } });
+  const deletion = await sessionFrontier();
+  let sequence = 0;
+  const edit = async (from: number, to: number, text: string, named?: string): Promise<CommandInput<"applyAuthorEdit">> => {
+    const head = await revision();
+    sequence += 1;
+    return { request: {
+      command_schema: "storyos.command.apply-author-edit.request.v2", ...story.binding(), editor_session_id: editorSessionId,
+      chapter_id: chapterId, expected_authoritative_revision_id: head.revision_id, expected_proposal_head_revision_ids: [],
+      target_refs: [`manuscript:${chapterId}`], observed_ownership_partition: "authoritative",
+      editor_contract_revision: "storyos.editor-contract.release-1.v3", undo_group_id: story.key(),
+      ...named === undefined ? {} : { compensated_source_sequence: named },
+      completed_intent_record_id: story.key(), local_intent_sequence: String(sequence),
+      author_edit_units: [{ normalized_primitives: [{ kind: "replace_block_selection",
+        manuscript_block_id: head.blocks[0]?.manuscript_block_id ?? "", from, to, text }],
+      selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from, to } }],
+    } };
+  };
+  const applied = (response: { effect: { kind: string; author_action_sequence?: string | null } }) => {
+    assert.equal(response.effect.kind, "authoritative_applied");
+    return response.effect.author_action_sequence ?? "";
+  };
+  const typed = await story.send("applyAuthorEdit", await edit(0, 0, "a"));
+  const letter = applied(typed.response);
+  // An ordinary save is the latest open action itself.
+  assert.equal(typed.response.editor_session_state?.author_undo_frontier_sequence, letter);
+
+  const refused = await problemOf(story.send("applyAuthorEdit", await edit(0, 1, "", "first")));
+  assert.deepEqual([refused.status, refused.code], [400, "invalid_request"]);
+  const undone = await story.send("applyAuthorEdit", await edit(0, 1, "", letter));
+  const own = applied(undone.response);
+  assert.equal(undone.response.editor_session_state?.author_undo_frontier_sequence, deletion);
+  assert.notEqual(own, deletion);
+  // An exact retry and the outcome Query give the same action and no Editor Session, and the page then reads it.
+  const retried = await undone.command.send();
+  assert.deepEqual([applied(retried.response), retried.response.editor_session_state ?? null, await sessionFrontier()],
+    [own, null, deletion]);
+  const { outcome } = await getApplyAuthorEditOutcome({ ...call, idempotencyKey: undone.command.key,
+    antiForgery: undone.command.nonce });
+  if (outcome.outcome_kind !== "committed") throw new Error("the outcome Query must give the settlement");
+  assert.equal(outcome.response.receipt.author_action_sequence, own);
+
+  const restored = await story.send("undoLatestAuthorAction", undo(story, { expectedFrontier: deletion ?? "",
+    expectedRevisionId: (await revision()).revision_id, editorSessionId }));
+  assert.equal(restored.response.effect.kind, "compensated");
+  assert.equal((await getChapter({ ...call, chapterId: removedId })).chapter.chapter_id, removedId);
 });
