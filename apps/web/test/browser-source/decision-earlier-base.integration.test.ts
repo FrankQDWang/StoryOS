@@ -3,8 +3,9 @@ import { page as browserPage, userEvent } from "vitest/browser";
 
 import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
+import type { AcceptProposalRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { CHAPTER_B, P, SWITCH } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, READY, RECOVERY, ROUTES, THIRD, TWO, buttons, cards, click, keyOf, lostAnswer, open, page, reroute,
+import { FIRST_PART, ONE, PROPOSAL_READ, READY, RECOVERY, ROUTES, THIRD, TWO, buttons, cards, click, keyOf, lostAnswer, open, page, reroute,
   sends, useDecisionPage, type Control, type Workspace } from "./decision-page.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
@@ -177,6 +178,30 @@ it.each([["one part", ONE], ["one of two parts", TWO]] as const)("opens again at
   expect(waits(workspace, "accept")).toEqual(waiting("accept"));
   await retry("accept");
   await expect.poll(() => [workspace.shown().body, page(workspace)]).toEqual(["First new.\nSecond\nThird", READY]);
+});
+
+// The Server refused the Challenge of the first Acceptance and recorded the refusal, so the load settles the decision
+// with no retry.
+it("opens the later text when the load finds the recorded refusal of the Acceptance", async () => {
+  const { workspace, body } = await lost("accept", false);
+  elsewhere(workspace);
+  const { server } = workspace;
+  const read = server.routes.get(PROPOSAL_READ)!;
+  server.routes.set(PROPOSAL_READ, async (init) => {
+    const answer = await (await read(init) as Response).json() as { proposal: object };
+    return jsonResponse({ ...answer, proposal: { ...answer.proposal, latest_acceptance_refusal: { kind: "present",
+      refusal_id: "018f0000-0000-7001-8000-000000256210",
+      correlation_id: (JSON.parse(body()) as AcceptProposalRequest).accept_proposal_input.correlation_id,
+      reason: "invalid_challenge", boundary: "challenge", command_schema: "storyos.command.accept-proposal.request.v1",
+      refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1",
+      client_contract_revision: "storyos.public.release-1.v1", security_policy_revision: "storyos.security-policy.release-1.v1",
+      limit_profile_revision: "storyos.foundation.absolute.v1",
+      challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1",
+      recorded_at: "2026-12-09T08:00:00.000Z" } } });
+  });
+  await workspace.reload();
+  await expect.poll(() => [workspace.shown().title, workspace.shown().body, cards(), buttons(RETRY.accept, "status line").length,
+    page(workspace)]).toEqual(["Chapter A", "Base\nSecond\nThird elsewhere", [FIRST_PART.operation_id], 0, READY]);
 });
 
 it.each(CONTROLS)("ends %s whose Challenge ended, and the page takes input", async (control) => {
