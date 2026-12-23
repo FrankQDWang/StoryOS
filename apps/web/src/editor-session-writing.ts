@@ -899,6 +899,7 @@ export function createEditorSessionWritingController({
     else waitingPresses = 0;
   };
   if (opened !== undefined) showBack(opened.act, opened.change, opened.blocks);
+  else if (history !== undefined) history.undoAtOpen = 0;
 
   return {
     capture(edit, origin, blocks, mark) {
@@ -933,7 +934,7 @@ export function createEditorSessionWritingController({
       });
     },
     abandonUndo: abandonHidden,
-    undoAtOpen: () => (history?.undoAtOpen ?? 0) > 0,
+    undoAtOpen: () => holds && abandonUndo === undefined,
     pressesWait: () => waitingPresses > 0,
     pressWaits(move) { waitingPresses = Math.max(0, waitingPresses + move); },
     takeWaitingPress() {

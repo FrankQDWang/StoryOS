@@ -296,11 +296,14 @@ export function createChapterHistories() {
       }
       return history;
     },
-    /** A new version of an answer closes the changes of the versions `runIds`: an Author Undo gives none of them back. */
-    versionsReplaced(runIds: readonly string[]): void {
+    /**
+     * Ends the record of each Acceptance with a card of `ends`: the page does not know the result of its Author Undo.
+     * A new version of an answer closes the cards of the version before it.
+     */
+    acceptedEnd(ends: (card: AcceptedChange["cards"][number]) => boolean): void {
       for (const { accepted } of histories.values()) {
         for (const [action, { cards }] of accepted) {
-          if (cards.some(({ sourceRunId }) => runIds.includes(sourceRunId))) accepted.delete(action);
+          if (cards.some(ends)) accepted.delete(action);
         }
       }
     },

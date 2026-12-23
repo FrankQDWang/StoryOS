@@ -73,6 +73,8 @@ export function suggest(server: Server, fields: object) {
   // An edit of the text of a candidate gives the Proposal its next Revision.
   let edited: { revision: string; texts: Readonly<Record<string, string>> } | undefined;
   let revisions = 0;
+  // The Undo of an Acceptance puts the Proposal on the Revision that it makes: `none` until the first read after it.
+  let base: string | undefined | "none";
   server.reviseCandidate = (primitives) => {
     const prior = edited;
     const { operation_id: id, candidate_text: first } = ONE.operations[0]!;
@@ -95,7 +97,8 @@ export function suggest(server: Server, fields: object) {
       const resolution = ended.get(operation.operation_id);
       return resolution === undefined ? operation : { ...operation, resolution, reservation_state: "resolved" };
     });
-    const now = edited === undefined ? {} : { revision_id: edited.revision, candidate_text: operations[0]!.candidate_text,
+    if (base === "none") base = server.texts[CHAPTER]!.revision;
+    const now = edited === undefined ? {} : { ...base === undefined ? {} : { base_authoritative_revision_id: base }, revision_id: edited.revision, candidate_text: operations[0]!.candidate_text,
       validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(edited.revision) } };
     return { ...answer, proposal: { ...answer.proposal, ...now, closure, operations,
       operation_resolution: operations[0]!.resolution, reservation_state: operations[0]!.reservation_state } };
@@ -172,6 +175,7 @@ export function suggest(server: Server, fields: object) {
     const sequence = !server.undoEdits ? {} : { author_action_sequence: server.act("acceptance", () => {
       for (const id of ids) ended.delete(id);
       // The Undo opens the Proposal again in a new Revision (`proposal_placement.rs`).
+      base = "none";
       edited = { revision: `018f0000-0000-7001-8000-0000002577${String(revisions += 1).padStart(2, "0")}`,
         texts: edited?.texts ?? {} };
       list = server.lists[CHAPTER] = edited.revision;

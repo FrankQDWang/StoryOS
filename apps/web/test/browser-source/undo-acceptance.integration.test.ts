@@ -71,9 +71,18 @@ it("shows the earlier text and the card in the frame of ⌘Z, and the buttons wo
     .toEqual([OLD, PART, WAITING, ""]);
   await heldUndo(workspace);
   expect([body(workspace), cards(), buttons(), workspace.footer()]).toEqual([OLD, PART, WAITING, ""]);
+  // The answer moves neither the caret, which is at the end of the change, nor the card.
+  const place = () => {
+    const { anchorNode, anchorOffset, isCollapsed } = getSelection()!;
+    const { top, height } = document.querySelector(".block-proposal")!.getBoundingClientRect();
+    return [anchorNode?.textContent, anchorOffset, isCollapsed, top, height];
+  };
+  const during = place();
+  expect(during.slice(0, 3)).toEqual(["Base", 4, true]);
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), serverText(workspace), buttons(), workspace.saveState(), workspace.footer()])
     .toEqual([OLD, OLD, READY, "saved", ""]);
+  expect(place()).toEqual(during);
   // 接受 of the card does it again.
   await accepted(workspace);
   expect(count(workspace, UNDO)).toBe(1);
@@ -434,4 +443,37 @@ it("does nothing at a press on another card during the wait, and refuses a lette
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), buttons(), workspace.saveState(), text(), count(workspace, AUTHOR_EDITS)])
     .toEqual([OLD, [...READY, ...READY], "saved", "First new.", 0]);
+});
+
+it("exports after the undo and the letters of the wait", async () => {
+  const workspace = await start();
+  await accepted(workspace);
+  const exported: string[] = [];
+  workspace.server.routes.set(`POST ${P}/manuscript/exports`, () => {
+    exported.push(serverText(workspace));
+    return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "No." }, 404);
+  });
+  workspace.server.hold(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  await end(2);
+  await userEvent.keyboard("ab");
+  await click("[data-export-entry]");
+  await click("[data-export-start]");
+  await expect.poll(() => document.body.textContent).toContain("正在导出…");
+  expect(exported).toEqual([]);
+  workspace.server.release(UNDO);
+  await expect.poll(() => exported[0]).toBe(`${OLD}ab`);
+});
+
+it("shows no earlier text at ⌘Z when a 拒绝 came after the 接受", async () => {
+  const workspace = await start({ ...TWO, bundle_policy: "independent" });
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [cards(), body(workspace), workspace.saveState(), workspace.shown().editable])
+    .toEqual([[OTHER_PART.operation_id], NEW, "saved", true]);
+  await click("[data-proposal-reject]");
+  await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
+  expect(await frameOfUndo(() => [body(workspace), cards()])).toEqual([NEW, []]);
+  await expect.poll(() => workspace.shown().alert).toBe("无法继续撤销：更早的操作不能撤销。");
+  expect([body(workspace), cards()]).toEqual([NEW, []]);
 });

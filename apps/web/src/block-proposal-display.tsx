@@ -81,7 +81,7 @@ export function BlockProposalDisplay({
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
   requestRecord?: ReplacedVersionsSource | undefined;
   /** The undo and redo steps of each Chapter. A decision belongs to the Chapter of its Proposal. */
-  histories?: Pick<ChapterHistories, "of" | "proposalChapters" | "versionsReplaced"> | undefined;
+  histories?: Pick<ChapterHistories, "of" | "proposalChapters" | "acceptedEnd"> | undefined;
   scope: ProjectScope;
   chapterId: string;
   authoritativeRevisionId: string;
@@ -167,7 +167,10 @@ export function BlockProposalDisplay({
   }
   const replaced = replacing ?? outcome.hidden;
   useEffect(() => {
-    if (outcome.admitted && outcome.hidden !== undefined) histories?.versionsReplaced(outcome.hidden);
+    if (outcome.admitted && outcome.hidden !== undefined) {
+      const versions = outcome.hidden;
+      histories?.acceptedEnd(({ sourceRunId }) => versions.includes(sourceRunId));
+    }
   }, [outcome]);
   // The holds of the references to the candidates that a 重新生成 hides: the Chapter of the Proposal and the count of
   // the list starts at the hold, or `ended` while the Proposal of an ended hold is still a replaced one.
@@ -1274,6 +1277,8 @@ export function BlockProposalDisplay({
       await onAccepted(true);
       return;
     }
+    // A Rejection is a Barrier: no Author Undo takes an Acceptance before it back.
+    histories?.acceptedEnd(() => true);
     historyOfProposal(response.receipt.proposal_id)?.rejected(response.receipt.proposal_id,
       response.receipt.selected_pending_operation_ids);
     settleOperations(response.receipt.proposal_id, response.receipt.proposal_revision_id,
