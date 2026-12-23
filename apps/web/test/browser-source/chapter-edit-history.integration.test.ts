@@ -470,6 +470,7 @@ it.each([["after", ["Chapter B!", "Base"]], ["before", ["Chapter B", "Basea"]]] 
   server.release(AUTHOR_EDITS);
   await expect.poll(() => [titleB(workspace), body(workspace), workspace.saveState(), workspace.footer()])
     .toEqual([title, `${text}\nSecond\nThird`, "saved", ""]);
+  expect(count(workspace, UNDO)).toBe(order === "after" ? 0 : 1);
 });
 
 it("knows that a rename went back also when a letter comes before the answer", async () => {
@@ -485,9 +486,11 @@ it("knows that a rename went back also when a letter comes before the answer", a
   await saved(workspace, "Basea\nSecondx\nThird");
   await undo();
   await saved(workspace, "Base\nSecondx\nThird");
-  // The answer closed the rename, so the next step goes at the key.
+  // The answer closed the rename, so the next step goes at the key and needs no read.
+  workspace.server.silent = (name) => name.startsWith("GET");
   await undo();
-  expect(body(workspace)).toBe("Base\nSecond\nThird");
+  await expect.poll(() => body(workspace)).toBe("Base\nSecond\nThird");
+  workspace.server.silent = () => false;
   await saved(workspace, "Base\nSecond\nThird");
   expect([titleB(workspace), count(workspace, UNDO)]).toEqual(["Chapter B", 1]);
 });

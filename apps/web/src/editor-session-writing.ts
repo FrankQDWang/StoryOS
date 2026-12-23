@@ -801,13 +801,12 @@ export function createEditorSessionWritingController({
       const act = history?.edits.act();
       return (async () => {
         await flush();
-        if (isCurrent() && history?.edits.act() !== act) return "passed";
         const reaches = !isCurrent() || await cancelEqualSaves(freeBlockId, act);
         if (!isCurrent()) return undefined;
         // An undo or a redo of the page stays the latest action, and Author Undo does not take it back.
         const stops = () => {
           if (act !== undefined) {
-            if (history!.edits.act() === act) history!.acts.drop(act);
+            history!.acts.drop(act);
             return "passed";
           }
           onFailure(new AuthorUndoUnavailableError("barrier"));
@@ -839,8 +838,10 @@ export function createEditorSessionWritingController({
             } });
           if (!isCurrent()) return undefined;
           if (settled === undefined) {
-            return read && (act !== undefined
-              || history?.ownActions.has(workspace.session.author_undo_frontier_sequence ?? "") === true) ? stops() : undefined;
+            if (!read) return undefined;
+            if (history?.edits.act() !== act) return "passed";
+            return act !== undefined || history?.ownActions.has(workspace.session.author_undo_frontier_sequence ?? "") === true
+              ? stops() : undefined;
           }
           if ("unchanged" in settled) {
             // A Challenge wait showed the projection as saving.
