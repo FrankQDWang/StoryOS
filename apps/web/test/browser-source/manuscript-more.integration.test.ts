@@ -291,6 +291,26 @@ it("has no row while an Author Undo runs, and while a step waits for the candida
   await shows(false, true);
 });
 
+it("has no row until the tree shows the undo of a rename", async () => {
+  const workspace = await start();
+  const tree = `GET ${P}/manuscript/tree`;
+  const titleB = () => element(`[data-chapter-id="${CHAPTER_B}"] [data-chapter-title]`)?.textContent;
+  await typeAtEnd("a");
+  await saved(workspace, "Basea");
+  await rename();
+  await expect.poll(() => [titleB(), workspace.saveState()]).toEqual(["Chapter B!", "saved"]);
+  await click(MORE);
+  await follows(true, false);
+  workspace.server.hold(tree);
+  await click('[data-manuscript-menu] [data-menu-row="undo"]');
+  await expect.poll(() => workspace.server.isHeld(tree)).toBe(true);
+  await shows(false, false);
+  workspace.server.release(tree);
+  await expect.poll(titleB).toBe("Chapter B");
+  await click(MORE);
+  await follows(true, false);
+});
+
 it("leaves the undo key to the open menu", async () => {
   const workspace = await start();
   await typeAtEnd("a");
