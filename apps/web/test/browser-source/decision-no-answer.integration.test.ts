@@ -64,7 +64,7 @@ it.each(CONTROLS.flatMap((control) => (["the Challenge", "the command"] as const
 
 // The page does not open the Project again at the end of a limit. The answer of the retry does it, as the answer of an
 // ordinary decision.
-it.each(CONTROLS.flatMap((control) => [[control, "with an answer"], [control, "after a time with no answer to any request"]] as const))(
+it.each(CONTROLS.flatMap((control) => [[control, "with an answer"], [control, "after a time with no answers"]] as const))(
   "gives the same page after %s %s", async (control, order) => {
     const workspace = await start(control);
     const { server } = workspace;
