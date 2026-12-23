@@ -200,8 +200,8 @@ const newOf = (change: TreeChange): NewTreeItem | undefined =>
 type WaitingRow = { sent: () => void; end: (end: WorkEnd) => void };
 /**
  * `work` gets each change as work of the page (#2342). A change that the Server did not apply leaves the tree unknown,
- * so a tree read that starts after its end is work too: `read` starts it. `begins` runs at each change, and `applied` at
- * its answer with the Author Action.
+ * so a tree read that starts after its end is work too: `read` starts it. `begins` runs at the submit of each change,
+ * also of a row that waits, and again when the change starts. `applied` runs at its answer with the Author Action.
  */
 type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void;
   applied: (action: string | null) => void };
@@ -245,6 +245,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
     waits: () => current.current.record !== undefined,
     shows: (item) => {
       const row = { ...item };
+      work?.begins();
       setWaitingRows((rows) => [...rows, row]);
       const end = work?.shown.start();
       const hide = () => { setWaitingRows((rows) => rows.filter((each) => each !== row)); };

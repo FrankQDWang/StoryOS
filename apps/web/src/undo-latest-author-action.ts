@@ -79,6 +79,8 @@ export async function undoOwnedLatestAuthorAction(options: {
   onFrontier?: (frontier: string | null | undefined) => void;
   /** True for a latest action that no Author Undo takes back: an undo or a redo of the page (ADR 0150). */
   keeps?: (frontier: string) => boolean;
+  /** The command of the Undo goes out now. */
+  onSend?: () => void;
   /** The Server answered the Undo. The read of the Editor Session after the answer did not start. */
   onAnswer?: (answer: UndoLatestAuthorActionResponse) => void;
 }): Promise<UndoLatestAuthorActionResponse | UndoUnchanged | undefined> {
@@ -166,6 +168,7 @@ async function submitUndo(
     isCurrent: () => boolean;
     challengeAdmission: ChallengeAdmissionWait;
     onChallengeWait: () => void;
+    onSend?: () => void;
   },
   frontier: string,
   expectedHead: string,
@@ -195,6 +198,7 @@ async function submitUndo(
   if (!options.isCurrent()) throw new Error("Undo view changed");
   const lost = flight.open;
   flight.open = true;
+  options.onSend?.();
   return undoLatestAuthorAction({
     baseUrl: options.baseUrl,
     projectId: options.workspace.partition.project_scope.project_id,
