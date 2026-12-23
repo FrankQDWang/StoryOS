@@ -1,5 +1,5 @@
 //! The open Author Actions of a Project: the Forward actions that no Compensation takes back
-//! (ADR 0150). The latest one is the Author Undo Frontier.
+//! (ADR 0150). A switch of the Chapter is never open, because it changes no text and no tree. The latest one is the Author Undo Frontier.
 
 use storyos_application::ProjectScope;
 
@@ -12,7 +12,7 @@ use crate::statement_cache::Client;
 /// No action from the source of a Compensation to the Compensation is open. An Author Undo takes
 /// back the latest open action, and a save takes back each open action from its source on. So the
 /// walk goes from a Compensation to the action before its source, and each Forward action that it
-/// meets is open. Each command that writes an action is Serializable and updates the counters of
+/// meets is open, but not a switch of the Chapter. Each command that writes an action is Serializable and updates the counters of
 /// the Project, so it saw each action with a lower sequence.
 ///
 /// A stored source that is not lower than its Compensation would make the walk run with no end. The
@@ -26,7 +26,16 @@ macro_rules! open_author_actions {
             "::numeric + 1
                UNION ALL
                  SELECT action.author_action_sequence, action.receipt_id,
-                        action.disposition = 'forward',
+                        action.disposition = 'forward' AND NOT EXISTS (
+                          SELECT 1 FROM storyos.domain_receipts AS switch
+                           WHERE switch.owner_user_id = ",
+            $owner,
+            "
+                             AND switch.project_id = ",
+            $project,
+            "
+                             AND switch.receipt_id = action.receipt_id
+                             AND switch.command_kind = 'setCurrentChapter'),
                         CASE WHEN action.disposition = 'forward'
                              THEN action.author_action_sequence
                              WHEN action.compensated_source_sequence

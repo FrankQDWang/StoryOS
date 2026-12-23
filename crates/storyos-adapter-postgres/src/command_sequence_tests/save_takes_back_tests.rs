@@ -567,8 +567,8 @@ async fn a_save_that_does_not_take_back_what_it_names_is_an_ordinary_edit() {
     assert_eq!(observed, expected);
 }
 
-/// The actions between an edit and its undo that write no Authoritative Commit: a Rejection, a
-/// Withdrawal, and a switch of the Chapter and back.
+/// The actions between an edit and its undo that write no Authoritative Commit: a Rejection and a
+/// Withdrawal.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_save_does_not_take_back_an_action_with_no_commit() {
@@ -576,19 +576,8 @@ async fn a_save_does_not_take_back_an_action_with_no_commit() {
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     let mut expected = Vec::new();
-    for (case, base) in [
-        ("a Rejection", 0xf0d0),
-        ("a Withdrawal", 0xf0e0),
-        ("a switch of the Chapter", 0xf0f0),
-    ] {
-        let (mut page, between, letter) = if case == "a switch of the Chapter" {
-            let (mut page, chapter_b) = Page::open(&store, &admin, base).await;
-            let (letter, _) = page.save((0, 0, "a"), None).await;
-            let chapter_a = page.chapter_id.clone();
-            page.switch(&chapter_a, &chapter_b).await;
-            page.switch(&chapter_b, &chapter_a).await;
-            (page, 2, letter)
-        } else {
+    for (case, base) in [("a Rejection", 0xf0d0), ("a Withdrawal", 0xf0e0)] {
+        let (mut page, letter) = {
             let mut proposal = one_operation_proposal(&store, &admin, base).await;
             let mut page = Page::beside_candidate(&store, &admin, &proposal, base);
             let (letter, _) = page.save((0, 0, "a"), None).await;
@@ -615,14 +604,37 @@ async fn a_save_does_not_take_back_an_action_with_no_commit() {
             } else {
                 withdraw(&store, &admin, &proposal, suffix).await;
             }
-            (page, 1, letter)
+            (page, letter)
         };
-        assert_eq!(page.frontier().await, Some(letter + between), "{case}");
+        assert_eq!(page.frontier().await, Some(letter + 1), "{case}");
         let (sequence, frontier) = page.save((0, 1, ""), Some(letter)).await;
         observed.push((case, page.action(sequence).await, frontier));
         expected.push((case, forward(), Some(sequence)));
     }
     assert_eq!(observed, expected);
+}
+
+/// The author types a letter, looks at another Chapter, and comes back. The switches are no open
+/// actions, so the save takes the letter back, and the next Author Undo reaches the action before it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_takes_back_an_edit_from_before_a_switch_of_the_chapter() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (mut page, chapter_b) = Page::open(&store, &admin, 0xf0f0).await;
+    let volume = page.create_volume().await;
+    let (letter, _) = page.save((0, 0, "a"), None).await;
+    let chapter_a = page.chapter_id.clone();
+    page.switch(&chapter_a, &chapter_b).await;
+    page.switch(&chapter_b, &chapter_a).await;
+    assert_eq!(page.frontier().await, Some(letter));
+
+    let (taken_back, frontier) = page.save((0, 1, ""), Some(letter)).await;
+    assert_eq!(
+        (taken_back, page.action(taken_back).await, frontier),
+        (letter + 3, compensation(letter), Some(volume))
+    );
+    assert_eq!(page.author_undo().await, volume);
 }
 
 /// A stored source that is not lower than its Compensation cannot come from a command. The read
