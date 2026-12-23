@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { recordPages } from "./at-click-support.ts";
-import { AUTHOR_EDITS, CHALLENGE, P, PROPOSAL, openProposals, openWorkspace, suggestBlockEdit, useArrivalWorkspace,
+import { AUTHOR_EDITS, CHALLENGE, P, PROPOSAL, UNDO, openProposals, openWorkspace, suggestBlockEdit, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -114,6 +114,28 @@ it.each([
   await expect.poll(() => workspace.server.editRequests.length).toBe(1);
   await expect.poll(workspace.saveState).toBe("saved");
   expect(pages.stop()).toEqual([{ count: 1, unavailable: false }]);
+});
+
+// Issue 2555 made this key start Author Undo from the page body.
+it("keeps the card through ⌘Z on the page body during a save, and undoes the letter after the save", async () => {
+  const workspace = await withCards("one candidate", (server) => { server.undoEdits = true; });
+  const { server } = workspace;
+  server.holdAnswer(AUTHOR_EDITS);
+  const before = cards();
+  const pages = recordPages(cards);
+  await typeLetter(workspace);
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  (document.activeElement as HTMLElement).blur();
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  expect([document.activeElement, document.body.textContent?.includes("正在撤销…"), paragraph(2).textContent,
+    server.requests.includes(UNDO), pages.stop()]).toEqual([document.body, true, "Thirdx", false, [before]]);
+  const after = recordPages(() => { const { count, unavailable } = cards(); return { count, unavailable }; });
+  server.release(AUTHOR_EDITS);
+  await expect.poll(() => [paragraph(2)?.textContent, workspace.saveState()]).toEqual(["Third", "saved"]);
+  await expect.poll(() => button("accept")).not.toBeNull();
+  const edits = server.requests.filter((name) => name === AUTHOR_EDITS || name === UNDO);
+  expect([edits, server.texts[CHAPTER]!.body, after.stop()])
+    .toEqual([[AUTHOR_EDITS, UNDO], "Base\nSecond\nThird", [{ count: 1, unavailable: false }]]);
 });
 
 // A card that takes no decision has no buttons.
