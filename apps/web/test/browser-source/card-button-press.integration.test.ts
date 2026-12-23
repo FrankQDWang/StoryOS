@@ -254,7 +254,7 @@ describe("the card of the editor", () => {
     const editor = editors[0]!;
     const reject = dom.querySelector<HTMLButtonElement>("button[data-proposal-reject]")!;
     reject.focus();
-    for (const next of [{ inputRefused: true }, { earlierBase: true, revisionId: R2 }, { retryPending: true, eligible: false },
+    for (const next of [{ inputRefused: "请先接受或拒绝。" }, { earlierBase: true, revisionId: R2 }, { retryPending: true, eligible: false },
       { eligible: false, candidateEditable: false }, { retryRejection: true, conditionKind: "absent" },
       { withdrawEligible: true, copyEligible: true, eligible: false }, { text: "Another text.", revisionId: R3 }, {}]) {
       projectBlockProposals(editor, [candidate(next)]);

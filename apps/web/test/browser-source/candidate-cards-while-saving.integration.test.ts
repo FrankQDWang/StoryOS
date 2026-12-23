@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { recordPages } from "./at-click-support.ts";
-import { AUTHOR_EDITS, CHALLENGE, P, PROPOSAL, UNDO, openProposals, openWorkspace, suggestBlockEdit, useArrivalWorkspace,
+import { AUTHOR_EDITS, P, PROPOSAL, SESSION_READ, UNDO, openProposals, openWorkspace, suggestBlockEdit, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -31,15 +31,23 @@ const OPERATION = proposalFixture.proposal.operations[0]!;
 const CANDIDATE = OPERATION.candidate_text;
 const UNAVAILABLE = "候选文字暂不可用，请检查当前章节和正文。";
 const NOT_SAVED = "稿件还没有保存好，这次没有执行。";
+const NOT_CHANGED = "稿件还没有保存好，这次没有修改。";
+/** The note of a Proposal on an earlier base. Its line moves the text below it (issue 2565). */
+const EARLIER_BASE = "[data-proposal-earlier-base]";
 const CONDITION = "018f0000-0000-7001-8000-000000256102";
 const REF: string = "proposal_recovery_conflict_ref";
 const WORKSPACE = { partition: { project_scope: { owner_user_id: OWNER, project_id: PROJECT } },
   session: { base_snapshot: { chapter_id: CHAPTER } } };
 
+const PARTS = [OPERATION, { ...OPERATION, operation_id: "018f0000-0000-7001-8000-000000256101",
+  manuscript_block_id: SECOND }];
 const CARDS = {
   "one candidate": {},
-  "two candidates": { bundle_policy: "independent", operations: [OPERATION,
-    { ...OPERATION, operation_id: "018f0000-0000-7001-8000-000000256101", manuscript_block_id: SECOND }] },
+  "two candidates": { bundle_policy: "independent", operations: PARTS },
+  "an atomic Proposal": { bundle_policy: "atomic", operations: PARTS },
+  // The Block of the second part is not in the Chapter, so that part has only a button 拒绝 with no card.
+  "a part with no paragraph": { bundle_policy: "independent", operations: [OPERATION,
+    { ...PARTS[1], manuscript_block_id: "018f0000-0000-7001-8000-000000256104" }] },
   "a removal": { operations: [{ ...OPERATION, operation_kind: "removal", candidate_text: "", explanation: "Too long." }] },
   // Its card has the button 撤回.
   "a recovery conflict": { condition_refs: [CONDITION],
@@ -52,14 +60,17 @@ const button = (control: string) => document.querySelector<HTMLButtonElement>(`b
 const paragraph = (index: number) =>
   document.querySelectorAll<HTMLElement>("[data-manuscript-editor] > :is(p, h1)")[index]!;
 
-async function withCards(card: keyof typeof CARDS, prepare: (server: Server) => void = () => {}) {
+/** The fields of the Proposal of `card`. The fixture names its own Block, which is the first paragraph here. */
+function fieldsOf(card: keyof typeof CARDS) {
   const fields = structuredClone(CARDS[card]) as { operations?: { manuscript_block_id: string }[] };
-  // The fixture names its own Block, which is the first paragraph here.
   if (fields.operations !== undefined) fields.operations[0]!.manuscript_block_id = BLOCK;
+  return fields;
+}
+async function withCards(card: keyof typeof CARDS, prepare: (server: Server) => void = () => {}) {
   const workspace = await openWorkspace((server) => {
     server.acceptEdits = true;
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Base\nSecond\nThird", blocks: blocksOf("Base") };
-    suggestBlockEdit(server, fields);
+    suggestBlockEdit(server, fieldsOf(card));
     prepare(server);
   });
   await expect.poll(() => button(card === "a recovery conflict" ? "withdraw" : "reject")).not.toBeNull();
@@ -70,27 +81,32 @@ async function withCards(card: keyof typeof CARDS, prepare: (server: Server) => 
 const cards = () => ({ count: document.querySelectorAll("[data-manuscript-editor] .proposal-actions").length,
   top: Math.round(paragraph(2).getBoundingClientRect().top),
   unavailable: document.body.textContent?.includes(UNAVAILABLE) });
+/** The buttons of the cards and of the status line, in order. */
+const buttons = () => [...document.querySelectorAll("button")].map(({ textContent }) => textContent ?? "")
+  .filter((text) => ["接受", "拒绝", "撤回", "复制"].some((word) => text.includes(word)));
+const sent = ({ server }: Workspace, name: string) => server.requests.filter((item) => item === name).length;
 const typeLetter = async (workspace: Workspace, letter = "x") => {
   await userEvent.keyboard(letter);
   await expect.poll(() => paragraph(2).textContent).toContain(letter);
   await expect.poll(workspace.saveState).not.toBe("saved");
 };
 
-it.each(["one candidate", "two candidates", "a removal"] as const)(
-  "keeps the card of %s and the line of the author from a letter in another paragraph until the end of a slow save",
-  async (card) => {
+it.each(["one candidate", "two candidates", "an atomic Proposal", "a part with no paragraph", "a removal"] as const)(
+  "keeps the card of %s and the line of the author from a letter in another paragraph through a slow save", async (card) => {
     const workspace = await withCards(card);
     workspace.server.holdAnswer(AUTHOR_EDITS);
     const before = cards();
-    const pages = recordPages(cards);
+    const pages = recordPages(() => ({ ...cards(), note: document.querySelector(EARLIER_BASE) !== null }));
     await typeLetter(workspace);
     await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
-    expect(pages.stop()).toEqual([before]);
-    expect(before).toMatchObject({ count: card === "two candidates" ? 2 : 1, unavailable: false });
-    const after = recordPages(() => { const { count, unavailable } = cards(); return { count, unavailable }; });
     workspace.server.release(AUTHOR_EDITS);
     await expect.poll(workspace.saveState).toBe("saved");
-    expect(after.stop()).toEqual([{ count: before.count, unavailable: false }]);
+    await expect.poll(() => document.querySelector(EARLIER_BASE)).not.toBeNull();
+    const shown = pages.stop();
+    expect(before).toMatchObject({ count: ["two candidates", "an atomic Proposal"].includes(card) ? 2 : 1 });
+    // Only the note moves the line.
+    expect(shown.filter(({ note }) => !note)).toEqual([{ ...before, note: false }]);
+    expect(shown.filter(({ count }) => count !== before.count)).toEqual([]);
   });
 
 it.each([
@@ -138,86 +154,135 @@ it("keeps the card through ⌘Z on the page body during a save, and undoes the l
     .toEqual([[AUTHOR_EDITS, UNDO], "Base\nSecond\nThird", [{ count: 1, unavailable: false }]]);
 });
 
-// A card that takes no decision has no buttons.
-it("keeps the card with no buttons in 需要处理", async () => {
-  const workspace = await withCards("one candidate", (server) => { server.editRefusal = "target_mismatch"; });
+it.each([
+  ["one candidate", []], ["a recovery conflict", ["复制"]],
+] as const)("keeps the card of %s in 需要处理 with no decision button, also after a reload", async (card, left) => {
+  const workspace = await withCards(card, (server) => { server.editRefusal = "target_mismatch"; });
   const before = cards();
   await userEvent.keyboard("x");
   await expect.poll(workspace.saveState).toBe("needs_attention");
-  await expect.poll(() => [button("accept"), button("reject")]).toEqual([null, null]);
+  await expect.poll(buttons).toEqual(left);
   expect(cards()).toEqual(before);
+  await workspace.reload();
+  await expect.poll(() => [workspace.saveState(), cards().count]).toEqual(["needs_attention", 1]);
+  await expect.poll(() => workspace.server.answered.filter((name) => name === `GET ${P}/proposals/${PROPOSAL}`).length)
+    .toBeGreaterThan(1);
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  expect(buttons()).toEqual(left);
 });
 
 // The candidate of a Run can come after the author typed in its paragraph, and before the save of that text.
-it("shows no card beside a paragraph that has unsaved text", async () => {
+it.each([
+  ["one candidate", 0, 1], ["an atomic Proposal", 1, 2], ["two candidates", 1, 2],
+] as const)("shows no card of %s while the paragraph %i of one part has unsaved text", async (card, typedIn, count) => {
   const workspace = await openWorkspace((server) => {
     server.acceptEdits = true;
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Base\nSecond\nThird", blocks: blocksOf("Base") };
-    suggestBlockEdit(server);
+    suggestBlockEdit(server, fieldsOf(card));
     server.hold(openProposals(CHAPTER));
   });
   workspace.server.holdAnswer(AUTHOR_EDITS);
-  await applyTrustedInput({ operation: "click_block_end", block: 0 });
+  await applyTrustedInput({ operation: "click_block_end", block: typedIn });
   await userEvent.keyboard("x");
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
   workspace.server.release(openProposals(CHAPTER));
   await expect.poll(() => cards()).toMatchObject({ count: 0, unavailable: true });
+  expect(buttons()).toEqual([]);
   workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => cards()).toMatchObject({ count: 1, unavailable: false });
+  await expect.poll(() => cards()).toMatchObject({ count, unavailable: false });
+});
+
+it("shows the 拒绝 of a part with no paragraph only while the whole Chapter is saved", async () => {
+  const workspace = await withCards("a part with no paragraph");
+  await expect.poll(buttons).toEqual(["接受", "拒绝", "拒绝"]);
+  workspace.server.holdAnswer(AUTHOR_EDITS);
+  await typeLetter(workspace);
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  expect(buttons()).toEqual(["接受", "拒绝"]);
+  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(buttons).toEqual(["接受", "拒绝", "拒绝"]);
+});
+
+const LATER = { revision_id: "018f0000-0000-7001-8000-000000256105", candidate_text: "Later text.",
+  operations: [{ ...OPERATION, manuscript_block_id: BLOCK, candidate_text: "Later text." }] };
+it("shows the later candidate of a Run that came during the save, with the card on the page all the time", async () => {
+  const workspace = await withCards("one candidate");
+  const { server } = workspace;
+  server.holdAnswer(AUTHOR_EDITS);
+  await typeLetter(workspace);
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  const pages = recordPages(() => [cards().count, document.querySelector(".block-proposal-text")?.textContent]);
+  suggestBlockEdit(server, LATER);
+  server.lists[CHAPTER] = LATER.revision_id;
+  server.release(AUTHOR_EDITS);
+  await expect.poll(() => document.querySelector(".block-proposal-text")?.textContent).toBe("Later text.");
+  expect(pages.stop()).toEqual([[1, CANDIDATE], [1, "Later text."]]);
 });
 
 const DECISIONS = [["accept", "acceptances"], ["reject", "rejections"], ["withdraw", "withdrawals"]] as const;
-type Command = { path: string; head: string; server: string };
+type Command = { path: string; head: string; server: string; parts: number };
 
-/** Answers each decision as the Server does when the command names the Chapter Head of the Server. */
-function answers(server: Server, commands: Command[]) {
+/** Applies each decision, and gives the Chapter Head that its command names and the one of the fake Server. */
+function answers(server: Server, commands: Command[], card: keyof typeof CARDS = "one candidate") {
   for (const [, path] of DECISIONS) {
     server.routes.set(`POST ${P}/proposals/${PROPOSAL}/${path}`, async (init) => {
       const body = String(init?.body);
       const input = Object.values(JSON.parse(body) as Record<string, unknown>).find((value) =>
-        typeof value === "object") as { expected_authoritative_revision_id?: string; expected_target_revisions?: string[] };
+        typeof value === "object") as { expected_authoritative_revision_id?: string; expected_target_revisions?: string[];
+        selected_operation_ids?: string[]; selected_pending_operation_ids?: string[] };
       commands.push({ path, server: server.texts[CHAPTER]!.revision,
-        head: input.expected_authoritative_revision_id ?? input.expected_target_revisions![0]! });
+        head: input.expected_authoritative_revision_id ?? input.expected_target_revisions![0]!,
+        parts: (input.selected_operation_ids ?? input.selected_pending_operation_ids ?? []).length });
       const key = new Headers(init?.headers).get("idempotency-key") ?? "";
-      if (path === "rejections") {
-        Reflect.deleteProperty(server.lists, CHAPTER);
-        return jsonResponse(await rejectionAnswer(body, key, WORKSPACE, PROPOSAL));
-      }
+      Reflect.deleteProperty(server.lists, CHAPTER);
+      if (path === "rejections") return jsonResponse(await rejectionAnswer(body, key, WORKSPACE, PROPOSAL));
       if (path === "withdrawals") {
-        Reflect.deleteProperty(server.lists, CHAPTER);
         return jsonResponse(await withdrawalAnswer(body, key, WORKSPACE,
           { ...proposalFixture.proposal, proposal_id: PROPOSAL }, "valid"));
       }
-      Reflect.deleteProperty(server.lists, CHAPTER);
       // The Acceptance moves the Chapter to a new Revision and a new Snapshot.
       server.editElsewhere(CHAPTER);
-      const blocks = blocksOf(CANDIDATE).map((block) => block.manuscript_block_id === THIRD
-        ? { ...block, text: "Thirdx" } : block);
+      const changed = card === "an atomic Proposal" ? [BLOCK, SECOND] : [BLOCK];
+      const blocks = server.texts[CHAPTER]!.blocks!
+        .filter((block) => card !== "a removal" || block.manuscript_block_id !== BLOCK)
+        .map((block) => changed.includes(block.manuscript_block_id) ? { ...block, text: CANDIDATE } : block);
       server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: blocks.map(({ text }) => text).join("\n") };
-      return jsonResponse(await acceptanceAnswer(body, key, WORKSPACE, PROPOSAL, { kind: "applied",
+      const state = await server.sessionState();
+      const { project_activity_position: position } = state.base_snapshot;
+      return jsonResponse({ ...await acceptanceAnswer(body, key, WORKSPACE, PROPOSAL, { kind: "applied",
+        ...{ project_activity_position: position, author_action_sequence: position },
         authoritative_commit_id: "018f0000-0000-7001-8000-000000256103",
         authoritative_revision: { revision_id: server.texts[CHAPTER]!.revision, body: server.texts[CHAPTER]!.body,
-          blocks: blocks.map((block) => ({ ...block, block_kind: "paragraph" })) } as { revision_id: string } }));
+          blocks: blocks.map((block) => ({ ...block, block_kind: "paragraph" })) } as { revision_id: string } }),
+      editor_session_state: state });
     });
   }
 }
 
-it.each(DECISIONS)("names the Chapter Head after the save in the command of a click on %s during the save", async (
-  control, path) => {
+it.each([
+  ...DECISIONS.map(([control, path]) => [control, control === "withdraw" ? "a recovery conflict" : "one candidate", path] as const),
+  ["accept", "an atomic Proposal", "acceptances"], ["reject", "an atomic Proposal", "rejections"],
+  ["accept", "a removal", "acceptances"], ["reject", "a removal", "rejections"],
+] as const)("names the Chapter Head after the save in the command of a click on %s of %s during the save", async (
+  control, card, path) => {
   const commands: Command[] = [];
-  const workspace = await withCards(control === "withdraw" ? "a recovery conflict" : "one candidate",
-    (server) => { answers(server, commands); });
-  const atClick = workspace.server.texts[CHAPTER]!.revision;
-  workspace.server.holdAnswer(AUTHOR_EDITS);
+  const workspace = await withCards(card, (server) => { answers(server, commands, card); });
+  const { server } = workspace;
+  const atClick = server.texts[CHAPTER]!.revision;
+  server.holdAnswer(AUTHOR_EDITS);
   await typeLetter(workspace);
   await userEvent.click(button(control)!);
-  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
   expect(commands).toEqual([]);
-  workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => commands.length).toBe(1);
-  expect(commands).toEqual([{ path, head: commands[0]!.server, server: commands[0]!.server }]);
+  server.release(AUTHOR_EDITS);
+  await expect.poll(() => server.answered.includes(`POST ${P}/proposals/${PROPOSAL}/${path}`)).toBe(true);
+  expect(commands).toEqual([{ path, head: commands[0]!.server, server: commands[0]!.server,
+    parts: control === "withdraw" ? 0 : card === "an atomic Proposal" ? 2 : 1 }]);
   expect(commands[0]!.head).not.toBe(atClick);
-  await expect.poll(() => [button(control), paragraph(2).textContent]).toEqual([null, "Thirdx"]);
+  // The page after the end of the decision: the decided text of the fake Server, no card, and an editor for input.
+  await expect.poll(() => [workspace.shown().editable, workspace.saveState(), document.querySelectorAll(".proposal-actions").length,
+    workspace.shown().body]).toEqual([true, "saved", 0, server.texts[CHAPTER]!.body]);
+  expect(server.texts[CHAPTER]!.body).toContain("Thirdx");
 });
 
 it("shows the accepted text from the click on 接受 through the save and the answer", async () => {
@@ -229,45 +294,48 @@ it("shows the accepted text from the click on 接受 through the save and the an
   const first = () => [...paragraph(0)?.childNodes ?? []].filter((node) => !(node instanceof HTMLElement
     && node.classList.contains("held-block-hidden"))).map((node) => node.textContent).join("");
   const pages = recordPages(first);
+  const reads = sent(workspace, SESSION_READ);
   await userEvent.click(button("accept")!);
   await expect.poll(first).toBe(CANDIDATE);
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(() => commands.length).toBe(1);
   await expect.poll(() => [paragraph(0).textContent, workspace.saveState()]).toEqual([CANDIDATE, "saved"]);
+  await expect.poll(() => workspace.shown().editable).toBe(true);
   expect(pages.stop()).toEqual(["Base", CANDIDATE]);
+  // The page took the state of the answer, and read no Editor Session.
+  expect(sent(workspace, SESSION_READ)).toBe(reads);
 });
 
-it.each(DECISIONS)("sends no command for a click on %s when the text of the Chapter cannot be saved", async (
-  control) => {
+const status = () => document.querySelector(`[data-proposal-decision="${PROPOSAL}"]`)?.textContent ?? "";
+const cardOf = (control: string) => control === "withdraw" ? "a recovery conflict" as const : "one candidate" as const;
+
+// After `x` and Backspace the text of the page is the saved one again, but the Server can have the `x`.
+it.each(DECISIONS.flatMap(([control]) => [[control, "x"], [control, "x{Backspace}"]] as const))(
+  "sends no command for a click on %s after %s when the text of the Chapter cannot be saved", async (control, keys) => {
+    const commands: Command[] = [];
+    const workspace = await withCards(cardOf(control),
+      (server) => { answers(server, commands); server.refuse.add(AUTHOR_EDITS); });
+    await userEvent.keyboard(keys);
+    await expect.poll(workspace.saveState).toBe("saving");
+    await userEvent.click(button(control)!);
+    await expect.poll(status).toContain(NOT_SAVED);
+    await expect.poll(() => button(control)?.disabled).toBe(false);
+    expect([commands, paragraph(0).textContent, paragraph(2).textContent])
+      .toEqual([[], "Base", keys === "x" ? "Thirdx" : "Third"]);
+  });
+
+const candidate = () => document.querySelector<HTMLElement>(".block-proposal-text")!;
+it("names the candidate text when only its save fails", async () => {
   const commands: Command[] = [];
-  const workspace = await withCards(control === "withdraw" ? "a recovery conflict" : "one candidate",
+  const workspace = await withCards("one candidate",
     (server) => { answers(server, commands); server.refuse.add(AUTHOR_EDITS); });
-  await typeLetter(workspace);
-  await userEvent.click(button(control)!);
-  await expect.poll(() => document.querySelector(`[data-proposal-decision="${PROPOSAL}"]`)?.textContent)
-    .toContain(NOT_SAVED);
-  await expect.poll(() => button(control)?.disabled).toBe(false);
-  expect([commands, paragraph(0).textContent, paragraph(2).textContent]).toEqual([[], "Base", "Thirdx"]);
-});
-
-// The text of the Chapter is saved, and the candidate is not: the sentence names the candidate.
-it("names the candidate text when only its save fails after the save of the Chapter", async () => {
-  const commands: Command[] = [];
-  const workspace = await withCards("one candidate", (server) => { answers(server, commands); });
-  workspace.server.holdAnswer(AUTHOR_EDITS);
-  await typeLetter(workspace);
-  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
-  const candidate = document.querySelector<HTMLElement>(".block-proposal-text")!;
-  await userEvent.click(candidate);
+  await userEvent.click(candidate());
   await userEvent.keyboard("c");
-  await expect.poll(() => candidate.textContent).toHaveLength(CANDIDATE.length + 1);
-  const sentences = recordPages(() =>
-    document.querySelector(`[data-proposal-decision="${PROPOSAL}"]`)?.textContent ?? "");
+  await expect.poll(() => candidate().textContent).toHaveLength(CANDIDATE.length + 1);
+  const sentences = recordPages(status);
   await userEvent.click(button("accept")!);
-  await expect.poll(() => cards().count).toBe(0);
-  workspace.server.refuse.add(AUTHOR_EDITS);
-  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(() => sent(workspace, AUTHOR_EDITS)).toBe(1);
   await expect.poll(() => button("accept")).not.toBeNull();
   // The page then opens the Project again, and the sentence goes with the earlier page.
   expect(sentences.stop().filter((text) => text.includes("请先保存候选文字。") || text.includes(NOT_SAVED)))
@@ -275,7 +343,26 @@ it("names the candidate text when only its save fails after the save of the Chap
   expect(commands).toEqual([]);
 });
 
-const candidate = () => document.querySelector<HTMLElement>(".block-proposal-text")!;
+it.each(DECISIONS)("starts no %s while an Author Undo waits for the save, and one after its end", async (control, path) => {
+  const commands: Command[] = [];
+  const workspace = await withCards(cardOf(control), (server) => { answers(server, commands); server.undoEdits = true; });
+  const { server } = workspace;
+  server.holdAnswer(AUTHOR_EDITS);
+  await typeLetter(workspace);
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await expect.poll(() => document.body.textContent).toContain("正在撤销…");
+  await userEvent.click(button(control)!);
+  server.release(AUTHOR_EDITS);
+  await expect.poll(() => [paragraph(2)?.textContent, workspace.saveState(), sent(workspace, UNDO)])
+    .toEqual(["Third", "saved", 1]);
+  await expect.poll(() => document.body.textContent).not.toContain("正在撤销…");
+  await expect.poll(() => button(control)?.disabled).toBe(false);
+  expect(commands).toEqual([]);
+  await userEvent.click(button(control)!);
+  await expect.poll(() => commands).toMatchObject([{ path, head: server.texts[CHAPTER]!.revision }]);
+});
+
 /** The text of the manuscript before the caret, for the place of a composition. */
 function offsetOfCaret() {
   const selection = getSelection()!;
@@ -285,96 +372,66 @@ function offsetOfCaret() {
   selection.collapse(node, offset);
   return at;
 }
-const INPUTS: Record<string, { text: string; type: () => Promise<unknown> }> = {
-  "two letters": { text: "QQ", type: () => userEvent.keyboard("QQ") },
-  "a composition": { text: "中", type: async () => {
+const INPUTS: Record<string, () => Promise<unknown>> = {
+  "two letters": () => userEvent.keyboard("QQ"),
+  "Backspace": () => userEvent.keyboard("{Backspace}"),
+  "a composition": async () => {
     const at = offsetOfCaret();
     await applyImeComposition({ text: "zhong", replacementStart: at, replacementEnd: at, selectionStart: 5,
       selectionEnd: 5 });
     await applyTrustedInput({ operation: "insert_text", text: "中" });
-  } },
-  "a paste": { text: "PASTE", type: async () => {
+  },
+  "a paste": async () => {
     const clipboardData = new DataTransfer();
     clipboardData.setData("text/plain", "PASTE");
     candidate().dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-  } },
+  },
 };
-/** Types in Third, then puts an input in the candidate. Gives the candidate text that the page then shows. */
-async function inBoth(workspace: Workspace, input: string, sent: boolean) {
-  await typeLetter(workspace);
-  if (sent) await expect.poll(() => workspace.server.editRequests.length > 0 || workspace.server.editKeys.size > 0).toBe(true);
-  await userEvent.click(candidate());
-  await INPUTS[input]!.type();
-  await expect.poll(() => candidate().textContent).toContain(INPUTS[input]!.text);
-  return candidate().textContent;
-}
-/** The target, the Chapter Head, and the Proposal heads of each Author Edit. */
-const sentEdits = (server: Server) => server.editRequests.map((edit) => ({
-  to: edit.proposal_target == null ? "text" : "candidate", head: edit.expected_authoritative_revision_id,
-  proposals: edit.expected_proposal_head_revision_ids }));
-
-it.each([
-  ["two letters", true], ["a composition", true], ["a paste", true], ["a composition", false], ["a paste", false],
-] as const)("keeps %s in the candidate during the save of the text, and sends it on the saved Chapter (sent: %s)", async (
-  input, sent) => {
-  const workspace = await withCards("one candidate");
-  const { server } = workspace;
-  const revisions = [server.texts[CHAPTER]!.revision, server.proposal!.revision_id];
-  server.holdAnswer(AUTHOR_EDITS);
-  const shown = await inBoth(workspace, input, sent);
-  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
-  expect(sentEdits(server)).toEqual([{ to: "text", head: revisions[0], proposals: [] }]);
-  server.release(AUTHOR_EDITS);
-  await expect.poll(workspace.saveState).toBe("saved");
-  expect(sentEdits(server).slice(1)).toEqual([
-    { to: "candidate", head: server.texts[CHAPTER]!.revision, proposals: [revisions[1]] }]);
-  expect(server.texts[CHAPTER]!.revision).not.toBe(revisions[0]);
-  expect([server.proposal!.candidate_text, candidate().textContent, server.texts[CHAPTER]!.body])
-    .toEqual([shown, shown, "Base\nSecond\nThirdx"]);
-});
-
-it("keeps the input in the candidate with no network, and sends it after the text at the next open", async () => {
-  const workspace = await withCards("one candidate");
-  const { server } = workspace;
-  server.refuse.add(CHALLENGE);
-  const shown = await inBoth(workspace, "a paste", false);
-  await expect.poll(workspace.saveState).toBe("needs_attention");
-  expect([server.editRequests, candidate().textContent]).toEqual([[], shown]);
-  server.refuse.delete(CHALLENGE);
-  await workspace.reload();
-  await expect.poll(workspace.saveState).toBe("saved");
-  expect(sentEdits(server).map(({ to }) => to)).toEqual(["text", "candidate"]);
-  expect([server.proposal!.candidate_text, server.texts[CHAPTER]!.body]).toEqual([shown, "Base\nSecond\nThirdx"]);
-});
-
-it("sends the input in the candidate after the outcome of a save of the text whose answer was lost", async () => {
-  const workspace = await withCards("one candidate", (server) => { server.lostEdits = 1; });
-  const { server } = workspace;
-  server.holdAnswer(AUTHOR_EDITS);
-  const shown = await inBoth(workspace, "two letters", true);
-  server.release(AUTHOR_EDITS);
-  await expect.poll(workspace.saveState).toBe("saved");
-  expect(sentEdits(server)).toMatchObject([{ to: "text" }, { to: "candidate", head: server.texts[CHAPTER]!.revision }]);
-  expect([server.proposal!.candidate_text, server.texts[CHAPTER]!.body]).toEqual([shown, "Base\nSecond\nThirdx"]);
-});
-
-// The group of the text ended other than applied, so the client sends no input that follows it.
-it.each([
-  ["refuses it", (server: Server) => { server.editRefusal = "target_mismatch"; }],
-  ["never got it", (server: Server) => { server.refuse.add(AUTHOR_EDITS); server.outcomes = "rejected"; }],
-  ["needs a reconfirmation", (server: Server) => { server.reconfirmEdits = true; }],
-] as [string, (server: Server) => void][])(
-  "keeps the input in the candidate on the page and after a reload when the Server %s", async (_end, fail) => {
-    const workspace = await withCards("one candidate", fail);
+const reason = () => document.querySelector("[data-proposal-input-refused]")?.textContent;
+it.each(Object.keys(INPUTS).flatMap((input) => [[input, "before"], [input, "after"]] as const))(
+  "refuses %s in the candidate with a sentence %s the text of the Chapter went out, and takes input after the save",
+  async (input, order) => {
+    const workspace = await withCards("one candidate");
     const { server } = workspace;
-    server.hold(AUTHOR_EDITS);
-    const shown = await inBoth(workspace, "two letters", false);
-    await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+    // With no idle timer, the text of the Chapter does not go out.
+    if (order === "before") workspace.stopIdle();
+    server.holdAnswer(AUTHOR_EDITS);
+    await typeLetter(workspace);
+    if (order === "after") await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+    await userEvent.click(candidate());
+    const top = cards().top;
+    await INPUTS[input]!();
+    await expect.poll(reason).toBe(NOT_CHANGED);
+    expect([candidate().textContent, paragraph(2).textContent, cards().top, sent(workspace, AUTHOR_EDITS),
+      document.querySelector(".editor-announcement")?.textContent])
+      .toEqual([CANDIDATE, "Thirdx", top, order === "after" ? 1 : 0, NOT_CHANGED]);
+    if (order === "before") {
+      expect(workspace.runIdle()).toBe(true);
+      await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+    }
     server.release(AUTHOR_EDITS);
-    await expect.poll(workspace.saveState).toBe("needs_attention");
-    expect([candidate().textContent, paragraph(2).textContent]).toEqual([shown, "Thirdx"]);
-    await workspace.reload();
-    await expect.poll(() => document.querySelector(".block-proposal-text")?.textContent).toBe(shown);
-    expect([workspace.saveState(), paragraph(2).textContent, sentEdits(server).filter(({ to }) => to === "candidate")])
-      .toEqual(["needs_attention", "Thirdx", []]);
+    await expect.poll(workspace.saveState).toBe("saved");
+    expect([server.texts[CHAPTER]!.body, server.editRequests.length, reason()]).toEqual(["Base\nSecond\nThirdx", 1,
+      NOT_CHANGED]);
+    // The next input is taken, and the sentence goes. The network holds its save.
+    server.hold(AUTHOR_EDITS);
+    await userEvent.click(candidate());
+    await userEvent.keyboard("c");
+    await expect.poll(() => [candidate().textContent.length, reason()]).toEqual([CANDIDATE.length + 1, undefined]);
   });
+
+it("shows the reason of the latest refused input on the card", async () => {
+  const workspace = await withCards("one candidate");
+  workspace.server.holdAnswer(AUTHOR_EDITS);
+  await typeLetter(workspace);
+  await userEvent.click(candidate());
+  await userEvent.keyboard("Q");
+  await expect.poll(reason).toBe(NOT_CHANGED);
+  await applyTrustedInput({ operation: "click_block_end", block: 0 });
+  await userEvent.keyboard("Q");
+  await expect.poll(reason).toBe("请先接受或拒绝。");
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(workspace.saveState).toBe("saved");
+  expect([candidate().textContent, paragraph(0).textContent]).toEqual([CANDIDATE, "Base"]);
+});

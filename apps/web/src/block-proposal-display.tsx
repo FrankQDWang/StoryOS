@@ -10,7 +10,7 @@ import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection, DecisionTarget } from "./block-proposal-decoration.ts";
 import type { HeldBlock } from "./accepted-at-click.ts";
 import type { OpenCandidate } from "./candidate-input-rule.ts";
-import { paragraphsEqual, type ManuscriptParagraph } from "./manuscript-doc.ts";
+import { paragraphsEqual } from "./manuscript-doc.ts";
 import { editorParagraphs } from "./chapter-copies.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
@@ -51,10 +51,7 @@ const NOT_ACCEPTED_SENTENCES = {
 
 export type { ProposalLocator } from "./proposal-read-cache.ts";
 
-/**
- * The sentences of a click that sent no command: another text than at the press, a failed read (#2541), and input in the
- * Chapter that the Server does not have (#2561).
- */
+/** The sentences of a click that sent no command (#2541, #2561). */
 const CHANGED_SENTENCE = "候选文字已变化。请检查当前版本。";
 const NOT_SENT_SENTENCE = "本次请求未能执行。";
 const CHAPTER_NOT_SAVED_SENTENCE = "稿件还没有保存好，这次没有执行。";
@@ -67,7 +64,7 @@ const RELOAD_MESSAGE = "接受结果已记录。请刷新查看当前正文。";
 export type SuggestionReadPart = "list" | "proposals";
 
 export function BlockProposalDisplay({
-  scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject, savedBlocks,
+  scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
   onAccepted, onDecisionEnd, shownWork, decisionCall, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
   requestRecord, ...editorProps
 }: ManuscriptEditorProps & {
@@ -85,11 +82,6 @@ export function BlockProposalDisplay({
   reportedAt?: ReadonlyMap<string, number> | undefined;
   /** True when the text of the whole Chapter on the page is the saved text. */
   safeToProject: boolean;
-  /**
-   * The Blocks of the saved Chapter. While other text waits for its save, a candidate shows when its own target Block
-   * on the page is the saved one (#2561).
-   */
-  savedBlocks?: readonly ManuscriptParagraph[] | undefined;
   /** Opens the Project again after a decision. `settled` is true when the decision has a settled response. */
   /**
    * `accepted` is the response of a settled Acceptance of this display, and `removed` gives the target Blocks of its
@@ -258,11 +250,10 @@ export function BlockProposalDisplay({
   useEffect(() => () => {
     for (const proposalId of takenAwayIds.current) releaseCandidateReferences(scope, proposalId, false);
   }, []);
-  // The Blocks of each Acceptance from the click until the install of the new state (ADR 0123). Until the answer the
-  // entry stays, also when the save of the author's input before the command gives a new Authoritative Revision
-  // (#2561). The entry of an Acceptance that is not applied ends at its answer. The entry of an applied Acceptance ends
-  // only when the editor shows a Revision other than the one at the answer, or the Revision of the answer, also after a
-  // failed reopen, so the earlier text does not come back. While a Block is held, the editor takes no input and no
+  // The Blocks of each Acceptance from the click until the install of the new state (ADR 0123). The entry of an
+  // Acceptance that is not applied ends at its answer. The entry of an applied Acceptance ends only when the editor
+  // shows a Revision other than the one at the answer, or the Revision of the answer, also after a failed reopen, so
+  // the earlier text does not come back. While a Block is held, the editor takes no input and no
   // other decision starts: the document has the earlier text under the held form.
   type HeldAcceptance = { token: number; proposalId: string;
     applied?: { shownRevisionId: string; revisionId: string }; blocks: readonly (HeldBlock & { operationId: string })[] };
@@ -273,8 +264,8 @@ export function BlockProposalDisplay({
   const shownHeld = held.filter(({ applied }) => applied === undefined
     || (applied.shownRevisionId === authoritativeRevisionId && applied.revisionId !== authoritativeRevisionId));
   const isHeld = (proposalId: string) => shownHeld.some((item) => item.proposalId === proposalId);
-  /** A decision that runs, or a held Block: then no other decision starts. */
-  const busy = () => acceptingRef.current || shownHeld.length > 0;
+  /** A decision or an Author Undo that runs, or a held Block: then no other decision starts. */
+  const busy = () => acceptingRef.current || shownHeld.length > 0 || editorProps.writing?.undoInProgress() === true;
   /**
    * Shows the accepted form of the Operations at the click of an Accept or of its retry (ADR 0123), and gives the
    * token of the entry.
@@ -724,18 +715,24 @@ export function BlockProposalDisplay({
       journalPending: journalPendingIds.length > 0, sessionOpen: editorProps.persistWorkspace !== undefined,
       // While a Block is held, no decision starts (ADR 0123).
       sessionBlocked: sessionBlockedIds.includes(proposal.proposal_id),
-      editable: editorProps.editable && shownHeld.length === 0,
+      editable: editorProps.editable && shownHeld.length === 0
+        && editorProps.writing?.snapshot().projection.save_state !== "needs_attention",
       clickInFlight: accepting === proposal.proposal_id,
       pendingAcceptance: pendingAcceptances.includes(proposal.proposal_id),
       pendingRejection: pendingRejections.includes(proposal.proposal_id),
       pendingWithdraw: pendingWithdrawals.includes(proposal.proposal_id),
     },
   });
-  const targetSaved = (blockId: string) => {
-    const [shown, saved] = [editorProps.blocks, savedBlocks ?? []].map((blocks) =>
-      blocks.find((block) => block.manuscript_block_id === blockId));
-    return shown !== undefined && saved !== undefined && paragraphsEqual([shown], [saved]);
-  };
+  const savedBlocks = editorParagraphs(
+    editorProps.persistWorkspace?.session.base_snapshot.materialized_revision.blocks ?? []);
+  /** True when the target of each pending part of `proposal` is the saved one: a button can decide all parts (#2561). */
+  const targetsSaved = (proposal: BlockProposalInspect) => pendingOperations.every((item) => {
+    if (item.proposal !== proposal || item.operation === undefined) return true;
+    const { manuscript_block_id: target } = item.operation;
+    const [shown, saved] = [editorProps.blocks, savedBlocks].map((blocks) =>
+      blocks.filter((block) => block.manuscript_block_id === target));
+    return paragraphsEqual(shown!, saved!);
+  });
   for (const { locator, proposal, operation } of pendingOperations) {
     if (proposal !== undefined && proposal.chapter_id !== chapterId) continue;
     if (listedIds !== undefined && !listedIds.has(locator.proposalId)) continue;
@@ -744,7 +741,7 @@ export function BlockProposalDisplay({
       && (proposal.kind === "block_edit" || proposal.kind === "reversal")
       && operation !== undefined
       && blockCounts.get(operation.manuscript_block_id) === 1
-      && (safeToProject || targetSaved(operation.manuscript_block_id));
+      && (safeToProject || targetsSaved(proposal));
     if (!anchored || proposal === undefined || operation === undefined) {
       unavailable.push({ locator, proposal });
       if (proposal !== undefined && operation !== undefined && safeToProject
@@ -788,23 +785,14 @@ export function BlockProposalDisplay({
   const revisionsAtClick = ({ proposalId, revisionId }: DecisionTarget) => [revisionId,
     ...(openList.kind === "listed" ? openList.heads : []).flatMap((head) => head.startsWith(`${proposalId}@`)
       ? [head.slice(proposalId.length + 1)] : [])];
-  /** True when the text of the Chapter has no input that the Server does not have. */
-  const chapterTextSaved = (blocks: Parameters<typeof editorParagraphs>[0]) => {
-    const session = editorProps.persistWorkspace?.session;
-    return session === undefined || paragraphsEqual(editorParagraphs(blocks),
-      editorParagraphs(session.base_snapshot.materialized_revision.blocks));
-  };
-  /**
-   * The Proposal for the command of a click on `control`, with the Chapter Head after the save of the author's input
-   * (#2561), or the sentence of a click that sends no command (#2541).
-   */
+  /** The Proposal and the Chapter Head for the command of a click on `control`, or the sentence of a refused click. */
   const decisionProposal = async (target: DecisionTarget, click: number,
     shown: AnsweredRead, wait: DecisionWait,
     control: "eligible" | "rejectEligible" | "withdrawEligible") => {
     await editorProps.writing?.flush();
     const now = editorProps.writing?.snapshot();
     const saved = now?.projection.save_state === "saved" && now.projection.unsettled_intent_count === 0;
-    if (!saved && now !== undefined && !chapterTextSaved(now.projection.blocks)) return CHAPTER_NOT_SAVED_SENTENCE;
+    if (editorProps.writing?.chapterTextWaits()) return CHAPTER_NOT_SAVED_SENTENCE;
     const headRevisionId = now?.projection.authoritative_revision_id ?? authoritativeRevisionId;
     // A Withdrawal takes the candidate away, so it does not need the saved candidate text.
     if (!saved && control !== "withdrawEligible") {
@@ -1242,9 +1230,7 @@ export function BlockProposalDisplay({
     if (busy()) return;
     const pending = pendingWithdrawals.includes(target.proposalId);
     const eligible = projection?.withdrawEligible === true && !changedSincePress(target);
-    // A failed save does not stop a Withdrawal, so an incomplete input does not stop it then.
-    if (!pending && eligible && editorProps.writing?.hasIncompleteInput()
-      && editorProps.writing.snapshot().projection.save_state !== "needs_attention") {
+    if (!pending && eligible && editorProps.writing?.hasIncompleteInput()) {
       refuseAtOnce(target.proposalId, "请先完成当前输入。");
       return;
     }

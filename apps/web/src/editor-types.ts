@@ -216,6 +216,8 @@ export interface PendingEditProjection {
   unsettled_intent_count: number;
   /** If absent, the Author Edit count equals the total unsettled count. */
   author_edit_unsettled_intent_count?: number;
+  /** True when an unsettled record changes the text of the Chapter, and not a candidate. */
+  chapter_text_unsettled?: true;
   /** True when an unsettled record follows a group. */
   has_follower_records?: true;
   authoritative_revision_id: string;

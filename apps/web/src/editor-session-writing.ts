@@ -95,6 +95,8 @@ export interface EditorSessionWritingController {
   /** True from the start of an Author Undo to its end. A closed editor abandons it. */
   undoInProgress(): boolean;
   canAcceptInput(hardBoundary: boolean, candidate?: { proposalId: string; operationId: string }): boolean;
+  /** True while the author's text of the Chapter is not settled. The text itself can be the saved one again (#2561). */
+  chapterTextWaits(): boolean;
   /** The heads of open Proposals that the next Author Edit of the Chapter names, for the size of an input. */
   proposalHeads(): number;
   /** An IME composition holds submission until it ends. */
@@ -236,9 +238,7 @@ export function createEditorSessionWritingController({
   let openCandidate: string | undefined;
   // The candidate of the latest captured input. It continues before its Journal append completes.
   let capturedCandidate: string | undefined;
-  // True while a candidate input can be unsettled, from an earlier part of the Journal too. Its save gives its Proposal
-  // a new Revision.
-  let candidateUnsettled = pendingIntentCount > 0;
+  let chapterTextWaits = journal.chapter_text_unsettled === true;
   const held: Captured[] = [];
   const successors = new Map<string, string>();
   const listeners = new Set<() => void>();
@@ -261,6 +261,7 @@ export function createEditorSessionWritingController({
 
   const install = (projection: PendingEditProjection, settled = false): void => {
     journal = projection;
+    if (unjournaled === 0) chapterTextWaits = projection.chapter_text_unsettled === true;
     followers = projection.has_follower_records === true;
     installs += 1;
     const local = unjournaled > 0;
@@ -361,7 +362,6 @@ export function createEditorSessionWritingController({
     const groupSettled = count < pendingIntentCount;
     pendingIntentCount = count;
     if (pendingIntentCount === 0) pendingTarget = undefined;
-    if (pendingIntentCount === 0 && unjournaled === 0) candidateUnsettled = false;
     if (projection.save_state === "saved" && pendingIntentCount === 0) submissionClosed = false;
     // Records that follow the settled group keep their undo group, so later input can continue their run.
     if (pendingIntentCount === 0) undoGroupId = undefined;
@@ -666,7 +666,7 @@ export function createEditorSessionWritingController({
       if (HARD_INPUT.includes(origin)) submissionClosed = true;
       const key = candidateKey(edit);
       capturedCandidate = key;
-      if (key !== undefined) candidateUnsettled = true;
+      if (key === undefined) chapterTextWaits = true;
       if (key !== undefined && "kind" in edit && edit.kind === "candidate_selection") {
         setCandidate(key, [edit.target.revision_id], edit.resultingBody);
       }
@@ -787,6 +787,7 @@ export function createEditorSessionWritingController({
     hasIncompleteInput,
     hasUnjournaledInput: () => unjournaled > 0,
     undoInProgress: () => abandonUndo !== undefined,
+    chapterTextWaits: () => chapterTextWaits,
     proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,
     canAcceptInput(hardBoundary, candidate) {
       if (stopped || failed || attention
@@ -795,8 +796,8 @@ export function createEditorSessionWritingController({
       // Input in the candidate of the open or in-progress group continues it (ADR 0046).
       const key = candidate === undefined ? undefined : `${candidate.proposalId}:${candidate.operationId}`;
       if (key !== undefined && (key === openCandidate || key === capturedCandidate)) return true;
-      // The save of Chapter text changes no Proposal, so the first input in a candidate follows it (#2561).
-      if (key !== undefined && !candidateUnsettled && !inputStopped && !inputEnded) return true;
+      // A record of a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107).
+      if (key !== undefined && chapterTextWaits) return false;
       return !submissionClosed && (!hardBoundary || pendingIntentCount === 0 && unjournaled === 0);
     },
     endInput() {

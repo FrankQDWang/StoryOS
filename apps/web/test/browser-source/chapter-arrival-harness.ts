@@ -91,9 +91,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * read of the Project gives a Project with no Current Chapter. With `truncated`, each list of open suggestions is not
  * complete.
  * `answered` has each request whose response is complete. With `acceptEdits`, each Author Edit applies the primitives of
- * its units, in their order, to the text of the Current Chapter, and `editRequests` has its request. An Author Edit of a
- * candidate changes `proposal`, the Proposal of `suggestBlockEdit`, with the comparisons of the Server. The answer of
- * the next `lostEdits` Author Edits does not arrive, and the read of its outcome gives the committed answer.
+ * its units, in their order, to the text of the Current Chapter, and `editRequests` has its request.
  * With `undoEdits`, an Undo compensates the latest Author Edit of `acceptEdits` that no Undo compensated, as the
  * Server does. A name in `refuse` of the open
  * suggestions of a Chapter fails its read. `moveTo` changes the Current Chapter as another tab does. `switches` has the
@@ -139,8 +137,6 @@ export function arrivalServer() {
   const wait = (name: string) => new Promise<void>((resolve) => { held.set(name, [...held.get(name) ?? [], resolve]); });
   // The idempotency keys of the Author Edit commands that the network refused.
   const editKeys = new Set<string>();
-  // The answers of `lostEdits`, by the idempotency key.
-  const lostAnswers = new Map<string, unknown>();
   // The idempotency keys of the Author Edit commands whose outcome needs a reconfirmation.
   const reconfirmKeys = new Set<string>();
   // The command digest that the Challenge of the next Author Edit names.
@@ -154,8 +150,12 @@ export function arrivalServer() {
     answered: [] as string[], acceptEdits: false,
     // The idempotency key of each Command Challenge that the fake issued.
     challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
-    editRefusal: undefined as string | undefined, undoEdits: false, lostEdits: 0,
-    proposal: undefined as typeof proposalFixture.proposal | undefined, proposalEdited: false,
+    editRefusal: undefined as string | undefined, undoEdits: false,
+    /** The state of the Editor Session, as the answer of an applied command has it. */
+    sessionState: async () => {
+      const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await session();
+      return state;
+    },
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
@@ -255,46 +255,6 @@ export function arrivalServer() {
   let empty = false;
   const open = () => empty ? { kind: "empty" as const }
     : { kind: "current_chapter" as const, current_chapter_id: current };
-  /**
-   * As the Server does (`apply_author_edit` and `apply_author_edit_body` of `crates/storyos-core/src/lib.rs:690-760`,
-   * with the heads of `load_chapter_proposal_heads` of
-   * `crates/storyos-adapter-postgres/src/author_edit_proposal.rs:30`): the edit conflicts unless it names the Chapter
-   * Head and the head of the one open Proposal, and it is refused with another Operation. An applied edit gives the
-   * Proposal a new Revision and moves no Chapter.
-   */
-  const editCandidate = (request: Record<string, unknown>, idempotencyKey: string): Response => {
-    const target = request.proposal_target as { proposal_id: string; operation_id: string; revision_id: string };
-    const proposal = server.proposal!;
-    const head = texts[current]!.revision;
-    const operation = proposal.operations.find((item) => item.operation_id === target.operation_id);
-    const conflict = request.expected_authoritative_revision_id !== head ? "stale_authoritative_head"
-      : JSON.stringify(request.expected_proposal_head_revision_ids) !== JSON.stringify([proposal.revision_id])
-        || target.revision_id !== proposal.revision_id ? "proposal_head_present"
-      : request.observed_ownership_partition !== "mixed" ? "ownership_changed" : undefined;
-    const applied = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
-      idempotencyKey });
-    const settled = (effect: { kind: string }, revisions: string[] = [], sequence: string | null = null) =>
-      jsonResponse({ ...applied, schema_id: "storyos.command.apply-author-edit.response.v3", editor_session_state: null,
-        effect, receipt: { ...applied.receipt, result: effect.kind, resulting_heads: [head],
-          expected_heads: [request.expected_authoritative_revision_id], proposal_revision_ids: revisions,
-          authoritative_revision_ids: [], authoritative_commit_ids: [], author_action_sequence: sequence } });
-    if (conflict !== undefined) {
-      return settled({ kind: "conflicted", reason: conflict, current_authoritative_revision_id: head } as { kind: string });
-    }
-    if (operation === undefined) return settled({ kind: "refused", reason: "target_mismatch" } as { kind: string });
-    const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
-    const text = units.flatMap((unit) => unit.normalized_primitives).reduce((earlier, primitive) =>
-      `${earlier.slice(0, primitive.from)}${primitive.text}${earlier.slice(primitive.to)}`, operation.candidate_text);
-    const revision = uuidV7(crypto);
-    server.proposal = { ...proposal, revision_id: revision, candidate_text: text,
-      operations: proposal.operations.map((item) => item === operation ? { ...item, candidate_text: text } : item) };
-    server.proposalEdited = true;
-    server.lists[proposal.chapter_id] = revision;
-    const position = String(Number(snapshot.position) + 1);
-    snapshot = { ...snapshot, position };
-    return settled({ kind: "proposal_revised", proposal_revision_id: revision, author_action_sequence: position } as {
-      kind: string }, [revision], position);
-  };
   const answer = async (name: string, init: RequestInit | undefined): Promise<Response> => {
     if (name === "GET /api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
     if (name === "GET /api/v1/projects") {
@@ -499,7 +459,11 @@ export function arrivalServer() {
     if (name === AUTHOR_EDITS && server.acceptEdits) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       server.editRequests.push(request);
-      if (request.proposal_target != null) return editCandidate(request, requestHeaders(init).get("idempotency-key") ?? "");
+      // The fake Server has no candidate edit.
+      if (request.proposal_target != null) {
+        server.unexpected.push(`${name} of a candidate`);
+        throw new Error("unexpected candidate edit");
+      }
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
       // As the Server does: a split makes a paragraph with the text after the offset, and a join keeps the left Block.
       // Each Block keeps its first line, as the Server keeps it (ADR 0126).
@@ -533,7 +497,7 @@ export function arrivalServer() {
       snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
       // As the Server does, the base of the Editor Session moves to the new Revision, and the answer has that state
       // (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs`).
-      const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await session();
+      const state = await server.sessionState();
       return jsonResponse({ ...createAppliedAuthorEditResponse({ request, body, blocks, priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,
@@ -682,12 +646,6 @@ export function arrivalServer() {
       server.unreachableSwitch -= 1;
       throw new TypeError("Failed to fetch");
     }
-    const committed = [...lostAnswers].find(([key]) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`);
-    if (committed !== undefined) {
-      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-000000256104", project_scope: scope,
-        outcome: { outcome_kind: "committed", response: committed[1] } });
-    }
     const lostEdit = name === AUTHOR_EDITS && server.reconfirmEdits;
     const response = lostEdit ? undefined : await answer(name, init);
     if (name === SWITCH && server.lostSwitch > 0) {
@@ -695,13 +653,6 @@ export function arrivalServer() {
       throw new TypeError("Failed to fetch");
     }
     if (holdingAnswers.delete(name)) await wait(name);
-    if (name === AUTHOR_EDITS && server.lostEdits > 0) {
-      server.lostEdits -= 1;
-      // As the Server does, the answer of an outcome read has no state of the Editor Session (ADR 0106).
-      const { editor_session_state: _state, ...lost } = await response!.json() as Record<string, unknown>;
-      lostAnswers.set(requestHeaders(init).get("idempotency-key") ?? "", lost);
-      throw new TypeError("Failed to fetch");
-    }
     if (response === undefined) {
       reconfirmKeys.add(requestHeaders(init).get("idempotency-key") ?? "");
       throw new TypeError("Failed to fetch");
@@ -969,10 +920,7 @@ export function suggestBlockEdit(server: ReturnType<typeof arrivalServer>["serve
         decision_id: "018f0000-0000-7001-8000-000000000473" },
       operations: proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: BLOCK })), ...fields } })
     .replaceAll(fixtureProject, PROJECT);
-  const suggested = JSON.parse(answer) as typeof proposalFixture;
-  server.proposal = suggested.proposal;
-  server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse(server.proposalEdited
-    ? { ...suggested, proposal: server.proposal } : suggested));
+  server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse(JSON.parse(answer)));
 }
 export const RETURN_C = { chapter_id: CHAPTER_C, manuscript_block_id: BLOCK,
   base_authoritative_revision_id: "018f0000-0000-7001-8000-000000000806", candidate_text: "Gamma two.",

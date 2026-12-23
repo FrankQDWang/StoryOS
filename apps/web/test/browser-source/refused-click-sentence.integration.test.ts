@@ -223,12 +223,6 @@ async function display(workspace: EditorReadyState, proposals: Proposal[], trans
   });
 }
 
-/**
- * `safeToProject` with no `savedBlocks`: a Proposal shows only while the text of the editor is saved. A getter, so each render of the display reads the save state of that render.
- */
-const projectedWhenSaved = (writing: Parameters<Extract<Parameters<typeof renderTab>[4], Function>>[0]) => ({
-  get safeToProject() { return writing.snapshot().projection.save_state === "saved"; } });
-
 const LIST = (workspace: EditorReadyState) => `GET /api/v1/projects/${workspace.partition.project_scope.project_id}`
   + `/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
 const READ = (workspace: EditorReadyState, proposal: Proposal) =>
@@ -283,10 +277,8 @@ it.each([
   }
 });
 
-// Table 1, row 3: the Withdrawal has no text check. During a composition the text of the editor is not saved, so the
-// page projects no Proposal (stage1-view.tsx:1278-1282, block-proposal-display.tsx:486-488) while the card stays, and
-// the click is not eligible (withdraw-block-proposal.ts:279-280).
-it("Withdrawal: a click on a card that the page no longer projects shows the condition and then the changed sentence",
+// During a composition in another paragraph the card stays, and the click stops at that input (#2561).
+it("Withdrawal: a click during an IME composition shows the condition and then the sentence of that input",
   async () => {
     const test = await openBlocksWorkspace();
     const { workspace } = test;
@@ -300,17 +292,15 @@ it("Withdrawal: a click on a card that the page no longer projects shows the con
         await scriptClick(await controlOf(tab.host, proposal, "撤回"));
         await settled(transport);
         expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
-          .toEqual({ status: `${RECOVERY}${CHANGED}`, requests: [LIST(workspace), READ(workspace, proposal)],
+          .toEqual({ status: `${RECOVERY}${INPUT}`, requests: [LIST(workspace), READ(workspace, proposal)],
             challenges: 0, commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
-      }, projectedWhenSaved);
+      });
     } finally {
       await test.close();
     }
   });
 
-// Table 1, rows 4 and 5: the display projects the Proposal during the composition (`safeToProject: true`), so the
-// click passes the check of the card and stops at the input that is not complete (block-proposal-display.tsx:594-597,
-// :792-795).
+// The card stays during the composition, so the click stops at the input that is not complete (#2561).
 it.each([
   { name: "Acceptance", label: "接受" },
   { name: "Rejection", label: "拒绝" },
@@ -479,10 +469,10 @@ it("a refused Withdrawal click after a failed copy shows its own sentence in the
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
         await compose(tab.host);
         await scriptClick(await controlOf(tab.host, proposal, "撤回"));
-        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${CHANGED}`);
+        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${INPUT}`);
         expect({ commands: transport.commands.length, unexpected: transport.unexpected })
           .toEqual({ commands: 0, unexpected: [] });
-      }, projectedWhenSaved);
+      });
     } finally {
       await test.close();
     }
