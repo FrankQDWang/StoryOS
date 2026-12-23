@@ -258,10 +258,10 @@ async fn a_damaged_undo_replay_is_a_store_fault() {
 }
 
 /// A switch of the Chapter has no Author Undo (ADR 0152). An exact retry of an earlier one gives
-/// its first acknowledgement.
+/// the same records. Its Author Undo Frontier is by the present rule, which passes over switches.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_stored_compensation_of_a_chapter_switch_replays() {
+async fn an_exact_retry_of_an_undone_chapter_switch_gives_the_same_records() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let call = plain(&undo_call(&store, &admin, Case::CreateVolume, /*base*/ 0x3e30).await);

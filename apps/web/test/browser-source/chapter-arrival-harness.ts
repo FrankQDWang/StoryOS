@@ -231,7 +231,7 @@ export function arrivalServer() {
      */
     act(act: "tree" | "acceptance" | "plain" | "barrier", back?: () => void, prior = texts[current]!): string {
       actions.push({ sequence: String(nextAction()), prior, act, ...back === undefined ? {} : { back },
-        ...act === "tree" ? {} : { chapter: current } });
+        ...act === "tree" || act === "barrier" ? {} : { chapter: current } });
       return actions.at(-1)!.sequence;
     },
     /** Another tab takes the latest action of the tree back. */

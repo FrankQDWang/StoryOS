@@ -775,6 +775,14 @@ export function createEditorSessionWritingController({
   // The presses of ⌘Z that came during the Author Undo. They end with it when it has no result to show.
   let waitingPresses = 0;
   let textRests = true;
+  /**
+   * What stops an Author Undo of `frontier`: the reason that the action has no way back, which holds in each Chapter, or
+   * else the other Chapter that has the action (ADR 0152).
+   */
+  const undoStop = (frontier: string): { reason?: UndoLatestAuthorActionUnavailableReason; later?: string } => {
+    const [reason, later] = [history?.noWayBack.get(frontier), laterChapter(workspace.session)];
+    return reason !== undefined ? { reason } : later !== undefined ? { later } : {};
+  };
 
   return {
     capture(edit, origin, blocks, mark) {
@@ -827,7 +835,7 @@ export function createEditorSessionWritingController({
       const { blocks } = base.materialized_revision;
       const saves = history?.saves.at(blocks, latest);
       const frontier = saves?.cancels(blocks, undefined) === undefined ? latest : saves.frontier(blocks);
-      return frontier != null && (laterChapter(workspace.session) !== undefined || !history?.noWayBack.has(frontier));
+      return frontier != null && undoStop(frontier).reason === undefined;
     },
     undo(onTreeChanged, freeBlockId, show, onShown) {
       if (abandonUndo !== undefined || stopped || inputEnded) return Promise.resolve(undefined);
@@ -882,7 +890,10 @@ export function createEditorSessionWritingController({
               read = true;
               frontierIs?.(frontier);
             },
-            keeps: (frontier) => history?.noWayBack.has(frontier) === true || history?.edits.act() !== act,
+            keeps: (frontier) => {
+              const { reason, later } = undoStop(frontier);
+              return reason !== undefined || later !== undefined || history?.edits.act() !== act;
+            },
             onSend: () => { textRests = false; },
             // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
             onAnswer: (answer) => {
@@ -904,12 +915,11 @@ export function createEditorSessionWritingController({
           if (settled === undefined) {
             if (!read || frontier == null) return undefined;
             if (history?.edits.act() !== act) return "passed";
-            const later = laterChapter(workspace.session);
+            const { reason, later } = undoStop(frontier);
             if (later !== undefined) {
               onFailure(new AuthorUndoLaterChapterError(later));
               return undefined;
             }
-            const reason = history?.noWayBack.get(frontier);
             return reason === undefined ? undefined : stops(BigInt(frontier), reason);
           }
           if ("unchanged" in settled) {

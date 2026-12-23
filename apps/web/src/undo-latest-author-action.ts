@@ -84,7 +84,7 @@ export async function undoOwnedLatestAuthorAction(options: {
   onChallengeWait: () => void;
   /** The Author Undo Frontier that the read gave, also when input abandoned the Undo. */
   onFrontier?: (frontier: string | null | undefined) => void;
-  /** True for a latest action that no Author Undo takes back: an undo or a redo of the page (ADR 0150). */
+  /** True for a latest action that no Author Undo takes back here: for example an undo or a redo of the page (ADR 0150). */
   keeps?: (frontier: string) => boolean;
   /** The command of the Undo goes out now. */
   onSend?: () => void;
@@ -120,7 +120,7 @@ export async function undoOwnedLatestAuthorAction(options: {
   options.workspace.session = { ...canonical, base_snapshot: base };
   const frontier = canonical.author_undo_frontier_sequence;
   const expectedHead = canonical.base_snapshot.authoritative_head_revision_id;
-  if (!positiveU64(frontier) || laterChapter(canonical) !== undefined || options.keeps?.(frontier) === true) return undefined;
+  if (!positiveU64(frontier) || options.keeps?.(frontier) === true) return undefined;
   const flight: UndoSubmission = {
     idempotencyKey: uuidV7(options.cryptoImpl),
     correlationId: uuidV7(options.cryptoImpl),

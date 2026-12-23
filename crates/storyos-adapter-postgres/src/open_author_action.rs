@@ -5,6 +5,7 @@
 use storyos_application::{AuthorUndoFrontierPlace, ProjectScope};
 
 use crate::statement_cache::Client;
+use crate::undo_compensation::{ForwardCommand, UndoDisposition};
 
 /// The one query of the open Author Actions, from the latest to the earliest. The walk reads no
 /// action after `last`. With `floor` NULL, it ends at the first open action. With a sequence, it
@@ -78,7 +79,8 @@ macro_rules! open_author_actions {
 }
 pub(crate) use open_author_actions;
 
-/// The Author Undo Frontier of a Project: its latest open Author Action.
+/// The Author Undo Frontier of a Project: its latest open Author Action. A Barrier stops the undo in
+/// each Chapter, so it names none (ADR 0152).
 pub(crate) async fn latest_open_author_action(
     client: &Client,
     scope: &ProjectScope,
@@ -86,7 +88,8 @@ pub(crate) async fn latest_open_author_action(
     let row = client
         .query_opt(
             concat!(
-                "SELECT open_action.author_action_sequence::text, admission.chapter_object_id::text
+                "SELECT open_action.author_action_sequence::text, admission.chapter_object_id::text,
+                        receipt.command_kind, receipt.result_kind
                    FROM (",
                 open_author_actions!(latest, owner: "$1::text::uuid", project: "$2::text::uuid"),
                 ") AS open_action
@@ -103,9 +106,14 @@ pub(crate) async fn latest_open_author_action(
         )
         .await?;
     row.map(|row| {
+        let stops = row
+            .get::<_, Option<String>>(/*idx*/ 2)
+            .zip(row.get::<_, Option<String>>(/*idx*/ 3))
+            .and_then(|(kind, result)| ForwardCommand::from_receipt(&kind, &result))
+            .is_none_or(|forward| matches!(forward.disposition(), UndoDisposition::Barrier));
         Ok(AuthorUndoFrontierPlace {
             sequence: row.get::<_, String>(/*idx*/ 0).parse()?,
-            chapter_id: row.get(/*idx*/ 1),
+            chapter_id: row.get::<_, Option<String>>(/*idx*/ 1).filter(|_| !stops),
         })
     })
     .transpose()

@@ -2,12 +2,12 @@
 
 use storyos_application::{
     ApplyAuthorEditCommand, ApplyAuthorEditOutcome, AuthorCommandAdmissionIds,
-    AuthorEditSettlement, AuthorEditSettlementEffect, AuthorUndoFrontierPlace, CreateVolumeInput,
-    DeleteChapterInput, EditorSessionId, ProjectScope, RejectProposalOperationsInput,
-    RejectionNote, SetCurrentChapterInput, UndoLatestAuthorActionInput,
-    UndoLatestAuthorActionSettlement, VolumeId,
+    AuthorEditSettlement, AuthorEditSettlementEffect, AuthorUndoFrontierPlace, ChapterId,
+    CreateVolumeInput, DeleteChapterInput, EditorSessionId, ProjectScope,
+    RejectProposalOperationsInput, RejectionNote, SetCurrentChapterInput,
+    UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, UpdateChapterInput, VolumeId,
 };
-use storyos_core::{AuthorEditPrimitive, TransitionOutcome};
+use storyos_core::{AuthorEditPrimitive, TransitionOutcome, UndoLatestAuthorActionUnavailable};
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
@@ -20,13 +20,14 @@ use crate::shared_tests::command_sequence_acceptance::{
 use crate::shared_tests::command_sequence_proposal_decision::{
     REJECT_PROPOSAL_OPERATIONS, reject_proposal_operations,
 };
-use crate::shared_tests::command_sequence_proposal_undo_chain::withdraw;
+use crate::shared_tests::command_sequence_proposal_undo_chain::{on, withdraw};
 use crate::shared_tests::command_sequence_secondary_operation::{
     CandidateEdit, TwoOperationProposal, chapter_blocks, edit_operation_candidate,
     one_operation_proposal, proposal_head,
 };
 use crate::shared_tests::command_sequence_structure::{
-    CREATE_VOLUME, DELETE_CHAPTER, SET_CURRENT_CHAPTER, create_volume, delete_chapter, new_chapter,
+    CREATE_VOLUME, DELETE_CHAPTER, SET_CURRENT_CHAPTER, UPDATE_CHAPTER, create_volume,
+    delete_chapter, new_chapter, update_chapter,
 };
 use crate::shared_tests::command_sequence_support::{
     CommandCall, issued, run_without_foreign_keys, stores, two_chapter_writer,
@@ -269,7 +270,7 @@ impl<'a> Page<'a> {
     /// Deletes one Chapter of the tree and returns its Author Action.
     async fn delete_chapter(&mut self, chapter_id: &str) -> u64 {
         let input = DeleteChapterInput {
-            chapter_id: storyos_application::ChapterId::new(chapter_id.to_owned()),
+            chapter_id: ChapterId::new(chapter_id.to_owned()),
             expected_tree_revision: self.tree_revision().await,
         };
         let suffix = self.next_suffix();
@@ -292,6 +293,55 @@ impl<'a> Page<'a> {
             .set_current_chapter(&call.envelope, &call.input)
             .await
             .unwrap();
+    }
+
+    /// Rejects the first Operation of `proposal`.
+    async fn reject(&self, proposal: &TwoOperationProposal, suffix: u16) {
+        let input = RejectProposalOperationsInput {
+            editor_session_id: EditorSessionId::new(self.editor_session_id.clone()),
+            proposal_id: proposal.proposal_id.clone(),
+            proposal_revision_id: proposal_head(self.admin, &proposal.proposal_id).await.0,
+            selected_pending_operation_ids: vec![proposal.operations[0].0.clone()],
+            expected_authoritative_revision_id: self.head.clone(),
+            rejection_note: RejectionNote::Omitted,
+        };
+        let route = &REJECT_PROPOSAL_OPERATIONS;
+        let call = issued(self.store, &self.scope, suffix, route, input).await;
+        reject_proposal_operations(self.store, &call).await.unwrap();
+    }
+
+    /// Gives Chapter `chapter_id` a title and a place, and returns the Author Action.
+    async fn update_chapter(&mut self, chapter_id: &str, title: &str, order: u64) -> u64 {
+        let input = UpdateChapterInput {
+            chapter_id: ChapterId::new(chapter_id.to_owned()),
+            title: title.to_owned(),
+            order,
+            expected_tree_revision: self.tree_revision().await,
+        };
+        let suffix = self.next_suffix();
+        let call = issued(self.store, &self.scope, suffix, &UPDATE_CHAPTER, input).await;
+        update_chapter(self.store, &call).await.unwrap();
+        self.frontier().await.unwrap()
+    }
+
+    /// A new Chapter after the Chapter of the page.
+    async fn add_chapter(&mut self) -> String {
+        let volume_id: String = self
+            .admin
+            .query_one(
+                "SELECT parent_volume_id::text FROM storyos.manuscript_objects
+                  WHERE manuscript_object_id = $1::text::uuid",
+                &[&self.chapter_id],
+            )
+            .await
+            .unwrap()
+            .get(/*idx*/ 0);
+        let (suffix, tree_revision) = (self.next_suffix(), self.tree_revision().await);
+        let volume_id = VolumeId::new(volume_id);
+        new_chapter(self.store, &self.scope, suffix, &volume_id, tree_revision)
+            .await
+            .as_ref()
+            .to_owned()
     }
 
     async fn create_volume(&mut self) -> u64 {
@@ -606,23 +656,7 @@ async fn a_save_does_not_take_back_an_action_with_no_commit() {
             proposal.chapter_revision_id.clone_from(&page.head);
             let suffix = page.next_suffix();
             if case == "a Rejection" {
-                let input = RejectProposalOperationsInput {
-                    editor_session_id: EditorSessionId::new(page.editor_session_id.clone()),
-                    proposal_id: proposal.proposal_id.clone(),
-                    proposal_revision_id: proposal_head(&admin, &proposal.proposal_id).await.0,
-                    selected_pending_operation_ids: vec![proposal.operations[0].0.clone()],
-                    expected_authoritative_revision_id: page.head.clone(),
-                    rejection_note: RejectionNote::Omitted,
-                };
-                let call = issued(
-                    &store,
-                    &page.scope,
-                    suffix,
-                    &REJECT_PROPOSAL_OPERATIONS,
-                    input,
-                )
-                .await;
-                reject_proposal_operations(&store, &call).await.unwrap();
+                page.reject(&proposal, suffix).await;
             } else {
                 withdraw(&store, &admin, &proposal, suffix).await;
             }
@@ -905,6 +939,108 @@ async fn the_frontier_names_the_chapter_of_a_save_after_a_switch() {
     );
 }
 
+/// The Author Undo Frontier names the Chapter of a change of its text or of a candidate in it. A
+/// Barrier stops the undo in each Chapter, so it names none, and so does a command of the tree.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_frontier_names_the_chapter_of_each_kind_of_action() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    let place = async |scope: &ProjectScope, chapter: &str| {
+        let frontier = latest_open_author_action(&admin, scope).await.unwrap();
+        let named = frontier.expect("an open Author Action").chapter_id;
+        named.map(|named| named == chapter)
+    };
+    for (kind, base) in [
+        ("a candidate edit", 0xfcb0),
+        ("a Withdrawal", 0xfcc0),
+        ("a Rejection", 0xfcd0),
+    ] {
+        let proposal = one_operation_proposal(&store, &admin, base).await;
+        let mut page = Page::beside_candidate(&store, &admin, &proposal, base);
+        let suffix = page.next_suffix();
+        match kind {
+            "a candidate edit" => {
+                let edit = on(
+                    /*operation*/ 0, suffix, /*local_intent_sequence*/ 90,
+                );
+                edit_operation_candidate(&store, &admin, &proposal, edit).await;
+            }
+            "a Withdrawal" => {
+                withdraw(&store, &admin, &proposal, suffix).await;
+            }
+            _ => page.reject(&proposal, suffix).await,
+        }
+        observed.push((kind, place(&proposal.scope, &proposal.chapter_id).await));
+    }
+
+    let base = 0xfce0;
+    let (scope, input, _head) = acceptable_proposal(&store, &admin, base).await;
+    let proposal_id = input.proposal_id.clone();
+    let call = issued(&store, &scope, base + 9, &ACCEPT_PROPOSAL, input).await;
+    accept_proposal(&store, &call).await.unwrap();
+    let chapter_id: String = admin
+        .query_one(
+            "SELECT chapter_id::text FROM storyos.proposals WHERE proposal_id = $1::text::uuid",
+            &[&proposal_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    observed.push(("an Acceptance", place(&scope, &chapter_id).await));
+
+    let (mut page, chapter_b) = Page::open(&store, &admin, /*base*/ 0xfcf0).await;
+    page.update_chapter(&chapter_b, "Renamed", /*order*/ 2)
+        .await;
+    observed.push(("a rename", place(&page.scope, &chapter_b).await));
+    page.update_chapter(&chapter_b, "Renamed", /*order*/ 1)
+        .await;
+    observed.push(("a move", place(&page.scope, &chapter_b).await));
+    page.delete_chapter(&chapter_b).await;
+    observed.push(("a delete", place(&page.scope, &chapter_b).await));
+    assert_eq!(
+        observed,
+        [
+            ("a candidate edit", Some(true)),
+            ("a Withdrawal", Some(true)),
+            ("a Rejection", None),
+            ("an Acceptance", Some(true)),
+            ("a rename", None),
+            ("a move", None),
+            ("a delete", None),
+        ]
+    );
+}
+
+/// The author rejects a candidate in Chapter A and presses the undo key in Chapter B.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_undo_of_a_rejection_in_another_chapter_is_a_barrier() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let base = 0xfd00;
+    let proposal = one_operation_proposal(&store, &admin, base).await;
+    let mut page = Page::beside_candidate(&store, &admin, &proposal, base);
+    let chapter_b = page.add_chapter().await;
+    let suffix = page.next_suffix();
+    page.reject(&proposal, suffix).await;
+    let rejection = page.frontier().await.unwrap();
+    let chapter_a = page.chapter_id.clone();
+    page.switch(&chapter_a, &chapter_b).await;
+    page.head = chapter_head(&admin, &chapter_b).await;
+    let call = page.undo_call(rejection).await;
+    let settled = undo(&store, &call).await.unwrap();
+    assert!(
+        matches!(
+            settled.outcome,
+            TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier)
+        ),
+        "got {settled:?}"
+    );
+    assert_eq!(page.frontier().await, Some(rejection));
+}
+
 /// The author looks at a new Chapter and takes its creation back.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -919,6 +1055,21 @@ async fn the_undo_of_the_shown_new_chapter_opens_the_chapter_from_before_it() {
     assert_eq!(page.shown().await, [chapter_a.clone(), chapter_a, head_a]);
 }
 
+/// The author goes on from the new Chapter to another one, and the undo of the creation keeps it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_undo_of_a_new_chapter_keeps_a_chapter_that_the_author_opened_after_it() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (mut page, chapter_b) = Page::open(&store, &admin, /*base*/ 0xffe0).await;
+    let chapter_a = page.chapter_id.clone();
+    let chapter_c = page.add_chapter().await;
+    page.switch(&chapter_a, &chapter_c).await;
+    page.switch(&chapter_c, &chapter_b).await;
+    page.author_undo().await;
+    assert_eq!(page.shown().await[..2], [chapter_b.as_str(); 2]);
+}
+
 /// The undo of a removal opens its Chapter only in place of the Chapter that the removal opened.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -927,18 +1078,7 @@ async fn the_undo_of_a_removal_keeps_a_chapter_that_the_author_opened_after_it()
     let (store, admin) = stores().await;
     let (mut page, chapter_b) = Page::open(&store, &admin, /*base*/ 0xdda0).await;
     let chapter_a = page.chapter_id.clone();
-    let volume_id: String = admin
-        .query_one(
-            "SELECT parent_volume_id::text FROM storyos.manuscript_objects
-              WHERE manuscript_object_id = $1::text::uuid",
-            &[&chapter_a],
-        )
-        .await
-        .unwrap()
-        .get(/*idx*/ 0);
-    let (suffix, tree_revision) = (page.next_suffix(), page.tree_revision().await);
-    let volume_id = VolumeId::new(volume_id);
-    let chapter_c = new_chapter(&store, &page.scope, suffix, &volume_id, tree_revision).await;
+    let chapter_c = page.add_chapter().await;
 
     page.delete_chapter(&chapter_a).await;
     assert_eq!(page.shown().await[0], chapter_b);
@@ -946,10 +1086,10 @@ async fn the_undo_of_a_removal_keeps_a_chapter_that_the_author_opened_after_it()
     assert_eq!(page.shown().await[0], chapter_a);
 
     page.delete_chapter(&chapter_a).await;
-    page.switch(&chapter_b, chapter_c.as_ref()).await;
+    page.switch(&chapter_b, &chapter_c).await;
     let removal = page.author_undo().await;
     assert_eq!(page.action(removal).await, forward());
-    assert_eq!(page.shown().await[..2], [chapter_c.as_ref(); 2]);
+    assert_eq!(page.shown().await[..2], [chapter_c.as_str(); 2]);
     let removals: i64 = admin
         .query_one(
             "SELECT count(*) FROM storyos.chapter_removal_decisions

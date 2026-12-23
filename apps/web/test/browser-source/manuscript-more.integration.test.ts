@@ -256,12 +256,12 @@ it("has 撤销 for a save from before the load, and not for an undo of the page"
   await expect.poll(() => [workspace.server.texts[CHAPTER]!.blocks![0]!.first_line, workspace.saveState()])
     .toEqual(["indented", "saved"]);
   await shows(false, true);
-  // From another Chapter, the row gives the sentence that names this one.
+  // The action has no way back in each Chapter, so the row of another Chapter is disabled too.
   await userEvent.keyboard("{Escape}");
   await userEvent.click(workspace.button(CHAPTER_B));
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])
     .toEqual(["Chapter B", false, true]);
-  await shows(true, false);
+  await shows(false, false);
 });
 
 it("has no row while an Author Undo runs, and while a step waits for the candidates", async () => {

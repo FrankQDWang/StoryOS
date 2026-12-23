@@ -152,6 +152,8 @@ interface ProjectEditorHandle {
   /** A report of a Proposal of a Run read of the assistant panel, with the Proposal state of its change location. */
   reportedProposal: (locator: ProposalLocator, state: string) => void;
   showRecovery: (sentence: string) => void;
+  /** An act of the author ends the sentence of an Author Undo. */
+  endUndoSentence: () => void;
   /** Saves the input of the writing controller of this part. False when the part shows 需要处理. */
   saved: () => Promise<boolean>;
 }
@@ -252,7 +254,7 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
 const AUTHOR_UNDO_UNCHANGED_MESSAGE = "这次没有撤销，请稍后再试。";
 const AUTHOR_UNDO_LATER_CHAPTER = "无法撤销：最近的修改在";
 const laterChapterMessage = (title: string | undefined) =>
-  `${AUTHOR_UNDO_LATER_CHAPTER}${title === undefined ? "其他章节" : `《${title}》`}里，请先到那一章撤销。`;
+  `${AUTHOR_UNDO_LATER_CHAPTER}${title === undefined ? "其他章节里，请先到那里" : `《${title}》里，请先到那一章`}撤销。`;
 const isAuthorUndoSentence = (sentence: string) => sentence === AUTHOR_UNDO_UNCHANGED_MESSAGE
   || sentence.startsWith(AUTHOR_UNDO_LATER_CHAPTER) || Object.values(AUTHOR_UNDO_UNAVAILABLE_MESSAGES).includes(sentence);
 
@@ -303,14 +305,18 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const onDecisionPhase = useCallback((end: () => void, phase: PageDecisionCall["phase"]) => {
     setDecisionCalls((calls) => calls.map((call) => call.end === end ? { ...call, phase } : call));
   }, []);
-  const decisionCall = useCallback((proposalId: string) => {
+  const commandBegins = useCallback(() => {
     histories.endRuns();
+    editor.current?.endUndoSentence();
+  }, [histories]);
+  const decisionCall = useCallback((proposalId: string) => {
+    commandBegins();
     const end = () => { onDecisionPhase(end, "ended"); };
     setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
     return end;
-  }, [histories, onDecisionPhase]);
+  }, [commandBegins, onDecisionPhase]);
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { void readTree(); },
-    begins: histories.endRuns, applied: histories.treeChanged });
+    begins: commandBegins, applied: histories.treeChanged });
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
@@ -537,7 +543,8 @@ function ProjectEditorView({
   };
   const [selectedChapter, setSelectedChapter] = useState<GetChapterResponse>(state.chapter);
   const [switchRecovery, setSwitchRecovery] = useState(sentenceStore.current);
-  // The sentence of an Undo shows until the next Undo, the next input, or the next Chapter.
+  // The sentence of an Undo shows until the next act of the author: an Undo, input, another Chapter, a command of the
+  // tree, or a decision.
   const endUndoSentence = () => setSwitchRecovery((current) =>
     current !== undefined && isAuthorUndoSentence(current) ? undefined : current);
   useEffect(() => { sentenceStore.current = undefined; }, []);
@@ -1375,6 +1382,7 @@ function ProjectEditorView({
     selectChapter, takesSelection, showPlace,
     openCreatedChapter, removeChapter, removeVolume, openedProposal, reportedProposal,
     showRecovery: setSwitchRecovery,
+    endUndoSentence,
     saved: async () => {
       if (writing === undefined) return true;
       await writing.whenComposed();
