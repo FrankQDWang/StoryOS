@@ -10,6 +10,7 @@ import { historicalAcknowledgementUnavailable } from "./historical-acknowledgeme
 import { challengeRefused, refusedByStoryOS } from "./refused-command.ts";
 import type {
   EditorBaseSnapshot,
+  GetEditorSessionResponse,
   UndoLatestAuthorActionRequest,
   UndoLatestAuthorActionResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -65,6 +66,12 @@ export const leavesChapter = (answer: UndoLatestAuthorActionResponse, chapterId:
   answer.effect.kind === "compensated" && answer.effect.authoritative_revision === undefined && "project" in answer
     && (answer.project.open.kind === "empty" || answer.project.open.current_chapter_id !== chapterId);
 
+/** The Chapter of the latest open action when it is another one than the Chapter of the page (ADR 0152). */
+export function laterChapter(session: GetEditorSessionResponse): string | undefined {
+  const chapterId = session.author_undo_frontier_chapter_id;
+  return chapterId == null || chapterId === session.base_snapshot.chapter_id ? undefined : chapterId;
+}
+
 export async function undoOwnedLatestAuthorAction(options: {
   workspace: EditorReadyState;
   /** The projection that the editor shows when the Undo starts. */
@@ -77,7 +84,7 @@ export async function undoOwnedLatestAuthorAction(options: {
   onChallengeWait: () => void;
   /** The Author Undo Frontier that the read gave, also when input abandoned the Undo. */
   onFrontier?: (frontier: string | null | undefined) => void;
-  /** True for a latest action that no Author Undo takes back: an undo or a redo of the page (ADR 0150). */
+  /** True for a latest action that no Author Undo takes back here: for example an undo or a redo of the page (ADR 0150). */
   keeps?: (frontier: string) => boolean;
   /** The command of the Undo goes out now. */
   onSend?: () => void;

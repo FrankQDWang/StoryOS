@@ -113,7 +113,7 @@ The Project Scope-local continuous order assigned once to every successfully com
 _Avoid_: UUID order, wall-clock order, mutable action ledger, editor-history index
 
 **Author Undo Frontier**:
-The latest open Author Action Sequence. A Forward action is open while no committed Compensation takes it back. A Compensation names one Forward action, its source, and at most one Compensation names the same source. The Compensation of an Author Undo takes back its source, and the Compensation of a save takes back each open action from its source on ([ADR 0150](../adr/0150-let-a-save-name-the-author-actions-that-it-takes-back.md)). Compensation entries remain in Author Action order for audit but are never themselves undo candidates, while a Reversal Proposal is a new Forward action and does not compensate its source.
+The latest open Author Action Sequence. A Forward action is open while no committed Compensation takes it back. A change of the Current Chapter is never open ([ADR 0152](../adr/0152-leave-a-chapter-switch-out-of-the-undo-order.md)). A Compensation names one Forward action, its source, and at most one Compensation names the same source. The Compensation of an Author Undo takes back its source, and the Compensation of a save takes back each open action from its source on ([ADR 0150](../adr/0150-let-a-save-name-the-author-actions-that-it-takes-back.md)). Compensation entries remain in Author Action order for audit but are never themselves undo candidates, while a Reversal Proposal is a new Forward action and does not compensate its source.
 _Avoid_: Maximum Author Action Sequence, compensation of a compensation, redo cursor
 
 **Author Undo Order**:
@@ -134,11 +134,11 @@ A Revision that the current head of a Proposal restores, and the head itself. Wh
 _Avoid_: Candidate text equality, Proposal head identity, Chapter Head Lineage Revision
 
 **Author Undo Disposition**:
-The declared Author Undo result of one Forward author-owned command kind and applied result: an exact Compensation of its effect, or a Barrier. A Barrier Frontier stops Author Undo with no Compensation, and Author Undo never skips it, so earlier Forward actions also stay uncompensated. Every Forward command kind declares its disposition.
+The declared Author Undo result of one Forward author-owned command kind and applied result: an exact Compensation of its effect, or a Barrier. A Barrier Frontier stops Author Undo with no Compensation, and Author Undo never skips it, so earlier Forward actions also stay uncompensated. Every Forward command kind declares its disposition. The one of a change of the Current Chapter is only for a stored Compensation, because that change is never the Frontier.
 _Avoid_: Undo support flag, best-effort inverse, compensation selected by Receipt shape
 
 **Author Undo**:
-An explicit-editor-command Author Command Admission that requests reversal of the exact Author Undo Frontier through its registered typed Core handler and records one immutable routing Receipt. A successful compensation appends its own Author Action Sequence entry naming that source, but is never a later undo target. Author Undo never skips a Barrier, applies a generic inverse patch, depends on editor history as truth, or creates a durable generic redo. The page asks for it when no Page Undo Step is the latest act, and never for the action of a save that a Page Undo Step made ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
+An explicit-editor-command Author Command Admission that requests reversal of the exact Author Undo Frontier through its registered typed Core handler and records one immutable routing Receipt. A successful compensation appends its own Author Action Sequence entry naming that source, but is never a later undo target. Author Undo never skips a Barrier, applies a generic inverse patch, depends on editor history as truth, or creates a durable generic redo. The page asks for it when no Page Undo Step is the latest act, and never for the action of a save that a Page Undo Step made ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)) or for an action of another Chapter ([ADR 0152](../adr/0152-leave-a-chapter-switch-out-of-the-undo-order.md)).
 _Avoid_: Page Undo Step, arbitrary history rollback, universal inverse, redo stack
 
 **Reversal Proposal**:

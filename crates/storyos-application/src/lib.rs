@@ -294,9 +294,9 @@ pub use withdraw_proposal::{
 };
 
 pub use editor_session::{
-    EditorClientBinding, EditorSession, EditorSessionError, EditorSessionId, EditorSessionLookup,
-    EditorSessionSnapshot, EditorSessionStore, OpenEditorSession, create_editor_session,
-    get_editor_session,
+    AuthorUndoFrontierPlace, EditorClientBinding, EditorSession, EditorSessionError,
+    EditorSessionId, EditorSessionLookup, EditorSessionSnapshot, EditorSessionStore,
+    OpenEditorSession, create_editor_session, get_editor_session,
 };
 
 pub use project_activity::{ActivityAggregateRef, ProjectActivityEvent, ProjectActivityKind};

@@ -246,15 +246,12 @@ async fn undo_admission(
         Some(ObservedFrontier::AuthorWithdrawal(frontier)) => {
             (Some(frontier.chapter_id.as_str()), Some(expected))
         }
-        Some(
-            ObservedFrontier::Structure(_)
-            | ObservedFrontier::CurrentChapter(_)
-            | ObservedFrontier::Barrier { .. },
-        )
-        | None => match session_chapter.as_deref() {
-            Some(chapter) if !expected.is_empty() => (Some(chapter), Some(expected)),
-            Some(_) | None => (None, None),
-        },
+        Some(ObservedFrontier::Structure(_) | ObservedFrontier::Barrier { .. }) | None => {
+            match session_chapter.as_deref() {
+                Some(chapter) if !expected.is_empty() => (Some(chapter), Some(expected)),
+                Some(_) | None => (None, None),
+            }
+        }
     };
     Ok(Admission::ExplicitEditorCommand(EditorAdmission {
         editor_session_id: request.editor_session_id.as_ref().to_owned(),

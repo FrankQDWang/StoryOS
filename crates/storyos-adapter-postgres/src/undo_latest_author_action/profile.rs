@@ -17,10 +17,9 @@ use crate::command_sequence::{
     SettlementProfile, SingleRecordSet, unavailable,
 };
 use crate::open_author_action::latest_open_author_action;
-use crate::set_current_chapter::{CurrentChapterCompensation, ObservedCurrentChapterFrontier};
+use crate::set_current_chapter::decode_current_chapter_compensation;
 use crate::structural_authority_settlement::{
-    CurrentChapterSequences, ObservedStructureFrontier, StructureCompensation,
-    StructureTransitionSequences,
+    ObservedStructureFrontier, StructureCompensation, StructureTransitionSequences,
 };
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, ForwardCommand, UndoDisposition, UndoRequest,
@@ -42,7 +41,6 @@ enum UndoFamily {
     Prose(ObservedProseFrontier),
     Acceptance(LoadedAcceptance),
     Structure(ObservedStructureFrontier),
-    CurrentChapter(ObservedCurrentChapterFrontier),
     ProposalEdit(ObservedProposalFrontier),
     AuthorWithdrawal(ObservedAuthorWithdrawal),
     /// The Forward Author Action of an Undo Acceptance that requires a Reversal Proposal.
@@ -56,7 +54,6 @@ enum UndoFamily {
 pub(crate) enum UndoSequences {
     Revision(RevisionSequences),
     Structure(StructureTransitionSequences),
-    CurrentChapter(CurrentChapterSequences),
     Action(CompensationAction),
 }
 
@@ -107,7 +104,6 @@ impl UndoPlan {
             UndoFamily::Prose(_)
             | UndoFamily::Acceptance(_)
             | UndoFamily::Structure(_)
-            | UndoFamily::CurrentChapter(_)
             | UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_) => AppliedVariant::Compensation,
         }
@@ -121,7 +117,6 @@ impl UndoPlan {
                 loaded.current_head_revision_id.clone()
             }
             UndoFamily::Structure(_)
-            | UndoFamily::CurrentChapter(_)
             | UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_) => expected.to_owned(),
         };
@@ -144,7 +139,6 @@ impl UndoPlan {
             UndoFamily::Prose(_)
             | UndoFamily::Acceptance(_)
             | UndoFamily::Structure(_)
-            | UndoFamily::CurrentChapter(_)
             | UndoFamily::Reversal { .. } => serde_json::Map::new(),
         }
     }
@@ -156,7 +150,6 @@ impl UndoFamily {
             ObservedFrontier::Prose(frontier) => Self::Prose(frontier),
             ObservedFrontier::Acceptance(loaded) => Self::Acceptance(loaded),
             ObservedFrontier::Structure(frontier) => Self::Structure(frontier),
-            ObservedFrontier::CurrentChapter(frontier) => Self::CurrentChapter(frontier),
             ObservedFrontier::Proposal(frontier) => Self::ProposalEdit(frontier),
             ObservedFrontier::AuthorWithdrawal(withdrawal) => Self::AuthorWithdrawal(withdrawal),
             ObservedFrontier::Barrier { .. } => return Err(ProjectCommandError::BindingConflict),
@@ -178,9 +171,6 @@ impl SelectsRecords<UndoCompensation> for UndoPlan {
             UndoFamily::Structure(_) => {
                 UndoSequences::Structure(StructureCompensation::allocate(client, scope).await?)
             }
-            UndoFamily::CurrentChapter(_) => UndoSequences::CurrentChapter(
-                CurrentChapterCompensation::allocate(client, scope).await?,
-            ),
             UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_)
             | UndoFamily::Reversal { .. } => {
@@ -203,16 +193,14 @@ impl SettlementProfile for UndoCompensation {
         match sequences {
             UndoSequences::Revision(sequences) => AuthoritativeRevision::commit_ids(sequences),
             UndoSequences::Structure(sequences) => StructureCompensation::commit_ids(sequences),
-            UndoSequences::CurrentChapter(_) | UndoSequences::Action(_) => Vec::new(),
+            UndoSequences::Action(_) => Vec::new(),
         }
     }
 
     fn revision_ids(sequences: &UndoSequences) -> Vec<String> {
         match sequences {
             UndoSequences::Revision(sequences) => AuthoritativeRevision::revision_ids(sequences),
-            UndoSequences::Structure(_)
-            | UndoSequences::CurrentChapter(_)
-            | UndoSequences::Action(_) => Vec::new(),
+            UndoSequences::Structure(_) | UndoSequences::Action(_) => Vec::new(),
         }
     }
 
@@ -232,7 +220,6 @@ impl SettlementProfile for UndoCompensation {
         let author_action_sequence = match &sequences {
             UndoSequences::Revision(sequences) => sequences.author_action_sequence,
             UndoSequences::Structure(sequences) => sequences.author_action_sequence,
-            UndoSequences::CurrentChapter(sequences) => sequences.author_action_sequence,
             UndoSequences::Action(sequences) => sequences.author_action_sequence,
         };
         let request = &request;
@@ -247,10 +234,6 @@ impl SettlementProfile for UndoCompensation {
             }
             (UndoFamily::Structure(evidence), UndoSequences::Structure(sequences)) => {
                 StructureCompensation::compensate(client, request, evidence, sequences, source)
-                    .await?
-            }
-            (UndoFamily::CurrentChapter(evidence), UndoSequences::CurrentChapter(sequences)) => {
-                CurrentChapterCompensation::compensate(client, request, evidence, sequences, source)
                     .await?
             }
             (UndoFamily::ProposalEdit(evidence), UndoSequences::Action(sequences)) => {
@@ -276,12 +259,12 @@ impl SettlementProfile for UndoCompensation {
             UndoFamily::Prose(_)
             | UndoFamily::Acceptance(_)
             | UndoFamily::Structure(_)
-            | UndoFamily::CurrentChapter(_)
             | UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_) => {
                 latest_open_author_action(client, &envelope.project_scope)
                     .await
                     .map_err(unavailable)?
+                    .map(|frontier| frontier.sequence)
             }
         };
         Ok(UndoApplied {
@@ -330,9 +313,10 @@ impl SettlementProfile for UndoCompensation {
                 StructureCompensation::decode(&compensation)?,
                 frontier_as_of_receipt(replay)?,
             ),
+            // Only from before ADR 0152: a switch of the Chapter has no Author Undo now.
             Some(UndoDisposition::CurrentChapter) => (
                 stored.compensated_source_sequence()?,
-                CurrentChapterCompensation::decode(&compensation)?,
+                decode_current_chapter_compensation(&compensation)?,
                 frontier_as_of_receipt(replay)?,
             ),
             Some(UndoDisposition::ProposalEdit) => (

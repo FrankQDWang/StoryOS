@@ -199,6 +199,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "author_undo_frontier_chapter_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "author_undo_frontier_sequence": {
       "type": [
         "string",

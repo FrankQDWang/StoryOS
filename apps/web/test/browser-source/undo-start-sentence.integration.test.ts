@@ -67,7 +67,7 @@ it.each([
     challenges: 1 });
 });
 
-it("sends no second Undo for a second key during the wait, and keeps 正在撤销… until the end", async () => {
+it("sends the Undo of a second key after the end of the first, and keeps 正在撤销… until then", async () => {
   const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });
   const sent = workspace.server.requests.length;
   await undoWithHeldChallenge(workspace);
@@ -76,7 +76,7 @@ it("sends no second Undo for a second key during the wait, and keeps 正在撤�
   workspace.server.release(CHALLENGE);
   await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);
   expect(workspace.server.requests.slice(sent).filter((name) => name === CHALLENGE || name === UNDO))
-    .toEqual([CHALLENGE, UNDO]);
+    .toEqual([CHALLENGE, UNDO, CHALLENGE, UNDO]);
 });
 
 // Undo A waits, new input abandons it, and Undo B starts. The late end of A does not end the sentence of B.

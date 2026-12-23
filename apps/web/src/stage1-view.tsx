@@ -50,8 +50,8 @@ import type {
 } from "./editor-types.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
-import { AuthorUndoUnavailableError, AuthorUndoUnchangedError, InputBoundStopError, createEditorSessionWritingController }
-  from "./editor-session-writing.ts";
+import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnchangedError, InputBoundStopError,
+  createEditorSessionWritingController } from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
 import { fieldsOf, useProjectFields } from "./project-fields.ts";
@@ -152,6 +152,8 @@ interface ProjectEditorHandle {
   /** A report of a Proposal of a Run read of the assistant panel, with the Proposal state of its change location. */
   reportedProposal: (locator: ProposalLocator, state: string) => void;
   showRecovery: (sentence: string) => void;
+  /** An act of the author ends the sentence of an Author Undo. */
+  endUndoSentence: () => void;
   /** Saves the input of the writing controller of this part. False when the part shows 需要处理. */
   saved: () => Promise<boolean>;
 }
@@ -250,8 +252,11 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
   source_unavailable: "无法撤销：这个操作的记录已不可用。",
 };
 const AUTHOR_UNDO_UNCHANGED_MESSAGE = "这次没有撤销，请稍后再试。";
-const AUTHOR_UNDO_SENTENCES: readonly string[] = [AUTHOR_UNDO_UNCHANGED_MESSAGE,
-  ...Object.values(AUTHOR_UNDO_UNAVAILABLE_MESSAGES)];
+const AUTHOR_UNDO_LATER_CHAPTER = "无法撤销：最近的修改在";
+const laterChapterMessage = (title: string | undefined) =>
+  `${AUTHOR_UNDO_LATER_CHAPTER}${title === undefined ? "其他章节里，请先到那里" : `《${title}》里，请先到那一章`}撤销。`;
+const isAuthorUndoSentence = (sentence: string) => sentence === AUTHOR_UNDO_UNCHANGED_MESSAGE
+  || sentence.startsWith(AUTHOR_UNDO_LATER_CHAPTER) || Object.values(AUTHOR_UNDO_UNAVAILABLE_MESSAGES).includes(sentence);
 
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
@@ -300,14 +305,18 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const onDecisionPhase = useCallback((end: () => void, phase: PageDecisionCall["phase"]) => {
     setDecisionCalls((calls) => calls.map((call) => call.end === end ? { ...call, phase } : call));
   }, []);
-  const decisionCall = useCallback((proposalId: string) => {
+  const commandBegins = useCallback(() => {
     histories.endRuns();
+    editor.current?.endUndoSentence();
+  }, [histories]);
+  const decisionCall = useCallback((proposalId: string) => {
+    commandBegins();
     const end = () => { onDecisionPhase(end, "ended"); };
     setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
     return end;
-  }, [histories, onDecisionPhase]);
+  }, [commandBegins, onDecisionPhase]);
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { void readTree(); },
-    begins: histories.endRuns, applied: histories.treeChanged });
+    begins: commandBegins, applied: histories.treeChanged });
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
@@ -534,6 +543,10 @@ function ProjectEditorView({
   };
   const [selectedChapter, setSelectedChapter] = useState<GetChapterResponse>(state.chapter);
   const [switchRecovery, setSwitchRecovery] = useState(sentenceStore.current);
+  // The sentence of an Undo shows until the next act of the author: an Undo, input, another Chapter, a command of the
+  // tree, or a decision.
+  const endUndoSentence = () => setSwitchRecovery((current) =>
+    current !== undefined && isAuthorUndoSentence(current) ? undefined : current);
   useEffect(() => { sentenceStore.current = undefined; }, []);
   // The Chapter whose switch waits for the Retry-After of a Command Challenge rate limit (#1679).
   const [switchWaiting, setSwitchWaiting] = useState<string>();
@@ -693,11 +706,8 @@ function ProjectEditorView({
     return writing?.subscribe(() => {
       if (selectedChapterIdRef.current !== currentChapterId) return;
       const now = writing.snapshot();
-      // The sentence of an Undo that changed nothing shows until the next Undo or the next input. Each input gives a new
-      // projection, and the end of the Undo gives none.
-      if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) {
-        setSwitchRecovery((current) => current !== undefined && AUTHOR_UNDO_SENTENCES.includes(current) ? undefined : current);
-      }
+      // Each input gives a new projection, and the end of the Undo gives none.
+      if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) endUndoSentence();
       undoing = now.undoing;
       if (now.projection === shown?.projection && now.local === shown.local) return;
       shown = now;
@@ -942,6 +952,7 @@ function ProjectEditorView({
     const arrives = contents && !writing.hasIncompleteInput() && !writing.undoInProgress();
     newestRef.current = arrives ? chapterId : undefined;
     if (arrives) setArrival(chapterId);
+    endUndoSentence();
     // The Chapter that the switch goes to: the newest selection.
     const goal = () => newestRef.current ?? placeChapterRef.current ?? chapterId;
     return (async () => {
@@ -1319,6 +1330,11 @@ function ProjectEditorView({
       setSwitchRecovery(AUTHOR_UNDO_UNAVAILABLE_MESSAGES[error.reason]);
       return;
     }
+    if (error instanceof AuthorUndoLaterChapterError) {
+      setSwitchRecovery(laterChapterMessage(shownTree?.volumes.flatMap((volume) => volume.chapters)
+        .find((chapter) => chapter.chapter_id === error.chapterId)?.title));
+      return;
+    }
     if (error instanceof AuthorUndoUnchangedError) {
       if (saveStateRef.current === "needs_attention") return;
       setSwitchRecovery(AUTHOR_UNDO_UNCHANGED_MESSAGE);
@@ -1366,6 +1382,7 @@ function ProjectEditorView({
     selectChapter, takesSelection, showPlace,
     openCreatedChapter, removeChapter, removeVolume, openedProposal, reportedProposal,
     showRecovery: setSwitchRecovery,
+    endUndoSentence,
     saved: async () => {
       if (writing === undefined) return true;
       await writing.whenComposed();
@@ -1546,7 +1563,7 @@ function ProjectEditorView({
               if (undone.resumes) setReadOnly(false);
               runWaiting();
             };
-            // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
+            // The Undo of a new Chapter, or of the removal of a Chapter, can open another Chapter.
             if (chapterId === undefined || chapterId === currentChapterId) {
               ended();
               return;

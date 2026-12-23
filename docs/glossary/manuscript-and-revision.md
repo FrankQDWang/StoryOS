@@ -17,7 +17,7 @@ The 1-based rank of one live Volume among the Project's live Volumes, or of one 
 _Avoid_: Storage key, physical row order, browser-owned order, tombstone-inclusive sequence
 
 **Current Chapter**:
-The optional Project-scoped pointer to the Chapter that is the author's present working location. Its absence on an Empty Project is lawful. The first Chapter on an Empty Project becomes the Current Chapter. A delete of the Current Chapter selects the next live Chapter in tree order, else the previous one, else an Empty Project. It is Workspace Context, not manuscript structure and not Authoritative State.
+The optional Project-scoped pointer to the Chapter that is the author's present working location. Its absence on an Empty Project is lawful. The first Chapter on an Empty Project becomes the Current Chapter. A delete of the Current Chapter selects the next live Chapter in tree order, else the previous one, else an Empty Project. It is Workspace Context, not manuscript structure and not Authoritative State. Author Undo does not take a change of it back ([ADR 0152](../adr/0152-leave-a-chapter-switch-out-of-the-undo-order.md)).
 _Avoid_: Authoritative Chapter, required chapter, current passage as authority
 
 **Manuscript Tree Revision**:

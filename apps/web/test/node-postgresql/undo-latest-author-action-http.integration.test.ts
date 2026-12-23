@@ -240,12 +240,15 @@ test("a save that names an action takes it back, and each answer tells the page 
   const call = { baseUrl: story.baseUrl, projectId: story.projectId, fetchImpl: story.fetchImpl };
   const editorSessionId = (await story.openEditorSession()).editor_session.editor_session_id;
   const revision = async () => (await getChapter({ ...call, chapterId })).chapter.current_revision;
-  const sessionFrontier = async () => (await getEditorSession({ ...call, editorSessionId })).author_undo_frontier_sequence;
+  const session = () => getEditorSession({ ...call, editorSessionId });
+  const sessionFrontier = async () => (await session()).author_undo_frontier_sequence;
   await story.send("deleteChapter", { request: {
     command_schema: "storyos.command.delete-chapter.request.v1",
     delete_chapter_input: { expected_tree_revision: await story.treeRevision(), ...story.binding() },
   }, path: { chapterId: removedId } });
   const deletion = await sessionFrontier();
+  // A command of the tree has no Chapter.
+  assert.equal((await session()).author_undo_frontier_chapter_id ?? null, null);
   let sequence = 0;
   const edit = async (from: number, to: number, text: string, named?: string): Promise<CommandInput<"applyAuthorEdit">> => {
     const head = await revision();
@@ -270,6 +273,8 @@ test("a save that names an action takes it back, and each answer tells the page 
   const letter = applied(typed.response);
   // An ordinary save is the latest open action itself.
   assert.equal(typed.response.editor_session_state?.author_undo_frontier_sequence, letter);
+  assert.deepEqual([typed.response.editor_session_state?.author_undo_frontier_chapter_id,
+    (await session()).author_undo_frontier_chapter_id], [chapterId, chapterId]);
 
   const refused = await problemOf(story.send("applyAuthorEdit", await edit(0, 1, "", "first")));
   assert.deepEqual([refused.status, refused.code], [400, "invalid_request"]);

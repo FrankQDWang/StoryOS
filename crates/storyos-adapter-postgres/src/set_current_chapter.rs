@@ -20,7 +20,7 @@ use crate::structural_authority_settlement::CurrentChapterSequences;
 use crate::undo_compensation::ForwardCommand;
 
 mod compensation;
-pub(crate) use compensation::{CurrentChapterCompensation, ObservedCurrentChapterFrontier};
+pub(crate) use compensation::decode_current_chapter_compensation;
 
 impl PostgresProjectReader {
     /// Settles one Current Chapter change of the writer Editor Session.

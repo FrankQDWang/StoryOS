@@ -39,7 +39,8 @@ pub(crate) const UNDO_LATEST_AUTHOR_ACTION: Route = Route {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Case {
     CreateVolume,
-    SetCurrentChapter,
+    /// The creation of the Chapter that the author opened after it.
+    CreateChapter,
     WithdrawProposal,
     ApplyAuthorEdit,
     /// An Author Edit of the candidate of a Proposal Operation.
@@ -65,6 +66,7 @@ pub(crate) async fn latest_forward(admin: &Client, scope: &ProjectScope) -> u64 
         .await
         .unwrap()
         .expect("an open Author Action")
+        .sequence
 }
 
 /// The resulting Manuscript Revision of the Authoritative Commit of one Receipt.
@@ -141,7 +143,7 @@ pub(crate) async fn undo_call(
             create_volume(store, &call).await.unwrap();
             (scope, editor_session_id, revision_b)
         }
-        Case::SetCurrentChapter | Case::StaleFrontier => {
+        Case::CreateChapter | Case::StaleFrontier => {
             let call = set_current_chapter_call(store, base).await;
             store
                 .set_current_chapter(&call.envelope, &call.input)

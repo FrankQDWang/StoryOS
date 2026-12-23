@@ -12,6 +12,7 @@ pub(crate) use frontier::{ObservedStructureFrontier, ObservedStructureIdentity};
 use super::{
     StructureAffectedIdentity, StructureCommitBinding, StructureTransitionSequences,
     allocate_structure_transition_sequences, persist_structure_commit,
+    rebind_sessions_on_removed_chapter,
 };
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{ActionDisposition, insert_author_action};
@@ -90,6 +91,20 @@ impl CompensationAdapter for StructureCompensation {
         )
         .await
         .map_err(undo_database_error)?;
+        if let ObservedStructureIdentity::Chapter {
+            chapter_id,
+            prior_current_chapter_id: Some(opens),
+        } = &frontier.identity
+        {
+            rebind_sessions_on_removed_chapter(
+                client,
+                &command.project_scope,
+                chapter_id,
+                opens,
+                sequences.project_activity_position,
+            )
+            .await?;
+        }
         Ok(UndoRecords::Structure {
             authoritative_commit_id: sequences.authoritative_commit_id,
             snapshot_id: sequences.snapshot_id,
@@ -119,66 +134,53 @@ async fn restore_prior_tree(
     command: &UndoRequest,
     frontier: &ObservedStructureFrontier,
 ) -> Result<(), ProjectCommandError> {
-    let updated = match &frontier.identity {
+    // The Current Chapter that the Undo leaves, and the one that it opens. The author can be in
+    // another Chapter since the command, and the Undo keeps that one.
+    let current = match &frontier.identity {
         ObservedStructureIdentity::Volume { .. }
         | ObservedStructureIdentity::VolumeDelete { .. }
         | ObservedStructureIdentity::VolumeUpdate { .. }
-        | ObservedStructureIdentity::ChapterUpdate { .. } => client
-            .execute(
-                "UPDATE storyos.projects
-                    SET tree_revision = $3::text::bigint
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND tree_revision = $4::text::bigint",
-                &[
-                    &command.project_scope.owner_user_id.as_ref(),
-                    &command.project_scope.project_id.as_ref(),
-                    &frontier.prior_manuscript_tree_revision.to_string(),
-                    &frontier.resulting_manuscript_tree_revision.to_string(),
-                ],
-            )
-            .await
-            .map_err(undo_database_error)?,
+        | ObservedStructureIdentity::ChapterUpdate { .. } => None,
         ObservedStructureIdentity::ChapterDelete {
             prior_current_chapter_id,
+            resulting_current_chapter_id,
             ..
-        } => client
-            .execute(
-                "UPDATE storyos.projects
-                    SET tree_revision = $3::text::bigint,
-                        current_chapter_id = $5::text::uuid
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND tree_revision = $4::text::bigint",
-                &[
-                    &command.project_scope.owner_user_id.as_ref(),
-                    &command.project_scope.project_id.as_ref(),
-                    &frontier.prior_manuscript_tree_revision.to_string(),
-                    &frontier.resulting_manuscript_tree_revision.to_string(),
-                    &prior_current_chapter_id.as_deref(),
-                ],
-            )
-            .await
-            .map_err(undo_database_error)?,
-        ObservedStructureIdentity::Chapter { chapter_id } => client
-            .execute(
-                "UPDATE storyos.projects
-                    SET tree_revision = $3::text::bigint,
-                        current_chapter_id = CASE
-                          WHEN current_chapter_id = $5::text::uuid THEN NULL
-                          ELSE current_chapter_id
-                        END
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND tree_revision = $4::text::bigint",
-                &[
-                    &command.project_scope.owner_user_id.as_ref(),
-                    &command.project_scope.project_id.as_ref(),
-                    &frontier.prior_manuscript_tree_revision.to_string(),
-                    &frontier.resulting_manuscript_tree_revision.to_string(),
-                    &chapter_id,
-                ],
-            )
-            .await
-            .map_err(undo_database_error)?,
+        } => prior_current_chapter_id
+            .as_deref()
+            .map(|prior| (resulting_current_chapter_id.as_deref(), Some(prior))),
+        ObservedStructureIdentity::Chapter {
+            chapter_id,
+            prior_current_chapter_id,
+        } => Some((
+            Some(chapter_id.as_str()),
+            prior_current_chapter_id.as_deref(),
+        )),
     };
+    let (leaves, opens) = current.unwrap_or_default();
+    let updated = client
+        .execute(
+            "UPDATE storyos.projects
+                SET tree_revision = $3::text::bigint,
+                    current_chapter_id = CASE
+                      WHEN $5::text::boolean
+                           AND current_chapter_id IS NOT DISTINCT FROM $6::text::uuid
+                      THEN $7::text::uuid
+                      ELSE current_chapter_id
+                    END
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND tree_revision = $4::text::bigint",
+            &[
+                &command.project_scope.owner_user_id.as_ref(),
+                &command.project_scope.project_id.as_ref(),
+                &frontier.prior_manuscript_tree_revision.to_string(),
+                &frontier.resulting_manuscript_tree_revision.to_string(),
+                &current.is_some().to_string(),
+                &leaves,
+                &opens,
+            ],
+        )
+        .await
+        .map_err(undo_database_error)?;
     if updated != 1 {
         return Err(ProjectCommandError::Unavailable(Box::new(
             std::io::Error::other("tree revision changed under FOR UPDATE"),
@@ -248,7 +250,7 @@ async fn persist_structure_removal(
                 .await
                 .map_err(undo_database_error)?;
         }
-        ObservedStructureIdentity::Chapter { chapter_id } => {
+        ObservedStructureIdentity::Chapter { chapter_id, .. } => {
             let volume_id = client
                 .query_one(
                     "SELECT parent_volume_id::text
@@ -506,7 +508,7 @@ fn compensation_commit_binding(frontier: &ObservedStructureFrontier) -> Structur
             | ObservedStructureIdentity::VolumeUpdate { volume_id, .. } => {
                 StructureAffectedIdentity::Volume { volume_id }
             }
-            ObservedStructureIdentity::Chapter { chapter_id }
+            ObservedStructureIdentity::Chapter { chapter_id, .. }
             | ObservedStructureIdentity::ChapterDelete { chapter_id, .. }
             | ObservedStructureIdentity::ChapterUpdate { chapter_id, .. } => {
                 StructureAffectedIdentity::Chapter { chapter_id }

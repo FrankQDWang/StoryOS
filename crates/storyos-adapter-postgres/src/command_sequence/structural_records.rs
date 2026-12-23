@@ -7,7 +7,7 @@ use super::records::insert_applied_activity;
 use super::{ActionDisposition, PersistFacts, PersistInput, insert_author_action, unavailable};
 use crate::structural_authority_settlement::{
     StructureCommitBinding, StructureTransitionSequences, persist_structure_commit,
-    update_session_base, update_session_bases_on_chapter,
+    rebind_sessions_on_removed_chapter, update_session_base,
 };
 
 /// The settlement facts that `Structural` and `ChapterSelection` read: the locked Project facts
@@ -152,29 +152,11 @@ pub(super) async fn persist_structural_records(
             removed_chapter_id,
             chapter_id,
         } => {
-            let head = client
-                .query_opt(
-                    "SELECT head.current_revision_id::text
-                       FROM storyos.authoritative_heads AS head
-                      WHERE head.owner_user_id = $1::text::uuid
-                        AND head.project_id = $2::text::uuid
-                        AND head.manuscript_object_id = $3::text::uuid",
-                    &[
-                        &scope.owner_user_id.as_ref(),
-                        &scope.project_id.as_ref(),
-                        &chapter_id,
-                    ],
-                )
-                .await
-                .map_err(unavailable)?
-                .map(|row| row.get::<_, String>(/*idx*/ 0))
-                .ok_or_else(|| unavailable("the Current Chapter has no authoritative head"))?;
-            update_session_bases_on_chapter(
+            rebind_sessions_on_removed_chapter(
                 client,
                 scope,
                 removed_chapter_id,
                 chapter_id,
-                &head,
                 records.project_activity_position,
             )
             .await?;

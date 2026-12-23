@@ -5,7 +5,6 @@ use crate::accept_proposal::{AcceptanceCompensation, LoadedAcceptance};
 use crate::author_edit::{ObservedProseFrontier, ProseCompensation};
 use crate::author_edit_proposal::{ObservedProposalFrontier, ProposalEditCompensation};
 use crate::open_author_action::open_author_actions;
-use crate::set_current_chapter::{CurrentChapterCompensation, ObservedCurrentChapterFrontier};
 use crate::structural_authority_settlement::{ObservedStructureFrontier, StructureCompensation};
 use crate::undo_compensation::{CompensationAdapter, ForwardCommand, UndoDisposition, UndoRequest};
 use crate::withdraw_proposal::{AuthorWithdrawalCompensation, ObservedAuthorWithdrawal};
@@ -14,7 +13,6 @@ pub(crate) enum ObservedFrontier {
     Acceptance(LoadedAcceptance),
     Prose(ObservedProseFrontier),
     Structure(ObservedStructureFrontier),
-    CurrentChapter(ObservedCurrentChapterFrontier),
     Proposal(ObservedProposalFrontier),
     AuthorWithdrawal(ObservedAuthorWithdrawal),
     Barrier { sequence: u64 },
@@ -88,17 +86,13 @@ pub(crate) async fn load_observed_frontier(
                 .await?
                 .map(ObservedFrontier::Structure)
         }
-        UndoDisposition::CurrentChapter => {
-            CurrentChapterCompensation::load(client, command, (), sequence)
-                .await?
-                .map(ObservedFrontier::CurrentChapter)
-        }
         UndoDisposition::AuthorWithdrawal => {
             AuthorWithdrawalCompensation::load(client, command, (), sequence)
                 .await?
                 .map(ObservedFrontier::AuthorWithdrawal)
         }
-        UndoDisposition::Barrier => None,
+        // The walk of the open actions passes over each switch of the Chapter.
+        UndoDisposition::CurrentChapter | UndoDisposition::Barrier => None,
     };
     Ok(Some(
         observed.unwrap_or(ObservedFrontier::Barrier { sequence }),
@@ -111,7 +105,6 @@ impl ObservedFrontier {
             Self::Acceptance(frontier) => frontier.sequence,
             Self::Prose(frontier) => frontier.sequence,
             Self::Structure(frontier) => frontier.sequence,
-            Self::CurrentChapter(frontier) => frontier.sequence,
             Self::Proposal(frontier) => frontier.sequence,
             Self::AuthorWithdrawal(frontier) => frontier.sequence,
             Self::Barrier { sequence } => *sequence,
@@ -123,7 +116,6 @@ impl ObservedFrontier {
             Self::Acceptance(frontier) => AcceptanceCompensation::frontier_kind(frontier),
             Self::Prose(frontier) => ProseCompensation::frontier_kind(frontier),
             Self::Structure(frontier) => StructureCompensation::frontier_kind(frontier),
-            Self::CurrentChapter(frontier) => CurrentChapterCompensation::frontier_kind(frontier),
             Self::Proposal(frontier) => ProposalEditCompensation::frontier_kind(frontier),
             Self::AuthorWithdrawal(frontier) => {
                 AuthorWithdrawalCompensation::frontier_kind(frontier)
@@ -137,7 +129,6 @@ impl ObservedFrontier {
             Self::Acceptance(frontier) => Some(frontier.current_head_revision_id.as_str()),
             Self::Prose(frontier) => Some(frontier.current_head_revision_id.as_str()),
             Self::Structure(_)
-            | Self::CurrentChapter(_)
             | Self::Proposal(_)
             | Self::AuthorWithdrawal(_)
             | Self::Barrier { .. } => None,
@@ -156,7 +147,6 @@ impl ObservedFrontier {
                 frontier.current_head_revision_id.as_str(),
             )),
             Self::Structure(_)
-            | Self::CurrentChapter(_)
             | Self::Proposal(_)
             | Self::AuthorWithdrawal(_)
             | Self::Barrier { .. } => None,

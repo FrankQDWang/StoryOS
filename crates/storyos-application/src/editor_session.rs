@@ -60,7 +60,14 @@ pub struct EditorSession {
     pub client_binding: EditorClientBinding,
     pub opened_at: String,
     pub base_snapshot: EditorSessionSnapshot,
-    pub author_undo_frontier_sequence: Option<u64>,
+    pub author_undo_frontier: Option<AuthorUndoFrontierPlace>,
+}
+
+/// The latest open Author Action, and its Chapter. A command of the manuscript tree has none.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AuthorUndoFrontierPlace {
+    pub sequence: u64,
+    pub chapter_id: Option<String>,
 }
 
 #[derive(Debug)]

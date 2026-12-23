@@ -155,11 +155,11 @@ export type EditorSessionBinding = { editor_session_id: string, client_session_b
 
 export type EditorBaseSnapshot = { snapshot_id: string, chapter_id: string, project_activity_position: string, authoritative_head_revision_id: string, proposal_head_revision_ids: Array<string>, target_refs: Array<string>, observed_ownership_partition: string, materialized_revision: AuthoritativeChapterRevision, materialized_payload_digest: DigestValue, created_at: string, };
 
-export type EditorSessionState = { editor_session: EditorSessionBinding, base_snapshot: EditorBaseSnapshot, author_undo_frontier_sequence?: string | null, };
+export type EditorSessionState = { editor_session: EditorSessionBinding, base_snapshot: EditorBaseSnapshot, author_undo_frontier_sequence?: string | null, author_undo_frontier_chapter_id?: string | null, };
 
-export type CreateEditorSessionResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, editor_session: EditorSessionBinding, base_snapshot: EditorBaseSnapshot, author_undo_frontier_sequence?: string | null, };
+export type CreateEditorSessionResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, editor_session: EditorSessionBinding, base_snapshot: EditorBaseSnapshot, author_undo_frontier_sequence?: string | null, author_undo_frontier_chapter_id?: string | null, };
 
-export type GetEditorSessionResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, editor_session: EditorSessionBinding, base_snapshot: EditorBaseSnapshot, author_undo_frontier_sequence?: string | null, };
+export type GetEditorSessionResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, editor_session: EditorSessionBinding, base_snapshot: EditorBaseSnapshot, author_undo_frontier_sequence?: string | null, author_undo_frontier_chapter_id?: string | null, };
 
 export type CreateVolumeInput = { title: string, expected_tree_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 

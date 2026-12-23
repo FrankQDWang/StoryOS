@@ -381,6 +381,12 @@
       "additionalProperties": false,
       "description": "The state of the Editor Session after a command that moved its base: the binding, the base\nSnapshot, and the Author Undo Frontier that a read of the Editor Session gives (ADR 0106, ADR 0107).",
       "properties": {
+        "author_undo_frontier_chapter_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "author_undo_frontier_sequence": {
           "type": [
             "string",
