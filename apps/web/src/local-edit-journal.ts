@@ -882,7 +882,7 @@ function noEffectProof(group: JournalSubmissionGroup, snapshot: ValidatedJournal
     || !checkpointHasHead(group, chain, snapshot, head)) {
     return undefined;
   }
-  return { request, head, lastSequence, chain, finalBlocks, finalBody };
+  return { request, head, chain, finalBlocks, finalBody };
 }
 
 /**
@@ -914,7 +914,7 @@ function checkpointHasHead(
 
 /**
  * True when the Server has the text of a candidate group: it revised the Proposal, or it answered that the candidate has
- * that text already. The checkpoint of the group has the text of the Chapter, so it proves nothing here (#2569).
+ * that text already. The answer is the proof: the text of the Chapter says nothing about a candidate (#2569).
  */
 export const serverHasCandidateText = ({ frozen_request_body: request, settlement }: JournalSubmissionGroup): boolean =>
   request.proposal_target != null && settlement.kind === "zero_authority_receipt_settled"
@@ -936,7 +936,7 @@ function provenNoEffectAgainstDurableBase(
     || JSON.stringify(snapshot.activeBase) !== JSON.stringify(base)) return false;
   const proof = noEffectProof(group, snapshot);
   if (proof === undefined) return false;
-  const { request, head, lastSequence, finalBlocks, finalBody } = proof;
+  const { request, head, finalBlocks, finalBody } = proof;
 
   if (head === base.authoritative_head_revision_id
     && request.chapter_id === base.chapter_id) {
@@ -944,13 +944,9 @@ function provenNoEffectAgainstDurableBase(
       && manuscriptBlocksEqual(finalBlocks, base.materialized_revision.blocks);
   }
 
-  const appliedSuccessor = snapshot.groups.some((later) =>
-    later.covered_sequence_range.first > lastSequence
-    && later.frozen_request_body.chapter_id === request.chapter_id
-    && later.frozen_request_body.expected_authoritative_revision_id === head
-    && later.settlement.kind === "applied_receipt_settled"
-    && JSON.stringify(later.settlement.receipt.prior_heads) === JSON.stringify([head]));
-  return appliedSuccessor && noEffectMatchesCheckpoint(proof);
+  // The Chapter went on from the head of the group, by a save, a decision, an Author Undo, or another tab. The group has no
+  // text of its own, so none of them changes the proof.
+  return noEffectMatchesCheckpoint(proof);
 }
 
 function pendingProjectionFromSnapshot(

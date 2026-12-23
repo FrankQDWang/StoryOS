@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, suggestBlockEdit, useArrivalWorkspace }
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, SWITCH, openWorkspace, suggestBlockEdit, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER, createAppliedAuthorEditResponse, jsonResponse } from "./scenario.ts";
 
@@ -18,7 +18,7 @@ beforeAll(async () => { await browserPage.viewport(1_200, 860); });
 afterAll(async () => { await browserPage.viewport(width, height); });
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
-type Edit = { expected_authoritative_revision_id: string;
+type Edit = { proposal_target?: object; expected_authoritative_revision_id: string;
   author_edit_units: { normalized_primitives: { from: number; to: number; text: string }[] }[] };
 const OPERATION = proposalFixture.proposal.operations[0]!;
 const CANDIDATE = OPERATION.candidate_text;
@@ -46,6 +46,7 @@ async function open() {
     suggestBlockEdit(server);
     server.routes.set(AUTHOR_EDITS, async (init) => {
       const request = JSON.parse(String(init?.body)) as Edit;
+      if (request.proposal_target === undefined) throw new Error("unexpected edit of the Chapter text");
       const head = request.expected_authoritative_revision_id;
       const answer = createAppliedAuthorEditResponse({ request: request as never, priorRevisionId: head,
         commandDigest: await digestApplyAuthorEdit(request as never),
@@ -95,6 +96,7 @@ it("is as before after a reload that follows the letter and its deletion", async
   const { workspace, answers } = await open();
   await press("x{Backspace}");
   await expect.poll(() => answers).toEqual(["no effect"]);
+  await expect.poll(() => page(workspace)).toEqual(saved(CANDIDATE));
   await workspace.reload();
   await expect.poll(() => page(workspace)).toEqual(saved(CANDIDATE));
   await press("y");
@@ -135,14 +137,15 @@ it("keeps a letter that came during a save with no change on the later text of a
   hold.wait = new Promise((resolve) => { release = resolve; });
   await press("x{Backspace}");
   await expect.poll(() => answers).toEqual(["no effect"]);
-  // No later save starts, so only the Journal has the letter at the reload.
-  workspace.stopIdle();
+  // The save of the letter starts after the answer and waits for its Challenge, so only the Journal has the letter.
+  workspace.server.hold(CHALLENGE);
   await applyTrustedInput({ operation: "click_block_end", block: 1 });
   await userEvent.keyboard("w");
   const count = () => document.querySelector("[data-unsettled-intent-count]")?.getAttribute("data-unsettled-intent-count");
   await expect.poll(count).toBe("3");
   release();
   await expect.poll(count).toBe("1");
+  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
   const { server } = workspace;
   server.acceptEdits = true;
   server.editElsewhere(CHAPTER);

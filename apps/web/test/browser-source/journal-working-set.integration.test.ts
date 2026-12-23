@@ -509,13 +509,17 @@ it("retires a candidate group whose text the Server has already at the next inpu
   await deleteJournal(scenario.journalName);
   const workspace = await openWorkspace(scenario, fetchImpl);
   try {
-    await appendAuthorEdit(workspace, candidateEdit(REVISIONS[0], "Candidate", "!"));
+    // One save has a letter and its deletion, so the Server has the text already.
+    const undoGroupId = createJournalUuid();
+    await appendAuthorEdit(workspace, candidateEdit(REVISIONS[0], "Candidate", "!", { undoGroupId }));
+    await appendAuthorEdit(workspace, { ...candidateEdit(REVISIONS[0], "Candidate!", "", { undoGroupId }),
+      from: 9, resultingBody: "Candidate" });
     expect(await submitOnePendingAuthorEdit({ workspace, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto }))
       .toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
     await typeRun(workspace, text, 1, 1);
     const continued = await readJournalSnapshot(workspace);
     expect([continued.records.length, continued.groups.length, continued.workingBoundary?.last_sequence])
-      .toEqual([1, 0, 1]);
+      .toEqual([1, 0, 2]);
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
