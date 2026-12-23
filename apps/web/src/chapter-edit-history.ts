@@ -4,7 +4,7 @@ import { TextSelection } from "@tiptap/pm/state";
 
 import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type ManuscriptParagraph }
   from "./manuscript-doc.ts";
-import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
+import { manuscriptContentWithCandidates, projectFirstLine } from "./manuscript-tiptap-adapter.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
 /** A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. */
@@ -40,12 +40,17 @@ function changedBlocks(before: Blocks, after: Blocks): Pick<HistoryStep, "anchor
     after: after.slice(start, after.length - end) };
 }
 
-/** `blocks` with `to` in the place of `from`, or `undefined` when `blocks` does not have `from` after `anchor`. */
-function replaced(blocks: Blocks, anchor: string | undefined, from: Blocks, to: Blocks): ManuscriptParagraph[] | undefined {
-  const placeOf = (id: string) => blocks.findIndex((block) => block.manuscript_block_id === id);
-  const at = from[0] !== undefined ? placeOf(from[0].manuscript_block_id)
-    : anchor === undefined ? 0 : placeOf(anchor) + 1 || -1;
-  if (at < 0 || !paragraphsEqual(blocks.slice(at, at + from.length), from)) return undefined;
+/** The index of `changed` in `blocks` after the Block `anchor`, or -1. */
+function indexIn(blocks: Blocks, anchor: string | undefined, changed: Blocks): number {
+  const indexOf = (id: string) => blocks.findIndex((block) => block.manuscript_block_id === id);
+  const at = changed[0] !== undefined ? indexOf(changed[0].manuscript_block_id)
+    : anchor === undefined ? 0 : indexOf(anchor) + 1 || -1;
+  return at >= 0 && paragraphsEqual(blocks.slice(at, at + changed.length), changed) ? at : -1;
+}
+
+/** `blocks` with `to` in the place of the Blocks `from` at `at`, or `undefined` when a Block is then there two times. */
+function replaced(blocks: Blocks, at: number, from: Blocks, to: Blocks): ManuscriptParagraph[] | undefined {
+  if (at < 0) return undefined;
   const rest = [...blocks.slice(0, at), ...blocks.slice(at + from.length)];
   if (to.some((block) => rest.some((item) => item.manuscript_block_id === block.manuscript_block_id))) return undefined;
   return [...blocks.slice(0, at), ...to, ...blocks.slice(at + from.length)];
@@ -62,7 +67,8 @@ export class ChapterEditHistory {
     const last = this.#undo.at(-1);
     const joins = this.#runs && edit.run && last !== undefined && isStep(last) && last.candidate === edit.candidate
       && sameSelection(last.selectedAfter, edit.selectedBefore);
-    const start = joins ? replaced(edit.before, last.anchor, last.after, last.before) : undefined;
+    const start = joins ? replaced(edit.before, indexIn(edit.before, last.anchor, last.after), last.after, last.before)
+      : undefined;
     this.#redo = [];
     if (start !== undefined) this.#undo.pop();
     // A letter and its deletion in one run leave no step.
@@ -196,14 +202,26 @@ export function moveHistory(editor: Editor, history: ChapterEditHistory, move: H
       }
     });
   } else shown = readManuscriptParagraphs(state.doc) ?? [];
-  const next = replaced(shown, step.anchor, from, to);
+  // The Server has no clear of a first line (ADR 0126), so an undo sets the one that the paragraph showed. The steps
+  // compare the first line that the page shows.
+  const firstLine = projectFirstLine(state);
+  const look = (blocks: Blocks) => blocks.map((block) => block.block_kind === "heading" ? block
+    : { ...block, first_line: block.first_line ?? firstLine });
+  const at = indexIn(look(shown), step.anchor, look(from));
+  const have = shown.slice(at, at + from.length);
+  const want = to.map((block) => {
+    const now = have.find((item) => item.manuscript_block_id === block.manuscript_block_id);
+    return now?.first_line === undefined || block.block_kind === "heading" ? block
+      : { ...block, first_line: block.first_line ?? firstLine };
+  });
+  const next = replaced(shown, at, have, want);
   if (next === undefined) {
     history.clear();
     return;
   }
   const transaction = state.tr.setMeta(HISTORY_MOVE, move);
-  const [had, has] = [from[0], to[0]];
-  if (from.length === 1 && to.length === 1 && paragraphsEqual([{ ...had!, text: "" }], [{ ...has!, text: "" }])) {
+  const [had, has] = [have[0], want[0]];
+  if (have.length === 1 && want.length === 1 && paragraphsEqual([{ ...had!, text: "" }], [{ ...has!, text: "" }])) {
     const change = contiguousUtf16Replace(had!.text, has!.text)!;
     const start = positionOf(state.doc, { owner: has!.manuscript_block_id, offset: 0 })!;
     transaction.insertText(change.text, start + change.from, start + change.to);
@@ -222,6 +240,6 @@ export function moveHistory(editor: Editor, history: ChapterEditHistory, move: H
   }
   editor.view.dispatch(transaction.scrollIntoView());
   if (editor.state === state) return;
-  history.moved(move, step);
+  history.moved(move, { ...step, ...move === "undo" ? { before: want, after: have } : { before: have, after: want } });
   editor.view.focus();
 }

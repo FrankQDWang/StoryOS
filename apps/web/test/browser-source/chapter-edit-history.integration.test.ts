@@ -142,6 +142,22 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   expect(blocks()).toEqual(after);
 });
 
+// The Server has no clear of a first line, so the undo sets the one that the paragraph showed.
+it("takes a first line back to the one that the paragraph showed, and then the letter before it", async () => {
+  const workspace = await start();
+  const lines = () => workspace.server.texts[CHAPTER]!.blocks!.map((block) => block.first_line);
+  await typed(workspace, 1, "x");
+  await userEvent.keyboard("{Meta>}{ArrowLeft}{/Meta}{Backspace}");
+  await expect.poll(lines).toEqual([undefined, "flush", undefined]);
+  for (const [key, text, line] of [[undo, "Secondx", "indented"], [undo, "Second", "indented"], [redo, "Secondx", "indented"],
+    [redo, "Secondx", "flush"]] as const) {
+    await key();
+    await saved(workspace, `Base\n${text}\nThird`);
+    await expect.poll(lines).toEqual([undefined, line, undefined]);
+  }
+  expect(count(workspace, UNDO)).toBe(0);
+});
+
 it("gives a replaced selection back with its text", async () => {
   const workspace = await start();
   await end(1);
@@ -317,6 +333,26 @@ it("keeps the steps of a Chapter through a switch, and each Chapter has its own"
   await end(1);
   await undo();
   await saved(workspace, "Base\nSecond\nThird");
+});
+
+it("shows an undo at the key while the Chapter arrives, and saves it after the arrival", async () => {
+  const workspace = await start();
+  await typed(workspace, 0, "x");
+  await userEvent.click(workspace.button(CHAPTER_C));
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter C", false]);
+  await workspace.copy(CHAPTER);
+  const read = `GET ${P}/chapters/${CHAPTER}`;
+  workspace.server.hold(read);
+  await userEvent.click(workspace.button(CHAPTER));
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter A", true]);
+  await end(1);
+  await undo();
+  expect([body(workspace), workspace.server.texts[CHAPTER]!.body]).toEqual(["Base\nSecond\nThird", "Basex\nSecond\nThird"]);
+  workspace.server.release(read);
+  await saved(workspace, "Base\nSecond\nThird");
+  await redo();
+  await saved(workspace, "Basex\nSecond\nThird");
+  expect(count(workspace, UNDO)).toBe(0);
 });
 
 it("keeps the undone text with no network through a reload, and a reload has no step", async () => {

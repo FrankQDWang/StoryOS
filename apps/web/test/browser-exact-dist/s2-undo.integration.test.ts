@@ -64,8 +64,11 @@ it("undoes the admitted Author Actions one at a time, also after a reload", asyn
   const helloFrontier = root.querySelector("[data-save-state]")
     ?.getAttribute("data-author-undo-frontier") ?? "";
 
-  await applyTrustedInput({ operation: "insert_text", text: " World" });
-  await expect.poll(() => manuscriptBody(editor), { timeout: 10_000 }).toBe("Hello World");
+  // A caret move ends the run of typing, so the page takes only the second edit back (#2577). The save names its action,
+  // so the Server makes the first edit the latest one again (ADR 0150).
+  await applyTrustedInput({ operation: "click_block_start", block: 0 });
+  await applyTrustedInput({ operation: "insert_text", text: "World " });
+  await expect.poll(() => manuscriptBody(editor), { timeout: 10_000 }).toBe("World Hello");
   await waitSaved(root, hello.revision_id);
   await expect.poll(() =>
     root.querySelector("[data-save-state]")?.getAttribute("data-author-undo-frontier")

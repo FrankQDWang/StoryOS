@@ -28,7 +28,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-it("keeps the editor writable through frequent Author Undo between Author Edit batches", {
+it("keeps the editor writable through frequent undo of the page between Author Edit batches", {
   timeout: 180_000,
 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist frequent undo");
@@ -57,7 +57,9 @@ it("keeps the editor writable through frequent Author Undo between Author Edit b
   let revision = root.querySelector("[data-save-state]")?.getAttribute("data-authoritative-revision-id") ?? "";
   let expected = "";
   for (let round = 0; round < ROUNDS; round += 1) {
-    for (const [phrase, body] of [["我们", `${expected}我们`], ["写作", `${expected}我们写作`]] as const) {
+    // A caret move ends the run of typing, so the undo takes only 写作 back (#2577).
+    for (const [phrase, body] of [["我们", `${expected}我们`], ["写作", `写作${expected}我们`]] as const) {
+      if (phrase === "写作") await applyTrustedInput({ operation: "click_block_start", block: 0 });
       await applyTrustedInput({ operation: "insert_text", text: phrase });
       await expect.poll(() => manuscriptBody(editor), { timeout: 10_000 }).toBe(body);
       revision = await waitSaved(root, revision);
@@ -90,8 +92,8 @@ it("keeps the editor writable through frequent Author Undo between Author Edit b
     editable: editor.getAttribute("contenteditable"),
     text: chapter.chapter.current_revision.blocks.map((block) => block.text),
   }).toEqual({
-    undoRequests: ROUNDS,
-    authorEditRequests: ROUNDS * 2,
+    undoRequests: 0,
+    authorEditRequests: ROUNDS * 3,
     challengeStatuses: [200],
     editable: "true",
     text: ["我们".repeat(ROUNDS)],

@@ -75,6 +75,9 @@ it("keeps the first line of a paragraph after 撤销, a reload, and a change of 
   // 撤销 of a first-line change: 正在撤销… at the key, and the earlier first line after the answer (ADR 0123).
   await press(frame, 2, "backspace");
   const flushed = shown(frame).paragraphs[2];
+  // After a reload the page has no step of its own, so the key is Author Undo (#2577).
+  await reloadProject(frame, projectId);
+  focusManuscriptEnd(manuscriptEditor(appRoot(frame), applicationWindow(frame)), applicationWindow(frame));
   const before = savedRevision(frame);
   await updateAuthorEditSubmissionHold({ action: "hold_undo" });
   await applyTrustedInput({ operation: "undo_latest_author_action" });

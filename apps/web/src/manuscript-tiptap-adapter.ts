@@ -103,6 +103,9 @@ const paragraphFirstLine = new Plugin<FirstLine>({
   },
 });
 
+/** The default first line of the Project that the editor has. */
+export const projectFirstLine = (state: EditorState): FirstLine => PARAGRAPH_FIRST_LINE.getState(state) ?? "indented";
+
 /** Gives the editor the default first line of the Project. */
 export function setParagraphFirstLine(view: EditorView, value: FirstLine): void {
   if (PARAGRAPH_FIRST_LINE.getState(view.state) === value) return;
