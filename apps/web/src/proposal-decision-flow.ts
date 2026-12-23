@@ -445,8 +445,9 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
 /**
  * The cause of an error answer that proves on each attempt that the command did not apply, or `undefined`: its Command
  * Challenge ended (#2183), or, for an Acceptance, the Chapter has a later Revision than the command expects. The Server
- * then rolls the command back and stores no result, and the command can never apply (#2562). A Rejection on a later
- * Revision has a stored conflict and not that error.
+ * settles an Acceptance in one transaction, so that error rolls all of it back, and a repeat of an applied Acceptance
+ * gives its stored Receipt and not that error (#2562). An Author Edit has its Admission in a transaction of its own, so
+ * for it the error can mean that the first send is in progress. A Rejection on a later Revision has a stored conflict.
  */
 function decisionNotApplied(command: DecisionFlight["command_kind"], error: unknown): NotApplied | undefined {
   const code = commandRefusalCode(error);
