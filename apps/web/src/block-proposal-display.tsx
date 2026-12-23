@@ -791,10 +791,10 @@ export function BlockProposalDisplay({
     await editorProps.writing?.flush();
     const now = editorProps.writing?.snapshot();
     const saved = now?.projection.save_state === "saved" && now.projection.unsettled_intent_count === 0;
-    if (editorProps.writing?.chapterTextWaits()) return CHAPTER_NOT_SAVED_SENTENCE;
     const headRevisionId = now?.projection.authoritative_revision_id ?? authoritativeRevisionId;
-    // A Withdrawal takes the candidate away, so it does not need the saved candidate text.
+    // A Withdrawal takes the candidate away, so it does not need the saved text.
     if (!saved && control !== "withdrawEligible") {
+      if (editorProps.writing?.chapterTextWaits()) return CHAPTER_NOT_SAVED_SENTENCE;
       refuseClick(target.proposalId, click, "请先保存候选文字。");
       throw new Error("请先保存候选文字。");
     }

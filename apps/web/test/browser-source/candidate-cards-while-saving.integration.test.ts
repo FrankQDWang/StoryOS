@@ -294,10 +294,10 @@ const status = () => document.querySelector(`[data-proposal-decision="${PROPOSAL
 const cardOf = (control: string) => control === "withdraw" ? "a recovery conflict" as const : "one candidate" as const;
 
 // After `x` and Backspace the text of the page is the saved one again, but the Server can have the `x`.
-it.each(DECISIONS.flatMap(([control]) => [[control, "x"], [control, "x{Backspace}"]] as const))(
+it.each((["accept", "reject"] as const).flatMap((control) => [[control, "x"], [control, "x{Backspace}"]] as const))(
   "sends no command for a click on %s after %s when the text of the Chapter cannot be saved", async (control, keys) => {
     const commands: Command[] = [];
-    const workspace = await withCards(cardOf(control),
+    const workspace = await withCards("one candidate",
       (server) => { answers(server, commands); server.refuse.add(AUTHOR_EDITS); });
     await userEvent.keyboard(keys);
     await expect.poll(workspace.saveState).toBe("saving");
@@ -309,7 +309,9 @@ it.each(DECISIONS.flatMap(([control]) => [[control, "x"], [control, "x{Backspace
   });
 
 // The failed save makes the editor read-only, so its card has no decision button. After a reload the buttons are there.
-it.each(DECISIONS)("keeps the card in 需要处理, and sends no command for a click on %s after a reload", async (control) => {
+// 撤回 is a way out of 需要处理, so it goes; the Server checks the Chapter Head that it names.
+it.each([["accept", "no"], ["reject", "no"], ["withdraw", "a"]] as const)(
+  "keeps the card in 需要处理, and a click on %s after a reload sends %s command", async (control, sends) => {
   const commands: Command[] = [];
   const workspace = await withCards(cardOf(control),
     (server) => { answers(server, commands); server.editRefusal = "target_mismatch"; });
@@ -322,9 +324,15 @@ it.each(DECISIONS)("keeps the card in 需要处理, and sends no command for a c
   await expect.poll(() => button(control)).not.toBeNull();
   expect([workspace.saveState(), paragraph(2).textContent]).toEqual(["needs_attention", "Thirdx"]);
   await userEvent.click(button(control)!);
-  await expect.poll(status).toContain(NOT_SAVED);
-  await expect.poll(() => button(control)?.disabled).toBe(false);
-  expect([commands, workspace.saveState(), cards().count]).toEqual([[], "needs_attention", 1]);
+  if (sends === "a") {
+    await expect.poll(() => [commands.length, cards().count]).toEqual([1, 0]);
+    expect([commands[0]!.path, commands[0]!.head]).toEqual(["withdrawals", commands[0]!.server]);
+  } else {
+    await expect.poll(status).toContain(NOT_SAVED);
+    await expect.poll(() => button(control)?.disabled).toBe(false);
+    expect([commands, cards().count]).toEqual([[], 1]);
+  }
+  expect([workspace.saveState(), paragraph(2).textContent]).toEqual(["needs_attention", "Thirdx"]);
 });
 
 const candidate = () => document.querySelector<HTMLElement>(".block-proposal-text")!;

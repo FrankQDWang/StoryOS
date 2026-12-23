@@ -18,7 +18,6 @@ import { jsonResponse } from "./scenario.ts";
 
 const CHANGED = "候选文字已变化。请检查当前版本。";
 const INPUT = "请先完成当前输入。";
-const SAVE = "请先保存候选文字。";
 /** The text of the Chapter is not saved (#2561). */
 const NOT_SAVED = "稿件还没有保存好，这次没有执行。";
 const COPY_FAILED = "候选文字暂不能复制。请检查当前版本。";
@@ -186,10 +185,10 @@ async function compose(host: HTMLElement, proposal?: Proposal) {
   await expect.poll(() => surface.textContent?.includes("zhong")).toBe(true);
 }
 
-/** Types one character at the end of the last paragraph of the Chapter, which has no candidate, or of `text`. */
-async function typeInParagraph(host: HTMLElement, text = ":scope > p:last-of-type") {
+/** Types one character at the end of the last paragraph of the Chapter, which has no candidate. */
+async function typeInParagraph(host: HTMLElement) {
   const surface = await inputEditor(host);
-  const node = surface.querySelector(text)!.firstChild!;
+  const node = surface.querySelector(":scope > p:last-of-type")!.firstChild!;
   surface.focus();
   window.getSelection()!.setBaseAndExtent(node, node.textContent!.length, node, node.textContent!.length);
   document.dispatchEvent(new Event("selectionchange"));
@@ -521,13 +520,12 @@ it("a Withdrawal click while a decision of another Proposal runs keeps the sente
 });
 
 // Rule 2: an Accept or a Reject click that returns because another decision of the display runs is not a refusal
-// (block-proposal-display.tsx:570, :768). The save of input in the first candidate fails, so the first Proposal gets
-// `请先保存候选文字。`. Then a Withdrawal of the second Proposal waits at its Command Challenge, so that decision runs
-// during the click.
+// (block-proposal-display.tsx:570, :768). The first Proposal gets the sentence of the text that is not saved. Then a
+// Withdrawal of the second Proposal waits at its Command Challenge, so that decision runs during the click.
 it.each([
   { name: "Accept", label: "接受" },
   { name: "Reject", label: "拒绝" },
-])("$name: a click while a decision of another Proposal runs keeps the sentence of the unsaved candidate", async ({ label }) => {
+])("$name: a click while a decision of another Proposal runs keeps the sentence of the unsaved text", async ({ label }) => {
   const test = await openBlocksWorkspace(3);
   const { workspace } = test;
   const first = candidateFor(workspace);
@@ -536,9 +534,9 @@ it.each([
   const transport = transportFor(workspace, second, [withdrawn({ kind: "resolved" })], [first], "503");
   try {
     await display(workspace, [first, second], transport, async (tab, calls) => {
-      await typeInParagraph(tab.host, ".block-proposal-text");
+      await typeInParagraph(tab.host);
       await userEvent.click(await controlOf(tab.host, first, "接受"));
-      await expect.poll(() => statusText(tab.host, first)).toBe(SAVE);
+      await expect.poll(() => statusText(tab.host, first)).toBe(NOT_SAVED);
       transport.control.hold = "withdrawals";
       await scriptClick(await controlOf(tab.host, second, "撤回"));
       await expect.poll(() => transport.control.held.length).toBe(1);
@@ -549,8 +547,8 @@ it.each([
       await expect.poll(() => calls.filter((call) => call === "onDecisionEnd").length).toBe(2);
       await settled(transport);
       expect({ during, after: statusText(tab.host, first), calls, commands: transport.commands.map(({ route }) => route),
-        unexpected: transport.unexpected }).toEqual({ during: SAVE, after: SAVE,
-        calls: ["onAccepted false", "onDecisionEnd", "onAccepted false", "onDecisionEnd"], commands: ["withdrawals"],
+        unexpected: transport.unexpected }).toEqual({ during: NOT_SAVED, after: NOT_SAVED,
+        calls: ["onDecisionEnd", "onAccepted false", "onDecisionEnd"], commands: ["withdrawals"],
         unexpected: [] });
     });
   } finally {
