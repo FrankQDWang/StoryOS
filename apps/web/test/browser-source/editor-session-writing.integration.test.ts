@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import "../support/short-poll.ts";
 
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { freezeOneIntentSubmission } from "../../src/author-edit-submission.ts";

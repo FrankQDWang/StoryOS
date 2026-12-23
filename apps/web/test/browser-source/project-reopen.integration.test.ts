@@ -27,6 +27,7 @@ import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { beginTreeAction, nothingWaits } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
+import "../support/short-poll.ts";
 import {
   BLOCK, CHAPTER, EDITOR_SNAPSHOT, OWNER, PROJECT, REVISION, SESSION, activityStream, chapterRevision,
   closeTrackedDatabases, createBrowserScenario, deleteJournal, jsonResponse, projectUpdatedEvent, requestResult,
@@ -1071,6 +1072,10 @@ it("opens the Project with each check of the first open after a decision that di
 
   await expect.poll(() => openReads(server.log.started.slice(before)).sort())
     .toEqual([PROTOCOL, PROJECT_READ, LIST].sort());
+  // The Activity read is the end of the open. A page that still opens takes the deletion of its Journal after the test
+  // as the deletion of the Project, and the tab keeps that mark for the next test.
+  await expect.poll(() => server.log.started.slice(before)).toContain(`GET ${P}/activity`);
+  await expect.poll(server.inFlight).toEqual([]);
   expect(server.log.unexpected).toEqual([]);
 });
 

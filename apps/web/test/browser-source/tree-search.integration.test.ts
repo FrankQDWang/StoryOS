@@ -6,6 +6,7 @@ import {
   CHAPTER_B, CHAPTER_C, READ_B, SEARCH, journalFaults, openWorkspace, searchMatch, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { openSearch, typeSearch } from "../support/manuscript-search.ts";
+import "../support/short-poll.ts";
 
 // The search of the manuscript tree (docs/design/ui-standards.md, "Manuscript tree").
 
@@ -664,7 +665,7 @@ it("starts each new answer at the top of the list, and keeps 8 px free above the
   const list = () => document.querySelector<HTMLElement>(".tree-search-matches")!;
   const edge = () => getComputedStyle(list(), "::after").opacity;
   const free = place().getBoundingClientRect().bottom - list().getBoundingClientRect().bottom;
-  const top = edge();
+  await expect.poll(edge).toBe("1");
   list().scrollTop = list().scrollHeight;
   await expect.poll(edge).toBe("0");
   workspace.server.search = many(30);
@@ -673,6 +674,6 @@ it("starts each new answer at the top of the list, and keeps 8 px free above the
   await expect.poll(() => outcome()?.dataset.searchQuery).toBe("b");
 
   await expect.poll(edge).toBe("1");
-  expect({ free, top, scroll: list().scrollTop, common: list().classList.contains("soft-edge") })
-    .toEqual({ free: 8, top: "1", scroll: 0, common: true });
+  expect({ free, scroll: list().scrollTop, common: list().classList.contains("soft-edge") })
+    .toEqual({ free: 8, scroll: 0, common: true });
 });

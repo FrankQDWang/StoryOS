@@ -3,6 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { recordPages } from "./at-click-support.ts";
 import { AUTHOR_EDITS, P, PROPOSAL, SESSION_READ, UNDO, openProposals, openWorkspace, suggestBlockEdit, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";

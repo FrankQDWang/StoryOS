@@ -12,6 +12,7 @@ import { WAIT_MESSAGE } from "../../src/proposal-decision-status.tsx";
 import { addDraftReferences, clearDraftReferences, draftEntries, removeDraftReference }
   from "../../src/selection-reference-draft.ts";
 import { applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { accepted, rejected, server, withdrawn, type Answer, type ChallengeAnswer, type FakeOptions, type Planned }
   from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { CHAPTER_B, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 
