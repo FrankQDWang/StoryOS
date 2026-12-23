@@ -71,9 +71,12 @@ export interface EditorSessionWritingController {
   /**
    * Starts one Author Undo. Does nothing while an Undo is in progress.
    * Resolves with the Proposal that the Undo changed, or `undefined` when it has no result to show.
-   * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026).
+   * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026), or `null`
+   * when the Project has no Chapter. `onTreeChanged` runs at the answer of the Server, when the Undo reversed a command
+   * of the manuscript tree. Input that abandons the Undo does not stop it.
    */
-  undo(): Promise<{ proposalId: string | undefined; currentChapterId?: string | undefined } | undefined>;
+  undo(onTreeChanged?: () => void): Promise<{ proposalId: string | undefined;
+    currentChapterId?: string | null | undefined } | undefined>;
   /**
    * Runs a structural command after the editor is quiet. `journaled` needs every captured input in the Journal.
    * `settled` also submits and needs no unsettled input.
@@ -685,7 +688,7 @@ export function createEditorSessionWritingController({
     refresh,
     flush,
     whenIdle,
-    undo() {
+    undo(onTreeChanged) {
       if (abandonUndo !== undefined || stopped || inputEnded) return Promise.resolve(undefined);
       let abandoned = false;
       const isCurrent = () => !abandoned && !stopped;
@@ -710,6 +713,11 @@ export function createEditorSessionWritingController({
         try {
           const settled = await undoOwnedLatestAuthorAction({ workspace, projection: journal, baseUrl, fetchImpl,
             cryptoImpl, isCurrent, challengeAdmission: undoAdmission,
+            // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
+            onAnswer: ({ effect }) => {
+              if (effect.kind === "compensated" && effect.authoritative_commit_id !== undefined
+                && effect.authoritative_revision === undefined) onTreeChanged?.();
+            },
             onChallengeWait: () => {
               if (!waited) showLocal(undefined, 0);
               waited = true;
@@ -723,8 +731,8 @@ export function createEditorSessionWritingController({
             case "compensated":
               await refresh();
               // Input during the read abandons the Undo, so the editor keeps its Chapter.
-              return { proposalId, currentChapterId: isCurrent() && "project" in settled
-                && settled.project.open.kind === "current_chapter" ? settled.project.open.current_chapter_id : undefined };
+              return { proposalId, currentChapterId: !isCurrent() || !("project" in settled) ? undefined
+                : settled.project.open.kind === "empty" ? null : settled.project.open.current_chapter_id };
             case "unavailable":
               // A Challenge wait showed the projection as saving. Nothing changed, so show it again.
               if (waited) await refresh();

@@ -12,6 +12,7 @@ import type { ManuscriptPlace } from "./manuscript-editor.tsx";
 import { composing } from "./composing.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
+import { modalOpen } from "./workspace-card.tsx";
 
 /** The place of a search match in the manuscript. */
 export interface SearchPlace extends ManuscriptPlace {
@@ -53,7 +54,7 @@ const TREE_FIELDS = "form[data-rename], form[data-rename-chapter], form[data-ren
 function opensSearch(event: KeyboardEvent): boolean {
   if (event.key.toLowerCase() !== "f" || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey
     || event.isComposing) return false;
-  if (document.querySelector("dialog:modal, [aria-modal='true']") !== null) return false;
+  if (modalOpen()) return false;
   const target = event.target instanceof Element ? event.target : null;
   return target?.closest(TREE_FIELDS) == null;
 }
