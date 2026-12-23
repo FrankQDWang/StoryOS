@@ -5,7 +5,8 @@ import type { DigestValue, ProjectScope, WithdrawProposalRequest, WithdrawPropos
 import { RELEASE_1_PROTOCOL_PROFILE }
   from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
-import { decisionChallenge, decisionLockName, type DecisionWait } from "./proposal-decision-flow.ts";
+import { decisionChallenge, decisionFetch, decisionLockName, type DecisionWait } from "./proposal-decision-flow.ts";
+import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
 import { challengeRefused } from "./refused-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
@@ -90,14 +91,15 @@ function responseMatches(record: WithdrawRecord, response: WithdrawProposalRespo
 }
 
 async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl" | "cryptoImpl"
-  | "workspace" | "wait">, record: WithdrawRecord): Promise<WithdrawProposalResponse> {
+  | "workspace" | "wait">, record: WithdrawRecord, limitMs = DECISION_SEND_LIMIT_MS): Promise<WithdrawProposalResponse> {
   options.wait?.released?.();
+  const limited = decisionFetch(options.fetchImpl, limitMs, options.wait);
   if (record.settlement === "settled" && record.response !== undefined
     && responseMatches(record, record.response)) return record.response;
   let current = record;
   if (current.nonce === undefined) {
     const stored = current;
-    const challenge = await decisionChallenge(options.wait, options.fetchImpl, (fetchImpl) => createProjectCommandChallenge({
+    const challenge = await decisionChallenge(options.wait, limited, (fetchImpl) => createProjectCommandChallenge({
       baseUrl: options.baseUrl,
       projectId: stored.project_scope.project_id,
       fetchImpl,
@@ -117,7 +119,7 @@ async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl
       baseUrl: options.baseUrl,
       projectId: current.project_scope.project_id,
       proposalId: current.proposal_id,
-      fetchImpl: options.fetchImpl,
+      fetchImpl: limited,
       idempotencyKey: current.idempotency_key,
       antiForgery: current.nonce ?? "",
       request: current.request,
@@ -152,7 +154,9 @@ export async function withdrawDisplayedBlockProposal(options: WithdrawTarget): P
       const key = withdrawKey(workspace.partition.journal_partition_id, options.proposalId,
         options.proposalRevisionId);
       const existing = await readRecord(workspace.database, key);
-      if (existing !== undefined) return sendWithdraw(options, existing);
+      // A Withdrawal that did not apply has its answer, so the next click is a new Withdrawal (#2562).
+      if (existing !== undefined && (existing.settlement === "unresolved"
+        || existing.response?.effect.kind === "resolved")) return sendWithdraw(options, existing);
       const request: WithdrawProposalRequest = {
         command_schema: RELEASE_1_OPERATIONS.withdrawProposal.requestSchema,
         withdraw_proposal_input: {
@@ -205,7 +209,7 @@ export async function retryPendingDisplayedWithdraw(options: Pick<WithdrawTarget
       if (record.journal_partition_id !== workspace.partition.journal_partition_id) {
         throw new Error("请先恢复写作会话。");
       }
-      return sendWithdraw(options, record);
+      return sendWithdraw(options, record, DECISION_RETRY_LIMIT_MS);
     });
 }
 
@@ -318,9 +322,7 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
         baseUrl: input.baseUrl, fetchImpl: input.fetchImpl, cryptoImpl: input.cryptoImpl,
         workspace, proposalId: input.proposalId, wait: input.wait,
       });
-      input.report(input.proposalId, response.effect.kind === "resolved"
-        ? WITHDRAWN_MESSAGE
-        : "撤回结果尚未确认。请重试同一操作。");
+      input.report(input.proposalId, withdrawEffectMessage(response.effect.kind));
       if (response.effect.kind === "resolved") {
         input.withdrawn(response.receipt.proposal_id);
       }

@@ -34,6 +34,7 @@ import {
   rebuildPendingProjection,
   validateJournalSnapshot,
 } from "./local-edit-journal.ts";
+import { stoppedFetch } from "./decision-request-limit.ts";
 import { blocksOnCurrent, candidateConflict, candidateConflicts, keepCandidateText, namedBlockIds, stepsOnCurrent,
   type EarlierBaseText } from "./earlier-base-catch-up.ts";
 import { catchUpLimit } from "./author-edit-limit.ts";
@@ -352,6 +353,8 @@ export interface OtherChapter {
   editorSessionId: string;
   revisionId?: string;
   withoutCommand?: true;
+  /** The Session has a decision with no known result (#2562). */
+  atDecision?: true;
 }
 
 /**
@@ -368,7 +371,7 @@ export interface EditorWorkspaceOpening {
    * current (ADR 0107). For an Author Edit group that the Server did not apply, `revisionId` is the Revision
    * of the Server base of the Session: the Chapter goes back only at that Revision, so Set Current Chapter does not
    * move the base past the group. For a group with an unknown result, `withoutCommand` tells that the tab opens the
-   * Chapter with no Set Current Chapter (#1972).
+   * Chapter with no Set Current Chapter (#1972). A decision with no known result does the same (#2562).
    */
   otherChapter(currentChapterId: string, shown?: readonly ManuscriptParagraph[], keep?: boolean)
     : Promise<OtherChapter | undefined>;
@@ -390,6 +393,8 @@ export interface OpenedEditorWorkspace {
   editor: EditorState;
   /** The Chapter of the editor: the Chapter read, or the later base of a new Editor Session. */
   chapter: GetChapterResponse;
+  /** The Chapter is at the base of a decision with no known result, and the Server has a later Revision (#2562). */
+  atDecision?: true;
 }
 
 type EditorSessionStart =
@@ -526,6 +531,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         // the result of a group is not known, the Session sends no command, so the tab opens that Chapter with no Set
         // Current Chapter (#1972). Other open work keeps the Chapter that the other tab set.
         const result = await lostGroupResult(stored);
+        if (await hasStoredDecision(stored)) return { ...back, withoutCommand: true, atDecision: true };
         return result === "unknown" ? { ...back, withoutCommand: true }
           : result === "not_applied" ? { ...back, revisionId: server.materialized_revision.revision_id } : undefined;
       } catch (error) {
@@ -758,18 +764,6 @@ async function hasCandidateConflict(workspace: EditorWorkspace, groups: readonly
     workspace.session.base_snapshot.chapter_id).length > 0;
 }
 
-/** A `fetch` that `signal` stops: its request ends, and its promise is refused. */
-function stoppedFetch(fetchImpl: typeof fetch, signal: AbortSignal): typeof fetch {
-  return (input, init) => new Promise<Response>((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason);
-      return;
-    }
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-    fetchImpl(input, { ...init, signal }).then(resolve, reject);
-  });
-}
-
 /** Sends the outcome Query of each Author Edit group of the stored Editor Session that went out with no known result. */
 async function settleLostGroups(workspace: EditorWorkspace | undefined,
   options: { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto }): Promise<void> {
@@ -799,6 +793,13 @@ async function lostGroupResult(workspace: EditorWorkspace): Promise<"unknown" | 
   return result;
 }
 
+/**
+ * True when the Journal of the Editor Session has a decision with no known result, also a Withdrawal: only its retry
+ * settles it (#2562).
+ */
+export const hasStoredDecision = async (workspace: EditorWorkspace): Promise<boolean> =>
+  await partitionDecisionWork(workspace.database, workspace.partition.journal_partition_id) === "open";
+
 async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   baseUrl, project, chapter, profile, fetchImpl, cryptoImpl, shown,
 }: {
@@ -816,6 +817,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   let text: (EarlierBaseText & { kept: OpenProposalText[] }) | undefined;
   // The text that the copy to the new Editor Session does not send (ADR 0135).
   let kept: OpenProposalText[] = [];
+  let atDecision = false;
   const mintId = () => uuidV7(cryptoImpl);
   // ADR 0107: another Editor Session can write, so the stored Session can have an earlier base than the Chapter read.
   // When its Journal partition has no open work, the load opens a new Editor Session, as a new tab does. When its open
@@ -856,11 +858,11 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
           start = { ...start, active: null };
           kept = text.kept;
         } else if (stored.session.base_snapshot.chapter_id === chapter.chapter.chapter_id
-          && await lostGroupResult(stored) !== undefined) {
-          // Another tab wrote a later Revision of the Chapter of a group with no known result or no Admission. The
-          // tab opens the Chapter at the base of its Session and shows the text of the group there, as a tab that
-          // stayed open does (ADR 0107). The group stays in its recovery, and no command moves the base
-          // (#1972).
+          && ((atDecision = await hasStoredDecision(stored)) || await lostGroupResult(stored) !== undefined)) {
+          // Another tab wrote a later Revision of the Chapter of a group with no known result or no Admission. The tab
+          // opens the Chapter at the base of its Session and shows the text of the group there, as a tab that stayed
+          // open does (ADR 0107). The group stays in its recovery, and no command moves the base (#1972). A decision
+          // with no known result opens the Chapter there too, and its retry shows (#2562).
           chapter = chapterAtSessionBase(chapter, start.sessionValue);
         } else if (stored.session.base_snapshot.chapter_id !== chapter.chapter.chapter_id) {
           // Another tab set another Chapter current, and the text of this tab has no change to send, so `otherChapter`
@@ -978,7 +980,8 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     const closed = await closeRemovedChapterWork(workspace, () => getManuscriptTree({ baseUrl,
       projectId: scope.project_id, fetchImpl }), snapshot).catch(() => false);
     const pending = await rebuildPendingProjection(workspace, closed ? undefined : snapshot);
-    return { editor: { kind: "editor-ready", ...workspace, openedProjection: pending }, chapter };
+    return { editor: { kind: "editor-ready", ...workspace, openedProjection: pending }, chapter,
+      ...(atDecision ? { atDecision } : {}) };
   } catch (error) {
     if (created !== undefined) releaseEditorSession(created);
     database.close();

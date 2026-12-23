@@ -1,3 +1,4 @@
+use storyos_application::ProjectCommandError;
 use storyos_core::{AcceptProposalRefusal, AcceptanceTargetResolution, TransitionOutcome};
 use uuid::Uuid;
 
@@ -42,6 +43,19 @@ async fn a_damaged_applied_acceptance_replay_is_a_store_fault() {
     assert_eq!(observed, vec![ReplayError::Unavailable; 3]);
 }
 
+/// The Manuscript Block of the first Operation of a Proposal.
+async fn target_block(admin: &tokio_postgres::Client, proposal_id: &str) -> String {
+    admin
+        .query_one(
+            "SELECT manuscript_block_id::text FROM storyos.proposals
+              WHERE proposal_id = $1::text::uuid",
+            &[&proposal_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0)
+}
+
 /// The Chapter head of an Acceptance on an earlier base.
 #[derive(Clone, Copy)]
 enum EarlierHead {
@@ -84,15 +98,7 @@ async fn an_earlier_base_acceptance_reads_the_condition_and_the_blocks_of_the_he
             )
             .await;
         }
-        let target: String = admin
-            .query_one(
-                "SELECT manuscript_block_id::text FROM storyos.proposals
-                  WHERE proposal_id = $1::text::uuid",
-                &[&input.proposal_id],
-            )
-            .await
-            .unwrap()
-            .get(/*idx*/ 0);
+        let target = target_block(&admin, &input.proposal_id).await;
         targets.push(target.clone());
         let blocks = match head {
             EarlierHead::Copy => None,
@@ -191,4 +197,49 @@ async fn an_acceptance_whose_chapter_is_larger_than_the_store_holds_writes_no_re
             )
         )
     );
+}
+
+/// Issue 2562: an Acceptance whose expected Revision is not the Chapter head applies nothing and
+/// records nothing, at its first use and at a repeat. Its Command Challenge stays unused, so an
+/// Acceptance that applied gives its stored result and not this error.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_acceptance_that_expects_an_earlier_head_applies_nothing_at_each_use() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, input, _chapter_a_head) = acceptable_proposal(&store, &admin, 0x29b0).await;
+    let operation_id = input.selected_operation_ids[0].clone();
+    let earlier = input.expected_authoritative_revision_id.clone();
+    let target = target_block(&admin, &input.proposal_id).await;
+    let call = issued(&store, &scope, 0x29b9, &ACCEPT_PROPOSAL, input).await;
+    let head =
+        advance_chapter_head(&admin, &earlier, &[(target, "The other tab".to_owned())]).await;
+    let mut observed = Vec::new();
+    for _use in 0..2 {
+        let error = accept_proposal(&store, &call).await.unwrap_err();
+        let row = admin
+            .query_one(
+                "SELECT (SELECT count(*) FROM storyos.acceptance_receipts
+                          WHERE project_id = $1::text::uuid),
+                        (SELECT count(*) FROM storyos.project_command_challenges
+                          WHERE project_id = $1::text::uuid AND command_kind = 'acceptProposal'
+                            AND consumed_at IS NOT NULL),
+                        (SELECT resolution FROM storyos.proposal_operations
+                          WHERE operation_id = $2::text::uuid),
+                        EXISTS (SELECT 1 FROM storyos.authoritative_heads
+                          WHERE current_revision_id = $3::text::uuid)",
+                &[&scope.project_id.as_ref(), &operation_id, &head],
+            )
+            .await
+            .unwrap();
+        observed.push((
+            matches!(error, ProjectCommandError::BindingConflict),
+            row.get::<_, i64>(0),
+            row.get::<_, i64>(1),
+            row.get::<_, String>(2),
+            row.get::<_, bool>(3),
+        ));
+    }
+
+    assert_eq!(observed, vec![(true, 0, 0, "pending".to_owned(), true); 2]);
 }

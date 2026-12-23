@@ -1,8 +1,8 @@
 import type { ProposalConditionKind } from "./proposal-recovery-surface.ts";
 
 /** The codes of an Acceptance problem that prove the request did nothing: the author can decide again (#2183). */
-export const NO_EFFECT_PROBLEM_CODES: readonly string[] = ["challenge_invalid", "authentication_required",
-  "request_site_refused"];
+export const NO_EFFECT_PROBLEM_CODES: readonly string[] = ["challenge_invalid",
+  "idempotency_binding_conflict", "authentication_required", "request_site_refused"];
 
 /** The facts of one pending Operation of a Proposal card, as plain values (#2263). */
 export type ProposalCardFacts = {
