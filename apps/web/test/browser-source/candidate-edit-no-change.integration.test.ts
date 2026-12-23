@@ -3,7 +3,9 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { AUTHOR_EDITS, CHAPTER_B, openWorkspace, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, suggestBlockEdit, useArrivalWorkspace }
+  from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER, createAppliedAuthorEditResponse, jsonResponse } from "./scenario.ts";
 
 // Row 1 of issue 2569: a letter in a candidate text and its deletion are one save, and the Server answers that nothing
@@ -21,6 +23,7 @@ type Edit = { expected_authoritative_revision_id: string;
 const OPERATION = proposalFixture.proposal.operations[0]!;
 const CANDIDATE = OPERATION.candidate_text;
 const candidate = () => document.querySelector<HTMLElement>(".block-proposal-text");
+const SECOND = "018f0000-0000-7001-8000-0000000000b2";
 const buttons = () => [...document.querySelectorAll("button")].map(({ textContent }) => textContent ?? "")
   .filter((text) => text.includes("接受") || text.includes("拒绝"));
 const page = (workspace: Workspace) => ({ save: workspace.saveState(), editable: workspace.shown().editable,
@@ -38,6 +41,8 @@ async function open() {
   const hold: { wait?: Promise<void> } = {};
   const workspace = await openWorkspace((server) => {
     server.sessionBases = true;
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Base\nSecond", blocks: [
+      { manuscript_block_id: BLOCK, text: "Base" }, { manuscript_block_id: SECOND, text: "Second" }] };
     suggestBlockEdit(server);
     server.routes.set(AUTHOR_EDITS, async (init) => {
       const request = JSON.parse(String(init?.body)) as Edit;
@@ -113,13 +118,37 @@ it("saves a letter that comes while the save with no change waits for its answer
   await expect.poll(() => page(workspace)).toEqual(saved(`${CANDIDATE}y`));
 });
 
-it("opens the later text of another tab after a save with no change", async () => {
+it("follows another tab to its Chapter after a save with no change, because no input waits here", async () => {
   const { workspace, answers } = await open();
   await press("x{Backspace}");
   await expect.poll(() => answers).toEqual(["no effect"]);
-  workspace.server.editElsewhere(CHAPTER);
-  const text = workspace.server.texts[CHAPTER]!.body;
+  await expect.poll(() => workspace.saveState()).toBe("saved");
+  workspace.server.moveTo(CHAPTER_B);
   await workspace.reload();
-  await expect.poll(() => [workspace.shown().body, workspace.saveState(), workspace.shown().editable])
-    .toEqual([text, "saved", true]);
+  await expect.poll(() => [workspace.shown().title, workspace.saveState()]).toEqual(["Chapter B", "saved"]);
+  expect(workspace.server.requests).not.toContain(SWITCH);
+});
+
+it("keeps a letter that came during a save with no change on the later text of another tab", async () => {
+  const { workspace, answers, hold } = await open();
+  let release!: () => void;
+  hold.wait = new Promise((resolve) => { release = resolve; });
+  await press("x{Backspace}");
+  await expect.poll(() => answers).toEqual(["no effect"]);
+  // No later save starts, so only the Journal has the letter at the reload.
+  workspace.stopIdle();
+  await applyTrustedInput({ operation: "click_block_end", block: 1 });
+  await userEvent.keyboard("w");
+  const count = () => document.querySelector("[data-unsettled-intent-count]")?.getAttribute("data-unsettled-intent-count");
+  await expect.poll(count).toBe("3");
+  release();
+  await expect.poll(count).toBe("1");
+  const { server } = workspace;
+  server.acceptEdits = true;
+  server.editElsewhere(CHAPTER);
+  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Base elsewhere\nSecond", blocks: [
+    { manuscript_block_id: BLOCK, text: "Base elsewhere" }, { manuscript_block_id: SECOND, text: "Second" }] };
+  await workspace.reload();
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable])
+    .toEqual(["Base elsewhere\nSecondw", true]);
 });
