@@ -272,7 +272,7 @@ test("a save that names an action takes it back, and each answer tells the page 
   assert.equal(typed.response.editor_session_state?.author_undo_frontier_sequence, letter);
 
   const refused = await problemOf(story.send("applyAuthorEdit", await edit(0, 1, "", "first")));
-  assert.equal(refused.status, 422);
+  assert.deepEqual([refused.status, refused.code], [400, "invalid_request"]);
   const undone = await story.send("applyAuthorEdit", await edit(0, 1, "", letter));
   const own = applied(undone.response);
   assert.equal(undone.response.editor_session_state?.author_undo_frontier_sequence, deletion);
