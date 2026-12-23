@@ -88,7 +88,7 @@ async function undoWith(effect: Record<string, unknown>) {
 
   const openDatabases = new Set<IDBDatabase>();
   await deleteJournal(scenario.journalName);
-  // All browser test files share one sessionStorage, so an earlier file can keep an active Session key.
+  // The browser test files of one lane share one sessionStorage, so an earlier file can keep an active Session key.
   sessionStorage.removeItem(ACTIVE_SESSION_KEY);
   try {
     document.body.innerHTML = '<main id="app"></main>';

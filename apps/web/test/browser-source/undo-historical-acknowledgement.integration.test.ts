@@ -24,7 +24,7 @@ it("explains a historical Undo Latest Author Action acknowledgement and does not
 
   const openDatabases = new Set<IDBDatabase>();
   await deleteJournal(scenario.journalName);
-  // All browser test files share one sessionStorage. An earlier file can keep an
+  // The browser test files of one lane share one sessionStorage. An earlier file can keep an
   // active Editor Session key, and then the editor reads that Session and does not
   // create one. This test needs the create path and its Challenge.
   sessionStorage.removeItem(ACTIVE_SESSION_KEY);

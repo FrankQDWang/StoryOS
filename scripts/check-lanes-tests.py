@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 import uuid
 
 ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
@@ -239,6 +240,37 @@ class FunctionTests(unittest.TestCase):
         (web / "test/journeys/a.integration.test.ts").write_text("")
         self.assertEqual(runner_module().test_files(web, "test/journeys"), ["test/journeys/a.integration.test.ts"])
 
+    def test_each_browser_source_file_is_in_one_lane_also_a_new_file(self):
+        module = runner_module()
+        module.BROWSER_SOURCE_SHARDS = 3
+        separate = "journal-working-set.integration.test.ts"
+        with tempfile.TemporaryDirectory(prefix="lanes-test-") as directory:
+            files = Path(directory) / "apps/web/test/browser-source"
+            files.mkdir(parents=True)
+
+            def lanes():
+                return {lane.name: [Path(argument).name for argument in lane.command if argument.endswith(".test.ts")]
+                        for lane in module.browser_source_lanes(Path(directory))}
+
+            for name in ("a", "b"):
+                (files / f"{name}.test.ts").touch()
+            with self.assertRaisesRegex(ValueError, "a separate file does not exist"):
+                lanes()
+            (files / separate).touch()
+            # Fewer files than shards: no lane has no file.
+            self.assertEqual(lanes(), {"browser-journal-working-set": [separate], "browser-source-1": ["a.test.ts"],
+                                       "browser-source-2": ["b.test.ts"]})
+            for name in ("c", "d"):
+                (files / f"{name}.test.ts").touch()
+            self.assertEqual(lanes(), {"browser-journal-working-set": [separate],
+                                       "browser-source-1": ["a.test.ts", "d.test.ts"],
+                                       "browser-source-2": ["b.test.ts"], "browser-source-3": ["c.test.ts"]})
+            (files / "bb.test.ts").touch()
+            self.assertEqual(lanes(), {"browser-journal-working-set": [separate],
+                                       "browser-source-1": ["a.test.ts", "c.test.ts"],
+                                       "browser-source-2": ["b.test.ts", "d.test.ts"],
+                                       "browser-source-3": ["bb.test.ts"]})
+
     def test_the_project_scope_lanes_wait_for_the_build_lane(self):
         # The PostgreSQL shards come from the build lane. When the release package is up to date, a project-scope
         # lane that waits only for the package lane takes a lane before them.
@@ -265,6 +297,28 @@ class FunctionTests(unittest.TestCase):
             self.assertLessEqual(len(running), 2, lane.name)
         # The lane without a browser starts while the third browser lane waits.
         self.assertLess(lanes[3].started, lanes[2].started)
+
+    def test_the_stop_blocks_its_signals_while_it_changes_their_handlers(self):
+        module, blocked, change = runner_module(), [], signal.signal
+        module.remove_run_resources = lambda _token: True
+
+        def mask():
+            return signal.pthread_sigmask(signal.SIG_BLOCK, []) & set(module.STOP_SIGNALS)
+
+        def observed(number, handler):
+            blocked.append(mask())
+            return change(number, handler)
+
+        handlers = {number: signal.getsignal(number) for number in module.STOP_SIGNALS}
+        try:
+            with unittest.mock.patch.object(signal, "signal", observed):
+                self.assertTrue(module.stop([], "token"))
+        finally:
+            for number, handler in handlers.items():
+                signal.signal(number, handler)
+        self.assertEqual(blocked, [set(module.STOP_SIGNALS)] * len(module.STOP_SIGNALS))
+        # The commands that the stop starts get the mask of the runner, so no signal stays blocked.
+        self.assertEqual(mask(), set())
 
     def test_a_lane_that_does_not_end_in_the_time_limit_fails_the_run(self):
         # The lane and its child in a new session do not obey SIGTERM, as the Vitest run of issue 1728. Each writes
