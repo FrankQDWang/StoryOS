@@ -9,12 +9,16 @@ export const DECISION_SEND_LIMIT_MS = 10_000;
  */
 export const DECISION_RETRY_LIMIT_MS = 60_000;
 
+/** The errors of the requests that a limit ended. The flow reads no field and no class of the error of a send. */
+const limitErrors = new WeakSet<object>();
+
 /** A `fetch` that ends each request after `limitMs`, also while its body arrives. The page then gets no late answer. */
 export function limitedFetch(fetchImpl: typeof fetch, limitMs: number): typeof fetch {
   return (input, init) => new Promise<Response>((resolve, reject) => {
     const limit = new AbortController();
     setTimeout(() => {
       const reason = new DOMException("The Server gave no answer in time", "TimeoutError");
+      limitErrors.add(reason);
       limit.abort(reason);
       reject(reason);
     }, limitMs);
@@ -23,4 +27,4 @@ export function limitedFetch(fetchImpl: typeof fetch, limitMs: number): typeof f
 }
 
 /** True for the error of a request that its limit ended. */
-export const endedByLimit = (error: unknown): boolean => error instanceof DOMException && error.name === "TimeoutError";
+export const endedByLimit = (error: unknown): boolean => limitErrors.has(error as object);
