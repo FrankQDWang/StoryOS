@@ -264,19 +264,19 @@ async fn a_damaged_undo_replay_is_a_store_fault() {
 async fn an_exact_retry_of_an_undone_chapter_switch_gives_the_same_records() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let call = plain(&undo_call(&store, &admin, Case::CreateVolume, /*base*/ 0x3e30).await);
+    // The Author Undo of a new Chapter, with a switch of the Chapter after the creation.
+    let call = plain(&undo_call(&store, &admin, Case::CreateChapter, /*base*/ 0x3e30).await);
     let first = undo(&store, &call).await.unwrap();
     run_without_foreign_keys(
         &admin,
         &format!(
-            "UPDATE storyos.domain_receipts AS source
-                SET command_kind = 'setCurrentChapter'
-               FROM storyos.author_action_entries AS compensation
-               JOIN storyos.author_action_entries AS forward
-                 ON (forward.project_id, forward.author_action_sequence) =
-                    (compensation.project_id, compensation.compensated_source_sequence)
+            "UPDATE storyos.author_action_entries AS compensation
+                SET compensated_source_sequence = switch.author_action_sequence
+               FROM storyos.author_action_entries AS switch
+               JOIN storyos.domain_receipts AS receipt USING (project_id, receipt_id)
               WHERE compensation.receipt_id = '{}'
-                AND source.receipt_id = forward.receipt_id",
+                AND switch.project_id = compensation.project_id
+                AND receipt.command_kind = 'setCurrentChapter'",
             call.envelope.ids.receipt_id
         ),
     )
