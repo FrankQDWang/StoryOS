@@ -772,7 +772,7 @@ export function createEditorSessionWritingController({
   const decisions = new Set<symbol>();
   // The Undo has its answer, and the page reads the result.
   let undoShows = false;
-  // The presses of ⌘Z that came during the Author Undo.
+  // The presses of ⌘Z that came during the Author Undo. They end with it when it has no result to show.
   let waitingPresses = 0;
   let textRests = true;
 
@@ -780,7 +780,6 @@ export function createEditorSessionWritingController({
     capture(edit, origin, blocks, mark) {
       // New input changes the Author Undo Frontier, so an Undo in progress can only conflict.
       abandonUndo?.();
-      if (mark?.move === undefined) waitingPresses = 0;
       if (inputStopped) return;
       captured += 1;
       unjournaled += 1;
@@ -804,10 +803,7 @@ export function createEditorSessionWritingController({
         await releaseHeld();
       });
     },
-    abandonUndo() {
-      abandonUndo?.();
-      waitingPresses = 0;
-    },
+    abandonUndo() { abandonUndo?.(); },
     pressWaits(move) { waitingPresses = Math.max(0, waitingPresses + move); },
     takeWaitingPress() {
       if (waitingPresses === 0) return false;
@@ -846,6 +842,7 @@ export function createEditorSessionWritingController({
         abandoned = true;
         undoAdmission.cancel();
         if (abandonUndo === abandon) abandonUndo = undefined;
+        waitingPresses = 0;
         endUndoing(abandon);
       };
       abandonUndo = abandon;
@@ -853,10 +850,11 @@ export function createEditorSessionWritingController({
       publish({ undoing: true });
       const act = history?.edits.act();
       let treeRead: Promise<void> | void;
-      const ended = () => {
+      const ended = (noResult = false) => {
         if (abandonUndo === abandon) {
           abandonUndo = undefined;
           undoShows = false;
+          if (noResult) waitingPresses = 0;
         }
         endUndoing(abandon);
       };
@@ -947,7 +945,6 @@ export function createEditorSessionWritingController({
         }
       })().then((result) => {
         work?.(result === "passed" ? "gone" : result === undefined ? "not_saved" : "saved");
-        if (result === undefined) waitingPresses = 0;
         if (typeof result === "object") {
           undoShows = abandonUndo === abandon;
           const read = show?.(result);
@@ -956,12 +953,11 @@ export function createEditorSessionWritingController({
             ended();
             onShown?.();
           });
-        } else ended();
+        } else ended(result === undefined);
         return result;
       }, (error: unknown) => {
         work?.("not_saved");
-        waitingPresses = 0;
-        ended();
+        ended(true);
         throw error;
       });
     },

@@ -893,6 +893,13 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string, string]>([
   workspace.server.release(UNDO);
   await rests(workspace, title, text);
   expect(count(workspace, UNDO)).toBe(1);
+  // The press is gone, also after a later Author Undo.
+  if (text === "Basexq") {
+    await undo();
+    await rests(workspace, title, "Basex");
+  }
+  await undo();
+  await rests(workspace, "Chapter B", "Basex");
 });
 
 it("does no press of a held key after an Author Undo", async () => {
@@ -915,6 +922,14 @@ it("does no press of ⌘Z after an Author Undo that changed nothing", async () =
   workspace.server.undoElsewhere();
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.shown().alert, workspace.footer()]).toEqual(["这次没有撤销，请稍后再试。", ""]);
+  await new Promise(requestAnimationFrame);
+  expect(body(workspace)).toBe("Basex\nSecond\nThird");
+  // The press is gone, also after a later Author Undo.
+  const before = titleB(workspace);
+  await clickRenameB();
+  await expect.poll(() => [titleB(workspace), workspace.footer()]).toEqual([`${before}!`, ""]);
+  await undo();
+  await expect.poll(() => [count(workspace, UNDO), workspace.footer()]).toEqual([2, ""]);
   await new Promise(requestAnimationFrame);
   expect(body(workspace)).toBe("Basex\nSecond\nThird");
 });
