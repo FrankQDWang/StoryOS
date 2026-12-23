@@ -134,6 +134,7 @@ export function chapterSwitchRecoveryMessage(
   reason: QuietRefusal | Exclude<OpenSelectedChapter, { kind: "opened" }>["kind"],
 ): string {
   if (reason === "decision_runs") return `无法切换章节：${DECISION_RUNS_SENTENCE}`;
+  if (reason === "decision_unconfirmed") return "无法切换章节：请先重试未确认的操作。";
   if (reason === "incomplete_semantic_intent" || reason === "unsettled_input") return "无法切换章节：请先完成当前输入。";
   if (reason === "journal_unavailable") {
     return "无法切换章节：本地编辑需要恢复。";

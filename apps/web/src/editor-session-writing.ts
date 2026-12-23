@@ -48,9 +48,12 @@ interface EditorWritingSnapshot {
 
 /** Why the quiet entry did not run a structural command. */
 /** `earlier_base`: a save found a later Revision, and the editor waits for the catch-up (ADR 0107). */
-/** `decision_runs`: a decision on a candidate waits for its answer (#2562). */
+/**
+ * `decision_runs`: a decision on a candidate waits for its answer. `decision_unconfirmed`: the Journal has a decision with
+ * no known result, which only its retry ends (#2562).
+ */
 export type QuietRefusal = "incomplete_semantic_intent" | "unsettled_input" | "journal_unavailable" | "earlier_base"
-  | "decision_runs";
+  | "decision_runs" | "decision_unconfirmed";
 
 /** The only owner of the Pending Edit Projection of one current-writer Editor Session (ADR 0046). */
 export interface EditorSessionWritingController {
@@ -145,6 +148,10 @@ export class AuthorUndoUnchangedError extends Error {
 const HARD_INPUT: readonly InputOrigin[] = ["composition_confirmation", "paste", "cut", "drop"];
 const STRUCTURAL_INPUT: readonly InputOrigin[] = ["split_block", "join_blocks", "move_block", "retype_block",
   "set_first_line"];
+
+/** True when the Journal has an Acceptance or a Rejection with no result: only it makes the two counts different. */
+const hasOpenDecision = ({ author_edit_unsettled_intent_count: edits, unsettled_intent_count: all }: PendingEditProjection) =>
+  (edits ?? all) !== all;
 
 function candidateKey(edit: CapturedEdit): string | undefined {
   return "kind" in edit && edit.kind === "candidate_selection"
@@ -807,6 +814,7 @@ export function createEditorSessionWritingController({
         return { kind: "refused", reason: "incomplete_semantic_intent" };
       }
       if (condition === "settled" && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
+      if (condition === "settled" && hasOpenDecision(projection)) return { kind: "refused", reason: "decision_unconfirmed" };
       if (condition === "settled" && projection.unsettled_intent_count > 0) {
         return { kind: "refused", reason: "unsettled_input" };
       }
@@ -819,9 +827,7 @@ export function createEditorSessionWritingController({
     },
     decisionEnded() {
       decisionEnds += 1;
-      // Only an open decision makes the two counts different.
-      if ((journal.author_edit_unsettled_intent_count ?? journal.unsettled_intent_count)
-        === journal.unsettled_intent_count) return;
+      if (!hasOpenDecision(journal)) return;
       // In the queue, so a later save, decision, or command comes after the read, and a failed editor reads nothing. A
       // failed read changes nothing.
       void enqueue(async () => { await refresh().catch(() => {}); });
@@ -832,9 +838,7 @@ export function createEditorSessionWritingController({
     chapterTextWaits: () => chapterTextWaits,
     proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,
     canAcceptInput(hardBoundary, candidate) {
-      if (stopped || failed || attention
-        || (journal.author_edit_unsettled_intent_count ?? journal.unsettled_intent_count)
-          !== journal.unsettled_intent_count) return false;
+      if (stopped || failed || attention || hasOpenDecision(journal)) return false;
       const key = candidate === undefined ? undefined : `${candidate.proposalId}:${candidate.operationId}`;
       // A record of a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107).
       if (key !== undefined && chapterTextWaits) return false;

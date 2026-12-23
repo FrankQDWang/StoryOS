@@ -231,13 +231,13 @@ it.each(["a removal of Chapter C", "a return to a candidate"])("row 2: %s during
   element("[data-proposal-reject]")!.click();
   await expect.poll(() => server.isHeld(ROUTES.reject)).toBe(true);
   element(removes ? `[data-confirm-delete-chapter="${CHAPTER_C}"]` : "[data-proposal-return]")!.click();
-  await expect.poll(() => alert(workspace)).toBe(removes ? `无法删除章节：${WAITS}` : WAITS);
+  await expect.poll(() => alert(workspace)).toBe(`无法${removes ? "删除" : "切换"}章节：${WAITS}`);
   server.release(ROUTES.reject);
   await expect.poll(() => ready(workspace)).toEqual(READY);
 });
 
 // The same news for a stored 拒绝 with no known result.
-it("takes away 需要处理 after a 重试拒绝 that the Server resolved", async () => {
+it("asks for the retry at a switch, and takes away 需要处理 after a 重试拒绝 that the Server resolved", async () => {
   let lost = true;
   const workspace = await open({}, (server) => {
     const answer = server.routes.get(ROUTES.reject)!;
@@ -248,6 +248,9 @@ it("takes away 需要处理 after a 重试拒绝 that the Server resolved", asyn
   });
   await click("[data-proposal-reject]");
   await expect.poll(() => ready(workspace)).toEqual(OPEN);
+  // Nothing runs, so only the retry lets the switch go.
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => alert(workspace)).toBe("无法切换章节：请先重试未确认的操作。");
   lost = false;
   await userEvent.click(retry("重试拒绝", "status line")!);
   await expect.poll(() => ready(workspace)).toEqual(READY);

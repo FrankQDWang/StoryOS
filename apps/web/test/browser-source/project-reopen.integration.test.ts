@@ -2258,7 +2258,7 @@ it("removes the fact of no open suggestion when a reload finds an applied Accept
     button()!.click();
 
     await expect.poll(() => reloaded.querySelector('.editor-panel [role="alert"]')?.textContent)
-      .toBe("无法切换章节：请先完成当前输入。");
+      .toBe("无法切换章节：请先重试未确认的操作。");
     observer.disconnect();
     expect({ facts, inFlight: server.inFlight() }).toEqual({ facts: ["false"], inFlight: [] });
     expect(server.log.unexpected).toEqual([]);

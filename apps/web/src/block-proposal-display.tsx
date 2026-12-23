@@ -27,7 +27,7 @@ import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
   from "./proposal-decision-flow.ts";
 import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
-  settledDisplayedAcceptance, storedAcceptanceRevisions } from "./acceptance-journal.ts";
+  settledDisplayedAcceptance } from "./acceptance-journal.ts";
 import { proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
 import { proposalCardControls } from "./proposal-card-controls.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
@@ -198,7 +198,7 @@ export function BlockProposalDisplay({
   const [journalPendingIds, setJournalPendingIds] = useState<string[]>([]);
   // A new read of the Journal: the counter directly starts only the Journal check (#2192).
   const [journalRefresh, setJournalRefresh] = useState(0);
-  // The Proposal Revision of each stored Acceptance with no known result.
+  // The Proposal Revision of each stored Acceptance that waits for its retry, when a read of the Proposal had it.
   const [storedRevisions, setStoredRevisions] = useState<Record<string, string>>({});
   const [pendingRejections, setPendingRejections] = useState<string[]>([]);
   const [pendingWithdrawals, setPendingWithdrawals] = useState<string[]>([]);
@@ -461,14 +461,13 @@ export function BlockProposalDisplay({
     if (workspace === undefined) return () => { active = false; };
     const generation = decisionGeneration;
     void Promise.all([acceptanceJournalProposals(workspace), rejectionJournalState(workspace),
-      pendingWithdrawIds(workspace), storedAcceptanceRevisions(workspace)])
-      .then(([acceptance, rejection, withdrawals, revisions]) => {
+      pendingWithdrawIds(workspace)])
+      .then(([acceptance, rejection, withdrawals]) => {
       if (!active) return;
       // Only a decision that is not settled needs the Operations of its Proposal (#2105).
       const unsettled = [...new Set([...acceptance.unresolvedIds, ...rejection.pendingIds])];
       setRecoveredProposalIds(unsettled);
       setJournalPendingIds(unsettled);
-      setStoredRevisions(revisions);
       setPendingRejections(rejection.pendingIds);
       setPendingWithdrawals(withdrawals);
       setSettledRejections(rejection.settledResults);
@@ -577,6 +576,7 @@ export function BlockProposalDisplay({
       return () => { active = false; };
     }
     const blockedIds: string[] = [];
+    const revisions: Record<string, string> = {};
     // The Acceptances that the Journal check found not settled. A Proposal with a Rejection that waits is not one.
     const listedAcceptances = journalPendingIds.filter((id) => !pendingRejections.includes(id));
     const checks = reads.map(async ({ locator, proposal }) => {
@@ -623,12 +623,14 @@ export function BlockProposalDisplay({
         onDecisionEndRef.current?.();
         await onAccepted(true);
       }
-      return result === "pending" || result === "applied" || result === "applied_not_shown"
+      if (result === "pending") revisions[proposal.proposal_id] = proposal.revision_id;
+      return result === "pending" || result === "pending_other_revision" || result === "applied" || result === "applied_not_shown"
         ? proposal.proposal_id : undefined;
     });
     void Promise.all(checks).then((values) => {
       if (!active) return;
       setSessionBlockedIds([...new Set(blockedIds)]);
+      setStoredRevisions(revisions);
       setPendingAcceptances([...new Set([...listedAcceptances,
         ...values.filter((value) => value !== undefined)])]);
     }).catch(() => {

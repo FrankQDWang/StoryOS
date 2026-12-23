@@ -399,26 +399,14 @@ export async function hasPendingDisplayedAcceptance(workspace: EditorReadyState,
   });
 }
 
-/** The Proposal Revision of each stored Acceptance with no known result, by its Proposal. */
-export async function storedAcceptanceRevisions(workspace: EditorWorkspace): Promise<Record<string, string>> {
-  const prefix = `acceptance:${workspace.partition.journal_partition_id}:`;
-  const request = workspace.database.transaction("metadata", "readonly").objectStore("metadata")
-    .getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
-  const flights = await new Promise<AcceptanceFlight[]>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result as AcceptanceFlight[]);
-    request.onerror = () => reject(request.error ?? new Error("Acceptance record read failed"));
-  });
-  return Object.fromEntries(flights.map((flight) => [flight.proposalId,
-    flight.author_visible_decision_ref.revision_id]));
-}
-
 /**
  * The result of the Acceptance record of `proposal`. `applied_not_shown` is an applied Acceptance whose view still
  * shows the Chapter Head before it: the open read the Chapter before the Server applied the Acceptance.
+ * `pending_other_revision` is an Acceptance with no known result that is not for the Revision of `proposal`.
  */
 export async function reconcileDisplayedAcceptance(workspace: EditorReadyState,
   proposal: BlockProposalInspect, shownRevisionId: string,
-): Promise<"none" | "pending" | "applied" | "applied_not_shown" | "refused"> {
+): Promise<"none" | "pending" | "pending_other_revision" | "applied" | "applied_not_shown" | "refused"> {
   const prefix = `acceptance:${workspace.partition.journal_partition_id}:${proposal.proposal_id}:`;
   const request = workspace.database.transaction("metadata", "readonly").objectStore("metadata")
     .getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
@@ -443,7 +431,8 @@ export async function reconcileDisplayedAcceptance(workspace: EditorReadyState,
       { kind: "refused", refusal: proposal.latest_acceptance_refusal });
     return "refused";
   }
-  return "pending";
+  return proposal.revision_id === flight.request.accept_proposal_input.proposal_revision_id ? "pending"
+    : "pending_other_revision";
 }
 
 /**
