@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  type RefObject } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -44,6 +45,7 @@ import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard } from "./selection-card.tsx";
+import type { HistoryControls } from "./manuscript-more.tsx";
 import { HISTORY_MOVE, moveHistory, selectedPlaces, type ChapterEditHistory, type HistoryEdit, type HistoryMove,
   type Selected } from "./chapter-edit-history.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
@@ -84,6 +86,8 @@ export interface ManuscriptEditorProps {
   writing?: EditorSessionWritingController | undefined;
   /** The undo and redo steps of the Chapter. They stay when the editor starts again. */
   history?: ChapterEditHistory | undefined;
+  /** Gets the undo and the redo of this editor, for the ⋯ of the manuscript. */
+  historyControls?: RefObject<HistoryControls | null> | undefined;
   onCandidateSettled?: (proposalId?: string) => void;
   /**
    * Receives the end of each Author Undo: the Current Chapter after a compensation, `null` when the Project has no
@@ -172,7 +176,7 @@ export function ManuscriptEditor({
   openCandidates = noCandidates,
   editable,
   writing,
-  history,
+  history, historyControls,
   onCandidateSettled, onUndoCurrentChapter, onUndoTree, undoOpens, commandRuns,
   focusProposal, focusPlace, onPlaceShown, marksLanding = true,
   onAcceptProposal,
@@ -423,9 +427,17 @@ export function ManuscriptEditor({
     },
   }, []);
 
+  // While a command runs, it is the latest act of the author, and no key can take it back yet (#2562).
+  const historyWaits = () => editor === null || !editor.isEditable || undoOpens?.() === true
+    || commandRunsRef.current?.() === true;
+  useImperativeHandle(historyControls, () => ({
+    can: (move) => !historyWaits() && (history?.next(move) !== undefined
+      || move === "undo" && arrivalRef.current === undefined && writingRef.current?.canUndo() === true),
+    run: (move) => { onHistoryKeyRef.current(move, false); },
+    focus: () => { editor?.view.focus(); },
+  }));
   onHistoryKeyRef.current = (move, repeat) => {
-    // While a command runs, it is the latest act of the author, and no key can take it back yet (#2562).
-    if (editor === null || !editor.isEditable || undoOpens?.() === true || commandRunsRef.current?.() === true) return;
+    if (editor === null || historyWaits()) return;
     const next = history?.next(move);
     if (next !== undefined && "after" in next) {
       moveHistory(editor, history!, move, next);

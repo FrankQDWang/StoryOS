@@ -87,6 +87,8 @@ export interface EditorSessionWritingController {
    */
   undo(onTreeChanged?: () => void, onAnswered?: () => void): Promise<{ proposalId: string | undefined;
     currentChapterId?: string | null | undefined } | undefined>;
+  /** False when an Author Undo has no action to take back, or runs now. */
+  canUndo(): boolean;
   /**
    * Runs a structural command after the editor is quiet. `journaled` needs every captured input in the Journal.
    * `settled` also submits and needs no unsettled input.
@@ -771,6 +773,10 @@ export function createEditorSessionWritingController({
     refresh,
     flush,
     whenIdle,
+    canUndo() {
+      const frontier = workspace.session.author_undo_frontier_sequence;
+      return frontier != null && !history?.ownActions.has(frontier) && abandonUndo === undefined && !stopped && !inputEnded;
+    },
     undo(onTreeChanged, onAnswered) {
       if (abandonUndo !== undefined || stopped || inputEnded) return Promise.resolve(undefined);
       let abandoned = false;

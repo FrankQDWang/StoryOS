@@ -1386,6 +1386,7 @@ export function BlockProposalDisplay({
     return <ManuscriptEditor key={arriving.key} blocks={arriving.blocks} editable={arriving.editable === true}
       arrival={arriving.input} initialSelection={arriving.initialSelection} focusPlace={arriving.place}
       marksLanding={false} onEditLimit={editorProps.onEditLimit} history={arriving.history}
+      historyControls={editorProps.historyControls}
       heldBlocks={arriving.input === undefined ? shownHeld.flatMap((item) => item.blocks) : []} />;
   }
   return (
