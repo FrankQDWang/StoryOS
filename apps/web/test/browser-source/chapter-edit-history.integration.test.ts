@@ -600,17 +600,13 @@ it("keeps a step of the text when a letter comes before the result of an Author 
   server.hold(SESSION_READ);
   server.release(UNDO);
   await expect.poll(() => server.isHeld(SESSION_READ)).toBe(true);
-  server.hold(AUTHOR_EDITS);
   await end(1);
   await userEvent.keyboard("z");
   await undo();
   expect(body(workspace)).toBe("Basex\nSecond\nThirdw");
   await undo();
   expect(body(workspace)).toBe("Basex\nSecond\nThirdw");
-  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
   server.release(SESSION_READ);
-  server.release(AUTHOR_EDITS);
-  // The page opens again on the later Revision. This fake gives it the same Editor Session, so the save state is not read.
   await expect.poll(() => [cards(), body(workspace), server.texts[CHAPTER]!.body])
     .toEqual([[FIRST_PART.operation_id], "Basex\nSecond\nThirdw", "Basex\nSecond\nThirdw"]);
 });

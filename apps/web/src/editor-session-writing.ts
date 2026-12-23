@@ -338,9 +338,10 @@ export function createEditorSessionWritingController({
   // The Undo whose state shows. The late end of an abandoned Undo does not end the state of a later Undo.
   let undoingOwner: (() => void) | undefined;
   const opened = undoneAtOpen(editorParagraphs(journal.blocks), history);
-  // While true, the page shows the text from after an Author Undo that the Server did not apply yet. Input then stays in
-  // `held`, because the Journal has no base for it.
+  // While true, the page shows the text from after an Author Undo that the Server did not apply yet. Input then waits in
+  // `afterUndo`, because the Journal has no base for it.
   let holds = false;
+  const afterUndo: Captured[] = [];
   let textAfterUndo: readonly ManuscriptParagraph[] = [];
   let holdsEnded: Promise<void> | undefined;
   let endHolds: (() => void) | undefined;
@@ -353,15 +354,15 @@ export function createEditorSessionWritingController({
     state = { ...state, undone: change, textsGiven: state.textsGiven + 1 };
     showLocal(blocks, 0);
   };
-  const letGo = (): void => {
+  /** Ends the wait. Only the first `count` inputs of the wait have a place in the text after it. */
+  const letGo = (count = afterUndo.length): void => {
+    const lost = count < afterUndo.length ? inputText(afterUndo) : undefined;
+    if (lost !== undefined) onInputLost?.(lost);
+    unjournaled -= afterUndo.length - count;
+    held.push(...afterUndo.splice(0).slice(0, count));
     holds = false;
     if (history !== undefined) history.acts.shownBack = undefined;
     endHolds?.();
-  };
-  const keepInput = (items: readonly Captured[]): void => {
-    if (items.length < held.length) onInputLost?.(inputText(held)!);
-    unjournaled -= held.length - items.length;
-    held.splice(0, held.length, ...items);
   };
   /**
    * The Author Undo that the page shows ended. The page shows the text of the Journal with the input of the wait. When
@@ -370,18 +371,21 @@ export function createEditorSessionWritingController({
    */
   const land = async (applied: boolean, unknown = false): Promise<void> => {
     let projection = await rebuildPendingProjection(workspace);
+    let placed: Captured[] = afterUndo;
     if (!paragraphsEqual(editorParagraphs(projection.blocks), textAfterUndo)) {
       // The text of an open composition is input on the shown text.
       await whenComposed();
-      await queue;
       projection = await rebuildPendingProjection(workspace);
-      const blocks = editorParagraphs(projection.blocks);
-      keepInput(unknown ? [] : placeInput(held, textAfterUndo, blocks));
-      state = { ...state, textsGiven: state.textsGiven + 1, projection: { ...state.projection, ...shownText(inputText(held) ?? blocks) } };
+      const blocks = inputText(held) ?? editorParagraphs(projection.blocks);
+      placed = unknown ? [] : placeInput(afterUndo, textAfterUndo, blocks);
+      state = { ...state, textsGiven: state.textsGiven + 1,
+        projection: { ...state.projection, ...shownText(inputText(placed) ?? blocks) } };
     }
     if (stopped) return;
     if (!applied) state = { ...state, undone: undefined };
-    letGo();
+    const count = placed.length;
+    if (placed !== afterUndo) afterUndo.splice(0, count, ...placed);
+    letGo(count);
     install(projection);
     const released = enqueue(releaseHeld);
     // An input that enters the Journal ends the sentence of an Author Undo, so the sentence comes after it.
@@ -740,7 +744,7 @@ export function createEditorSessionWritingController({
   };
 
   const releaseHeld = async (): Promise<void> => {
-    while (held.length > 0 && !holds && !attention && !stopped && !failed) {
+    while (held.length > 0 && !attention && !stopped && !failed) {
       if (!await append(held[0]!)) return;
       held.shift();
     }
@@ -797,7 +801,7 @@ export function createEditorSessionWritingController({
   const flushNow = async (): Promise<boolean> => {
     clearIdle();
     // Records enter the Journal in the order of capture, and groups settle in that order.
-    const through = appendedTotal + unjournaled - (holds ? held.length : 0);
+    const through = appendedTotal + unjournaled - afterUndo.length;
     const unsettledBefore = () => pendingIntentCount - Math.max(0, appendedTotal - through);
     for (;;) {
       if (pendingIntentCount > 0 || unjournaled > 0) submissionClosed = true;
@@ -849,7 +853,7 @@ export function createEditorSessionWritingController({
     return true;
   };
 
-  const hasIncompleteInput = () => composing || held.length > 0 && !holds;
+  const hasIncompleteInput = () => composing || held.length > 0;
   const decisions = new Set<symbol>();
   // The Undo has its answer, and the page reads the result.
   let undoShows = false;
@@ -912,8 +916,12 @@ export function createEditorSessionWritingController({
       }
       showLocal(blocks, blocks === undefined ? 1 : 0);
       const item = { edit, origin, createdAt: new Date(now()).toISOString(), mark };
+      if (holds) {
+        afterUndo.push(item);
+        return;
+      }
       void enqueue(async () => {
-        if (held.length === 0 && !holds && await append(item)) return;
+        if (held.length === 0 && await append(item)) return;
         held.push(item);
         await releaseHeld();
       });
@@ -1184,10 +1192,7 @@ export function createEditorSessionWritingController({
       stopped = true;
       undoWork?.("not_saved");
       abandonUndo?.();
-      if (holds) {
-        keepInput([]);
-        letGo();
-      }
+      if (holds) letGo(0);
       clearIdle();
       cancelWait();
       listeners.clear();
