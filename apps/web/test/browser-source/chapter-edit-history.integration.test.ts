@@ -80,24 +80,32 @@ it("takes typing directly after an undo, also while a save is in flight, and the
   await saved(workspace, "Base\nSecond\nThird");
   await userEvent.keyboard("wx");
   await saved(workspace, "Basewx\nSecond\nThird");
-  // New typing clears the redo.
+  await undo();
+  await saved(workspace, "Base\nSecond\nThird");
+  // New typing clears the redo, also in another paragraph.
+  await typed(workspace, 1, "v");
   await redo();
-  expect(body(workspace)).toBe("Basewx\nSecond\nThird");
-  expect([names(workspace), count(workspace, UNDO)]).toEqual([[undefined, "1", undefined], 0]);
+  expect(body(workspace)).toBe("Base\nSecondv\nThird");
+  expect([names(workspace), count(workspace, UNDO)]).toEqual([[undefined, "1", undefined, "3", undefined], 0]);
 });
 
 it("ends a run of typing at a caret move and at Enter, and a held key goes back to the start with no Author Undo", async () => {
   const workspace = await start();
   await typed(workspace, 0, "one two");
   await typed(workspace, 1, "x{Enter}y");
-  await userEvent.keyboard("{ArrowLeft}z");
-  await saved(workspace, "Baseone two\nSecondx\nzy\nThird");
+  // The caret goes away and comes back.
+  for (const key of ["{ArrowLeft}", "{ArrowRight}"]) {
+    await userEvent.keyboard(key);
+    await new Promise(requestAnimationFrame);
+  }
+  await userEvent.keyboard("z");
+  await saved(workspace, "Baseone two\nSecondx\nyz\nThird");
   const steps: string[] = [];
   for (let at = 0; at < 5; at += 1) { await undo(); steps.push(body(workspace)); }
   expect(steps).toEqual(["Baseone two\nSecondx\ny\nThird", "Baseone two\nSecondx\n\nThird", "Baseone two\nSecondx\nThird",
     "Baseone two\nSecond\nThird", "Base\nSecond\nThird"]);
   await hold(8, "y");
-  await saved(workspace, "Baseone two\nSecondx\nzy\nThird");
+  await saved(workspace, "Baseone two\nSecondx\nyz\nThird");
   await hold(9);
   await saved(workspace, "Base\nSecond\nThird");
   expect(count(workspace, UNDO)).toBe(0);
@@ -239,6 +247,17 @@ it.each<[string, string, (workspace: Workspace) => Promise<unknown>, (string | u
   expect([names(workspace), count(workspace, UNDO)]).toEqual([expected, 1]);
 });
 
+it("stops a held key before a rename, and the next press takes the rename back", async () => {
+  const workspace = await start();
+  await renameB(workspace);
+  await typed(workspace, 0, "ab");
+  await hold(6);
+  await saved(workspace, "Base\nSecond\nThird");
+  expect([titleB(workspace), count(workspace, UNDO)]).toEqual(["Chapter B!", 0]);
+  await undo();
+  await expect.poll(() => titleB(workspace)).toBe("Chapter B");
+});
+
 it("takes the latest act back first: a rename, and then the letter before it", async () => {
   const workspace = await start();
   await typed(workspace, 0, "a");
@@ -296,6 +315,11 @@ it("keeps the step for a paragraph with an open candidate, and changes no text t
   await undo();
   expect(body(workspace)).toContain("Basex\n");
   await expect.poll(() => document.querySelector(".block-proposal")?.textContent).toContain("请先接受或拒绝。");
+  // No Author Undo takes a Rejection back, so the key goes on to the text.
+  await click("[data-proposal-reject]");
+  await expect.poll(() => [cards(), workspace.saveState()]).toEqual([[], "saved"]);
+  await undo();
+  await saved(workspace, "Base\nSecond\nThird");
   expect(count(workspace, UNDO)).toBe(0);
 });
 
@@ -352,7 +376,7 @@ it("shows an undo at the key while the Chapter arrives, and saves it after the a
   await saved(workspace, "Base\nSecond\nThird");
   await redo();
   await saved(workspace, "Basex\nSecond\nThird");
-  expect(count(workspace, UNDO)).toBe(0);
+  expect([names(workspace), count(workspace, UNDO)]).toEqual([[undefined, "1", undefined], 0]);
 });
 
 it("keeps the undone text with no network through a reload, and a reload has no step", async () => {
