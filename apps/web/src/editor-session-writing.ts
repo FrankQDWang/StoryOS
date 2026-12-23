@@ -78,7 +78,7 @@ export interface EditorSessionWritingController {
   flush(): Promise<boolean>;
   whenIdle(): Promise<void>;
   /**
-   * Starts one Author Undo. Does nothing while an Undo is in progress (`waitingUndo` keeps the press).
+   * Starts one Author Undo. Does nothing while an Undo is in progress (`pressWaits` keeps the press).
    * Resolves with the Proposal that the Undo changed, or `undefined` when it has no result to show.
    * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026), or `null`
    * when the Project has no Chapter. `onTreeChanged` runs at the answer of the Server, when the Undo reversed a command

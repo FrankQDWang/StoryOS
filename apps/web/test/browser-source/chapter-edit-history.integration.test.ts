@@ -734,10 +734,39 @@ it("keeps a rename on the list while a later letter in another Chapter is in its
   await undo();
   await expect.poll(() => workspace.shown().alert).toBe(laterIn("Chapter A"));
   await openChapter(workspace, CHAPTER, "Chapter A");
+  expect(workspace.shown().alert).toBeUndefined();
   await undo();
   await saved(workspace, "Base\nSecond\nThird");
   await undo();
   await expect.poll(() => [titleB(workspace), workspace.footer()]).toEqual(["Chapter B", ""]);
+});
+
+it("shows no sentence of an Author Undo in a new Chapter", async () => {
+  const workspace = await start((server) => { server.deleteChapter = true; });
+  await typed(workspace, 0, "x");
+  await openChapter(workspace, CHAPTER_B, "Chapter B");
+  await undo();
+  await expect.poll(() => workspace.shown().alert).toBe(laterIn("Chapter A"));
+  await createD(workspace);
+  expect(workspace.shown().alert).toBeUndefined();
+});
+
+it("shows the place of the change after an Author Undo", async () => {
+  const id = (index: number) => `018f0000-0000-7001-8000-0000002309${String(index).padStart(2, "0")}`;
+  const blocks = Array.from({ length: 80 }, (_, index) => ({ manuscript_block_id: id(index), text: "Line" }));
+  const workspace = await start((server) => {
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: blocks.map(({ text }) => text).join("\n") };
+  });
+  await end(0);
+  await userEvent.keyboard("x");
+  await expect.poll(() => [workspace.server.editRequests.length, workspace.saveState()]).toEqual([1, "saved"]);
+  await workspace.reload();
+  await end(79);
+  const top = () => workspace.editor().querySelector("p")!.getBoundingClientRect().top;
+  expect(top()).toBeLessThan(0);
+  await undo();
+  await expect.poll(() => [body(workspace).split("\n")[0], workspace.saveState()]).toEqual(["Line", "saved"]);
+  await expect.poll(top).toBeGreaterThanOrEqual(0);
 });
 
 it("names no Chapter that the page does not know", async () => {

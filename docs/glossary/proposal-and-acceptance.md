@@ -134,7 +134,7 @@ A Revision that the current head of a Proposal restores, and the head itself. Wh
 _Avoid_: Candidate text equality, Proposal head identity, Chapter Head Lineage Revision
 
 **Author Undo Disposition**:
-The declared Author Undo result of one Forward author-owned command kind and applied result: an exact Compensation of its effect, or a Barrier. A Barrier Frontier stops Author Undo with no Compensation, and Author Undo never skips it, so earlier Forward actions also stay uncompensated. Every Forward command kind declares its disposition.
+The declared Author Undo result of one Forward author-owned command kind and applied result: an exact Compensation of its effect, or a Barrier. A Barrier Frontier stops Author Undo with no Compensation, and Author Undo never skips it, so earlier Forward actions also stay uncompensated. Every Forward command kind declares its disposition. The one of a change of the Current Chapter is only for a stored Compensation, because that change is never the Frontier.
 _Avoid_: Undo support flag, best-effort inverse, compensation selected by Receipt shape
 
 **Author Undo**:

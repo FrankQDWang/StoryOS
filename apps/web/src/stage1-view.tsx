@@ -50,8 +50,8 @@ import type {
 } from "./editor-types.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
-import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnchangedError, InputBoundStopError, createEditorSessionWritingController }
-  from "./editor-session-writing.ts";
+import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnchangedError, InputBoundStopError,
+  createEditorSessionWritingController } from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
 import { fieldsOf, useProjectFields } from "./project-fields.ts";
@@ -537,6 +537,9 @@ function ProjectEditorView({
   };
   const [selectedChapter, setSelectedChapter] = useState<GetChapterResponse>(state.chapter);
   const [switchRecovery, setSwitchRecovery] = useState(sentenceStore.current);
+  // The sentence of an Undo shows until the next Undo, the next input, or the next Chapter.
+  const endUndoSentence = () => setSwitchRecovery((current) =>
+    current !== undefined && isAuthorUndoSentence(current) ? undefined : current);
   useEffect(() => { sentenceStore.current = undefined; }, []);
   // The Chapter whose switch waits for the Retry-After of a Command Challenge rate limit (#1679).
   const [switchWaiting, setSwitchWaiting] = useState<string>();
@@ -696,11 +699,8 @@ function ProjectEditorView({
     return writing?.subscribe(() => {
       if (selectedChapterIdRef.current !== currentChapterId) return;
       const now = writing.snapshot();
-      // The sentence of an Undo that changed nothing shows until the next Undo or the next input. Each input gives a new
-      // projection, and the end of the Undo gives none.
-      if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) {
-        setSwitchRecovery((current) => current !== undefined && isAuthorUndoSentence(current) ? undefined : current);
-      }
+      // Each input gives a new projection, and the end of the Undo gives none.
+      if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) endUndoSentence();
       undoing = now.undoing;
       if (now.projection === shown?.projection && now.local === shown.local) return;
       shown = now;
@@ -945,6 +945,7 @@ function ProjectEditorView({
     const arrives = contents && !writing.hasIncompleteInput() && !writing.undoInProgress();
     newestRef.current = arrives ? chapterId : undefined;
     if (arrives) setArrival(chapterId);
+    endUndoSentence();
     // The Chapter that the switch goes to: the newest selection.
     const goal = () => newestRef.current ?? placeChapterRef.current ?? chapterId;
     return (async () => {

@@ -81,6 +81,9 @@ it("writes in each selected Chapter, keeps the Chapter at the undo key, and reop
 
   // After a look at Chapter B, the undo key in Chapter A takes its latest text back.
   await selectEditable("Chapter A");
+  expect(appRoot(frame).querySelector('.editor-panel [role="alert"]')).toBeNull();
+  // The key does nothing until the switch ends, so the page loads again.
+  await reloadProject(frame, projectId);
   manuscriptEditor(appRoot(frame), applicationWindow(frame)).focus();
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await expect.poll(() => manuscriptBody(manuscriptEditor(appRoot(frame), applicationWindow(frame))), { timeout: 15_000 })
