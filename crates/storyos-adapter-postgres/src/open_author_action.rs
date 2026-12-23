@@ -14,6 +14,9 @@ use crate::statement_cache::Client;
 /// walk goes from a Compensation to the action before its source, and each Forward action that it
 /// meets is open. Each command that writes an action is Serializable and updates the counters of
 /// the Project, so it saw each action with a lower sequence.
+///
+/// A stored source that is not lower than its Compensation would make the walk run with no end. The
+/// cast of its text to a number then fails the read.
 macro_rules! open_author_actions {
     (owner: $owner:literal, project: $project:literal, last: $last:literal, floor: $floor:literal) => {
         concat!(
@@ -24,8 +27,13 @@ macro_rules! open_author_actions {
                UNION ALL
                  SELECT action.author_action_sequence, action.receipt_id,
                         action.disposition = 'forward',
-                        coalesce(action.compensated_source_sequence,
-                                 action.author_action_sequence)
+                        CASE WHEN action.disposition = 'forward'
+                             THEN action.author_action_sequence
+                             WHEN action.compensated_source_sequence
+                                  < action.author_action_sequence
+                             THEN action.compensated_source_sequence
+                             ELSE ('Compensation ' || action.author_action_sequence
+                                   || ' has a source that is not earlier')::numeric END
                    FROM walk
              CROSS JOIN LATERAL (
                    SELECT entry.author_action_sequence, entry.receipt_id, entry.disposition,

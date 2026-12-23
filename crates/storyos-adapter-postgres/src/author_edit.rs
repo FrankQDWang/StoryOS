@@ -7,6 +7,7 @@ use storyos_core::{
     AuthorEditPrimitive, COORDINATE_VERSION, MANUSCRIPT_SCHEMA_VERSION, ManuscriptPayload,
     StoredChapter, TransitionOutcome, VersionedTargetOwnership,
     apply_author_edit as apply_core_author_edit, apply_stored_author_edit, chapter_display_body,
+    stored_chapter,
 };
 
 use super::*;
@@ -263,49 +264,46 @@ async fn classify_author_edit(
     )
     .await
     .map_err(author_edit_database_error)?;
-    Ok(
-        match apply_stored_author_edit(&ApplyVersionedAuthorEdit {
-            chapter_id: command.chapter_id.clone(),
-            current_authoritative_revision_id: current_revision_id.to_owned(),
-            current_payload: ManuscriptPayload {
-                schema_version: MANUSCRIPT_SCHEMA_VERSION,
-                coordinate_version: COORDINATE_VERSION,
-                blocks,
-            },
-            expected_authoritative_revision_id: command.expected_authoritative_revision_id.clone(),
-            expected_proposal_head_revision_ids: command
-                .expected_proposal_head_revision_ids
-                .clone(),
-            current_ownership,
-            current_target_ownership: VersionedTargetOwnership::Chapter,
-            target_refs: command.target_refs.clone(),
-            observed_ownership_partition: command.observed_ownership_partition.clone(),
-            author_edit_units: command.author_edit_units.clone(),
-        }) {
-            TransitionOutcome::Applied(stored) => ClassifiedAuthorEdit {
-                result: TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
-                    body: chapter_display_body(&stored.blocks),
-                }),
-                successor: Some(stored),
-                proposal_context: None,
-            },
-            TransitionOutcome::Conflicted(reason) => ClassifiedAuthorEdit {
-                result: TransitionOutcome::Conflicted(reason),
-                successor: None,
-                proposal_context: None,
-            },
-            TransitionOutcome::NoEffect(reason) => ClassifiedAuthorEdit {
-                result: TransitionOutcome::NoEffect(reason),
-                successor: None,
-                proposal_context: None,
-            },
-            TransitionOutcome::Refused(reason) => ClassifiedAuthorEdit {
-                result: TransitionOutcome::Refused(reason),
-                successor: None,
-                proposal_context: None,
-            },
+    let edit = ApplyVersionedAuthorEdit {
+        chapter_id: command.chapter_id.clone(),
+        current_authoritative_revision_id: current_revision_id.to_owned(),
+        current_payload: ManuscriptPayload {
+            schema_version: MANUSCRIPT_SCHEMA_VERSION,
+            coordinate_version: COORDINATE_VERSION,
+            blocks,
         },
-    )
+        expected_authoritative_revision_id: command.expected_authoritative_revision_id.clone(),
+        expected_proposal_head_revision_ids: command.expected_proposal_head_revision_ids.clone(),
+        current_ownership,
+        current_target_ownership: VersionedTargetOwnership::Chapter,
+        target_refs: command.target_refs.clone(),
+        observed_ownership_partition: command.observed_ownership_partition.clone(),
+        author_edit_units: command.author_edit_units.clone(),
+    };
+    Ok(match apply_stored_author_edit(&edit) {
+        TransitionOutcome::Applied(stored) => ClassifiedAuthorEdit {
+            result: TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
+                body: chapter_display_body(&stored.blocks),
+            }),
+            successor: Some(stored),
+            proposal_context: None,
+        },
+        TransitionOutcome::Conflicted(reason) => ClassifiedAuthorEdit {
+            result: TransitionOutcome::Conflicted(reason),
+            successor: None,
+            proposal_context: None,
+        },
+        TransitionOutcome::NoEffect(reason) => ClassifiedAuthorEdit {
+            result: TransitionOutcome::NoEffect(reason),
+            successor: stored_chapter(edit.current_payload.blocks),
+            proposal_context: None,
+        },
+        TransitionOutcome::Refused(reason) => ClassifiedAuthorEdit {
+            result: TransitionOutcome::Refused(reason),
+            successor: None,
+            proposal_context: None,
+        },
+    })
 }
 
 #[cfg(test)]

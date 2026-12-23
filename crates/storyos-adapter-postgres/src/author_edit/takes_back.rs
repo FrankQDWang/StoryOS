@@ -8,18 +8,16 @@ use crate::manuscript_block::load_revision_blocks;
 use crate::open_author_action::open_author_actions;
 use crate::statement_cache::Client;
 
-/// The disposition of an applied save of `chapter_id` with the Blocks `blocks`. The transaction is
-/// Serializable and has the action sequence of the save, so this read has each earlier action.
+/// The disposition of a save of `chapter_id` that names `source_sequence` and gives the Blocks
+/// `blocks`. The transaction is Serializable, and it updates the counters of the Project after this
+/// read. So it fails when an action that this read does not have takes a sequence before the save.
 pub(super) async fn save_disposition(
     client: &Client,
     scope: &ProjectScope,
     chapter_id: &str,
     blocks: &[ManuscriptBlock],
-    named: Option<u64>,
+    source_sequence: u64,
 ) -> Result<ActionDisposition, ProjectCommandError> {
-    let Some(source_sequence) = named else {
-        return Ok(ActionDisposition::Forward);
-    };
     let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
     let rows = client
         .query(

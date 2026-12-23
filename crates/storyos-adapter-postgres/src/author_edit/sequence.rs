@@ -7,7 +7,7 @@ use storyos_application::{
     ProjectCommandError,
 };
 use storyos_contracts::CommandKind;
-use storyos_core::{AuthorEditApplied, StoredChapter, TransitionOutcome};
+use storyos_core::{AuthorEditApplied, StoredChapter, TransitionOutcome, chapter_display_body};
 use uuid::Uuid;
 
 use super::profile::{
@@ -19,10 +19,11 @@ use super::{AuthorEditFault, ClassifiedAuthorEdit, classify_author_edit, fault_e
 use crate::author_edit_proposal::{ProposalEditContext, append_proposal_revision_as};
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
-    Admission, AdmittedCommand, AdmittedRefusal, AppliedReceipt, AppliedVariant, Classification,
-    CommandError, CommandResponse, CommandSpec, CommandWrite, DirectEditorAdmission, LockedProject,
-    ProfileSequences, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase,
-    RevisionMembers, RevisionWrite, ZeroAuthority, ZeroReceipt, unavailable,
+    ActionDisposition, Admission, AdmittedCommand, AdmittedRefusal, AppliedReceipt, AppliedVariant,
+    Classification, CommandError, CommandResponse, CommandSpec, CommandWrite,
+    DirectEditorAdmission, LockedProject, ProfileSequences, ProjectCommand, ReceiptHeads,
+    ReceiptRefs, ReplayEffect, RevisionBase, RevisionMembers, RevisionWrite, ZeroAuthority,
+    ZeroReceipt, unavailable,
 };
 use crate::undo_compensation::{AuthorEditVariant, ForwardCommand};
 
@@ -94,6 +95,7 @@ pub(crate) struct AuthorEditPlan {
     kind: AuthorEditSelector,
     current_revision_id: String,
     successor: Option<StoredChapter>,
+    disposition: ActionDisposition,
     proposal_context: Option<ProposalEditContext>,
 }
 
@@ -192,6 +194,8 @@ impl ProjectCommand for AuthorEdit<'_> {
             AppliedVariant::Forward(ForwardCommand::AuthorEdit(
                 AuthorEditVariant::ProposalRevised,
             )),
+            // A save that takes back what it names (ADR 0150).
+            AppliedVariant::Compensation,
         ],
         // The `AuthoritativeRevision` profile writes the Activity record.
         activity_kind: "",
@@ -265,6 +269,25 @@ impl ProjectCommand for AuthorEdit<'_> {
             successor,
             proposal_context,
         } = classify_author_edit(client, command, &current_revision_id, current_body).await?;
+        let disposition = match (&successor, command.compensated_source_sequence) {
+            (Some(chapter), Some(named)) => {
+                save_disposition(client, scope, &command.chapter_id, &chapter.blocks, named).await?
+            }
+            _ => ActionDisposition::Forward,
+        };
+        // An edit and its deletion are two open actions, and the text after them is the text before
+        // them. The Compensation writes its Revision also then, as an Author Undo does, so the
+        // lineage of the Head (ADR 0067) goes to the text before the edit.
+        let result = match (result, &successor, disposition) {
+            (
+                TransitionOutcome::NoEffect(_),
+                Some(chapter),
+                ActionDisposition::Compensation { .. },
+            ) => TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
+                body: chapter_display_body(&chapter.blocks),
+            }),
+            (result, ..) => result,
+        };
         let heads = ReceiptHeads {
             expected: vec![command.expected_authoritative_revision_id.clone()],
             prior: vec![current_revision_id.clone()],
@@ -288,6 +311,7 @@ impl ProjectCommand for AuthorEdit<'_> {
                         kind,
                         current_revision_id: current_revision_id.clone(),
                         successor,
+                        disposition,
                         proposal_context,
                     },
                 ))
@@ -331,12 +355,20 @@ impl ProjectCommand for AuthorEdit<'_> {
         applied: &AuthorEditApplied,
         plan: &AuthorEditPlan,
     ) -> AppliedReceipt {
-        let variant = AppliedVariant::Forward(ForwardCommand::AuthorEdit(match applied {
-            AuthorEditApplied::AuthoritativeApplied { .. } => {
-                AuthorEditVariant::AuthoritativeApplied
+        let variant = match (applied, plan.disposition) {
+            (
+                AuthorEditApplied::AuthoritativeApplied { .. },
+                ActionDisposition::Compensation { .. },
+            ) => AppliedVariant::Compensation,
+            (AuthorEditApplied::AuthoritativeApplied { .. }, ActionDisposition::Forward) => {
+                AppliedVariant::Forward(ForwardCommand::AuthorEdit(
+                    AuthorEditVariant::AuthoritativeApplied,
+                ))
             }
-            AuthorEditApplied::ProposalRevised { .. } => AuthorEditVariant::ProposalRevised,
-        }));
+            (AuthorEditApplied::ProposalRevised { .. }, _) => AppliedVariant::Forward(
+                ForwardCommand::AuthorEdit(AuthorEditVariant::ProposalRevised),
+            ),
+        };
         let mut refs = ReceiptRefs::default();
         if let AuthorEditSelector::Proposal = plan.kind {
             refs.proposal_revision_ids = vec![self.proposal_revision_id.clone()];
@@ -366,14 +398,6 @@ impl ProjectCommand for AuthorEdit<'_> {
                     blocks,
                     bytes: payload,
                 } = plan.successor.ok_or(ProjectCommandError::BindingConflict)?;
-                let disposition = save_disposition(
-                    client,
-                    &envelope.project_scope,
-                    &command.chapter_id,
-                    &blocks,
-                    command.compensated_source_sequence,
-                )
-                .await?;
                 let members = RevisionMembers::Blocks(blocks);
                 AuthorEditWrite::Revision(Box::new(RevisionWrite {
                     effect: AuthorEditEffect {
@@ -384,7 +408,7 @@ impl ProjectCommand for AuthorEdit<'_> {
                     prior_revision_id: plan.current_revision_id,
                     payload,
                     members,
-                    disposition,
+                    disposition: plan.disposition,
                     editor_session_id: command.editor_session_id.as_ref().to_owned(),
                     session_base: RevisionBase::Required,
                     reports_session: self.reports_session,

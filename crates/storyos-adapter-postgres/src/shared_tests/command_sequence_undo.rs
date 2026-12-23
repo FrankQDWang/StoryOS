@@ -59,25 +59,12 @@ pub(crate) enum Case {
     AcceptanceUnavailable,
 }
 
-/// The latest Forward Author Action of the Project that no Compensation compensates.
+/// The latest open Author Action of the Project.
 pub(crate) async fn latest_forward(admin: &Client, scope: &ProjectScope) -> u64 {
-    let sequence: String = admin
-        .query_one(
-            "SELECT max(forward.author_action_sequence)::text
-               FROM storyos.author_action_entries AS forward
-              WHERE forward.project_id = $1::text::uuid
-                AND forward.disposition = 'forward'
-                AND NOT EXISTS (
-                      SELECT 1 FROM storyos.author_action_entries AS compensation
-                       WHERE compensation.project_id = forward.project_id
-                         AND compensation.compensated_source_sequence =
-                             forward.author_action_sequence)",
-            &[&scope.project_id.as_ref()],
-        )
+    crate::open_author_action::latest_open_author_action(admin, scope)
         .await
         .unwrap()
-        .get(/*idx*/ 0);
-    sequence.parse().unwrap()
+        .expect("an open Author Action")
 }
 
 /// The resulting Manuscript Revision of the Authoritative Commit of one Receipt.
