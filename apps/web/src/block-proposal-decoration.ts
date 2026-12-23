@@ -39,9 +39,12 @@ export type BlockProposalProjection = {
   inputRefused?: boolean;
 };
 
-/** `texts`: the candidate text of each covered Operation at the press (#2541), when the control shows a candidate. */
+/**
+ * `texts`: the candidate text of each covered Operation at the press (#2541), when the control shows a candidate.
+ * `otherParts`: at the release, the control covered another set of Operations than at the press.
+ */
 export type DecisionTarget = { proposalId: string; operationId: string; revisionId: string;
-  texts?: Readonly<Record<string, string>>; operationIds?: readonly string[] | undefined };
+  texts?: Readonly<Record<string, string>>; operationIds?: readonly string[] | undefined; otherParts?: boolean };
 
 /** The reason of an input that the editor refused in a paragraph with an open candidate (ADR 0125). */
 export const CANDIDATE_INPUT_REFUSED = "请先接受或拒绝。";

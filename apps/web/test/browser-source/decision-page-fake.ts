@@ -473,10 +473,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     heldList: () => holds.list.length,
     heldProposalReads: () => holds.read.length,
     releaseList: () => { holds.holdList = false; for (const resolve of holds.list.splice(0)) resolve(); },
-    /** The latest held read of a Proposal answers, and the other ones wait. */
-    releaseLastRead: () => { holds.read.pop()?.(); },
-    /** The first held read of a Proposal answers with `earlier`, which the Server read before a later Revision. */
-    releaseFirstRead: (earlier: Proposal) => { holds.read.shift()?.(earlier); },
+    /** The held read `at` of a Proposal answers, with `earlier` when the Server read it before a change. The others wait. */
+    releaseRead: (at: number, earlier?: Proposal) => { holds.read.splice(at, 1)[0]?.(earlier); },
     current: () => current,
     /** Another source opens `proposal`: the list and its read have it. */
     open: (added: Proposal) => { others.push(added); open.push(added); list.proposals = [...list.proposals, added]; },

@@ -52,11 +52,16 @@ export async function withCards(control: Control, check: (view: View) => Promise
   if (options.holdFirstReads) fake.holdProposalRead();
   // The Proposal Revision of each decision command.
   const decided: string[] = [];
+  // The Operations that each 接受 and 拒绝 selected.
+  const selected: string[][] = [];
   const send = fake.fetchImpl;
   const fetchImpl: typeof fetch = (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     if (/\/(acceptances|rejections|withdrawals)$/.test(url)) {
-      decided.push(/"proposal_revision_id":"([^"]+)"/.exec(String(init?.body))?.[1] ?? "no revision");
+      const body = String(init?.body);
+      decided.push(/"proposal_revision_id":"([^"]+)"/.exec(body)?.[1] ?? "no revision");
+      const ids = /"selected_(?:pending_)?operation_ids":(\[[^\]]*\])/.exec(body)?.[1];
+      if (ids !== undefined) selected.push(JSON.parse(ids) as string[]);
     }
     return send(input, init);
   };
@@ -80,7 +85,7 @@ export async function withCards(control: Control, check: (view: View) => Promise
       const view = viewOf(tab, fake, control, decided, writing, async (id) => {
         props.reportedAt = new Map([[id, props.refreshKey += 1]]);
         await tab.rerender();
-      }, other, ends, list, running, () => stored(test.workspace));
+      }, other, ends, list, running, () => stored(test.workspace), selected);
       if (!options.holdFirstReads) await decisionControlsReady(view.card);
       if (bundle === undefined && !options.holdFirstReads) await decisionControlsReady(() => view.card(OTHER));
       await check(view);
@@ -98,7 +103,7 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
   decided: string[], writing: Writing,
   report: (id: string) => Promise<void>, other: Proposal, ends: string[],
   list: { readonly heads: readonly string[] | undefined }, running: { readonly decisions: number },
-  storedRecords: () => Promise<string[]>) {
+  storedRecords: () => Promise<string[]>, selected: string[][]) {
   const dom = tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
   const card = (id = ID) => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${id}"]`);
   const button = (kind = control) => card()?.querySelector<HTMLButtonElement>(`button[data-proposal-${kind}]`) ?? null;
@@ -116,7 +121,7 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
     await expect.poll(() => ends).toEqual(expect.arrayContaining(["list", "proposals"]));
     await tab.rerender();
   };
-  return { tab, dom, fake, card, button, decided, listed, stored: storedRecords,
+  return { tab, dom, fake, card, button, decided, selected, report, listed, stored: storedRecords,
     /** The number of decision calls that did not end. */
     running: () => running.decisions,
     /** What a structural command, for example a switch of the Chapter, gets now. */
@@ -208,8 +213,10 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
         operations: other.operations.map((item) => ({ ...item, operation_id: "018f0000-0000-7001-8000-0000002541e3",
           manuscript_block_id: block, candidate_text: "New." })) };
       fake.open(proposal);
+      ends.splice(0);
       await report(proposal.proposal_id);
-      await expect.poll(() => list.heads).toContain(`${proposal.proposal_id}@${proposal.revision_id}`);
+      await expect.poll(() => ends).toContain("list");
+      await tab.rerender();
       return proposal.proposal_id;
     },
     /** The end of each read and of each request of the writing controller. */

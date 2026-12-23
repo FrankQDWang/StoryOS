@@ -11,7 +11,7 @@ import { BY, CHANGED, CONDITION, ID, OTHER, R2, R3, REF, ROUTE, TEXT, part, pres
 import { P, PROPOSAL, openWorkspace, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { frames } from "./frames.ts";
-import { SECOND_BLOCK, type Proposal } from "./proposal-display-harness.ts";
+import { SECOND_BLOCK, THIRD_BLOCK, type Proposal } from "./proposal-display-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Part (a) of issue 2541: a card keeps its buttons when it changes, so a press and the focus on a button stay, and a
@@ -108,10 +108,13 @@ it.each(PART_CHANGES.flatMap((row) => ([["accept", "atomic"], ["reject", "atomic
     }, bundle);
   });
 
-it("compares both parts when a Growth makes one part atomic in the press", async () => {
-  await withCards("accept", async (view) => {
-    await press.mouse.down("accept");
-    await view.revise(ID, ({ operations }) => ({ bundle_policy: "atomic", operations: [...operations, part(operations[0]!, 2)] }));
+it.each((["accept", "reject"] as const).flatMap((control) => [{ control, place: "a paragraph", block: THIRD_BLOCK },
+  { control, place: "a paragraph that is not in the Chapter", block: CONDITION }]))(
+  "sends no $control when a Growth on $place makes the one part atomic in the press", async ({ control, block }) => {
+  await withCards(control, async (view) => {
+    await press.mouse.down(control);
+    await view.revise(ID, ({ operations }) => ({ bundle_policy: "atomic", operations: [...operations,
+      { ...part(operations[0]!, 2), manuscript_block_id: block }] }));
     await press.mouse.up();
     await expect.poll(view.statuses).toContain(CHANGED);
     await view.settled();

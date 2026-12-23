@@ -583,7 +583,8 @@ export function ManuscriptEditor({
       pressed = undefined;
       if (button === null) return;
       const current = targetOf(button);
-      const target = { ...current, ...press, revisionId: current.revisionId };
+      const target: DecisionTarget = press === undefined ? current : { ...press, revisionId: current.revisionId,
+        otherParts: press.operationIds?.join() !== current.operationIds?.join() };
       if (button.matches("[data-proposal-copy]")) onCopyProposalRef.current?.(target.proposalId);
       else if (button.matches("[data-proposal-withdraw]")) onWithdrawProposalRef.current?.(target);
       else if (button.matches("[data-proposal-accept]")) onAcceptProposalRef.current?.(target);

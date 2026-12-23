@@ -421,9 +421,12 @@ export function BlockProposalDisplay({
   const challengeTimersRef = useRef(challengeTimers);
   challengeTimersRef.current = challengeTimers;
   const [waitingId, setWaitingId] = useState<string>();
+  // The end of the display also ends the read of a decision, which can have no answer (#2541).
+  const endRead = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => {
     for (const wait of waits.current) wait.admission.cancel();
     waits.current.clear();
+    endRead.current?.();
   }, []);
   /**
    * A new wait for one call of a decision of `proposalId`. `close` ends it when the call ends. The flow marks
@@ -702,7 +705,7 @@ export function BlockProposalDisplay({
     operation: { reservationState: operation.reservation_state, removal: operation.operation_kind === "removal",
       candidateEmpty: operation.candidate_text.length === 0 },
     local: {
-      listed, allRead, journalChecked: journalChecked(proposal.proposal_id), recoveryUnavailable,
+      allRead, journalChecked: journalChecked(proposal.proposal_id), recoveryUnavailable,
       journalPending: journalPendingIds.length > 0, sessionOpen: editorProps.persistWorkspace !== undefined,
       // While a Block is held, no decision starts (ADR 0123).
       sessionBlocked: sessionBlockedIds.includes(proposal.proposal_id),
@@ -756,12 +759,9 @@ export function BlockProposalDisplay({
   }
 
   /** True when a covered Operation or its candidate text is not the one that the author saw at the press (#2541). */
-  const changedSincePress = ({ proposalId, texts, operationIds }: DecisionTarget) => {
-    if (texts === undefined) return false;
-    return projections.some((item) => item.proposalId === proposalId
-      && (operationIds !== undefined || item.operationId in texts) && (item.text !== texts[item.operationId]
-      || operationIds !== undefined && item.pendingOperationIds?.join() !== operationIds.join()));
-  };
+  const changedSincePress = ({ proposalId, texts = {}, otherParts }: DecisionTarget) => otherParts === true
+    || projections.some((item) => item.proposalId === proposalId && item.operationId in texts
+      && item.text !== texts[item.operationId]);
 
   /** The Revisions of the Proposal that a click takes away: the shown one, and the head that the list gives. */
   const revisionsAtClick = ({ proposalId, revisionId }: DecisionTarget) => [revisionId,
@@ -787,18 +787,20 @@ export function BlockProposalDisplay({
       });
     const cache = proposalReads.current;
     if (current || cache === undefined) return displayed;
-    const read = await cache.readForDecision(shown.locator);
-    const { proposal } = read;
-    if (!waits.current.has(wait)) {
-      // The display ended in the read: the decision wrote nothing, and it sends nothing.
+    const answer = waits.current.has(wait) ? await Promise.race([cache.readForDecision(shown.locator),
+      new Promise<undefined>((resolve) => { endRead.current = () => resolve(undefined); })]) : undefined;
+    if (answer === undefined) {
+      // The display ended before the answer: the decision wrote nothing, and it sends nothing.
       wait.cancelled = true;
       throw new DecisionWaitCancelled();
     }
+    const { proposal } = answer.read;
     if (proposal === undefined) return NOT_SENT_SENTENCE;
-    // The display takes the read, and the click hides its Revision too.
+    // The display takes the latest read, and the click hides the Revision of the decision too.
     decisionReads.current += 1;
     setReadAgainCount((value) => value + 1);
-    setReads((items) => items.map((item) => item.locator.proposalId === target.proposalId ? read : item));
+    setReads((items) => items.map((item) => item.locator.proposalId === target.proposalId
+      ? answer.latest : item));
     setTakenAway((items) => items.map((item) => item.proposalId !== target.proposalId ? item
       : { ...item, revisionIds: [...item.revisionIds, proposal.revision_id] }));
     const { texts, ...covered } = target;
