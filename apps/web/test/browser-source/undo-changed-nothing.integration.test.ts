@@ -181,7 +181,7 @@ it("gives no result for an Undo after a save that needs attention, and sends not
     const fetchImpl: typeof fetch = async () => { throw new Error("unexpected request"); };
     expect(await undoOwnedLatestAuthorAction({ workspace, projection, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, isCurrent: () => true, challengeAdmission: createChallengeAdmissionWait(),
-      onChallengeWait: () => {} })).toBeUndefined();
+      onChallengeWait: () => {}, inOrder: (step) => step() })).toBeUndefined();
   } finally {
     await close();
   }

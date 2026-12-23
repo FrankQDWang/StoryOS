@@ -77,6 +77,8 @@ export async function undoOwnedLatestAuthorAction(options: {
   onChallengeWait: () => void;
   /** The Server answered the Undo. The read of the Editor Session after the answer did not start. */
   onAnswer?: (answer: UndoLatestAuthorActionResponse) => void;
+  /** Runs a write of the Journal in the order of the appends of the input. */
+  inOrder: <Result>(step: () => Promise<Result>) => Promise<Result>;
 }): Promise<UndoLatestAuthorActionResponse | UndoUnchanged | undefined> {
   // An editor that needs attention keeps its state.
   if (options.projection.save_state === "needs_attention") return undefined;
@@ -139,6 +141,7 @@ async function refreshSessionAfterCompensation(options: {
   baseUrl: string;
   fetchImpl: typeof fetch;
   isCurrent: () => boolean;
+  inOrder: <Result>(step: () => Promise<Result>) => Promise<Result>;
 }): Promise<void> {
   const canonical = await getEditorSession({
     baseUrl: options.baseUrl,
@@ -146,10 +149,17 @@ async function refreshSessionAfterCompensation(options: {
     editorSessionId: options.workspace.partition.editor_session_id,
     fetchImpl: options.fetchImpl,
   });
-  if (!options.isCurrent()) throw new Error("Undo view changed");
-  await installAuthoritativeBaseSnapshot(options.workspace, canonical.base_snapshot);
-  if (!options.isCurrent()) throw new Error("Undo view changed");
-  options.workspace.session = canonical;
+  // An append compares the base of the page with the base of the Journal, so none comes between the two (#2562).
+  await options.inOrder(async () => {
+    if (!options.isCurrent()) throw new Error("Undo view changed");
+    await installAuthoritativeBaseSnapshot(options.workspace, canonical.base_snapshot);
+    if (!options.isCurrent()) {
+      // Input during the write is on the earlier text, so it keeps the earlier base.
+      await installAuthoritativeBaseSnapshot(options.workspace, options.workspace.session.base_snapshot);
+      throw new Error("Undo view changed");
+    }
+    options.workspace.session = canonical;
+  });
 }
 
 async function submitUndo(

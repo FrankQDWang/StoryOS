@@ -736,7 +736,7 @@ export function createEditorSessionWritingController({
         let waited = false;
         try {
           const settled = await undoOwnedLatestAuthorAction({ workspace, projection: journal, baseUrl, fetchImpl,
-            cryptoImpl, isCurrent, challengeAdmission: undoAdmission,
+            cryptoImpl, isCurrent, challengeAdmission: undoAdmission, inOrder: serial,
             // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
             onAnswer: (answer) => {
               const { effect } = answer;

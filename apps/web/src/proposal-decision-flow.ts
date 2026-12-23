@@ -13,6 +13,7 @@ import { createFlight, decisionInput, decisionMembers, decisionPrefix, decisionR
   type RejectionSettlement }
   from "./acceptance-journal.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
+import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import type { EditorReadyState } from "./editor-types.ts";
 
 /** The lock of the decisions of one Proposal in one Journal partition. Accept, Reject, and Withdraw share it. */
@@ -264,6 +265,8 @@ class UnknownDelivery extends Error {
 async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: DecisionValues, given?: DecisionFlight):
   Promise<DecisionResponse> {
   const { workspace } = target;
+  // The author pressed the retry of a `given` flight.
+  const limit = given === undefined ? DECISION_SEND_LIMIT_MS : DECISION_RETRY_LIMIT_MS;
   const partition = workspace.partition;
   const key = `${decisionPrefix(kind.command)}:${partition.journal_partition_id}:${target.proposalId}:${values.proposalRevisionId}:${values.operationIds.join(",")}`;
   let flight = given ?? await readFlight(workspace.database, key);
@@ -330,7 +333,8 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   const projectId = partition.project_scope.project_id;
   if (flight.nonce === undefined) {
     const stored = flight;
-    const challenge = await decisionChallenge(target.wait, target.fetchImpl, (fetchImpl) => createProjectCommandChallenge({
+    const challenge = await decisionChallenge(target.wait, limitedFetch(target.fetchImpl, limit), (fetchImpl) =>
+      createProjectCommandChallenge({
       baseUrl: target.baseUrl,
       projectId,
       fetchImpl,
@@ -347,11 +351,10 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
     await writeFlight(workspace.database, flight);
   }
   const frozen = flight;
-  const submit = async () => {
+  const submit = async (limitMs: number) => {
     const attempt = await beginAcceptanceAttempt(workspace, frozen);
     // The mark of a rejection of the `fetch` of the command: no response came (change 3).
-    // A bare call, as the client makes: a native `fetch` refuses a call with another `this`.
-    const send = target.fetchImpl;
+    const send = limitedFetch(target.fetchImpl, limitMs);
     const fetchImpl: typeof fetch = async (input, init) => {
       try { return await send(input, init); } catch (value) { throw new FetchRejection(value); }
     };
@@ -418,9 +421,9 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   // One resend after an unknown delivery: only an error of the call of the send function is one (change 3). After a
   // second one the flight is `delivery_unknown`, and the caller gets the value that the send threw: a failed write of
   // that state leaves the frozen flight, which a retry can send again.
-  try { return await submit(); } catch (error) {
+  try { return await submit(limit); } catch (error) {
     if (!(error instanceof UnknownDelivery)) throw error;
-    try { return await submit(); } catch (retryError) {
+    try { return await submit(DECISION_SEND_LIMIT_MS); } catch (retryError) {
       if (!(retryError instanceof UnknownDelivery)) throw retryError;
       try {
         await writeFlight(workspace.database, { ...frozen, settlement: "delivery_unknown" });

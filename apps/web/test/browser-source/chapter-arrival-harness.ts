@@ -109,7 +109,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
  * Challenge has no answer. `search` has the matches of each search of the manuscript scope.
  * With `sessionBases`, the fake keeps one base and one identity for each Editor Session, as the Server does: a creation
- * gives a new identity on the Current Chapter, and an applied Author Edit moves only the base of its own Editor Session
+ * gives a new identity on the Current Chapter, and an applied Author Edit or switch moves only the base of its own Editor Session
  * (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs:352`). An Author Edit applies to the
  * Chapter of its request, and an Author Edit on a stale head has the conflict `stale_authoritative_head` with no Editor
  * Session state (`crates/storyos-core/src/manuscript_payload.rs:72`). `editElsewhere` is an applied edit of another
@@ -182,6 +182,8 @@ export function arrivalServer() {
     routes: new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>(),
     /** The fields of the research sources of `run`, in the form of its golden wire file; else the read finds none. */
     sources: undefined as object | undefined,
+    /** The requests that get no answer, also not later: the Server drops the work of a request that the page ended. */
+    silent: undefined as ((name: string) => boolean) | undefined,
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** The Project has no Chapter. */
@@ -208,6 +210,12 @@ export function arrivalServer() {
     editElsewhere(chapterId: string) {
       texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
+    },
+    /** The base of the Editor Session `id` moves to its Chapter now, as at a command of that Session. */
+    moveBase(id: string) {
+      const base = bases.get(id);
+      if (base === undefined) return;
+      bases.set(id, { ...base, text: { ...texts[base.chapter]! }, snapshot: snapshot.id, position: snapshot.position });
     },
     deleteElsewhere(chapterId: string) {
       const order = Object.keys(texts);
@@ -439,10 +447,16 @@ export function arrivalServer() {
             author_action_sequence: null } });
       }
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
-      const body = units.flatMap((unit) => unit.normalized_primitives).reduce((text, primitive) => {
+      // The places of a primitive are in its Block, and the one Block of a text with no `blocks` is its body.
+      const prior = texts[request.chapter_id]!;
+      const blocks = (prior.blocks ?? [{ manuscript_block_id: BLOCK, text: prior.body }]).map((block) => ({ ...block }));
+      for (const primitive of units.flatMap((unit) => unit.normalized_primitives)) {
         if (primitive.kind !== "replace_block_selection") throw new Error(`unexpected primitive: ${primitive.kind}`);
-        return `${text.slice(0, primitive.from)}${primitive.text}${text.slice(primitive.to)}`;
-      }, texts[request.chapter_id]!.body);
+        const block = prior.blocks === undefined ? blocks[0]!
+          : blocks.find((item) => item.manuscript_block_id === primitive.manuscript_block_id)!;
+        block.text = `${block.text.slice(0, primitive.from)}${primitive.text}${block.text.slice(primitive.to)}`;
+      }
+      const body = blocks.map((block) => block.text).join("\n");
       // As the Server does, an edit that leaves the text as it is has no effect (`manuscript_payload.rs:117`).
       if (body === texts[request.chapter_id]!.body) {
         const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
@@ -453,7 +467,7 @@ export function arrivalServer() {
             authoritative_commit_ids: [], author_action_sequence: null } });
       }
       const revision = uuidV7(crypto);
-      texts[request.chapter_id] = { ...texts[request.chapter_id]!, revision, body };
+      texts[request.chapter_id] = { ...prior, revision, body, ...prior.blocks === undefined ? {} : { blocks } };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
       const own = bases.get(request.editor_session_id)!;
       const moved = own.chapter === request.chapter_id && own.text.revision === head;
@@ -461,8 +475,8 @@ export function arrivalServer() {
         bases.set(request.editor_session_id, { chapter: own.chapter, text: { ...texts[request.chapter_id]! },
           snapshot: snapshot.id, position: snapshot.position, frontier: snapshot.position });
       }
-      const applied = createAppliedAuthorEditResponse({ request, body, priorRevisionId: head,
-        authoritativeRevisionId: revision, projectActivityPosition: snapshot.position, commandDigest: editDigest!,
+      const applied = createAppliedAuthorEditResponse({ request, body, ...prior.blocks === undefined ? {} : { blocks },
+        priorRevisionId: head, authoritativeRevisionId: revision, projectActivityPosition: snapshot.position, commandDigest: editDigest!,
         idempotencyKey });
       const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state }
         = await stateOf(request.editor_session_id);
@@ -624,6 +638,12 @@ export function arrivalServer() {
       const position = Number(snapshot.position) + 1;
       snapshot = { id: `018f0000-0000-7001-8000-00000000094${position}`, position: String(position) };
       const revision = texts[current]!.revision;
+      const { editor_session_id: own } = (JSON.parse(String(init?.body)) as { set_current_chapter_input: { editor_session_id: string } })
+        .set_current_chapter_input;
+      if (bases.has(own)) {
+        bases.set(own, { ...bases.get(own)!, chapter: current, text: { ...texts[current]! }, snapshot: snapshot.id,
+          position: snapshot.position });
+      }
       const reply = { ...setCurrentChapterFixture,
         project: { ...setCurrentChapterFixture.project, open: open() },
         effect: { ...setCurrentChapterFixture.effect, base_snapshot_id: snapshot.id, current_chapter_id: current,
@@ -657,6 +677,7 @@ export function arrivalServer() {
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     server.requests.push(name);
+    if (server.silent?.(name) === true) await new Promise(() => {});
     if (holding.delete(name)) await wait(name);
     if (name === SWITCH && server.unreachableSwitch > 0) {
       server.unreachableSwitch -= 1;

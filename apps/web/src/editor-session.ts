@@ -526,7 +526,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         // the result of a group is not known, the Session sends no command, so the tab opens that Chapter with no Set
         // Current Chapter (#1972). Other open work keeps the Chapter that the other tab set.
         const result = await lostGroupResult(stored);
-        return result === "unknown" ? { ...back, withoutCommand: true }
+        return result === "unknown" || await hasOpenDecision(stored) ? { ...back, withoutCommand: true }
           : result === "not_applied" ? { ...back, revisionId: server.materialized_revision.revision_id } : undefined;
       } catch (error) {
         // A taken Session that cannot tell its Chapter ends the take-over (ADR 0122).
@@ -799,6 +799,10 @@ async function lostGroupResult(workspace: EditorWorkspace): Promise<"unknown" | 
   return result;
 }
 
+/** True when the stored Editor Session has a decision with no known result: only its retry settles it (#2562). */
+const hasOpenDecision = async (workspace: EditorWorkspace) =>
+  await partitionDecisionWork(workspace.database, workspace.partition.journal_partition_id) === "open";
+
 async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   baseUrl, project, chapter, profile, fetchImpl, cryptoImpl, shown,
 }: {
@@ -856,8 +860,9 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
           start = { ...start, active: null };
           kept = text.kept;
         } else if (stored.session.base_snapshot.chapter_id === chapter.chapter.chapter_id
-          && await lostGroupResult(stored) !== undefined) {
-          // Another tab wrote a later Revision of the Chapter of a group with no known result or no Admission. The
+          && (await lostGroupResult(stored) !== undefined || await hasOpenDecision(stored))) {
+          // Another tab wrote a later Revision of the Chapter of a group with no known result or no Admission, or of a
+          // decision with no known result, whose retry then shows (#2562). The
           // tab opens the Chapter at the base of its Session and shows the text of the group there, as a tab that
           // stayed open does (ADR 0107). The group stays in its recovery, and no command moves the base
           // (#1972).

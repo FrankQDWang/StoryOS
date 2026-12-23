@@ -31,6 +31,7 @@ import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplay
 import { proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
 import { proposalCardControls } from "./proposal-card-controls.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
+import { endedByLimit } from "./decision-request-limit.ts";
 import { dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry, pendingWithdrawIds, WITHDRAW_UNCHANGED_MESSAGES,
   WITHDRAWN_MESSAGE } from "./withdraw-block-proposal.ts";
 import { ProposalDecisionStatus, type AcceptanceRefusalStatus }
@@ -498,7 +499,9 @@ export function BlockProposalDisplay({
       if (!active) return;
       // Only a decision that is not settled needs the Operations of its Proposal (#2105).
       const unsettled = [...new Set([...acceptance.unresolvedIds, ...rejection.pendingIds])];
-      setRecoveredProposalIds(unsettled);
+      // An open Withdrawal needs its Proposal too: the list does not have a Proposal whose Withdrawal applied, and only
+      // the retry in the status line settles the Withdrawal then (#2562).
+      setRecoveredProposalIds([...new Set([...unsettled, ...withdrawals])]);
       setJournalPendingIds(unsettled);
       setPendingRejections(rejection.pendingIds);
       setPendingWithdrawals(withdrawals);
@@ -893,6 +896,15 @@ export function BlockProposalDisplay({
   const shownRead = (proposalId: string) => reads.find((read): read is AnsweredRead =>
     read.proposal?.proposal_id === proposalId);
 
+  /**
+   * Opens the Project again after an Acceptance or a Rejection with no result. After the end of its time limit, the
+   * page does not: the retry of the decision would wait for more answers of a Server that gives none (#2562).
+   */
+  const reopenAfterFailure = async (error: unknown) => {
+    if (endedByLimit(error)) return;
+    try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
+  };
+
   /** The sentence of an Acceptance call of the card that failed. */
   const acceptanceFailure = (error: unknown) => historicalAcknowledgementUnavailable(error)
     ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
@@ -1006,7 +1018,7 @@ export function BlockProposalDisplay({
         setDecisionMessages((current) => ({ ...current,
           [target.proposalId]: acceptanceFailure(error) }));
         setSettlementRefresh((value) => value + 1);
-        try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
+        await reopenAfterFailure(error);
       } finally {
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(applied);
@@ -1104,7 +1116,7 @@ export function BlockProposalDisplay({
         setDecisionMessages((current) => ({ ...current,
           [proposalId]: place === "card" ? acceptanceFailure(error) : "接受结果暂不可确认。请重试同一操作。" }));
         setSettlementRefresh((value) => value + 1);
-        try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
+        await reopenAfterFailure(error);
       } finally {
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(applied);
@@ -1197,7 +1209,7 @@ export function BlockProposalDisplay({
             : error instanceof Error && error.message.startsWith("请先")
               ? error.message : "拒绝结果暂不可确认。请刷新检查，或重试同一操作。" }));
         setSettlementRefresh((value) => value + 1);
-        try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
+        await reopenAfterFailure(error);
       } finally {
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(resolved);
