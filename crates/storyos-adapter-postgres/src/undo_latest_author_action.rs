@@ -5,7 +5,7 @@ use storyos_contracts::CommandKind;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AuthorUndoFrontierPosition, EditorSessionError, ProjectCommandEnvelope, ProjectCommandError,
+    AuthorUndoFrontierPosition, ProjectCommandEnvelope, ProjectCommandError,
     UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement,
 };
 use storyos_core::{
@@ -272,16 +272,4 @@ pub(crate) fn undo_from_author_edit(
     error: storyos_application::AuthorEditError,
 ) -> ProjectCommandError {
     unavailable(error)
-}
-
-pub(crate) fn undo_from_session(error: EditorSessionError) -> ProjectCommandError {
-    match error {
-        EditorSessionError::BindingConflict | EditorSessionError::InvalidChallenge => {
-            ProjectCommandError::BindingConflict
-        }
-        EditorSessionError::HistoricalAcknowledgementUnavailable => {
-            ProjectCommandError::HistoricalAcknowledgementUnavailable
-        }
-        EditorSessionError::Unavailable(source) => ProjectCommandError::Unavailable(source),
-    }
 }
