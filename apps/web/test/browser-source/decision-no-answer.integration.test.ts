@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, READY, RECOVERY, ROUTES, buttons, cards, click, count, open, page, reroute, sends, takesInput,
   useDecisionPage, type Control, type Workspace } from "./decision-page.ts";
 
@@ -17,6 +17,7 @@ const SENTENCE = { accept: /接受结果暂不可确认。请(刷新检查，或
 /** The sends of the command that the page makes by itself: a Withdrawal has no second one. */
 const SENDS = { accept: 2, reject: 2, withdraw: 1 };
 
+const PROJECT_READ = `GET ${P}`;
 /** The limits in the tests. Each other timer of the page keeps its time. */
 const SHORT = new Map([[DECISION_SEND_LIMIT_MS, 400], [DECISION_RETRY_LIMIT_MS, 2_400]]);
 const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -59,6 +60,32 @@ it.each(CONTROLS.flatMap((control) => (["the Challenge", "the command"] as const
     await retry(control);
     await takesInput(workspace);
     expect(workspace.shown().body.split("\n")[0]).toBe(control === "accept" ? "First new." : "Base");
+  });
+
+// The page does not open the Project again at the end of a limit. The answer of the retry does it, as the answer of an
+// ordinary decision.
+it.each(CONTROLS.flatMap((control) => [[control, "with an answer"], [control, "after a time with no answer to any request"]] as const))(
+  "gives the same page after %s %s", async (control, order) => {
+    const workspace = await start(control);
+    const { server } = workspace;
+    if (order !== "with an answer") {
+      server.silent = () => true;
+      shortLimits();
+    }
+    const from = server.answered.length;
+    await click(`[data-proposal-${control}]`);
+    if (order !== "with an answer") {
+      await expect.poll(() => shows(workspace, control)).toEqual(expected(control));
+      server.silent = undefined;
+      await retry(control);
+    }
+    // A Rejection does not open the Project again.
+    await expect.poll(() => ({ page: page(workspace), cards: cards(), body: workspace.shown().body,
+      sentences: [...document.querySelectorAll("[data-proposal-decision]")].map((status) => status.textContent),
+      opens: count(server.answered.slice(from), PROJECT_READ) }))
+      .toEqual({ page: READY, cards: [], body: `${control === "accept" ? "First new." : "Base"}\nSecond\nThird`,
+        sentences: [], opens: control === "reject" ? 0 : 1 });
+    await takesInput(workspace);
   });
 
 it.each(CONTROLS)("settles %s that the Server applied before the limit with the stored answer", async (control) => {

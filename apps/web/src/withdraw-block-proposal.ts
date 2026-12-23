@@ -154,7 +154,9 @@ export async function withdrawDisplayedBlockProposal(options: WithdrawTarget): P
       const key = withdrawKey(workspace.partition.journal_partition_id, options.proposalId,
         options.proposalRevisionId);
       const existing = await readRecord(workspace.database, key);
-      if (existing !== undefined) return sendWithdraw(options, existing);
+      // A Withdrawal that did not apply has its answer, so the next click is a new Withdrawal (#2562).
+      if (existing !== undefined && (existing.settlement === "unresolved"
+        || existing.response?.effect.kind === "resolved")) return sendWithdraw(options, existing);
       const request: WithdrawProposalRequest = {
         command_schema: RELEASE_1_OPERATIONS.withdrawProposal.requestSchema,
         withdraw_proposal_input: {
