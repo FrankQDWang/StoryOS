@@ -312,3 +312,28 @@ it.each(["card", "status line"] as const)("row 6: 重试接受 of the %s sends t
   await expect.poll(() => [ready(workspace), state(workspace).status]).toEqual([READY, ["候选文字已变化。请检查当前版本。"]]);
   expect([sent.length, sent[1]]).toEqual([2, sent[0]]);
 });
+it("row 6: 重试接受 on the card of the other part sends the stored command and shows only its part as accepted", async () => {
+  const sent: string[] = [];
+  const workspace = await open(TWO, (server) => {
+    const answer = server.routes.get(ROUTES.accept)!;
+    server.routes.set(ROUTES.accept, (init) => {
+      sent.push(`${new Headers(init?.headers).get("idempotency-key")} ${String(init?.body)}`);
+      // The call sends the command one more time after a lost answer.
+      if (sent.length < 3) throw new TypeError("Failed to fetch");
+      return answer(init);
+    });
+  });
+  const retries = () => [...document.querySelectorAll<HTMLButtonElement>(".block-proposal button")]
+    .filter((button) => button.textContent === "重试接受" && !button.disabled);
+  await click("[data-proposal-accept]");
+  await expect.poll(() => retries().length).toBe(2);
+  workspace.server.holdAnswer(ROUTES.accept);
+  await userEvent.click(retries()[1]!);
+  await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
+  // The first paragraph is the one of the stored part.
+  expect([document.querySelectorAll("[data-accepted-text]").length,
+    workspace.editor().firstElementChild?.querySelector("[data-accepted-text]") != null, cards()]).toEqual([1, true, 1]);
+  workspace.server.release(ROUTES.accept);
+  await expect.poll(() => [ready(workspace), workspace.shown().body]).toEqual([READY, "Accepted\nSecond\nThird"]);
+  expect([sent.length, new Set(sent).size]).toEqual([3, 1]);
+});

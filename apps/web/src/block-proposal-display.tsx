@@ -27,7 +27,7 @@ import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
   from "./proposal-decision-flow.ts";
 import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
-  settledDisplayedAcceptance } from "./acceptance-journal.ts";
+  settledDisplayedAcceptance, type StoredAcceptance } from "./acceptance-journal.ts";
 import { proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
 import { proposalCardControls } from "./proposal-card-controls.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
@@ -198,8 +198,8 @@ export function BlockProposalDisplay({
   const [journalPendingIds, setJournalPendingIds] = useState<string[]>([]);
   // A new read of the Journal: the counter directly starts only the Journal check (#2192).
   const [journalRefresh, setJournalRefresh] = useState(0);
-  // The Proposal Revision of each stored Acceptance that waits for its retry, when a read of the Proposal had it.
-  const [storedRevisions, setStoredRevisions] = useState<Record<string, string>>({});
+  // The command of each stored Acceptance that waits for its retry, by its Proposal.
+  const [storedAcceptances, setStoredAcceptances] = useState<Record<string, StoredAcceptance>>({});
   const [pendingRejections, setPendingRejections] = useState<string[]>([]);
   const [pendingWithdrawals, setPendingWithdrawals] = useState<string[]>([]);
   const [sessionBlockedIds, setSessionBlockedIds] = useState<string[]>([]);
@@ -576,7 +576,7 @@ export function BlockProposalDisplay({
       return () => { active = false; };
     }
     const blockedIds: string[] = [];
-    const revisions: Record<string, string> = {};
+    const stored: Record<string, StoredAcceptance> = {};
     // The Acceptances that the Journal check found not settled. A Proposal with a Rejection that waits is not one.
     const listedAcceptances = journalPendingIds.filter((id) => !pendingRejections.includes(id));
     const checks = reads.map(async ({ locator, proposal }) => {
@@ -623,14 +623,14 @@ export function BlockProposalDisplay({
         onDecisionEndRef.current?.();
         await onAccepted(true);
       }
-      if (result === "pending") revisions[proposal.proposal_id] = proposal.revision_id;
-      return result === "pending" || result === "pending_other_revision" || result === "applied" || result === "applied_not_shown"
+      if (typeof result === "object") stored[proposal.proposal_id] = result;
+      return typeof result === "object" || result === "applied" || result === "applied_not_shown"
         ? proposal.proposal_id : undefined;
     });
     void Promise.all(checks).then((values) => {
       if (!active) return;
       setSessionBlockedIds([...new Set(blockedIds)]);
-      setStoredRevisions(revisions);
+      setStoredAcceptances(stored);
       setPendingAcceptances([...new Set([...listedAcceptances,
         ...values.filter((value) => value !== undefined)])]);
     }).catch(() => {
@@ -852,16 +852,17 @@ export function BlockProposalDisplay({
   const shownRead = (proposalId: string) => reads.find((read): read is AnsweredRead =>
     read.proposal?.proposal_id === proposalId);
 
-  /** The sentence of an Acceptance call that failed. */
-  const acceptanceFailure = (error: unknown, unknown: string) => historicalAcknowledgementUnavailable(error)
+  /** The sentence of an Acceptance call of the card that failed. */
+  const acceptanceFailure = (error: unknown) => historicalAcknowledgementUnavailable(error)
     ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
     : error instanceof Error && error.message === "Acceptance session is closed" ? "请先恢复写作会话。系统不会自动提交。"
-      : error instanceof Error && error.message.startsWith("请先") ? error.message : unknown;
+      : error instanceof Error && error.message.startsWith("请先") ? error.message
+        : "接受结果暂不可确认。请刷新检查，或重试同一操作。";
 
   const acceptDisplayed = (target: DecisionTarget) => {
     if (busy()) return;
     if (pendingAcceptances.includes(target.proposalId)) {
-      retryPending(target.proposalId);
+      retryPending(target.proposalId, "card");
       return;
     }
     const shown = shownRead(target.proposalId);
@@ -962,7 +963,7 @@ export function BlockProposalDisplay({
         if (opened.wait.cancelled === true) return;
         if (!applied) endHeld(token, target.proposalId);
         setDecisionMessages((current) => ({ ...current,
-          [target.proposalId]: acceptanceFailure(error, "接受结果暂不可确认。请刷新检查，或重试同一操作。") }));
+          [target.proposalId]: acceptanceFailure(error) }));
         setSettlementRefresh((value) => value + 1);
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
@@ -1005,19 +1006,21 @@ export function BlockProposalDisplay({
     }
   };
 
-  const retryPending = (proposalId: string) => {
+  /** Sends the stored Acceptance again, from the retry of a card or of the status line. */
+  const retryPending = (proposalId: string, place: "card" | "status line") => {
     const workspace = editorProps.persistWorkspace;
     if (busy() || workspace === undefined) return;
     const click = startDecision(proposalId);
     const opened = openWait(proposalId);
-    // A retry shows the accepted form at the click only when the text and the Operations of the stored command are
-    // certain: the page shows its Revision, and one candidate waits for the retry, or the group is atomic. Else the
-    // candidate stays until the answer.
-    const retried = projections.filter((item) => item.proposalId === proposalId && item.retryPending === true);
-    const certain = retried[0]?.revisionId === storedRevisions[proposalId]
-      && (retried.length === 1 || (retried.length > 1 && retried.every((item) => item.atomicBundle)));
-    const token = !certain ? undefined
-      : holdAtClick(proposalId, [retried[0]!.revisionId], retried.map((item) => item.operationId));
+    // The retry shows the accepted form of the Operations of the stored command at the click, when the page has each one
+    // in the Revision of that command. The retry of the status line does so only when each candidate that waits is of the
+    // command. Else the candidates stay until the answer.
+    const stored = storedAcceptances[proposalId];
+    const waiting = projections.filter((item) => item.proposalId === proposalId && item.retryPending === true);
+    const retried = waiting.filter((item) => item.revisionId === stored?.revisionId && stored.operationIds.includes(item.operationId));
+    const token = stored === undefined || retried.length !== stored.operationIds.length
+      || (place === "status line" && waiting.length !== retried.length) ? undefined
+      : holdAtClick(proposalId, [stored.revisionId], stored.operationIds);
     let applied = false;
     void (async () => {
       try {
@@ -1062,7 +1065,7 @@ export function BlockProposalDisplay({
         if (opened.wait.cancelled === true) return;
         if (!applied) endHeld(token, proposalId);
         setDecisionMessages((current) => ({ ...current,
-          [proposalId]: acceptanceFailure(error, "接受结果暂不可确认。请重试同一操作。") }));
+          [proposalId]: place === "card" ? acceptanceFailure(error) : "接受结果暂不可确认。请重试同一操作。" }));
         setSettlementRefresh((value) => value + 1);
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
@@ -1334,7 +1337,7 @@ export function BlockProposalDisplay({
           // A retry of a change that a 重新生成 hides waits for the read of its outcome (#2425).
           retryDisabled={accepting !== undefined || replacedIds.includes(locator.proposalId)}
           waiting={waitingId === locator.proposalId}
-          onRetryPending={() => retryPending(locator.proposalId)}
+          onRetryPending={() => retryPending(locator.proposalId, "status line")}
           onRetryRejection={() => retryRejection(locator.proposalId)}
           onRetryWithdraw={() => retryWithdraw(locator.proposalId)} />
       ))}

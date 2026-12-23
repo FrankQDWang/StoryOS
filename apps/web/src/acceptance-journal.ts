@@ -399,14 +399,16 @@ export async function hasPendingDisplayedAcceptance(workspace: EditorReadyState,
   });
 }
 
+/** A stored Acceptance with no known result: the Revision and the Operations of its command. */
+export type StoredAcceptance = { revisionId: string; operationIds: readonly string[] };
+
 /**
  * The result of the Acceptance record of `proposal`. `applied_not_shown` is an applied Acceptance whose view still
  * shows the Chapter Head before it: the open read the Chapter before the Server applied the Acceptance.
- * `pending_other_revision` is an Acceptance with no known result that is not for the Revision of `proposal`.
  */
 export async function reconcileDisplayedAcceptance(workspace: EditorReadyState,
   proposal: BlockProposalInspect, shownRevisionId: string,
-): Promise<"none" | "pending" | "pending_other_revision" | "applied" | "applied_not_shown" | "refused"> {
+): Promise<"none" | "applied" | "applied_not_shown" | "refused" | StoredAcceptance> {
   const prefix = `acceptance:${workspace.partition.journal_partition_id}:${proposal.proposal_id}:`;
   const request = workspace.database.transaction("metadata", "readonly").objectStore("metadata")
     .getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
@@ -416,11 +418,13 @@ export async function reconcileDisplayedAcceptance(workspace: EditorReadyState,
   });
   const flight = flights[0];
   if (flight === undefined) return "none";
+  const stored = { revisionId: flight.request.accept_proposal_input.proposal_revision_id,
+    operationIds: decisionMembers(flight.author_visible_decision_ref) };
   if (flight.project_scope.owner_user_id !== workspace.partition.project_scope.owner_user_id
     || flight.project_scope.project_id !== workspace.partition.project_scope.project_id
-    || flight.editor_session_id !== workspace.partition.editor_session_id) return "pending";
-  if (proposal.revision_id === flight.request.accept_proposal_input.proposal_revision_id
-    && decisionMembers(flight.author_visible_decision_ref).every((id) => proposal.operations.some((operation) => operation.operation_id === id && operation.resolution === "applied"))) {
+    || flight.editor_session_id !== workspace.partition.editor_session_id) return stored;
+  if (proposal.revision_id === stored.revisionId
+    && stored.operationIds.every((id) => proposal.operations.some((operation) => operation.operation_id === id && operation.resolution === "applied"))) {
     return flight.request.accept_proposal_input.expected_authoritative_revision_id === shownRevisionId
       ? "applied_not_shown" : "applied";
   }
@@ -431,8 +435,7 @@ export async function reconcileDisplayedAcceptance(workspace: EditorReadyState,
       { kind: "refused", refusal: proposal.latest_acceptance_refusal });
     return "refused";
   }
-  return proposal.revision_id === flight.request.accept_proposal_input.proposal_revision_id ? "pending"
-    : "pending_other_revision";
+  return stored;
 }
 
 /**
