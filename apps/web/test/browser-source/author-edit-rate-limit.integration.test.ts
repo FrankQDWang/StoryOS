@@ -115,7 +115,7 @@ async function openRateLimitedEditor() {
   };
 }
 
-// All browser test files share one sessionStorage. A later file must not read the
+// The browser test files of one lane share one sessionStorage. A later file must not read the
 // Editor Session of this file.
 afterAll(() => {
   expect(sessionStorage.getItem(ACTIVE_SESSION_KEY)).toBeNull();

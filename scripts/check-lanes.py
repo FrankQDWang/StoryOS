@@ -29,17 +29,19 @@ import uuid
 
 # Selected from measured runs of `make check` on an Apple M4 with 10 cores and 32 GB (issue 1711).
 LANE_LIMIT = 6
-# No run holds the heavy-run slot for an unlimited time; the longest measured lane took 532 s (issue 1728).
+# No run holds the heavy-run slot for an unlimited time (issue 1728).
 LANE_TIME_LIMIT_SECONDS = 900
 # A command that the runner itself starts and waits for (ps, docker, the list of a test binary) fails after this
 # time, so that the examinations of the lanes and the stop cannot wait for an unlimited time.
 TOOL_SECONDS = 60
 POSTGRES_SHARDS = 4
 # At most this count of browser lanes runs at the same time (issue 1712). In two runs of `make check-full` on
-# 2026-11-20, a journey wait did not succeed in time when three or four browser lanes ran at the same time.
+# 2026-11-20, a journey wait did not succeed in time when three or four browser lanes ran at the same time. In 3 of 6
+# runs of `make check` on 2026-11-19, four browser processes did not connect within the Vitest timeout.
 BROWSER_LANE_LIMIT = 2
-# This file takes approximately 204 s, so it gets its own browser process, and the other files share one.
-# Four browser processes did not connect within the Vitest timeout in 3 of 6 runs of `make check` on 2026-11-19.
+# The files that are not separate took 816 s in one lane on 2026-12-23, so they go into shards (issue 2574).
+BROWSER_SOURCE_SHARDS = 3
+# This file takes approximately 257 s, so it gets a lane of its own.
 SEPARATE_BROWSER_SOURCE_FILES = ("test/browser-source/journal-working-set.integration.test.ts",)
 # Google Chrome can fail to start when two instances start at the same time, so the starts of a run have
 # this gap: in a test on 2026-11-19, 1 of 20 starts at the same time failed, and 0 of 40 with a gap.
@@ -166,18 +168,22 @@ def test_files(web, directory):
 
 
 def browser_source_lanes(root):
+    """A lane for each separate file; the other files, in the order of their names, go to the shards in turn."""
     web = root / "apps/web"
     files = test_files(web, "test/browser-source")
     missing = [file for file in SEPARATE_BROWSER_SOURCE_FILES if file not in files]
     if missing:
         raise ValueError(f"browser-source: a separate file does not exist: {', '.join(missing)}")
-    groups = [[file] for file in SEPARATE_BROWSER_SOURCE_FILES]
-    groups.append([file for file in files if file not in SEPARATE_BROWSER_SOURCE_FILES])
+    others = [file for file in files if file not in SEPARATE_BROWSER_SOURCE_FILES]
+    # With no file, Vitest runs each file of the project, so an empty shard gets no lane.
+    shards = [shard for index in range(BROWSER_SOURCE_SHARDS) if (shard := others[index::BROWSER_SOURCE_SHARDS])]
+    groups = [*([file] for file in SEPARATE_BROWSER_SOURCE_FILES), *shards]
     if sorted(file for group in groups for file in group) != files:
         raise ValueError("browser-source: a file of the project is in no lane or in more than one lane")
     names = [f"browser-{Path(file).name.removesuffix('.test.ts').removesuffix('.integration')}"
              for file in SEPARATE_BROWSER_SOURCE_FILES]
-    return [vitest_lane(root, name, "browser-source", group) for name, group in zip([*names, "browser-source"], groups)]
+    names += [f"browser-source-{index + 1}" for index in range(len(shards))]
+    return [vitest_lane(root, name, "browser-source", group) for name, group in zip(names, groups)]
 
 
 def journey_shards(root):
@@ -503,8 +509,11 @@ def stop(lanes, token):
     the stop: the runner reaped its leader. Return False when a process or a Docker resource is not verified as
     ended.
     """
+    # A signal that comes during the change to "ignore" gives a traceback in the output of Python (issue 2537).
+    signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
     for stop_signal in STOP_SIGNALS:
         signal.signal(stop_signal, signal.SIG_IGN)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
     leaders = {lane.process.pid for lane in lanes if lane.process.returncode is None}
     stopped = True
 
