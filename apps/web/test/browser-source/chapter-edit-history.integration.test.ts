@@ -662,7 +662,7 @@ it.each(["waits", "takes a letter"])("keeps a step in a candidate until its card
   expect(count(workspace, UNDO)).toBe(1);
 });
 
-it.each([[["a", "b"]], [["a", "b", "c"]]])("reaches a rename before the letters %s with their deletions", async (letters) => {
+it.each(["ab", "abc"])("reaches a rename before the letters %s with their deletions", async (letters) => {
   const workspace = await start();
   await renameB(workspace);
   for (const letter of letters) {
@@ -673,7 +673,7 @@ it.each([[["a", "b"]], [["a", "b", "c"]]])("reaches a rename before the letters 
   await reachesRename(workspace);
   await saved(workspace, "Base\nSecond\nThird");
   // One save takes each letter and its deletion back.
-  expect(names(workspace)).toEqual([...letters.flatMap(() => [undefined, undefined]), "2"]);
+  expect(names(workspace)).toEqual([...[...letters].flatMap(() => [undefined, undefined]), "2"]);
 });
 
 it("takes a switch, the delete of a Chapter, and the letter before both back", async () => {
