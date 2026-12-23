@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import { ChapterEditHistory } from "../../src/chapter-edit-history.ts";
 import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { accepted, rejected, server, withdrawn, type Planned } from "./decision-page-fake.ts";
@@ -33,7 +34,7 @@ export const part = (operation: Proposal["operations"][number], at: 0 | 1 | 2) =
  */
 export async function withCards(control: Control, check: (view: View) => Promise<void>, bundle?: Bundle,
   options: { answers?: Planned[]; holdDecisions?: true; refuseEdits?: true; noConflict?: true;
-    holdFirstReads?: true; onAccepted?: () => Promise<void> } = {}) {
+    holdFirstReads?: true; revisions?: string[]; onAccepted?: () => Promise<void> } = {}) {
   const test = await openBlocksWorkspace(3);
   const base = candidateFor(test.workspace);
   const main = { ...base, ...(control === "withdraw" || control === "copy") && !options.noConflict ? { base_authoritative_revision_id: CONDITION,
@@ -47,7 +48,7 @@ export async function withCards(control: Control, check: (view: View) => Promise
   const fake = server(test.workspace, main, options.answers ?? [control === "accept" ? accepted({ kind: "applied" })
     : control === "withdraw" ? withdrawn({ kind: "resolved" }) : rejected({ kind: "resolved" })],
   bundle === undefined ? [other] : [], [],
-  { holdAnswers: true, holdEdits: true, revisions: [R2], ...options.holdDecisions ? { holdDecisions: true } : {},
+  { holdAnswers: true, holdEdits: true, revisions: options.revisions ?? [R2], ...options.holdDecisions ? { holdDecisions: true } : {},
     ...options.refuseEdits ? { refuseEdits: true } : {} });
   if (options.holdFirstReads) fake.holdProposalRead();
   // The Proposal Revision of each decision command.
@@ -72,11 +73,12 @@ export async function withCards(control: Control, check: (view: View) => Promise
   // The decision calls that did not end.
   const running = { decisions: 0 };
   let writing: Writing;
+  const history = new ChapterEditHistory();
   await withActEnvironment(async () => {
     const tab = await renderTab(test.workspace, (bundle === undefined ? [main, other] : [main]).map((item) => ({ proposalId: item.proposal_id,
       runId: item.source.run_id, decisionId: item.source.decision_id })), fetchImpl, options.onAccepted, (made) => {
       writing = made;
-      return { get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
+      return { history, get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
         onSuggestionReads: (read: string) => { ends.push(read); },
         onSuggestionList: (heads: readonly string[] | undefined) => { list.heads = heads; },
         decisionCall: () => { running.decisions += 1; return () => { running.decisions -= 1; }; } };

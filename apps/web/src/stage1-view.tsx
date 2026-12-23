@@ -36,6 +36,7 @@ import { ArrivalNoticeSlot, type ArrivalNotice, type UnsavedArrival } from "./ar
 import { acceptedRemovalCaret, reopenWithCaret, type BlockCaret } from "./accepted-removal-caret.ts";
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
 import type { PageDecisionCall } from "./proposal-decision-flow.ts";
+import { createChapterHistories, type ChapterHistories } from "./chapter-edit-history.ts";
 import { chapterText, createChapterCopies, editorParagraphs, type ChapterCopies } from "./chapter-copies.ts";
 import { deleteOwnedChapter } from "./delete-chapter.ts";
 import { deleteOwnedVolume } from "./delete-volume.ts";
@@ -175,6 +176,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   handle: { current: ProjectEditorHandle | undefined };
   /** The work that the page shows and the Server does not have (#2342). It lives longer than each editor part. */
   shownWork: ShownWork;
+  /** The undo and redo steps of each Chapter. They live longer than each editor part. */
+  histories: ChapterHistories;
   /** Reports a decision call from its start, and gives its end. It lives longer than each editor part (#2425). */
   decisionCall: (proposalId: string) => () => void;
   onDecisionPhase: (end: () => void, phase: PageDecisionCall["phase"]) => void;
@@ -287,6 +290,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } }));
   }
   const [shownWork] = useState(createShownWork);
+  const [histories] = useState(createChapterHistories);
   // The decision calls of the page. A send waits for the ones that run, as for the save (#2425).
   const [decisionCalls, setDecisionCalls] = useState<readonly PageDecisionCall[]>([]);
   const decisionRuns = decisionCalls.some((call) => call.phase !== "ended");
@@ -298,7 +302,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
     return end;
   }, [onDecisionPhase]);
-  const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); } });
+  const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); },
+    applied: histories.treeChanged });
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
@@ -441,6 +446,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         treeOpen={treeOpen}
         handle={editor}
         shownWork={shownWork}
+        histories={histories}
         decisionCall={decisionCall}
         onDecisionPhase={onDecisionPhase}
         decisionCalls={decisionCalls}
@@ -462,7 +468,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onReopenedAnew, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, decisionCall,
+  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, histories, decisionCall,
   onDecisionPhase, decisionCalls, onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
@@ -626,8 +632,8 @@ function ProjectEditorView({
         // No key and no selection reaches this editor from the answer to the end of the reopen.
         undoOpensRef.current = { resumes: !readOnlyRef.current };
         flushSync(() => { setReadOnly(true); });
-      }, shownWork })
-    : undefined, [editorState, baseUrl, fetchImpl, cryptoImpl, writingTimers, shownWork]);
+      }, shownWork, history: histories.of(editorState.session.base_snapshot.chapter_id) })
+    : undefined, [editorState, baseUrl, fetchImpl, cryptoImpl, writingTimers, shownWork, histories]);
   useEffect(() => () => { writing?.close(); }, [writing]);
   // A decision can start in an earlier editor part. While it waits for its answer, this part refuses a switch too.
   const decisionWaits = decisionCalls.some((call) => call.phase === "waits");
@@ -640,7 +646,7 @@ function ProjectEditorView({
     handOverRef.current = undefined;
     typed.stop();
     if (capture && writing !== undefined && !readOnlyRef.current && !navigationCommandRef.current) {
-      for (const item of typed.held()) writing.capture(item.edit, item.origin, item.blocks);
+      for (const item of typed.held()) writing.capture(item.edit, item.origin, item.blocks, item.move);
       typed.end("saved");
     } else {
       showUnsaved(typed);
@@ -1468,7 +1474,8 @@ function ProjectEditorView({
             : { key: `${arrival}:${input.revisionId}`, blocks: input.blocks(), editable: accepting, input,
               initialSelection: input.focusAt(),
               // An Arriving Chapter that accepts no input moves the Block of the place into view.
-              place: !accepting && place?.chapterId === arrival ? place : undefined }}
+              place: !accepting && place?.chapterId === arrival ? place : undefined, history: histories.of(arrival).edits }}
+          history={histories.of(selectedChapter.chapter.chapter_id).edits}
           scope={state.project.project_scope}
           chapterId={selectedChapter.chapter.chapter_id}
           authoritativeRevisionId={selectedChapter.chapter.chapter_id === currentChapterId

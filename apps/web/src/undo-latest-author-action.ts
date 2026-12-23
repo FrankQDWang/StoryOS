@@ -75,6 +75,8 @@ export async function undoOwnedLatestAuthorAction(options: {
   isCurrent: () => boolean;
   challengeAdmission: ChallengeAdmissionWait;
   onChallengeWait: () => void;
+  /** True for a latest action that no Author Undo takes back: an undo or a redo of the page (ADR 0150). */
+  keeps?: (frontier: string) => boolean;
   /** The Server answered the Undo. The read of the Editor Session after the answer did not start. */
   onAnswer?: (answer: UndoLatestAuthorActionResponse) => void;
 }): Promise<UndoLatestAuthorActionResponse | UndoUnchanged | undefined> {
@@ -106,7 +108,7 @@ export async function undoOwnedLatestAuthorAction(options: {
   options.workspace.session = { ...canonical, base_snapshot: base };
   const frontier = canonical.author_undo_frontier_sequence;
   const expectedHead = canonical.base_snapshot.authoritative_head_revision_id;
-  if (!positiveU64(frontier)) return undefined;
+  if (!positiveU64(frontier) || options.keeps?.(frontier) === true) return undefined;
   const flight: UndoSubmission = {
     idempotencyKey: uuidV7(options.cryptoImpl),
     correlationId: uuidV7(options.cryptoImpl),

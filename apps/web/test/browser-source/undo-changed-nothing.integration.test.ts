@@ -51,12 +51,19 @@ const answers = (...list: (() => Response)[]) => (server: Server) => {
   let at = 0;
   server.routes.set(UNDO, () => list[Math.min(at++, list.length - 1)]!());
 };
-/** Chapter A has the saved letter `x`. The next Undo gets the end `prepare`. */
+/** The page loads again: its history is empty then, so the Undo key gives an Author Undo of the saved text (#2577). */
+async function again(workspace: Workspace) {
+  await workspace.reload();
+  await expect.poll(() => workspace.shown().editable).toBe(true);
+  await caretAtEnd();
+}
+/** Chapter A has the letter `x`, saved before the load of the page. The next Undo gets the end `prepare`. */
 async function withLetter(prepare: (server: Server) => void) {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   await caretAtEnd();
   await userEvent.keyboard("x");
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
+  await again(workspace);
   prepare(workspace.server);
   return workspace;
 }
@@ -121,6 +128,7 @@ it("takes input after an Undo that waits for a save with no known result", async
   await caretAtEnd();
   await userEvent.keyboard("x");
   await expect.poll(() => sent(workspace, AUTHOR_EDITS)).toBe(1);
+  await again(workspace);
   await press();
   await expect.poll(() => page(workspace)).toMatchObject({ body: "Basex", editable: true, alert: UNCHANGED, save: "saving" });
   const asked = () => workspace.server.requests.filter((name) => name.includes("/author-edit-outcomes/")).length;
@@ -166,11 +174,13 @@ it("shows no sentence for an Undo that waits for a save that needs attention", a
   await caretAtEnd();
   await userEvent.keyboard("x");
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  // The letter and its deletion leave no step in the page, so the key gives an Author Undo.
+  await userEvent.keyboard("{Backspace}");
   await press();
   await expect.poll(() => workspace.footer()).toBe("正在撤销…");
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(() => page(workspace), { timeout: 10_000 })
-    .toEqual({ body: "Basex", editable: false, alert: undefined, save: "needs_attention", footer: "需要处理" });
+    .toEqual({ body: "Base", editable: false, alert: undefined, save: "needs_attention", footer: "需要处理" });
   expect([workspace.failure(), sent(workspace, UNDO)]).toEqual(["Author Edit requires attention", 0]);
 });
 // The page can render the state of the save after the end of the Undo, so the Undo itself reads that state.
@@ -189,15 +199,14 @@ it("gives no result for an Undo after a save that needs attention, and sends not
 it("shows no sentence when the editor stopped before the answer of an Undo that changed nothing", async () => {
   const workspace = await withLetter((server) => { server.hold(ACTIVITY); server.hold(UNDO); answers(conflicted("frontier_mismatch"))(server); });
   const { server } = workspace;
-  await userEvent.keyboard("y");
-  await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([2, "saved"]);
+  await again(workspace);
   await expect.poll(() => server.isHeld(ACTIVITY)).toBe(true);
   await press();
   await expect.poll(() => server.isHeld(UNDO)).toBe(true);
   // A failed read of the Activity stops the editor.
   server.routes.set(ACTIVITY, problem(403, "request_site_refused"));
   server.release(ACTIVITY);
-  const stopped = { body: "Basexy", editable: false, alert: undefined, save: "needs_attention" };
+  const stopped = { body: "Basex", editable: false, alert: undefined, save: "needs_attention" };
   await expect.poll(() => page(workspace)).toEqual({ ...stopped, footer: "正在撤销…" });
   server.release(UNDO);
   await expect.poll(() => workspace.footer()).toBe("需要处理");
@@ -212,6 +221,7 @@ it("catches up with a later Revision of another tab, and keeps the sentence", as
   await caretAtEnd();
   await userEvent.keyboard("x");
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
+  await again(workspace);
   answers(() => { server.editElsewhere(CHAPTER); return conflicted("wrong_target_head")(); })(server);
   await press();
   await expect.poll(() => page(workspace))
@@ -245,6 +255,7 @@ it("shows the sentence after another tab removed the Chapter, and the next save 
   await caretAtEnd();
   await userEvent.keyboard("x");
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
+  await again(workspace);
   server.deleteElsewhere(CHAPTER);
   await press();
   await expect.poll(() => page(workspace))
@@ -266,6 +277,7 @@ it("catches up at the next save after an Undo that changed nothing, and keeps th
   await caretAtEnd();
   await userEvent.keyboard("x");
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
+  await again(workspace);
   server.refuse.add(CHALLENGE);
   await press();
   await expect.poll(() => workspace.shown().alert).toBe(UNCHANGED);
@@ -280,8 +292,8 @@ it("catches up at the next save after an Undo that changed nothing, and keeps th
 it.each(["the manuscript", "the page body"])("takes back no earlier action for ⌘Z in %s while a rename is in flight", async (place) => {
   const workspace = await withLetter((server) => { server.undoEdits = true; server.hold(RENAME_B); });
   const { server } = workspace;
-  await userEvent.click(workspace.root.querySelector(`[data-chapter-menu="${CHAPTER_B}"]`)!);
-  await userEvent.click(workspace.root.querySelector('[data-menu-row="rename"]')!);
+  await userEvent.click(workspace.page().querySelector(`[data-chapter-menu="${CHAPTER_B}"]`)!);
+  await userEvent.click(workspace.page().querySelector('[data-menu-row="rename"]')!);
   await userEvent.keyboard("{End}!{Enter}");
   await expect.poll(() => server.isHeld(RENAME_B)).toBe(true);
   const reads = sent(workspace, SESSION_READ);
@@ -444,6 +456,12 @@ it("shows the Undo of a letter before it opens the Chapter of another tab", asyn
   const { server } = workspace;
   await userEvent.keyboard("x");
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
+  // The load of the page has the first read of the Project, and the reopen after the Undo has the next one.
+  const loaded = again(workspace);
+  await expect.poll(() => server.isHeld(`GET ${P}`)).toBe(true);
+  server.hold(`GET ${P}`);
+  server.release(`GET ${P}`);
+  await loaded;
   server.undoAnswer = () => {
     const text = { ...server.texts[CHAPTER_B]!, revision: undoFixture.effect.authoritative_revision.revision_id, body: "Beta" };
     server.texts[CHAPTER_B] = { ...text, blocks: text.blocks!.map((block) => ({ ...block, text: "Beta" })) };

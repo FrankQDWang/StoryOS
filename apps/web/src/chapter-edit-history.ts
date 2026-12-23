@@ -1,0 +1,227 @@
+import type { Editor } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
+
+import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type ManuscriptParagraph }
+  from "./manuscript-doc.ts";
+import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
+
+type Blocks = readonly ManuscriptParagraph[];
+/** A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. */
+type Place = { readonly owner: string; readonly offset: number };
+export type Selected = { readonly anchor: Place; readonly head: Place } | undefined;
+
+/** One edit of the author. The text of a candidate is one Block with the identity of the candidate. */
+export interface HistoryEdit {
+  readonly candidate: boolean;
+  readonly before: Blocks;
+  readonly after: Blocks;
+  readonly selectedBefore: Selected;
+  readonly selectedAfter: Selected;
+  /** An input that a run of typing can have: a letter, a deletion, or a composition. */
+  readonly run: boolean;
+}
+/** The adjacent Blocks after the Block `anchor` that one step changed. */
+export interface HistoryStep extends HistoryEdit { readonly anchor: string | undefined }
+/** An action of the page that only Author Undo takes back: a command of the tree, an Acceptance, or a Withdrawal. */
+export interface HistoryAction { ended: boolean }
+export type HistoryMove = "undo" | "redo";
+
+const isStep = (entry: HistoryStep | HistoryAction): entry is HistoryStep => "after" in entry;
+const sameSelection = (left: Selected, right: Selected) => JSON.stringify(left) === JSON.stringify(right);
+
+function changedBlocks(before: Blocks, after: Blocks): Pick<HistoryStep, "anchor" | "before" | "after"> {
+  let start = 0;
+  while (start < before.length && start < after.length && paragraphsEqual([before[start]!], [after[start]!])) start += 1;
+  let end = 0;
+  while (start + end < before.length && start + end < after.length
+    && paragraphsEqual([before.at(-1 - end)!], [after.at(-1 - end)!])) end += 1;
+  return { anchor: before[start - 1]?.manuscript_block_id, before: before.slice(start, before.length - end),
+    after: after.slice(start, after.length - end) };
+}
+
+/** `blocks` with `to` in the place of `from`, or `undefined` when `blocks` does not have `from` after `anchor`. */
+function replaced(blocks: Blocks, anchor: string | undefined, from: Blocks, to: Blocks): ManuscriptParagraph[] | undefined {
+  const placeOf = (id: string) => blocks.findIndex((block) => block.manuscript_block_id === id);
+  const at = from[0] !== undefined ? placeOf(from[0].manuscript_block_id)
+    : anchor === undefined ? 0 : placeOf(anchor) + 1 || -1;
+  if (at < 0 || !paragraphsEqual(blocks.slice(at, at + from.length), from)) return undefined;
+  const rest = [...blocks.slice(0, at), ...blocks.slice(at + from.length)];
+  if (to.some((block) => rest.some((item) => item.manuscript_block_id === block.manuscript_block_id))) return undefined;
+  return [...blocks.slice(0, at), ...to, ...blocks.slice(at + from.length)];
+}
+
+/** The undo and redo steps of one Chapter. They live in the memory of the page. */
+export class ChapterEditHistory {
+  #undo: (HistoryStep | HistoryAction)[] = [];
+  #redo: HistoryStep[] = [];
+  #runs = false;
+
+  /** A run of typing with no other act between its inputs is one step, for each input method. */
+  record(edit: HistoryEdit): void {
+    const last = this.#undo.at(-1);
+    const joins = this.#runs && edit.run && last !== undefined && isStep(last) && last.candidate === edit.candidate
+      && sameSelection(last.selectedAfter, edit.selectedBefore);
+    const start = joins ? replaced(edit.before, last.anchor, last.after, last.before) : undefined;
+    this.#redo = [];
+    if (start !== undefined) this.#undo.pop();
+    // A letter and its deletion in one run leave no step.
+    if (start === undefined || !paragraphsEqual(start, edit.after)) {
+      this.#undo.push({ ...edit, ...changedBlocks(start ?? edit.before, edit.after),
+        ...start === undefined ? {} : { selectedBefore: (last as HistoryStep).selectedBefore } });
+    }
+    this.#runs = edit.run;
+  }
+
+  endRun(): void { this.#runs = false; }
+
+  add(action: HistoryAction): void {
+    this.#undo.push(action);
+    this.#redo = [];
+  }
+
+  next(move: HistoryMove): HistoryStep | HistoryAction | undefined {
+    if (move === "redo") return this.#redo.at(-1);
+    this.#undo = this.#undo.filter((entry) => isStep(entry) || !entry.ended);
+    return this.#undo.at(-1);
+  }
+
+  moved(move: HistoryMove, step: HistoryStep): void {
+    this.#runs = false;
+    (move === "undo" ? this.#undo : this.#redo).pop();
+    (move === "undo" ? this.#redo : this.#undo).push(step);
+  }
+
+  clear(): void {
+    this.#undo = [];
+    this.#redo = [];
+  }
+}
+
+/**
+ * The open saves of one Chapter that the page knows, each with the text after it (ADR 0150). A save that takes earlier
+ * saves back takes them off the list. An entry with no action is a text that another command gave.
+ */
+export class OpenSaves {
+  #saves: { readonly action?: string; readonly blocks: Blocks }[] = [];
+
+  #states = (text: Blocks) => this.#saves.map(({ blocks }) => paragraphsEqual(blocks, text));
+
+  /** Puts the text of the Server on top. When the list has it, an Author Undo took the later saves back. */
+  at(base: Blocks): this {
+    const known = this.#states(base).lastIndexOf(true);
+    if (known === -1) this.#saves.push({ blocks: base });
+    else this.#saves.length = known + 1;
+    return this;
+  }
+
+  /** The first save after the latest state with the text `blocks`, or after the earliest one. */
+  after(blocks: Blocks, state: "latest" | "earliest"): string | undefined {
+    const at = this.#states(blocks)[state === "latest" ? "lastIndexOf" : "indexOf"](true);
+    return at === -1 ? undefined : this.#saves[at + 1]?.action;
+  }
+
+  settled(action: string, blocks: Blocks, takenBack: string | undefined): void {
+    const from = takenBack === undefined ? -1 : this.#saves.findIndex((save) => save.action === takenBack);
+    if (from === -1) this.#saves.push({ action, blocks });
+    else this.#saves.length = from;
+  }
+}
+
+export interface ChapterHistory {
+  readonly edits: ChapterEditHistory;
+  readonly saves: OpenSaves;
+  /** The Author Actions that were an undo or a redo of the page, of each Chapter. Author Undo takes none of them back. */
+  readonly ownActions: Set<string>;
+}
+
+/** The histories of the Chapters of one Project in this page. A reload starts with none. */
+export function createChapterHistories() {
+  const histories = new Map<string, ChapterHistory>();
+  const ownActions = new Set<string>();
+  return {
+    of(chapterId: string): ChapterHistory {
+      let history = histories.get(chapterId);
+      if (history === undefined) {
+        history = { edits: new ChapterEditHistory(), saves: new OpenSaves(), ownActions };
+        histories.set(chapterId, history);
+      }
+      return history;
+    },
+    /** A command of the tree is an action in each Chapter. */
+    treeChanged(): void {
+      const action = { ended: false };
+      for (const { edits } of histories.values()) edits.add(action);
+    },
+  };
+}
+export type ChapterHistories = ReturnType<typeof createChapterHistories>;
+
+const candidateOwner = (node: Node) => `${String(node.attrs.proposalId)}:${String(node.attrs.operationId)}`;
+const ownerOf = (node: Node) => node.type.name === "blockProposal" ? candidateOwner(node) : String(node.attrs.id);
+
+export function selectedPlaces(doc: Node, selection: { readonly anchor: number; readonly head: number }): Selected {
+  const place = (position: number): Place | undefined => {
+    const at = doc.resolve(position);
+    return at.depth === 0 ? undefined : { owner: ownerOf(at.parent), offset: at.parentOffset };
+  };
+  const [anchor, head] = [place(selection.anchor), place(selection.head)];
+  return anchor === undefined || head === undefined ? undefined : { anchor, head };
+}
+
+function positionOf(doc: Node, { owner, offset }: Place): number | undefined {
+  let found: number | undefined;
+  doc.forEach((node, start) => {
+    if (ownerOf(node) === owner) found = start + 1 + Math.min(offset, node.content.size);
+  });
+  return found;
+}
+
+/** The meta of a transaction that is an undo or a redo of the page. */
+export const HISTORY_MOVE = "storyos.historyMove";
+
+/**
+ * Gives one step to the editor as an input of the author, so the rules of an input apply to it. A refused input keeps
+ * the step. A step applies only to the text that it was made on: else the history of the Chapter ends.
+ */
+export function moveHistory(editor: Editor, history: ChapterEditHistory, move: HistoryMove, step: HistoryStep): void {
+  const { state } = editor;
+  const [from, to, selected] = move === "undo" ? [step.after, step.before, step.selectedBefore]
+    : [step.before, step.after, step.selectedAfter];
+  let shown: Blocks = [];
+  if (step.candidate) {
+    state.doc.forEach((node) => {
+      if (node.type.name === "blockProposal" && ownerOf(node) === from[0]!.manuscript_block_id) {
+        shown = [{ manuscript_block_id: ownerOf(node), text: node.textContent }];
+      }
+    });
+  } else shown = readManuscriptParagraphs(state.doc) ?? [];
+  const next = replaced(shown, step.anchor, from, to);
+  if (next === undefined) {
+    history.clear();
+    return;
+  }
+  const transaction = state.tr.setMeta(HISTORY_MOVE, move);
+  const [had, has] = [from[0], to[0]];
+  if (from.length === 1 && to.length === 1 && paragraphsEqual([{ ...had!, text: "" }], [{ ...has!, text: "" }])) {
+    const change = contiguousUtf16Replace(had!.text, has!.text)!;
+    const start = positionOf(state.doc, { owner: has!.manuscript_block_id, offset: 0 })!;
+    transaction.insertText(change.text, start + change.from, start + change.to);
+  } else {
+    transaction.replaceWith(0, state.doc.content.size, manuscriptContentWithCandidates(state.doc, next));
+    transaction.setMeta("storyos.origin", "cut");
+  }
+  const changed = to.at(-1);
+  const end = changed === undefined ? { owner: step.anchor ?? next[0]?.manuscript_block_id ?? "", offset: Infinity }
+    : { owner: changed.manuscript_block_id, offset: changed.text.length };
+  const inChange = selected !== undefined && to.some((block) => block.manuscript_block_id === selected.head.owner);
+  const anchor = positionOf(transaction.doc, inChange ? selected.anchor : end);
+  const head = positionOf(transaction.doc, inChange ? selected.head : end);
+  if (anchor !== undefined && head !== undefined) {
+    transaction.setSelection(TextSelection.create(transaction.doc, anchor, head));
+  }
+  editor.view.dispatch(transaction.scrollIntoView());
+  if (editor.state === state) return;
+  history.moved(move, step);
+  editor.view.focus();
+}

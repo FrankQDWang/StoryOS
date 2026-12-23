@@ -200,9 +200,9 @@ const newOf = (change: TreeChange): NewTreeItem | undefined =>
 type WaitingRow = { sent: () => void; end: (end: WorkEnd) => void };
 /**
  * `work` gets each change as work of the page (#2342). A change that the Server did not apply leaves the tree unknown,
- * so a tree read that starts after its end is work too: `read` starts it.
+ * so a tree read that starts after its end is work too: `read` starts it. `applied` runs at each applied change.
  */
-type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void };
+type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; applied: () => void };
 /** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
 export function useTreeChanges(started: () => number, initial: Tree): TreeChanges<Tree>;
 export function useTreeChanges(started: () => number, initial: undefined, work: TreeWork): TreeChanges;
@@ -282,6 +282,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
           const at = mine();
           if (phase !== "waiting") return;
           phase = "applied";
+          work?.applied();
           const answered = id !== undefined && (next.kind === "create-chapter" || next.kind === "create-volume")
             ? { ...next, id } : next;
           // The work that waits for this change can need the id before the page shows the new row.
