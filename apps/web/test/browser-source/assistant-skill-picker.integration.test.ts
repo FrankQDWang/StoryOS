@@ -18,6 +18,7 @@ import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";

@@ -6,6 +6,7 @@ import undoFixture from "../../../../generated/golden-wire/storyos-public-releas
 import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { CHALLENGE, UNDO, openWorkspace, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { accepted, rejected, server, withdrawn, type FakeOptions } from "./decision-page-fake.ts";
 import { frames } from "./frames.ts";

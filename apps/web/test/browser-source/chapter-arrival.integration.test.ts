@@ -16,6 +16,7 @@ import {
   RUN, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import "../support/short-poll.ts";
 import { authorCanSend } from "./send-control.ts";
 
 useArrivalWorkspace();
@@ -1793,6 +1794,7 @@ it("keeps the Arrival Input from before a wait for a Challenge rate limit at a s
 
     workspace.button(CHAPTER).click();
     // The Arriving Chapter accepts no new input during the wait.
+    await expect.poll(() => workspace.ready().editable).toBe(false);
     await workspace.typeAtEnd("!");
     const waiting = { ...workspace.ready(), notice: workspace.notice(),
       status: workspace.root.querySelector('.manuscript-notice > [role="status"]')?.textContent };
@@ -2257,13 +2259,13 @@ it.each([
     prepare(workspace);
     workspace.server.release(SWITCH);
     await ended(workspace);
-    const stopped = workspace.ready();
+    await expect.poll(workspace.ready).toEqual(shown);
     workspace.button(last).click();
 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...ready,
       editable: true, alert: undefined, save: "saved" });
     await expectRequests(workspace.server, before, [READ_B, CHALLENGE, SWITCH, ...steps, ...after], panelReads(last));
-    expect({ stopped, switches: workspace.server.switches }).toEqual({ stopped: shown, switches });
+    expect(workspace.server.switches).toEqual(switches);
   });
 
 it("repeats a command whose response did not arrive with its key after a newer selection, and goes on from its result",
@@ -2799,13 +2801,12 @@ it.each([
     workspace.server.release(READ_B);
     // While the tab reads the Project, the Arriving Chapter accepts no input.
     await expect.poll(() => workspace.server.isHeld(`GET ${P}`)).toBe(true);
-    const reading = workspace.ready();
+    await expect.poll(workspace.ready).toEqual({ ...READY, body: "Beta?", editable: false, arriving: "true" });
     workspace.server.release(`GET ${P}`);
     if (notice === undefined) await expect.poll(workspace.runIdle).toBe(true);
 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text }))
       .toEqual({ ...shown, save: "saved", notice });
-    expect(reading).toEqual({ ...READY, body: "Beta?", editable: false, arriving: "true" });
     await expectRequests(workspace.server, before, notice === undefined ? steps : [...steps,
       ...UNKNOWN_NO_EFFECT_READS], panels, ...after);
     expect({ stored: workspace.server.texts[CHAPTER_B]!.body, edits: workspace.server.editRequests.length,
@@ -3112,7 +3113,8 @@ it("ends the wait of a send whose save ends in a problem, and sends only a new s
   const { workspace, message, send } = await sendDuringSave((server) => { server.reconfirmEdits = true; });
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(workspace.saveState).toBe("needs_attention");
-  const problem = { message: message.value, send: send(), footer: workspace.footer() };
+  await expect.poll(() => ({ message: message.value, send: send(), footer: workspace.footer() }))
+    .toEqual({ message: "Help.", send: false, footer: "需要处理" });
   // The author keeps the recovery content and goes on with the current text. The editor opens again, and the assistant
   // stays, so a wait that the problem did not end would send now.
   workspace.server.reconfirmEdits = false;
@@ -3124,8 +3126,7 @@ it("ends the wait of a send whose save ends in a problem, and sends only a new s
   message.focus();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => runStarts(workspace.server).length).toBe(1);
-  expect({ problem, recovered, message: runStarts(workspace.server)[0]!.message }).toEqual({
-    problem: { message: "Help.", send: false, footer: "需要处理" },
+  expect({ recovered, message: runStarts(workspace.server)[0]!.message }).toEqual({
     recovered: { runs: 0, message: "Help." },
     message: "Help." });
 });

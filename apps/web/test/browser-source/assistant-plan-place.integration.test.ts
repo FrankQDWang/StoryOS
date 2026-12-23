@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { seedProseRequest } from "./assistant-panel-harness.ts";
 import { openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { send, sendMessage, view } from "./assistant-workspace.ts";

@@ -1,4 +1,5 @@
 import { afterAll, expect, it } from "vitest";
+import "../support/short-poll.ts";
 
 import type { InputOrigin, PendingEditProjection } from "../../src/editor-types.ts";
 import { candidateTextsFromJournal, readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";

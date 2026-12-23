@@ -13,6 +13,7 @@ import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { MANUSCRIPT_EDITOR_SELECTOR, manuscriptIsEditable } from "../support/manuscript-surface.ts";
+import "../support/short-poll.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases, createBrowserScenario,

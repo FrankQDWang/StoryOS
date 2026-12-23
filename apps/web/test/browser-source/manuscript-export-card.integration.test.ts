@@ -11,6 +11,7 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "../../src/historical-acknowledgement.ts";
 import { exportFileName } from "../../src/manuscript-readable-export.tsx";
 import { captureDownloads } from "../support/download-capture.ts";
+import "../support/short-poll.ts";
 import { heldRequests, recordPages } from "./at-click-support.ts";
 import {
   closeOpenedChapter,

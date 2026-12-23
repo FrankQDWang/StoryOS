@@ -15,6 +15,7 @@ import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
 import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
+import "../support/short-poll.ts";
 import { baseColour } from "./base-colour.ts";
 import { BLOCK_IDS, blocks, candidateOf, loadWorkspaceStyles, showEditor, unmountEditor }
   from "./manuscript-editor-harness.ts";

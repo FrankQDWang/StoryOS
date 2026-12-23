@@ -6,6 +6,7 @@ import {
   CHAPTER_B, CHAPTER_C, READ_B, SEARCH, journalFaults, openWorkspace, searchMatch, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { openSearch, typeSearch } from "../support/manuscript-search.ts";
+import "../support/short-poll.ts";
 
 // The search of the manuscript tree (docs/design/ui-standards.md, "Manuscript tree").
 

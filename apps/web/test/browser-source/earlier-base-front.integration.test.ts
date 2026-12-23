@@ -26,6 +26,7 @@ import {
   requireRequestBody, trackDatabase,
 } from "./scenario.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import "../support/short-poll.ts";
 
 const LATER_REVISION = "018f0000-0000-7001-8000-000000000a61";
 const NEW_SESSION = "018f0000-0000-7001-8000-000000000a62";
