@@ -15,7 +15,11 @@ export type ProposalDestination = { chapterId: string; focus?: ProposalFocus };
  * The navigations of one view, in order. `movedBy` is the writing controller of the editor whose Editor Session base an
  * earlier navigation moved (#1911).
  */
-export type ProposalNavigation = { sequence: number; queue: Promise<void>; movedBy?: EditorSessionWritingController };
+export type ProposalNavigation = { sequence: number; queue: Promise<void>; movedBy?: EditorSessionWritingController;
+  /** The sequence of the navigation that did not end. */
+  running?: number | undefined };
+/** True from the click of a navigation to its end. A later choice of the author ends it at once. */
+export const navigationRuns = (navigation: ProposalNavigation): boolean => navigation.running === navigation.sequence;
 /** The end of the command of a navigation: it moved the Editor Session base, it did not, or its result is not known. */
 export type NavigationCommandEnd = { kind: "moved"; currentChapterId: string } | { kind: "not_moved" } | { kind: "unknown" };
 
@@ -52,6 +56,7 @@ export function navigateProposal(options: {
 }): void {
   const { navigation, destination, state, baseUrl, fetchImpl, cryptoImpl } = options;
   const sequence = ++navigation.sequence;
+  navigation.running = sequence;
   const latest = () => navigation.sequence === sequence;
   navigation.queue = navigation.queue.then(async () => {
     if (!latest()) return;
@@ -142,6 +147,8 @@ export function navigateProposal(options: {
       options.onOpened(next, focus);
     } catch (error) {
       if (latest()) options.onFailure(error instanceof Error ? error.message : "无法打开候选位置。");
+    } finally {
+      if (navigation.running === sequence) navigation.running = undefined;
     }
   });
 }

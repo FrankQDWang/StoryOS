@@ -83,7 +83,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `release(name)`, which releases the earliest held request of that name. `refuse` answers each request of the given names with a refusal. A switch settles a new Snapshot,
  * which the Editor Session base and the switch response name. `activity` has the events of the Activity stream. With
  * `assistance`, the writing assistant is available. With `undo`, the Editor Session has an Author Action to undo, and
- * the Server refuses the Undo, or answers it with `undoAnswer`. `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
+ * the Server refuses the Undo, or answers it with `undoAnswer`, which can be a function that also changes the fake.
+ * `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
  * list. The Server does not find the Proposal itself. `effect` is the effect of each switch, which then changes nothing.
  * With `limited`, the Server refuses the next
  * Challenge with a Challenge rate limit. With `emptyAfterSwitch`, the switch response names its Chapter, and each later
@@ -178,6 +179,11 @@ export function arrivalServer() {
     sources: undefined as object | undefined,
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
+    /** The Project has no Chapter. */
+    removeChapters() {
+      for (const id of Object.keys(texts)) Reflect.deleteProperty(texts, id);
+      empty = true;
+    },
     /** Another tab makes `chapterId` the Current Chapter. */
     moveTo(chapterId: string) { current = chapterId; },
     currentChapter: () => current,
@@ -331,7 +337,9 @@ export function arrivalServer() {
       return jsonResponse({ ...await stateOf(sessionRead), schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (name === `POST ${P}/editor-sessions`) return jsonResponse(await session());
-    if (name === UNDO && server.undo && server.undoAnswer !== undefined) return jsonResponse(server.undoAnswer);
+    if (name === UNDO && server.undo && server.undoAnswer !== undefined) {
+      return jsonResponse(typeof server.undoAnswer === "function" ? server.undoAnswer() : server.undoAnswer);
+    }
     if (name === UNDO && server.undoEdits) {
       const request = JSON.parse(String(init?.body)) as { correlation_id: string;
         undo_latest_author_action_input: { expected_author_undo_frontier_sequence: string } };

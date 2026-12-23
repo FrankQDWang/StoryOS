@@ -9,6 +9,9 @@ export function cardStart(dialog: Element | null | undefined): HTMLElement | nul
   return dialog?.querySelector<HTMLElement>("[data-card-focus]") ?? null;
 }
 
+/** True while a card or a drawer with the keys of the page is open over the workspace. */
+export const modalOpen = (): boolean => document.querySelector("dialog:modal, [aria-modal='true']") !== null;
+
 /**
  * A card over the workspace (docs/design/ui-standards.md, "Card over the workspace"). It is a modal dialog in
  * `document.body` while it is mounted and `shown`: the workspace below stays mounted, the focus stays in the card, and
