@@ -92,8 +92,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * complete.
  * `answered` has each request whose response is complete. With `acceptEdits`, each Author Edit applies the primitives of
  * its units, in their order, to the text of the Current Chapter, and `editRequests` has its request.
- * With `undoEdits`, an Undo compensates the latest Author Edit of `acceptEdits` that no Undo compensated, as the
- * Server does. A name in `refuse` of the open
+ * With `undoEdits`, an Undo compensates the latest Author Edit of `acceptEdits`, or rename of Chapter B, that no Undo
+ * compensated, as the Server does. A name in `refuse` of the open
  * suggestions of a Chapter fails its read. `moveTo` changes the Current Chapter as another tab does. `switches` has the
  * expected and the new Current Chapter of each Set Current Chapter command. As the Server does, the fake refuses a command
  * whose expected Current Chapter is not the Current Chapter with the conflict `stale_current_chapter`. With
@@ -241,7 +241,7 @@ export function arrivalServer() {
   };
   const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
   /** The Author Actions of `acceptEdits` that no Undo compensated, with the text of the Chapter before each one. */
-  const actions: { sequence: string; prior: Text }[] = [];
+  const actions: { sequence: string; prior: Text; renamed?: true }[] = [];
   /** The state of the Editor Session `id` of `sessionBases`. */
   const stateOf = async (id: string) => {
     const base = bases.get(id)!;
@@ -291,7 +291,8 @@ export function arrivalServer() {
         chapter: { chapter_id: chapterId, title: text.title, current_revision: revisionOf(text) } });
     }
     // The Server does not find a deleted Chapter.
-    if (name === READ_C && server.deleteChapter && texts[CHAPTER_C] === undefined) {
+    if (name === READ_C && server.deleteChapter && texts[CHAPTER_C] === undefined
+      || name === `GET ${P}/chapters/${CHAPTER}` && texts[CHAPTER] === undefined) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     const listed = Object.keys(texts).find((id) => name === openProposals(id));
@@ -354,6 +355,15 @@ export function arrivalServer() {
       if (request.undo_latest_author_action_input.expected_author_undo_frontier_sequence !== action.sequence) {
         throw new Error("unexpected Author Undo Frontier");
       }
+      // The Undo of a rename has a commit and no Revision, and it keeps the base of the Editor Session.
+      if (action.renamed) {
+        texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title: action.prior.title };
+        treeRevision += 1;
+        const { authoritative_revision: _none, ...effect } = undoFixture.effect;
+        return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
+          receipt: { ...undoFixture.receipt, authoritative_revision_ids: [] },
+          effect: { ...effect, source_sequence: action.sequence } });
+      }
       const prior = texts[current]!.revision;
       const revision = `018f0000-0000-7001-8000-00000000097${actions.length}`;
       texts[current] = { ...action.prior, revision };
@@ -374,6 +384,7 @@ export function arrivalServer() {
     if (name === SESSION_READ) {
       return jsonResponse({ ...await session(), schema_id: "storyos.query.editor-session.response.v2" });
     }
+    if (name === ACTIVITY && server.routes.has(name)) return server.routes.get(name)!(init);
     if (name === ACTIVITY && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     // As the Server does, the read gives each event after the position of its cursor, or after the Snapshot
     // (`crates/storyos-server/src/snapshot.rs:73-83`).
@@ -626,6 +637,9 @@ export function arrivalServer() {
     if (name === `PATCH ${P}/chapters/${CHAPTER_B}`) {
       const input = (JSON.parse(String(init?.body)) as { update_chapter_input: { title: string; order: string } })
         .update_chapter_input;
+      if (server.undoEdits) {
+        actions.push({ sequence: String(9_000 + treeRevision), prior: texts[CHAPTER_B]!, renamed: true });
+      }
       texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title: input.title };
       treeRevision += 1;
       return jsonResponse({ effect: { ...updateChapterFixture.effect, chapter_id: CHAPTER_B, title: input.title,
@@ -673,11 +687,13 @@ const servers: ReturnType<typeof arrivalServer>["server"][] = [];
 // The stores of the read of the Acceptance records of the Local Edit Journal.
 const ACCEPTANCE_STORES = ["intents", "submission_groups", "transport_capsules", "transport_attempts"].join();
 // While `acceptanceRead` is true, a transaction of the Acceptance stores fails, as a read of the Journal can fail.
+// While `snapshotRead` is true, each read of the whole Journal fails.
 // `opens` is the number of the next opens of the Journal that fail. Each test starts with no fault.
-export const journalFaults = { acceptanceRead: false, opens: 0 };
+export const journalFaults = { acceptanceRead: false, snapshotRead: false, opens: 0 };
 
 const resetJournal = () => {
   journalFaults.acceptanceRead = false;
+  journalFaults.snapshotRead = false;
   journalFaults.opens = 0;
   Object.defineProperty(indexedDB, "open", { configurable: true, value: (name: string, version?: number) => {
     if (journalFaults.opens > 0) {
@@ -690,7 +706,8 @@ const resetJournal = () => {
       trackDatabase(database, openDatabases);
       const transaction = database.transaction.bind(database);
       database.transaction = ((stores, mode, options) => {
-        if (journalFaults.acceptanceRead && [stores].flat().join() === ACCEPTANCE_STORES) {
+        if (journalFaults.acceptanceRead && [stores].flat().join() === ACCEPTANCE_STORES
+          || journalFaults.snapshotRead && mode === "readonly" && [stores].flat().includes("payload_chains")) {
           throw new DOMException("The read of the Journal failed.", "UnknownError");
         }
         return transaction(stores, mode, options);

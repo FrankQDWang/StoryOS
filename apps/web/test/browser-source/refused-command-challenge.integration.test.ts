@@ -151,7 +151,7 @@ async function undoCommand(_projectId: string, fetchImpl: typeof fetch): Promise
   const projection = await rebuildPendingProjection(workspace);
   return { close: test.close, digest: digestUndoLatestAuthorAction,
     read: { ...workspace.session, author_undo_frontier_sequence: "3" },
-    accepted: () => ({ effect: { kind: "unavailable", reason: "no_undoable_action" } }),
+    accepted: () => ({ effect: { kind: "unavailable", reason: "no_frontier" } }),
     refused: { unchanged: true, earlierBase: false },
     send: () => undoOwnedLatestAuthorAction({ workspace, projection, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, isCurrent: () => true, challengeAdmission: createChallengeAdmissionWait(),

@@ -295,7 +295,8 @@ it("keeps the earlier editor during an Author Undo, so a switch that does not re
   workspace.server.release(SESSION_READ);
   // From the selection to the end, the switch sends the requests of today. The Undo continues after the end of the
   // switch: it sends its Challenge and its command, and sends its request again one time after the refusal.
-  await expect.poll(() => workspace.server.requests.slice(before)).toEqual([CHALLENGE, UNDO, UNDO]);
+  await expect.poll(() => workspace.shown().alert).toBe("这次没有撤销，请稍后再试。");
+  expect(workspace.server.requests.slice(before)).toEqual([CHALLENGE, UNDO, UNDO]);
   expect({ connected, switchSteps }).toEqual({ connected: true, switchSteps: [READ_B] });
 });
 

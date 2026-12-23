@@ -365,7 +365,9 @@ it.each([
     } },
   // With no answer of the test, the Server refuses the Undo with a 404.
   ...[{ name: "an unavailable Author Undo", undoAnswer: { ...forProject(undoFixture),
-    effect: { kind: "unavailable", reason: "no_undoable_action" } } },
+    receipt: { ...forProject(undoFixture).receipt, result: "refused", author_action_sequence: null,
+      authoritative_commit_ids: [], authoritative_revision_ids: [] },
+    effect: { kind: "unavailable", reason: "no_frontier" } } },
   { name: "a refused Author Undo", undoAnswer: undefined }].map(({ name, undoAnswer }) => ({ name, held: UNDO,
     prepare: (server: Server) => { Object.assign(server, { undo: true, undoAnswer }); },
     start: async (workspace: Workspace) => {

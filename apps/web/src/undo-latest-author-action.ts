@@ -7,7 +7,7 @@ import {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ChallengeAdmissionWait } from "./challenge-admission-wait.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
-import { challengeRefused, commandRefusalCode } from "./refused-command.ts";
+import { challengeRefused, refusedByStoryOS } from "./refused-command.ts";
 import type {
   EditorBaseSnapshot,
   UndoLatestAuthorActionRequest,
@@ -26,8 +26,8 @@ type UndoSubmission = {
   idempotencyKey: string;
   correlationId: string;
   nonce?: string;
-  /** The Server changed something, or a request of this Undo has no known result. */
-  changed?: boolean;
+  /** A request of this Undo went out, and no answer proves that the Server changed nothing. */
+  open?: boolean;
 };
 
 /** The Undo changed nothing at the Server. With `earlierBase`, the base of the page can be an earlier one. */
@@ -57,9 +57,12 @@ export async function installAuthoritativeBaseSnapshot(
   });
 }
 
-/** True when the Undo gives the Project another Current Chapter than `chapterId`, or none. */
+/**
+ * True when the Undo changed no text and the Current Chapter of the Project is another one than `chapterId`, or none.
+ * An Undo of the text gives a Revision of `chapterId`, also when another tab set another Chapter current.
+ */
 export const leavesChapter = (answer: UndoLatestAuthorActionResponse, chapterId: string): boolean =>
-  answer.effect.kind === "compensated" && "project" in answer
+  answer.effect.kind === "compensated" && answer.effect.authoritative_revision === undefined && "project" in answer
     && (answer.project.open.kind === "empty" || answer.project.open.current_chapter_id !== chapterId);
 
 export async function undoOwnedLatestAuthorAction(options: {
@@ -75,6 +78,8 @@ export async function undoOwnedLatestAuthorAction(options: {
   /** The Server answered the Undo. The read of the Editor Session after the answer did not start. */
   onAnswer?: (answer: UndoLatestAuthorActionResponse) => void;
 }): Promise<UndoLatestAuthorActionResponse | UndoUnchanged | undefined> {
+  // An editor that needs attention keeps its state.
+  if (options.projection.save_state === "needs_attention") return undefined;
   if (options.projection.save_state !== "saved") return UNCHANGED;
   const base = options.workspace.session.base_snapshot;
   const canonical = await getEditorSession({
@@ -113,13 +118,12 @@ export async function undoOwnedLatestAuthorAction(options: {
     // The reopen at another Chapter installs its own base, so the page keeps the base of its Chapter until then.
     if (settled.effect.kind === "reversal_required"
       || settled.effect.kind === "compensated" && !leavesChapter(settled, base.chapter_id)) {
-      flight.changed = true;
       await refreshSessionAfterCompensation(options);
     }
     return settled;
   };
   const ended = (error: unknown): UndoUnchanged => {
-    if (flight.changed || !options.isCurrent() || historicalAcknowledgementUnavailable(error)) throw error;
+    if (flight.open || !options.isCurrent() || historicalAcknowledgementUnavailable(error)) throw error;
     return UNCHANGED;
   };
   try {
@@ -184,6 +188,8 @@ async function submitUndo(
   }
   // An abandoned Undo is never sent, also when its Challenge request completed after the abandon.
   if (!options.isCurrent()) throw new Error("Undo view changed");
+  const lost = flight.open;
+  flight.open = true;
   return undoLatestAuthorAction({
     baseUrl: options.baseUrl,
     projectId: options.workspace.partition.project_scope.project_id,
@@ -192,8 +198,8 @@ async function submitUndo(
     antiForgery: flight.nonce,
     request,
   }).catch((error: unknown) => {
-    // Only a refusal with a code of StoryOS proves that the Server changed nothing.
-    if (!commandRefusalCode(error)) flight.changed = true;
+    // A refusal of the repeat says nothing about a first request that was lost.
+    if (!lost && refusedByStoryOS(error)) flight.open = false;
     throw error;
   });
 }

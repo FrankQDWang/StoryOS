@@ -462,8 +462,10 @@ function ProjectEditorView({
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
   const switchGenerationRef = useRef(0);
   const structureInFlightRef = useRef(false);
-  // True while the page opens the Chapter that an Author Undo gave.
-  const undoOpensRef = useRef(false);
+  // Set while the page opens the Chapter that an Author Undo gave: from the answer to the end of the reopen. With
+  // `resumes`, the answer stopped the input of the editor, and an editor part that stays takes input again.
+  const undoOpensRef = useRef<{ resumes: boolean } | undefined>(undefined);
+  useEffect(() => () => { undoOpensRef.current = undefined; }, []);
   const currentChapterId = state.project.project.open.kind === "current_chapter"
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
@@ -610,10 +612,9 @@ function ProjectEditorView({
   const writing = useMemo(() => editorState.kind === "editor-ready"
     ? createEditorSessionWritingController({ workspace: editorState, baseUrl, fetchImpl, cryptoImpl, ...writingTimers,
       onFailure: (error) => { onEditorFailureRef.current(error); },
-      onEarlierBase: () => { onEarlierBaseRef.current(); }, onUndoLeaves: (chapterId) => {
-        // No key reaches this editor from the answer to the reopen.
-        if (chapterId !== null) serverChapterRef.current = chapterId;
-        movedRef.current = true;
+      onEarlierBase: () => { onEarlierBaseRef.current(); }, onUndoLeaves: () => {
+        // No key and no selection reaches this editor from the answer to the end of the reopen.
+        undoOpensRef.current = { resumes: !readOnlyRef.current };
         flushSync(() => { setReadOnly(true); });
       }, shownWork })
     : undefined, [editorState, baseUrl, fetchImpl, cryptoImpl, writingTimers, shownWork]);
@@ -666,8 +667,9 @@ function ProjectEditorView({
     return writing?.subscribe(() => {
       if (selectedChapterIdRef.current !== currentChapterId) return;
       const now = writing.snapshot();
-      // The sentence of an Undo that changed nothing shows until the next Undo or the next input.
-      if (now.local || now.undoing && !undoing) {
+      // The sentence of an Undo that changed nothing shows until the next Undo or the next input. Each input gives a new
+      // projection, and the end of the Undo gives none.
+      if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) {
         setSwitchRecovery((current) => current === AUTHOR_UNDO_UNCHANGED_MESSAGE ? undefined : current);
       }
       undoing = now.undoing;
@@ -850,6 +852,8 @@ function ProjectEditorView({
     placeChapterRef.current = place?.chapterId;
     placeRef.current = place;
     setPlace(place);
+    // A selection waits until the reopen after an Author Undo ended.
+    if (undoOpensRef.current !== undefined) return waitFor({ chapterId, contents, place }, undefined);
     // The latest click of the author wins: with no Arrival Input, a click ends the wait of an earlier switch (#1679).
     const earlier = switchWaitRef.current;
     if (structureWorks()) {
@@ -1283,6 +1287,7 @@ function ProjectEditorView({
       return;
     }
     if (error instanceof AuthorUndoUnchangedError) {
+      if (saveStateRef.current === "needs_attention") return;
       setSwitchRecovery(AUTHOR_UNDO_UNCHANGED_MESSAGE);
       if (error.earlierBase) checkFrontRef.current();
       return;
@@ -1485,15 +1490,22 @@ function ProjectEditorView({
           onUndoCurrentChapter={(chapterId) => {
             // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
             if (chapterId === currentChapterId) return;
-            undoOpensRef.current = true;
+            undoOpensRef.current ??= { resumes: false };
             // The new editor shows before the flag ends, so no key reaches the earlier one after it.
             void (chapterId !== null ? reopen(chapterId) : openControlledProject({ baseUrl,
               projectId: state.project.project.project_id, fetchImpl, cryptoImpl }))
               .then((next) => { flushSync(() => { onReopened(next); }); })
-              .finally(() => { undoOpensRef.current = false; });
+              .finally(() => {
+                // A new editor part ended this one. When this part stays, its base is the base of the reopen.
+                const undone = undoOpensRef.current;
+                if (undone === undefined) return;
+                undoOpensRef.current = undefined;
+                if (undone.resumes) setReadOnly(false);
+                runWaiting();
+              });
           }}
           onUndoTree={onUndoTree}
-          undoOpens={() => undoOpensRef.current}
+          undoOpens={() => undoOpensRef.current !== undefined}
           commandRuns={() => structureInFlightRef.current || decisionRuns || treeChanges.waits()
             || navigationRuns(proposalNavigation)}
           blocks={editorBlocks}

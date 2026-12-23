@@ -199,8 +199,8 @@ export function createEditorSessionWritingController({
    * catches up with the text that the editor shows (ADR 0107). Without it, the save requires attention.
    */
   onEarlierBase?: () => void;
-  /** An Author Undo gave the Project another Current Chapter, or none (`null`). The caller stops input until its reopen. */
-  onUndoLeaves?: (chapterId: string | null) => void;
+  /** An Author Undo leaves the Chapter. The caller takes no input until its reopen ended. */
+  onUndoLeaves?: () => void;
   /** Gets each Author Undo as work of the page (#2342). */
   shownWork?: Pick<ShownWork, "start"> | undefined;
   now?: () => number;
@@ -729,9 +729,7 @@ export function createEditorSessionWritingController({
             // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
             onAnswer: (answer) => {
               const { effect } = answer;
-              if (isCurrent() && "project" in answer && leavesChapter(answer, workspace.session.base_snapshot.chapter_id)) {
-                onUndoLeaves?.(answer.project.open.kind === "empty" ? null : answer.project.open.current_chapter_id);
-              }
+              if (isCurrent() && leavesChapter(answer, workspace.session.base_snapshot.chapter_id)) onUndoLeaves?.();
               if (effect.kind === "compensated" && effect.authoritative_commit_id !== undefined
                 && effect.authoritative_revision === undefined) onTreeChanged?.();
             },
@@ -752,7 +750,8 @@ export function createEditorSessionWritingController({
               if (waited) await refresh();
               return { proposalId };
             case "compensated":
-              await refresh();
+              // The reopen at another Chapter reads the Journal itself.
+              if (!leavesChapter(settled, workspace.session.base_snapshot.chapter_id)) await refresh();
               // Input during the read abandons the Undo, so the editor keeps its Chapter.
               return { proposalId, currentChapterId: !isCurrent() || !("project" in settled) ? undefined
                 : settled.project.open.kind === "empty" ? null : settled.project.open.current_chapter_id };
