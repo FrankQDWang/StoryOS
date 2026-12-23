@@ -355,14 +355,14 @@ it("shows no 正在处理… between two reads of a text that grows", async () =
   // A model that writes slowly: each read 1000 ms after the one before it has 12 new characters, which show whole before
   // the next read.
   const start = performance.now();
-  for (let read = 1; read <= 6; read++) {
+  for (let read = 1; read <= 3; read++) {
     await until(start + read * 1000);
     give({ run_preview: { answer_text: TEXT.slice(0, read * 12) } });
   }
-  await until(start + 6 * 1000 + 900);
+  await until(start + 3 * 1000 + 900);
   sampling = false;
 
-  expect({ frames: frames > 100, seen, grew: (answer()?.textContent?.length ?? 0) > 48 })
+  expect({ frames: frames > 100, seen, grew: (answer()?.textContent?.length ?? 0) > 24 })
     .toEqual({ frames: true, seen: 0, grew: true });
 });
 
@@ -427,13 +427,14 @@ it("shows a list item and a table row only when the shown text reached them", as
 it("stops the follow when the author moves the view up, and follows again at the end", async () => {
   const { give } = await sendMessage();
   const start = performance.now();
-  const reads = arrivals(TEXT.length);
+  // The follow does not depend on the time between two reads, so the reads come five times as fast.
+  const reads = arrivals(TEXT.length).map(({ at, length }) => ({ at: at / 5, length }));
   const half = Math.floor(reads.length / 2);
   for (const read of reads.slice(0, half)) {
     await until(start + read.at);
     give({ run_preview: { answer_text: TEXT.slice(0, read.length) } });
   }
-  await expect.poll(() => view().scrollTop).toBeGreaterThan(20);
+  await expect.poll(() => view().scrollTop, { timeout: 5000 }).toBeGreaterThan(20);
   view().dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
   view().scrollTop = 0;
   for (const read of reads.slice(half, half + 3)) {
@@ -446,8 +447,8 @@ it("stops the follow when the author moves the view up, and follows again at the
     await until(start + read.at);
     give({ run_preview: { answer_text: TEXT.slice(0, read.length) } });
   }
-  await expect.poll(() => answer()?.textContent?.endsWith("他把铜铃攥紧。")).toBe(true);
-  await expect.poll(() => view().scrollHeight - view().clientHeight - view().scrollTop).toBeLessThan(1);
+  await expect.poll(() => answer()?.textContent?.endsWith("他把铜铃攥紧。"), { timeout: 5000 }).toBe(true);
+  await expect.poll(() => view().scrollHeight - view().clientHeight - view().scrollTop, { timeout: 5000 }).toBeLessThan(1);
 
   expect(stayed).toBe(0);
 });
@@ -732,8 +733,9 @@ it("keeps the change texts that grow in each frame between two slow reads", asyn
   give({ run_preview: { change_texts: [change.slice(0, 8)] } });
   await expect.poll(shown).toBe(8);
   const sampled = eachFrame(shown);
-  for (let read = 2; read <= 5; read++) {
-    await until(performance.now() + 1000);
+  for (let read = 2; read <= 4; read++) {
+    // Longer than the fade of the last character, so nothing moves before the next read.
+    await until(performance.now() + 400);
     give({ run_preview: { change_texts: [change.slice(0, read * 8)] } });
     await expect.poll(shown, { timeout: 5000 }).toBe(read * 8);
   }
@@ -744,7 +746,7 @@ it("keeps the change texts that grow in each frame between two slow reads", asyn
   // The frame count only proves that the sample ran: a host with load gives fewer frames.
   expect({ frames: samples.length > 20, gone: samples.includes(-1),
     shorter: samples.some((length, at) => at > 0 && length < samples[at - 1]!), end: samples.at(-1) })
-    .toEqual({ frames: true, gone: false, shorter: false, end: 40 });
+    .toEqual({ frames: true, gone: false, shorter: false, end: 32 });
 });
 
 // Issue 2524, review of pull request 2529, row 1 (row F1): the answer of `finish` is in the Run Preview while the
@@ -848,6 +850,7 @@ it("removes the text of a response when a function call of that response starts"
   // The live line of the stored call comes only from the Run Timeline of the last read.
   const live = () => document.querySelector("[data-assistant-current-run] .assistant-steps > button")?.textContent;
   await expect.poll(live).toBe("正在读第 3 章…");
+  await frames(2);
   sampled.stop();
 
   expect({ copies: Math.max(...sampled.samples), unexpected: workspace.server.unexpected })

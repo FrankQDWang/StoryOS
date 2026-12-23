@@ -374,6 +374,12 @@ const load = (server: ReturnType<typeof fakeServer>) => {
     fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
 };
 
+const ACTIVITY_READ = `GET /api/v1/projects/${PROJECT}/activity`;
+
+/** Waits for an Activity read after the first `reads`. A view sends it after it shows a writable editor. */
+const activityRead = (server: ReturnType<typeof fakeServer>, reads: number) =>
+  expect.poll(() => count(server, ACTIVITY_READ)).toBeGreaterThan(reads);
+
 /** Starts a load with the stored Editor Session, and closes the page when `stopped` is true. */
 async function closeDuringLoad(server: ReturnType<typeof fakeServer>, stopped: () => boolean) {
   const { databases, openSpy } = trackOpens();
@@ -394,11 +400,13 @@ async function withView(server: ReturnType<typeof fakeServer>, act: (root: HTMLE
   writingTimers: ChallengeAdmissionTimers = heldTimers, reload = false) {
   if (!reload) sessionStorage.removeItem(ACTIVE_KEY);
   const { databases, openSpy } = trackOpens();
+  const reads = count(server, ACTIVITY_READ);
   try {
     const loaded = await load(server);
     const view = mountStage1View(loaded.root, { ...loaded, writingTimers });
     try {
       await expect.poll(() => loaded.root.querySelector("[contenteditable='true']") !== null).toBe(true);
+      await activityRead(server, reads);
       await act(loaded.root);
     } finally {
       view.unmount();
@@ -1004,11 +1012,13 @@ async function closeDuringSaveAndSetB(server: ReturnType<typeof fakeServer>, hel
 async function withReload(server: ReturnType<typeof fakeServer>, timers: ChallengeAdmissionTimers,
   act: (root: HTMLElement) => Promise<void>, begin = () => load(server)) {
   const { databases, openSpy } = trackOpens();
+  const reads = count(server, ACTIVITY_READ);
   try {
     const loaded = await begin();
     const view = mountStage1View(loaded.root, { ...loaded, writingTimers: timers });
     try {
       await act(loaded.root);
+      if (shown(loaded.root).editable) await activityRead(server, reads);
     } finally {
       view.unmount();
     }
@@ -1061,7 +1071,7 @@ it("puts the text of the group that never went to the Server on the later Revisi
 // each command of its Editor Session. The load sends that Query before the Chapter choice.
 const LOAD_READS = ["GET /api/v1/protocol", PROJECT_READ, "GET /api/v1/projects", `${PROJECT_READ}/manuscript/tree`,
   `${PROJECT_READ}/manuscript/statistics`, `${PROJECT_READ}/assistance`, `${PROJECT_READ}/skills`,
-  `${PROJECT_READ}/editor-sessions/${SESSION}`, `${PROJECT_READ}/activity`];
+  `${PROJECT_READ}/editor-sessions/${SESSION}`, ACTIVITY_READ];
 
 for (const outcome of ["still_unknown", "unavailable", undefined] as const) {
   // While the result is not known, the Session sends no command, so the load opens Chapter A with no Set Current

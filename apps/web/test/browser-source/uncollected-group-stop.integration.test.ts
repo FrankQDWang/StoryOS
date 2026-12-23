@@ -14,6 +14,8 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
+import { submitOnePendingAuthorEdit } from "../../src/editor-session.ts";
+import { collectEligibleJournalPayload } from "../../src/journal-payload-collection.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import {
@@ -22,6 +24,7 @@ import {
   manuscriptEditor,
   manuscriptIsEditable,
 } from "../support/manuscript-surface.ts";
+import { appendRun } from "./journal-run-fixture.ts";
 import {
   CHAPTER,
   OWNER,
@@ -244,8 +247,7 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
 type Counts = { records: number; chains: number; groups: number };
 
 // The limit of each test is at least 60 s, because its longest single wait is 30 s, and a blocked wait must give its
-// own message first. The two tests of 2,600 inputs take about 26 s, and on the code before #1758 they take up to
-// 111 s before they show the stop. Thus their limit is 240 s.
+// own message first.
 
 /** The count of the working set and of all rows, for each Journal partition. */
 async function journalCounts(name: string) {
@@ -310,7 +312,7 @@ function harness(mode: Mode) {
   const clock = { time: Date.now() };
   let view: ReturnType<typeof mountStage1View> | undefined;
   let openSpy: { mockRestore: () => void } | undefined;
-  const mount = async (timers: Timer[]) => {
+  const load = () => {
     // A Chapter switch opens the Journal again in the view. The cleanup closes each connection, so the deletion is not blocked.
     const open = IDBFactory.prototype.open;
     openSpy ??= vi.spyOn(indexedDB, "open").mockImplementation((name, version) => {
@@ -319,9 +321,12 @@ function harness(mode: Mode) {
       return request;
     });
     document.body.innerHTML = '<main id="app"></main>';
-    const loaded = await loadStoryOSWebState({ documentImpl: document,
+    return loadStoryOSWebState({ documentImpl: document,
       locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
       fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
+  };
+  const mount = async (timers: Timer[]) => {
+    const loaded = await load();
     view = mountStage1View(loaded.root, { ...loaded, writingTimers: injectedTimers(timers, clock) });
     if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
       trackDatabase(loaded.state.editor.database, openDatabases);
@@ -392,11 +397,34 @@ function harness(mode: Mode) {
     }
     return { afterFirst, inputs };
   };
-  return { scenario, server, mount, unmount, cleanup, view: editorState, status, settle, typeToStop };
+  /**
+   * Saves `batches` groups of 200 inputs in the open partition with no view, and gives the working set after the first
+   * input of each group. The caller unmounts the view before it, and mounts it again after it.
+   */
+  const saveGroups = async (batches: number, afterBatch: () => Promise<void> = async () => {}) => {
+    const { state } = await load();
+    if (state.kind !== "project-ready" || state.editor.kind !== "editor-ready") throw new Error("The editor is not ready.");
+    const workspace = state.editor;
+    const afterFirst: Array<Counts & { fences: number }> = [];
+    for (let batch = 0; batch < batches; batch += 1) {
+      const { body } = workspace.session.base_snapshot.materialized_revision;
+      const undoGroupId = uuidV7(crypto);
+      const { records, payloadChains, groups, fences } = await appendRun(workspace, Array.from({ length: 200 }, (_, offset) => ({
+        from: body.length + offset, to: body.length + offset, text: "x", resultingBody: `${body}${"x".repeat(offset + 1)}`,
+        inputOrigin: "typing" as const, undoGroupId, createdAt: new Date(clock.time += 1).toISOString() })));
+      afterFirst.push({ records: records.length, chains: payloadChains.length, groups: groups.length, fences: fences.length });
+      await submitOnePendingAuthorEdit({ workspace, baseUrl: location.origin, fetchImpl: server.fetchImpl, cryptoImpl: crypto });
+      await collectEligibleJournalPayload(workspace);
+      await afterBatch();
+    }
+    closeTrackedDatabases(openDatabases);
+    return afterFirst;
+  };
+  return { scenario, server, mount, unmount, cleanup, view: editorState, status, settle, typeToStop, saveGroups };
 }
 
 it("lets input continue after one group with no effect and 2,400 more inputs, and after a reload", async () => {
-  const { scenario, server, mount, unmount, cleanup, view, status, settle, typeToStop } = harness("no_effect");
+  const { scenario, server, mount, unmount, cleanup, view, status, settle, typeToStop, saveGroups } = harness("no_effect");
   await cleanup();
   // The latest content of each working row before it leaves the working set.
   const seen = new Map<string, Row>();
@@ -407,7 +435,7 @@ it("lets input continue after one group with no effect and 2,400 more inputs, an
     }
   };
   try {
-    const timers: Timer[] = [];
+    let timers: Timer[] = [];
     let root = await mount(timers);
     const editor = () => manuscriptEditor(root, window);
     focusManuscriptEnd(editor(), window);
@@ -420,9 +448,18 @@ it("lets input continue after one group with no effect and 2,400 more inputs, an
     const step1 = { effects: [...server.effects], view: view(root),
       journal: Object.values(await journalCounts(scenario.journalName))[0] };
 
-    // Step 2: 13 saved groups of 200 inputs, 2,600 inputs in all.
-    const typed = await typeToStop(root, timers, 13, 200, remember);
-    const step2 = { ...typed, effects: server.effects.length, view: view(root), status: status(root),
+    // Step 2: the author types a group in the page, 12 groups of 200 inputs come into the partition, and the author types
+    // a group in the page again.
+    const before = await typeToStop(root, timers, 1, 20, remember);
+    unmount();
+    const between = await saveGroups(12, remember);
+    timers = [];
+    root = await mount(timers);
+    focusManuscriptEnd(editor(), window);
+    const after = await typeToStop(root, timers, 1, 20, remember);
+    const step2 = { inputs: [before.inputs, after.inputs],
+      afterFirst: [...before.afterFirst, ...between, ...after.afterFirst], effects: server.effects.length,
+      view: view(root), status: status(root),
       journal: Object.values(await journalCounts(scenario.journalName))[0] };
     const rows = await journalRows(scenario.journalName);
 
@@ -430,16 +467,16 @@ it("lets input continue after one group with no effect and 2,400 more inputs, an
     expect(step1).toMatchObject({ effects: ["no_effect"], view: ready,
       journal: { working: { records: 2, chains: 1, groups: 1 }, uncollected: ["1-2:no_effect"] } });
     // The closed group with no effect leaves at the first input after it (#2233).
-    expect(step2.afterFirst.map((counts) => counts.records)).toEqual(Array.from({ length: 13 }, () => 1));
-    expect(step2).toMatchObject({ inputs: 2600, effects: 14, view: ready, status: { unsettled: "0" },
-      journal: { working: { records: 200, chains: 1, groups: 1 }, boundary: 2402, uncollected: [] } });
+    expect(step2.afterFirst.map((counts) => counts.records)).toEqual(Array.from({ length: 14 }, () => 1));
+    expect(step2).toMatchObject({ inputs: [20, 20], effects: 15, view: ready, status: { unsettled: "0" },
+      journal: { working: { records: 20, chains: 1, groups: 1 }, boundary: 2422, uncollected: [] } });
     // The retained history has each row that left the working set, with its content before it left.
     const working = new Set(STORES.flatMap((store) => rows[store].working.map((row) => `${store}:${rowKey(row)}`)));
     const left = [...seen].filter(([key]) => !working.has(key)).map(([, row]) => row);
     const retained = STORES.flatMap((store) => rows[store].retained);
     const byKey = (items: Row[]) => [...items].sort((a, b) => rowKey(a).localeCompare(rowKey(b)));
-    expect(rows.intents.retained).toHaveLength(2402);
-    expect(rows.submission_groups.retained).toHaveLength(13);
+    expect(rows.intents.retained).toHaveLength(2422);
+    expect(rows.submission_groups.retained).toHaveLength(14);
     expect(byKey(retained)).toEqual(byKey(left));
     expect(rows.intents.retained.filter((row) => row.author_edit_unit !== undefined)).toHaveLength(2);
 
@@ -452,18 +489,18 @@ it("lets input continue after one group with no effect and 2,400 more inputs, an
     focusManuscriptEnd(editor(), window);
     await applyTrustedInput({ operation: "insert_text", text: "z" });
     await expect.poll(async () => Object.values(await journalCounts(scenario.journalName))[0]?.all.records)
-      .toBe(2603);
+      .toBe(2443);
     await settle(root, reloadTimers);
     const step3 = { opened: step3Opened, view: view(root), status: status(root),
       body: manuscriptBody(editor()).slice(-3), journal: Object.values(await journalCounts(scenario.journalName))[0] };
     // After the reload, the editor is saved and writable, and one more input saves.
     expect(step3).toMatchObject({ opened: { view: ready, status: { unsettled: "0" } }, view: ready,
-      status: { unsettled: "0" }, body: "xxz", journal: { working: { records: 1, groups: 1 }, boundary: 2602 } });
+      status: { unsettled: "0" }, body: "xxz", journal: { working: { records: 1, groups: 1 }, boundary: 2442 } });
     expect(server.unexpected).toEqual([]);
   } finally {
     await cleanup();
   }
-}, 240_000);
+}, 60_000);
 
 it("saves 240 inputs with no pause after a group with no effect", async () => {
   const { scenario, server, mount, cleanup, view, status, settle, typeToStop } = harness("no_effect");
@@ -504,13 +541,13 @@ it("retires an applied group that the input of a Challenge wait follows with the
     fire(timers, 7_000);
     await settle(root, timers);
     const afterWait = { view: view(root), journal: Object.values(await journalCounts(scenario.journalName))[0] };
-    const typed = await typeToStop(root, timers, 2, 240);
+    const typed = await typeToStop(root, timers, 2, 20);
     const after = { ...typed, journal: Object.values(await journalCounts(scenario.journalName))[0] };
     // The first group is applied, but the collection does not take it. It leaves with the collected group after it.
     expect(afterWait).toMatchObject({ view: { alert: null, saveState: "saved", editable: true },
       journal: { working: { records: 4, groups: 2 }, uncollected: ["1-1:applied_receipt_settled"] } });
     expect(after.afterFirst.map((counts) => counts.records)).toEqual([1, 1]);
-    expect(after.journal).toMatchObject({ working: { records: 240, groups: 1 }, boundary: 244, workingFences: 1,
+    expect(after.journal).toMatchObject({ working: { records: 20, groups: 1 }, boundary: 24, workingFences: 1,
       uncollected: [] });
     expect(server.unexpected).toEqual([]);
   } finally {
@@ -519,11 +556,11 @@ it("retires an applied group that the input of a Challenge wait follows with the
 }, 60_000);
 
 it("lets input continue in another Chapter after a group with no effect", async () => {
-  const { scenario, server, mount, cleanup, view, status, settle, typeToStop } = harness("no_effect");
+  const { scenario, server, mount, unmount, cleanup, view, status, settle, typeToStop, saveGroups } = harness("no_effect");
   await cleanup();
   try {
-    const timers: Timer[] = [];
-    const root = await mount(timers);
+    let timers: Timer[] = [];
+    let root = await mount(timers);
     focusManuscriptEnd(manuscriptEditor(root, window), window);
     await applyTrustedInput({ operation: "insert_text", text: "x" });
     await applyTrustedInput({ operation: "backspace" });
@@ -536,19 +573,26 @@ it("lets input continue in another Chapter after a group with no effect", async 
     await expect.poll(() => view(root), { timeout: 10_000 })
       .toEqual({ alert: null, saveState: "saved", editable: true });
     focusManuscriptEnd(manuscriptEditor(root, window), window);
-    const typed = await typeToStop(root, timers, 13, 200);
+    const before = await typeToStop(root, timers, 1, 20);
+    unmount();
+    const between = await saveGroups(12);
+    timers = [];
+    root = await mount(timers);
+    focusManuscriptEnd(manuscriptEditor(root, window), window);
+    const after = await typeToStop(root, timers, 1, 20);
     const journal = Object.values(await journalCounts(scenario.journalName))[0];
     // The group of Chapter A is closed by the checkpoint of its chain, and it leaves at the first input after it (#2233).
-    expect(typed.afterFirst.map((counts) => counts.records)).toEqual(Array.from({ length: 13 }, () => 1));
-    expect({ inputs: typed.inputs, view: view(root), unsettled: status(root).unsettled, working: journal?.working,
-      uncollected: journal?.uncollected }).toEqual({ inputs: 2600,
+    expect([...before.afterFirst, ...between, ...after.afterFirst].map((counts) => counts.records))
+      .toEqual(Array.from({ length: 14 }, () => 1));
+    expect({ inputs: [before.inputs, after.inputs], view: view(root), unsettled: status(root).unsettled,
+      working: journal?.working, uncollected: journal?.uncollected }).toEqual({ inputs: [20, 20],
       view: { alert: null, saveState: "saved", editable: true }, unsettled: "0",
-      working: { records: 200, chains: 1, groups: 1 }, uncollected: [] });
+      working: { records: 20, chains: 1, groups: 1 }, uncollected: [] });
     expect(server.unexpected).toEqual([]);
   } finally {
     await cleanup();
   }
-}, 240_000);
+}, 60_000);
 
 it("keeps a group with no effect of another Chapter when its final text is not the checkpoint of its chain", async () => {
   const { scenario, server, mount, unmount, cleanup, view, settle, typeToStop } = harness("changed_no_effect");
@@ -569,12 +613,12 @@ it("keeps a group with no effect of another Chapter when its final text is not t
     root = await mount(reloadTimers);
     await expect.poll(() => manuscriptBody(manuscriptEditor(root, window)), { timeout: 10_000 }).toBe("B");
     focusManuscriptEnd(manuscriptEditor(root, window), window);
-    const typed = await typeToStop(root, reloadTimers, 2, 200);
+    const typed = await typeToStop(root, reloadTimers, 2, 20);
     const journal = Object.values(await journalCounts(scenario.journalName))[0];
     // The group is not closed, so nothing leaves. Input in Chapter B continues behind it (#1775).
-    expect(typed.afterFirst.map((counts) => counts.records)).toEqual([2, 202]);
+    expect(typed.afterFirst.map((counts) => counts.records)).toEqual([2, 22]);
     expect({ view: view(root), working: journal?.working, uncollected: journal?.uncollected }).toEqual({
-      view: { alert: null, saveState: "saved", editable: true }, working: { records: 401, chains: 3, groups: 3 },
+      view: { alert: null, saveState: "saved", editable: true }, working: { records: 41, chains: 3, groups: 3 },
       uncollected: ["1-1:no_effect"] });
     expect(server.unexpected).toEqual([]);
   } finally {

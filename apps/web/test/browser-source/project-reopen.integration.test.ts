@@ -1071,6 +1071,10 @@ it("opens the Project with each check of the first open after a decision that di
 
   await expect.poll(() => openReads(server.log.started.slice(before)).sort())
     .toEqual([PROTOCOL, PROJECT_READ, LIST].sort());
+  // The Activity read is the end of the open. A page that still opens takes the deletion of its Journal after the test
+  // as the deletion of the Project, and the tab keeps that mark for the next test.
+  await expect.poll(() => server.log.started.slice(before)).toContain(`GET ${P}/activity`);
+  await expect.poll(server.inFlight).toEqual([]);
   expect(server.log.unexpected).toEqual([]);
 });
 
