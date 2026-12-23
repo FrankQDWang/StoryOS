@@ -253,16 +253,16 @@ it("opens the later Revision of another tab with the letters of the wait", async
   const workspace = await start();
   const { server } = workspace;
   await accepted(workspace);
-  server.undoEdits = false;
-  server.routes.set(UNDO, () => {
+  server.undo = true;
+  server.undoAnswer = () => {
     // Another tab changed the first paragraph of the Chapter.
     const { blocks } = server.texts[CHAPTER]!;
     server.editElsewhere(CHAPTER);
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Later.\nSecond\nThird",
       blocks: blocks!.map((block, at) => at === 0 ? { ...block, text: "Later." } : block) };
-    return jsonResponse({ ...undoFixture, receipt: { ...undoFixture.receipt, result: "conflicted", author_action_sequence: null,
-      authoritative_commit_ids: [], authoritative_revision_ids: [] }, effect: { kind: "conflicted", reason: "wrong_target_head" } });
-  });
+    return { ...undoFixture, receipt: { ...undoFixture.receipt, result: "conflicted", author_action_sequence: null,
+      authoritative_commit_ids: [], authoritative_revision_ids: [] }, effect: { kind: "conflicted", reason: "wrong_target_head" } };
+  };
   server.hold(UNDO);
   await undo();
   await heldUndo(workspace);

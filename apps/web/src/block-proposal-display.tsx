@@ -680,11 +680,14 @@ export function BlockProposalDisplay({
   /** The last list read and the last Proposal reads ended, also when one failed. */
   const readsEnded = () => suggestionList?.start === listReadStarts.current && shownReadStart === proposalReadStarts.current;
   // An Author Undo waits here until the page has its candidates. Each entry has the last list read before that Undo.
-  const readWaits = useRef<{ list: number; end: () => void }[]>([]);
+  // With `checks`, it waits also until the page checked each candidate, so that the buttons of a card can work.
+  const readWaits = useRef<{ list: number; checks: boolean; end: () => void }[]>([]);
   useEffect(() => {
     if (!readsEnded()) return;
-    readWaits.current = readWaits.current.filter(({ list, end }) => {
-      if (list === listReadStarts.current) return true;
+    const checked = recoveryUnavailable || reads.every(({ locator }) =>
+      acceptanceCheck?.proposalIds.split("|").includes(locator.proposalId));
+    readWaits.current = readWaits.current.filter(({ list, checks, end }) => {
+      if (list === listReadStarts.current || checks && !checked) return true;
       end();
       return false;
     });
@@ -933,7 +936,11 @@ export function BlockProposalDisplay({
   if (!returned.some((card) => openCandidates.some((other) => other.blockId === card.blockId
     && other.proposalId !== card.proposalId))) {
     for (const card of returned) {
-      if (projections.some((item) => item.blockId === card.blockId && item.operationId === card.operationId)) continue;
+      const read = projections.find((item) => item.blockId === card.blockId && item.operationId === card.operationId);
+      if (read !== undefined) {
+        read.buttonsWait = !read.eligible && read.rejectEligible !== true;
+        continue;
+      }
       const { proposalId, operationId, blockId } = card;
       openCandidates.push({ blockId, proposalId, operationId });
       projections.push({ ...card, focused: false, eligible: false, candidateEditable: false, rejectEligible: false,
@@ -1498,7 +1505,8 @@ export function BlockProposalDisplay({
               ? current : [...current, proposalId]);
           }
           setSettlementRefresh((value) => value + 1);
-          return new Promise((end) => { readWaits.current.push({ list: listReadStarts.current, end }); });
+          const checks = writing?.undone !== undefined;
+          return new Promise((end) => { readWaits.current.push({ list: listReadStarts.current, checks, end }); });
         }}
         candidatesRest={() => readsEnded() && openList.kind === "listed" && openList.locators.every((item) =>
           reads.some(({ proposal }) => proposal?.proposal_id === item.proposalId))}

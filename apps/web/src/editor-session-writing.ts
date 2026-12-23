@@ -343,6 +343,7 @@ export function createEditorSessionWritingController({
   let holds = false;
   const afterUndo: Captured[] = [];
   let textAfterUndo: readonly ManuscriptParagraph[] = [];
+  // Ends when the input of the wait is on its way to the Journal.
   let holdsEnded: Promise<void> | undefined;
   let endHolds: (() => void) | undefined;
   /** Shows the text from before the Acceptance `change`, whose action is `act`. */
@@ -362,6 +363,9 @@ export function createEditorSessionWritingController({
     held.push(...afterUndo.splice(0).slice(0, count));
     holds = false;
     if (history !== undefined) history.acts.shownBack = undefined;
+  };
+  const endHold = (): void => {
+    holdsEnded = undefined;
     endHolds?.();
   };
   /**
@@ -387,7 +391,7 @@ export function createEditorSessionWritingController({
     if (placed !== afterUndo) afterUndo.splice(0, count, ...placed);
     letGo(count);
     install(projection);
-    const released = enqueue(releaseHeld);
+    const released = enqueue(releaseHeld).finally(endHold);
     // An input that enters the Journal ends the sentence of an Author Undo, so the sentence comes after it.
     if (!applied) await released;
   };
@@ -795,7 +799,7 @@ export function createEditorSessionWritingController({
   /** A later save, decision, or command comes after the read. */
   const readJournal = () => { void enqueue(async () => { await refresh().catch(() => {}); }); };
   const flush = async (): Promise<boolean> => {
-    if (holds) await holdsEnded;
+    if (holdsEnded !== undefined) await holdsEnded;
     return flushNow();
   };
   const flushNow = async (): Promise<boolean> => {
@@ -822,7 +826,7 @@ export function createEditorSessionWritingController({
 
   /** Resolves when the queue is empty and no request is in flight. */
   const whenIdle = async (): Promise<void> => {
-    if (holds) await holdsEnded;
+    if (holdsEnded !== undefined) await holdsEnded;
     await Promise.resolve();
     let current: Promise<void>;
     do {
@@ -1120,7 +1124,7 @@ export function createEditorSessionWritingController({
       });
     },
     async runAfterQuiesce(condition, command) {
-      if (holds) await holdsEnded;
+      if (holdsEnded !== undefined) await holdsEnded;
       if (hasIncompleteInput()) return { kind: "refused", reason: "incomplete_semantic_intent" };
       const capturedBefore = captured;
       if (condition === "settled") await flush();
@@ -1193,6 +1197,7 @@ export function createEditorSessionWritingController({
       undoWork?.("not_saved");
       abandonUndo?.();
       if (holds) letGo(0);
+      endHold();
       clearIdle();
       cancelWait();
       listeners.clear();
