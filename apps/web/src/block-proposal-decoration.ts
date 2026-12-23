@@ -35,8 +35,8 @@ export type BlockProposalProjection = {
   removal?: boolean;
   explanation?: string;
   focused?: boolean;
-  /** The editor refused an input in the Block of the candidate (ADR 0125): the card shows the reason. */
-  inputRefused?: boolean;
+  /** The reason of an input that the editor refused in the Block of the candidate (ADR 0125), or in the candidate. */
+  inputRefused?: string;
 };
 
 /**
@@ -48,6 +48,8 @@ export type DecisionTarget = { proposalId: string; operationId: string; revision
 
 /** The reason of an input that the editor refused in a paragraph with an open candidate (ADR 0125). */
 export const CANDIDATE_INPUT_REFUSED = "请先接受或拒绝。";
+/** The reason of a refused input in a candidate while text of the Chapter waits for its save (#2561). */
+export const CANDIDATE_WAITS_FOR_CHAPTER = "稿件还没有保存好，这次没有修改。";
 
 const PROPOSAL_ATTRIBUTES = [
   "proposalId", "operationId", "revisionId", "blockId", "sourceRunId",
@@ -172,7 +174,7 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         removal: proposal.removal ?? false,
         explanation: proposal.explanation ?? "",
         focused: proposal.focused ?? false,
-        inputRefused: proposal.inputRefused ?? false,
+        inputRefused: proposal.inputRefused ?? "",
         // The first line of the target Block, which an Acceptance keeps (ADR 0126): none for a small heading, and null
         // for a paragraph that follows the default of the Project.
         firstLine: node.type.name === "heading" ? "none" : node.attrs.firstLine ?? null,
@@ -355,7 +357,7 @@ export const blockProposalDecoration = TiptapNode.create({
       "data-proposal-copy": node.attrs.proposalId, contenteditable: "false",
     }, "复制"]] : []),
     // A screen reader gets the sentence from the live region of the editor, one time for each card.
-    ...(node.attrs.inputRefused === true ? [["span", { class: "block-proposal-input-refused",
-      "data-proposal-input-refused": node.attrs.proposalId, "aria-hidden": "true" }, CANDIDATE_INPUT_REFUSED]] : [])]];
+    ...(node.attrs.inputRefused ? [["span", { class: "block-proposal-input-refused",
+      "data-proposal-input-refused": node.attrs.proposalId, "aria-hidden": "true" }, node.attrs.inputRefused]] : [])]];
   },
 });

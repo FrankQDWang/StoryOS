@@ -33,6 +33,7 @@ it("returns the valid append projection without a second Journal reconstruction"
       }],
       save_state: "saving",
       unsettled_intent_count: 2,
+      chapter_text_unsettled: true,
       authoritative_revision_id:
         test.workspace.session.base_snapshot.authoritative_head_revision_id,
     });

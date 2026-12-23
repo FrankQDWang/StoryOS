@@ -33,7 +33,7 @@ import {
   storyosManuscriptExtensions,
 } from "./manuscript-tiptap-adapter.ts";
 import {
-  CANDIDATE_INPUT_REFUSED, candidateNodes, capturedCandidateEdit, projectBlockProposals,
+  CANDIDATE_INPUT_REFUSED, CANDIDATE_WAITS_FOR_CHAPTER, candidateNodes, capturedCandidateEdit, projectBlockProposals,
   type BlockProposalProjection, type DecisionTarget,
 } from "./block-proposal-decoration.ts";
 
@@ -130,6 +130,8 @@ const blockForm = (block: ManuscriptParagraph) =>
 
 const ignoreChanges = () => () => {};
 const noCandidates: readonly OpenCandidate[] = [];
+type CandidateKey = Pick<OpenCandidate, "proposalId" | "operationId">;
+const candidateKey = ({ proposalId, operationId }: CandidateKey) => `${proposalId}:${operationId}`;
 
 function syncManuscriptSurface(
   dom: HTMLElement,
@@ -194,16 +196,33 @@ export function ManuscriptEditor({
   const compositionStartRef = useRef<{ doc: ProseMirrorNode; from: number; to: number; anchor: number; head: number }
     | undefined>(undefined);
   const candidateCompositionBlockedRef = useRef(false);
-  // The open candidates whose Block refused an input (ADR 0125), as `proposalId:operationId`. Their cards show the reason.
-  const [refusedCards, setRefusedCards] = useState<ReadonlySet<string>>(() => new Set());
+  // The reason of the latest refused input at each open candidate (ADR 0125), by `proposalId:operationId`, for its card.
+  const [refusedCards, setRefusedCards] = useState<ReadonlyMap<string, string>>(() => new Map());
   const refusedCardsRef = useRef(refusedCards);
   refusedCardsRef.current = refusedCards;
-  // The count of the refusals of a card for the first time. A screen reader reads each one.
-  const [announcements, setAnnouncements] = useState(0);
+  // The count of the new reasons on a card, and the latest one. A screen reader reads each one.
+  const [announcements, setAnnouncements] = useState({ count: 0, reason: "" });
+  /** Shows `reason` on the cards `keys`, or takes the reason away. */
+  const showRefusal = (keys: readonly string[], reason: string | undefined) => {
+    // A refusal can come in a transaction filter, so the cards change after it.
+    queueMicrotask(() => {
+      const current = refusedCardsRef.current;
+      if (keys.every((key) => current.get(key) === reason)) return;
+      const next = new Map(current);
+      for (const key of keys) {
+        if (reason === undefined) next.delete(key);
+        else next.set(key, reason);
+      }
+      refusedCardsRef.current = next;
+      setRefusedCards(next);
+      if (reason !== undefined) setAnnouncements(({ count }) => ({ count: count + 1, reason }));
+    });
+  };
   const refuseInputRef = useRef<(blockIds: string[]) => void>(() => {});
   // A refused composition: the Blocks of its refusal, and the document and the selection of the page at its start.
-  const refusedCompositionRef = useRef<{ blockIds: string[]; doc: ProseMirrorNode; anchor: number; head: number }
-    | undefined>(undefined);
+  // `candidate` is the candidate of a composition that waits for the text of the Chapter (#2561).
+  const refusedCompositionRef = useRef<{ blockIds: string[]; candidate: CandidateKey | undefined; doc: ProseMirrorNode;
+    anchor: number; head: number } | undefined>(undefined);
   // The count of the ends of refused compositions. An end runs the projection and the hydrate again.
   const [refusedCompositions, setRefusedCompositions] = useState(0);
   const candidateCompositionDirtyRef = useRef(false);
@@ -242,8 +261,14 @@ export function ManuscriptEditor({
     extensions: [
       ...storyosManuscriptExtensions(firstBlockId,
         () => onAuthorUndoRef.current(),
-        (hardBoundary, candidate) => !candidateCompositionBlockedRef.current
-          && writingRef.current?.canAcceptInput(hardBoundary, candidate) === true,
+        (hardBoundary, candidate) => {
+          if (candidateCompositionBlockedRef.current) return false;
+          const taken = writingRef.current?.canAcceptInput(hardBoundary, candidate) === true;
+          if (candidate !== undefined && (taken || writingRef.current?.chapterTextWaits() === true)) {
+            showRefusal([candidateKey(candidate)], taken ? undefined : CANDIDATE_WAITS_FOR_CHAPTER);
+          }
+          return taken;
+        },
         () => composingRef.current
           && (crossingCompositionRef.current !== undefined || refusedCompositionRef.current !== undefined),
         (origin) => arrivalRef.current?.accepts(origin) !== false,
@@ -487,9 +512,9 @@ export function ManuscriptEditor({
     if (editor === null) return;
     editor.view.dispatch(editor.state.tr.setMeta(openCandidatesKey, openCandidates).setMeta("addToHistory", false));
     // A card that opens again, as after an Author Undo of an Accept, shows no reason until a new refusal.
-    const open = new Set(openCandidates.map((candidate) => `${candidate.proposalId}:${candidate.operationId}`));
-    setRefusedCards((current) => [...current].every((key) => open.has(key)) ? current
-      : new Set([...current].filter((key) => open.has(key))));
+    const open = new Set(openCandidates.map(candidateKey));
+    setRefusedCards((current) => [...current.keys()].every((key) => open.has(key)) ? current
+      : new Map([...current].filter(([key]) => open.has(key))));
   }, [editor, openKey]);
 
   // True when the editor showed the latest jump to a Proposal (chapter-open-focus.ts).
@@ -498,9 +523,9 @@ export function ManuscriptEditor({
   // The cards as the editor shows them: the focused look only for a shown jump, and the reason of a refused input.
   const cardsOf = (list: readonly BlockProposalProjection[]) => list.map((proposal) => {
     const focused = proposal.focused === true && jumpShown();
-    const inputRefused = refusedCards.has(`${proposal.proposalId}:${proposal.operationId}`);
-    return (proposal.focused ?? false) === focused && !inputRefused ? proposal
-      : { ...proposal, focused, ...(inputRefused ? { inputRefused } : {}) };
+    const inputRefused = refusedCards.get(candidateKey(proposal));
+    return (proposal.focused ?? false) === focused && inputRefused === undefined ? proposal
+      : { ...proposal, focused, ...(inputRefused === undefined ? {} : { inputRefused }) };
   });
   useEffect(() => {
     // A projection during IME composition replaces the composed text. The capture at its end renders again.
@@ -678,18 +703,21 @@ export function ManuscriptEditor({
       compositionStartRef.current = { doc, from, to, anchor, head };
       composingRef.current = true;
       sink.setComposing(true);
-      // A refused composition is open input until its end, which draws the start document again (ADR 0125).
+      const { parent } = made.$from;
+      const candidate = { proposalId: String(parent.attrs.proposalId), operationId: String(parent.attrs.operationId) };
+      const waits = parent.type.name === "blockProposal" && !sink.canAcceptInput(true, candidate)
+        && writing?.chapterTextWaits() === true ? candidate : undefined;
       const refused = refusedBlocks(editor.state, { from, to });
-      refusedCompositionRef.current = refused.length > 0 ? { blockIds: refused, doc, anchor, head } : undefined;
+      // A refused composition is open input until its end, which draws the start document again (ADR 0125).
+      refusedCompositionRef.current = refused.length > 0 || waits !== undefined
+        ? { blockIds: refused, candidate: waits, doc, anchor, head } : undefined;
       const range = firstOwnerRange(doc, from, to);
-      const crossing = refused.length === 0 && (range.from !== from || range.to !== to);
+      const crossing = refusedCompositionRef.current === undefined && (range.from !== from || range.to !== to);
       crossingCompositionRef.current = crossing ? { ...range, anchor, head } : undefined;
       crossingCompositionStartRef.current = crossing ? doc : null;
-      const parent = made.$from.parent;
-      const candidateSelected = refused.length === 0 && !crossing
+      const candidateSelected = refusedCompositionRef.current === undefined && !crossing
         && parent.type.name === "blockProposal";
-      candidateCompositionBlockedRef.current = candidateSelected && !sink.canAcceptInput(true,
-        { proposalId: String(parent.attrs.proposalId), operationId: String(parent.attrs.operationId) });
+      candidateCompositionBlockedRef.current = candidateSelected && !sink.canAcceptInput(true, candidate);
       candidateCompositionStartRef.current = candidateSelected
         && !candidateCompositionBlockedRef.current ? doc : null;
       candidateCompositionDirtyRef.current = false;
@@ -713,7 +741,8 @@ export function ManuscriptEditor({
         editor.view.dispatch(restored.setSelection(TextSelection.create(restored.doc, refused.anchor, refused.head))
           .setMeta("storyos.hydrate", true));
         sink.setComposing(false);
-        refuseInputRef.current(refused.blockIds);
+        if (refused.candidate === undefined) refuseInputRef.current(refused.blockIds);
+        else showRefusal([candidateKey(refused.candidate)], CANDIDATE_WAITS_FOR_CHAPTER);
         setRefusedCompositions((count) => count + 1);
         return;
       }
@@ -794,24 +823,16 @@ export function ManuscriptEditor({
 
   if (editor === null) return null;
   refuseInputRef.current = (blockIds) => {
-    const keys = (openCandidatesKey.getState(editor.state) ?? [])
+    showRefusal((openCandidatesKey.getState(editor.state) ?? [])
       .filter((candidate) => blockIds.includes(candidate.blockId))
-      .map((candidate) => `${candidate.proposalId}:${candidate.operationId}`);
-    // A refusal can come in a transaction filter, so the cards change after it.
-    queueMicrotask(() => {
-      const current = refusedCardsRef.current;
-      if (keys.every((key) => current.has(key))) return;
-      refusedCardsRef.current = new Set([...current, ...keys]);
-      setRefusedCards(refusedCardsRef.current);
-      setAnnouncements((count) => count + 1);
-    });
+      .map(candidateKey), CANDIDATE_INPUT_REFUSED);
   };
   return <>
     <ParagraphRail editor={editor} />
     <EditorContent editor={editor} className="manuscript-editor-frame" />
     {/* A live region with no status role keeps one status line on the page; each announcement has a new text. */}
     <p className="editor-announcement" aria-live="polite" aria-atomic="true">
-      {announcements === 0 ? "" : `${CANDIDATE_INPUT_REFUSED}${announcements % 2 === 0 ? "\u00A0" : ""}`}
+      {`${announcements.reason}${announcements.count > 0 && announcements.count % 2 === 0 ? "\u00A0" : ""}`}
     </p>
     {referenceSource === undefined ? null
       : <SelectionCard editor={editor} source={referenceSource} tracked={trackedReferencesRef.current}

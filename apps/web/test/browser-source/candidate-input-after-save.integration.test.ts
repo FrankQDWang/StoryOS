@@ -231,9 +231,10 @@ function caretAtEndOf(surface: HTMLElement, blockId: string) {
   editor.view.focus();
 }
 
-// #2358 (ADR 0125): while a save runs, the page draws no card, and the Block of the open candidate still takes no input.
+// #2358 (ADR 0125), #2561: while a save of another paragraph runs, the card stays, and the Block of the open candidate
+// takes no input.
 it("refuses a letter in the paragraph of an open candidate while the save of a letter in another paragraph waits, and "
-  + "shows the reason when the card comes back", async () => {
+  + "shows the reason at once in the card, which stays", async () => {
   const server = await fakeServer();
   const { timers, fire } = manualTimers();
   const databases = new Set<IDBDatabase>();
@@ -260,16 +261,17 @@ it("refuses a letter in the paragraph of an open candidate while the save of a l
 
       caretAtEndOf(editor(), FIRST);
       await applyTrustedInput({ operation: "insert_text", text: "!" });
-      await expect.poll(candidate).toBeNull();
+      await expect.poll(() => status()?.getAttribute("data-save-state")).toBe("saving");
       caretAtEndOf(editor(), BLOCK);
       await applyTrustedInput({ operation: "insert_text", text: "x" });
       await new Promise(requestAnimationFrame);
+      const reason = () => candidate()?.querySelector("[data-proposal-input-refused]")?.textContent;
+      await expect.poll(reason).toBe("请先接受或拒绝。");
       const during = { paragraphs: paragraphs(), edits: server.edits.length,
         save: status()?.getAttribute("data-save-state") };
       await expect.poll(() => { fire(); return [status()?.getAttribute("data-save-state"),
         status()?.getAttribute("data-authoritative-revision-id")]; }).toEqual(["saved", SAVED_REVISION]);
-      await expect.poll(() => candidate()?.querySelector("[data-proposal-input-refused]")?.textContent)
-        .toBe("请先接受或拒绝。");
+      await expect.poll(reason).toBe("请先接受或拒绝。");
       expect({ during, paragraphs: paragraphs(), heads: server.edits.map((edit) => edit.expected_proposal_head_revision_ids),
         failure: status()?.getAttribute("data-editor-failure"), unexpected: server.unexpected })
         .toEqual({ during: { paragraphs: ["雨夜。!", "Base"], edits: 0, save: "saving" },

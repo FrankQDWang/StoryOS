@@ -1008,6 +1008,7 @@ function pendingProjectionFromSnapshot(
         : "saved",
     unsettled_intent_count: pendingRecordCount + pendingAcceptanceCount,
     ...(pendingAcceptanceCount > 0 ? { author_edit_unsettled_intent_count: pendingRecordCount } : {}),
+    ...(authoritativeRecords.length > 0 ? { chapter_text_unsettled: true as const } : {}),
     ...(activeRecords.some((record) => record.follows_submission_group !== undefined)
       ? { has_follower_records: true as const } : {}),
     authoritative_revision_id: base.authoritative_head_revision_id,
@@ -1611,6 +1612,7 @@ async function persistAuthorEditUnit(
     blocks: edit.candidate === undefined ? cloneBlocks(edit.expectedBlocks) : projection.blocks,
     save_state: "saving",
     unsettled_intent_count: projection.unsettled_intent_count + 1,
+    ...(edit.candidate === undefined || projection.chapter_text_unsettled ? { chapter_text_unsettled: true as const } : {}),
     ...(followsGroup || projection.has_follower_records ? { has_follower_records: true as const } : {}),
     authoritative_revision_id: projection.authoritative_revision_id,
     ...(projection.author_undo_frontier_sequence

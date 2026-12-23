@@ -18,7 +18,8 @@ import { jsonResponse } from "./scenario.ts";
 
 const CHANGED = "候选文字已变化。请检查当前版本。";
 const INPUT = "请先完成当前输入。";
-const SAVE = "请先保存候选文字。";
+/** The text of the Chapter is not saved (#2561). */
+const NOT_SAVED = "稿件还没有保存好，这次没有执行。";
 const COPY_FAILED = "候选文字暂不能复制。请检查当前版本。";
 const COPIED = "已复制候选文字。";
 const RECOVERY = "候选文字的恢复材料冲突，正文保持不变。";
@@ -221,13 +222,6 @@ async function display(workspace: EditorReadyState, proposals: Proposal[], trans
   });
 }
 
-/**
- * `safeToProject` as the page gives it (stage1-view.tsx:1278-1282): a Proposal shows only while the text of the
- * editor is saved. A getter, so each render of the display reads the save state of that render.
- */
-const projectedWhenSaved = (writing: Parameters<Extract<Parameters<typeof renderTab>[4], Function>>[0]) => ({
-  get safeToProject() { return writing.snapshot().projection.save_state === "saved"; } });
-
 const LIST = (workspace: EditorReadyState) => `GET /api/v1/projects/${workspace.partition.project_scope.project_id}`
   + `/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
 const READ = (workspace: EditorReadyState, proposal: Proposal) =>
@@ -282,10 +276,8 @@ it.each([
   }
 });
 
-// Table 1, row 3: the Withdrawal has no text check. During a composition the text of the editor is not saved, so the
-// page projects no Proposal (stage1-view.tsx:1278-1282, block-proposal-display.tsx:486-488) while the card stays, and
-// the click is not eligible (withdraw-block-proposal.ts:279-280).
-it("Withdrawal: a click on a card that the page no longer projects shows the condition and then the changed sentence",
+// During a composition in another paragraph the card stays, and the click stops at that input (#2561).
+it("Withdrawal: a click during an IME composition shows the condition and then the sentence of that input",
   async () => {
     const test = await openBlocksWorkspace();
     const { workspace } = test;
@@ -299,17 +291,15 @@ it("Withdrawal: a click on a card that the page no longer projects shows the con
         await scriptClick(await controlOf(tab.host, proposal, "撤回"));
         await settled(transport);
         expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
-          .toEqual({ status: `${RECOVERY}${CHANGED}`, requests: [LIST(workspace), READ(workspace, proposal)],
+          .toEqual({ status: `${RECOVERY}${INPUT}`, requests: [LIST(workspace), READ(workspace, proposal)],
             challenges: 0, commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
-      }, projectedWhenSaved);
+      });
     } finally {
       await test.close();
     }
   });
 
-// Table 1, rows 4 and 5: the display projects the Proposal during the composition (`safeToProject: true`), so the
-// click passes the check of the card and stops at the input that is not complete (block-proposal-display.tsx:594-597,
-// :792-795).
+// The card stays during the composition, so the click stops at the input that is not complete (#2561).
 it.each([
   { name: "Acceptance", label: "接受" },
   { name: "Rejection", label: "拒绝" },
@@ -341,8 +331,8 @@ it.each([
 it.each([
   { name: "Acceptance", label: "接受" },
   { name: "Rejection", label: "拒绝" },
-])("$name: a click whose flush does not save the text shows the sentence of the unsaved text, with the requests and "
-  + "calls of 2e916820", async ({ label }) => {
+])("$name: a click whose flush does not save the text shows the sentence of the unsaved text, sends no command, and "
+  + "opens nothing again", async ({ label }) => {
   const test = await openBlocksWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
@@ -356,8 +346,8 @@ it.each([
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
         ...await after(workspace, transport, tab, calls, from) })
-        .toEqual({ status: SAVE, authorEdits: ["challenge"], requests: [LIST(workspace), READ(workspace, proposal)],
-          challenges: 0, commands: 0, calls: ["onAccepted false", "onDecisionEnd"], stored: [], unexpected: [],
+        .toEqual({ status: NOT_SAVED, authorEdits: ["challenge"], requests: [LIST(workspace)],
+          challenges: 0, commands: 0, calls: ["onDecisionEnd"], stored: [], unexpected: [],
           failures: 1 });
     });
   } finally {
@@ -478,10 +468,10 @@ it("a refused Withdrawal click after a failed copy shows its own sentence in the
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
         await compose(tab.host);
         await scriptClick(await controlOf(tab.host, proposal, "撤回"));
-        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${CHANGED}`);
+        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${INPUT}`);
         expect({ commands: transport.commands.length, unexpected: transport.unexpected })
           .toEqual({ commands: 0, unexpected: [] });
-      }, projectedWhenSaved);
+      });
     } finally {
       await test.close();
     }
@@ -530,8 +520,8 @@ it("a Withdrawal click while a decision of another Proposal runs keeps the sente
 });
 
 // Rule 2: an Accept or a Reject click that returns because another decision of the display runs is not a refusal
-// (block-proposal-display.tsx:570, :768). The first Proposal gets `请先保存候选文字。`. Then a Withdrawal of the second
-// Proposal waits at its Command Challenge, so that decision runs during the click.
+// (block-proposal-display.tsx:570, :768). The first Proposal gets the sentence of the text that is not saved. Then a
+// Withdrawal of the second Proposal waits at its Command Challenge, so that decision runs during the click.
 it.each([
   { name: "Accept", label: "接受" },
   { name: "Reject", label: "拒绝" },
@@ -546,7 +536,7 @@ it.each([
     await display(workspace, [first, second], transport, async (tab, calls) => {
       await typeInParagraph(tab.host);
       await userEvent.click(await controlOf(tab.host, first, "接受"));
-      await expect.poll(() => statusText(tab.host, first)).toBe(SAVE);
+      await expect.poll(() => statusText(tab.host, first)).toBe(NOT_SAVED);
       transport.control.hold = "withdrawals";
       await scriptClick(await controlOf(tab.host, second, "撤回"));
       await expect.poll(() => transport.control.held.length).toBe(1);
@@ -557,8 +547,8 @@ it.each([
       await expect.poll(() => calls.filter((call) => call === "onDecisionEnd").length).toBe(2);
       await settled(transport);
       expect({ during, after: statusText(tab.host, first), calls, commands: transport.commands.map(({ route }) => route),
-        unexpected: transport.unexpected }).toEqual({ during: SAVE, after: SAVE,
-        calls: ["onAccepted false", "onDecisionEnd", "onAccepted false", "onDecisionEnd"], commands: ["withdrawals"],
+        unexpected: transport.unexpected }).toEqual({ during: NOT_SAVED, after: NOT_SAVED,
+        calls: ["onDecisionEnd", "onAccepted false", "onDecisionEnd"], commands: ["withdrawals"],
         unexpected: [] });
     });
   } finally {
@@ -910,7 +900,7 @@ it("a copy whose read fails after a later Rejection click shows no sentence of t
 
 // Rule 2 (round 1) and ADR 0123: the candidate of a Rejection goes at the click, so during the flush the author cannot
 // copy it, and no copy can be a later click. The Rejection that the flush then refuses shows the candidate again with
-// its condition. `decisionMessages` gets `请先保存候选文字。` as on 2e916820.
+// its condition and the sentence of the text that is not saved (#2561).
 it("a Rejection whose flush ends with the text not saved shows the candidate again after a flush with no copy control",
   async () => {
     const test = await openBlocksWorkspace();
@@ -928,8 +918,8 @@ it("a Rejection whose flush ends with the text not saved shows the candidate aga
         await expect.poll(() => calls).toContain("onDecisionEnd");
         await settled(transport);
         expect({ status: statusText(tab.host, proposal), calls, commands: transport.commands.length,
-          unexpected: transport.unexpected }).toEqual({ status: `${RECOVERY}请先保存候选文字。`,
-          calls: ["onAccepted false", "onDecisionEnd"], commands: 0, unexpected: [] });
+          unexpected: transport.unexpected }).toEqual({ status: `${RECOVERY}${NOT_SAVED}`,
+          calls: ["onDecisionEnd"], commands: 0, unexpected: [] });
       });
     } finally {
       await test.close();

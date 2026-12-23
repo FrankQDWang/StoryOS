@@ -56,6 +56,7 @@ it.each(["intent_payload", "project_allocator"] as const)(
         }],
         save_state: "saving",
         unsettled_intent_count: 2,
+        chapter_text_unsettled: true,
         authoritative_revision_id: test.workspace.session.base_snapshot.authoritative_head_revision_id,
       });
       const appended = await readJournalSnapshot(test.workspace);

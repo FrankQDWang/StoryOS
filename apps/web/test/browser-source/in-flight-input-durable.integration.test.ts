@@ -6,7 +6,7 @@ import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts"
 import { FIRST_APPEND_EDIT, createPausableDigestCrypto, holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { REVISION } from "./scenario.ts";
 import {
-  ACTIVE_SESSION_KEY, CANDIDATE_REVISION, OPERATION, PROPOSAL, T0, candidateTyped, openWaitEditor, typed,
+  ACTIVE_SESSION_KEY, CANDIDATE_REVISION, OPERATION, OTHER_CHAPTER, PROPOSAL, T0, candidateTyped, openWaitEditor, typed,
 } from "./wait-editor.ts";
 
 type WaitEditor = Awaited<ReturnType<typeof openWaitEditor>>;
@@ -406,6 +406,65 @@ it("starts a new undo group for input during the request of a run that followed 
   } finally {
     release();
     releaseSecond();
+    await editor.close();
+  }
+});
+
+// Issue 2561: a record of a candidate after unsaved text of the Chapter stops the catch-up of that text (ADR 0107).
+it("accepts the first input in a candidate only while no text of the Chapter waits, also after a reload", async () => {
+  const release: (() => void)[] = [];
+  const [authorEditGate, secondAuthorEditGate] = [0, 1].map(() =>
+    new Promise<void>((resolve) => { release.push(resolve); })) as [Promise<void>, Promise<void>];
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate,
+    secondAuthorEditGate });
+  /** Whether text of the Chapter waits, and what the gate accepts: a letter and a paste in a candidate, a letter in another. */
+  const gate = (writing = editor.writing) => {
+    const first = { proposalId: PROPOSAL, operationId: OPERATION };
+    return [writing.chapterTextWaits(), writing.canAcceptInput(false, first), writing.canAcceptInput(true, first),
+      writing.canAcceptInput(false, { proposalId: OTHER_CHAPTER, operationId: OTHER_CHAPTER })];
+  };
+  try {
+    const gates: Record<string, boolean[]> = { opened: gate() };
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    gates.captured = gate();
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    gates.journaled = gate();
+    const later = editor.controller(await editor.open());
+    gates.reloaded = gate(later);
+    later.close();
+    void editor.writing.flush();
+    await expect.poll(() => editor.authorEdits.length).toBe(1);
+    gates.sent = gate();
+    release[0]!();
+    await expect.poll(() => editor.writing.snapshot().projection.save_state).toBe("saved");
+    gates.saved = gate();
+    editor.writing.capture(candidateTyped("Candidate", "!"), "typing");
+    gates.candidate = gate();
+    // The group of the candidate stays open until the text of the Chapter is in the Journal.
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    editor.writing.capture(typed("Base!", "?"), "typing");
+    gates.after = gate();
+    void editor.writing.flush();
+    await expect.poll(() => editor.authorEdits.length).toBe(2);
+    gates.candidateSent = gate();
+    const none = [true, false, false, false];
+    expect(gates).toEqual({ opened: [false, true, true, true], captured: none, journaled: none, reloaded: none, sent: none,
+      saved: [false, true, true, true], candidate: [false, true, true, true], after: none, candidateSent: none });
+  } finally {
+    for (const end of release) end();
+    await editor.close();
+  }
+});
+
+it("keeps the text of the Chapter unsettled in the Journal through a later record of a candidate", async () => {
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false,
+    authorEditGate: new Promise<void>(() => {}) });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    editor.writing.capture(candidateTyped("Candidate", "!"), "typing");
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    expect(editor.writing.chapterTextWaits()).toBe(true);
+  } finally {
     await editor.close();
   }
 });

@@ -151,6 +151,11 @@ export function arrivalServer() {
     // The idempotency key of each Command Challenge that the fake issued.
     challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
     editRefusal: undefined as string | undefined, undoEdits: false,
+    /** The state of the Editor Session, as the answer of an applied command has it. */
+    sessionState: async () => {
+      const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await session();
+      return state;
+    },
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
@@ -454,6 +459,11 @@ export function arrivalServer() {
     if (name === AUTHOR_EDITS && server.acceptEdits) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       server.editRequests.push(request);
+      // The fake Server has no candidate edit.
+      if (request.proposal_target != null) {
+        server.unexpected.push(`${name} of a candidate`);
+        throw new Error("unexpected candidate edit");
+      }
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
       // As the Server does: a split makes a paragraph with the text after the offset, and a join keeps the left Block.
       // Each Block keeps its first line, as the Server keeps it (ADR 0126).
@@ -487,7 +497,7 @@ export function arrivalServer() {
       snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
       // As the Server does, the base of the Editor Session moves to the new Revision, and the answer has that state
       // (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs`).
-      const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await session();
+      const state = await server.sessionState();
       return jsonResponse({ ...createAppliedAuthorEditResponse({ request, body, blocks, priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,

@@ -311,9 +311,8 @@ it("sends 撤回 when the page shows a text that the Server does not have, after
   }, undefined, { refuseEdits: true, noConflict: true });
 });
 
-/** An IME composition at the end of the third paragraph, which has no candidate, and a click of 撤回 in it. */
-async function withdrawInComposition(view: View) {
-  await view.caretInThird();
+/** An IME composition at the caret, and a click of 撤回 in it. */
+async function withdrawAtCaret(view: View) {
   const selection = getSelection()!;
   const [node, at] = [selection.anchorNode!, selection.anchorOffset];
   selection.setBaseAndExtent(view.dom, 0, node, at);
@@ -324,6 +323,11 @@ async function withdrawInComposition(view: View) {
   await expect.poll(() => view.dom.textContent).toContain("zhong");
   // A press ends a composition, so the click comes with no press, as from an assistive tool.
   view.button()!.click();
+}
+/** The same at the end of the third paragraph, which has no candidate. */
+async function withdrawInComposition(view: View) {
+  await view.caretInThird();
+  await withdrawAtCaret(view);
 }
 
 it("sends no 撤回 during a composition", async () => {
@@ -339,6 +343,16 @@ it("sends 撤回 during a composition after a save that failed", async () => {
     await view.typeIn(OTHER_OPERATION, "!");
     await expect.poll(() => view.tab.failures.length).toBe(1);
     await withdrawInComposition(view);
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    expect(view.decided).toEqual([FIRST]);
+  }, undefined, { refuseEdits: true });
+});
+
+it("sends 撤回 during a composition in a candidate after a save that failed", async () => {
+  await withCards("withdraw", async (view) => {
+    await view.typeIn(OTHER_OPERATION, "!");
+    await expect.poll(() => view.tab.failures.length).toBe(1);
+    await withdrawAtCaret(view);
     await expect.poll(view.fake.heldAnswers).toBe(1);
     expect(view.decided).toEqual([FIRST]);
   }, undefined, { refuseEdits: true });

@@ -214,7 +214,6 @@ type DisplayedWithdrawControl = {
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
   workspace: EditorReadyState | undefined;
-  authoritativeRevisionId: string;
   markBusy: (proposalId: string) => void;
   markIdle: () => void;
   /** The end of a call that ended by the cancel of its wait. */
@@ -255,7 +254,7 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
   /** Takes the candidates of the Proposal away after the checks (ADR 0123). */
   takeAway: (proposalId: string) => void;
   /** The Proposal for the command after the save of the input, or the sentence of a click that sends no command. */
-  decisionProposal: () => Promise<{ revision_id: string } | string>;
+  decisionProposal: () => Promise<{ proposal: { revision_id: string }; headRevisionId: string } | string>;
 }): void {
   if (input.busy) return;
   if (input.pending) {
@@ -282,8 +281,8 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
       const response = await withdrawDisplayedBlockProposal({
         baseUrl: input.baseUrl, fetchImpl: input.fetchImpl, cryptoImpl: input.cryptoImpl,
         workspace, proposalId: input.target.proposalId,
-        proposalRevisionId: decided.revision_id,
-        targetRevisionId: input.authoritativeRevisionId, wait: input.wait,
+        proposalRevisionId: decided.proposal.revision_id,
+        targetRevisionId: decided.headRevisionId, wait: input.wait,
       });
       if (response.receipt.proposal_id !== input.target.proposalId) {
         throw new Error("撤回结果的身份不匹配。");
