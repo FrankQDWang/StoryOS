@@ -44,6 +44,7 @@ import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard } from "./selection-card.tsx";
+import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import {
   rebaseDraftReferences, showAcceptedSplits, trackableDraftReferences, trackDraftReferences,
 } from "./selection-reference-draft.ts";
@@ -82,6 +83,13 @@ export interface ManuscriptEditorProps {
   onCandidateSettled?: (proposalId?: string) => void;
   /** Receives the Current Chapter after an Author Undo compensation. */
   onUndoCurrentChapter?: (chapterId: string) => void;
+  /** An Author Undo reversed a command of the manuscript tree. */
+  onUndoTree?: (() => void) | undefined;
+  /**
+   * True while a command of the tree or a Chapter switch runs. The Undo key outside the editor then starts no Author
+   * Undo: it could reverse an earlier action than that command, or conflict with it (#2555).
+   */
+  commandRuns?: (() => boolean) | undefined;
   onAcceptProposal?: (target: DecisionTarget) => void;
   onRejectProposal?: (target: DecisionTarget) => void;
   onWithdrawProposal?: (target: DecisionTarget) => void;
@@ -146,7 +154,8 @@ export function ManuscriptEditor({
   openCandidates = noCandidates,
   editable,
   writing,
-  onCandidateSettled, onUndoCurrentChapter, focusProposal, focusPlace, onPlaceShown, marksLanding = true,
+  onCandidateSettled, onUndoCurrentChapter, onUndoTree, commandRuns,
+  focusProposal, focusPlace, onPlaceShown, marksLanding = true,
   onAcceptProposal,
   onRejectProposal,
   onWithdrawProposal,
@@ -205,6 +214,10 @@ export function ManuscriptEditor({
   inputRef.current = arrival ?? writing;
   const onCandidateSettledRef = useRef(onCandidateSettled);
   const onUndoCurrentChapterRef = useRef(onUndoCurrentChapter);
+  const onUndoTreeRef = useRef(onUndoTree);
+  onUndoTreeRef.current = onUndoTree;
+  const commandRunsRef = useRef(commandRuns);
+  commandRunsRef.current = commandRuns;
   const proposalsRef = useRef(proposals);
   proposalsRef.current = proposals;
   const onAcceptProposalRef = useRef(onAcceptProposal);
@@ -349,10 +362,27 @@ export function ManuscriptEditor({
     if (editor === null || current === undefined || arrivalRef.current !== undefined) return true;
     void current.undo().then((outcome) => {
       if (outcome !== undefined) onCandidateSettledRef.current?.(outcome.proposalId);
+      if (outcome?.treeChanged === true) onUndoTreeRef.current?.();
       if (outcome?.currentChapterId !== undefined) onUndoCurrentChapterRef.current?.(outcome.currentChapterId);
     });
     return true;
   };
+
+  // After a decision the focus is on the page body, and the author did not move it. So the Undo key starts Author Undo
+  // from each place of the workspace that is no text field (#2555).
+  useEffect(() => {
+    if (editor === null) return;
+    const pressed = (event: KeyboardEvent) => {
+      const key = pageUndoKey(editor.view, event);
+      if (key === undefined) return;
+      event.preventDefault();
+      if (key === "undo" && editor.isEditable && !workspaceCovered() && commandRunsRef.current?.() !== true) {
+        onAuthorUndoRef.current();
+      }
+    };
+    document.addEventListener("keydown", pressed);
+    return () => { document.removeEventListener("keydown", pressed); };
+  }, [editor]);
 
   // The statistics panel shows the count of the Chapter on the screen at once after each change.
   useEffect(() => {

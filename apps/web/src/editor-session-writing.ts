@@ -73,7 +73,9 @@ export interface EditorSessionWritingController {
    * Resolves with the Proposal that the Undo changed, or `undefined` when it has no result to show.
    * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026).
    */
-  undo(): Promise<{ proposalId: string | undefined; currentChapterId?: string | undefined } | undefined>;
+  undo(): Promise<{ proposalId: string | undefined; currentChapterId?: string | undefined;
+    /** True when the Undo reversed a command of the manuscript tree. */
+    treeChanged?: boolean } | undefined>;
   /**
    * Runs a structural command after the editor is quiet. `journaled` needs every captured input in the Journal.
    * `settled` also submits and needs no unsettled input.
@@ -717,8 +719,12 @@ export function createEditorSessionWritingController({
               return { proposalId };
             case "compensated":
               await refresh();
-              // Input during the read abandons the Undo, so the editor keeps its Chapter.
-              return { proposalId, currentChapterId: isCurrent() && "project" in settled
+              return { proposalId,
+                // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
+                treeChanged: settled.effect.authoritative_commit_id !== undefined
+                  && settled.effect.authoritative_revision === undefined,
+                // Input during the read abandons the Undo, so the editor keeps its Chapter.
+                currentChapterId: isCurrent() && "project" in settled
                 && settled.project.open.kind === "current_chapter" ? settled.project.open.current_chapter_id : undefined };
             case "unavailable":
               // A Challenge wait showed the projection as saving. Nothing changed, so show it again.

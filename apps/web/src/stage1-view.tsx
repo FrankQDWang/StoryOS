@@ -175,6 +175,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   /** Reports a decision call from its start, and gives its end. It lives longer than each editor part (#2425). */
   decisionCall: () => () => void;
   onStatus: (status: ProjectEditorStatus) => void;
+  /** An Author Undo reversed a command of the manuscript tree. */
+  onUndoTree: () => void;
   copies: ChapterCopies;
   /** The Arrival Input that a switch gives to the next editor part for its hand-over (ADR 0105). */
   handOverStore: { current: ArrivalInput | undefined };
@@ -434,6 +436,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         placeStore={placeStore}
         activityStore={activityStore}
         requestRecord={requestRecord}
+        onUndoTree={readTree}
         onStatus={setStatus} />}
     />
   );
@@ -443,6 +446,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, decisionCall, onStatus,
+  onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
   handOverStore, caretStore, waitingStore, placeStore, activityStore, requestRecord,
@@ -1451,6 +1455,8 @@ function ProjectEditorView({
             if (chapterId === currentChapterId) return;
             void reopen(chapterId).then(onReopened);
           }}
+          onUndoTree={onUndoTree}
+          commandRuns={() => structureInFlightRef.current || treeChanges.waits()}
           blocks={editorBlocks}
           arrival={handOver}
           initialSelection={handOver === undefined ? caret?.selection : handOver.selection()}
