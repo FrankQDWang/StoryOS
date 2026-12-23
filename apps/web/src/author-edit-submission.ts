@@ -9,6 +9,7 @@ import type {
   ApplyAuthorEditRequest,
   ApplyAuthorEditResponse,
   GetEditorSessionResponse,
+  ManuscriptBlock,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
   APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS,
@@ -49,6 +50,7 @@ import {
   commitProtectedTransportSend,
   readAvailableCommandProof,
 } from "./protected-transport-capsule.ts";
+import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { hasVersion5Request } from "./journal-version.ts";
@@ -141,9 +143,16 @@ async function validateFrozenGroup(
   }
 }
 
+/**
+ * Gives the earliest Author Action that the undo steps of a new save take back (ADR 0150). The save has the first `count`
+ * unsettled records, and `blocks` is the text after them.
+ */
+type TakesBack = (count: number, blocks: readonly ManuscriptBlock[]) => string | undefined;
+
 export async function freezeOneIntentSubmission(
   workspace: EditorWorkspace,
   cryptoImpl: Crypto = globalThis.crypto,
+  takesBack?: TakesBack,
 ): Promise<JournalSubmissionGroup> {
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const existing = snapshot.groups.find((group) => group.settlement?.kind === "unsettled");
@@ -192,6 +201,14 @@ export async function freezeOneIntentSubmission(
     }
   }
   const firstRecord = records[0]!;
+  const blocks = workspace.session.base_snapshot.materialized_revision.blocks.map((block) => ({ ...block }));
+  let takenBack: string | undefined;
+  if (takesBack !== undefined && firstRecord.proposal_target === undefined) {
+    for (const primitive of records.flatMap((record) => record.author_edit_unit!.normalized_primitives)) {
+      applyAuthorEditPrimitive(blocks, primitive);
+    }
+    takenBack = takesBack(records.length, blocks);
+  }
   const request: ApplyAuthorEditRequest = {
     command_schema: RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema,
     client_contract_revision: workspace.partition.client_contract_revision,
@@ -210,6 +227,7 @@ export async function freezeOneIntentSubmission(
     completed_intent_record_id: firstRecord.completed_intent_record_id,
     local_intent_sequence: String(firstRecord.local_intent_sequence),
     author_edit_units: records.map((record) => record.author_edit_unit!),
+    ...(takenBack === undefined ? {} : { compensated_source_sequence: takenBack }),
   };
   const orderedCoverage: JournalCoverage[] = records.map((record) => ({
     local_intent_sequence: record.local_intent_sequence,
@@ -295,6 +313,7 @@ export function sessionWithState(
 
 async function settleAuthorEditResponse({
   workspace, group, response, baseUrl, fetchImpl, cryptoImpl, durableQuery, journalTurn = (step) => step(),
+  onSettled,
 }: {
   workspace: EditorWorkspace;
   group: JournalSubmissionGroup;
@@ -304,6 +323,7 @@ async function settleAuthorEditResponse({
   cryptoImpl: Crypto;
   durableQuery?: DurableOutcomeQuery | undefined;
   journalTurn?: JournalTurn;
+  onSettled?: ((group: JournalSubmissionGroup) => void) | undefined;
 }): Promise<void> {
   const settledResponse = response as ApplyAuthorEditResponse;
   const effect = settledResponse.effect;
@@ -363,6 +383,7 @@ async function settleAuthorEditResponse({
     };
     await journalTurn(() => durableQuery ? commitOutcomeQueryWithGroup(workspace, { ...durableQuery, next })
       : commitStrongerGroup(workspace, next), "settlement");
+    onSettled?.(next);
     return;
   }
   if (effect?.kind !== "authoritative_applied") {
@@ -513,6 +534,7 @@ async function settleAuthorEditResponse({
     }
     workspace.session = canonical;
   }, "settlement");
+  onSettled?.(next);
 }
 
 /**
@@ -538,7 +560,7 @@ export async function queryLostOutcome(workspace: EditorWorkspace, group: Journa
  */
 export async function submitOnePendingAuthorEdit({
   workspace, baseUrl, fetchImpl = globalThis.fetch, cryptoImpl = globalThis.crypto, journalTurn = (step) => step(),
-  onFrozen,
+  onFrozen, takesBack, onSettled,
 }: {
   workspace: EditorWorkspace;
   baseUrl: string;
@@ -546,12 +568,17 @@ export async function submitOnePendingAuthorEdit({
   cryptoImpl?: Crypto;
   journalTurn?: JournalTurn;
   onFrozen?: (group: JournalSubmissionGroup) => void;
+  takesBack?: TakesBack;
+  /** Gets the settled group of an answer that has an Author Action. */
+  onSettled?: (group: JournalSubmissionGroup) => void;
 }): Promise<PendingEditProjection> {
+  const settleFromCommandResponse = (options: Parameters<typeof settleAuthorEditResponse>[0]) =>
+    settleAuthorEditResponse({ ...options, onSettled });
   const run = async (): Promise<PendingEditProjection> => {
     const frozen = await journalTurn(async () => {
       let group: JournalSubmissionGroup;
       try {
-        group = await freezeOneIntentSubmission(workspace, cryptoImpl);
+        group = await freezeOneIntentSubmission(workspace, cryptoImpl, takesBack);
       } catch (error) {
         if (error instanceof Error && error.message === "Local Edit Journal requires attention") {
           const pending = await rebuildPendingProjection(workspace);
@@ -571,7 +598,7 @@ export async function submitOnePendingAuthorEdit({
     if (unresolved !== undefined) {
       await reconcileLostAcknowledgement({
         workspace, group: unresolved, baseUrl, fetchImpl, cryptoImpl,
-        settleFromCommandResponse: settleAuthorEditResponse, journalTurn,
+        settleFromCommandResponse, journalTurn,
       });
       return journalTurn(() => rebuildPendingProjection(workspace), "settlement");
     }
@@ -604,12 +631,12 @@ export async function submitOnePendingAuthorEdit({
       if (current.settlement.kind === "unsettled") {
         await reconcileLostAcknowledgement({
           workspace, group: current, baseUrl, fetchImpl, cryptoImpl,
-          settleFromCommandResponse: settleAuthorEditResponse, journalTurn,
+          settleFromCommandResponse, journalTurn,
         });
       }
       return journalTurn(() => rebuildPendingProjection(workspace), "settlement");
     }
-    await settleAuthorEditResponse({
+    await settleFromCommandResponse({
       workspace, group, response, baseUrl, fetchImpl, cryptoImpl, journalTurn,
     });
     return journalTurn(() => rebuildPendingProjection(workspace), "settlement");

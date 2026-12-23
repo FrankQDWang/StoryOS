@@ -236,6 +236,10 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       .toBe(`${manualText} Undo me.`);
     await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
     const undone = (await getProposal({ ...options, proposalId })).proposal;
+    // After a reload the page has no step of its own, so the key is Author Undo (#2577).
+    await page.reload();
+    await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
+    await expect(candidate()).toHaveAttribute('data-proposal-eligibility', 'eligible');
     const undoResponse = page.waitForResponse(response => response.url().endsWith('/author-actions/undo')
       && response.request().method() === 'POST');
     await page.keyboard.press('ControlOrMeta+Z');

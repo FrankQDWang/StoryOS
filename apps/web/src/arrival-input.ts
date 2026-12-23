@@ -1,4 +1,5 @@
 import type { ChapterText } from "./chapter-copies.ts";
+import type { HistoryMove } from "./chapter-edit-history.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
 import type { InputOrigin } from "./editor-types.ts";
 import { AUTHOR_EDIT_MAX_UNITS } from "./author-edit-limit.ts";
@@ -34,6 +35,7 @@ export interface HeldEdit {
   readonly edit: JournalAuthorEdit;
   readonly origin: InputOrigin;
   readonly blocks: readonly ManuscriptParagraph[];
+  readonly move?: HistoryMove | undefined;
 }
 
 /**
@@ -100,9 +102,9 @@ export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt
     revisionId: copy.revisionId,
     // The bound of the in-memory submission queue applies to Arrival Input too.
     accepts: (origin) => !halted && held.length < AUTHOR_EDIT_MAX_UNITS && !REFUSED_ORIGINS.has(origin),
-    capture(edit, origin, blocks) {
+    capture(edit, origin, blocks, move) {
       if (!input.accepts(origin)) return;
-      held.push({ edit, origin, blocks: blocks ?? shown });
+      held.push({ edit, origin, blocks: blocks ?? shown, move });
       shown = blocks ?? shown;
       composed = undefined;
       changed();

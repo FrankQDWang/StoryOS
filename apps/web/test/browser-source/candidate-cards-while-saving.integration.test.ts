@@ -134,9 +134,9 @@ it.each([
   expect(pages.stop()).toEqual([{ count: 1, unavailable: false }]);
 });
 
-// Issue 2555 made this key start Author Undo from the page body.
-it("keeps the card through ⌘Z on the page body during a save, and undoes the letter after the save", async () => {
-  const workspace = await withCards("one candidate", (server) => { server.undoEdits = true; });
+// Issue 2555 made this key work from the page body, and issue 2577 shows the undo of the letter at the key.
+it("keeps the card through ⌘Z on the page body during a save, and saves the undo of the letter after the save", async () => {
+  const workspace = await withCards("one candidate");
   const { server } = workspace;
   server.holdAnswer(AUTHOR_EDITS);
   const before = cards();
@@ -145,15 +145,15 @@ it("keeps the card through ⌘Z on the page body during a save, and undoes the l
   await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
   (document.activeElement as HTMLElement).blur();
   await userEvent.keyboard("{Meta>}z{/Meta}");
-  expect([document.activeElement, document.body.textContent?.includes("正在撤销…"), paragraph(2).textContent,
-    server.requests.includes(UNDO), pages.stop()]).toEqual([document.body, true, "Thirdx", false, [before]]);
+  expect([document.activeElement === workspace.editor(), document.body.textContent?.includes("正在撤销…"),
+    paragraph(2).textContent, server.editRequests.length, pages.stop()]).toEqual([true, false, "Third", 1, [before]]);
   const after = recordPages(() => { const { count, unavailable } = cards(); return { count, unavailable }; });
   server.release(AUTHOR_EDITS);
   await expect.poll(() => [paragraph(2)?.textContent, workspace.saveState()]).toEqual(["Third", "saved"]);
   await expect.poll(() => button("accept")).not.toBeNull();
   const edits = server.requests.filter((name) => name === AUTHOR_EDITS || name === UNDO);
   expect([edits, server.texts[CHAPTER]!.body, after.stop()])
-    .toEqual([[AUTHOR_EDITS, UNDO], "Base\nSecond\nThird", [{ count: 1, unavailable: false }]]);
+    .toEqual([[AUTHOR_EDITS, AUTHOR_EDITS], "Base\nSecond\nThird", [{ count: 1, unavailable: false }]]);
 });
 
 // The candidate of a Run can come after the author typed in its paragraph, and before the save of that text.
@@ -359,9 +359,16 @@ it.each(DECISIONS)("starts no %s while an Author Undo waits for the save, and on
   const commands: Command[] = [];
   const workspace = await withCards(cardOf(control), (server) => { answers(server, commands); server.undoEdits = true; });
   const { server } = workspace;
+  // After a reload the page has no step for the first letter, and a letter and its deletion have none (#2577).
+  await userEvent.keyboard("x");
+  await expect.poll(() => [server.texts[CHAPTER]!.body, workspace.saveState()]).toEqual(["Base\nSecond\nThirdx", "saved"]);
+  await workspace.reload();
+  await expect.poll(() => button(control)).not.toBeNull();
   server.holdAnswer(AUTHOR_EDITS);
-  await typeLetter(workspace);
+  await applyTrustedInput({ operation: "click_block_end", block: 2 });
+  await typeLetter(workspace, "y");
   await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await userEvent.keyboard("{Backspace}");
   await userEvent.keyboard("{Meta>}z{/Meta}");
   await expect.poll(() => document.body.textContent).toContain("正在撤销…");
   await userEvent.click(button(control)!);

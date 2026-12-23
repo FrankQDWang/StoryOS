@@ -17,6 +17,7 @@ import {
   nextFrameLoad,
   openApplicationFrame,
   openProjectWithChapters,
+  reloadProject,
   typeIntoCurrent,
 } from "../support/exact-dist-frame.ts";
 
@@ -62,6 +63,8 @@ it("writes in each selected Chapter, undoes a chapter switch, and reopens the Cu
 
   // An Author Undo of a chapter switch returns the editor to the earlier Chapter.
   await selectEditable("Chapter B");
+  // With no reload, the page takes the text of Chapter B back first (#2577).
+  await reloadProject(frame, projectId);
   manuscriptEditor(appRoot(frame), applicationWindow(frame)).focus();
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await expect.poll(() => {

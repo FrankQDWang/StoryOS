@@ -188,6 +188,9 @@ it("saves two inputs above the size limit together as two Author Edits, and two 
   expect({ lengths: page(workspace).paragraphs.map((text) => text?.length), texts: requests.map(({ texts }) => texts),
     groups: new Set(requests.map(({ group }) => group)).size })
     .toEqual({ lengths: [4 + 2 * part.length], texts: [[[part.length]], [[part.length]]], groups: 2 });
+  // After a reload the page has no step of its own, so each key is an Author Undo (#2577).
+  await workspace.reload();
+  focusManuscriptEnd(workspace.editor(), window);
   for (const length of [4 + part.length, 4]) {
     await applyTrustedInput({ operation: "undo_latest_author_action" });
     await expect.poll(() => page(workspace).paragraphs.map((text) => text?.length), LARGE).toEqual([length]);

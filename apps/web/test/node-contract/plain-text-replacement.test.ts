@@ -6,6 +6,7 @@ import type { AuthorEditPrimitive, ManuscriptBlock }
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import {
   captureManuscriptChange,
+  editPrimitives,
   paragraphsFromPlainTextReplacement,
   paragraphsEqual,
   type CapturedManuscriptEdit,
@@ -97,9 +98,14 @@ test("each plain text replacement over a selection of one to three Blocks gives 
   assert.deepEqual({ failures, changes: found.length }, { failures: [], changes: 34_640 });
 });
 
-// #2382: a split makes a paragraph, so a change that makes a Block of another kind gives no edit.
-test("a change that makes a new small heading after a Block gives no edit", () => {
+// #2382: a split makes a paragraph, so a new small heading also needs a retype. An undo makes this change (#2577).
+test("a change that makes a new small heading after a Block gives a split and a retype", () => {
   const first = { manuscript_block_id: id(0), text: "一", block_kind: "paragraph" as const };
-  assert.equal(captureManuscriptChange([first], [first,
-    { manuscript_block_id: id(1), text: "二", block_kind: "heading" }]), undefined);
+  const edit = captureManuscriptChange([first], [first,
+    { manuscript_block_id: id(1), text: "二", block_kind: "heading" }]);
+  assert.deepEqual(edit === undefined ? undefined : editPrimitives(edit), [
+    { kind: "replace_block_selection", manuscript_block_id: id(0), from: 1, to: 1, text: "二" },
+    { kind: "split_block", manuscript_block_id: id(0), offset: 1, new_manuscript_block_id: id(1) },
+    { kind: "retype_block", manuscript_block_id: id(1), block_kind: "heading" },
+  ]);
 });

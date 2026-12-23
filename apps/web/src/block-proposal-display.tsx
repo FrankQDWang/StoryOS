@@ -119,8 +119,8 @@ export function BlockProposalDisplay({
    * display stay for a switch that fails. The editor moves the Block of the search match `place` into view.
    */
   arriving?: { key: string; blocks: ManuscriptEditorProps["blocks"]; editable?: boolean; input?: ArrivalSink;
-    initialSelection?: ManuscriptEditorProps["initialSelection"]; place?: ManuscriptEditorProps["focusPlace"] }
-    | undefined;
+    initialSelection?: ManuscriptEditorProps["initialSelection"]; place?: ManuscriptEditorProps["focusPlace"];
+    history?: ManuscriptEditorProps["history"] } | undefined;
   /**
    * Each answer of the read of the open suggestions of this Chapter: the Proposal heads of a complete list, or
    * `undefined` for an incomplete list, a failed read, or a Local Edit Journal that stops input. It comes after the
@@ -1381,7 +1381,7 @@ export function BlockProposalDisplay({
     // The editor of the earlier Chapter shows the Blocks of this Chapter, with its held Blocks.
     return <ManuscriptEditor key={arriving.key} blocks={arriving.blocks} editable={arriving.editable === true}
       arrival={arriving.input} initialSelection={arriving.initialSelection} focusPlace={arriving.place}
-      marksLanding={false} onEditLimit={editorProps.onEditLimit}
+      marksLanding={false} onEditLimit={editorProps.onEditLimit} history={arriving.history}
       heldBlocks={arriving.input === undefined ? shownHeld.flatMap((item) => item.blocks) : []} />;
   }
   return (

@@ -847,7 +847,8 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   workspace.server.release(READ_B);
   await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
 
-  // The Editor Session has an Author Action to undo. The undo key while the hand-over waits sends no request.
+  // The Editor Session has an Author Action to undo. The undo key while the hand-over waits takes the letter of the
+  // page back (#2577), and it sends no request.
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await applyTrustedInput({ operation: "insert_text", text: "!" });
   const select = (end = 2) => {
@@ -869,10 +870,10 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   select(3);
 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), send: send(),
-    reference: reference() })).toEqual({ ...READY, body: "Beta?!", save: "saved", send: true, reference: "BUTTON" });
+    reference: reference() })).toEqual({ ...READY, body: "Beta!", save: "saved", send: true, reference: "BUTTON" });
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
     ...SAVE_B);
-  expect(waiting).toEqual({ ...READY, body: "Beta?!", arriving: "true", send: false, reference: undefined });
+  expect(waiting).toEqual({ ...READY, body: "Beta!", arriving: "true", send: false, reference: undefined });
   });
 
 it("hands the Arrival Input over only after an IME composition in the editor of the Chapter ends", async () => {

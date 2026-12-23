@@ -293,7 +293,7 @@ export function createAppliedAuthorEditResponse(
       authoritative_revision: options.blocks === undefined
         ? chapterRevision(revisionId, options.body ?? "Base!?", BLOCK, options.firstLine)
         : { revision_id: revisionId, body: options.body ?? "",
-          blocks: options.blocks.map((block) => ({ ...block, block_kind: "paragraph" as const })) },
+          blocks: options.blocks.map((block) => ({ block_kind: "paragraph" as const, ...block })) },
       authoritative_commit_id: commitId,
       author_action_sequence: position,
       project_activity_position: position,

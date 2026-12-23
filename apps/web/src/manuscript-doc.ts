@@ -227,15 +227,19 @@ export function contiguousUtf16Replace(
 }
 
 /**
- * The one edit that changes `previous` to `next`, or undefined when no edit does. An edit is undefined also when its
- * primitives do not give the first line of each Block of `next`, so the editor and the Server do not differ.
+ * The one edit that changes `previous` to `next`, or undefined when no edit does. The primitives of the edit give each
+ * Block of `next` with its kind and its first line, so the editor and the Server do not differ.
  */
 export function captureManuscriptChange(
   previous: readonly ManuscriptParagraph[],
   next: readonly ManuscriptParagraph[],
 ): CapturedManuscriptEdit | undefined {
-  const edit = captureBlockChange(previous, next);
-  return edit === undefined || givesFirstLines(previous, edit, next) ? edit : undefined;
+  if (paragraphsEqual(previous, next) || previous.length === 0 || next.length === 0) return undefined;
+  for (const capture of [captureBlockChange, encodeContiguousReplacement]) {
+    const edit = capture(previous, next);
+    if (edit !== undefined && givesBlocks(previous, edit, next)) return edit;
+  }
+  return undefined;
 }
 
 /** The primitives of a captured edit. */
@@ -249,7 +253,7 @@ export function editPrimitives(edit: CapturedManuscriptEdit): ContiguousReplacem
   return [primitive];
 }
 
-function givesFirstLines(
+function givesBlocks(
   previous: readonly ManuscriptParagraph[],
   edit: CapturedManuscriptEdit,
   next: readonly ManuscriptParagraph[],
@@ -260,17 +264,14 @@ function givesFirstLines(
   } catch {
     return false;
   }
-  const given = new Map(blocks.map((block) => [block.manuscript_block_id, block.first_line]));
-  return next.every((block) => given.get(block.manuscript_block_id) === block.first_line);
+  return paragraphsEqual(blocks, next);
 }
 
+/** The edit of one primitive that changes `previous` to `next`. */
 function captureBlockChange(
   previous: readonly ManuscriptParagraph[],
   next: readonly ManuscriptParagraph[],
 ): CapturedManuscriptEdit | undefined {
-  if (paragraphsEqual(previous, next) || previous.length === 0 || next.length === 0) {
-    return undefined;
-  }
   if (next.length === previous.length) {
     let changed = -1;
     let identitiesMatch = true;
@@ -368,9 +369,7 @@ function captureBlockChange(
   if (moved !== undefined) return moved;
   const retyped = captureRetype(previous, next);
   if (retyped !== undefined) return retyped;
-  const firstLine = captureSetFirstLine(previous, next);
-  if (firstLine !== undefined) return firstLine;
-  return encodeContiguousReplacement(previous, next);
+  return captureSetFirstLine(previous, next);
 }
 
 function blockKind(block: ManuscriptParagraph): "paragraph" | "heading" {
@@ -481,17 +480,11 @@ function encodeContiguousReplacement(
 ): CapturedManuscriptEdit | undefined {
   let prefix = 0;
   const shared = Math.min(previous.length, next.length);
-  while (prefix < shared
-    && previous[prefix]?.manuscript_block_id === next[prefix]?.manuscript_block_id
-    && previous[prefix]?.text === next[prefix]?.text) {
-    prefix += 1;
-  }
+  while (prefix < shared && paragraphsEqual([previous[prefix]!], [next[prefix]!])) prefix += 1;
   let suffix = 0;
   while (prefix + suffix < previous.length
     && prefix + suffix < next.length
-    && previous[previous.length - 1 - suffix]?.manuscript_block_id
-      === next[next.length - 1 - suffix]?.manuscript_block_id
-    && previous[previous.length - 1 - suffix]?.text === next[next.length - 1 - suffix]?.text) {
+    && paragraphsEqual([previous.at(-1 - suffix)!], [next.at(-1 - suffix)!])) {
     suffix += 1;
   }
   // A change that does not start at the same block on both sides has the last unchanged block as its anchor (#2382).
@@ -506,11 +499,7 @@ function encodeContiguousReplacement(
     return undefined;
   }
   const previousIds = new Set(previous.map((block) => block.manuscript_block_id));
-  // A split makes a paragraph, so each new Block must be one.
-  if (nextMiddle.slice(1).some((block) => previousIds.has(block.manuscript_block_id)
-    || blockKind(block) !== "paragraph")) {
-    return undefined;
-  }
+  if (nextMiddle.slice(1).some((block) => previousIds.has(block.manuscript_block_id))) return undefined;
   const primitives: ContiguousReplacementPrimitive[] = [];
   let joined = left.text;
   for (const removed of prevMiddle.slice(1)) {
@@ -541,6 +530,15 @@ function encodeContiguousReplacement(
       new_manuscript_block_id: created.manuscript_block_id,
     });
     splitTarget = created.manuscript_block_id;
+  }
+  // A split makes a paragraph that follows the default. An undo gives a removed Block back with its own form (#2577).
+  for (const created of nextMiddle.slice(1)) {
+    if (blockKind(created) === "heading") {
+      primitives.push({ kind: "retype_block", manuscript_block_id: created.manuscript_block_id, block_kind: "heading" });
+    } else if (created.first_line !== undefined) {
+      primitives.push({ kind: "set_first_line", manuscript_block_id: created.manuscript_block_id,
+        first_line: created.first_line });
+    }
   }
   // A Block that takes the place of the Blocks before it keeps its kind (删除段落 on the first Block), and the first
   // line that it showed (ADR 0126): a retype gives no first line, and a set gives the shown one.

@@ -47,12 +47,61 @@ test("the capture of each edit gives the primitives and the first lines that the
       { kind: "set_first_line", manuscript_block_id: A, first_line: "indented" },
     ], blocks: [block(A, "乙。", "indented")] },
   });
-  // The Server gives no first line to the new Block of a split and has no clear, and one edit sets one Block.
+  // The Server has no clear, and one edit sets one Block.
   assert.deepEqual({
-    splitWithValue: capture([block(A, "甲", "flush"), block(C, "。", "flush"), block(B, "乙。")]),
     clear: capture([block(A, "甲。"), block(B, "乙。")]),
     two: capture([block(A, "甲。", "indented"), block(B, "乙。", "flush")]),
-  }, { splitWithValue: "refused", clear: "refused", two: "refused" });
+  }, { clear: "refused", two: "refused" });
+});
+
+test("the undo of an edit that removed a Block gives the Block back with its kind and its first line", () => {
+  const texts = { heading: [block(A, "甲。"), heading(B, "乙。"), block(C, "丙。")],
+    ownFirstLine: [block(A, "甲。", "flush"), block(B, "乙。", "flush"), block(C, "丙。")],
+    first: [heading(A, "甲。"), block(B, "乙。", "flush"), block(C, "丙。")] };
+  const removals = { join: ([first, second, third]: ManuscriptParagraph[]) =>
+    [{ ...first!, text: first!.text + second!.text }, third!],
+  cut: ([first, , third]: ManuscriptParagraph[]) => [{ ...first!, text: `甲${third!.text}` }],
+  removeSecond: ([first, , third]: ManuscriptParagraph[]) => [first!, third!],
+  // 删除段落 on the first Block: it takes the text and the look of the second one.
+  removeFirst: ([first, second, third]: ManuscriptParagraph[]) =>
+    [{ ...second!, manuscript_block_id: first!.manuscript_block_id }, third!] };
+  for (const [name, before] of Object.entries(texts)) {
+    for (const [removal, remove] of Object.entries(removals)) {
+      const after = remove(before);
+      for (const [from, to] of [[before, after], [after, before]] as const) {
+        const edit = captureManuscriptChange(from, to);
+        assert.ok(edit !== undefined, `${name}, ${removal}`);
+        const blocks = from.map((item) => ({ ...item })) as ManuscriptBlock[];
+        for (const primitive of editPrimitives(edit)) applyAuthorEditPrimitive(blocks, primitive as AuthorEditPrimitive);
+        assert.deepEqual(blocks, to, `${name}, ${removal}`);
+      }
+    }
+  }
+});
+
+// An edit that the capture refuses is an input that the author loses, so the check of all Blocks must not refuse one.
+test("the capture refuses no single edit in a Chapter of small headings and paragraphs with and without a first line", () => {
+  const looks: Partial<ManuscriptParagraph>[] = [{}, { block_kind: "paragraph" }, { first_line: "flush" },
+    { block_kind: "paragraph", first_line: "indented" }, { block_kind: "heading" }];
+  const refused: string[] = [];
+  let count = 0;
+  for (const first of looks) for (const second of looks) for (const third of looks) {
+    const [x, y, z]: ManuscriptParagraph[] = [{ manuscript_block_id: A, text: "甲。", ...first },
+      { manuscript_block_id: B, text: "乙。", ...second }, { manuscript_block_id: C, text: "丙。", ...third }];
+    const edits: Record<string, ManuscriptParagraph[]> = {
+      type: [x!, { ...y!, text: "乙一。" }, z!], split: [x!, { ...y!, text: "乙" }, block(MINTED, "。"), z!],
+      join: [{ ...x!, text: "甲。乙。" }, z!], remove: [x!, z!], move: [y!, x!, z!],
+      paste: [x!, { ...y!, text: "乙新" }, block(MINTED, "文。"), z!], cut: [{ ...x!, text: "甲丙。" }],
+      ...second.block_kind === "heading" ? { retype: [x!, block(B, "乙。"), z!] }
+        : { retype: [x!, heading(B, "乙。"), z!],
+          ...second.first_line === "flush" ? {} : { firstLine: [x!, { ...y!, first_line: "flush" as const }, z!] } },
+    };
+    for (const [name, next] of Object.entries(edits)) {
+      count += 1;
+      if (captureManuscriptChange([x!, y!, z!], next) === undefined) refused.push(`${name} ${JSON.stringify([x, y, z])}`);
+    }
+  }
+  assert.deepEqual({ refused, count }, { refused: [], count: 1075 });
 });
 
 test("the comparison of Blocks reads the first line", () => {

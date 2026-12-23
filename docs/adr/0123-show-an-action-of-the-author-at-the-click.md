@@ -6,7 +6,7 @@ On 2026-12-15 the author decided that a page shows an action of the author at th
 
 1. When the page has the data of the result of an action of the author, the page shows the result at the click, before a Server answer.
 2. When the content of the result comes from the Server, the page shows at the click that the action started.
-3. The requests do not change: the same requests, in the same order, with the same bodies, the same Command Challenge, and the same idempotency key. The Server and the contracts do not change.
+3. The requests do not change: the same requests, in the same order, with the same bodies, the same Command Challenge, and the same idempotency key. The Server and the contracts do not change. For the undo of text, [ADR 0151](0151-undo-and-redo-the-text-in-the-page-at-the-key.md) replaces this rule.
 4. When a request fails or the Server refuses the command, the page shows the state from before the click and one sentence. No text of the author is lost: text that the action took from an input goes back into that input.
 5. When the result is not known (no answer), the paths for a result that is not confirmed stay as before.
 6. While the page shows a result that the Server did not confirm, a second action on the same object waits, as before.

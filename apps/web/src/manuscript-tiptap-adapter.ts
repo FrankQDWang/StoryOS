@@ -13,6 +13,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { InputOrigin } from "./editor-types.ts";
 import { blockProposalDecoration, capturedCandidateEdit } from "./block-proposal-decoration.ts";
+import { historyKey } from "./undo-key.ts";
 import { landingMark } from "./landing-mark.ts";
 import { markedBlock } from "./marked-block.ts";
 import {
@@ -102,6 +103,9 @@ const paragraphFirstLine = new Plugin<FirstLine>({
   },
 });
 
+/** The default first line of the Project that the editor has. */
+export const projectFirstLine = (state: EditorState): FirstLine => PARAGRAPH_FIRST_LINE.getState(state) ?? "indented";
+
 /** Gives the editor the default first line of the Project. */
 export function setParagraphFirstLine(view: EditorView, value: FirstLine): void {
   if (PARAGRAPH_FIRST_LINE.getState(view.state) === value) return;
@@ -132,7 +136,7 @@ function manuscriptIndex(doc: ProseMirrorNode, childIndex: number): number {
   return index;
 }
 
-function manuscriptContentWithCandidates(
+export function manuscriptContentWithCandidates(
   doc: ProseMirrorNode,
   blocks: readonly ManuscriptParagraph[],
 ): Fragment {
@@ -371,7 +375,7 @@ export function retypeCurrentBlock(view: EditorView, refuse?: (blockIds: string[
 
 export function storyosManuscriptExtensions(
   blockId: string,
-  onAuthorUndo?: () => boolean,
+  onHistoryKey?: (move: "undo" | "redo", repeat: boolean) => void,
   canAcceptCandidateInput?: (hardBoundary: boolean, candidate?: { proposalId: string; operationId: string }) => boolean,
   /** True while a composition is open whose end the editor settles: a crossing one, or a refused one (ADR 0125). */
   holdsComposition?: () => boolean,
@@ -450,9 +454,6 @@ export function storyosManuscriptExtensions(
           "Mod-b": () => true,
           "Mod-i": () => true,
           "Mod-u": () => true,
-          "Mod-z": () => onAuthorUndo?.() ?? true,
-          "Mod-y": () => true,
-          "Shift-Mod-z": () => true,
         };
       },
       addProseMirrorPlugins() {
@@ -461,6 +462,13 @@ export function storyosManuscriptExtensions(
           paragraphFirstLine,
           new Plugin({
             key: new PluginKey("storyosManuscriptAdapter"),
+            props: {
+              handleKeyDown: (view, event) => {
+                const move = historyKey(view, event);
+                if (move !== undefined) onHistoryKey?.(move, event.repeat);
+                return move !== undefined;
+              },
+            },
             filterTransaction: (transaction, state) => {
               if (transaction.getMeta(STORYOS_HYDRATE) === true || !transaction.docChanged) {
                 return true;
@@ -582,8 +590,6 @@ export function cardButtonFocused(dom: HTMLElement): boolean {
 export const cardButton = (target: EventTarget | null) =>
   target instanceof Element ? target.closest<HTMLButtonElement>(".proposal-actions button") : null;
 
-// Author Undo and the two Redo keys are not an input of the text (ADR 0125).
-const undoKey = keydownHandler({ "Mod-z": () => true, "Shift-Mod-z": () => true, "Mod-y": () => true });
 const selectAllKey = keydownHandler({ "Mod-a": () => true });
 
 function keptFromText(view: EditorView, event: Event): boolean {
@@ -658,7 +664,8 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
     },
     handleDOMEvents: {
       keydown: (view: EditorView, event: KeyboardEvent) => {
-        if (!cardButtonFocused(view.dom) || undoKey(view, event)) return false;
+        // The keys of undo and redo are not an input of the text (ADR 0125).
+        if (!cardButtonFocused(view.dom) || historyKey(view, event) !== undefined) return false;
         // The select-all of the browser can give the focus to the text.
         if (selectAllKey(view, event)) event.preventDefault();
         return true;

@@ -86,6 +86,9 @@ it("keeps 正在撤销… of a later Undo at the late end of an abandoned one", 
   await undoWithHeldChallenge(workspace);
   await applyTrustedInput({ operation: "insert_text", text: "!" });
   await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);
+  // The page takes the letter back itself, so the next key gives Undo B.
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Base", "saved"]);
   workspace.server.hold(CHALLENGE);
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await expect.poll(() => workspace.footer()).toBe(UNDOING);

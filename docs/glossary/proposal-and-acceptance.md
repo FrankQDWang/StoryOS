@@ -118,7 +118,12 @@ _Avoid_: Maximum Author Action Sequence, compensation of a compensation, redo cu
 
 **Author Undo Order**:
 A single newest-first order over uncompensated Forward author-owned actions, both authoritative changes and editable Proposal content changes. The Author Undo Frontier is its exact current candidate. An unsafe Frontier stops undo and requires its explicit reversal or unavailable disposition, and StoryOS never skips it to undo older work. After each successful Undo, the next older uncompensated Forward action is the Frontier. Thus the author can undo a chain of actions one at a time until a Barrier ([ADR 0067](../adr/0067-prove-the-target-of-author-undo-through-the-compensation-lineage-of-the-chapter-head.md), [ADR 0068](../adr/0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md)).
-_Avoid_: Independent undo stacks, editor-first undo, silent history skip
+The page keeps its own Page Undo Steps before the Frontier ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
+_Avoid_: Silent history skip
+
+**Page Undo Step**:
+One change of the author to the text of a Chapter or of a candidate that the page can take back and do again at the key: a run of typing, or one paste, cut, drop, Enter, or paragraph command. The page keeps the steps of each Chapter in memory until a reload. The result goes to the Server as an Author Edit ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
+_Avoid_: Author Undo, durable redo, editor history as truth
 
 **Head Lineage Revision**:
 The Revision that the current Head of a Chapter restores. Start at the Head. When a Compensation wrote the Revision, go to the prior Revision of the source Forward Commit of that Compensation, and continue. Author Undo of a Direct Author Action or an Acceptance proves its target with it ([ADR 0067](../adr/0067-prove-the-target-of-author-undo-through-the-compensation-lineage-of-the-chapter-head.md)). For the head of a Proposal, see Proposal Head Lineage Revision.
@@ -133,8 +138,8 @@ The declared Author Undo result of one Forward author-owned command kind and app
 _Avoid_: Undo support flag, best-effort inverse, compensation selected by Receipt shape
 
 **Author Undo**:
-An explicit-editor-command Author Command Admission that requests reversal of the exact Author Undo Frontier through its registered typed Core handler and records one immutable routing Receipt. A successful compensation appends its own Author Action Sequence entry naming that source, but is never a later undo target. Author Undo never skips a Barrier, applies a generic inverse patch, depends on editor history as truth, or creates a durable generic redo.
-_Avoid_: Editor-only undo, arbitrary history rollback, universal inverse, redo stack
+An explicit-editor-command Author Command Admission that requests reversal of the exact Author Undo Frontier through its registered typed Core handler and records one immutable routing Receipt. A successful compensation appends its own Author Action Sequence entry naming that source, but is never a later undo target. Author Undo never skips a Barrier, applies a generic inverse patch, depends on editor history as truth, or creates a durable generic redo. The page asks for it when it has no Page Undo Step, and never for the action of a save that a Page Undo Step made ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
+_Avoid_: Page Undo Step, arbitrary history rollback, universal inverse, redo stack
 
 **Reversal Proposal**:
 A Proposal that expresses the inverse of an earlier Acceptance against current Authoritative State when a direct Undo Acceptance would conflict with later changes. It requires ordinary inspection and Acceptance.

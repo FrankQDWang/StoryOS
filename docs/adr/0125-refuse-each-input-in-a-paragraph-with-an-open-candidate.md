@@ -12,5 +12,5 @@ The Server refuses each Author Edit that names a Block with an open Block Propos
 - An input whose selection touches such a paragraph, its edges included, is refused as a whole, also after ⌘A.
 - A move names only the Block that the Server sees move, so ⌘↓ in a paragraph with a candidate moves the next paragraph up and is stored.
 - The full replacement of ADR 0064 replaces target text that the Server stored before the candidate opened. The editor refuses an edit of the target while the candidate is open.
-- ⌘Z in such a paragraph is not an input of the editor: it sends Author Undo of the latest author action (ADR 0076), and this rule does not check it.
+- An undo or a redo of the text of such a paragraph is an input, and this rule refuses it ([ADR 0151](0151-undo-and-redo-the-text-in-the-page-at-the-key.md)). An Author Undo is not (ADR 0076).
 - A tab that sends such an edit before it reads the candidate still gets the conflict. #2359 gives that tab its way back.

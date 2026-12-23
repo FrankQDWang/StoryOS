@@ -129,7 +129,10 @@ const CONDITION = "018f0000-0000-7001-8000-000000255506";
 const withdrawable = (server: Server) => suggestion(server, { condition_refs: [CONDITION],
   source_condition: { kind: "proposal_recovery_conflict", proposal_recovery_conflict_ref: CONDITION } });
 
-/** The workspace after the author typed `xy` in the last paragraph, Second, and the save ended. */
+/**
+ * The workspace with the saved letters `xy` in the last paragraph, Second. The page loaded again after them, so its
+ * history is empty, and the Undo key gives an Author Undo (#2577).
+ */
 async function typed(prepare: (server: Server) => void = () => {}, before = 0) {
   const blocks = [{ manuscript_block_id: BLOCK, text: "Base" },
     ...Array.from({ length: before }, (_, index) => ({ text: "More",
@@ -140,13 +143,19 @@ async function typed(prepare: (server: Server) => void = () => {}, before = 0) {
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: blocks.map(({ text }) => text).join("\n") };
     prepare(server);
   });
-  if (workspace.server.lists[CHAPTER] !== undefined) {
-    await expect.poll(() => element("[data-proposal-reject], [data-proposal-withdraw]")).not.toBeNull();
-  }
-  await applyTrustedInput({ operation: "click_block_end", block: blocks.length - 1 });
+  const atEnd = async () => {
+    await expect.poll(() => workspace.shown().editable).toBe(true);
+    if (workspace.server.lists[CHAPTER] !== undefined) {
+      await expect.poll(() => element("[data-proposal-reject], [data-proposal-withdraw]")).not.toBeNull();
+    }
+    await applyTrustedInput({ operation: "click_block_end", block: blocks.length - 1 });
+  };
+  await atEnd();
   await userEvent.keyboard("xy");
   await expect.poll(() => workspace.server.editRequests.length).toBe(1);
   await expect.poll(workspace.saveState).toBe("saved");
+  await workspace.reload();
+  await atEnd();
   return workspace;
 }
 /** The text of the last paragraph, and the count of the Undo requests and of the Author Edits. */

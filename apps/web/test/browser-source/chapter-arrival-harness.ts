@@ -13,10 +13,12 @@ import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
-import type { AgentRunStatus, FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
+import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
+import { paragraphsEqual } from "../../src/manuscript-doc.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
@@ -53,7 +55,8 @@ export const openProposals = (chapterId: string) => `GET ${P}/chapters/${chapter
 export const PROPOSAL = "018f0000-0000-7001-8000-000000000471";
 
 export type Text = { revision: string; title: string; body: string;
-  blocks?: { manuscript_block_id: string; text: string; first_line?: FirstLine }[]; firstLine?: FirstLine };
+  blocks?: { manuscript_block_id: string; text: string; first_line?: FirstLine; block_kind?: "paragraph" | "heading" }[];
+  firstLine?: FirstLine };
 export type Primitive = { kind: string; from: number; to: number; text: string; manuscript_block_id: string;
   offset: number; new_manuscript_block_id: string; left_manuscript_block_id: string; right_manuscript_block_id: string;
   first_line?: FirstLine };
@@ -68,7 +71,7 @@ export async function sha256(body: string): Promise<string> {
 export function revisionOf(text: Text) {
   return text.blocks === undefined ? chapterRevision(text.revision, text.body, undefined, text.firstLine)
     : { revision_id: text.revision,
-    body: text.body, blocks: text.blocks.map((block) => ({ ...block, block_kind: "paragraph" as const })) };
+    body: text.body, blocks: text.blocks.map((block) => ({ block_kind: "paragraph" as const, ...block })) };
 }
 
 /** A search match as the Server gives it, with no text before and after the match unless `sides` gives it. */
@@ -151,6 +154,10 @@ export function arrivalServer() {
     // The idempotency key of each Command Challenge that the fake issued.
     challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
     editRefusal: undefined as string | undefined, undoEdits: false,
+    /** False when another action is between a letter and its undo: each save is then an ordinary edit (ADR 0150). */
+    compensates: true,
+    /** The Blocks of Chapter A with an open candidate. */
+    candidateBlocks: async (): Promise<string[]> => [],
     /** The state of the Editor Session, as the answer of an applied command has it. */
     sessionState: async () => {
       const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await session();
@@ -250,6 +257,9 @@ export function arrivalServer() {
   const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
   /** The Author Actions of `acceptEdits` that no Undo compensated, with the text of the Chapter before each one. */
   const actions: { sequence: string; prior: Text; renamed?: true }[] = [];
+  // As on the Server, a later Author Action has a higher number, also after a rename, which keeps the base.
+  let lastAction = 0;
+  const nextAction = () => { lastAction = Math.max(lastAction, Number(snapshot.position)) + 1; return lastAction; };
   /** The state of the Editor Session `id` of `sessionBases`. */
   const stateOf = async (id: string) => {
     const base = bases.get(id)!;
@@ -375,7 +385,7 @@ export function arrivalServer() {
       const prior = texts[current]!.revision;
       const revision = `018f0000-0000-7001-8000-00000000097${actions.length}`;
       texts[current] = { ...action.prior, revision };
-      const position = String(Number(snapshot.position) + 1);
+      const position = String(nextAction());
       snapshot = { id: `018f0000-0000-7001-8000-00000000098${actions.length}`, position };
       return jsonResponse({ ...undoFixture, correlation_id: request.correlation_id, project_scope: scope,
         project: { ...undoFixture.project, open: { kind: "current_chapter", current_chapter_id: current } },
@@ -492,36 +502,42 @@ export function arrivalServer() {
         throw new Error("unexpected candidate edit");
       }
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
-      // As the Server does: a split makes a paragraph with the text after the offset, and a join keeps the left Block.
-      // Each Block keeps its first line, as the Server keeps it (ADR 0126).
-      const blocks: { manuscript_block_id: string; text: string; first_line?: FirstLine }[] = revisionOf(
-        texts[current]!).blocks.map(({ manuscript_block_id, text, ...rest }) => ({ manuscript_block_id, text,
-        ...("first_line" in rest && rest.first_line !== undefined ? { first_line: rest.first_line } : {}) }));
-      const at = (id: string) => blocks.findIndex((block) => block.manuscript_block_id === id);
+      // As the Server does, it refuses an edit of a Block with an open candidate (ADR 0125).
+      const held = current === CHAPTER ? await server.candidateBlocks() : [];
+      if (units.some((unit) => unit.normalized_primitives.some((primitive) => held.includes(primitive.manuscript_block_id!)))) {
+        const head = texts[current]!.revision;
+        const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
+          idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
+        return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
+          editor_session_state: null,
+          effect: { kind: "conflicted", reason: "proposal_head_present", current_authoritative_revision_id: head },
+          receipt: { ...answer.receipt, result: "conflicted", resulting_heads: [head], authoritative_revision_ids: [],
+            authoritative_commit_ids: [], author_action_sequence: null } });
+      }
+      const blocks = revisionOf(texts[current]!).blocks.map((block) => ({ ...block })) as ManuscriptBlock[];
       for (const primitive of units.flatMap((unit) => unit.normalized_primitives)) {
-        if (primitive.kind === "replace_block_selection") {
-          const block = blocks[at(primitive.manuscript_block_id)]!;
-          block.text = `${block.text.slice(0, primitive.from)}${primitive.text}${block.text.slice(primitive.to)}`;
-        } else if (primitive.kind === "set_first_line") {
-          const block = blocks[at(primitive.manuscript_block_id)]!;
-          if (primitive.first_line !== undefined) block.first_line = primitive.first_line;
-        } else if (primitive.kind === "split_block") {
-          const block = blocks[at(primitive.manuscript_block_id)]!;
-          blocks.splice(at(primitive.manuscript_block_id) + 1, 0,
-            { manuscript_block_id: primitive.new_manuscript_block_id, text: block.text.slice(primitive.offset) });
-          block.text = block.text.slice(0, primitive.offset);
-        } else if (primitive.kind === "join_blocks") {
-          blocks[at(primitive.left_manuscript_block_id)]!.text += blocks[at(primitive.right_manuscript_block_id)]!.text;
-          blocks.splice(at(primitive.right_manuscript_block_id), 1);
-        } else throw new Error(`unexpected primitive: ${primitive.kind}`);
+        applyAuthorEditPrimitive(blocks, primitive as AuthorEditPrimitive);
       }
       const body = blocks.map((block) => block.text).join("\n");
       const prior = texts[current]!.revision;
-      const revision = `018f0000-0000-7001-8000-00000000096${server.editRequests.length}`;
-      const position = Number(snapshot.position) + 1;
-      actions.push({ sequence: String(position), prior: texts[current]! });
+      const revision = `018f0000-0000-7001-8000-00000096${String(server.editRequests.length).padStart(4, "0")}`;
+      const position = nextAction();
+      // As the Server does (ADR 0150): a save that names an action is the Compensation of the actions from there on when
+      // each one is an edit and the text is the one from before the named action. Else an equal text has no effect.
+      const named = actions.findIndex(({ sequence }) => sequence === request.compensated_source_sequence);
+      const same = (text: Text) => paragraphsEqual(revisionOf(text).blocks, blocks);
+      if (named !== -1 && server.compensates && same(actions[named]!.prior) && !actions.slice(named).some(({ renamed }) => renamed)) {
+        actions.length = named;
+      } else if (same(texts[current]!)) {
+        const kept = createAppliedAuthorEditResponse({ request, priorRevisionId: prior, commandDigest: editDigest!,
+          idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
+        return jsonResponse({ ...kept, schema_id: "storyos.command.apply-author-edit.response.v3",
+          editor_session_state: null, effect: { kind: "no_effect", reason: "content_unchanged" },
+          receipt: { ...kept.receipt, result: "no_effect", resulting_heads: [prior], authoritative_revision_ids: [],
+            authoritative_commit_ids: [], author_action_sequence: null } });
+      } else actions.push({ sequence: String(position), prior: texts[current]! });
       texts[current] = { ...texts[current]!, revision, body, blocks };
-      snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
+      snapshot = { id: `018f0000-0000-7001-8000-00000095${String(position).padStart(4, "0")}`, position: String(position) };
       // As the Server does, the base of the Editor Session moves to the new Revision, and the answer has that state
       // (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs`).
       const state = await server.sessionState();
@@ -658,7 +674,7 @@ export function arrivalServer() {
       const input = (JSON.parse(String(init?.body)) as { update_chapter_input: { title: string; order: string } })
         .update_chapter_input;
       if (server.undoEdits) {
-        actions.push({ sequence: String(9_000 + treeRevision), prior: texts[CHAPTER_B]!, renamed: true });
+        actions.push({ sequence: String(nextAction()), prior: texts[CHAPTER_B]!, renamed: true });
       }
       texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title: input.title };
       treeRevision += 1;

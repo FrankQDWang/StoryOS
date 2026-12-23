@@ -1,0 +1,246 @@
+import type { Editor } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
+
+import { openCandidatesKey } from "./candidate-input-rule.ts";
+import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type ManuscriptParagraph }
+  from "./manuscript-doc.ts";
+import { manuscriptContentWithCandidates, projectFirstLine } from "./manuscript-tiptap-adapter.ts";
+
+type Blocks = readonly ManuscriptParagraph[];
+/** A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. */
+type Place = { readonly owner: string; readonly offset: number };
+export type Selected = { readonly anchor: Place; readonly head: Place } | undefined;
+
+/** One edit of the author. The text of a candidate is one Block with the identity of the candidate. */
+export interface HistoryEdit {
+  readonly candidate: boolean;
+  readonly before: Blocks;
+  readonly after: Blocks;
+  readonly selectedBefore: Selected;
+  readonly selectedAfter: Selected;
+  /** An input that a run of typing can have: a letter, a deletion, or a composition. */
+  readonly run: boolean;
+}
+/** The adjacent Blocks after the Block `anchor` that one step changed. */
+export interface HistoryStep extends HistoryEdit { readonly anchor: string | undefined }
+export type HistoryMove = "undo" | "redo";
+
+const sameSelection = (left: Selected, right: Selected) => JSON.stringify(left) === JSON.stringify(right);
+
+function changedBlocks(before: Blocks, after: Blocks): Pick<HistoryStep, "anchor" | "before" | "after"> {
+  let start = 0;
+  while (start < before.length && start < after.length && paragraphsEqual([before[start]!], [after[start]!])) start += 1;
+  let end = 0;
+  while (start + end < before.length && start + end < after.length
+    && paragraphsEqual([before.at(-1 - end)!], [after.at(-1 - end)!])) end += 1;
+  return { anchor: before[start - 1]?.manuscript_block_id, before: before.slice(start, before.length - end),
+    after: after.slice(start, after.length - end) };
+}
+
+/** The index of `changed` in `blocks` after the Block `anchor`, or -1. */
+function indexIn(blocks: Blocks, anchor: string | undefined, changed: Blocks): number {
+  const indexOf = (id: string) => blocks.findIndex((block) => block.manuscript_block_id === id);
+  const at = changed[0] !== undefined ? indexOf(changed[0].manuscript_block_id)
+    : anchor === undefined ? 0 : indexOf(anchor) + 1 || -1;
+  return at >= 0 && paragraphsEqual(blocks.slice(at, at + changed.length), changed) ? at : -1;
+}
+
+/** `blocks` with `to` in the place of the Blocks `from` at `at`, or `undefined` when a Block is then there two times. */
+function replaced(blocks: Blocks, at: number, from: Blocks, to: Blocks): ManuscriptParagraph[] | undefined {
+  if (at < 0) return undefined;
+  const rest = [...blocks.slice(0, at), ...blocks.slice(at + from.length)];
+  if (to.some((block) => rest.some((item) => item.manuscript_block_id === block.manuscript_block_id))) return undefined;
+  return [...blocks.slice(0, at), ...to, ...blocks.slice(at + from.length)];
+}
+
+/** The undo and redo steps of one Chapter. They live in the memory of the page. */
+export class ChapterEditHistory {
+  #undo: HistoryStep[] = [];
+  #redo: HistoryStep[] = [];
+  #runs = false;
+
+  /** A run of typing with no other act between its inputs is one step, for each input method. */
+  record(edit: HistoryEdit): void {
+    const last = this.#undo.at(-1);
+    const joins = this.#runs && edit.run && last !== undefined && last.candidate === edit.candidate
+      && sameSelection(last.selectedAfter, edit.selectedBefore);
+    const start = joins ? replaced(edit.before, indexIn(edit.before, last.anchor, last.after), last.after, last.before)
+      : undefined;
+    this.#redo = [];
+    if (start !== undefined) this.#undo.pop();
+    // A letter and its deletion in one run leave no step, and they end the run.
+    this.#runs = edit.run && (start === undefined || !paragraphsEqual(start, edit.after));
+    if (start === undefined || !paragraphsEqual(start, edit.after)) {
+      this.#undo.push({ ...edit, ...changedBlocks(start ?? edit.before, edit.after),
+        ...start === undefined ? {} : { selectedBefore: last!.selectedBefore } });
+    }
+  }
+
+  endRun(): void { this.#runs = false; }
+
+  next(move: HistoryMove): HistoryStep | undefined {
+    return (move === "undo" ? this.#undo : this.#redo).at(-1);
+  }
+
+  moved(move: HistoryMove, step: HistoryStep): void {
+    this.drop(move);
+    (move === "undo" ? this.#redo : this.#undo).push(step);
+  }
+
+  /** Takes the next step off the list, because the page does not have its text now. */
+  drop(move: HistoryMove): void {
+    this.#runs = false;
+    (move === "undo" ? this.#undo : this.#redo).pop();
+  }
+}
+
+/**
+ * The open saves of one Chapter that the page knows, each with the text after it (ADR 0150). A save that takes earlier
+ * saves back takes them off the list. An entry with no action is a text that another command gave.
+ */
+export class OpenSaves {
+  #saves: { readonly action?: string; readonly blocks: Blocks }[] = [];
+
+  #states = (text: Blocks) => this.#saves.map(({ blocks }) => paragraphsEqual(blocks, text));
+
+  /** Puts the text of the Server on top. When the list has it, an Author Undo took the later saves back. */
+  at(base: Blocks): this {
+    const known = this.#states(base).lastIndexOf(true);
+    if (known === -1) this.#saves.push({ blocks: base });
+    else this.#saves.length = known + 1;
+    return this;
+  }
+
+  /**
+   * The first save that a save with the text `blocks` takes back: the one after the latest state with this text below
+   * the present one.
+   */
+  after(blocks: Blocks): string | undefined {
+    const at = this.#states(blocks).slice(0, -1).lastIndexOf(true);
+    return at === -1 ? undefined : this.#saves[at + 1]!.action;
+  }
+
+  settled(action: string, blocks: Blocks, takenBack: string | undefined): void {
+    const from = takenBack === undefined ? -1 : this.#saves.findIndex((save) => save.action === takenBack);
+    if (from === -1) this.#saves.push({ action, blocks });
+    else this.#saves.length = from;
+  }
+}
+
+export interface ChapterHistory {
+  readonly edits: ChapterEditHistory;
+  readonly saves: OpenSaves;
+  /** The Author Actions that were an undo or a redo of the page, of each Chapter. Author Undo takes none of them back. */
+  readonly ownActions: Set<string>;
+}
+
+/** The histories of the Chapters of one Project in this page. A reload starts with none. */
+export function createChapterHistories() {
+  const histories = new Map<string, ChapterHistory>();
+  const ownActions = new Set<string>();
+  return {
+    of(chapterId: string): ChapterHistory {
+      let history = histories.get(chapterId);
+      if (history === undefined) {
+        history = { edits: new ChapterEditHistory(), saves: new OpenSaves(), ownActions };
+        histories.set(chapterId, history);
+      }
+      return history;
+    },
+  };
+}
+export type ChapterHistories = ReturnType<typeof createChapterHistories>;
+
+const candidateOwner = (node: Node) => `${String(node.attrs.proposalId)}:${String(node.attrs.operationId)}`;
+const ownerOf = (node: Node) => node.type.name === "blockProposal" ? candidateOwner(node) : String(node.attrs.id);
+
+export function selectedPlaces(doc: Node, selection: { readonly anchor: number; readonly head: number }): Selected {
+  const place = (position: number): Place | undefined => {
+    const at = doc.resolve(position);
+    return at.depth === 0 ? undefined : { owner: ownerOf(at.parent), offset: at.parentOffset };
+  };
+  const [anchor, head] = [place(selection.anchor), place(selection.head)];
+  return anchor === undefined || head === undefined ? undefined : { anchor, head };
+}
+
+function positionOf(doc: Node, { owner, offset }: Place): number | undefined {
+  let found: number | undefined;
+  doc.forEach((node, start) => {
+    if (ownerOf(node) === owner) found = start + 1 + Math.min(offset, node.content.size);
+  });
+  return found;
+}
+
+/** The meta of a transaction that is an undo or a redo of the page. */
+export const HISTORY_MOVE = "storyos.historyMove";
+
+/**
+ * Gives the next step to the editor as an input of the author, so the rules of an input apply to it. A refused input
+ * keeps the step. A step applies only to the text that it was made on. Another tab, the Server, or a decision of its
+ * candidate can change that text: then the step leaves, and the step before it is next. Gives false with no step left.
+ */
+export function moveHistory(editor: Editor, history: ChapterEditHistory, move: HistoryMove): boolean {
+  for (let step = history.next(move); step !== undefined; step = history.next(move)) {
+    if (applyStep(editor, history, move, step)) return true;
+    history.drop(move);
+  }
+  return false;
+}
+
+function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMove, step: HistoryStep): boolean {
+  const { state } = editor;
+  const [from, to, selected] = move === "undo" ? [step.after, step.before, step.selectedBefore]
+    : [step.before, step.after, step.selectedAfter];
+  let shown: Blocks = [];
+  if (step.candidate) {
+    state.doc.forEach((node) => {
+      if (node.type.name === "blockProposal" && ownerOf(node) === from[0]!.manuscript_block_id) {
+        shown = [{ manuscript_block_id: ownerOf(node), text: node.textContent }];
+      }
+    });
+    // An open candidate that the page does not show now keeps its steps.
+    if (shown.length === 0 && (openCandidatesKey.getState(state) ?? []).some((candidate) =>
+      `${candidate.proposalId}:${candidate.operationId}` === from[0]!.manuscript_block_id)) return true;
+  } else shown = readManuscriptParagraphs(state.doc) ?? [];
+  // The Server has no clear of a first line (ADR 0126), so an undo sets the one that the paragraph showed. The steps
+  // compare the first line that the page shows.
+  const firstLine = projectFirstLine(state);
+  const look = (blocks: Blocks) => blocks.map((block) => block.block_kind === "heading" ? block
+    : { ...block, first_line: block.first_line ?? firstLine });
+  const at = indexIn(look(shown), step.anchor, look(from));
+  const have = shown.slice(at, at + from.length);
+  const want = to.map((block) => {
+    const now = have.find((item) => item.manuscript_block_id === block.manuscript_block_id);
+    return now?.first_line === undefined || block.block_kind === "heading" ? block
+      : { ...block, first_line: block.first_line ?? firstLine };
+  });
+  const next = replaced(shown, at, have, want);
+  if (next === undefined) return false;
+  const transaction = state.tr.setMeta(HISTORY_MOVE, move);
+  const [had, has] = [have[0], want[0]];
+  if (have.length === 1 && want.length === 1 && paragraphsEqual([{ ...had!, text: "" }], [{ ...has!, text: "" }])) {
+    const change = contiguousUtf16Replace(had!.text, has!.text)!;
+    const start = positionOf(state.doc, { owner: has!.manuscript_block_id, offset: 0 })!;
+    transaction.insertText(change.text, start + change.from, start + change.to);
+  } else {
+    transaction.replaceWith(0, state.doc.content.size, manuscriptContentWithCandidates(state.doc, next));
+    transaction.setMeta("storyos.origin", "cut");
+  }
+  const changed = to.at(-1);
+  const end = changed === undefined ? { owner: step.anchor ?? next[0]?.manuscript_block_id ?? "", offset: Infinity }
+    : { owner: changed.manuscript_block_id, offset: changed.text.length };
+  const inChange = selected !== undefined && (to.length === 0
+    || to.some((block) => block.manuscript_block_id === selected.head.owner));
+  const [endAt, anchorAt, headAt] = [end, inChange ? selected.anchor : end, inChange ? selected.head : end]
+    .map((place) => positionOf(transaction.doc, place));
+  const [anchor, head] = [anchorAt ?? endAt, headAt ?? endAt];
+  if (anchor !== undefined && head !== undefined) {
+    transaction.setSelection(TextSelection.create(transaction.doc, anchor, head));
+  }
+  editor.view.dispatch(transaction.scrollIntoView());
+  if (editor.state === state) return true;
+  history.moved(move, { ...step, ...move === "undo" ? { before: want, after: have } : { before: have, after: want } });
+  editor.view.focus();
+  return true;
+}
