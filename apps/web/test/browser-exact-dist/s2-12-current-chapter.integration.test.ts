@@ -27,7 +27,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-it("writes in each selected Chapter, undoes a chapter switch, and reopens the Current Chapter", async () => {
+it("writes in each selected Chapter, keeps the Chapter at the undo key, and reopens the Current Chapter", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist current Chapter");
   await openProjectWithChapters(frame, "Current Chapter Novel", ["Chapter A", "Chapter B"]);
 
@@ -61,7 +61,7 @@ it("writes in each selected Chapter, undoes a chapter switch, and reopens the Cu
   expect(manuscriptBody(manuscriptEditor(appRoot(frame), applicationWindow(frame)))).toBe("Alpha prose");
   await typeIntoCurrent(frame, ", again", "Alpha prose, again");
 
-  // An Author Undo of a chapter switch returns the editor to the earlier Chapter.
+  // No Author Undo takes a switch back. The latest action is in Chapter A, so the page of Chapter B names it.
   await selectEditable("Chapter B");
   // With no reload, the page takes the text of Chapter B back first (#2577).
   await reloadProject(frame, projectId);
@@ -74,8 +74,17 @@ it("writes in each selected Chapter, undoes a chapter switch, and reopens the Cu
       title: nextRoot.querySelector("h2")?.textContent,
       body: editor === null ? undefined : manuscriptBody(editor),
       editable: editor !== null && manuscriptIsEditable(editor),
+      alert: nextRoot.querySelector('.editor-panel [role="alert"]')?.textContent,
     };
-  }, { timeout: 15_000 }).toEqual({ title: "Chapter A", body: "Alpha prose, again", editable: true });
+  }, { timeout: 15_000 }).toEqual({ title: "Chapter B", body: "Beta prose", editable: true,
+    alert: "无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。" });
+
+  // After a look at Chapter B, the undo key in Chapter A takes its latest text back.
+  await selectEditable("Chapter A");
+  manuscriptEditor(appRoot(frame), applicationWindow(frame)).focus();
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(() => manuscriptBody(manuscriptEditor(appRoot(frame), applicationWindow(frame))), { timeout: 15_000 })
+    .toBe("Alpha prose");
 
   const childWindow = applicationWindow(frame);
   const authoritativeA = await getChapter({
@@ -90,7 +99,7 @@ it("writes in each selected Chapter, undoes a chapter switch, and reopens the Cu
     chapterId: chapterBId,
     fetchImpl: childWindow.fetch.bind(childWindow),
   });
-  expect(authoritativeA.chapter.current_revision.body).toBe("Alpha prose, again");
+  expect(authoritativeA.chapter.current_revision.body).toBe("Alpha prose");
   expect(authoritativeB.chapter.current_revision.body).toBe("Beta prose");
 
   const reopened = nextFrameLoad(frame);
@@ -102,6 +111,6 @@ it("writes in each selected Chapter, undoes a chapter switch, and reopens the Cu
   const reopenedRoot = appRoot(frame);
   expect(reopenedRoot.querySelector("h2")?.textContent).toBe("Chapter A");
   const reopenedEditor = manuscriptEditor(reopenedRoot, applicationWindow(frame));
-  await expect.poll(() => manuscriptBody(reopenedEditor)).toBe("Alpha prose, again");
+  await expect.poll(() => manuscriptBody(reopenedEditor)).toBe("Alpha prose");
   expect(manuscriptIsEditable(reopenedEditor)).toBe(true);
 });
