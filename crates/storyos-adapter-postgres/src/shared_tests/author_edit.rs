@@ -82,6 +82,7 @@ pub(crate) fn author_command(
         observed_ownership_partition: "authoritative".to_owned(),
         editor_contract_revision: "storyos.editor-contract.release-1.v3".to_owned(),
         undo_group_id: format!("018f0000-0000-7001-8000-000000000{suffix}8"),
+        compensated_source_sequence: None,
         completed_intent_record_id: format!("018f0000-0000-7001-8000-000000000{suffix}9"),
         local_intent_sequence: suffix.parse().unwrap(),
         author_edit_units: vec![

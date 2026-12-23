@@ -10,6 +10,7 @@ mod apply_memory_operations;
 mod archive_path;
 mod archive_zip;
 mod assemble_context;
+mod author_edit_takes_back;
 mod chapter_capture_schedule;
 mod chapter_list;
 mod compact_active_context;
@@ -155,6 +156,7 @@ pub use assemble_context::{
     assemble_current_passage_context, assemble_passage_collection, count_context_item_tokens,
     decode_assembly_record, encode_assembly_record,
 };
+pub use author_edit_takes_back::{OpenAuthorAction, author_edit_takes_back};
 pub use chapter_capture_schedule::{
     CHAPTER_CAPTURE_INTERVAL, CHAPTER_CAPTURE_RATE, CHAPTER_QUIET_TIME, ChapterCaptureFacts,
     ChapterCaptureInput, ChapterCaptureSkip, ChapterCaptureTurn, ChapterRowChange,

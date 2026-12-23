@@ -314,6 +314,10 @@ fn reconstruct_command(
         observed_ownership_partition: required_string(&payload, "observed_ownership_partition")?,
         editor_contract_revision: required_string(&payload, "editor_contract_revision")?,
         undo_group_id: required_string(&payload, "undo_group_id")?,
+        compensated_source_sequence: match payload.get("compensated_source_sequence") {
+            Some(sequence) => Some(sequence.as_str()?.parse().ok()?),
+            None => None,
+        },
         completed_intent_record_id: required_string(&payload, "completed_intent_record_id")?,
         local_intent_sequence: parse_u64(required_string(&payload, "local_intent_sequence")?)
             .ok()?,

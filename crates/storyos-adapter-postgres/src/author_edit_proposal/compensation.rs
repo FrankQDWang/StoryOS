@@ -8,7 +8,6 @@ use uuid::Uuid;
 use super::{ProposalEditContext, append_proposal_revision_as};
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{ActionDisposition, insert_author_action};
-use crate::open_author_action::open_author_actions;
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, CompensationReplay, UndoRequest,
     allocate_compensation_action,
@@ -183,6 +182,7 @@ pub(crate) struct ObservedProposalFrontier {
     pub base_authoritative_revision_id: String,
 }
 
+/// Reads the candidate edit at `sequence`, the latest open Author Action.
 async fn load_proposal_frontier(
     client: &Client,
     command: &UndoRequest,
@@ -191,8 +191,7 @@ async fn load_proposal_frontier(
     let scope = &command.project_scope;
     let row = client
         .query_opt(
-            concat!(
-                "SELECT proposal.chapter_id::text, proposal.proposal_id::text,
+            "SELECT proposal.chapter_id::text, proposal.proposal_id::text,
                     head.current_revision_id::text,
                     COALESCE(revision.prior_operation_candidate_text, parent.candidate_text),
                     COALESCE(edited.manuscript_block_id, proposal.manuscript_block_id)::text,
@@ -237,10 +236,7 @@ async fn load_proposal_frontier(
                 AND action.project_id = $2::text::uuid
                 AND action.author_action_sequence = $3::text::numeric
                 AND receipt.result_kind = 'proposal_revised'
-                AND action.author_action_sequence = (
-                      SELECT open_action.author_action_sequence FROM (",
-                open_author_actions!(latest, owner: "$1::text::uuid", project: "$2::text::uuid"),
-                ") AS open_action)
+                AND action.disposition = 'forward'
                 -- Without the edited Operation, only the primary candidate is exact.
                 AND (revision.edited_operation_id IS NOT NULL
                   OR validation.manuscript_block_id = proposal.manuscript_block_id)
@@ -254,8 +250,7 @@ async fn load_proposal_frontier(
                              COALESCE(edited.manuscript_block_id, proposal.manuscript_block_id)
                          AND (revision.edited_operation_id IS NULL
                            OR operation.operation_id = revision.edited_operation_id)
-                         AND operation.resolution = 'pending')"
-            ),
+                         AND operation.resolution = 'pending')",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),

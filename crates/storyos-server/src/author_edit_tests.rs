@@ -17,6 +17,7 @@ fn request() -> contracts::ApplyAuthorEditRequest {
         observed_ownership_partition: "authoritative".to_owned(),
         editor_contract_revision: contracts::EDITOR_CONTRACT_REVISION.to_owned(),
         undo_group_id: "018f0000-0000-7001-8000-000000000031".to_owned(),
+        compensated_source_sequence: None,
         completed_intent_record_id: "018f0000-0000-7001-8000-000000000032".to_owned(),
         local_intent_sequence: "1".to_owned(),
         author_edit_units: vec![contracts::AuthorEditUnit {

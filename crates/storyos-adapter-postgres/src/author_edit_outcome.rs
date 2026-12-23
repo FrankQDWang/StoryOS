@@ -303,6 +303,8 @@ async fn load_outcome_relation(
                        FROM jsonb_object_keys(admission.command_payload)) =
                       15 + CASE WHEN admission.command_payload ? 'proposal_target'
                                 THEN 1 ELSE 0 END
+                         + CASE WHEN admission.command_payload ? 'compensated_source_sequence'
+                                THEN 1 ELSE 0 END
                          + CASE WHEN admission.command_schema =
                                   'storyos.command.apply-author-edit.request.v1'
                                 THEN 1 ELSE 0 END

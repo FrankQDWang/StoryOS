@@ -9,44 +9,28 @@ use crate::statement_cache::Client;
 /// action after `last`. With `floor` NULL, it ends at the first open action. With a sequence, it
 /// goes on to that sequence.
 ///
-/// A Compensation of Author Undo takes back the one action that it names. A Compensation of a
-/// save takes back each action from the one that it names to itself, so the walk goes on before
-/// the named action.
+/// No action from the source of a Compensation to the Compensation is open. An Author Undo takes
+/// back the latest open action, and a save takes back each open action from its source on. So the
+/// walk goes from a Compensation to the action before its source, and each Forward action that it
+/// meets is open. Each command that writes an action is Serializable and updates the counters of
+/// the Project, so it saw each action with a lower sequence.
 macro_rules! open_author_actions {
     (owner: $owner:literal, project: $project:literal, last: $last:literal, floor: $floor:literal) => {
         concat!(
-            "WITH RECURSIVE walk(author_action_sequence, receipt_id, is_open, below, last) AS (
-                 SELECT NULL::numeric, NULL::uuid, false, start.last + 1, start.last
-                   FROM (SELECT ",
+            "WITH RECURSIVE walk(author_action_sequence, receipt_id, is_open, below) AS (
+                 SELECT NULL::numeric, NULL::uuid, false, ",
             $last,
-            "::numeric AS last) AS start
+            "::numeric + 1
                UNION ALL
                  SELECT action.author_action_sequence, action.receipt_id,
-                        action.disposition = 'forward' AND NOT EXISTS (
-                          SELECT 1 FROM storyos.author_action_entries AS compensation
-                           WHERE compensation.owner_user_id = ",
-            $owner,
-            "
-                             AND compensation.project_id = ",
-            $project,
-            "
-                             AND compensation.disposition = 'compensation'
-                             AND compensation.compensated_source_sequence =
-                                 action.author_action_sequence
-                             AND compensation.author_action_sequence <= walk.last),
-                        CASE WHEN action.disposition = 'compensation'
-                              AND action.command_kind = 'applyAuthorEdit'
-                             THEN action.compensated_source_sequence
-                             ELSE action.author_action_sequence END,
-                        walk.last
+                        action.disposition = 'forward',
+                        coalesce(action.compensated_source_sequence,
+                                 action.author_action_sequence)
                    FROM walk
              CROSS JOIN LATERAL (
                    SELECT entry.author_action_sequence, entry.receipt_id, entry.disposition,
-                          entry.compensated_source_sequence, receipt.command_kind
+                          entry.compensated_source_sequence
                      FROM storyos.author_action_entries AS entry
-                     JOIN storyos.domain_receipts AS receipt
-                       ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
-                          (entry.owner_user_id, entry.project_id, entry.receipt_id)
                     WHERE entry.owner_user_id = ",
             $owner,
             "

@@ -14,6 +14,7 @@ use super::profile::{
     AuthorEditProfile, AuthorEditProfileApplied, AuthorEditSelector, AuthorEditWrite, project_error,
 };
 use super::replay::{AUTHOR_EDIT_REPLAY_EFFECT, check_replay_records, replayed_record};
+use super::takes_back::save_disposition;
 use super::{AuthorEditFault, ClassifiedAuthorEdit, classify_author_edit, fault_error};
 use crate::author_edit_proposal::{ProposalEditContext, append_proposal_revision_as};
 use crate::command_replay::{CommandReplay, ReplayFault};
@@ -365,6 +366,14 @@ impl ProjectCommand for AuthorEdit<'_> {
                     blocks,
                     bytes: payload,
                 } = plan.successor.ok_or(ProjectCommandError::BindingConflict)?;
+                let disposition = save_disposition(
+                    client,
+                    &envelope.project_scope,
+                    &command.chapter_id,
+                    &blocks,
+                    command.compensated_source_sequence,
+                )
+                .await?;
                 let members = RevisionMembers::Blocks(blocks);
                 AuthorEditWrite::Revision(Box::new(RevisionWrite {
                     effect: AuthorEditEffect {
@@ -375,7 +384,7 @@ impl ProjectCommand for AuthorEdit<'_> {
                     prior_revision_id: plan.current_revision_id,
                     payload,
                     members,
-                    disposition: crate::command_sequence::ActionDisposition::Forward,
+                    disposition,
                     editor_session_id: command.editor_session_id.as_ref().to_owned(),
                     session_base: RevisionBase::Required,
                     reports_session: self.reports_session,

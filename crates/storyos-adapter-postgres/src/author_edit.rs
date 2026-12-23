@@ -17,6 +17,7 @@ mod compensation;
 mod profile;
 mod replay;
 mod sequence;
+mod takes_back;
 pub(crate) use compensation::{
     ObservedProseFrontier, ProseCompensation, compensate_revision, decode_revision_compensation,
     load_revision_evidence,

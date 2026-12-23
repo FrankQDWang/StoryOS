@@ -657,7 +657,7 @@ async fn a_replay_refuses_a_changed_binding_and_fails_on_a_damaged_receipt_shape
 }
 
 /// The outcome query of one Author Edit, as the Server sends it after a cut.
-async fn outcome_result(
+pub(super) async fn outcome_result(
     store: &PostgresProjectReader,
     command: &ApplyAuthorEditCommand,
 ) -> Result<
@@ -677,7 +677,7 @@ async fn outcome_result(
     .await
 }
 
-async fn outcome(
+pub(super) async fn outcome(
     store: &PostgresProjectReader,
     command: &ApplyAuthorEditCommand,
 ) -> storyos_application::ApplyAuthorEditOutcome {
