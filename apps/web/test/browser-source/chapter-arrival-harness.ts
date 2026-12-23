@@ -240,7 +240,8 @@ export function arrivalServer() {
     moveBase(id: string) {
       const base = bases.get(id);
       if (base === undefined) return;
-      bases.set(id, { ...base, text: { ...texts[base.chapter]! }, snapshot: snapshot.id, position: snapshot.position });
+      bases.set(id, { ...base, text: { ...texts[base.chapter]! }, snapshot: snapshot.id, position: snapshot.position,
+        ...server.undoEdits ? { frontier: actions.at(-1)!.sequence } : {} });
     },
     deleteElsewhere(chapterId: string) {
       const order = Object.keys(texts);

@@ -114,7 +114,11 @@ it("shows the earlier text at ⌘Z before the answer of 接受, and sends the un
   // Each frame from here to the end has the earlier text.
   const frames: unknown[] = [];
   let watches = true;
-  const watch = () => { frames.push(JSON.stringify([seen()[0], body(workspace), cards()])); if (watches) requestAnimationFrame(watch); };
+  const watch = () => {
+    if (!watches) return;
+    frames.push(JSON.stringify([seen()[0], body(workspace), cards()]));
+    requestAnimationFrame(watch);
+  };
   watch();
   workspace.server.release(ROUTES.accept);
   await heldUndo(workspace);
@@ -250,7 +254,8 @@ it("shows the letters of the wait as input that is not saved when the undo has n
 });
 
 it("opens the later Revision of another tab with the letters of the wait", async () => {
-  const workspace = await start();
+  // The page opens again with a new Editor Session.
+  const workspace = await start(ONE, (server) => { server.sessionBases = true; });
   const { server } = workspace;
   await accepted(workspace);
   server.undo = true;
