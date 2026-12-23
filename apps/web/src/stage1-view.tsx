@@ -51,7 +51,7 @@ import type {
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
 import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnchangedError, InputBoundStopError,
-  createEditorSessionWritingController } from "./editor-session-writing.ts";
+  createEditorSessionWritingController, openedProjection } from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
 import { fieldsOf, useProjectFields } from "./project-fields.ts";
@@ -499,12 +499,13 @@ function ProjectEditorView({
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
   const [pending, setPending] = useState<PendingEditProjection | null>(
-    state.editor.kind === "editor-ready" ? state.editor.openedProjection : null,
+    state.editor.kind === "editor-ready" ? openedProjection(state.editor,
+      histories.of(state.editor.session.base_snapshot.chapter_id)) : null,
   );
   const [writingSaveState, setSaveState] = useState<
     PendingEditProjection["save_state"] | "pending"
   >(
-    state.editor.kind === "editor-ready" ? state.editor.openedProjection.save_state : "needs_attention",
+    pending?.save_state ?? "needs_attention",
   );
   // A failed Activity read stops this editor part, also when the writing controller publishes later (#2043).
   const [activityStopped, setActivityStopped] = useState(false);
@@ -645,7 +646,10 @@ function ProjectEditorView({
   const writing = useMemo(() => editorState.kind === "editor-ready"
     ? createEditorSessionWritingController({ workspace: editorState, baseUrl, fetchImpl, cryptoImpl, ...writingTimers,
       onFailure: (error) => { onEditorFailureRef.current(error); },
-      onEarlierBase: () => { onEarlierBaseRef.current(); }, onUndoLeaves: () => {
+      onEarlierBase: () => { onEarlierBaseRef.current(); },
+      onInputLost: (blocks) => {
+        unsavedNotice.show({ chapterId: editorState.session.base_snapshot.chapter_id, blocks });
+      }, onUndoLeaves: () => {
         // No key and no selection reaches this editor from the answer to the end of the reopen.
         undoOpensRef.current = { resumes: !readOnlyRef.current };
         flushSync(() => { setReadOnly(true); });
@@ -949,7 +953,8 @@ function ProjectEditorView({
     switchWaitRef.current = active;
     // The arrival ends the earlier editor. During an IME composition the quiet step refuses, and an Author Undo ends
     // with its editor, so then the earlier editor stays as today.
-    const arrives = contents && !writing.hasIncompleteInput() && !writing.undoInProgress();
+    const arrives = contents && !writing.hasIncompleteInput()
+      && (writing.snapshot().undone !== undefined || !writing.undoInProgress());
     newestRef.current = arrives ? chapterId : undefined;
     if (arrives) setArrival(chapterId);
     endUndoSentence();

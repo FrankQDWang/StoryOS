@@ -7,6 +7,7 @@ import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type
   from "./manuscript-doc.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AcceptedChange } from "./undone-acceptance.ts";
 import { manuscriptContentWithCandidates, projectFirstLine } from "./manuscript-tiptap-adapter.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
@@ -49,6 +50,8 @@ export class ServerActs {
   #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly at: number }[] = [];
   #count = 0;
   #known = 0n;
+  /** The act that the page shows as taken back while its Author Undo runs. It is no next act then. */
+  shownBack: bigint | undefined;
 
   /** An act with no `chapterId` belongs to each Chapter. */
   add(action: bigint, chapterId?: string): void {
@@ -62,7 +65,7 @@ export class ServerActs {
 
   latest(chapterId: string | undefined): bigint | undefined {
     return this.#acts.reduce<bigint | undefined>((latest, { action, chapterId: of }) =>
-      (of === undefined || of === chapterId) && (latest === undefined || action > latest) ? action : latest, undefined);
+      action !== this.shownBack && (of === undefined || of === chapterId) && (latest === undefined || action > latest) ? action : latest, undefined);
   }
 
   /** No Author Undo goes back past `action`, so it and each act before it leave. */
@@ -80,7 +83,7 @@ export class ServerActs {
 
 const sameSelection = (left: Selected, right: Selected) => JSON.stringify(left) === JSON.stringify(right);
 
-function changedBlocks(before: Blocks, after: Blocks): Pick<HistoryStep, "anchor" | "before" | "after"> {
+export function changedBlocks(before: Blocks, after: Blocks): Pick<HistoryStep, "anchor" | "before" | "after"> {
   let start = 0;
   while (start < before.length && start < after.length && paragraphsEqual([before[start]!], [after[start]!])) start += 1;
   let end = 0;
@@ -105,7 +108,7 @@ export function changedEnd(from: Blocks, to: Blocks): { blockId: string; offset:
 }
 
 /** The index of `changed` in `blocks` after the Block `anchor`, or -1. */
-function indexIn(blocks: Blocks, anchor: string | undefined, changed: Blocks): number {
+export function indexIn(blocks: Blocks, anchor: string | undefined, changed: Blocks): number {
   const indexOf = (id: string) => blocks.findIndex((block) => block.manuscript_block_id === id);
   const at = changed[0] !== undefined ? indexOf(changed[0].manuscript_block_id)
     : anchor === undefined ? 0 : indexOf(anchor) + 1 || -1;
@@ -113,7 +116,7 @@ function indexIn(blocks: Blocks, anchor: string | undefined, changed: Blocks): n
 }
 
 /** `blocks` with `to` in the place of the Blocks `from` at `at`, or `undefined` when a Block is then there two times. */
-function replaced(blocks: Blocks, at: number, from: Blocks, to: Blocks): ManuscriptParagraph[] | undefined {
+export function replaced(blocks: Blocks, at: number, from: Blocks, to: Blocks): ManuscriptParagraph[] | undefined {
   if (at < 0) return undefined;
   const rest = [...blocks.slice(0, at), ...blocks.slice(at + from.length)];
   if (to.some((block) => rest.some((item) => item.manuscript_block_id === block.manuscript_block_id))) return undefined;
@@ -266,6 +269,13 @@ export interface ChapterHistory {
   readonly noWayBack: Map<string, UndoLatestAuthorActionUnavailableReason>;
   /** The ones of `noWayBack` that a redo of the page made. In their Chapter, the page has the step to take them back. */
   readonly redone: Set<string>;
+  /** The Acceptances of this page, by their Author Action. */
+  readonly accepted: Map<string, AcceptedChange>;
+  /**
+   * The presses of ⌘Z during an Acceptance, before the page has its result. The next editor part shows the text from
+   * before it, and starts the Author Undo.
+   */
+  undoAtOpen: number;
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
@@ -280,10 +290,19 @@ export function createChapterHistories() {
     of(chapterId: string): ChapterHistory {
       let history = histories.get(chapterId);
       if (history === undefined) {
-        history = { edits: new ChapterEditHistory(acts, chapterId), saves: new OpenSaves(), acts, noWayBack, redone };
+        history = { edits: new ChapterEditHistory(acts, chapterId), saves: new OpenSaves(), acts, noWayBack, redone,
+          accepted: new Map(), undoAtOpen: 0 };
         histories.set(chapterId, history);
       }
       return history;
+    },
+    /** A new version of an answer closes the changes of the versions `runIds`: an Author Undo gives none of them back. */
+    versionsReplaced(runIds: readonly string[]): void {
+      for (const { accepted } of histories.values()) {
+        for (const [action, { cards }] of accepted) {
+          if (cards.some(({ sourceRunId }) => runIds.includes(sourceRunId))) accepted.delete(action);
+        }
+      }
     },
     /** A click of a command ends each run of typing, so no step has inputs from before and after that command. */
     endRuns(): void { for (const { edits } of histories.values()) edits.endRun(); },

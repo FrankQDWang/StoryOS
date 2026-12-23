@@ -81,7 +81,7 @@ export function BlockProposalDisplay({
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
   requestRecord?: ReplacedVersionsSource | undefined;
   /** The undo and redo steps of each Chapter. A decision belongs to the Chapter of its Proposal. */
-  histories?: Pick<ChapterHistories, "of" | "proposalChapters"> | undefined;
+  histories?: Pick<ChapterHistories, "of" | "proposalChapters" | "versionsReplaced"> | undefined;
   scope: ProjectScope;
   chapterId: string;
   authoritativeRevisionId: string;
@@ -166,6 +166,9 @@ export function BlockProposalDisplay({
     }
   }
   const replaced = replacing ?? outcome.hidden;
+  useEffect(() => {
+    if (outcome.admitted && outcome.hidden !== undefined) histories?.versionsReplaced(outcome.hidden);
+  }, [outcome]);
   // The holds of the references to the candidates that a 重新生成 hides: the Chapter of the Proposal and the count of
   // the list starts at the hold, or `ended` while the Proposal of an ended hold is still a replaced one.
   const versionHolds = useRef(new Map<string, { chapterId: string; listAfter: number } | "ended">());
@@ -289,15 +292,40 @@ export function BlockProposalDisplay({
   // shows a Revision other than the one at the answer, or the Revision of the answer, also after a failed reopen, so
   // the earlier text does not come back. While a Block is held, the editor takes no input and no
   // other decision starts: the document has the earlier text under the held form.
-  type HeldAcceptance = { token: number; proposalId: string;
+  type HeldAcceptance = { token: number; proposalId: string; cards: readonly BlockProposalProjection[];
     applied?: { shownRevisionId: string; revisionId: string }; blocks: readonly (HeldBlock & { operationId: string })[] };
   const [held, setHeld] = useState<readonly HeldAcceptance[]>([]);
   const heldTokens = useRef(0);
+  const heldNow = useRef(held);
+  heldNow.current = held;
   const shownRevision = useRef(authoritativeRevisionId);
   shownRevision.current = authoritativeRevisionId;
   const shownHeld = held.filter(({ applied }) => applied === undefined
     || (applied.shownRevisionId === authoritativeRevisionId && applied.revisionId !== authoritativeRevisionId));
   const isHeld = (proposalId: string) => shownHeld.some((item) => item.proposalId === proposalId);
+  // The Acceptance that ⌘Z took back before the page had its result. The page shows the document, which has the earlier
+  // text, and the cards. The next editor part starts the Author Undo (ADR 0153).
+  const [undoneToken, setUndoneToken] = useState<number>();
+  const undoneHeld = shownHeld.find((item) => item.token === undoneToken);
+  const heldBlocks = shownHeld.flatMap((item) => item.token === undoneToken ? [] : item.blocks);
+  const chapterHistory = (proposalId: string) => {
+    const own = histories?.proposalChapters.get(proposalId);
+    return own === undefined ? undefined : histories!.of(own);
+  };
+  const undoDecision = () => {
+    const running = shownHeld.filter((item) => item.proposalId === accepting).at(-1);
+    const history = running === undefined ? undefined : chapterHistory(running.proposalId);
+    if (running === undefined || history === undefined) return false;
+    history.undoAtOpen += 1;
+    setUndoneToken(running.token);
+    return true;
+  };
+  /** The page shows no result of the Acceptance, so there is nothing to take back. */
+  const endUndoDecision = (proposalId: string) => {
+    const history = chapterHistory(proposalId);
+    if (history !== undefined) history.undoAtOpen = 0;
+    setUndoneToken(undefined);
+  };
   /** A decision or an Author Undo that runs, or a held Block: then no other decision starts. */
   const busy = () => acceptingRef.current || shownHeld.length > 0 || editorProps.writing?.undoInProgress() === true;
   /**
@@ -308,9 +336,9 @@ export function BlockProposalDisplay({
     heldTokens.current += 1;
     const token = heldTokens.current;
     takeAway({ proposalId, revisionIds, operationIds });
-    setHeld((current) => [...current, { token, proposalId,
-      blocks: projections.filter((item) => item.proposalId === proposalId && operationIds.includes(item.operationId))
-        .map((item) => item.removal === true
+    const cards = projections.filter((item) => item.proposalId === proposalId && operationIds.includes(item.operationId));
+    setHeld((current) => [...current, { token, proposalId, cards,
+      blocks: cards.map((item) => item.removal === true
           ? { operationId: item.operationId, blockId: item.blockId, removal: true as const }
           : { operationId: item.operationId, blockId: item.blockId, text: item.text }) }]);
     return token;
@@ -333,8 +361,16 @@ export function BlockProposalDisplay({
   const appliedHeld = (token: number | undefined, response: AcceptProposalResponse) => {
     if (response.effect.kind !== "applied") return;
     historyOfProposal(response.receipt.proposal_id)?.decided(response.effect.author_action_sequence);
-    const { revision_id: revisionId } = response.effect.authoritative_revision;
+    const { revision_id: revisionId, blocks: after } = response.effect.authoritative_revision;
     const accepted = response.receipt.selected_operation_ids;
+    const base = editorProps.persistWorkspace?.session.base_snapshot;
+    const cards = heldNow.current.find((item) => item.token === token)?.cards
+      .filter((item) => accepted.includes(item.operationId)) ?? [];
+    if (cards.length === accepted.length
+      && base?.authoritative_head_revision_id === response.receipt.prior_authoritative_revision_ids[0]) {
+      chapterHistory(response.receipt.proposal_id)?.accepted.set(response.effect.author_action_sequence,
+        { cards, before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) });
+    }
     const applied = { shownRevisionId: shownRevision.current, revisionId };
     setHeld((current) => current.map((item) => item.token !== token ? item : { ...item, applied,
       blocks: item.blocks.filter((block) => accepted.includes(block.operationId)) }));
@@ -886,6 +922,20 @@ export function BlockProposalDisplay({
     });
   }
 
+  // The cards of an Acceptance that ⌘Z took back show at once. The Server gives no card back while another open candidate
+  // has one of its Blocks (`undo_acceptance_link`).
+  const returned = writing?.undone?.cards ?? undoneHeld?.cards ?? [];
+  if (!returned.some((card) => openCandidates.some((other) => other.blockId === card.blockId
+    && other.proposalId !== card.proposalId))) {
+    for (const card of returned) {
+      if (projections.some((item) => item.blockId === card.blockId && item.operationId === card.operationId)) continue;
+      const { proposalId, operationId, blockId } = card;
+      openCandidates.push({ blockId, proposalId, operationId });
+      projections.push({ ...card, focused: false, eligible: false, candidateEditable: false, rejectEligible: false,
+        earlierBase: false, copyEligible: false, buttonsWait: true });
+    }
+  }
+
   /** True when a covered Operation or its candidate text is not the one that the author saw at the press (#2541). */
   const changedSincePress = ({ proposalId, texts = {}, otherParts }: DecisionTarget) => otherParts === true
     || projections.some((item) => item.proposalId === proposalId && item.operationId in texts
@@ -1075,8 +1125,12 @@ export function BlockProposalDisplay({
           setSettlementRefresh((value) => value + 1);
         };
         if (!reopens) readAgain();
+        if (!refresh) endUndoDecision(target.proposalId);
         try { if (refresh) await onAccepted(true, response, acceptedRemovals(target.proposalId, response.receipt)); }
-        catch { if (applied) acceptedNotShown(target.proposalId); }
+        catch {
+          endUndoDecision(target.proposalId);
+          if (applied) acceptedNotShown(target.proposalId);
+        }
         if (reopens) readAgain();
       } catch (error) {
         // The call ended by the cancel of its wait: the display is gone, and nothing of the page changes (#2188 rule 4).
@@ -1084,6 +1138,7 @@ export function BlockProposalDisplay({
         if (!applied) endHeld(token, target.proposalId);
         await acceptanceFailed(target.proposalId, click, opened.wait, () => acceptanceFailure(error));
       } finally {
+        if (!applied) endUndoDecision(target.proposalId);
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(applied);
         else endCall();
@@ -1165,8 +1220,10 @@ export function BlockProposalDisplay({
         notAccepted(proposalId, click, response);
         // Also when the reopen fails, the accepted Operations do not show from the reads before the Acceptance.
         // A failed reopen of a result that is not applied goes to the handler below, as on `main`.
+        if (!refresh) endUndoDecision(proposalId);
         try { if (refresh) await onAccepted(true, response, acceptedRemovals(proposalId, response.receipt)); }
         catch (error) {
+          endUndoDecision(proposalId);
           if (response.effect.kind !== "applied") throw error;
           acceptedNotShown(proposalId);
         } finally {
@@ -1181,6 +1238,7 @@ export function BlockProposalDisplay({
         await acceptanceFailed(proposalId, click, opened.wait, () => place === "card" ? acceptanceFailure(error)
           : "接受结果暂不可确认。请重试同一操作。");
       } finally {
+        if (!applied) endUndoDecision(proposalId);
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(applied);
         else endCall();
@@ -1415,7 +1473,7 @@ export function BlockProposalDisplay({
       arrival={arriving.input} initialSelection={arriving.initialSelection} focusPlace={arriving.place}
       marksLanding={false} onEditLimit={editorProps.onEditLimit} history={arriving.history}
       historyControls={editorProps.historyControls}
-      heldBlocks={arriving.input === undefined ? shownHeld.flatMap((item) => item.blocks) : []} />;
+      heldBlocks={arriving.input === undefined ? heldBlocks : []} />;
   }
   return (
     <>
@@ -1425,10 +1483,12 @@ export function BlockProposalDisplay({
           && (editorProps.arrival !== undefined || inputChecked || (locators.length === 0
             && recoveredProposalIds.length === 0 && writing?.projection.unsettled_intent_count === 0))}
         proposals={projections}
-        heldBlocks={shownHeld.flatMap((item) => item.blocks)}
+        heldBlocks={heldBlocks}
+        onUndoDecision={undoDecision}
         openCandidates={openCandidates}
         onCandidateSettled={(proposalId) => {
-          if (typeof proposalId === "string" && proposalId.length > 0) {
+          // The card of an Undo that already shows does not need the first read of its Proposal, so the editor takes input.
+          if (typeof proposalId === "string" && proposalId.length > 0 && writing?.undone === undefined) {
             setRecoveredProposalIds((current) => current.includes(proposalId)
               ? current : [...current, proposalId]);
           }

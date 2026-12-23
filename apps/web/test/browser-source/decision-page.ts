@@ -167,7 +167,10 @@ export function suggest(server: Server, fields: object) {
     server.moveBase(own);
     const sequence = !server.undoEdits ? {} : { author_action_sequence: server.act("acceptance", () => {
       for (const id of ids) ended.delete(id);
-      server.lists[CHAPTER] = list;
+      // The Undo opens the Proposal again in a new Revision (`proposal_placement.rs`).
+      edited = { revision: `018f0000-0000-7001-8000-0000002577${String(revisions += 1).padStart(2, "0")}`,
+        texts: edited?.texts ?? {} };
+      list = server.lists[CHAPTER] = edited.revision;
     }, prior) };
     return acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "applied", ...sequence,
       authoritative_commit_id: "018f0000-0000-7001-8000-000000256204",

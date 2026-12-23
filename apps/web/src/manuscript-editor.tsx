@@ -88,6 +88,8 @@ export interface ManuscriptEditorProps {
   history?: ChapterEditHistory | undefined;
   /** Gets the undo and the redo of this editor, for the ⋯ of the manuscript. */
   historyControls?: RefObject<HistoryControls | null> | undefined;
+  /** ⌘Z during an Acceptance of this Chapter (ADR 0153). False with none. */
+  onUndoDecision?: (() => boolean) | undefined;
   /** Reads the candidates again after an Author Undo. The promise ends when the page has them, or when a read failed. */
   onCandidateSettled?: (proposalId?: string) => Promise<void> | void;
   /** False while the page can miss an open candidate: the reads of the candidates run, or one failed. */
@@ -180,7 +182,7 @@ export function ManuscriptEditor({
   editable,
   writing,
   history, historyControls,
-  onCandidateSettled, candidatesRest, onUndoCurrentChapter, onUndoTree, undoOpens, commandRuns,
+  onUndoDecision, onCandidateSettled, candidatesRest, onUndoCurrentChapter, onUndoTree, undoOpens, commandRuns,
   focusProposal, focusPlace, onPlaceShown, marksLanding = true,
   onAcceptProposal,
   onRejectProposal,
@@ -279,6 +281,7 @@ export function ManuscriptEditor({
     selectedRef.current = selected;
   };
   const onHistoryKeyRef = useRef<(move: HistoryMove, repeat: boolean) => void>(() => {});
+  const runUndoRef = useRef<(current: EditorSessionWritingController) => void>(() => {});
   const referenceSourceRef = useRef(referenceSource);
   referenceSourceRef.current = referenceSource;
   // The draft references of this Chapter that the editor moves with the author edits.
@@ -450,6 +453,7 @@ export function ManuscriptEditor({
     focus: () => { editor?.view.focus(); },
   }));
   onHistoryKeyRef.current = (move, repeat) => {
+    if (move === "undo" && !repeat && arrivalRef.current === undefined && onUndoDecision?.() === true) return;
     if (editor === null || historyWaits()) return;
     const current = writingRef.current;
     // From an Author Undo to its result on the page, no other step moves: the next one can need that result. So each
@@ -461,7 +465,13 @@ export function ManuscriptEditor({
     if (history !== undefined && moveHistory(editor, history, move, rests)) return;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105). A held key stops here: each
     // Author Undo takes an earlier action of the Project back, which can be outside this text.
-    if (move === "redo" || repeat || current === undefined || arrivalRef.current !== undefined) return;
+    if (repeat || current === undefined || arrivalRef.current !== undefined) return;
+    // An Author Undo that already shows runs, and the next one needs its result.
+    if (current.snapshot().undone !== undefined) current.pressWaits(move === "undo" ? 1 : -1);
+    else if (move === "undo") runUndoRef.current(current);
+  };
+  runUndoRef.current = (current) => {
+    if (editor === null) return;
     const open = openCandidatesKey.getState(editor.state) ?? [];
     const free = observedBlocksRef.current.find((block) =>
       !open.some((candidate) => candidate.blockId === block.manuscript_block_id));
@@ -481,7 +491,12 @@ export function ManuscriptEditor({
       }
       onUndoCurrentChapterRef.current?.(outcome?.currentChapterId);
     });
+    // As after a step of the text, the author types on at the change.
+    if (current.snapshot().undone !== undefined) editor.view.focus();
   };
+  useEffect(() => {
+    if (editor !== null && arrival === undefined && writing?.undoAtOpen() === true) runUndoRef.current(writing);
+  }, [editor, writing, arrival]);
 
   // After a decision the focus is on the page body, and the author did not move it. So the Undo and Redo keys work
   // from each place of the workspace that is no text field (#2555).
@@ -754,6 +769,8 @@ export function ManuscriptEditor({
 
   const written = useSyncExternalStore(writing?.subscribe ?? ignoreChanges, () => writing?.snapshot());
   const inputAtRender = capturedInputRef.current;
+  const textGiven = written?.textsGiven ?? 0;
+  const textTakenRef = useRef(textGiven);
   useEffect(() => {
     if (editor === null || editor.view.composing || composingRef.current) return;
     const identityKey = blocks.map(blockForm).join(" ");
@@ -761,16 +778,17 @@ export function ManuscriptEditor({
     const renderedKey = rendered?.map(blockForm).join(" ");
     // Author input after this render is newer than these blocks. The render for that input does this check again.
     if (capturedInputRef.current === inputAtRender && (renderedKey !== identityKey || (rendered !== undefined
-      && !paragraphsEqual(rendered, blocks) && written?.projection.save_state === "saved"
-      && written.projection.unsettled_intent_count === 0))) {
+      && !paragraphsEqual(rendered, blocks) && (textTakenRef.current !== textGiven
+        || written?.projection.save_state === "saved" && written.projection.unsettled_intent_count === 0)))) {
       hydrateManuscriptBlocks(editor, blocks, rendered === undefined ? undefined : changedEnd(rendered, blocks),
-        written?.undoing);
+        written?.undoing === true || written?.undone !== undefined);
       projectBlockProposals(editor, cardsOf(proposals));
     }
+    textTakenRef.current = textGiven;
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)
       ?? blocks.map((block) => ({ ...block }));
     syncManuscriptSurface(editor.view.dom, observedBlocksRef.current);
-  }, [blocks.map((block) => `${blockForm(block)}:${block.text}`).join(" "),
+  }, [textGiven, blocks.map((block) => `${blockForm(block)}:${block.text}`).join(" "),
     written?.projection.save_state, editor, refusedCompositions]);
 
   useEffect(() => {
