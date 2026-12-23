@@ -241,6 +241,7 @@ class FunctionTests(unittest.TestCase):
 
     def test_each_browser_source_file_is_in_one_lane_also_a_new_file(self):
         module = runner_module()
+        module.BROWSER_SOURCE_SHARDS = 3
         separate = "journal-working-set.integration.test.ts"
         with tempfile.TemporaryDirectory(prefix="lanes-test-") as directory:
             files = Path(directory) / "apps/web/test/browser-source"
@@ -250,19 +251,24 @@ class FunctionTests(unittest.TestCase):
                 return {lane.name: [Path(argument).name for argument in lane.command if argument.endswith(".test.ts")]
                         for lane in module.browser_source_lanes(Path(directory))}
 
-            for name in ("a", "b", "c", "d"):
+            for name in ("a", "b"):
                 (files / f"{name}.test.ts").touch()
             with self.assertRaisesRegex(ValueError, "a separate file does not exist"):
                 lanes()
             (files / separate).touch()
+            # Fewer files than shards: no lane has no file.
+            self.assertEqual(lanes(), {"browser-journal-working-set": [separate], "browser-source-1": ["a.test.ts"],
+                                       "browser-source-2": ["b.test.ts"]})
+            for name in ("c", "d"):
+                (files / f"{name}.test.ts").touch()
             self.assertEqual(lanes(), {"browser-journal-working-set": [separate],
                                        "browser-source-1": ["a.test.ts", "d.test.ts"],
                                        "browser-source-2": ["b.test.ts"], "browser-source-3": ["c.test.ts"]})
             (files / "bb.test.ts").touch()
-            self.assertEqual(sorted(file for group in lanes().values() for file in group),
-                             sorted(file.name for file in files.iterdir()))
-            self.assertEqual({len(group) for name, group in lanes().items() if name.startswith("browser-source-")},
-                             {1, 2})
+            self.assertEqual(lanes(), {"browser-journal-working-set": [separate],
+                                       "browser-source-1": ["a.test.ts", "c.test.ts"],
+                                       "browser-source-2": ["b.test.ts", "d.test.ts"],
+                                       "browser-source-3": ["bb.test.ts"]})
 
     def test_the_project_scope_lanes_wait_for_the_build_lane(self):
         # The PostgreSQL shards come from the build lane. When the release package is up to date, a project-scope
