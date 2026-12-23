@@ -544,8 +544,11 @@ it("goes on to the text of the Chapter after 拒绝 of a candidate that the auth
     const text = third();
     await end(2);
     await applyTrustedInput({ operation: "insert_text", text: "abc" });
+    await allSaved(view);
+    const before = view.text();
     await view.caretInCandidate();
     await applyTrustedInput({ operation: "insert_text", text: "x" });
+    expect(view.text()).not.toBe(before);
     await allSaved(view);
     view.button()!.click();
     await expect.poll(() => view.fake.heldAnswers()).toBe(1);

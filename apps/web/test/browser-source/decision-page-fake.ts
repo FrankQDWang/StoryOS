@@ -247,13 +247,15 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       const applied = createAppliedAuthorEditResponse({ request: body, body: text, blocks, priorRevisionId: head,
         authoritativeRevisionId: revised, commandDigest: await digestApplyAuthorEdit(body), idempotencyKey: key });
       if (applied.effect.kind !== "authoritative_applied") throw new Error("not applied");
-      return jsonResponse({ ...applied,
-        schema_id: "storyos.command.apply-author-edit.response.v3",
-        editor_session_state: { editor_session, author_undo_frontier_sequence: "1", base_snapshot: { ...base,
-          snapshot_id: receiptOf(revised), authoritative_head_revision_id: revised,
-          project_activity_position: applied.effect.project_activity_position,
-          materialized_payload_digest: { ...base.materialized_payload_digest, value_hex_lowercase: await sha256(text) },
-          materialized_revision: applied.effect.authoritative_revision } } });
+      const state = { editor_session, author_undo_frontier_sequence: "1", base_snapshot: { ...base,
+        snapshot_id: receiptOf(revised), authoritative_head_revision_id: revised,
+        project_activity_position: applied.effect.project_activity_position,
+        materialized_payload_digest: { ...base.materialized_payload_digest, value_hex_lowercase: await sha256(text) },
+        materialized_revision: applied.effect.authoritative_revision } };
+      // The later reads of the Editor Session have the new base.
+      Object.assign(editorSession, state);
+      return jsonResponse({ ...applied, schema_id: "storyos.command.apply-author-edit.response.v3",
+        editor_session_state: state });
     }
     const edited = [current, ...others].find((item) => item.proposal_id === target?.proposal_id);
     const operation = edited?.operations.find((item) => item.operation_id === target?.operation_id);
@@ -273,7 +275,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     setCurrent({ ...edited, revision_id: revised, operations, candidate_text: operations[0]!.candidate_text,
       validation_receipt: { ...edited.validation_receipt, validation_receipt_id: receiptOf(revised) } });
     if (options.holdEdits === true) await new Promise<void>((resolve) => { holds.edits.push(resolve); });
-    const applied = createAppliedAuthorEditResponse({ request: body, receiptId: revised,
+    const applied = createAppliedAuthorEditResponse({ request: body, receiptId: revised, priorRevisionId: head,
       commandDigest: await digestApplyAuthorEdit(body), idempotencyKey: key });
     return jsonResponse({ ...applied, effect: { kind: "proposal_revised", proposal_revision_id: revised,
       author_action_sequence: "1" }, receipt: { ...applied.receipt, result: "proposal_revised", prior_heads: [head],
