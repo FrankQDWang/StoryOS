@@ -81,8 +81,11 @@ export interface ManuscriptEditorProps {
   /** The writing controller of the current-writer Editor Session. */
   writing?: EditorSessionWritingController | undefined;
   onCandidateSettled?: (proposalId?: string) => void;
-  /** Receives the Current Chapter after an Author Undo compensation, or `null` when the Project has no Chapter. */
-  onUndoCurrentChapter?: (chapterId: string | null) => void;
+  /**
+   * Receives the end of each Author Undo: the Current Chapter after a compensation, `null` when the Project has no
+   * Chapter, or `undefined` at each other end.
+   */
+  onUndoCurrentChapter?: (chapterId: string | null | undefined) => void;
   /** True while the page opens the Chapter that an Author Undo gave. No Author Undo starts then. */
   undoOpens?: (() => boolean) | undefined;
   /** An Author Undo reversed a command of the manuscript tree. */
@@ -395,7 +398,7 @@ export function ManuscriptEditor({
       if (outcome !== undefined && outcome.currentChapterId !== null) {
         onCandidateSettledRef.current?.(outcome.proposalId);
       }
-      if (outcome?.currentChapterId !== undefined) onUndoCurrentChapterRef.current?.(outcome.currentChapterId);
+      onUndoCurrentChapterRef.current?.(outcome?.currentChapterId);
     });
     return true;
   };

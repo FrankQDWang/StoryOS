@@ -1488,21 +1488,25 @@ function ProjectEditorView({
             });
           }}
           onUndoCurrentChapter={(chapterId) => {
+            const ended = () => {
+              // A new editor part ended this one. When this part stays, it goes on with its base.
+              const undone = undoOpensRef.current;
+              if (undone === undefined) return;
+              undoOpensRef.current = undefined;
+              if (undone.resumes) setReadOnly(false);
+              runWaiting();
+            };
             // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
-            if (chapterId === currentChapterId) return;
+            if (chapterId === undefined || chapterId === currentChapterId) {
+              ended();
+              return;
+            }
             undoOpensRef.current ??= { resumes: false };
             // The new editor shows before the flag ends, so no key reaches the earlier one after it.
             void (chapterId !== null ? reopen(chapterId) : openControlledProject({ baseUrl,
               projectId: state.project.project.project_id, fetchImpl, cryptoImpl }))
               .then((next) => { flushSync(() => { onReopened(next); }); })
-              .finally(() => {
-                // A new editor part ended this one. When this part stays, its base is the base of the reopen.
-                const undone = undoOpensRef.current;
-                if (undone === undefined) return;
-                undoOpensRef.current = undefined;
-                if (undone.resumes) setReadOnly(false);
-                runWaiting();
-              });
+              .finally(ended);
           }}
           onUndoTree={onUndoTree}
           undoOpens={() => undoOpensRef.current !== undefined}

@@ -417,6 +417,27 @@ it("runs a click that waited when the reopen after the Undo keeps the editor", a
     .toEqual([false, { title: "Chapter C", body: "Gamma", editable: true }]);
 });
 
+// Another tab removes Chapter B and puts it back during an Undo, so the base of the page is of Chapter A. The answer of
+// the next Undo names Chapter B, which the page shows, so no reopen follows it.
+it("takes input and a click again when the Undo gives the Chapter of the page", async () => {
+  const workspace = await afterSwitch();
+  const { server } = workspace;
+  server.undoAnswer = () => {
+    server.moveTo(CHAPTER);
+    server.moveSnapshot();
+    return { ...undoFixture, project: inProject(CHAPTER_B) };
+  };
+  const undone = () => [server.answered.filter((name) => name === UNDO).length, workspace.footer()];
+  await press();
+  await expect.poll(undone).toEqual([1, ""]);
+  server.undoAnswer = () => withNoRevision(CHAPTER_B);
+  await press();
+  await expect.poll(undone).toEqual([2, ""]);
+  await expect.poll(() => [workspace.shown().title, workspace.shown().editable]).toEqual(["Chapter B", true]);
+  await userEvent.click(workspace.button(CHAPTER_C));
+  await expect.poll(() => sent(workspace, SWITCH)).toBe(2);
+});
+
 // Another tab set Chapter A current after the letter. The Undo of the letter shows, and then the page opens Chapter A.
 it("shows the Undo of a letter before it opens the Chapter of another tab", async () => {
   const workspace = await afterSwitch();

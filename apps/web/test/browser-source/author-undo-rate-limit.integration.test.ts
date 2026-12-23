@@ -82,6 +82,9 @@ async function openUndoEditor() {
   const timers: Array<{ callback: () => void; timeout: number; cleared: boolean }> = [];
   const projections: PendingEditProjection[] = [];
   const failures: unknown[] = [];
+  // The work of a test in the task of an answer that leaves the Chapter, and each end of an Undo that the editor gives.
+  const leaves = { now: () => {} };
+  const ends: (string | null | undefined)[] = [];
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -90,6 +93,7 @@ async function openUndoEditor() {
   const open = (workspace: EditorReadyState) => {
     const controller = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
       onFailure: (error) => { failures.push(error); },
+      onUndoLeaves: () => { leaves.now(); },
       setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
       clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; } });
     controller.subscribe(() => { projections.push(controller.snapshot().projection); });
@@ -97,12 +101,13 @@ async function openUndoEditor() {
   };
   let writing = open(test.workspace);
   const props: Parameters<typeof ManuscriptEditor>[0] = { blocks: test.workspace.openedProjection.blocks, editable: true,
-    writing };
+    writing, onUndoCurrentChapter: (chapterId) => { ends.push(chapterId); } };
   await act(async () => { root.render(createElement(ManuscriptEditor, props)); });
   const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
   surface.focus();
   let unmounted = false;
   return {
+    leaves, ends, abandonUndo: () => { writing.abandonUndo(); },
     gates, responses, sessionRefreshRead, firstChallengeRead, refusedChallenges, surface, timers, projections, failures, undoChallengeKeys, undoKeys,
     pressUndo() { void writing.undo(); },
     // A new Editor Session workspace closes the controller of the earlier one, and that abandons its Undo.
@@ -270,6 +275,23 @@ it("starts no Retry-After wait for an abandoned Author Undo and accepts the next
       .toEqual({ retryTimers: 0, failures: [], saving: 0 });
     undo.pressUndo();
     await expect.poll(() => undo.undoChallengeKeys.length).toBe(2);
+  } finally {
+    await undo.close();
+  }
+});
+
+// The caller stops the input at the answer, so it needs the end of each Undo, also of an abandoned one.
+it("gives the end of an Undo that is abandoned after its answer left the Chapter", async () => {
+  const undo = await openUndoEditor();
+  try {
+    undo.refusedChallenges.clear();
+    const { authoritative_revision: _none, authoritative_commit_id: _commit, ...effect } = undoFixture.effect;
+    undo.responses.undo = { ...undoFixture, effect };
+    undo.leaves.now = undo.abandonUndo;
+    focusManuscriptEnd(undo.surface, window);
+    await applyTrustedInput({ operation: "undo_latest_author_action" });
+    await expect.poll(() => undo.ends).toEqual([undefined]);
+    expect(undo.failures).toEqual([]);
   } finally {
     await undo.close();
   }
