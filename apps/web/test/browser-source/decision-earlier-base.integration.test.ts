@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { page as browserPage, userEvent } from "vitest/browser";
 
 import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -12,6 +12,10 @@ import { CHAPTER, jsonResponse } from "./scenario.ts";
 // opens at the base of its Editor Session, and only the retry of the decision settles it.
 
 useDecisionPage();
+// The end of the later text is in the view, so a click reaches it.
+const { innerWidth: width, innerHeight: height } = window;
+beforeAll(async () => { await browserPage.viewport(1_200, 860); });
+afterAll(async () => { await browserPage.viewport(width, height); });
 const CONTROLS = ["accept", "reject", "withdraw"] as const;
 const RETRY = { accept: "重试接受", reject: "重试拒绝", withdraw: "重试撤回" };
 const PROJECT_READ = `GET ${P}`;
@@ -46,46 +50,84 @@ const waits = (workspace: Workspace, control: Control) => ({ title: workspace.sh
   editable: workspace.shown().editable, retry: buttons(RETRY[control], "status line").length });
 const waiting = (control: Control, first = "Base") => ({ title: "Chapter A", body: `${first}\nSecond\nThird`,
   editable: control === "withdraw", retry: 1 });
-/** Types in the second paragraph. The Server gets the text beside the text of the other tab. */
-async function saves(workspace: Workspace, first: string) {
-  await expect.poll(() => page(workspace)).toEqual(READY);
-  await applyTrustedInput({ operation: "click_block_end", block: 1 });
+const CONFLICT = "候选文字的恢复材料冲突，正文保持不变。";
+/** The one sentence of a decision that did not apply, for the candidate that comes back. */
+const NOT_APPLIED = { accept: "正文已变化，候选文字尚未接受。", reject: "正文已变化，拒绝结果请检查。",
+  withdraw: `${CONFLICT}正文已变化，撤回未完成。` };
+const sentences = () => [...document.querySelectorAll("[data-proposal-decision]")].map((status) => status.textContent);
+/** The page as after an ordinary load: the later text, and the candidate with its sentence when the decision did not apply. */
+const opened = (workspace: Workspace) => ({ title: workspace.shown().title, body: workspace.shown().body, cards: cards(),
+  sentences: sentences(), ...page(workspace) });
+const after = (control: Control, applied: boolean) => ({ title: "Chapter A",
+  body: `${applied && control === "accept" ? "First new." : "Base"}\nSecond\nThird elsewhere`,
+  cards: applied ? [] : [FIRST_PART.operation_id], sentences: applied ? [] : [NOT_APPLIED[control]], ...READY });
+const type = async (block: number) => {
+  await applyTrustedInput({ operation: "click_block_end", block });
   await userEvent.keyboard("w");
-  const text = `${first}\nSecondw\nThird elsewhere`;
+};
+
+const PLACES = CONTROLS.flatMap((control) => [[control, "did not get", false], [control, "applied", true]] as const);
+
+it.each(PLACES)("opens the page again when the retry settles %s that the Server %s", async (control, _place, received) => {
+  const { workspace, find } = await lost(control, received);
+  elsewhere(workspace);
+  find();
+  // An applied Acceptance moved the base of its Session.
+  const shown = waiting(control, received && control === "accept" ? "First new." : "Base");
+  await workspace.reload();
+  await expect.poll(() => waits(workspace, control)).toEqual(shown);
+  // Also at each later load.
+  await workspace.reload();
+  await expect.poll(() => waits(workspace, control)).toEqual(shown);
+  if (control !== "withdraw") {
+    await userEvent.click(workspace.button(CHAPTER_B));
+    await expect.poll(() => workspace.shown().alert).toBe("无法切换章节：请先重试未确认的操作。");
+  }
+  await retry(control);
+  await expect.poll(() => opened(workspace)).toEqual(after(control, received));
+  // A letter in the paragraph that the other tab changed keeps the text of that tab.
+  await type(2);
+  const text = `${after(control, received).body}w`;
   await expect.poll(() => workspace.server.texts[CHAPTER]!.body, { timeout: 5_000 }).toBe(text);
   await expect.poll(() => [workspace.shown().body, page(workspace)]).toEqual([text, READY]);
-}
+  if (!received) {
+    // The candidate takes the decision again.
+    await click(`[data-proposal-${control}]`);
+    await expect.poll(() => cards()).toEqual([]);
+    await expect.poll(() => page(workspace)).toEqual(READY);
+    expect(workspace.shown().body.split("\n")[0]).toBe(control === "accept" ? "First new." : "Base");
+  }
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => [workspace.shown().title, page(workspace)]).toEqual(["Chapter B", READY]);
+});
 
-it.each(CONTROLS.flatMap((control) => [[control, "did not get", false], [control, "applied", true]] as const))(
-  "shows the retry of %s that the Server %s, and the retry gives a page that takes input", async (control, _place, received) => {
+it.each(PLACES)("keeps the author in the Chapter after the retry of %s that the Server %s when another tab set Chapter B current",
+  async (control, _place, received) => {
     const { workspace, find } = await lost(control, received);
     elsewhere(workspace);
+    workspace.server.moveTo(CHAPTER_B);
     find();
-    const first = control === "accept" ? "First new." : "Base";
-    // An applied Acceptance moved the base of its Session.
-    const shown = waiting(control, received ? first : "Base");
     await workspace.reload();
-    await expect.poll(() => waits(workspace, control)).toEqual(shown);
-    // Also at each later load.
-    await workspace.reload();
-    await expect.poll(() => waits(workspace, control)).toEqual(shown);
-    if (control !== "withdraw") {
-      await userEvent.click(workspace.button(CHAPTER_B));
-      await expect.poll(() => workspace.shown().alert).toBe("无法切换章节：请先重试未确认的操作。");
-    }
+    await expect.poll(() => waits(workspace, control).retry).toBe(1);
+    expect([workspace.shown().title, sends(workspace, SWITCH)]).toEqual(["Chapter A", 0]);
     await retry(control);
-    // A Rejection and a Withdrawal that the Server did not get have a conflict with the later Revision.
-    if (!received && control !== "accept") {
-      await expect.poll(() => [cards(), workspace.shown().body])
-        .toEqual([[FIRST_PART.operation_id], "Base\nSecond\nThird elsewhere"]);
-      await expect.poll(() => document.querySelector(`[data-proposal-${control}]:not(:disabled)`)).not.toBeNull();
-      return expect(page(workspace)).toEqual(READY);
+    await expect.poll(() => opened(workspace)).toEqual(after(control, received));
+    // The retry is the later action of the author, so its Chapter is the Current Chapter again (ADR 0107).
+    expect(sends(workspace, SWITCH)).toBe(1);
+    // Each later switch expects the true Current Chapter.
+    for (const [chapter, title] of [[CHAPTER_B, "Chapter B"], [CHAPTER, "Chapter A"]] as const) {
+      await userEvent.click(workspace.button(chapter));
+      await expect.poll(() => [workspace.shown().title, workspace.shown().alert, page(workspace)])
+        .toEqual([title, undefined, READY]);
     }
-    await saves(workspace, first);
-    expect(cards()).toEqual([]);
-    await userEvent.click(workspace.button(CHAPTER_B));
-    await expect.poll(() => [workspace.shown().title, page(workspace)]).toEqual(["Chapter B", READY]);
   });
+
+it.each(["accept", "reject"] as const)("gives the sentence of %s on a later text also in a page that stayed open", async (control) => {
+  const workspace = await open(ONE, (server) => { server.sessionBases = true; });
+  elsewhere(workspace);
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => opened(workspace)).toEqual(after(control, false));
+});
 
 it.each(CONTROLS)("shows the retry of %s in a new tab after the author closed the tab", async (control) => {
   const { workspace, find } = await lost(control, false);
@@ -148,10 +190,8 @@ it.each(CONTROLS)("ends %s whose Challenge ended, and the page takes input", asy
     await retry(control);
     await expect.poll(() => new Set(keys).size).toBe(2);
   }
-  // A Rejection does not open the Project again, so its text catches up at the next save, as in each tab.
   await expect.poll(() => [workspace.shown().body, page(workspace), cards()])
-    .toEqual([`Base\nSecond\nThird${control === "reject" ? "" : " elsewhere"}`, READY, [FIRST_PART.operation_id]]);
-  if (control === "reject") await saves(workspace, "Base");
+    .toEqual(["Base\nSecond\nThird elsewhere", READY, [FIRST_PART.operation_id]]);
 });
 
 it.each([false, true])("keeps the text beside an open Withdrawal, and the retry saves it: applied %s", async (received) => {

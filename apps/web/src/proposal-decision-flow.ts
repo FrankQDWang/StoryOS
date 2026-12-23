@@ -15,6 +15,7 @@ import { createFlight, decisionInput, decisionMembers, decisionPrefix, decisionR
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import type { EditorReadyState } from "./editor-types.ts";
+import { commandRefusalCode } from "./refused-command.ts";
 
 /** The lock of the decisions of one Proposal in one Journal partition. Accept, Reject, and Withdraw share it. */
 export function decisionLockName(workspace: EditorReadyState, proposalId: string): string {
@@ -34,10 +35,15 @@ export type PageDecisionCall = { readonly proposalId: string;
  * the next Challenge request starts. The flow sets `cancelled` when the call ends by the cancel of `admission`, so the
  * display reads that mark and not the value that the call threw (#2188 rule 4). `released` tells that no
  * Chapter switch is refused for the call from now on: an Acceptance or a Rejection ended, or a Withdrawal has its stored
- * record (#2541, #2562).
+ * record (#2541, #2562). The flow sets `limited` when the time limit of a request of the call ended that request, and
+ * `notApplied` when an error answer settled the decision as not applied (#2562).
  */
 export type DecisionWait = { admission: ChallengeAdmissionWait; waiting?: (on: boolean) => void; released?: () => void;
-  cancelled?: true };
+  cancelled?: true; limited?: true; notApplied?: NotApplied };
+type NotApplied = "challenge" | "later_revision";
+/** The `fetch` of the requests of one decision call, with the time limit of each request. */
+export const decisionFetch = (fetchImpl: typeof fetch, limitMs: number, wait: DecisionWait | undefined) =>
+  limitedFetch(fetchImpl, limitMs, () => { if (wait !== undefined) wait.limited = true; });
 /** The display cancelled the wait of the call. The call sent nothing more and wrote nothing (#2188 rule 4). */
 export class DecisionWaitCancelled extends Error {
   constructor() { super("The wait of the decision was cancelled"); }
@@ -333,8 +339,8 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   const projectId = partition.project_scope.project_id;
   if (flight.nonce === undefined) {
     const stored = flight;
-    const challenge = await decisionChallenge(target.wait, limitedFetch(target.fetchImpl, limit), (fetchImpl) =>
-      createProjectCommandChallenge({
+    const limited = decisionFetch(target.fetchImpl, limit, target.wait);
+    const challenge = await decisionChallenge(target.wait, limited, (fetchImpl) => createProjectCommandChallenge({
       baseUrl: target.baseUrl,
       projectId,
       fetchImpl,
@@ -354,7 +360,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   const submit = async (limitMs: number) => {
     const attempt = await beginAcceptanceAttempt(workspace, frozen);
     // The mark of a rejection of the `fetch` of the command: no response came (change 3).
-    const send = limitedFetch(target.fetchImpl, limitMs);
+    const send = decisionFetch(target.fetchImpl, limitMs, target.wait);
     const fetchImpl: typeof fetch = async (input, init) => {
       try { return await send(input, init); } catch (value) { throw new FetchRejection(value); }
     };
@@ -371,15 +377,18 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       }
       if (error instanceof StoryOSProtocolError && error.code === "command_http_error") {
         const refusal = await kind.refusal?.(target, frozen, error);
-        // `challenge_invalid` proves that the request did nothing, on each attempt (#2183). The other typed problems
-        // settle only attempt 1. Each other HTTP error answer proves nothing: the flight stays, and a later call sends
-        // the same command again (#2186).
+        // The causes of `decisionNotApplied` prove on each attempt that the command did nothing. The other typed
+        // problems settle only attempt 1. Each other HTTP error answer proves nothing: the flight stays, and a later
+        // call sends the same command again (#2186).
         const parsed = parsePreAdmissionAcceptanceProblem(error.status ?? 0, error.responseBody ?? "");
-        const problem = attempt.ordinal === 1 || parsed?.code === "challenge_invalid" ? parsed : undefined;
+        const notApplied = decisionNotApplied(kind.command, error);
+        const problem = notApplied !== undefined
+          || (attempt.ordinal === 1 && parsed?.code !== "idempotency_binding_conflict") ? parsed : undefined;
         if (refusal !== undefined) {
           await writeFlight(workspace.database, frozen, { kind: "refused", refusal });
         } else if (problem !== undefined) {
           await writeFlight(workspace.database, frozen, { kind: "pre_admission_problem", problem });
+          if (notApplied !== undefined && target.wait !== undefined) target.wait.notApplied = notApplied;
         } else {
           await writeFlight(workspace.database, { ...frozen, settlement: "delivery_unknown" });
         }
@@ -433,6 +442,18 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   }
 }
 
+/**
+ * The cause of an error answer that proves on each attempt that the command did not apply, or `undefined`: its Command
+ * Challenge ended (#2183), or, for an Acceptance, the Chapter has a later Revision than the command expects. The Server
+ * then rolls the command back and stores no result, and the command can never apply (#2562). A Rejection on a later
+ * Revision has a stored conflict and not that error.
+ */
+function decisionNotApplied(command: DecisionFlight["command_kind"], error: unknown): NotApplied | undefined {
+  const code = commandRefusalCode(error);
+  return code === "challenge_invalid" ? "challenge"
+    : code === "idempotency_binding_conflict" && command === "acceptProposal" ? "later_revision" : undefined;
+}
+
 function nonEmpty(value: unknown): boolean {
   return typeof value === "string" && value.length > 0;
 }
@@ -442,7 +463,8 @@ async function recordedRefusal(target: DecisionTarget, flight: DecisionFlight,
   if (error.status !== 409 && error.status !== 422) return undefined;
   const input = decisionInput(flight);
   try {
-    const inspected = await getProposal({ baseUrl: target.baseUrl, fetchImpl: target.fetchImpl,
+    const inspected = await getProposal({ baseUrl: target.baseUrl,
+      fetchImpl: decisionFetch(target.fetchImpl, DECISION_SEND_LIMIT_MS, target.wait),
       projectId: flight.project_scope.project_id, proposalId: flight.proposalId });
     const refusal = inspected.proposal.latest_acceptance_refusal;
     return inspected.project_scope.owner_user_id === flight.project_scope.owner_user_id

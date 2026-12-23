@@ -23,7 +23,8 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { acceptedProjectState } from "./editor-session.ts";
+import { stoppedFetch } from "./decision-request-limit.ts";
+import { acceptedProjectState, hasStoredDecision } from "./editor-session.ts";
 import {
   CHAPTER_SWITCH_WAITING_SENTENCE,
   chapterSwitchRecoveryMessage,
@@ -55,7 +56,7 @@ import { fieldsOf, useProjectFields } from "./project-fields.ts";
 import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
-import type { ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
+import type { DecisionSentenceStore, ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
 import type { ReplacedVersionsSource } from "./replaced-answer-candidates.ts";
 import { createOwnedChapter } from "./create-chapter.ts";
 import { createOwnedVolume } from "./create-volume.ts";
@@ -193,6 +194,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   placeStore: { current: SearchPlace | undefined };
   /** The sentence that the next editor part shows: of an Author Undo that changed nothing, before a catch-up. */
   sentenceStore: { current: string | undefined };
+  /** The sentence of a decision that did not apply, for the new editor part of the reopen after it (#2562). */
+  decisionSentenceStore: DecisionSentenceStore;
   /** The place of the tab in the Project Activity stream. It stays through the change of the editor part. */
   activityStore: { current: ActivityTabPosition | undefined };
   /** The request record of the assistant panel, for the candidates that a 重新生成 takes away. */
@@ -269,6 +272,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const waitingStore = useRef<WaitingSelection | undefined>(undefined);
   const placeStore = useRef<SearchPlace | undefined>(undefined);
   const sentenceStore = useRef<string | undefined>(undefined);
+  const decisionSentenceStore: DecisionSentenceStore = useRef(undefined);
   const activityStore = useRef<ActivityTabPosition | undefined>(undefined);
   // The start of the read of an open is not known here, so the open writes only a copy that does not exist.
   useEffect(() => {
@@ -446,6 +450,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         waitingStore={waitingStore}
         placeStore={placeStore}
         sentenceStore={sentenceStore}
+        decisionSentenceStore={decisionSentenceStore}
         activityStore={activityStore}
         requestRecord={requestRecord}
         onUndoTree={readTree}
@@ -461,7 +466,8 @@ function ProjectEditorView({
   onDecisionPhase, decisionCalls, onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
-  handOverStore, caretStore, waitingStore, placeStore, sentenceStore, activityStore, requestRecord,
+  handOverStore, caretStore, waitingStore, placeStore, sentenceStore, decisionSentenceStore, activityStore,
+  requestRecord,
 }: ProjectEditorViewProps) {
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
   const switchGenerationRef = useRef(0);
@@ -716,8 +722,10 @@ function ProjectEditorView({
   const keptRef = useRef<readonly ManuscriptParagraph[]>(undefined);
   const undoSentenceRef = useRef<string>(undefined);
   undoSentenceRef.current = switchRecovery === AUTHOR_UNDO_UNCHANGED_MESSAGE ? switchRecovery : undefined;
-  const reopenWith = async (shown: readonly ManuscriptParagraph[], read: GetChapterResponse | undefined) => {
-    const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, shown, chapter: read });
+  const reopenWith = async (shown: readonly ManuscriptParagraph[], read: GetChapterResponse | undefined,
+    keepChapter?: true) => {
+    const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, shown, chapter: read,
+      keepChapter });
     if (next.kind === "chapter-kept") keptRef.current = shown;
     else {
       // The new editor of the same Chapter selects a place that this editor did not select, on the later Revision.
@@ -729,7 +737,7 @@ function ProjectEditorView({
       onReopened(next);
     }
   };
-  const catchUp = (chapter?: GetChapterResponse) => {
+  const catchUp = (chapter?: GetChapterResponse, keepChapter?: true) => {
     if (catchingUpRef.current || writing === undefined) return;
     catchingUpRef.current = true;
     const front = frontReadRef.current;
@@ -742,9 +750,12 @@ function ProjectEditorView({
       const read = chapter ?? await front;
       const shown = writing.snapshot().projection.blocks;
       writing.close();
-      await reopenWith(shown, read);
+      await reopenWith(shown, read, keepChapter);
     })();
   };
+  /** Whether each decision of a page that opened for one is settled: then the page opens again (#2562). */
+  const decisionSettled = async () => state.atDecision === true && state.editor.kind === "editor-ready"
+    && !await hasStoredDecision(state.editor);
   // A structural command in flight catches up when its quiet step refuses with `earlier_base`.
   onEarlierBaseRef.current = () => {
     if (!structureInFlightRef.current) catchUp();
@@ -1479,13 +1490,20 @@ function ProjectEditorView({
             || (pending !== null
               && pending.body === savedRevision.body
               && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
-          onDecisionEnd={copies.proposalsChanged}
+          sentenceStore={decisionSentenceStore}
+          onDecisionEnd={() => {
+            copies.proposalsChanged();
+            // The author stays in this Chapter, and the text that is not saved goes to the later Revision (ADR 0107).
+            void decisionSettled().then((settled) => { if (settled) catchUp(undefined, true); }, () => {});
+          }}
           shownWork={shownWork}
           decisionCall={decisionCall}
           onDecisionPhase={onDecisionPhase}
           decisionCalls={decisionCalls}
           challengeTimers={writingTimers}
-          onAccepted={async (settled, accepted, removed) => {
+          onAccepted={async (settled, accepted, removed, limit) => {
+            // The end of the decision opens this page again.
+            if (await decisionSettled()) return;
             // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
             // Editor Session (ADR 0106). A decision with no settled response opens the Project with each check of the
             // first open.
@@ -1496,8 +1514,11 @@ function ProjectEditorView({
             const given = removalCaret === undefined ? undefined
               : { chapterId: selectedChapter.chapter.chapter_id, accepted: removalCaret };
             await reopenWithCaret(caretStore, given, async () => {
-              onReopened(installed ?? await (settled ? reopen() : openControlledProject({ baseUrl,
-                projectId: state.project.project.project_id, fetchImpl, cryptoImpl })));
+              const read = limit === undefined ? fetchImpl : stoppedFetch(fetchImpl, limit);
+              const next = installed ?? await (settled ? reopenControlledProject({ baseUrl, fetchImpl: read, cryptoImpl,
+                opened }) : openControlledProject({ baseUrl, projectId: state.project.project.project_id,
+                fetchImpl: read, cryptoImpl }));
+              if (limit?.aborted !== true) onReopened(next);
             });
           }}
           onUndoCurrentChapter={(chapterId) => {

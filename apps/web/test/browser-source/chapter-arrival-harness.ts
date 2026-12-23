@@ -182,7 +182,7 @@ export function arrivalServer() {
     routes: new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>(),
     /** The fields of the research sources of `run`, in the form of its golden wire file; else the read finds none. */
     sources: undefined as object | undefined,
-    /** The requests that get no answer, also not later: the Server drops the work of a request that the page ended. */
+    /** The requests that get no answer, also not later: the Server can drop the work of a request that the page ended. */
     silent: undefined as ((name: string) => boolean) | undefined,
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
@@ -677,7 +677,11 @@ export function arrivalServer() {
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     server.requests.push(name);
-    if (server.silent?.(name) === true) await new Promise(() => {});
+    if (server.silent?.(name) === true) {
+      // A request of no known route is unexpected also here. A route of `routes` can have an effect, so it does not run.
+      if (!server.routes.has(name)) await answer(name, init);
+      await new Promise(() => {});
+    }
     if (holding.delete(name)) await wait(name);
     if (name === SWITCH && server.unreachableSwitch > 0) {
       server.unreachableSwitch -= 1;

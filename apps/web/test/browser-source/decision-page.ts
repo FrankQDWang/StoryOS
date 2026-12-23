@@ -59,8 +59,10 @@ export const lostAnswer = () => { throw new TypeError("Failed to fetch"); };
  * The open Proposal of Chapter A, and its decisions as on the Server (crates/storyos-adapter-postgres/src:
  * accept_proposal.rs, reject_proposal_operations.rs, withdraw_proposal.rs): a decision settles only its Operations and
  * keeps the Proposal Revision, and the list has the Proposal while an Operation is pending. A repeat with the same
- * idempotency key gets the stored answer. An Acceptance applies on a later Chapter Head, and a Rejection or a Withdrawal
- * has a conflict there (`reject_proposal_operations.rs` and `withdraw_proposal.rs` of crates/storyos-core/src).
+ * idempotency key gets the stored answer. On a later Chapter Head, a Rejection or a Withdrawal has a stored conflict
+ * (`reject_proposal_operations.rs` and `withdraw_proposal.rs` of crates/storyos-core/src). An Acceptance has HTTP 409 there
+ * at each send, and nothing is stored (`an_acceptance_that_expects_an_earlier_head_applies_nothing_at_each_use` of
+ * crates/storyos-adapter-postgres/src/command_sequence_tests/acceptance_tests.rs), after its refusals of the Core.
  */
 export function suggest(server: Server, fields: object) {
   suggestBlockEdit(server, fields);
@@ -77,10 +79,14 @@ export function suggest(server: Server, fields: object) {
       operation_resolution: operations[0]!.resolution, reservation_state: operations[0]!.reservation_state } };
   };
   const replies = new Map<string, object>();
-  const command = (name: string, decided: (body: string, key: string) => Promise<object>) => {
+  const command = (name: string, decided: (body: string, key: string) => Promise<object | Response>) => {
     server.routes.set(name, async (init) => {
       const key = keyOf(init);
-      if (!replies.has(key)) replies.set(key, await decided(String(init?.body), key));
+      if (!replies.has(key)) {
+        const reply = await decided(String(init?.body), key);
+        if (reply instanceof Response) return reply;
+        replies.set(key, reply);
+      }
       return jsonResponse(replies.get(key)!);
     });
   };
@@ -111,10 +117,15 @@ export function suggest(server: Server, fields: object) {
     return answer;
   });
   command(ROUTES.accept, async (body, key) => {
-    const { selected_operation_ids: ids, editor_session_id: own } = (JSON.parse(body) as AcceptProposalRequest).accept_proposal_input;
+    const { selected_operation_ids: ids, editor_session_id: own, expected_authoritative_revision_id: expected }
+      = (JSON.parse(body) as AcceptProposalRequest).accept_proposal_input;
     const selected = (await proposal()).proposal.operations.filter((item) => ids.includes(item.operation_id));
     if (selected.some((item) => item.resolution !== "pending")) {
       return acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "refused", reason: "operation_not_pending" });
+    }
+    if (expected !== server.texts[CHAPTER]!.revision) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",
+        message: "The Acceptance binding conflicts." }, 409);
     }
     await settle(ids, "applied");
     server.editElsewhere(CHAPTER);

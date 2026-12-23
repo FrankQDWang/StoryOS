@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { CHAPTER_B } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, READY, RECOVERY, ROUTES, buttons, cards, click, keyOf, lostAnswer, open, page, reroute,
+import { FIRST_PART, ONE, PROPOSAL_READ, READY, RECOVERY, ROUTES, buttons, cards, click, keyOf, lostAnswer, open, page, reroute,
   useDecisionPage, type Workspace } from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
 
@@ -12,6 +12,7 @@ import { CHAPTER } from "./scenario.ts";
 useDecisionPage();
 const WAITS = "撤回结果尚未确认。请重试同一操作。重试撤回";
 const RECEIVED = [{ received: true, place: "applied" }, { received: false, place: "did not get" }];
+const CONFLICT = "候选文字的恢复材料冲突，正文保持不变。";
 /** Each sentence of a Proposal on the page. */
 const sentences = () => [...document.querySelectorAll("[data-proposal-decision]")].map((status) => status.textContent);
 const retries = () => ({ card: buttons("重试撤回", "card").length, line: buttons("重试撤回", "status line").length });
@@ -55,8 +56,8 @@ it.each(RECEIVED)(
       expect(workspace.shown().body).toBe("Base\nSecond\nThirdw");
     } else {
       // The save made a later Revision, so the Withdrawal has a conflict. The next click is a new Withdrawal.
-      await expect.poll(() => [cards(), page(workspace), retries()])
-        .toEqual([[FIRST_PART.operation_id], READY, { card: 0, line: 0 }]);
+      await expect.poll(() => [cards(), shown(workspace)]).toEqual([[FIRST_PART.operation_id],
+        { sentences: [`${CONFLICT}正文已变化，撤回未完成。`], retries: { card: 0, line: 0 }, page: READY }]);
       await click("[data-proposal-withdraw]");
       await expect.poll(() => ({ ...shown(workspace), cards: cards() })).toEqual(SETTLED);
     }
@@ -67,12 +68,15 @@ it.each(RECEIVED)(
 it.each(RECEIVED)(
   "shows the retry of a Withdrawal that the Server $place in another Chapter, which takes input", async ({ received }) => {
     const { workspace, sent, find } = await lost(received);
+    // The retry and the input need no read of the Proposal.
+    workspace.server.silent = (name) => name === PROPOSAL_READ;
     await userEvent.click(workspace.button(CHAPTER_B));
     await expect.poll(() => [workspace.shown().title, shown(workspace), cards()]).toEqual(["Chapter B", WAITING, []]);
     await type(0);
     await expect.poll(() => workspace.server.texts[CHAPTER_B]!.body).toBe("Betaw");
     await expect.poll(() => shown(workspace)).toEqual(WAITING);
     find();
+    workspace.server.silent = undefined;
     await retry();
     await expect.poll(() => ({ ...shown(workspace), cards: cards() })).toEqual(SETTLED);
     expect([workspace.shown().title, workspace.shown().body, sent[1] === sent[0]]).toEqual(["Chapter B", "Betaw", true]);

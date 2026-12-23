@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
 import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, READY, RECOVERY, ROUTES, buttons, cards, click, count, open, page, reroute, sends, takesInput,
+import { FIRST_PART, ONE, READY, RECOVERY, ROUTES, buttons, cards, click, count, lostAnswer, open, page, reroute, sends, takesInput,
   useDecisionPage, type Control, type Workspace } from "./decision-page.ts";
 
 // Issue 2562, row 12: the Server gives no answer to a decision. The page ends each request after its limit.
@@ -34,14 +34,14 @@ function shortLimits() {
 }
 afterEach(() => { vi.restoreAllMocks(); });
 const start = (control: Control) => open(control === "withdraw" ? { ...ONE, ...RECOVERY } : ONE);
-/** The page after the limits: the candidate is back, and the author can press the retry. */
+/** The page after the limits: the candidate is back, and the author can press the retry. The state is as after a lost answer. */
 const expected = (control: Control) => ({ cards: [FIRST_PART.operation_id], retries: control === "withdraw" ? [0, 1] : [1, 1],
   // A Withdrawal does not stop the input, as at a lost answer.
-  sentence: true, editable: control === "withdraw" });
+  sentence: true, editable: control === "withdraw", save: control === "withdraw" ? "saved" : "needs_attention" });
 const shows = (workspace: Workspace, control: Control) => ({ cards: cards(),
   retries: [buttons(RETRY[control], "card").length, buttons(RETRY[control], "status line").length],
   sentence: SENTENCE[control].test(document.querySelector(".editor-panel")!.textContent),
-  editable: workspace.shown().editable });
+  editable: workspace.shown().editable, save: workspace.saveState() });
 const retry = (control: Control) => userEvent.click(buttons(RETRY[control], "status line")[0]!);
 
 it.each(CONTROLS.flatMap((control) => (["the Challenge", "the command"] as const).map((place) => [control, place] as const)))(
@@ -140,17 +140,44 @@ it.each(CONTROLS)("ends %s when its answer starts and does not end", async (cont
   const workspace = await start(control);
   let stops = true;
   reroute(workspace.server, ROUTES[control], (before, init) => stops ? new Response(new ReadableStream({
-    // As a browser does, the end of the request ends the read of its body.
-    start(body) {
-      body.enqueue(new TextEncoder().encode("{"));
-      const signal = init?.signal;
-      signal?.addEventListener("abort", () => { body.error(signal.reason); });
-    } }), { headers: { "content-type": "application/json" } }) : before(init));
+    start(body) { body.enqueue(new TextEncoder().encode("{")); } }),
+  { headers: { "content-type": "application/json" } }) : before(init));
   shortLimits();
   await click(`[data-proposal-${control}]`);
   await expect.poll(() => shows(workspace, control)).toEqual(expected(control));
   expect(sends(workspace, ROUTES[control])).toBe(SENDS[control]);
   stops = false;
+  await retry(control);
+  await takesInput(workspace);
+});
+
+it.each(["accept", "reject"] as const)("does not open the Project again when %s has no answer and then no connection", async (control) => {
+  const workspace = await start(control);
+  const { server } = workspace;
+  let sent = 0;
+  reroute(server, ROUTES[control], () => { sent += 1; return sent === 1 ? new Promise(() => {}) : lostAnswer(); });
+  shortLimits();
+  // The reopen would wait for this read.
+  server.silent = (name) => name === PROJECT_READ;
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => sent).toBe(2);
+  await expect.poll(() => shows(workspace, control)).toEqual(expected(control));
+  expect(sends(workspace, PROJECT_READ)).toBe(1);
+});
+
+it.each(["accept", "reject"] as const)("shows the retry of %s after a lost connection when the reopen gets no answer", async (control) => {
+  const workspace = await start(control);
+  const { server } = workspace;
+  let loses = true;
+  reroute(server, ROUTES[control], (before, init) => loses ? lostAnswer() : before(init));
+  shortLimits();
+  server.silent = (name) => name === PROJECT_READ;
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => sends(workspace, PROJECT_READ)).toBe(2);
+  await expect.poll(() => shows(workspace, control)).toEqual(expected(control));
+  // The open that ended changes nothing later, and the retry does its work.
+  server.silent = undefined;
+  loses = false;
   await retry(control);
   await takesInput(workspace);
 });

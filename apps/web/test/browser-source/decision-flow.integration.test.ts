@@ -78,7 +78,9 @@ const problemBody = (code: string, word = "Acceptance") => JSON.stringify({ sche
 const SERVER_ANSWERS: Record<"409 binding" | "400" | "502 proxy", [number, (word: string) => string, string]> = {
   // A resend while the first send is admitted and not settled (crates/storyos-adapter-postgres/src/lib.rs:396,
   // crates/storyos-adapter-postgres/src/command_sequence/settle.rs:80-82, crates/storyos-server/src/
-  // command_admission.rs:499-502, lib.rs:961-971).
+  // command_admission.rs:499-502, lib.rs:961-971). An Acceptance has no such state: its Challenge, its Admission, and its
+  // Receipt are one transaction (accept_proposal.rs, `settle_project_command`), so this answer proves that it did not
+  // apply (#2562).
   "409 binding": [409, (word) => JSON.stringify({ schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",
     message: `The ${word} binding conflicts.` }), "application/json"],
   // crates/storyos-server/src/lib.rs:878-884.
@@ -323,7 +325,7 @@ async function stored(workspace: EditorReadyState, kind: Kind): Promise<string[]
     requestResult(transaction.objectStore("transport_attempts").getAll()) as Promise<Attempt[]>]);
   const flights = metadata.filter((row) => typeof row.journal_submission_group_id === "string");
   const problemText = (problem: Problem) => {
-    const known = Object.values(PROBLEMS).some(([status, code]) => status === problem.status
+    const known = problem.responseBody === SERVER_ANSWERS["409 binding"][1]("Acceptance") || Object.values(PROBLEMS).some(([status, code]) => status === problem.status
       && ["Acceptance", "Rejection"].some((word) => problem.responseBody === problemBody(code, word)));
     const extra = Object.keys(problem).filter((key) => !["kind", "status", "code", "responseBody", "message"]
       .includes(key));
@@ -415,7 +417,7 @@ const CANCELLED = "throws The wait of the decision was cancelled";
 const MISMATCH = "throws {W} acknowledgement does not match the frozen command";
 /** The requests when an Acceptance reads the Proposal after an HTTP 409 or 422 answer, for a recorded refusal. */
 const ACCEPTANCE_READS = { Acceptance: `${SENT}, read`, Rejection: SENT };
-const typed = (answer: "401" | "403 site" | "409" | "422", status: number, code: string, sent: Both): Cell => ({
+const typed = (answer: "401" | "403 site" | "409" | "409 binding" | "422", status: number, code: string, sent: Both): Cell => ({
   state: "none", command: [answer], sent, result: HTTP(status), stored: [PROBLEM(`${status} ${code}`)] });
 const unproven = (answer: "403" | "409 other" | "429" | "503" | keyof typeof SERVER_ANSWERS, status: number,
   sent: Both): Cell => ({ state: "none", command: [answer], sent, result: HTTP(status), stored: [UNPROVEN()] });
@@ -449,7 +451,10 @@ const CELLS: Cell[] = [
   typed("422", 422, "challenge_invalid", ACCEPTANCE_READS),
   unproven("403", 403, SENT), unproven("409 other", 409, ACCEPTANCE_READS), unproven("429", 429, SENT),
   unproven("503", 503, SENT), unproven("400", 400, SENT), unproven("502 proxy", 502, SENT),
-  unproven("409 binding", 409, ACCEPTANCE_READS),
+  { ...unproven("409 binding", 409, ACCEPTANCE_READS), only: "Rejection" },
+  { ...typed("409 binding", 409, "idempotency_binding_conflict", ACCEPTANCE_READS), only: "Acceptance" },
+  { state: "none", only: "Acceptance", command: ["lost", "409 binding"], sent: `${SENT}, command, read`, result: HTTP(409),
+    stored: [PROBLEM("409 idempotency_binding_conflict", "connection_lost, response_observed")] },
   { state: "none", command: ["429 wait"], sent: SENT, result: HTTP(429), change: 5, stored: [UNPROVEN()] },
   { state: "none", only: "Acceptance", command: ["422"], refusal: true, sent: `${SENT}, read`, result: HTTP(422),
     stored: ["own | refused | delivery frozen | no flight | attempts response_observed"] },
@@ -560,10 +565,12 @@ const CELLS: Cell[] = [
     stored: [SETTLED_AFTER("response_observed, response_observed")] },
   { ...NO_PROOF, value: "other", challenge: [], change: 6, sent: "", result: "throws {unresolved}",
     stored: [UNPROVEN()] },
-  { ...NO_PROOF, call: "retry", challenge: [], command: ["409 binding"], resend: true,
-    sent: { Acceptance: "command, read", Rejection: "command" }, result: HTTP(409),
-    stored: [UNPROVEN("response_observed, response_observed")] },
-  { ...NO_PROOF, setup: [...NO_PROOF.setup, { call: "retry", challenge: [], command: ["409 binding"] }], call: "retry",
+  { ...NO_PROOF, only: "Rejection", call: "retry", challenge: [], command: ["409 binding"], resend: true,
+    sent: "command", result: HTTP(409), stored: [UNPROVEN("response_observed, response_observed")] },
+  { ...NO_PROOF, only: "Acceptance", call: "retry", challenge: [], command: ["409 binding"], resend: true,
+    sent: "command, read", result: HTTP(409), stored: ["own | pre_admission_problem | 409 idempotency_binding_conflict"
+      + " | delivery delivery_unknown | no flight | attempts response_observed, response_observed"] },
+  { ...NO_PROOF, only: "Rejection", setup: [...NO_PROOF.setup, { call: "retry", challenge: [], command: ["409 binding"] }], call: "retry",
     challenge: [], command: ["ok"], resend: true, sent: "command", result: "returns",
     stored: [SETTLED_AFTER("response_observed, response_observed, response_observed")] },
   { ...NO_PROOF, call: "retry", challenge: [], command: ["lost", "lost"], resend: true, sent: "command, command",

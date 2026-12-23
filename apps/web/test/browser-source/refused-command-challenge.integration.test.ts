@@ -155,7 +155,7 @@ async function undoCommand(_projectId: string, fetchImpl: typeof fetch): Promise
     refused: { unchanged: true, earlierBase: false },
     send: () => undoOwnedLatestAuthorAction({ workspace, projection, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, isCurrent: () => true, challengeAdmission: createChallengeAdmissionWait(),
-      onChallengeWait: () => {}, inOrder: (step) => step() }) };
+      onChallengeWait: () => {} }) };
 }
 
 async function withdrawCommand(_projectId: string, fetchImpl: typeof fetch): Promise<Command> {

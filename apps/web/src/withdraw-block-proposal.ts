@@ -5,8 +5,8 @@ import type { DigestValue, ProjectScope, WithdrawProposalRequest, WithdrawPropos
 import { RELEASE_1_PROTOCOL_PROFILE }
   from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
-import { decisionChallenge, decisionLockName, type DecisionWait } from "./proposal-decision-flow.ts";
-import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
+import { decisionChallenge, decisionFetch, decisionLockName, type DecisionWait } from "./proposal-decision-flow.ts";
+import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
 import { challengeRefused } from "./refused-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
@@ -93,7 +93,7 @@ function responseMatches(record: WithdrawRecord, response: WithdrawProposalRespo
 async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl" | "cryptoImpl"
   | "workspace" | "wait">, record: WithdrawRecord, limitMs = DECISION_SEND_LIMIT_MS): Promise<WithdrawProposalResponse> {
   options.wait?.released?.();
-  const limited = limitedFetch(options.fetchImpl, limitMs);
+  const limited = decisionFetch(options.fetchImpl, limitMs, options.wait);
   if (record.settlement === "settled" && record.response !== undefined
     && responseMatches(record, record.response)) return record.response;
   let current = record;
@@ -322,9 +322,7 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
         baseUrl: input.baseUrl, fetchImpl: input.fetchImpl, cryptoImpl: input.cryptoImpl,
         workspace, proposalId: input.proposalId, wait: input.wait,
       });
-      input.report(input.proposalId, response.effect.kind === "resolved"
-        ? WITHDRAWN_MESSAGE
-        : "撤回结果尚未确认。请重试同一操作。");
+      input.report(input.proposalId, withdrawEffectMessage(response.effect.kind));
       if (response.effect.kind === "resolved") {
         input.withdrawn(response.receipt.proposal_id);
       }

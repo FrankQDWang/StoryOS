@@ -1,14 +1,14 @@
-import { afterEach, beforeAll, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, RETURN_C, SWITCH, VOLUME, openWorkspace, seedRun,
-  suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { answer, buttons, cards, click, decide, element, FIRST_PART, keyOf, lostAnswer, ONE, open, OTHER_PART, page, PROPOSAL_READ, R2, READY, RECOVERY, reroute, retries, ROUTES, sends, SESSION, suggest, takesInput, TWO, useDecisionPage, type Workspace, type Server, type Control }
+import { acceptanceAnswer } from "./decision-answer-fixture.ts";
+import { CHAPTER_B, CHAPTER_C, PROPOSAL, READ_B, RETURN_C, SWITCH, VOLUME, seedRun, suggestBlockEdit } from "./chapter-arrival-harness.ts";
+import { answer, buttons, cards, click, decide, element, FIRST_PART, keyOf, lostAnswer, ONE, open, OTHER_PART, page,
+  PROPOSAL_READ, R2, READY, RECOVERY, reroute, retries, ROUTES, sends, SESSION, suggest, takesInput, TWO,
+  useDecisionPage, type Workspace, type Server, type Control }
   from "./decision-page.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2562: orders of a decision, a Chapter switch, and a removal of the tree. `decision-reads-proposal` has row 3.
 
