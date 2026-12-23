@@ -166,6 +166,7 @@ type ReopenOptions = Omit<ProjectOpenOptions, "projectId"> & {
   chapterId?: string | undefined;
   shown?: readonly ManuscriptParagraph[] | undefined;
   chapter?: GetChapterResponse | undefined;
+  keepChapter?: boolean | undefined;
 };
 
 /** The Chapter read and the Editor Session read that a reopen starts with the Project read (#1898). */
@@ -184,9 +185,9 @@ type EarlyChapterOpen = {
  * workspace ends after the Chapter read of the Chapter of the Project read, and only that open writes to the Journal.
  * `shown` is the text of an editor whose base is earlier than the Server. The open puts it on the current Chapter
  * (ADR 0107). `chapter` is a read of the Chapter `chapterId` that the reopen uses instead of a new read.
- * Only a reopen with `chapter` keeps its Chapter, so only that reopen can give `ChapterKeptState`.
+ * A reopen with `chapter` or `keepChapter` keeps its Chapter, so only that reopen can give `ChapterKeptState`.
  */
-export async function reopenControlledProject(options: ReopenOptions & { chapter?: undefined }):
+export async function reopenControlledProject(options: ReopenOptions & { chapter?: undefined; keepChapter?: undefined }):
   Promise<ControlledProjectState>;
 export async function reopenControlledProject(options: ReopenOptions):
   Promise<ControlledProjectState | ChapterKeptState>;
@@ -213,7 +214,7 @@ export async function reopenControlledProject(options: ReopenOptions):
     }
     if (read.project.project_scope.owner_user_id !== scope.owner_user_id) throw new Error("Project Scope mismatch");
     // A tab at the front keeps its Chapter: the reopen with its Chapter read sets that Chapter current again.
-    const keepChapter = options.chapter !== undefined;
+    const keepChapter = options.keepChapter ?? options.chapter !== undefined;
     return await openProjectWorkspace({ ...options, projectId: scope.project_id }, opened.profile, read.project,
       read.revision, early, options.shown, keepChapter);
   } catch (error) {
@@ -354,6 +355,7 @@ async function openProjectWorkspace(
     const opened = await opening.finish(chapter.value, project, shown);
     if (taken && opened.editor.kind !== "editor-ready") return await fallback(opened.editor.error);
     return { kind: "project-ready", profile, project, revision, chapter: opened.chapter, editor: opened.editor,
+      ...(other?.atDecision || opened.atDecision ? { atDecision: true as const } : {}),
       ...(reads === undefined ? {} : { reads }) };
   } catch (error) {
     if (leave !== undefined) return await leave(error).catch((failure: unknown) => projectUnavailable(failure));

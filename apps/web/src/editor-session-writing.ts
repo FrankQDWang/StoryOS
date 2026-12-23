@@ -91,6 +91,8 @@ export interface EditorSessionWritingController {
   startDecision(): () => void;
   /** A decision ended, also one of an earlier editor part, so an open decision in the shown state can be settled (#2562). */
   decisionEnded(): void;
+  /** A decision ended with no known result, and the page does not open again: the state becomes 需要处理 (#2562). */
+  decisionUnconfirmed(): void;
   /** True during an IME composition, and while captured input waits outside the Journal. */
   hasIncompleteInput(): boolean;
   /** True while the Journal append of a captured input did not end. */
@@ -639,6 +641,8 @@ export function createEditorSessionWritingController({
   };
 
   /** Resolves when each input captured before the call is settled, needs attention, or has a still-unknown outcome. */
+  /** A later save, decision, or command comes after the read. */
+  const readJournal = () => { void enqueue(async () => { await refresh().catch(() => {}); }); };
   const flush = async (): Promise<boolean> => {
     clearIdle();
     // Records enter the Journal in the order of capture, and groups settle in that order.
@@ -823,10 +827,9 @@ export function createEditorSessionWritingController({
     },
     decisionEnded() {
       decisionEnds += 1;
-      if (!hasOpenDecision(journal)) return;
-      // A later save, decision, or command comes after the read.
-      void enqueue(async () => { await refresh().catch(() => {}); });
+      if (hasOpenDecision(journal)) readJournal();
     },
+    decisionUnconfirmed: readJournal,
     hasIncompleteInput,
     hasUnjournaledInput: () => unjournaled > 0,
     undoInProgress: () => abandonUndo !== undefined,

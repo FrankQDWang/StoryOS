@@ -320,7 +320,7 @@ it("Acceptance: the load that settles a recorded refusal shows the result on tha
           // Also between the two runs of the second check, when the page shows the result that is not confirmed.
           expect({ requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
             unexpected: transport.unexpected }).toEqual({ requests: loadRequests(test.workspace, proposal).sort(),
-            calls: [], failures: [], unexpected: [] });
+            calls: ["onDecisionEnd"], failures: [], unexpected: [] });
         } finally {
           await tab.unmount();
         }
@@ -410,7 +410,7 @@ it("Acceptance: two tabs that read the flight before a write both show the resul
             order: ["read", "read", "read done", "write", "read done", "write", "read", "read", "read done",
               "read done"],
             requests: [loadRequests(test.workspace, proposal).sort(), loadRequests(test.workspace, proposal).sort()],
-            calls: [[], []], failures: [[], []], unexpected: [] });
+            calls: [["onDecisionEnd"], ["onDecisionEnd"]], failures: [[], []], unexpected: [] });
         } finally {
           end();
           for (const item of held) item.release();
@@ -732,7 +732,7 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
             unexpected: transport.unexpected }).toEqual({
             order: ["read", "failed", "read done", "write", "read", "read done"],
             requests: [...loadRequests(test.workspace, proposal), ...loadRequests(test.workspace, other).slice(1)].sort(),
-            calls: [], failures: [], unexpected: [] });
+            calls: ["onDecisionEnd"], failures: [], unexpected: [] });
         } finally {
           end();
           held.release();

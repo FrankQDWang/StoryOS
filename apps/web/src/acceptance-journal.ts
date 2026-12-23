@@ -103,6 +103,7 @@ export function parsePreAdmissionAcceptanceProblem(status: number,
   if (problem.schema_id !== "storyos.problem.v1"
     || typeof problem.message !== "string" || problem.message.length === 0
     || !((status === 422 && problem.code === "challenge_invalid")
+      || (status === 409 && problem.code === "idempotency_binding_conflict")
       || (status === 409 && problem.code === "acceptance_session_ineligible")
       || (status === 401 && problem.code === "authentication_required")
       || (status === 403 && problem.code === "request_site_refused"))) return undefined;

@@ -334,6 +334,25 @@ it("keeps the stored Editor Session and its input on the base of the Session at 
   expect(await journalRows("intents")).toEqual(records);
 });
 
+// The same for a decision with no known result: only its retry settles it, so the page must show it (#2562).
+it("keeps the stored Editor Session on the base of the Session at a load when its Journal has an unresolved Withdrawal",
+  async () => {
+    const server = await prepare(undefined, false, async (workspace: EditorReadyState) => {
+      await requestResult(workspace.database.transaction("metadata", "readwrite").objectStore("metadata").put({
+        key: `withdraw:${workspace.partition.journal_partition_id}:${LATER_REVISION}:${NEW_SNAPSHOT}`,
+        settlement: "unresolved" }));
+    });
+    const records = await journalRows("intents");
+
+    const state = await load(server);
+
+    expect({ kind: state.kind, stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests,
+      base: state.kind === "editor-ready" ? state.session.base_snapshot.materialized_revision.revision_id : undefined })
+      .toEqual({ kind: "editor-ready", stored: SESSION, requests: [SESSION_READ], base: REVISION });
+    if (state.kind === "editor-ready") state.database.close();
+    expect(await journalRows("intents")).toEqual(records);
+  });
+
 // Each case leaves work in the Journal of the stored Session that the catch-up cannot put on the current Chapter.
 it.each([
   ["an Author Edit that conflicted for another reason", "ownership_changed", submitted],
@@ -343,11 +362,6 @@ it.each([
       operation_id: OPERATION, revision_id: PROPOSAL_REVISION, manuscript_block_id: BLOCK },
     expectedProposalHeads: [PROPOSAL_REVISION], priorText: "Candidate", from: 9, to: 9, text: "!",
     resultingBody: "Candidate!" });
-  }],
-  ["an unresolved Withdrawal", undefined, async (workspace: EditorReadyState) => {
-    await requestResult(workspace.database.transaction("metadata", "readwrite").objectStore("metadata").put({
-      key: `withdraw:${workspace.partition.journal_partition_id}:${LATER_REVISION}:${NEW_SNAPSHOT}`,
-      settlement: "unresolved" }));
   }],
 ] as const)("keeps the stored Editor Session and its input at a load when its Journal has %s", async (_, edit,
   leave) => {
