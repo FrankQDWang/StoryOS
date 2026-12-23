@@ -79,6 +79,31 @@ test("the undo of an edit that removed a Block gives the Block back with its kin
   }
 });
 
+// An edit that the capture refuses is an input that the author loses, so the check of all Blocks must not refuse one.
+test("the capture refuses no single edit in a Chapter of small headings and paragraphs with and without a first line", () => {
+  const looks: Partial<ManuscriptParagraph>[] = [{}, { block_kind: "paragraph" }, { first_line: "flush" },
+    { block_kind: "paragraph", first_line: "indented" }, { block_kind: "heading" }];
+  const refused: string[] = [];
+  let count = 0;
+  for (const first of looks) for (const second of looks) for (const third of looks) {
+    const [x, y, z]: ManuscriptParagraph[] = [{ manuscript_block_id: A, text: "甲。", ...first },
+      { manuscript_block_id: B, text: "乙。", ...second }, { manuscript_block_id: C, text: "丙。", ...third }];
+    const edits: Record<string, ManuscriptParagraph[]> = {
+      type: [x!, { ...y!, text: "乙一。" }, z!], split: [x!, { ...y!, text: "乙" }, block(MINTED, "。"), z!],
+      join: [{ ...x!, text: "甲。乙。" }, z!], remove: [x!, z!], move: [y!, x!, z!],
+      paste: [x!, { ...y!, text: "乙新" }, block(MINTED, "文。"), z!], cut: [{ ...x!, text: "甲丙。" }],
+      ...second.block_kind === "heading" ? { retype: [x!, block(B, "乙。"), z!] }
+        : { retype: [x!, heading(B, "乙。"), z!],
+          ...second.first_line === "flush" ? {} : { firstLine: [x!, { ...y!, first_line: "flush" as const }, z!] } },
+    };
+    for (const [name, next] of Object.entries(edits)) {
+      count += 1;
+      if (captureManuscriptChange([x!, y!, z!], next) === undefined) refused.push(`${name} ${JSON.stringify([x, y, z])}`);
+    }
+  }
+  assert.deepEqual({ refused, count }, { refused: [], count: 1075 });
+});
+
 test("the comparison of Blocks reads the first line", () => {
   assert.deepEqual([
     paragraphsEqual([block(A, "甲。")], [block(A, "甲。", "flush")]),
