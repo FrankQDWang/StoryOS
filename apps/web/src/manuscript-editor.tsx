@@ -368,7 +368,7 @@ export function ManuscriptEditor({
           writingRef.current?.showSaving();
           return;
         }
-        record(candidateTexts(candidate), origin !== "paste" && origin !== "cut" && origin !== "drop");
+        record(candidateTexts(candidate), origin !== "paste" && origin !== "cut" && origin !== "drop" && text !== "\n");
         writingRef.current?.capture({
           kind: "candidate_selection",
           target: {
@@ -426,18 +426,15 @@ export function ManuscriptEditor({
   onHistoryKeyRef.current = (move, repeat) => {
     // While a command runs, it is the latest act of the author, and no key can take it back yet (#2562).
     if (editor === null || !editor.isEditable || undoOpens?.() === true || commandRunsRef.current?.() === true) return;
-    const next = history?.next(move);
-    if (next !== undefined && "after" in next) {
-      moveHistory(editor, history!, move, next);
-      return;
-    }
+    if (history !== undefined && moveHistory(editor, history, move)) return;
     const current = writingRef.current;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105). A held key stops here: each
     // Author Undo takes an earlier action of the Project back, which can be outside this text.
     if (move === "redo" || repeat || current === undefined || arrivalRef.current !== undefined) return;
-    let answered = false;
-    void current.undo(() => { onUndoTreeRef.current?.(); }, () => { answered = true; }).then((outcome) => {
-      if (answered && next !== undefined) next.ended = true;
+    const open = openCandidatesKey.getState(editor.state) ?? [];
+    const free = observedBlocksRef.current.find((block) =>
+      !open.some((candidate) => candidate.blockId === block.manuscript_block_id));
+    void current.undo(() => { onUndoTreeRef.current?.(); }, free?.manuscript_block_id).then((outcome) => {
       // A Project with no Chapter has no candidate to read.
       if (outcome !== undefined && outcome.currentChapterId !== null) {
         onCandidateSettledRef.current?.(outcome.proposalId);

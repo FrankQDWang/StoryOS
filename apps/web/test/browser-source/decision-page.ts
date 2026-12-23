@@ -78,6 +78,8 @@ export function suggest(server: Server, fields: object) {
     return { ...answer, proposal: { ...answer.proposal, closure, operations,
       operation_resolution: operations[0]!.resolution, reservation_state: operations[0]!.reservation_state } };
   };
+  server.candidateBlocks = async () => closure !== "open" ? [] : (await proposal()).proposal.operations
+    .flatMap((item) => item.resolution === "pending" ? [item.manuscript_block_id] : []);
   const replies = new Map<string, object>();
   const command = (name: string, decided: (body: string, key: string) => Promise<object | Response>) => {
     server.routes.set(name, async (init) => {

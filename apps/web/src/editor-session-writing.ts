@@ -82,10 +82,10 @@ export interface EditorSessionWritingController {
    * Resolves with the Proposal that the Undo changed, or `undefined` when it has no result to show.
    * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026), or `null`
    * when the Project has no Chapter. `onTreeChanged` runs at the answer of the Server, when the Undo reversed a command
-   * of the manuscript tree. Input that abandons the Undo does not stop it. `onAnswered` runs when the Server has no
-   * more to do for this Undo.
+   * of the manuscript tree. Input that abandons the Undo does not stop it. `freeBlockId` is a Block of the Chapter with
+   * no open candidate.
    */
-  undo(onTreeChanged?: () => void, onAnswered?: () => void): Promise<{ proposalId: string | undefined;
+  undo(onTreeChanged?: () => void, freeBlockId?: string): Promise<{ proposalId: string | undefined;
     currentChapterId?: string | null | undefined } | undefined>;
   /**
    * Runs a structural command after the editor is quiet. `journaled` needs every captured input in the Journal.
@@ -517,8 +517,7 @@ export function createEditorSessionWritingController({
       takesBack: (count, blocks) => {
         const [taken, base] = [moves.slice(0, count), workspace.session.base_snapshot.materialized_revision.blocks];
         const saves = history?.saves.at(base);
-        return taken.includes("cancel") ? saves?.after(blocks, "earliest")
-          : taken.includes("undo") ? saves?.after(blocks, "latest") : undefined;
+        return taken.includes("cancel") || taken.includes("undo") ? saves?.after(blocks) : undefined;
       },
       onSettled: ({ ordered_coverage: coverage, settlement, frozen_request_body: request }) => {
         if (history === undefined || settlement.kind === "unsettled") return;
@@ -714,21 +713,22 @@ export function createEditorSessionWritingController({
 
   /**
    * A letter and its deletion are two open actions, and the page has no step for them. Before an Author Undo, one save
-   * with no change of the text takes them back, so that the Undo reaches the action before them.
+   * with no change of the text takes them back, so that the Undo reaches the action before them. The Server refuses a
+   * save that names a Block with an open candidate (ADR 0125), so it names `blockId`. Gives false when it has no Block.
    */
-  const cancelEqualSaves = async (): Promise<void> => {
+  const cancelEqualSaves = async (blockId: string | undefined): Promise<boolean> => {
     const { blocks } = workspace.session.base_snapshot.materialized_revision;
-    const first = blocks[0];
-    if (first === undefined || history?.saves.at(blocks).after(blocks, "earliest") === undefined
-      || history.ownActions.has(workspace.session.author_undo_frontier_sequence ?? "")) return;
+    if (history?.saves.at(blocks).after(blocks) === undefined) return true;
+    if (blockId === undefined) return false;
     unjournaled += 1;
     captured += 1;
-    const edit = { kind: "replace_block_selection" as const, manuscript_block_id: first.manuscript_block_id, from: 0, to: 0,
+    const edit = { kind: "replace_block_selection" as const, manuscript_block_id: blockId, from: 0, to: 0,
       text: "", resultingBlocks: blocks, resultingBody: flattenChapterBody(blocks) };
     void enqueue(async () => {
       await append({ edit, origin: "deletion", createdAt: new Date(now()).toISOString(), move: "cancel" });
     });
     await flush();
+    return true;
   };
 
   const hasIncompleteInput = () => composing || held.length > 0;
@@ -771,7 +771,7 @@ export function createEditorSessionWritingController({
     refresh,
     flush,
     whenIdle,
-    undo(onTreeChanged, onAnswered) {
+    undo(onTreeChanged, freeBlockId) {
       if (abandonUndo !== undefined || stopped || inputEnded) return Promise.resolve(undefined);
       let abandoned = false;
       const isCurrent = () => !abandoned && !stopped;
@@ -791,8 +791,14 @@ export function createEditorSessionWritingController({
       publish({ undoing: true });
       return (async () => {
         await flush();
-        if (isCurrent()) await cancelEqualSaves();
+        const reaches = !isCurrent() || await cancelEqualSaves(freeBlockId);
         if (!isCurrent()) return undefined;
+        // An undo or a redo of the page stays the latest action, and Author Undo does not take it back.
+        const stops = () => {
+          onFailure(new AuthorUndoUnavailableError("barrier"));
+          return undefined;
+        };
+        if (!reaches) return stops();
         let waited = false;
         try {
           const settled = await undoOwnedLatestAuthorAction({ workspace, projection: journal, baseUrl, fetchImpl,
@@ -810,8 +816,9 @@ export function createEditorSessionWritingController({
               waited = true;
             } });
           if (!isCurrent()) return undefined;
-          if (settled === undefined || !("unchanged" in settled)) onAnswered?.();
-          if (settled === undefined) return undefined;
+          if (settled === undefined) {
+            return history?.ownActions.has(workspace.session.author_undo_frontier_sequence ?? "") === true ? stops() : undefined;
+          }
           if ("unchanged" in settled) {
             // A Challenge wait showed the projection as saving.
             if (waited) await refresh();

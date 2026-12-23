@@ -5,12 +5,15 @@ import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { digestAcceptProposal, digestApplyAuthorEdit, digestRejectProposalOperations, digestWithdrawProposal,
   RELEASE_1_OPERATIONS, StoryOSProtocolError } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { AcceptProposalRequest, ApplyAuthorEditRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }
+import type { AcceptProposalRequest, ApplyAuthorEditRequest, AuthorEditPrimitive, RejectProposalOperationsRequest,
+  WithdrawProposalRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
 import { withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposal.ts";
 import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson, withdrawalAnswer } from "./decision-answer-fixture.ts";
+import { sha256 } from "./chapter-arrival-harness.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
 import { createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, withOpenProposalList }
@@ -233,6 +236,25 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
         authoritative_commit_ids: [], author_action_sequence: null } });
     }
     const revised = revisions.shift();
+    // An edit of the text of the Chapter gives the next Chapter Revision (`authoritative_applied`).
+    if (target == null && revised !== undefined) {
+      const { editor_session, base_snapshot: base } = workspace.session;
+      const blocks = base.materialized_revision.blocks.map((block) => ({ ...block }));
+      for (const primitive of body.author_edit_units.flatMap((unit) => unit.normalized_primitives)) {
+        applyAuthorEditPrimitive(blocks, primitive as AuthorEditPrimitive);
+      }
+      const text = blocks.map((block) => block.text).join("\n");
+      const applied = createAppliedAuthorEditResponse({ request: body, body: text, blocks, priorRevisionId: head,
+        authoritativeRevisionId: revised, commandDigest: await digestApplyAuthorEdit(body), idempotencyKey: key });
+      if (applied.effect.kind !== "authoritative_applied") throw new Error("not applied");
+      return jsonResponse({ ...applied,
+        schema_id: "storyos.command.apply-author-edit.response.v3",
+        editor_session_state: { editor_session, author_undo_frontier_sequence: "1", base_snapshot: { ...base,
+          snapshot_id: receiptOf(revised), authoritative_head_revision_id: revised,
+          project_activity_position: applied.effect.project_activity_position,
+          materialized_payload_digest: { ...base.materialized_payload_digest, value_hex_lowercase: await sha256(text) },
+          materialized_revision: applied.effect.authoritative_revision } } });
+    }
     const edited = [current, ...others].find((item) => item.proposal_id === target?.proposal_id);
     const operation = edited?.operations.find((item) => item.operation_id === target?.operation_id);
     if (edited === undefined || target?.revision_id !== edited.revision_id || revised === undefined

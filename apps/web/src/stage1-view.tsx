@@ -249,6 +249,8 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
   source_unavailable: "无法撤销：这个操作的记录已不可用。",
 };
 const AUTHOR_UNDO_UNCHANGED_MESSAGE = "这次没有撤销，请稍后再试。";
+const AUTHOR_UNDO_SENTENCES: readonly string[] = [AUTHOR_UNDO_UNCHANGED_MESSAGE,
+  ...Object.values(AUTHOR_UNDO_UNAVAILABLE_MESSAGES)];
 
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
@@ -302,8 +304,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
     return end;
   }, [onDecisionPhase]);
-  const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); },
-    applied: histories.treeChanged });
+  const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); } });
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
@@ -692,7 +693,7 @@ function ProjectEditorView({
       // The sentence of an Undo that changed nothing shows until the next Undo or the next input. Each input gives a new
       // projection, and the end of the Undo gives none.
       if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) {
-        setSwitchRecovery((current) => current === AUTHOR_UNDO_UNCHANGED_MESSAGE ? undefined : current);
+        setSwitchRecovery((current) => current !== undefined && AUTHOR_UNDO_SENTENCES.includes(current) ? undefined : current);
       }
       undoing = now.undoing;
       if (now.projection === shown?.projection && now.local === shown.local) return;

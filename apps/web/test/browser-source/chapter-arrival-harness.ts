@@ -156,6 +156,8 @@ export function arrivalServer() {
     editRefusal: undefined as string | undefined, undoEdits: false,
     /** False when another action is between a letter and its undo: each save is then an ordinary edit (ADR 0150). */
     compensates: true,
+    /** The Blocks of Chapter A with an open candidate. */
+    candidateBlocks: async (): Promise<string[]> => [],
     /** The state of the Editor Session, as the answer of an applied command has it. */
     sessionState: async () => {
       const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await session();
@@ -500,6 +502,18 @@ export function arrivalServer() {
         throw new Error("unexpected candidate edit");
       }
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
+      // As the Server does, it refuses an edit of a Block with an open candidate (ADR 0125).
+      const held = current === CHAPTER ? await server.candidateBlocks() : [];
+      if (units.some((unit) => unit.normalized_primitives.some((primitive) => held.includes(primitive.manuscript_block_id!)))) {
+        const head = texts[current]!.revision;
+        const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
+          idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
+        return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
+          editor_session_state: null,
+          effect: { kind: "conflicted", reason: "proposal_head_present", current_authoritative_revision_id: head },
+          receipt: { ...answer.receipt, result: "conflicted", resulting_heads: [head], authoritative_revision_ids: [],
+            authoritative_commit_ids: [], author_action_sequence: null } });
+      }
       const blocks = revisionOf(texts[current]!).blocks.map((block) => ({ ...block })) as ManuscriptBlock[];
       for (const primitive of units.flatMap((unit) => unit.normalized_primitives)) {
         applyAuthorEditPrimitive(blocks, primitive as AuthorEditPrimitive);
