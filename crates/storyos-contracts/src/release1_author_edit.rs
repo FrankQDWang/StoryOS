@@ -53,8 +53,8 @@ pub struct ApplyAuthorEditRequest {
     pub observed_ownership_partition: String,
     pub editor_contract_revision: String,
     pub undo_group_id: String,
-    /// The earliest Author Action that the undo steps of this save take back. When the save gives the text from before
-    /// that action, it is the Compensation of each action from there on. Otherwise it is an ordinary edit.
+    // The earliest Author Action that the undo steps of this save take back. When the save gives the text from before
+    // that action, it is the Compensation of each action from there on. Otherwise it is an ordinary edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compensated_source_sequence: Option<String>,
     pub completed_intent_record_id: String,

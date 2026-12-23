@@ -28,6 +28,7 @@ use crate::shared_tests::command_sequence_undo::{
     edit_in_chapter_of, issued_undo, resulting_revision, session_chapter_head, undo,
 };
 use crate::shared_tests::create_volume_authority::{NamedEdit, adjusted_edit_command};
+use crate::shared_tests::test_leads::block_suffix;
 use crate::statement_cache::Client;
 
 /// One page of the author: a writer Editor Session on one Chapter, with its latest Revision.
@@ -41,8 +42,9 @@ struct Page<'a> {
     editor_session_id: String,
     head: String,
     saves: u64,
-    /// The next four hex digits of a command that is not a save.
-    suffix: u16,
+    base: u16,
+    /// The last offset from `base` that a command has as its suffix.
+    last_offset: u8,
 }
 
 impl<'a> Page<'a> {
@@ -64,14 +66,15 @@ impl<'a> Page<'a> {
             editor_session_id,
             head,
             saves: 0,
-            suffix: base + 8,
+            base,
+            last_offset: 8,
         };
         (page, chapter_b)
     }
 
     fn next_suffix(&mut self) -> u16 {
-        self.suffix += 1;
-        self.suffix
+        self.last_offset += 1;
+        block_suffix(self.base, self.last_offset.into())
     }
 
     /// The save that puts `text` at the UTF-16 range `from..to` of the first Block.
@@ -82,7 +85,7 @@ impl<'a> Page<'a> {
     ) -> ApplyAuthorEditCommand {
         self.saves += 1;
         let id = || Uuid::now_v7().to_string();
-        let suffix = format!("{:04x}", self.suffix);
+        let suffix = format!("{:04x}", block_suffix(self.base, self.last_offset.into()));
         let edit = NamedEdit {
             editor_session_id: &self.editor_session_id,
             chapter_id: &self.chapter_id,
@@ -245,7 +248,7 @@ fn forward() -> (String, Option<u64>) {
 async fn an_undo_after_taken_back_saves_gives_a_deleted_chapter_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (mut page, chapter_b) = Page::open(&store, &admin, 0x5b00).await;
+    let (mut page, chapter_b) = Page::open(&store, &admin, 0xdb80).await;
     let before = page.text().await;
     let input = DeleteChapterInput {
         chapter_id: storyos_application::ChapterId::new(chapter_b.clone()),
@@ -281,7 +284,7 @@ async fn an_undo_after_taken_back_saves_gives_a_deleted_chapter_back() {
 async fn an_undo_after_taken_back_saves_takes_the_acceptance_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let base = 0x5b20;
+    let base = 0xdb90;
     let (scope, input, _head) = acceptable_proposal(&store, &admin, base).await;
     let chapter_id: String = admin
         .query_one(
@@ -306,7 +309,8 @@ async fn an_undo_after_taken_back_saves_takes_the_acceptance_back() {
         editor_session_id,
         head,
         saves: 0,
-        suffix: base + 9,
+        base,
+        last_offset: 9,
     };
     let acceptance = page.frontier().await.unwrap();
     let accepted = page.text().await;
@@ -333,7 +337,7 @@ async fn an_undo_after_taken_back_saves_takes_the_acceptance_back() {
 async fn an_undo_after_taken_back_saves_takes_a_candidate_edit_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let base = 0x5b40;
+    let base = 0xdba0;
     let proposal = one_operation_proposal(&store, &admin, base).await;
     let candidate = head_candidate(&admin, &proposal.proposal_id).await;
     let edit = CandidateEdit {
@@ -357,7 +361,8 @@ async fn an_undo_after_taken_back_saves_takes_a_candidate_edit_back() {
         editor_session_id: proposal.editor_session_id.clone(),
         head: proposal.chapter_revision_id.clone(),
         saves: 90,
-        suffix: base + 9,
+        base,
+        last_offset: 9,
     };
     let mut first = None;
     for change in [(0, 0, "a"), (1, 1, "b"), (0, 2, "")] {
@@ -379,7 +384,7 @@ async fn an_undo_after_taken_back_saves_takes_a_candidate_edit_back() {
 async fn one_save_takes_forty_saves_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (mut page, _chapter_b) = Page::open(&store, &admin, 0x5b60).await;
+    let (mut page, _chapter_b) = Page::open(&store, &admin, 0xdbb0).await;
     let volume = page.create_volume().await;
     let before = page.text().await;
     let mut first = None;
@@ -413,11 +418,11 @@ async fn a_save_that_does_not_take_back_what_it_names_is_an_ordinary_edit() {
     let mut observed = Vec::new();
     let mut expected = Vec::new();
     for (case, base) in [
-        ("another text", 0x5b80),
-        ("a structure change between", 0x5ba0),
-        ("an edit of another Chapter between", 0x5c80),
-        ("an action that is not open", 0x5bc0),
-        ("an action that does not exist", 0x5be0),
+        ("another text", 0xdbc0),
+        ("a structure change between", 0xdbd0),
+        ("an edit of another Chapter between", 0xdec0),
+        ("an action that is not open", 0xdbe0),
+        ("an action that does not exist", 0xdbf0),
     ] {
         let (mut page, chapter_b) = Page::open(&store, &admin, base).await;
         let (first, _) = page.save((0, 0, "a"), None).await;
@@ -467,7 +472,7 @@ async fn a_save_that_does_not_take_back_what_it_names_is_an_ordinary_edit() {
 async fn the_undo_of_a_part_of_a_save_closes_with_the_undo_of_the_rest() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (mut page, _chapter_b) = Page::open(&store, &admin, 0x5c00).await;
+    let (mut page, _chapter_b) = Page::open(&store, &admin, 0xde80).await;
     let before = page.text().await;
     let earlier = page.frontier().await;
     let (both, _) = page.save((0, 0, "ab"), None).await;
@@ -489,7 +494,7 @@ async fn the_undo_of_a_part_of_a_save_closes_with_the_undo_of_the_rest() {
 async fn a_redo_is_an_ordinary_edit_that_the_next_undo_takes_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (mut page, _chapter_b) = Page::open(&store, &admin, 0x5c20).await;
+    let (mut page, _chapter_b) = Page::open(&store, &admin, 0xde90).await;
     let volume = page.create_volume().await;
     let before = page.text().await;
     let (letter, _) = page.save((0, 0, "a"), None).await;
@@ -515,7 +520,7 @@ async fn a_redo_is_an_ordinary_edit_that_the_next_undo_takes_back() {
 async fn an_exact_retry_gives_the_first_answer_after_taken_back_saves() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (mut page, _chapter_b) = Page::open(&store, &admin, 0x5c40).await;
+    let (mut page, _chapter_b) = Page::open(&store, &admin, 0xdea0).await;
     let volume = page.create_volume().await;
     let (first, _) = page.save((0, 0, "a"), None).await;
     page.save((1, 1, "b"), None).await;
@@ -560,7 +565,7 @@ async fn an_exact_retry_gives_the_first_answer_after_taken_back_saves() {
 async fn the_outcome_query_of_a_cut_save_takes_back_what_the_save_names() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (mut page, _chapter_b) = Page::open(&store, &admin, 0x5c60).await;
+    let (mut page, _chapter_b) = Page::open(&store, &admin, 0xdeb0).await;
     let before = page.text().await;
     let (letter, _) = page.save((0, 0, "a"), None).await;
     let command = page.save_command((0, 1, ""), Some(letter)).await;
@@ -588,7 +593,7 @@ async fn the_outcome_query_of_a_cut_save_takes_back_what_the_save_names() {
 async fn a_save_never_takes_back_an_action_that_came_at_the_same_time() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    for base in [0x5ca0, 0x5cb0, 0x5cc0] {
+    for base in [0xded0, 0xdee0, 0xdef0] {
         let (mut page, _chapter_b) = Page::open(&store, &admin, base).await;
         let (letter, _) = page.save((0, 0, "a"), None).await;
         let command = page.save_command((0, 1, ""), Some(letter)).await;
@@ -631,7 +636,7 @@ async fn a_save_never_takes_back_an_action_that_came_at_the_same_time() {
 async fn two_saves_at_the_same_time_take_one_letter_back_one_time() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (mut page, _chapter_b) = Page::open(&store, &admin, 0x5ce0).await;
+    let (mut page, _chapter_b) = Page::open(&store, &admin, 0xf080).await;
     let earlier = page.frontier().await;
     let (letter, _) = page.save((0, 0, "a"), None).await;
     let left = page.save_command((0, 1, ""), Some(letter)).await;

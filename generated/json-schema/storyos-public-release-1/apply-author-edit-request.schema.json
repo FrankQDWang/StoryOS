@@ -282,7 +282,6 @@
       "type": "string"
     },
     "compensated_source_sequence": {
-      "description": "The earliest Author Action that the undo steps of this save take back. When the save gives the text from before\nthat action, it is the Compensation of each action from there on. Otherwise it is an ordinary edit.",
       "type": [
         "string",
         "null"
