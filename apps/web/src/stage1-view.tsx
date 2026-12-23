@@ -34,6 +34,7 @@ import {
 import { ArrivalNoticeSlot, type ArrivalNotice, type UnsavedArrival } from "./arrival-notice.tsx";
 import { acceptedRemovalCaret, reopenWithCaret, type BlockCaret } from "./accepted-removal-caret.ts";
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
+import type { PageDecisionCall } from "./proposal-decision-flow.ts";
 import { chapterText, createChapterCopies, editorParagraphs, type ChapterCopies } from "./chapter-copies.ts";
 import { deleteOwnedChapter } from "./delete-chapter.ts";
 import { deleteOwnedVolume } from "./delete-volume.ts";
@@ -174,11 +175,10 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   /** The work that the page shows and the Server does not have (#2342). It lives longer than each editor part. */
   shownWork: ShownWork;
   /** Reports a decision call from its start, and gives its end. It lives longer than each editor part (#2425). */
-  decisionCall: () => () => void;
-  /** True while a decision call of the page waits for its answer, also one of an earlier Chapter. */
-  decisionRuns: boolean;
-  /** The number of ended decision calls of the page, also of an earlier editor part. */
-  decisionEnds: number;
+  decisionCall: (proposalId: string) => () => void;
+  onDecisionPhase: (end: () => void, phase: PageDecisionCall["phase"]) => void;
+  /** The decision calls of the page, also of an earlier editor part. */
+  decisionCalls: readonly PageDecisionCall[];
   onStatus: (status: ProjectEditorStatus) => void;
   /** An Author Undo reversed a command of the manuscript tree. */
   onUndoTree: () => void;
@@ -283,19 +283,17 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } }));
   }
   const [shownWork] = useState(createShownWork);
-  // The decision calls of the page that wait for their answer. A send waits for them as for the save (#2425).
-  const [decisions, setDecisions] = useState(0);
-  const [decisionEnds, setDecisionEnds] = useState(0);
-  const decisionCall = useCallback(() => {
-    let open = true;
-    setDecisions((count) => count + 1);
-    return () => {
-      if (!open) return;
-      open = false;
-      setDecisions((count) => count - 1);
-      setDecisionEnds((count) => count + 1);
-    };
+  // The decision calls of the page. A send waits for the ones that run, as for the save (#2425).
+  const [decisionCalls, setDecisionCalls] = useState<readonly PageDecisionCall[]>([]);
+  const decisionRuns = decisionCalls.some((call) => call.phase !== "ended");
+  const onDecisionPhase = useCallback((end: () => void, phase: PageDecisionCall["phase"]) => {
+    setDecisionCalls((calls) => calls.map((call) => call.end === end ? { ...call, phase } : call));
   }, []);
+  const decisionCall = useCallback((proposalId: string) => {
+    const end = () => { onDecisionPhase(end, "ended"); };
+    setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
+    return end;
+  }, [onDecisionPhase]);
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); } });
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
@@ -386,9 +384,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         // A message that starts a Run waits for a command of the settings card as for the automatic save, so that the
         // AgentRun gets the saved instruction and Memory. A failure of one of them ends the wait at once, also while
         // the other one runs, and the message goes back to the input. A decision call waits in the same way.
-        canSubmit: status.canSubmit && props.settingsControl.commands === "idle" && decisions === 0,
+        canSubmit: status.canSubmit && props.settingsControl.commands === "idle" && !decisionRuns,
         waitsForSave: props.settingsControl.commands !== "failed" && (status.waitsForSave
-          || (status.canSubmit && (props.settingsControl.commands === "waiting" || decisions > 0))),
+          || (status.canSubmit && (props.settingsControl.commands === "waiting" || decisionRuns))),
         baseUrl, fetchImpl, cryptoImpl, reads: state.reads, openMemoryEntry: props.settingsControl.openEntry,
       }}
       tree={(
@@ -440,8 +438,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         handle={editor}
         shownWork={shownWork}
         decisionCall={decisionCall}
-        decisionRuns={decisions > 0}
-        decisionEnds={decisionEnds}
+        onDecisionPhase={onDecisionPhase}
+        decisionCalls={decisionCalls}
         copies={copies}
         handOverStore={handOverStore}
         caretStore={caretStore}
@@ -460,7 +458,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, decisionCall,
-  decisionRuns, decisionEnds, onStatus, onUndoTree,
+  onDecisionPhase, decisionCalls, onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
   handOverStore, caretStore, waitingStore, placeStore, sentenceStore, activityStore, requestRecord,
@@ -625,7 +623,11 @@ function ProjectEditorView({
       }, shownWork })
     : undefined, [editorState, baseUrl, fetchImpl, cryptoImpl, writingTimers, shownWork]);
   useEffect(() => () => { writing?.close(); }, [writing]);
+  // A decision can start in an earlier editor part. While it waits for its answer, this part refuses a switch too.
+  const decisionWaits = decisionCalls.some((call) => call.phase === "waits");
+  useLayoutEffect(() => decisionWaits ? writing?.startDecision() : undefined, [writing, decisionWaits]);
   // Also for an end between the read of the Journal by the open and the start of this part.
+  const decisionEnds = decisionCalls.filter((call) => call.phase === "ended").length;
   useLayoutEffect(() => { if (decisionEnds > 0) writing?.decisionEnded(); }, [writing, decisionEnds]);
   // Ends the hand-over: each held edit goes to the normal capture entry in its order, or the notice shows the input.
   const endHandOver = (typed: ArrivalInput, capture: boolean) => {
@@ -1480,7 +1482,8 @@ function ProjectEditorView({
           onDecisionEnd={copies.proposalsChanged}
           shownWork={shownWork}
           decisionCall={decisionCall}
-          decisionEnds={decisionEnds}
+          onDecisionPhase={onDecisionPhase}
+          decisionCalls={decisionCalls}
           challengeTimers={writingTimers}
           onAccepted={async (settled, accepted, removed) => {
             // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
@@ -1520,7 +1523,7 @@ function ProjectEditorView({
           }}
           onUndoTree={onUndoTree}
           undoOpens={() => undoOpensRef.current !== undefined}
-          commandRuns={() => structureInFlightRef.current || decisionRuns || treeChanges.waits()
+          commandRuns={() => structureInFlightRef.current || decisionCalls.some((call) => call.phase !== "ended") || treeChanges.waits()
             || navigationRuns(proposalNavigation)}
           blocks={editorBlocks}
           arrival={handOver}

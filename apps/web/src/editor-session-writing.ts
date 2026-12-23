@@ -46,11 +46,10 @@ interface EditorWritingSnapshot {
   readonly undoing: boolean;
 }
 
-/** Why the quiet entry did not run a structural command. */
-/** `earlier_base`: a save found a later Revision, and the editor waits for the catch-up (ADR 0107). */
 /**
- * `decision_runs`: a decision on a candidate waits for its answer. `decision_unconfirmed`: the Journal has a decision with
- * no known result, which only its retry ends (#2562).
+ * Why the quiet entry did not run a structural command. `earlier_base`: a save found a later Revision, and the editor
+ * waits for the catch-up (ADR 0107). `decision_runs`: a decision on a candidate waits for its answer.
+ * `decision_unconfirmed`: the Journal has a decision with no known result (#2562).
  */
 export type QuietRefusal = "incomplete_semantic_intent" | "unsettled_input" | "journal_unavailable" | "earlier_base"
   | "decision_runs" | "decision_unconfirmed";
@@ -90,10 +89,7 @@ export interface EditorSessionWritingController {
     : Promise<{ kind: "ran"; result: Result } | { kind: "refused"; reason: QuietRefusal }>;
   /** A decision on a candidate starts. `settled` refuses until the caller calls the returned function (#2541). */
   startDecision(): () => void;
-  /**
-   * A decision call of the page ended, also one of an earlier editor part. When the shown state has an open decision, or
-   * a read of the Journal is in flight, the controller reads the Journal again (#2562).
-   */
+  /** A decision ended, also one of an earlier editor part, so an open decision in the shown state can be settled (#2562). */
   decisionEnded(): void;
   /** True during an IME composition, and while captured input waits outside the Journal. */
   hasIncompleteInput(): boolean;
@@ -828,8 +824,7 @@ export function createEditorSessionWritingController({
     decisionEnded() {
       decisionEnds += 1;
       if (!hasOpenDecision(journal)) return;
-      // In the queue, so a later save, decision, or command comes after the read, and a failed editor reads nothing. A
-      // failed read changes nothing.
+      // A later save, decision, or command comes after the read.
       void enqueue(async () => { await refresh().catch(() => {}); });
     },
     hasIncompleteInput,

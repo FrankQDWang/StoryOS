@@ -143,9 +143,9 @@ export class ProposalReadCache {
     return { read, latest: read };
   }
 
-  /** Takes away the read of a Proposal, also one in flight, so the next run reads it again. */
-  discard(proposalId: string) {
-    this.entries.delete(proposalId);
+  /** Takes away a read of a Proposal in flight, whose answer can have the state before a decision (#2562). */
+  discardOpen(proposalId: string) {
+    if (this.entries.get(proposalId)?.done === undefined) this.entries.delete(proposalId);
   }
 
   /**

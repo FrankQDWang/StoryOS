@@ -250,6 +250,27 @@ it.each(DECISIONS)("sends %s with a current read as before, with no read before 
   });
 });
 
+it.each(DECISIONS)("does not show the Proposal of a read from before the refused answer of %s", async (control) => {
+  const refused = { accept: accepted({ kind: "refused", reason: "stale_authoritative_head" }),
+    reject: rejected({ kind: "refused", reason: "wrong_admission" }),
+    withdraw: withdrawn({ kind: "refused", reason: "wrong_admission" }) }[control];
+  await withCards(control, async (view) => {
+    const earlier = view.fake.current();
+    view.fake.holdProposalRead();
+    await view.report(ID);
+    await expect.poll(view.fake.heldProposalReads).toBe(1);
+    await click(control);
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    // Another tab gives the Proposal another text before the answer.
+    view.fake.change((proposal) => ({ ...proposal, ...otherText(0)(proposal), revision_id: R2 }) as Proposal);
+    view.fake.releaseAnswers();
+    await view.ended();
+    view.fake.releaseRead(0, earlier);
+    view.fake.releaseProposalRead();
+    await expect.poll(view.text).toBe("Another text.");
+  }, undefined, { answers: [refused] });
+});
+
 it("shows the result of an Acceptance with the Proposal that the decision read", async () => {
   await withCards("accept", async (view) => {
     await view.listAhead();
