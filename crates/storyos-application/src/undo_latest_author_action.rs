@@ -63,7 +63,8 @@ pub enum UndoRecords {
         snapshot_id: String,
         project_activity_position: u64,
     },
-    /// A Compensation that appends a Proposal Revision.
+    /// A Compensation of an action on a Proposal. `proposal_revision_id` is the Revision that it
+    /// appended, and `None` when the card of a Rejection cannot come back (ADR 0157).
     Proposal {
         proposal_revision_id: Option<String>,
         project_activity_position: u64,

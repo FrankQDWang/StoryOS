@@ -604,7 +604,7 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
     await renameB(workspace);
     workspace.server.act("tree", () => { workspace.server.texts[CHAPTER_B]!.title = "Chapter B?"; });
   }, ["Chapter B?", "Chapter B", "Base"]],
-  ["a Rejection after a rename", async (workspace) => {
+  ["a Barrier after a rename", async (workspace) => {
     await typed(workspace, 0, "a");
     await renameB(workspace);
     workspace.server.act("barrier");
@@ -636,9 +636,9 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
     await expect.poll(() => [workspace.saveState(), workspace.footer()]).toEqual(["saved", ""]);
   }
   expect(presses).toEqual(expected);
-  // Only an act of the Server needs an Author Undo. A Rejection refuses the one for the rename before it.
+  // Only an act of the Server needs an Author Undo. A Barrier refuses the one for the rename before it.
   expect(count(workspace, UNDO)).toBe(expected.filter((shown) => shown.startsWith("Chapter")).length
-    + (_name === "a Rejection after a rename" ? 1 : 0));
+    + (_name === "a Barrier after a rename" ? 1 : 0));
 });
 
 it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
@@ -1629,7 +1629,7 @@ it.each(["after", "before"])("has a rename between two letters in its place when
   expect(count(workspace, UNDO)).toBe(1);
 });
 
-it("sends one Author Undo for two renames before a Rejection", async () => {
+it("sends one Author Undo for two renames before a Barrier", async () => {
   const workspace = await start();
   await renameB(workspace);
   await clickRenameB();

@@ -163,18 +163,19 @@ export function suggest(server: Server, fields: object) {
   server.routes.set(PROPOSAL_READ, async () => jsonResponse(await proposal()));
   command(ROUTES.reject, async (body, key) => {
     const input = (JSON.parse(body) as RejectProposalOperationsRequest).reject_proposal_operations_input;
-    const conflict = onHead(input) ? undefined : { kind: "conflicted", reason: "changed_head" };
-    if (conflict === undefined) {
-      await settle(input.selected_pending_operation_ids, "rejected");
-      // The Undo opens the Operations again in a new Revision (`reject_proposal_operations/compensation.rs`).
-      if (server.undoEdits) {
-        server.act("plain", () => {
-          for (const id of input.selected_pending_operation_ids) ended.delete(id);
-          reviseHead();
-        });
-      }
+    if (!onHead(input)) {
+      return rejectionAnswer(body, key, SESSION, PROPOSAL, { kind: "conflicted", reason: "changed_head" });
     }
-    return rejectionAnswer(body, key, SESSION, PROPOSAL, conflict);
+    await settle(input.selected_pending_operation_ids, "rejected");
+    const answer = await rejectionAnswer(body, key, SESSION, PROPOSAL);
+    if (!server.undoEdits) return answer;
+    // The Undo opens the Operations again in a new Revision, or none (`reject_proposal_operations/compensation.rs`).
+    const author_action_sequence = server.act("plain", () => {
+      if (closure !== "open" || server.reserved) return "no_card";
+      for (const id of input.selected_pending_operation_ids) ended.delete(id);
+      return reviseHead();
+    });
+    return { ...answer, effect: { ...answer.effect, author_action_sequence } };
   });
   command(ROUTES.withdraw, async (body, key) => {
     const answer = await withdrawalAnswer(body, key, SESSION, { ...proposalFixture.proposal, proposal_id: PROPOSAL },

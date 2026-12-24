@@ -5,10 +5,12 @@ A Rejection was a Barrier of Author Undo, so ⌘Z after 拒绝 showed 无法继�
 ## Rules
 
 1. The Compensation has no Authoritative Commit, and it changes no text of the Chapter. The new Revision keeps the validation, the base, and the candidate of the head, so 接受 works on the card as it did before the Rejection.
-2. All Operations of one Rejection open again, or none. None opens when a later version of the answer is admitted ([ADR 0139](0139-close-the-open-changes-of-a-replaced-answer-at-the-admission-of-its-version.md)), when an open Operation reserves one of the paragraphs, or when the head is not `open`.
-3. When none opens, the Compensation writes only its Author Action, and the Undo Receipt payload is empty. The answer is `compensated` with no `proposal_revision_id`, so the page can go on to the act before. The Rejection is taken back, and it does not stop the acts before it.
+2. All Operations of one Rejection open again, or none. None opens when a later version of the answer is admitted, but a Reversal Proposal can open, because [ADR 0139](0139-close-the-open-changes-of-a-replaced-answer-at-the-admission-of-its-version.md) does not close it. None opens when an open Operation reserves one of the paragraphs, or when the head is not `open`.
+3. When none opens, the Compensation writes only its Author Action, and the Undo Receipt payload is empty. The answer is `compensated` with no `proposal_revision_id` and the Activity position 0, so the page can go on to the act before. The Rejection is taken back, and it does not stop the acts before it.
 4. In the lineage walk of the Proposal head ([ADR 0068](0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md)), the step from the new Revision goes to its parent, and not to the rejected Revision. The Agent can write a Revision after the Rejection, and the Undo of an earlier candidate edit must not replace its text.
-5. A decision has no redo ([ADR 0153](0153-show-the-undo-of-an-acceptance-at-the-key.md)). The author presses 拒绝 again.
+5. The acts before the Rejection go back as without it. The Undo of an earlier Acceptance opens its Proposal again, and not a new one, when only Undos of a Rejection came after the accepted Revision.
+6. The Undo of a Withdrawal appends the same copy, so 接受 works on each card that ⌘Z gives back. A copy changes no candidate, so a selection reference to a part of the candidate keeps its range ([ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md)).
+7. A decision has no redo ([ADR 0153](0153-show-the-undo-of-an-acceptance-at-the-key.md)). The author presses 拒绝 again.
 
 ## What the Barrier Protected
 
@@ -23,7 +25,7 @@ A Rejection was a Barrier of Author Undo, so ⌘Z after 拒绝 showed 无法继�
 ## Considered Options
 
 - **Open the Operations again with no new Revision.** Rejected: the Undo Receipt payload cannot tell an exact retry if the card came back, and the page hides a decided Operation by its Revision, so a read from before the Undo looks the same as one after it.
-- **The form of the Undo of a Withdrawal.** Rejected: its Revision has the validation `pending` and no Validation Receipt, and an Acceptance refuses that Revision.
+- **The earlier form of the Undo of a Withdrawal.** Rejected: its Revision had the validation `pending` and no Validation Receipt, and an Acceptance refuses that Revision. Rule 6 replaces it.
 - **Keep the Barrier when the card cannot come back.** Rejected: the 拒绝 then stops each act before it, and the author can do nothing about the cause.
 
 ## Consequences

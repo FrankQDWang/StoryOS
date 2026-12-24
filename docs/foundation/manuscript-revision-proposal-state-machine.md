@@ -326,6 +326,7 @@ Unlisted transitions are invalid.
 | resolution | `pending` | `applied` | successful Acceptance |
 | resolution | `pending` | `rejected` | `RejectProposalOperations` |
 | resolution | `applied` | `pending` | successful Undo Acceptance in a new Revision |
+| resolution | `rejected` | `pending` | Author Undo of the Rejection in a new Revision (ADR 0157) |
 
 The validation `conflicted` does not block Acceptance
 ([ADR 0064](../adr/0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md)).

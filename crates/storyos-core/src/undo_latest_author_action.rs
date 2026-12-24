@@ -46,7 +46,7 @@ pub enum AuthorUndoFrontierKind {
     },
     /// A command of the manuscript tree.
     ReversibleStructureTransition,
-    /// An edit of a candidate or a withdrawal of the author.
+    /// An edit of a candidate, a Withdrawal of the author, or a Rejection.
     ReversibleProposalAction,
     Barrier,
 }

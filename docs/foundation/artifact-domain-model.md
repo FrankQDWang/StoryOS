@@ -512,7 +512,7 @@ For a domain Proposal, the selected operations are atomic: all succeed or none a
 - `RejectProposalOperations` is an author decision over selected pending operations and preserves a typed reason.
 - `WithdrawProposal` removes an active Proposal from review without representing an author rejection.
 - `SupersedeProposal` links the replacing and replaced Proposals and prevents Acceptance of the old Proposal.
-- rejected historical incarnations never change, and no command reopens them ([ADR 0098](../adr/0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md));
+- rejected historical incarnations never change, and only Author Undo of the Rejection opens the Operations again, in a new Proposal Revision ([ADR 0157](../adr/0157-take-a-rejection-back-in-a-new-proposal-revision.md));
 - applied operations require Undo Acceptance or a new Reversal Proposal.
 
 The state machine's closed per-command payload and applied-result matrices
