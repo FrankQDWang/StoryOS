@@ -286,7 +286,8 @@ it("gives the end of an Undo that is abandoned after its answer left the Chapter
   const undo = await openUndoEditor();
   try {
     undo.refusedChallenges.clear();
-    const { authoritative_revision: _none, authoritative_commit_id: _commit, ...effect } = undoFixture.effect;
+    // The Undo of a command of the tree has a commit and no Revision.
+    const { authoritative_revision: _none, ...effect } = undoFixture.effect;
     undo.responses.undo = { ...undoFixture, effect };
     undo.leaves.now = undo.abandonUndo;
     focusManuscriptEnd(undo.surface, window);

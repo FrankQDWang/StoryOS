@@ -1,4 +1,4 @@
-//! If the Undo of a Rejection opens the Operations again (ADR 0157).
+//! If the Undo of a Rejection opens the Operations again, and what the Undo of an edit below it does (ADR 0157).
 
 /// What the Undo of a Rejection does with the rejected Operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,5 +27,27 @@ pub fn undo_rejection_link(facts: UndoRejectionLinkFacts) -> UndoRejectionLink {
         UndoRejectionLink::Reopen
     } else {
         UndoRejectionLink::NoCard
+    }
+}
+
+/// What the Undo of an edit of a candidate does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UndoCandidateEditLink {
+    /// The candidate gets the text from before the edit.
+    Restore,
+    /// The Operation stays rejected and has no card, so nothing changes.
+    NoCard,
+    /// The head has a later text that no Compensation explains.
+    Unavailable,
+}
+
+pub fn undo_candidate_edit_link(
+    operation_rejected: bool,
+    head_restores_edit: bool,
+) -> UndoCandidateEditLink {
+    match (operation_rejected, head_restores_edit) {
+        (true, _) => UndoCandidateEditLink::NoCard,
+        (false, true) => UndoCandidateEditLink::Restore,
+        (false, false) => UndoCandidateEditLink::Unavailable,
     }
 }

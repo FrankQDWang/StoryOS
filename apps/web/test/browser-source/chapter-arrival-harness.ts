@@ -261,8 +261,7 @@ export function arrivalServer() {
     moveBase(id: string) {
       const base = bases.get(id);
       if (base === undefined) return;
-      bases.set(id, { ...base, text: { ...texts[base.chapter]! }, snapshot: snapshot.id, position: snapshot.position,
-        ...server.undoEdits ? { frontier: actions.at(-1)!.sequence } : {} });
+      bases.set(id, { ...base, text: { ...texts[base.chapter]! }, snapshot: snapshot.id, position: snapshot.position });
     },
     deleteElsewhere(chapterId: string) {
       const order = Object.keys(texts);
@@ -296,19 +295,20 @@ export function arrivalServer() {
     isHeld(name: string) { return (held.get(name)?.length ?? 0) > 0; },
     release(name: string) { held.get(name)?.shift()?.(); },
     releaseLast(name: string) { held.get(name)?.pop()?.(); } };
+  /** As the Server gives it, the latest Author Action that no Undo compensated (`crates/storyos-adapter-postgres/src/editor_session.rs`). */
+  const undoFrontier = () => {
+    const frontier = actions.at(-1)?.sequence ?? (server.undo ? "1" : undefined);
+    const chapter = actions.at(-1)?.chapter;
+    return { ...frontier === undefined ? {} : { author_undo_frontier_sequence: frontier },
+      ...chapter === undefined ? {} : { author_undo_frontier_chapter_id: chapter } };
+  };
   const session = async () => {
     const [chapterId, text] = texts[current] === undefined ? [...removed].at(-1)! : [current, texts[current]!] as const;
     const base = { ...scenario.session.base_snapshot, chapter_id: chapterId, authoritative_head_revision_id: text.revision,
       target_refs: [`manuscript:${chapterId}`], materialized_revision: revisionOf(text),
       materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
         value_hex_lowercase: await sha256(text.body) } };
-    // As the Server does, the Author Undo Frontier is the latest Author Action that no Undo compensated
-    // (`crates/storyos-adapter-postgres/src/editor_session.rs`).
-    const frontier = actions.at(-1)?.sequence ?? (server.undo ? "1" : undefined);
-    const chapter = actions.at(-1)?.chapter;
-    return { ...scenario.session, ...(frontier === undefined ? {} : { author_undo_frontier_sequence: frontier }),
-      ...(chapter === undefined ? {} : { author_undo_frontier_chapter_id: chapter }),
-      base_snapshot: { ...base, snapshot_id: snapshot.id, project_activity_position: snapshot.position } };
+    return { ...scenario.session, ...undoFrontier(), base_snapshot: { ...base, snapshot_id: snapshot.id, project_activity_position: snapshot.position } };
   };
   const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
   /** The Author Actions of `acceptEdits` that no Undo compensated, with the text of the Chapter before each one. */
@@ -321,7 +321,8 @@ export function arrivalServer() {
   const stateOf = async (id: string) => {
     const base = bases.get(id)!;
     return { ...scenario.session, editor_session: { ...scenario.session.editor_session, editor_session_id: id },
-      ...(base.frontier === undefined ? {} : { author_undo_frontier_sequence: base.frontier }),
+      // An edit of `sessionBases` is no entry of `actions`.
+      ...actions.length === 0 && base.frontier !== undefined ? { author_undo_frontier_sequence: base.frontier } : undoFrontier(),
       base_snapshot: { ...scenario.session.base_snapshot, snapshot_id: base.snapshot, chapter_id: base.chapter,
         project_activity_position: base.position, authoritative_head_revision_id: base.text.revision,
         target_refs: [`manuscript:${base.chapter}`], materialized_revision: revisionOf(base.text),

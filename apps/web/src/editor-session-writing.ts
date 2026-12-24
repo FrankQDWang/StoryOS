@@ -25,8 +25,8 @@ import { flattenChapterBody, type ManuscriptParagraph } from "./manuscript-doc.t
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { beforeChange, type AcceptedChange } from "./undone-acceptance.ts";
-import { laterChapter, leavesChapter, undoOwnedLatestAuthorAction } from "./undo-latest-author-action.ts";
+import { beforeChange, type DecidedChange } from "./undone-decision.ts";
+import { givesNoCard, laterChapter, leavesChapter, undoOwnedLatestAuthorAction } from "./undo-latest-author-action.ts";
 import { uuidV7 } from "./client-identity.ts";
 
 /** One edit that the editor captures. The controller adds the input origin, the undo group, and the time. */
@@ -49,10 +49,10 @@ interface EditorWritingSnapshot {
   /** True from the start of an Author Undo to its end or its abandon (ADR 0123). Not with `undone`. */
   readonly undoing: boolean;
   /**
-   * The cards of the Acceptance that the page shows as taken back, until its Author Undo and the reads of its result
-   * end. Until it is `answered`, the editor takes no input.
+   * The cards of the Acceptance or the Rejection that the page shows as taken back, until its Author Undo and the reads
+   * of its result end. Until it is `answered`, the editor takes no input. Only an Acceptance changed the text (`text`).
    */
-  readonly undone?: { readonly cards: AcceptedChange["cards"]; readonly answered: boolean } | undefined;
+  readonly undone?: { readonly cards: DecidedChange["cards"]; readonly text: boolean; readonly answered: boolean } | undefined;
   /** Counts the texts that an Author Undo gave the editor. The editor shows each one, also while the state is saving. */
   readonly textsGiven: number;
 }
@@ -77,7 +77,7 @@ export interface EditorSessionWritingController {
    * Abandons an Author Undo in progress. The editor calls it at new input and when it closes. An Author Undo that the page
    * already shows goes on.
    */
-  abandonUndo(): void;
+  abandonUndo(mark?: InputMark): void;
   /** Shows input that is not captured yet, for example an IME composition, as `saving`. */
   showSaving(blocks?: readonly ManuscriptParagraph[]): void;
   snapshot(): EditorWritingSnapshot;
@@ -99,11 +99,14 @@ export interface EditorSessionWritingController {
    * `show` starts the reads of the result. The state of the Undo shows, and the page moves no other
    * step, until their end, or until new input. After the Undo of a command of the tree, only the read of `onTreeChanged`
    * counts. Gives `passed` when the act of the Server that was next is no longer next, because the input before the
-   * press is later, or the Server has no way back to it. The same press then goes on to the next step or act.
+   * press is later, or the Server has no way back to it. The same press then goes on to the next step or act. Gives
+   * `after`, the Author Undo Frontier of the answer, when the press took an act back that shows nothing. The press goes
+   * on with it, and takes no other act back: a decision of another tab can come between the two requests.
    */
   undo(onTreeChanged?: () => Promise<void> | void, free?: FreePlaces,
-    show?: (outcome: { proposalId: string | undefined }) => Promise<void> | void):
-    Promise<{ proposalId: string | undefined; currentChapterId?: string | null | undefined } | "passed" | undefined>;
+    show?: (outcome: { proposalId: string | undefined }) => Promise<void> | void, after?: string | null):
+    Promise<{ proposalId: string | undefined; currentChapterId?: string | null | undefined }
+      | { after: string | null } | "passed" | undefined>;
   /** The presses of ⌘Z that wait. New input, an Undo with no result, and the close of the editor take each one away. */
   readonly waiting: WaitingPresses;
   /**
@@ -352,12 +355,12 @@ export function createEditorSessionWritingController({
   // While it waits, the page shows the text from after an Author Undo that the Server did not answer yet, and the editor
   // takes no input (ADR 0153).
   let undoAnswer: { readonly wait: Promise<void>; readonly end: () => void } | undefined;
-  /** Shows the text from before the Acceptance `change`, whose action is `act`. */
-  const showBack = (act: bigint, { cards }: AcceptedChange, blocks: readonly ManuscriptParagraph[]): void => {
+  /** Shows the cards and the text from before the decision `change`, whose action is `act`. */
+  const showBack = (act: bigint, { cards, text }: DecidedChange, blocks: readonly ManuscriptParagraph[]): void => {
     let end = () => {};
     undoAnswer = { wait: new Promise((resolve) => { end = resolve; }), end };
     history!.acts.shownBack = act;
-    state = { ...state, undone: { cards, answered: false }, textsGiven: state.textsGiven + 1 };
+    state = { ...state, undone: { cards, text: text !== undefined, answered: false }, textsGiven: state.textsGiven + 1 };
     showLocal(blocks, 0);
   };
   const endAnswer = (): void => {
@@ -367,7 +370,7 @@ export function createEditorSessionWritingController({
   };
   /**
    * The Author Undo that the page shows has its answer. The page shows the text of the Journal: when it is the text that
-   * shows, nothing in the editor changes. Without `applied`, the Acceptance stays.
+   * shows, nothing in the editor changes. Without `applied`, the decision stays.
    */
   const land = async (applied: boolean): Promise<void> => {
     const projection = await rebuildPendingProjection(workspace).catch((error: unknown) => {
@@ -907,7 +910,7 @@ export function createEditorSessionWritingController({
       void enqueue(async () => {
         await append({ edit, origin: "deletion", createdAt: new Date(now()).toISOString(), mark: { move: "cancel", above: act } });
       });
-      // The page shows the undo of an Acceptance as 保存中, so its save state does not count here.
+      // The page shows the undo of a decision as 保存中, so its save state does not count here.
       if (!await settleRecords() || attention) return true;
     }
     return true;
@@ -924,7 +927,7 @@ export function createEditorSessionWritingController({
   const decisions = new Set<symbol>();
   // The Undo has its answer, and the page reads the result.
   let undoShows = false;
-  const waiting: WaitingPresses = history?.edits.waiting ?? { presses: 0, acceptance: false };
+  const waiting: WaitingPresses = history?.edits.waiting ?? { presses: 0, decision: false };
   let textRests = true;
   /**
    * What stops an Author Undo of `frontier`: the reason that the action has no way back, which holds in each Chapter, or
@@ -937,14 +940,16 @@ export function createEditorSessionWritingController({
   };
 
   /**
-   * The text of the Chapter after the Author Undo of `act`, when the page can know it: it has the Acceptance and its
-   * text, and no reason that stops the Undo. The saves above the Acceptance must be ones that the page takes back.
+   * The text of the Chapter after the Author Undo of `act`, when the page can know it: it has the decision and its text,
+   * and no reason that stops the Undo. The saves above the decision must be ones that the page takes back. A Rejection
+   * starts no read of the Session, so the frontier from before it, or none, tells nothing about it.
    */
-  const textBack = (act: bigint | undefined): { change: AcceptedChange; blocks: ManuscriptParagraph[] } | undefined => {
-    const change = act === undefined ? undefined : history?.accepted.get(String(act));
+  const textBack = (act: bigint | undefined): { change: DecidedChange; blocks: ManuscriptParagraph[] } | undefined => {
+    const change = act === undefined ? undefined : history?.decisions.get(String(act));
     if (change === undefined || composing || journal.save_state === "needs_attention") return undefined;
-    const latest = workspace.session.author_undo_frontier_sequence;
-    if (latest == null || undoStop(latest).reason !== undefined || undoStop(latest).later !== undefined) return undefined;
+    const read = workspace.session.author_undo_frontier_sequence;
+    const latest = read != null && BigInt(read) > act! ? read : String(act);
+    if (history!.noWayBack.has(latest) || latest === read && undoStop(latest).later !== undefined) return undefined;
     const { blocks: base } = workspace.session.base_snapshot.materialized_revision;
     const rests = journal.save_state === "saved" && unjournaled === 0 && pendingIntentCount === 0;
     if (rests ? latest !== String(act) && history!.saves.at(base, latest).cancels(base, act) === undefined
@@ -952,17 +957,18 @@ export function createEditorSessionWritingController({
     const blocks = beforeChange(editorParagraphs(state.projection.blocks), change);
     return blocks === undefined ? undefined : { change, blocks };
   };
-  // The Undo of an Acceptance gives its Proposal a new Revision, which a candidate has at the end of the reads.
+  // The Undo of a decision gives its Proposal a new Revision, which a candidate has at the end of the reads.
   const textWaits = () => chapterTextWaits || state.undone !== undefined;
-  const abandonHidden = () => {
+  const abandonHidden = (mark?: InputMark) => {
     if (state.undone === undefined) abandonUndo?.();
-    else waiting.presses = 0;
+    // A step of ⌘Z keeps the presses after it.
+    else if (mark?.move === undefined) waiting.presses = 0;
   };
   return {
     capture(edit, origin, blocks, mark) {
       // New input changes the Author Undo Frontier, so an Undo in progress can only conflict. An Undo that already shows
       // goes on, and the input goes to the Server after it.
-      abandonHidden();
+      abandonHidden(mark);
       if (inputStopped) return;
       captured += 1;
       unjournaled += 1;
@@ -1007,7 +1013,7 @@ export function createEditorSessionWritingController({
       const frontier = saves?.cancels(blocks, undefined) === undefined ? latest : saves.frontier(blocks);
       return frontier != null && undoStop(frontier).reason === undefined;
     },
-    undo(onTreeChanged, free, show) {
+    undo(onTreeChanged, free, show, after) {
       if (abandonUndo !== undefined || stopped || inputEnded) return Promise.resolve(undefined);
       // The author did nothing yet, for example in a new Project, so the press does nothing (#2603).
       if (allSaved() && workspace.session.author_undo_frontier_sequence == null && history?.edits.act() === undefined) {
@@ -1025,6 +1031,7 @@ export function createEditorSessionWritingController({
         undoAdmission.cancel();
         if (abandonUndo === abandon) abandonUndo = undefined;
         waiting.presses = 0;
+        waiting.runs = undefined;
         endUndoing(abandon);
       };
       abandonUndo = abandon;
@@ -1040,6 +1047,9 @@ export function createEditorSessionWritingController({
         else onFailure(error);
       };
       if (!shown) publish({ undoing: true });
+      /** The act is a letter with no card, and the Server takes another action back first, for example of another tab. */
+      const letterStays = (frontier: string | null | undefined) =>
+        history?.acts.isLetter(act!) === true && frontier !== String(act);
       /** True while `act` is the act that ⌘Z takes back next. */
       const next = (frontier: string) => shown ? frontier === String(act) : history?.edits.act() === act;
       let treeRead: Promise<void> | void;
@@ -1054,6 +1064,7 @@ export function createEditorSessionWritingController({
       };
       return (async () => {
         await flush();
+        const capturedBefore = captured;
         const reaches = !isCurrent() || await cancelEqualSaves(free, act);
         if (!isCurrent()) return undefined;
         // An undo or a redo of the page stays the latest action, and Author Undo does not take it back.
@@ -1072,13 +1083,15 @@ export function createEditorSessionWritingController({
         try {
           const settled = await undoOwnedLatestAuthorAction({ workspace, projection: journal, baseUrl, fetchImpl,
             cryptoImpl, isCurrent, challengeAdmission: undoAdmission,
+            // A save of this press moved the frontier.
+            after: captured === capturedBefore ? after : undefined,
             onFrontier: (frontier) => {
               read = true;
               frontierIs?.(frontier);
             },
             keeps: (frontier) => {
               const { reason, later } = undoStop(frontier);
-              return reason !== undefined || later !== undefined || !next(frontier);
+              return reason !== undefined || later !== undefined || !next(frontier) || letterStays(frontier);
             },
             onSend: () => { textRests = false; },
             // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
@@ -1100,6 +1113,10 @@ export function createEditorSessionWritingController({
           const frontier = workspace.session.author_undo_frontier_sequence;
           if (settled === undefined) {
             if (!read) return undefined;
+            if (letterStays(frontier)) {
+              history!.acts.dropLetters();
+              return "passed";
+            }
             if (shown && (frontier == null || !next(frontier) && laterChapter(workspace.session) === undefined
               && !history!.noWayBack.has(frontier))) {
               fails(new AuthorUndoUnchangedError(false));
@@ -1126,14 +1143,17 @@ export function createEditorSessionWritingController({
               if (waited) await refresh();
               return { proposalId };
             case "compensated":
-              // The reopen at another Chapter reads the Journal itself.
-              if (shown) {
-                history!.accepted.delete(String(act));
-                await land(true);
+              if (shown) history!.decisions.delete(String(act));
+              if (givesNoCard(settled)) {
+                if (!shown) await refresh();
+                return isCurrent() ? { after: settled.effect.author_undo_frontier_sequence ?? null } : undefined;
               }
+              // The reopen at another Chapter reads the Journal itself.
+              if (shown) await land(true);
               else if (!leavesChapter(settled, workspace.session.base_snapshot.chapter_id)) await refresh();
               // Input during the read abandons the Undo, so the editor keeps its Chapter.
-              return { proposalId, currentChapterId: !isCurrent() || !("project" in settled) ? undefined
+              return { proposalId, currentChapterId: !isCurrent() || !("project" in settled)
+                || !leavesChapter(settled, workspace.session.base_snapshot.chapter_id) ? undefined
                 : settled.project.open.kind === "empty" ? null : settled.project.open.current_chapter_id };
             case "unavailable":
               // A Challenge wait showed the projection as saving. Nothing changed, so show it again.
@@ -1153,8 +1173,9 @@ export function createEditorSessionWritingController({
         if (undoAnswer !== undefined && !stopped) await land(false);
         if (failure !== undefined && !stopped) onFailure(failure.error);
       }).then((result) => {
-        work?.(result === "passed" ? "gone" : result === undefined ? "not_saved" : "saved");
-        if (typeof result === "object") {
+        const passed = result === "passed" || result !== undefined && "after" in result;
+        work?.(passed ? "gone" : result === undefined ? "not_saved" : "saved");
+        if (typeof result === "object" && !("after" in result)) {
           undoShows = abandonUndo === abandon;
           const read = show?.(result);
           // The Undo of a command of the tree changes no text and no candidate.

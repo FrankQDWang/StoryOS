@@ -2,7 +2,7 @@
 
 use crate::statement_cache::Client;
 use storyos_application::{ProjectCommandError, ProjectScope, UndoRecords};
-use storyos_core::AuthorUndoFrontierKind;
+use storyos_core::{AuthorUndoFrontierKind, UndoCandidateEditLink, undo_candidate_edit_link};
 use uuid::Uuid;
 
 use super::{ProposalEditContext, append_proposal_revision_as};
@@ -15,7 +15,8 @@ use crate::undo_compensation::{
 use crate::undo_frontier::proposal_head_restores;
 use crate::undo_latest_author_action::{undo_database_error, undo_from_author_edit};
 
-/// Appends a Proposal Revision that restores the candidate of the edited Operation.
+/// Appends a Proposal Revision that restores the candidate of the edited Operation. When the Operation stays rejected,
+/// the Compensation writes only its Author Action (ADR 0157).
 pub(crate) struct ProposalEditCompensation;
 
 impl CompensationAdapter for ProposalEditCompensation {
@@ -50,7 +51,11 @@ impl CompensationAdapter for ProposalEditCompensation {
         proposal_receipt_payload(
             &evidence.compensation_revision_id,
             &evidence.current_revision_id,
-            project_activity_position,
+            if evidence.no_card {
+                0
+            } else {
+                project_activity_position
+            },
         )
     }
 
@@ -58,9 +63,14 @@ impl CompensationAdapter for ProposalEditCompensation {
         client: &Client,
         command: &UndoRequest,
         frontier: &ObservedProposalFrontier,
-        sequences: CompensationAction,
+        mut sequences: CompensationAction,
         source_sequence: u64,
     ) -> Result<UndoRecords, ProjectCommandError> {
+        if frontier.no_card {
+            sequences.project_activity_position = 0;
+            return settle_proposal_compensation(client, command, sequences, source_sequence, None)
+                .await;
+        }
         let context = ProposalEditContext {
             proposal_id: frontier.proposal_id.clone(),
             operation_id: frontier.operation_id.clone(),
@@ -236,7 +246,8 @@ pub(crate) async fn settle_proposal_compensation(
 }
 
 /// Decodes a Proposal Compensation whose appended Proposal Revision is `proposal_revision_id`.
-/// The Activity position is the one that its Receipt payload records.
+/// The Activity position is the one that its Receipt payload records. At position 0 the Compensation
+/// appended no Revision.
 pub(crate) fn decode_proposal_compensation(
     replay: &CompensationReplay,
     proposal_revision_id: Option<String>,
@@ -253,13 +264,15 @@ pub(crate) fn decode_proposal_compensation(
         None => return Err(damaged()),
     };
     Ok(UndoRecords::Proposal {
-        proposal_revision_id,
+        proposal_revision_id: proposal_revision_id.filter(|_| project_activity_position != 0),
         project_activity_position,
     })
 }
 
 pub(crate) struct ObservedProposalFrontier {
     pub sequence: u64,
+    /// The Operation stays rejected. The Receipt then names the Revision of the edit and its parent.
+    no_card: bool,
     /// The Proposal Revision that the Compensation appends.
     pub compensation_revision_id: String,
     pub chapter_id: String,
@@ -288,7 +301,8 @@ async fn load_proposal_frontier(
                     COALESCE(edited.manuscript_block_id, proposal.manuscript_block_id)::text,
                     head_revision.base_authoritative_revision_id::text,
                     revision.edited_operation_id::text,
-                    revision.revision_id::text
+                    revision.revision_id::text, parent.revision_id::text,
+                    target.resolution = 'rejected'
                FROM storyos.author_action_entries AS action
                JOIN storyos.domain_receipts AS receipt
                  ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
@@ -323,6 +337,15 @@ async fn load_proposal_frontier(
                     validation.proposal_revision_id) =
                    (revision.owner_user_id, revision.project_id, revision.proposal_id,
                     revision.revision_id)
+              -- An Acceptance that no Undo reopened leaves the Operation `applied`.
+              JOIN storyos.proposal_operations AS target
+                ON (target.owner_user_id, target.project_id, target.proposal_id) =
+                   (revision.owner_user_id, revision.project_id, revision.proposal_id)
+               AND target.manuscript_block_id =
+                   COALESCE(edited.manuscript_block_id, proposal.manuscript_block_id)
+               AND (revision.edited_operation_id IS NULL
+                 OR target.operation_id = revision.edited_operation_id)
+               AND target.resolution IN ('pending', 'rejected')
               WHERE action.owner_user_id = $1::text::uuid
                 AND action.project_id = $2::text::uuid
                 AND action.author_action_sequence = $3::text::numeric
@@ -330,18 +353,7 @@ async fn load_proposal_frontier(
                 AND action.disposition = 'forward'
                 -- Without the edited Operation, only the primary candidate is exact.
                 AND (revision.edited_operation_id IS NOT NULL
-                  OR validation.manuscript_block_id = proposal.manuscript_block_id)
-                -- An Acceptance that no Undo reopened leaves the Operation `applied`.
-                AND EXISTS (
-                      SELECT 1 FROM storyos.proposal_operations AS operation
-                       WHERE (operation.owner_user_id, operation.project_id,
-                              operation.proposal_id) =
-                             (revision.owner_user_id, revision.project_id, revision.proposal_id)
-                         AND operation.manuscript_block_id =
-                             COALESCE(edited.manuscript_block_id, proposal.manuscript_block_id)
-                         AND (revision.edited_operation_id IS NULL
-                           OR operation.operation_id = revision.edited_operation_id)
-                         AND operation.resolution = 'pending')",
+                  OR validation.manuscript_block_id = proposal.manuscript_block_id)",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
@@ -357,21 +369,27 @@ async fn load_proposal_frontier(
     let current_revision_id: String = row.get(/*idx*/ 2);
     let edited_revision_id: String = row.get(/*idx*/ 7);
     // Only later Proposal Compensations can explain a head that moved after the edit (ADR 0068).
-    if current_revision_id != edited_revision_id
-        && !proposal_head_restores(
+    let head_restores = current_revision_id == edited_revision_id
+        || proposal_head_restores(
             client,
             command,
             &proposal_id,
             &current_revision_id,
             &edited_revision_id,
         )
-        .await?
-    {
-        return Ok(None);
-    }
+        .await?;
+    let (no_card, compensation_revision_id, current_revision_id) =
+        match undo_candidate_edit_link(row.get(/*idx*/ 9), head_restores) {
+            UndoCandidateEditLink::Restore => {
+                (false, Uuid::now_v7().to_string(), current_revision_id)
+            }
+            UndoCandidateEditLink::NoCard => (true, edited_revision_id, row.get(/*idx*/ 8)),
+            UndoCandidateEditLink::Unavailable => return Ok(None),
+        };
     Ok(Some(ObservedProposalFrontier {
         sequence,
-        compensation_revision_id: Uuid::now_v7().to_string(),
+        no_card,
+        compensation_revision_id,
         chapter_id: row.get(/*idx*/ 0),
         proposal_id,
         current_revision_id,

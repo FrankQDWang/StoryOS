@@ -1,0 +1,100 @@
+// The page of the tests of ⌘Z after a decision: Chapter A with one open Proposal, and the Undo of the Server.
+import { expect } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { P, RETURN_C, RUN, UNDO, openWorkspace, seedRun } from "./chapter-arrival-harness.ts";
+import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, cards, click, suggest, type Inspect, type Workspace }
+  from "./decision-page.ts";
+import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
+
+export const redo = () => userEvent.keyboard("{Meta>}{Shift>}z{/Shift}{/Meta}");
+export const undo = () => userEvent.keyboard("{Meta>}z{/Meta}");
+export const end = (block: number) => applyTrustedInput({ operation: "click_block_end", block });
+export const body = (workspace: Workspace) => workspace.shown().body;
+export const serverText = (workspace: Workspace) => workspace.server.texts[CHAPTER]!.body;
+export const count = ({ server }: Workspace, name: string) => server.requests.filter((item) => item === name).length;
+export const buttons = () => [...document.querySelectorAll<HTMLButtonElement>(".proposal-actions button")]
+  .map((button) => [button.textContent, button.disabled]);
+export const WAITING = [["接受", true], ["拒绝", true]];
+export const READY = [["接受", false], ["拒绝", false]];
+export const PART = [FIRST_PART.operation_id];
+export const OLD = "Base\nSecond\nThird";
+export const NEW = "First new.\nSecond\nThird";
+
+export async function start(fields: object = ONE, prepare: (server: Workspace["server"]) => void = () => {}) {
+  const workspace = await openWorkspace((server) => {
+    Object.assign(server, { acceptEdits: true, undoEdits: true });
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: OLD, blocks: [[BLOCK, "Base"], [SECOND, "Second"],
+      [THIRD, "Third"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! })) };
+    suggest(server, fields);
+    prepare(server);
+  });
+  await expect.poll(() => [buttons().length > 0, buttons().every(([, disabled]) => !disabled)]).toEqual([true, true]);
+  return workspace;
+}
+export async function accepted(workspace: Workspace, text = NEW) {
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [cards(), body(workspace), workspace.saveState(), workspace.shown().editable])
+    .toEqual([[], text, "saved", true]);
+}
+/** The page in the first frame after the press of Z. */
+export async function frameOfUndo<Seen>(seen: () => Seen) {
+  const frame = new Promise<Seen>((resolve) => {
+    const pressed = ({ key }: KeyboardEvent) => {
+      if (key.toLowerCase() !== "z") return;
+      window.removeEventListener("keydown", pressed, true);
+      requestAnimationFrame(() => { resolve(seen()); });
+    };
+    window.addEventListener("keydown", pressed, true);
+  });
+  await undo();
+  return frame;
+}
+/** What each frame shows until the call of the result. */
+export function eachFrame(seen: () => unknown) {
+  const kinds = new Set<string>();
+  let watches = true;
+  const watch = () => {
+    if (!watches) return;
+    kinds.add(JSON.stringify(seen()));
+    requestAnimationFrame(watch);
+  };
+  watch();
+  return () => {
+    watches = false;
+    return [...kinds].map((frame) => JSON.parse(frame) as unknown);
+  };
+}
+export const heldUndo = async (workspace: Workspace) => {
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+};
+
+export const TWO_PARTS = [FIRST_PART.operation_id, OTHER_PART.operation_id];
+
+export const P2 = "018f0000-0000-7001-8000-000000257771";
+/** The list of the Chapter has the Proposal `P2` with the Operation `operation` from now on. */
+export function listOther(server: Workspace["server"], operation: object) {
+  server.listedProposal = P2;
+  server.lists[CHAPTER] ??= "018f0000-0000-7001-8000-000000257772";
+  const read = server.routes.get(PROPOSAL_READ)!;
+  server.routes.set(`GET ${P}/proposals/${P2}`, async () => {
+    const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
+    return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, closure: "open",
+      revision_id: server.lists[CHAPTER]!, operations: [operation] } });
+  });
+}
+export const proposals = () => [...document.querySelectorAll(".block-proposal")].map((card) => card.getAttribute("data-proposal-id"));
+
+/** The candidate came from a Run of this page, so an editor part takes no input until it read the Proposal. */
+export const fromRun = (server: Workspace["server"]) => {
+  const { outcome } = RETURN_C;
+  seedRun(server, CHAPTER, [{ ...RETURN_C, chapter_id: CHAPTER, candidate_text: FIRST_PART.candidate_text,
+    outcome: { ...outcome, operation_id: FIRST_PART.operation_id } }]);
+  // The Run is the source of the Proposal.
+  const source = "018f0000-0000-7001-8000-000000000472";
+  for (const key of Object.keys(sessionStorage)) {
+    sessionStorage.setItem(key, sessionStorage.getItem(key)!.replaceAll(RUN, source));
+  }
+  server.run = { ...server.run!, run_id: source };
+};

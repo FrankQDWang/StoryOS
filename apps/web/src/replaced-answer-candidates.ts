@@ -14,11 +14,14 @@ export function useReplacedVersions(source: ReplacedVersionsSource | undefined):
   return useMemo(() => key === undefined ? undefined : key.split(",").filter((runId) => runId !== ""), [key]);
 }
 
+/** True when a 重新生成 hides the candidates of a Proposal of `runId`. It closes no Reversal Proposal (ADR 0139). */
+export const hidesProposal = (hidden: readonly string[] | undefined, runId: string, reversal: boolean): boolean =>
+  !reversal && hidden?.includes(runId) === true;
+
 /** True when a 重新生成 hides the candidates of `proposal`: an open Block edit of a hidden version (ADR 0139). */
 export function replacedAway(hidden: readonly string[] | undefined,
   proposal: { kind: string; closure: string; source: { run_id: string } }): boolean {
-  return hidden !== undefined && proposal.kind === "block_edit" && proposal.closure === "open"
-    && hidden.includes(proposal.source.run_id);
+  return proposal.closure === "open" && hidesProposal(hidden, proposal.source.run_id, proposal.kind !== "block_edit");
 }
 
 /** The hidden versions after the outcome of a 重新生成, until the Proposal read of the outcome answers. */

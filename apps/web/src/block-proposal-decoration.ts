@@ -25,6 +25,10 @@ export type BlockProposalProjection = {
   earlierBase?: boolean;
   withdrawEligible?: boolean;
   copyEligible?: boolean;
+  /** What a card with 重试拒绝 shows with no such retry. */
+  beforeRetry?: CardAtClick | undefined;
+  /** The Proposal is a Reversal Proposal. */
+  reversal?: boolean;
   /** The buttons that show disabled until the page can take a decision (ADR 0153). */
   waits?: CardAtClick | undefined;
   conditionKind?: string;

@@ -1,4 +1,7 @@
-use super::{UndoRejectionLink, UndoRejectionLinkFacts, undo_rejection_link};
+use super::{
+    UndoCandidateEditLink, UndoRejectionLink, UndoRejectionLinkFacts, undo_candidate_edit_link,
+    undo_rejection_link,
+};
 
 #[test]
 fn an_undo_of_a_rejection_opens_the_operations_again_unless_one_fact_forbids_it() {
@@ -22,5 +25,19 @@ fn an_undo_of_a_rejection_opens_the_operations_again_unless_one_fact_forbids_it(
             reservation_blocked,
         };
         assert_eq!(undo_rejection_link(facts), link, "{facts:?}");
+    }
+}
+
+#[test]
+fn an_undo_of_an_edit_of_a_rejected_candidate_changes_nothing_with_each_head() {
+    use UndoCandidateEditLink::{NoCard, Restore, Unavailable};
+    // (Operation rejected, head restores the edit) → link
+    for (rejected, restores, link) in [
+        (false, true, Restore),
+        (false, false, Unavailable),
+        (true, true, NoCard),
+        (true, false, NoCard),
+    ] {
+        assert_eq!(undo_candidate_edit_link(rejected, restores), link);
     }
 }

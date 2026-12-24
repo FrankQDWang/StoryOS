@@ -341,15 +341,44 @@ it.each([
   });
 });
 
-// #2577: an Author Undo gives no card of a replaced answer back, so ⌘Z of its Acceptance waits for the Server.
+// #2577: an Author Undo gives no card of a replaced answer back, so ⌘Z of its Acceptance waits for the Server. The
+// Server closes no Reversal Proposal, so its card shows at the press (#2563).
 it.each([["admitted", ADMITTED], ["not sent", SHOWN]] as const)("keeps no card for ⌘Z when a 重新生成 is %s", async (result, next) => {
   await withOrder(false, [], {}, async ({ histories, record, run }) => {
-    const { accepted } = histories.of("018f0000-0000-7001-8000-000000257701");
-    const change = (sourceRunId: string) => ({ before: [], after: [], cards: [{ proposalId: "", operationId: "",
+    const { decisions } = histories.of("018f0000-0000-7001-8000-000000257701");
+    const change = (sourceRunId: string, reversal = false) => ({ cards: [{ reversal, proposalId: "", operationId: "",
       revisionId: "", blockId: "", sourceRunId, sourceDecisionId: "", text: "", eligible: true, expectedHeads: [] }] });
-    accepted.set("1", change(run)).set("2", change("018f0000-0000-7001-8000-000000257702"));
+    decisions.set("1", change(run)).set("2", change("018f0000-0000-7001-8000-000000257702"))
+      .set("3", change(run, true));
     await record.set(CLICKED(run));
     await record.set(next(run));
-    expect([...accepted.keys()]).toEqual(result === "admitted" ? ["2"] : ["1", "2"]);
+    expect([...decisions.keys()]).toEqual(result === "admitted" ? ["2", "3"] : ["1", "2", "3"]);
+  });
+});
+
+it.each([["a Reversal Proposal", true], ["a Block edit", false]] as const)(
+  "with ⌘Z after a 重新生成, shows the card of %s of the replaced answer: %s", async (_name, reversal) => {
+  const test = await openBlocksWorkspace();
+  const proposal = candidateFor(test.workspace);
+  const run = proposal.source.run_id;
+  const fake = server(test.workspace, proposal, [], [], [], {});
+  const card = { reversal, proposalId: "018f0000-0000-7001-8000-000000256371", operationId: SECOND,
+    revisionId: "018f0000-0000-7001-8000-000000256372", blockId: SECOND_BLOCK, sourceRunId: run, sourceDecisionId: "",
+    text: "Second.", eligible: true, expectedHeads: [] };
+  await withActEnvironment(async () => {
+    const tab = await renderTab(test.workspace, [], fake.fetchImpl, undefined, (writing) => {
+      let [from, shown] = [writing.snapshot(), { ...writing.snapshot(), undone: { cards: [card], text: false, answered: false } }];
+      return { requestRecord: fakeRecord(CLICKED(run)).source, writing: { ...writing, snapshot: () => {
+        if (writing.snapshot() !== from) [from, shown] = [writing.snapshot(), { ...shown, ...writing.snapshot(), undone: shown.undone }];
+        return shown;
+      } } };
+    });
+    try {
+      // The candidate of the replaced answer goes, so the display has the reads and the 重新生成.
+      await expect.poll(() => fake.requests.some((request) => request.endsWith(proposal.proposal_id))).toBe(true);
+      await expect.poll(() => page(tab.host).cards).toEqual(reversal ? [card.proposalId] : []);
+    } finally {
+      await tab.unmount(); await test.close();
+    }
   });
 });

@@ -210,7 +210,7 @@ it.each(PLACES)("starts one Author Undo from %s, and the browser changes no text
 });
 
 it.each([
-  ["接受", "accept", suggestion], ["拒绝", "reject", suggestion], ["撤回", "withdraw", withdrawable],
+  ["接受", "accept", suggestion], ["撤回", "withdraw", withdrawable],
 ] satisfies [string, string, (server: Server) => void][])(
   "starts one Author Undo after %s from the page body, and shows the sentence of the answer", async (
     _name, control, prepare) => {

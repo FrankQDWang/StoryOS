@@ -243,7 +243,7 @@ pub(crate) async fn undo_call(
                     admin,
                     &format!(
                         "UPDATE storyos.proposal_operations
-                            SET resolution = 'rejected', reservation_state = 'resolved'
+                            SET resolution = 'applied', reservation_state = 'resolved'
                           WHERE proposal_id = '{}'",
                         input.proposal_id
                     ),

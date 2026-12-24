@@ -89,9 +89,12 @@ export function suggest(server: Server, fields: object) {
         texts: { ...edited?.texts, [id]: after } };
       list = server.lists[CHAPTER] = edited.revision;
       return { revision: edited.revision, back: () => {
+        // A candidate that stays rejected has no card (`author_edit_proposal/compensation.rs`).
+        if (ended.get(id) === "rejected") return "no_card";
         const { revision } = edited!;
         edited = { revision: `${revision.slice(0, -4)}8${revision.slice(-3)}`, texts: prior?.texts ?? {} };
         list = server.lists[CHAPTER] = edited.revision;
+        return undefined;
       } };
     } };
   };
@@ -115,7 +118,7 @@ export function suggest(server: Server, fields: object) {
   const derivedBlocks: string[] = [];
   server.candidateBlocks = async () => [...derivedBlocks, ...closure !== "open" ? [] : (await proposal()).proposal.operations
     .flatMap((item) => item.resolution === "pending" ? [item.manuscript_block_id] : [])];
-  /** A new Proposal with the accepted Operations: the head is not the accepted Revision (`undo_acceptance_link.rs`). */
+  /** A new Proposal with the accepted Operations: the Proposal cannot open again (`undo_acceptance_link.rs`). */
   const derive = (operations: readonly Omit<Inspect["operations"][number], "base_text">[]) => {
     const suffix = String(server.derived.length + 1).padStart(2, "0");
     const [id, revision] = [`018f0000-0000-7001-8000-0000002578${suffix}`, `018f0000-0000-7001-8000-0000002579${suffix}`];
@@ -158,12 +161,17 @@ export function suggest(server: Server, fields: object) {
       Reflect.deleteProperty(server.lists, CHAPTER);
     }
   };
+  /** The head that each Undo of a Rejection copied, by the Revision of the copy. */
+  const copies = new Map<string, string>();
   const reviseHead = () => {
     edited = { revision: `018f0000-0000-7001-8000-0000002577${String(revisions += 1).padStart(2, "0")}`,
       texts: edited?.texts ?? {} };
     list = server.lists[CHAPTER] = edited.revision;
   };
-  server.routes.set(PROPOSAL_READ, async () => jsonResponse(await proposal()));
+  server.routes.set(PROPOSAL_READ, async () => {
+    if (server.refuse.has(PROPOSAL_READ)) throw new TypeError("Failed to fetch");
+    return jsonResponse(await proposal());
+  });
   command(ROUTES.reject, async (body, key) => {
     const input = (JSON.parse(body) as RejectProposalOperationsRequest).reject_proposal_operations_input;
     if (!onHead(input)) {
@@ -176,7 +184,10 @@ export function suggest(server: Server, fields: object) {
     const author_action_sequence = server.act("plain", () => {
       if (closure !== "open" || server.reserved) return "no_card";
       for (const id of input.selected_pending_operation_ids) ended.delete(id);
-      return reviseHead();
+      const copied = list;
+      reviseHead();
+      copies.set(list, copied);
+      return undefined;
     });
     return { ...answer, effect: { ...answer.effect, author_action_sequence } };
   });
@@ -222,7 +233,10 @@ export function suggest(server: Server, fields: object) {
     const text = next.map((block) => block.text).join("\n");
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: next, body: text };
     const sequence = !server.undoEdits ? {} : { author_action_sequence: server.act("acceptance", () => {
-      if (list !== head) return derive(selected);
+      // It opens the Proposal again when only Undos of a Rejection came after the accepted Revision.
+      let now: string | undefined = list;
+      while (now !== undefined && now !== head) now = copies.get(now);
+      if (now === undefined) return derive(selected);
       for (const id of ids) ended.delete(id);
       // The Undo opens the Proposal again in a new Revision (`proposal_placement.rs`).
       base = "none";
