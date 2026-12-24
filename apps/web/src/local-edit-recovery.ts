@@ -11,13 +11,15 @@ const itemKey = (item: RecoveryItem) => item.disposition === "retained_from_earl
     : item.disposition === "retained_from_open_proposal" ? openProposalKey(item) : recoveryKey(item);
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
-/** Keep a terminal local source for manual re-entry without changing its settlement. */
+/** Keep a terminal local source, and the input after it, for manual re-entry without changing its settlement. */
 export async function retainLocalRecovery(workspace: EditorWorkspace, groupId: string): Promise<void> {
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const group = snapshot.groups.find((item) => item.journal_submission_group_id === groupId);
   if (!group || group.settlement.kind !== "outcome_query_requires_reconfirmation"
     || snapshot.groups.some((item) => item.settlement.kind === "unsettled")
-    || snapshot.records.some((record) => !snapshot.covered.has(record.local_intent_sequence))) {
+    || snapshot.records.some((record) => !snapshot.covered.has(record.local_intent_sequence)
+      && (record.follows_submission_group === undefined
+        || record.local_intent_sequence < group.covered_sequence_range.first))) {
     throw new Error("Only a closed Author Edit can be kept for manual re-entry");
   }
   if (snapshot.localRecovery?.some((item) => item.group.journal_submission_group_id === groupId)) return;

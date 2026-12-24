@@ -17,7 +17,8 @@ export const OPEN_PROPOSAL_SENTENCE = "这段有待处理的建议，未写入�
 
 export function LocalRecoveryPanel({ workspace, refreshKey, onContinue }: {
   workspace: EditorWorkspace;
-  refreshKey: string;
+  /** The panel reads the Journal again at each new value. */
+  refreshKey: unknown;
   onContinue: () => Promise<void>;
 }) {
   const [materials, setMaterials] = useState<(LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText
@@ -37,7 +38,7 @@ export function LocalRecoveryPanel({ workspace, refreshKey, onContinue }: {
       <h2>本地恢复内容</h2>
       <p>这些修改没有写入服务器正文。内容保留在此浏览器中，可查看和复制。</p>
     </header>
-    {materials.map((material) => {
+    {materials.flatMap((item) => "others" in item ? [item, ...item.others ?? []] : [item]).map((material) => {
       const copy = <>
         <div className="editor-recovery-copy"><span>完整内容</span>
           <pre data-local-recovery-text="">{material.text ?? ""}</pre>

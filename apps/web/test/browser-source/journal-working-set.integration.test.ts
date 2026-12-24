@@ -266,7 +266,7 @@ it("refuses input when a full working set cannot retire its prefix", async () =>
       .delete(`${recoveryPrefix}${workspace.partition.journal_partition_id}:${firstGroupId}`));
     await replacePrefix(workspace, withFirstSettlement(firstUncollected!, refused));
     expect(await rebuildPendingProjection(workspace)).toMatchObject({ save_state: "needs_attention" });
-    await refusesInput(workspace, "Local Edit Journal limit failed");
+    await refusesInput(workspace, "Local Edit Journal schema or partition is incompatible");
     await replacePrefix(workspace, firstCollected!);
     await writeFences(workspace, [firstCollected!.fences[0], ...(await readJournalSnapshot(workspace)).fences]);
     const saved = await readJournalSnapshot(workspace);

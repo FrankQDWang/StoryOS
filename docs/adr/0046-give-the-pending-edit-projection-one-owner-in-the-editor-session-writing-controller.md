@@ -5,3 +5,4 @@ Three defects had one cause: more than one module installed the Pending Edit Pro
 ## Consequences
 
 - A reload loses the input that the controller keeps in memory, as a crash does.
+- **2026-12-24 (#2567):** when a save stops the editor, the input from before the stop goes into the Journal after the stopped group, so a reload does not lose it. Only input for an earlier base, or input that the Journal cannot take, stays in memory.

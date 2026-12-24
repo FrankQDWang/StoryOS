@@ -6,6 +6,10 @@ export const recoveryRequest = (request: IDBRequest): Promise<unknown> => new Pr
   request.onerror = () => reject(request.error);
 });
 
+/**
+ * A group that the author can keep, and the input that came before the editor stopped at it (`records`, #2566). The text
+ * is the one after the last of these records with the target of the group.
+ */
 export interface LocalRecoveryMaterial {
   disposition: "awaiting_author_choice" | "retained_for_manual_reentry";
   format_version: 1;
@@ -14,6 +18,8 @@ export interface LocalRecoveryMaterial {
   chains: JournalSnapshot["payloadChains"];
   text: string;
   blocks: ValidatedJournalSnapshot["blocksBySequence"] extends Map<number, infer T> ? T : never;
+  /** The last text of each other target of the records: another candidate, or the Chapter. */
+  others?: EarlierJournalText[];
 }
 
 /**
@@ -133,13 +139,10 @@ export function validateRecoveryDispositions(snapshot: ValidatedJournalSnapshot)
   const seen = new Set<string>();
   for (const material of snapshot.localRecovery ?? []) {
     const group = snapshot.groups.find((item) => item.journal_submission_group_id === material.group?.journal_submission_group_id);
-    const records = snapshot.records.filter((record) => group?.ordered_coverage.some((item) => item.local_intent_sequence === record.local_intent_sequence));
-    const chains = snapshot.payloadChains.filter((chain) => records.some((record) => record.payload_chain_ref === chain.payload_chain_id));
-    const last = group?.covered_sequence_range.last;
+    const expected = group && recoveryMaterial(snapshot, group, material.records?.at(-1)?.local_intent_sequence);
     if (material.format_version !== 1 || !group || group.settlement.kind !== "outcome_query_requires_reconfirmation"
       || material.disposition !== "retained_for_manual_reentry" || seen.has(group.journal_submission_group_id)
-      || !equal(material.group, group) || !equal(material.records, records) || !equal(material.chains, chains)
-      || material.text !== snapshot.bodyBySequence.get(last!) || !equal(material.blocks, snapshot.blocksBySequence.get(last!))) {
+      || !equal({ ...material, disposition: "awaiting_author_choice" }, { ...expected })) {
       throw new Error("Local recovery record is corrupt");
     }
     seen.add(group.journal_submission_group_id);
@@ -147,15 +150,40 @@ export function validateRecoveryDispositions(snapshot: ValidatedJournalSnapshot)
 }
 
 export function retainedRecoverySequences(snapshot: Pick<JournalSnapshot, "localRecovery">): Set<number> {
-  return new Set((snapshot.localRecovery ?? []).flatMap((item) => item.group.ordered_coverage.map((coverage) => coverage.local_intent_sequence)));
+  return new Set((snapshot.localRecovery ?? []).flatMap((item) => item.records.map((record) => record.local_intent_sequence)));
 }
 
-export function recoveryMaterial(snapshot: ValidatedJournalSnapshot, group: JournalSubmissionGroup): LocalRecoveryMaterial {
-  const records = snapshot.records.filter((record) => group.ordered_coverage.some((item) => item.local_intent_sequence === record.local_intent_sequence));
+const sameCandidate = (left: Target, right: Target) => left?.proposal_id === right?.proposal_id
+  && left?.operation_id === right?.operation_id;
+type Target = { proposal_id: string; operation_id: string } | null | undefined;
+
+/**
+ * The material of `group`, with each record up to `through` that follows it: of a row that the author did not keep yet,
+ * each record that no other group covers.
+ */
+export function recoveryMaterial(snapshot: Pick<ValidatedJournalSnapshot, "records" | "groups" | "payloadChains"
+  | "bodyBySequence" | "blocksBySequence">, group: JournalSubmissionGroup, through = Infinity): LocalRecoveryMaterial {
+  const covered = new Set(snapshot.groups.flatMap((item) => item === group ? []
+    : item.ordered_coverage.map((coverage) => coverage.local_intent_sequence)));
+  const { first, last } = group.covered_sequence_range;
+  const records = snapshot.records.filter(({ local_intent_sequence: sequence, follows_submission_group: follows }) =>
+    sequence >= first && sequence <= through && !covered.has(sequence) && (sequence <= last || follows !== undefined));
+  const target = group.frozen_request_body.proposal_target;
+  const text = records.filter((record) => sameCandidate(record.proposal_target, target)).at(-1)!.local_intent_sequence;
+  const others = new Map<string, EarlierJournalText>();
+  for (const { proposal_target: other, local_intent_sequence: sequence } of records) {
+    if (sameCandidate(other, target)) continue;
+    others.set(`${other?.proposal_id}:${other?.operation_id}`, { format_version: 1,
+      disposition: "retained_from_earlier_journal", project_scope: group.project_scope,
+      journal_partition_id: group.journal_partition_id, journal_submission_group_id: group.journal_submission_group_id,
+      ...(other ? { proposal_target: { proposal_id: other.proposal_id, operation_id: other.operation_id } } : {}),
+      text: snapshot.bodyBySequence.get(sequence)! });
+  }
   return {
     format_version: 1, disposition: "awaiting_author_choice", group, records,
     chains: snapshot.payloadChains.filter((chain) => records.some((record) => record.payload_chain_ref === chain.payload_chain_id)),
-    text: snapshot.bodyBySequence.get(group.covered_sequence_range.last)!,
-    blocks: snapshot.blocksBySequence.get(group.covered_sequence_range.last)!,
+    text: snapshot.bodyBySequence.get(text)!,
+    blocks: snapshot.blocksBySequence.get(text)!,
+    ...(others.size === 0 ? {} : { others: [...others.values()] }),
   };
 }

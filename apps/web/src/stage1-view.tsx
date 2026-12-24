@@ -1684,7 +1684,8 @@ function ProjectEditorView({
       </div>
       {state.editor.kind === "editor-ready" ? <LocalRecoveryPanel
         workspace={state.editor}
-        refreshKey={String(pending?.requires_local_reconfirmation === true)}
+        // The input from before the stop comes into the Journal after it, each with its projection (#2566).
+        refreshKey={pending?.requires_local_reconfirmation === true ? pending : null}
         onContinue={async () => {
           const next = await openControlledProject({ baseUrl,
             projectId: state.project.project.project_id, fetchImpl, cryptoImpl });

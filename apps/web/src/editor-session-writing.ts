@@ -297,9 +297,9 @@ export function createEditorSessionWritingController({
   const challengeAdmission = createChallengeAdmissionWait({ setTimeoutImpl, clearTimeoutImpl });
   let stopped = false;
   let failed = false;
-  // After a failed edit, later captured input stays visible and held. The Journal refuses appends (ADR 0046).
+  // A save stopped the editor. The captured input still enters the Journal (#2567).
   let attention = false;
-  // A save found a later Revision (ADR 0107).
+  // A save found a later Revision (ADR 0107). The catch-up takes the shown text, so later input stays held.
   let earlierBase = false;
   // The tab ended input for a catch-up: no input, no new submission, and no Author Undo.
   let inputEnded = false;
@@ -383,11 +383,11 @@ export function createEditorSessionWritingController({
     followers = projection.has_follower_records === true;
     installs += 1;
     const local = unjournaled > 0 || undoAnswer !== undefined;
-    // Newer captured input stays visible over an older Journal projection.
+    const needsAttention = attention || projection.save_state === "needs_attention";
+    // Newer captured input stays visible over an older Journal projection. A record after the stop does not hide it.
     publish({
-      projection: local && projection.save_state !== "needs_attention"
-        ? { ...projection, body: state.projection.body, blocks: state.projection.blocks, save_state: "saving" }
-        : projection,
+      projection: { ...projection, ...(local ? { body: state.projection.body, blocks: state.projection.blocks } : {}),
+        ...(needsAttention ? { save_state: "needs_attention" } : local ? { save_state: "saving" } : {}) },
       local,
       ...(settled ? { settlements: state.settlements + 1 } : {}),
     });
@@ -470,12 +470,14 @@ export function createEditorSessionWritingController({
     idleTimer = undefined;
   };
 
-  const enterAttention = (): void => {
+  /** A save stops the editor: no later submission. The queue still writes the captured input to the Journal. */
+  const enterAttention = (error: unknown = new Error("Author Edit requires attention")): void => {
     if (attention) return;
     attention = true;
     submissionClosed = true;
+    clearIdle();
     // A fenced writer already reported its failure.
-    if (!failed && !stopped) onFailure(new Error("Author Edit requires attention"));
+    if (!failed && !stopped) onFailure(error);
   };
 
   /** Gives the controller the result of a submission before the next append runs. */
@@ -497,6 +499,7 @@ export function createEditorSessionWritingController({
       if (outcome.kind === "other") {
         install(projection);
         enterAttention();
+        await releaseHeld();
         return;
       }
     }
@@ -512,6 +515,7 @@ export function createEditorSessionWritingController({
     install(projection, projection.save_state === "saved" || groupSettled && projection.save_state === "saving");
     if (projection.save_state === "needs_attention") {
       enterAttention();
+      await releaseHeld();
       return;
     }
     // A still-unknown Outcome Query leaves the group saving. Query the same
@@ -677,8 +681,10 @@ export function createEditorSessionWritingController({
         endSubmission();
       }
     })).catch((error: unknown) => {
-      fail(error);
+      // The group is in the Journal, so the input after it can follow it.
+      enterAttention(error);
       endSubmission();
+      void enqueue(releaseHeld);
     });
     await frozen;
     // A failed freeze fails the queue operation that started the submission.
@@ -699,7 +705,7 @@ export function createEditorSessionWritingController({
 
   /** Journals one captured edit. Returns false when the edit must stay held. */
   const append = async ({ edit: capturedEdit, origin, createdAt, mark }: Captured): Promise<boolean> => {
-    if (attention) return false;
+    if (earlierBase) return false;
     const hardBoundary = HARD_INPUT.includes(origin) || STRUCTURAL_INPUT.includes(origin);
     const completedAt = Date.parse(createdAt);
     // A new Revision of the same Proposal operation continues the run. The Journal binds it.
@@ -708,7 +714,7 @@ export function createEditorSessionWritingController({
     if (hardBoundary || idleBoundary || pendingTarget !== undefined && pendingTarget !== targetOf(rebind(capturedEdit))) {
       await submitPending();
     }
-    if (attention) return false;
+    if (earlierBase) return false;
     // A settlement above can give the candidate a new Proposal Revision.
     const edit = rebind(capturedEdit);
     const target = targetOf(edit);
@@ -731,13 +737,16 @@ export function createEditorSessionWritingController({
     openCandidate = candidateKey(edit);
     lastCompletedAt = completedAt;
     install(projection);
+    // After a reload, the first input after a refused save stops the editor again.
+    if (projection.save_state === "needs_attention") enterAttention();
+    if (attention) return true;
     if (hardBoundary || unsubmitted() >= AUTHOR_EDIT_MAX_UNITS) await submitPending();
     else scheduleIdle();
     return true;
   };
 
   const releaseHeld = async (): Promise<void> => {
-    while (held.length > 0 && !attention && !stopped && !failed) {
+    while (held.length > 0 && !earlierBase && !stopped && !failed) {
       if (!await append(held[0]!)) return;
       held.shift();
     }
@@ -861,6 +870,9 @@ export function createEditorSessionWritingController({
   };
 
   const hasIncompleteInput = () => composing || held.length > 0;
+  /** The refusal for input that is not in the Journal. After a failed write, a wait for its end has no end (#2591). */
+  const incomplete = (): { kind: "refused"; reason: QuietRefusal } => ({ kind: "refused",
+    reason: failed ? "journal_unavailable" : "incomplete_semantic_intent" });
   const decisions = new Set<symbol>();
   // The Undo has its answer, and the page reads the result.
   let undoShows = false;
@@ -1108,14 +1120,14 @@ export function createEditorSessionWritingController({
       });
     },
     async runAfterQuiesce(condition, command) {
-      if (hasIncompleteInput()) return { kind: "refused", reason: "incomplete_semantic_intent" };
+      if (hasIncompleteInput()) return incomplete();
       const capturedBefore = captured;
       if (condition === "settled") await flush();
       await whenIdle();
       if (earlierBase) return { kind: "refused", reason: "earlier_base" };
       // Before the read of the Journal, which would show the open decision as 需要处理.
       if (condition === "settled" && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
-      if (hasIncompleteInput()) return { kind: "refused", reason: "incomplete_semantic_intent" };
+      if (hasIncompleteInput()) return incomplete();
       let projection: PendingEditProjection;
       try {
         projection = await refresh();
@@ -1123,9 +1135,7 @@ export function createEditorSessionWritingController({
         return { kind: "refused", reason: "journal_unavailable" };
       }
       // Input during the wait or the read is newer than the projection, so the editor is not quiet.
-      if (hasIncompleteInput() || captured !== capturedBefore || unjournaled > 0) {
-        return { kind: "refused", reason: "incomplete_semantic_intent" };
-      }
+      if (hasIncompleteInput() || captured !== capturedBefore || unjournaled > 0) return incomplete();
       if (condition === "settled" && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
       if (condition === "settled" && hasOpenDecision(projection)) return { kind: "refused", reason: "decision_unconfirmed" };
       if (condition === "settled" && projection.unsettled_intent_count > 0) {

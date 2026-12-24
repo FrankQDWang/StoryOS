@@ -527,6 +527,23 @@ it("runs a journaled command after captured input enters the Journal, without a 
   }
 });
 
+it("refuses the quiet step as an unavailable Journal when a failure keeps input in memory (#2591)", async () => {
+  const session = await openWriting();
+  try {
+    // With an open composition no submission starts, so the paste waits in memory for the group before it.
+    session.writing.setComposing(true);
+    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
+    session.writing.capture(SECOND_APPEND_EDIT, "paste", [{ manuscript_block_id: BLOCK, text: "Base!?" }]);
+    await session.writing.whenIdle();
+    session.writing.fail(new Error("The Journal took no write"));
+    session.writing.setComposing(false);
+    expect({ held: session.writing.hasIncompleteInput(), quiet: await session.writing.runAfterQuiesce("settled", async () => "ran") })
+      .toEqual({ held: true, quiet: { kind: "refused", reason: "journal_unavailable" } });
+  } finally {
+    await session.close();
+  }
+});
+
 it("ends input for a catch-up only after an open IME composition ends, and its confirmed text enters the Journal",
   async () => {
     const session = await openWriting();
@@ -638,7 +655,7 @@ async function replyDuringHeldSettlement(session: Awaited<ReturnType<typeof open
   return hold;
 }
 
-it("holds input that arrives during the write of a conflicted settlement, and the editor needs attention", async () => {
+it("writes input that arrives during the write of a conflicted settlement to the Journal, and the editor needs attention", async () => {
   const session = await openWriting();
   try {
     session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
@@ -652,7 +669,7 @@ it("holds input that arrives during the write of a conflicted settlement, and th
     await session.writing.whenIdle();
     expect({ failures: session.failures.map(String), held: session.writing.hasIncompleteInput(),
       records: (await readJournalSnapshot(session.workspace)).records.length })
-      .toEqual({ failures: [ATTENTION], held: true, records: 1 });
+      .toEqual({ failures: [ATTENTION], held: false, records: 2 });
   } finally {
     await session.close();
   }
