@@ -1,6 +1,8 @@
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_support::{create_project_command, create_project_issue};
+use crate::shared_tests::command_sequence_support::{
+    create_project_command, create_project_issue, stores,
+};
 use storyos_application::{
     CreateProjectCommand, CreateProjectError, FirstChapterTitles, create_project,
     issue_create_project_challenge,
@@ -194,11 +196,7 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_first_chapter_is_a_record_of_the_project_and_no_act_of_the_author() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL")
-        .expect("run through scripts/verify-project-scope.sh");
-    let admin_url = std::env::var("STORYOS_TEST_ADMIN_DATABASE_URL")
-        .expect("run through scripts/verify-project-scope.sh");
-    let store = PostgresProjectReader::new(runtime_url);
+    let (store, admin) = stores().await;
     let issue = create_project_issue(USER_A, "018f0000-0000-7001-8000-00000000f600", "f600");
     let issued = issue_create_project_challenge(&store, &issue)
         .await
@@ -219,10 +217,6 @@ async fn the_first_chapter_is_a_record_of_the_project_and_no_act_of_the_author()
         first
     );
 
-    let (admin, connection) = tokio_postgres::connect(&admin_url, NoTls).await.unwrap();
-    tokio::spawn(async move {
-        connection.await.unwrap();
-    });
     let project_id = binding.prospective_project_id.as_ref();
     let records = admin
         .query_one(
@@ -255,7 +249,6 @@ async fn the_first_chapter_is_a_record_of_the_project_and_no_act_of_the_author()
 
     for wrong in [
         "payload - 'chapter_id'",
-        "payload - 'volume_id'",
         "payload || '{\"open_kind\": \"empty\"}'",
         "payload || '{\"other\": 1}'",
     ] {
@@ -275,4 +268,18 @@ async fn the_first_chapter_is_a_record_of_the_project_and_no_act_of_the_author()
             "{wrong}"
         );
     }
+
+    admin
+        .execute(
+            "UPDATE storyos.project_activity_event_payloads
+                SET payload = payload || '{\"chapter_id\": \"damaged\"}'
+              WHERE project_id = $1::text::uuid",
+            &[&project_id],
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        create_project(&store, &command("f603")).await,
+        Err(CreateProjectError::Unavailable(_))
+    ));
 }

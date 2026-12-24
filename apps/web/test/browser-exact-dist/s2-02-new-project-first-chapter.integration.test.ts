@@ -76,10 +76,14 @@ it("⌘Z in a new Project that the author did not touch changes nothing", async 
   await expect.poll(shown, { timeout: 10_000 }).toEqual(untouched);
   await waitSaved(root);
   const frontier = root.querySelector("[data-save-state]")?.getAttribute("data-author-undo-frontier");
-  await applyTrustedInput({ operation: "undo_latest_author_action" });
-  await new Promise((resolve) => setTimeout(resolve, 1_500));
-  expect([frontier, shown()]).toEqual(["", untouched]);
   root.querySelector<HTMLButtonElement>("[data-manuscript-more]")!.click();
   await expect.poll(() => [...root.ownerDocument.querySelectorAll<HTMLButtonElement>("[data-manuscript-menu] button")]
     .map((row) => row.disabled)).toEqual([true, true]);
+  root.querySelector<HTMLButtonElement>("[data-manuscript-more]")!.click();
+  await applyTrustedInput({ operation: "click_block_end", block: 0, key: "undo_latest_author_action" });
+  const revision = await waitSaved(root);
+  await applyTrustedInput({ operation: "insert_text", text: "雨。" });
+  await waitSaved(root, revision);
+  expect([frontier, shown(), manuscriptBody(root.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!)])
+    .toEqual(["", untouched, "雨。"]);
 });

@@ -6,15 +6,15 @@ A new Project opened with the first Volume 第一卷 and the first Chapter 第�
 
 1. Create Project takes the optional field `first_chapter` with the titles of the first Volume and of its one Chapter. The Server writes the two in the transaction of the Project and opens the Chapter. Thus there is one Project with one Volume and one Chapter, or nothing.
 2. The two are part of the new Project and no act of the author. They get no Author Action, no commit, no Revision envelope, and no Receipt or Activity of their own. The tree revision stays the one of a new Project.
-3. The Activity `project_created` names the two ids. An exact retry gives the answer of the first request from it, also after the author deletes the Chapter. The command digest contains the titles, so the same idempotency key with other titles is another command.
-4. A request with no `first_chapter` makes an empty Project, as before. A page of an earlier package sends it, and then its two commands.
+3. The Activity `project_created` names the id of the Chapter, because the answer of the command has only the Chapter. An exact retry gives the answer of the first request from it, also after the author deletes the Chapter. The command digest contains the titles, so the same idempotency key with other titles is another command.
+4. A request with no `first_chapter` makes an empty Project, as before.
 5. A Project from before this change stays as it is. Its two actions stay open for an Undo.
 
 ## Considered Options
 
 - Keep the two commands and mark their Author Actions as no act of the author. Rejected: each reader of the Author Undo Frontier then needs the mark, and a new Project needs three commands.
 - Refuse in the page an Undo that would take the first Chapter away. Rejected: the page cannot know from the frontier that the author did nothing, and another tab or a reload has no such record.
-- Give the event no ids, and find the first Chapter in the tree for an exact retry. Rejected: a retry after a delete or a new Chapter could then give another answer.
+- Give the event no id, and find the first Chapter in the tree for an exact retry. Rejected: a retry after a delete or a new Chapter could then give another answer.
 
 ## Consequences
 

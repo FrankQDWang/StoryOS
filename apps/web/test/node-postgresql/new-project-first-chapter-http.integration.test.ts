@@ -27,7 +27,7 @@ async function creation(title: string, first: { first_chapter?: client.FirstChap
   };
   const challenge = await client.createProjectChallenge({ ...options(),
     request: { command_schema, create_project_input: input, idempotency_key: key } });
-  return { projectId: challenge.prospective_project_id, send: async (sentInput = input) => {
+  return { input, projectId: challenge.prospective_project_id, send: async (sentInput = input) => {
     const { sent, ...call } = options();
     const response = await client.createProject({ ...call, idempotencyKey: key, antiForgery: challenge.nonce, request: {
       command_schema, prospective_project_id: challenge.prospective_project_id, create_project_input: sentInput } });
@@ -38,19 +38,20 @@ async function creation(title: string, first: { first_chapter?: client.FirstChap
 /** A new Project with its first Chapter, as the page makes it. */
 async function newProject(title: string) {
   const created = await creation(title);
-  const { open } = (await created.send()).response.project;
+  const first = await created.send();
+  const { open } = first.response.project;
   if (open.kind !== "current_chapter") throw new Error("the new Project must open on its first Chapter");
   const project = new TestProject(server, created.projectId, "session-a");
   const call = { baseUrl: server.baseUrl, projectId: created.projectId, fetchImpl: project.fetchImpl };
   const tree = await client.getManuscriptTree(call);
   const story: TestStory = Object.assign(project, { volumeId: tree.volumes[0]!.volume_id,
     chapterIds: [open.current_chapter_id] });
-  return { story, call, chapterId: open.current_chapter_id, created };
+  return { story, call, chapterId: open.current_chapter_id, created, first };
 }
 
 test("Create Project makes one Volume and one Chapter with no Author Action, and each repeat gives the first answer", async () => {
-  const { story, call, chapterId, created } = await newProject("New Novel");
-  const first = await created.send();
+  const { story, call, chapterId, created, first } = await newProject("New Novel");
+  assert.deepEqual(await created.send(), first);
   assert.equal(first.response.receipt.author_action_sequence, null);
   assert.deepEqual([first.response.receipt.authoritative_revision_ids, first.response.receipt.authoritative_commit_ids], [[], []]);
   assert.match(chapterId, UUID_V7);
@@ -62,7 +63,7 @@ test("Create Project makes one Volume and one Chapter with no Author Action, and
   assert.equal(session.author_undo_frontier_sequence ?? null, null);
 
   // The digest binds the titles, so the same key with other titles, or with none, is another command.
-  const { first_chapter: _first, ...none } = { title: "New Novel", first_chapter: TITLES, ...story.binding() };
+  const { first_chapter: _first, ...none } = created.input;
   for (const other of [none, { ...none, first_chapter: { ...TITLES, chapter_title: "序章" } }]) {
     assert.equal((await problemOf(created.send(other))).code, "challenge_invalid");
   }
@@ -75,7 +76,7 @@ test("Create Project makes one Volume and one Chapter with no Author Action, and
     .map((volume) => volume.chapters), [[]]);
 });
 
-test("Create Project with no first titles makes an empty Project, as for a page of an earlier package", async () => {
+test("Create Project with no first titles makes an empty Project", async () => {
   const created = await creation("Empty Novel", {});
   assert.deepEqual((await created.send()).response.project.open, { kind: "empty" });
   const project = new TestProject(server, created.projectId, "session-a");
@@ -89,7 +90,13 @@ test("Create Project refuses a first title that is empty or too long, and makes 
   const before = await projects();
   for (const wrong of ["", "章".repeat(342)]) {
     for (const field of ["volume_title", "chapter_title"]) {
-      assert.equal((await problemOf(creation("Refused Novel", { first_chapter: { ...TITLES, [field]: wrong } }))).status, 400);
+      const first_chapter = { ...TITLES, [field]: wrong };
+      const refused = await problemOf(creation("Refused Novel", { first_chapter }));
+      assert.deepEqual([refused.status, refused.code], [400, "invalid_request"]);
+      // Also the command checks the titles, after a Challenge for good ones.
+      const created = await creation("Refused Novel");
+      const command = await problemOf(created.send({ ...created.input, first_chapter }));
+      assert.deepEqual([command.status, command.code], [400, "invalid_request"]);
     }
   }
   assert.equal(await projects(), before);

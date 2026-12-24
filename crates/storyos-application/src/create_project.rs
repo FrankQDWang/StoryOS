@@ -76,16 +76,14 @@ pub trait CreateProjectStore: Sync {
     ) -> impl Future<Output = Result<CreateProjectSettlement, CreateProjectError>> + Send;
 }
 
-fn titles(command: &CreateProjectCommand) -> impl Iterator<Item = &String> {
-    let first = command.first_chapter.iter();
-    std::iter::once(&command.title).chain(first.flat_map(|first| [&first.volume, &first.chapter]))
-}
-
 pub async fn create_project(
     store: &impl CreateProjectStore,
     command: &CreateProjectCommand,
 ) -> Result<CreateProjectSettlement, CreateProjectError> {
     let challenge = &command.challenge_binding;
+    let first_titles = command.first_chapter.iter();
+    let mut titles = std::iter::once(&command.title)
+        .chain(first_titles.flat_map(|first| [&first.volume, &first.chapter]));
     if challenge.owner_user_id != command.project_scope.owner_user_id
         || challenge.prospective_project_id != command.project_scope.project_id
         || challenge.client_session_binding_digest != command.client_binding.binding_ref
@@ -96,7 +94,7 @@ pub async fn create_project(
         || challenge.method != "POST"
         || challenge.route_template != "/api/v1/projects"
         || challenge.command_schema != "storyos.command.create-project.request.v1"
-        || !titles(command).all(|title| (1..=1024).contains(&title.len()))
+        || !titles.all(|title| (1..=1024).contains(&title.len()))
     {
         return Err(CreateProjectError::BindingConflict);
     }
