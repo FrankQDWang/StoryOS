@@ -61,6 +61,9 @@ const EARLIER_REVISION_B = "018f0000-0000-7001-8000-000000000817";
 const CHAPTER_B_BODY_DIGEST = "d845fc2318f60d01dc1be9c5076aa60b964a0a43ade6d5c017a6134f1813c564";
 // The SHA-256 of the candidate text of the Proposal, which an applied Acceptance makes the body of Chapter A.
 const ACCEPTED_BODY_DIGEST = "c4cd3b16acbe6d2358948ccb2004fc1eec27d078096d06fed3fbaa9c16fa22e6";
+/** The SHA-256 of the body of Chapter A with `ownParagraphs`, before and after the Acceptance. */
+const OWN_PARAGRAPHS_DIGESTS = { open: "ba552712b3a3551ada4f996aa819c27271ee3f713b382fb1e7350f4b3500bc78",
+  accepted: "34ea518e507d60d5d4d3031a1346992952f523996dce3d690947d3dc97e05147" };
 const PROTOCOL = "GET /api/v1/protocol";
 const LIST = "GET /api/v1/projects";
 const PROJECT_READ = `GET ${P}`;
@@ -169,7 +172,8 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  */
 function fakeServer({ reads, commands = [], proposals = false, acceptance = "refused", switchAfterAcceptance = false,
   assistant, unavailable = [], lost = [], rejection = "resolved", other = false, proposalResult = false, locationB = false,
-  third = false, sessions = [SESSION], statistics = false, responseState = false, another = false, runSource = false }: {
+  third = false, sessions = [SESSION], statistics = false, responseState = false, another = false, runSource = false,
+  ownParagraphs = false }: {
   reads: string[]; commands?: string[]; proposals?: boolean;
   /** An applied Acceptance has the Editor Session state of this page in its response (ADR 0106). */
   responseState?: boolean | "other_session" | "earlier_base" | "earlier_snapshot" | "other_chapter" | "other_project";
@@ -181,6 +185,8 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   assistant?: "available" | "unavailable"; unavailable?: string[]; lost?: string[];
   rejection?: "resolved" | "conflicted" | "refused"; other?: boolean; proposalResult?: boolean; locationB?: boolean;
   third?: boolean; another?: boolean; runSource?: boolean;
+  /** `other` and `another` each have their own paragraph of Chapter A, and its last paragraph has no Proposal. */
+  ownParagraphs?: boolean;
 }) {
   const scenario = createBrowserScenario();
   const scope = scenario.project.project_scope;
@@ -191,8 +197,19 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     storedBase: undefined as GetEditorSessionResponse | undefined,
     events: [] as Promise<ProjectActivityEvent>[] };
   const project = () => ({ ...scenario.project.project, title: state.projectTitle, open: open() });
-  const revisionA = () => state.accepted ? chapterRevision(ACCEPTED_REVISION, PROPOSAL.candidate_text)
+  const textA = () => state.accepted ? chapterRevision(ACCEPTED_REVISION, PROPOSAL.candidate_text)
     : state.edited ? chapterRevision(EDITED_REVISION, PROPOSAL.candidate_text) : chapterRevision(REVISION, "Base");
+  const later = ["d1", "d2", "d3"].map((end) => ({ block_kind: "paragraph" as const, text: `Paragraph ${end}`,
+    manuscript_block_id: `018f0000-0000-7001-8000-0000000008${end}` }));
+  const revisionA = () => {
+    const revision = textA();
+    if (!ownParagraphs) return revision;
+    const blocks = [...revision.blocks, ...later];
+    return { ...revision, blocks, body: blocks.map(({ text }) => text).join("\n") };
+  };
+  const at = (proposal: typeof OTHER, index: number) => !ownParagraphs ? proposal : { ...proposal,
+    manuscript_block_id: later[index]!.manuscript_block_id, operations: proposal.operations.map((operation) =>
+      ({ ...operation, manuscript_block_id: later[index]!.manuscript_block_id, base_text: later[index]!.text })) };
   const log = { started: [] as string[], unexpected: [] as string[], active: new Map<string, number>(),
     events: [] as string[], consumed: [] as string[], rejectedRevisions: [] as string[] };
   let armed: { trigger: string; names: string[] } | undefined;
@@ -220,7 +237,8 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     const base = state.current === CHAPTER ? { ...scenario.session.base_snapshot,
       authoritative_head_revision_id: revisionA().revision_id, materialized_revision: revisionA(),
       materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
-        value_hex_lowercase: state.accepted || state.edited ? ACCEPTED_BODY_DIGEST
+        value_hex_lowercase: ownParagraphs ? OWN_PARAGRAPHS_DIGESTS[state.accepted ? "accepted" : "open"]
+          : state.accepted || state.edited ? ACCEPTED_BODY_DIGEST
           : scenario.session.base_snapshot.materialized_payload_digest.value_hex_lowercase } }
       : { ...scenario.session.base_snapshot,
       chapter_id: CHAPTER_B, authoritative_head_revision_id: REVISION_B, target_refs: [`manuscript:${CHAPTER_B}`],
@@ -381,8 +399,8 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       state.accepted = true;
       settle(ACCEPTANCE_SNAPSHOT);
     }
-    if (name === OTHER_READ) return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: OTHER });
-    if (name === ANOTHER_READ) return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: ANOTHER });
+    if (name === OTHER_READ) return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: at(OTHER, 0) });
+    if (name === ANOTHER_READ) return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: at(ANOTHER, 1) });
     if (name === RENAME) {
       state.title = (JSON.parse(String(init?.body)) as { update_chapter_input: { title: string } })
         .update_chapter_input.title;
@@ -1913,7 +1931,7 @@ it.each([["no other open Proposal", false], ["two other open Proposals of the Ch
   async (_name, others) => {
     const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, ANOTHER_READ],
       commands: [SESSION_CREATE, ACCEPTANCE], proposals: true, acceptance: "applied", responseState: true,
-      other: others, another: others });
+      other: others, another: others, ownParagraphs: others });
     // The idle timer of the Author Edit waits, so the typed key stays in the Journal.
     const timers: ChallengeAdmissionTimers = {
       setTimeoutImpl: (callback, timeout) => timeout === AUTHOR_EDIT_BATCH_IDLE_MS ? -1
@@ -1943,7 +1961,7 @@ it.each([["no other open Proposal", false], ["two other open Proposals of the Ch
     const editableAtInput = editor()?.getAttribute("contenteditable");
     focusManuscriptEnd(editor()!, window);
     await applyTrustedInput({ operation: "insert_text", text: "雨" });
-    // The cards of the other Proposals are after their paragraphs (#2604).
+    // The last paragraph has no Proposal. The cards of the other Proposals stay after their own paragraphs (#2604).
     const last = () => [...editor()?.querySelectorAll(":scope > p") ?? []].at(-1)?.textContent;
     await expect.poll(() => last()?.endsWith("雨")).toBe(true);
     // The key is accepted when the Journal has its record.

@@ -326,10 +326,11 @@ it("keeps the other Operation of the Proposal and its status while the reject of
       const before = page(view.tab.host);
       await view.click("reject");
       await expect.poll(fake.held).toBe(1);
-      // During a decision, another card keeps its decision controls at their place, disabled (#2604).
+      // During a decision, another card keeps its decision controls at their place, disabled (#2604). This card, with a
+      // recovery conflict, has only 拒绝.
       expect({ operations: view.operations(), controls: page(view.tab.host).controls,
         statuses: page(view.tab.host).statuses })
-        .toEqual({ operations: [SECOND_OPERATION], controls: [...WAITING, [ID, "复制"]], statuses: before.statuses });
+        .toEqual({ operations: [SECOND_OPERATION], controls: [[ID, "拒绝", "disabled"], [ID, "复制"]], statuses: before.statuses });
       fake.release();
       await ended(fake, "rejections");
       // After the resolved answer, the other Operation shows with the status of the Proposal, as before the click.
