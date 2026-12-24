@@ -95,28 +95,40 @@ test("Create Project refuses a first title that is empty or too long, and makes 
   assert.equal(await projects(), before);
 });
 
-type Act = (story: TestStory, chapterId: string) => Promise<unknown>;
+type Act = (story: TestStory, chapterId: string, editorSessionId: string) => Promise<unknown>;
 const acts: [string, Act][] = [
+  ["the first text", async (story, chapterId, editorSessionId) => {
+    const { chapter } = await client.getChapter({ baseUrl: server.baseUrl, projectId: story.projectId, chapterId,
+      fetchImpl: story.fetchImpl });
+    await story.send("applyAuthorEdit", authorEditInput(story, { chapterId, editorSessionId, sequence: 1,
+      head: chapter.current_revision, from: 0, to: 0, text: "雨落在渡口。" }));
+  }],
   ["a rename of the first Chapter", (story, id) => story.send("updateChapter", updateChapterInput(story, id, "序章", "1", "1"))],
   ["a new Chapter", (story) => story.send("createChapter", createChapterInput(story, story.volumeId, "第二章", "1"))],
   ["a delete of the first Chapter", (story, id) => story.send("deleteChapter", deleteChapterInput(story, id, "1"))],
 ];
 test.each(acts)("the Undo of %s gives the new Project back, and the next Undo has nothing to take back", async (_name, act) => {
   const { story, call, chapterId } = await newProject("Undo To The Start Novel");
-  const tree = async () => (await client.getManuscriptTree(call)).volumes;
-  const start = await tree();
-  const session = await story.openEditorSession();
-  const options = { editorSessionId: session.editor_session.editor_session_id,
-    expectedRevisionId: session.base_snapshot.authoritative_head_revision_id };
-  await act(story, chapterId);
-  assert.notDeepEqual(await tree(), start);
-  const undone = await story.send("undoLatestAuthorAction", authorUndoInput(story, { ...options, expectedFrontier: "1" }));
+  const { editor_session_id: editorSessionId } = (await story.openEditorSession()).editor_session;
+  const state = async () => {
+    const { volumes } = await client.getManuscriptTree(call);
+    const chapter = volumes[0]!.chapters.some((node) => node.chapter_id === chapterId)
+      ? (await client.getChapter({ ...call, chapterId })).chapter.current_revision.blocks.map((block) => block.text) : null;
+    return { volumes, text: chapter };
+  };
+  const undo = async () => story.send("undoLatestAuthorAction", authorUndoInput(story, { editorSessionId, expectedFrontier: "1",
+    expectedRevisionId: (await client.getEditorSession({ ...call, editorSessionId })).base_snapshot
+      .authoritative_head_revision_id }));
+  const start = await state();
+  await act(story, chapterId, editorSessionId);
+  assert.notDeepEqual(await state(), start);
+  const undone = await undo();
   if (undone.response.effect.kind !== "compensated") throw new Error("the act must go back");
   assert.equal(undone.response.effect.author_undo_frontier_sequence ?? null, null);
-  assert.deepEqual(await tree(), start);
-  const next = await story.send("undoLatestAuthorAction", authorUndoInput(story, { ...options, expectedFrontier: "1" }));
+  assert.deepEqual(await state(), start);
+  const next = await undo();
   assert.deepEqual(next.response.effect, { kind: "unavailable", reason: "no_frontier" });
-  assert.deepEqual([await tree(), (await client.getProject(call)).project.open],
+  assert.deepEqual([await state(), (await client.getProject(call)).project.open],
     [start, { kind: "current_chapter", current_chapter_id: chapterId }]);
 });
 

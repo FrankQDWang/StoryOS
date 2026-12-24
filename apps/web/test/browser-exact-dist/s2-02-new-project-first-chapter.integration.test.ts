@@ -79,4 +79,7 @@ it("⌘Z in a new Project that the author did not touch changes nothing", async 
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await new Promise((resolve) => setTimeout(resolve, 1_500));
   expect([frontier ?? null, shown()]).toEqual([null, untouched]);
+  root.querySelector<HTMLButtonElement>("[data-manuscript-more]")!.click();
+  await expect.poll(() => [...root.ownerDocument.querySelectorAll<HTMLButtonElement>("[data-manuscript-menu] button")]
+    .map((row) => row.disabled)).toEqual([true, true]);
 });
