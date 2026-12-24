@@ -171,7 +171,8 @@ it("gives the deleted only Chapter back with its text, also after a reload", asy
       next = await openApplicationFrame("StoryOS exact-dist undo empty reload", `/projects/${projectId}`);
       await expect.poll(() => state(next), { timeout: 10_000 }).toBe("empty-project-ready");
     }
-    applicationWindow(next).focus();
+    // The key works from each place that is no text field, and the test command needs a focused element.
+    appRoot(next).querySelector<HTMLButtonElement>("[data-manuscript-more]")!.focus();
     await applyTrustedInput({ operation: "undo_latest_author_action" });
     await expect.poll(() => next.contentDocument?.querySelector(MANUSCRIPT_EDITOR_SELECTOR) ?? null, { timeout: 15_000 })
       .not.toBeNull();
