@@ -1127,7 +1127,6 @@ export function createEditorSessionWritingController({
       });
     },
     async runAfterQuiesce(condition, command) {
-      if (holdsEnded !== undefined) await holdsEnded;
       if (hasIncompleteInput()) return { kind: "refused", reason: "incomplete_semantic_intent" };
       const capturedBefore = captured;
       if (condition === "settled") await flush();

@@ -217,6 +217,13 @@ it("takes the rename before the 接受 back with a second press, after the answe
   await accepted(workspace);
   workspace.server.hold(UNDO);
   await undo();
+  // ⇧⌘Z takes the press that waits for the rename away, and leaves the letter from before it.
+  await end(2);
+  await userEvent.keyboard("w");
+  await undo();
+  await undo();
+  await redo();
+  expect(body(workspace)).toBe(OLD);
   await undo();
   await heldUndo(workspace);
   expect([body(workspace), workspace.button(CHAPTER_B).textContent]).toEqual([OLD, "Chapter B!"]);
