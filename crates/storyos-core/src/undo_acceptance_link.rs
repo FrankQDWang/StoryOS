@@ -3,7 +3,7 @@
 /// The Proposal that an Undo Acceptance places for the accepted candidates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UndoAcceptanceLink {
-    /// The accepted Revision is the open head: its Proposal opens again.
+    /// The open head has the accepted candidates: its Proposal opens again.
     Reopen,
     /// The head moved or is not open: a new Proposal with the accepted candidates.
     Derived,
@@ -14,7 +14,8 @@ pub enum UndoAcceptanceLink {
 pub struct UndoAcceptanceLinkFacts {
     /// A later version of the turn of the source Run of the Proposal is admitted.
     pub source_run_replaced: bool,
-    /// The head of the Proposal is the accepted Revision, and it is open.
+    /// The head of the Proposal is open, and it is the accepted Revision, or only Undos of a
+    /// Rejection came after it.
     pub head_current: bool,
     /// An unresolved Operation of another Proposal reserves a Block of the accepted Operations.
     pub reservation_blocked: bool,

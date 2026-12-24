@@ -120,6 +120,83 @@ pub(crate) fn proposal_receipt_payload(
     .collect()
 }
 
+/// Appends `revision_id`, an open copy of the head `head_revision_id` with its Validation Receipt,
+/// so that an Acceptance applies to it as to the head. It changes no candidate.
+pub(crate) async fn append_head_copy(
+    client: &Client,
+    command: &UndoRequest,
+    proposal_id: &str,
+    head_revision_id: &str,
+    revision_id: &str,
+) -> Result<(), ProjectCommandError> {
+    let owner = command.project_scope.owner_user_id.as_ref();
+    let project = command.project_scope.project_id.as_ref();
+    client
+        .execute(
+            "INSERT INTO storyos.proposal_revisions
+               (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
+                closure, candidate_text, base_authoritative_revision_id, parent_revision_id,
+                candidate_blocks)
+             SELECT owner_user_id, project_id, proposal_id, $5::text::uuid, generation, validation,
+                    'open', candidate_text, base_authoritative_revision_id, revision_id,
+                    candidate_blocks
+               FROM storyos.proposal_revisions
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND proposal_id = $3::text::uuid AND revision_id = $4::text::uuid",
+            &[
+                &owner,
+                &project,
+                &proposal_id,
+                &head_revision_id,
+                &revision_id,
+            ],
+        )
+        .await
+        .map_err(undo_database_error)?;
+    client
+        .execute(
+            "INSERT INTO storyos.validation_receipts
+               (owner_user_id, project_id, validation_receipt_id, proposal_id,
+                proposal_revision_id, result, base_authoritative_revision_id,
+                manuscript_block_id, candidate_text, reservation_state)
+             SELECT owner_user_id, project_id, $6::text::uuid, proposal_id, $5::text::uuid, result,
+                    base_authoritative_revision_id, manuscript_block_id, candidate_text,
+                    'unresolved'
+               FROM storyos.validation_receipts
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND proposal_id = $3::text::uuid AND proposal_revision_id = $4::text::uuid",
+            &[
+                &owner,
+                &project,
+                &proposal_id,
+                &head_revision_id,
+                &revision_id,
+                &Uuid::now_v7().to_string(),
+            ],
+        )
+        .await
+        .map_err(undo_database_error)?;
+    let moved = client
+        .execute(
+            "UPDATE storyos.proposal_heads SET current_revision_id = $5::text::uuid
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND proposal_id = $3::text::uuid AND current_revision_id = $4::text::uuid",
+            &[
+                &owner,
+                &project,
+                &proposal_id,
+                &head_revision_id,
+                &revision_id,
+            ],
+        )
+        .await
+        .map_err(undo_database_error)?;
+    if moved != 1 {
+        return Err(ProjectCommandError::BindingConflict);
+    }
+    Ok(())
+}
+
 /// Records the Compensation Author Action of a Proposal Compensation. `proposal_revision_id` is the
 /// Revision that it appended.
 pub(crate) async fn settle_proposal_compensation(

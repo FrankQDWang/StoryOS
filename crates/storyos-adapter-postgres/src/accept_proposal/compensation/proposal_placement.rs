@@ -149,7 +149,7 @@ pub(super) async fn place_proposal(
     let (proposal_id, parent, kind_override, candidate_override) = match &mode {
         LinkMode::Reopen => (
             facts.proposal_id.clone(),
-            Some(facts.proposal_revision_id.as_str()),
+            facts.reopening_head_revision_id.as_deref(),
             None,
             None,
         ),
@@ -248,13 +248,7 @@ pub(super) async fn place_proposal(
                     AND project_id = $2::text::uuid
                     AND proposal_id = $3::text::uuid
                     AND current_revision_id = $5::text::uuid",
-                &[
-                    &owner,
-                    &project,
-                    &proposal_id,
-                    &revision_id,
-                    &facts.proposal_revision_id,
-                ],
+                &[&owner, &project, &proposal_id, &revision_id, &parent],
             )
             .await
             .map_err(database_error)?;

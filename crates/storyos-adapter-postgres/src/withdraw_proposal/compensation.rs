@@ -5,9 +5,11 @@ use storyos_application::{ProjectCommandError, ProjectScope, UndoRecords};
 use storyos_core::AuthorUndoFrontierKind;
 use uuid::Uuid;
 
-use crate::author_edit_proposal::{decode_proposal_compensation, proposal_receipt_payload};
+use crate::author_edit_proposal::{
+    append_head_copy, decode_proposal_compensation, proposal_receipt_payload,
+    settle_proposal_compensation,
+};
 use crate::command_replay::ReplayFault;
-use crate::command_sequence::{ActionDisposition, insert_author_action};
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, CompensationReplay, UndoRequest,
     allocate_compensation_action,
@@ -62,7 +64,23 @@ impl CompensationAdapter for AuthorWithdrawalCompensation {
         sequences: CompensationAction,
         source_sequence: u64,
     ) -> Result<UndoRecords, ProjectCommandError> {
-        persist_withdrawal_compensation(client, command, evidence, sequences, source_sequence).await
+        let revision_id = &evidence.compensation_revision_id;
+        append_head_copy(
+            client,
+            command,
+            &evidence.proposal_id,
+            &evidence.current_revision_id,
+            revision_id,
+        )
+        .await?;
+        settle_proposal_compensation(
+            client,
+            command,
+            sequences,
+            source_sequence,
+            Some(revision_id.clone()),
+        )
+        .await
     }
 
     /// The Activity position is the one that the Receipt payload records (issue 1031).
@@ -84,10 +102,8 @@ pub(crate) struct ObservedAuthorWithdrawal {
     /// The Proposal Revision that the Compensation appends.
     pub compensation_revision_id: String,
     pub chapter_id: String,
-    pub current_revision_id: String,
-    pub generation: String,
-    pub candidate_text: String,
-    pub base_authoritative_revision_id: String,
+    proposal_id: String,
+    current_revision_id: String,
 }
 
 async fn load_author_withdrawal(
@@ -99,9 +115,6 @@ async fn load_author_withdrawal(
         .query_opt(
             "SELECT proposal.chapter_id::text,
                     head.current_revision_id::text,
-                    revision.generation,
-                    revision.candidate_text,
-                    revision.base_authoritative_revision_id::text,
                     withdrawal.proposal_id::text,
                     withdrawal.proposal_revision_id::text
                FROM storyos.author_action_entries AS action
@@ -145,8 +158,8 @@ async fn load_author_withdrawal(
         return Ok(None);
     };
     let current_revision_id: String = row.get(/*idx*/ 1);
-    let proposal_id: String = row.get(/*idx*/ 5);
-    let withdrawn_revision_id: String = row.get(/*idx*/ 6);
+    let proposal_id: String = row.get(/*idx*/ 2);
+    let withdrawn_revision_id: String = row.get(/*idx*/ 3);
     // Only later Proposal Compensations can explain a head that moved after the withdrawal
     // (ADR 0068).
     if current_revision_id != withdrawn_revision_id
@@ -165,86 +178,7 @@ async fn load_author_withdrawal(
         sequence,
         compensation_revision_id: Uuid::now_v7().to_string(),
         chapter_id,
+        proposal_id,
         current_revision_id,
-        generation: row.get(/*idx*/ 2),
-        candidate_text: row.get(/*idx*/ 3),
-        base_authoritative_revision_id: row.get(/*idx*/ 4),
     }))
-}
-
-async fn persist_withdrawal_compensation(
-    client: &Client,
-    command: &UndoRequest,
-    frontier: &ObservedAuthorWithdrawal,
-    sequences: CompensationAction,
-    source_sequence: u64,
-) -> Result<UndoRecords, ProjectCommandError> {
-    let proposal_revision_id = frontier.compensation_revision_id.clone();
-    let inserted = client
-        .execute(
-            "INSERT INTO storyos.proposal_revisions
-               (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
-                closure, candidate_text, base_authoritative_revision_id, parent_revision_id)
-             SELECT withdrawal.owner_user_id, withdrawal.project_id, withdrawal.proposal_id,
-                    $4::text::uuid, $5, 'pending', 'open', $6, $7::text::uuid,
-                    $8::text::uuid
-               FROM storyos.proposal_withdrawals AS withdrawal
-              WHERE withdrawal.owner_user_id = $1::text::uuid
-                AND withdrawal.project_id = $2::text::uuid
-                AND withdrawal.author_action_sequence = $3::text::numeric
-                AND withdrawal.withdrawal_reason = 'author_withdrew'",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &source_sequence.to_string(),
-                &proposal_revision_id,
-                &frontier.generation,
-                &frontier.candidate_text,
-                &frontier.base_authoritative_revision_id,
-                &frontier.current_revision_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    if inserted != 1 {
-        return Err(ProjectCommandError::BindingConflict);
-    }
-    let head_updates = client
-        .execute(
-            "UPDATE storyos.proposal_heads AS head
-                SET current_revision_id = $4::text::uuid
-               FROM storyos.proposal_withdrawals AS withdrawal
-              WHERE head.owner_user_id = withdrawal.owner_user_id
-                AND head.project_id = withdrawal.project_id
-                AND head.proposal_id = withdrawal.proposal_id
-                AND head.current_revision_id = $5::text::uuid
-                AND withdrawal.owner_user_id = $1::text::uuid
-                AND withdrawal.project_id = $2::text::uuid
-                AND withdrawal.author_action_sequence = $3::text::numeric",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &source_sequence.to_string(),
-                &proposal_revision_id,
-                &frontier.current_revision_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    if head_updates != 1 {
-        return Err(ProjectCommandError::BindingConflict);
-    }
-    insert_author_action(
-        client,
-        &command.project_scope,
-        sequences.author_action_sequence,
-        &ActionDisposition::Compensation { source_sequence },
-        None,
-        &command.ids.receipt_id,
-    )
-    .await?;
-    Ok(UndoRecords::Proposal {
-        proposal_revision_id: Some(proposal_revision_id),
-        project_activity_position: sequences.project_activity_position,
-    })
 }

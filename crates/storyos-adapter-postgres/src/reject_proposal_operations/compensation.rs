@@ -2,12 +2,15 @@
 
 use crate::statement_cache::Client;
 use storyos_application::{ProjectCommandError, ProjectScope, UndoRecords};
-use storyos_core::AuthorUndoFrontierKind;
+use storyos_core::{
+    AuthorUndoFrontierKind, UndoRejectionLink, UndoRejectionLinkFacts, undo_rejection_link,
+};
 use uuid::Uuid;
 
 use crate::accept_proposal::reservation_blocked;
 use crate::author_edit_proposal::{
-    decode_proposal_compensation, proposal_receipt_payload, settle_proposal_compensation,
+    append_head_copy, decode_proposal_compensation, proposal_receipt_payload,
+    settle_proposal_compensation,
 };
 use crate::command_replay::ReplayFault;
 use crate::undo_compensation::{
@@ -47,7 +50,8 @@ impl CompensationAdapter for RejectionCompensation {
                     "SELECT proposal.chapter_id::text, proposal.proposal_id::text,
                             head.current_revision_id::text, rejected.operation_ids,
                             rejected.block_ids,
-                            revision.closure = 'open' AND NOT EXISTS (SELECT 1 FROM ",
+                            revision.closure = 'open', proposal.kind = 'reversal',
+                            EXISTS (SELECT 1 FROM ",
                     crate::agent_run_path::turn_versions!(
                         "proposal.owner_user_id",
                         "proposal.project_id",
@@ -102,15 +106,20 @@ impl CompensationAdapter for RejectionCompensation {
             return Ok(None);
         };
         let block_ids: Vec<String> = row.get(/*idx*/ 4);
-        let reopens = row.get::<_, bool>(/*idx*/ 5)
-            && !reservation_blocked(client, command, &block_ids).await?;
+        let link = undo_rejection_link(UndoRejectionLinkFacts {
+            head_open: row.get(/*idx*/ 5),
+            reversal: row.get(/*idx*/ 6),
+            source_run_replaced: row.get(/*idx*/ 7),
+            reservation_blocked: reservation_blocked(client, command, &block_ids).await?,
+        });
         Ok(Some(ObservedRejection {
             sequence,
             chapter_id: row.get(/*idx*/ 0),
             proposal_id: row.get(/*idx*/ 1),
             current_revision_id: row.get(/*idx*/ 2),
             operation_ids: row.get(/*idx*/ 3),
-            reopening_revision_id: reopens.then(|| Uuid::now_v7().to_string()),
+            reopening_revision_id: (link == UndoRejectionLink::Reopen)
+                .then(|| Uuid::now_v7().to_string()),
         }))
     }
 
@@ -174,7 +183,7 @@ impl CompensationAdapter for RejectionCompensation {
     }
 }
 
-/// Appends `revision_id`, a copy of the head with its Validation Receipt, and opens the Operations.
+/// Appends `revision_id`, a copy of the head, and opens the Operations.
 async fn reopen(
     client: &Client,
     command: &UndoRequest,
@@ -184,54 +193,7 @@ async fn reopen(
     let owner = command.project_scope.owner_user_id.as_ref();
     let project = command.project_scope.project_id.as_ref();
     let (proposal_id, head) = (&evidence.proposal_id, &evidence.current_revision_id);
-    client
-        .execute(
-            "INSERT INTO storyos.proposal_revisions
-               (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
-                closure, candidate_text, base_authoritative_revision_id, parent_revision_id,
-                candidate_blocks)
-             SELECT owner_user_id, project_id, proposal_id, $5::text::uuid, generation, validation,
-                    closure, candidate_text, base_authoritative_revision_id, revision_id,
-                    candidate_blocks
-               FROM storyos.proposal_revisions
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid AND revision_id = $4::text::uuid",
-            &[&owner, &project, proposal_id, head, &revision_id],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    client
-        .execute(
-            "INSERT INTO storyos.validation_receipts
-               (owner_user_id, project_id, validation_receipt_id, proposal_id,
-                proposal_revision_id, result, base_authoritative_revision_id,
-                manuscript_block_id, candidate_text, reservation_state)
-             SELECT owner_user_id, project_id, $6::text::uuid, proposal_id, $5::text::uuid, result,
-                    base_authoritative_revision_id, manuscript_block_id, candidate_text,
-                    'unresolved'
-               FROM storyos.validation_receipts
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid AND proposal_revision_id = $4::text::uuid",
-            &[
-                &owner,
-                &project,
-                proposal_id,
-                head,
-                &revision_id,
-                &Uuid::now_v7().to_string(),
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    let moved = client
-        .execute(
-            "UPDATE storyos.proposal_heads SET current_revision_id = $5::text::uuid
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid AND current_revision_id = $4::text::uuid",
-            &[&owner, &project, proposal_id, head, &revision_id],
-        )
-        .await
-        .map_err(undo_database_error)?;
+    append_head_copy(client, command, proposal_id, head, revision_id).await?;
     let opened = client
         .execute(
             "UPDATE storyos.proposal_operations
@@ -243,7 +205,7 @@ async fn reopen(
         )
         .await
         .map_err(undo_database_error)?;
-    if moved != 1 || opened != evidence.operation_ids.len() as u64 {
+    if opened != evidence.operation_ids.len() as u64 {
         return Err(ProjectCommandError::BindingConflict);
     }
     Ok(())

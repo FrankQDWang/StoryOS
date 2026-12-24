@@ -7,8 +7,8 @@ use super::author_edit::author_edit_database_error;
 mod compensation;
 mod revision;
 pub(crate) use compensation::{
-    ObservedProposalFrontier, ProposalEditCompensation, decode_proposal_compensation,
-    proposal_receipt_payload, settle_proposal_compensation,
+    ObservedProposalFrontier, ProposalEditCompensation, append_head_copy,
+    decode_proposal_compensation, proposal_receipt_payload, settle_proposal_compensation,
 };
 pub(super) use revision::append_proposal_revision_as;
 

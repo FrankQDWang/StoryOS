@@ -233,8 +233,8 @@ async fn head_lineage_path(
 /// step only when the actions from its source to itself made each Revision between: an Author Undo
 /// must not replace a Revision of the Agent. A Rejection changes no candidate, so its Compensation
 /// goes to its own parent, and not to the rejected Revision, for the same reason (ADR 0157). The
-/// walk goes from the reopen Revision of an Acceptance Compensation to the accepted Revision. It stops at a Revision that no recorded
-/// Compensation explains.
+/// walk goes from the reopen Revision of an Acceptance Compensation to the accepted Revision. It
+/// stops at a Revision that no recorded Compensation explains.
 pub(crate) async fn proposal_head_restores(
     client: &crate::statement_cache::Client,
     command: &UndoRequest,
@@ -333,7 +333,7 @@ pub(crate) async fn proposal_head_restores(
                                      THEN made.result_payload->>'proposal_revision_id' END,
                                 undone.proposal_revision_id::text))))
                UNION ALL
-                 SELECT reopened.parent_revision_id
+                 SELECT acceptance.proposal_revision_id
                    FROM storyos.proposal_revisions AS reopened
                    JOIN storyos.undo_acceptance_receipts AS undone
                      ON (undone.owner_user_id, undone.project_id, undone.proposal_id,
@@ -343,10 +343,9 @@ pub(crate) async fn proposal_head_restores(
                     AND undone.outcome = 'compensated'
                    JOIN storyos.acceptance_receipts AS acceptance
                      ON (acceptance.owner_user_id, acceptance.project_id,
-                         acceptance.acceptance_receipt_id, acceptance.proposal_id,
-                         acceptance.proposal_revision_id) =
+                         acceptance.acceptance_receipt_id, acceptance.proposal_id) =
                         (undone.owner_user_id, undone.project_id, undone.acceptance_receipt_id,
-                         reopened.proposal_id, reopened.parent_revision_id)
+                         reopened.proposal_id)
                    JOIN storyos.author_action_entries AS compensation
                      ON (compensation.owner_user_id, compensation.project_id,
                          compensation.receipt_id, compensation.compensated_source_sequence) =
