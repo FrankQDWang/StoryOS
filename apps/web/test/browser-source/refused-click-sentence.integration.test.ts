@@ -539,6 +539,8 @@ it.each([
       await userEvent.click(await controlOf(tab.host, first, "接受"));
       await expect.poll(() => statusText(tab.host, first)).toBe(NOT_SAVED);
       transport.control.hold = "withdrawals";
+      // The control is disabled until the save of the text ends, and a click of a script then does nothing.
+      await expect.poll(async () => (await controlOf(tab.host, second, "撤回")).disabled).toBe(false);
       await scriptClick(await controlOf(tab.host, second, "撤回"));
       await expect.poll(() => transport.control.held.length).toBe(1);
       await scriptClick(await controlOf(tab.host, first, label));
