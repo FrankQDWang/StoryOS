@@ -313,81 +313,17 @@ it.each<[string, (workspace: Workspace) => Promise<string>, string, boolean]>([
   await click(MORE);
   const menuBox = element("[data-manuscript-menu]");
   expect(menuBox?.contains(document.activeElement)).toBe(true);
+  // While a command waits, the two keys do nothing. The read of a later text stops no undo of the saved letter.
+  await follows(newSession, false);
   workspace.server.release(route);
   await expect.poll(() => [workspace.editor() !== editor, workspace.shown().title, workspace.shown().editable, workspace.saveState()])
     .toEqual([true, title, true, "saved"]);
-  // The rows show the state of the new editor. A new Editor Session of the fake Server has no action to take back.
+  // The rows of the same menu change to the state of the new editor. A new Editor Session of the fake Server has no
+  // action to take back.
   await follows(!newSession, false);
   expect([element("[data-manuscript-menu]") === menuBox, menuBox?.contains(document.activeElement)]).toEqual([true, true]);
   await userEvent.keyboard("{Escape}");
   expect([element("[data-manuscript-menu]"), document.activeElement]).toEqual([null, element(MORE)]);
-});
-
-// The card of the paragraph rail is in the editor part, so the new one starts with the state of the earlier one.
-it("keeps the open card of the paragraph rail, at its place, at the end of 接受, until the pointer leaves it", async () => {
-  const blocks = Array.from({ length: 40 }, (_, index) => ({ text: `Line ${index}`,
-    manuscript_block_id: [BLOCK, SECOND][index] ?? `018f0000-0000-7001-8000-00000000d1${String(index).padStart(2, "0")}` }));
-  const workspace = await start((server) => {
-    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: blocks.map((block) => block.text).join("\n") };
-  });
-  suggest(workspace.server, ONE);
-  await applyTrustedInput({ operation: "click_block_end", block: 1 });
-  await userEvent.keyboard("v");
-  await expect.poll(() => cards()).toEqual([FIRST_PART.operation_id]);
-  workspace.server.hold(ROUTES.accept);
-  await click("[data-proposal-accept]");
-  await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
-  const editor = workspace.editor();
-  const top = () => element("[data-paragraph-rail-card]")?.scrollTop;
-  await userEvent.hover(element(".paragraph-rail-place")!);
-  await expect.poll(top).toBe(0);
-  element("[data-paragraph-rail-card]")!.scrollTop = 200;
-  await new Promise(requestAnimationFrame);
-  workspace.server.release(ROUTES.accept);
-  const seen = new Set<number | undefined>();
-  for (let after = 0; after < 5; after += workspace.editor() === editor ? 0 : 1) {
-    seen.add(top());
-    await new Promise(requestAnimationFrame);
-  }
-  expect([...seen]).toEqual([200]);
-  await userEvent.hover(element(".editor-panel h2")!);
-  await expect.poll(top).toBe(undefined);
-  // The next opening starts at the row of the current paragraph.
-  await userEvent.hover(element(".paragraph-rail-place")!);
-  await expect.poll(top).toBe(0);
-});
-
-it("starts the card of the paragraph rail at the current paragraph of another Chapter", async () => {
-  const lines = (first: number) => Array.from({ length: 40 }, (_, index) => ({ text: `Line ${index}`,
-    manuscript_block_id: `018f0000-0000-7001-8000-00000000d${first + index}` }));
-  const workspace = await start((server) => {
-    for (const [chapter, first] of [[CHAPTER, 100], [CHAPTER_B, 200]] as const) {
-      const blocks = lines(first);
-      server.texts[chapter] = { ...server.texts[chapter]!, blocks, body: blocks.map((block) => block.text).join("\n") };
-    }
-  });
-  const read = `GET ${P}/chapters/${CHAPTER_B}`;
-  workspace.server.hold(read);
-  await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => workspace.server.isHeld(read)).toBe(true);
-  const editor = workspace.editor();
-  const top = () => element("[data-paragraph-rail-card]")?.scrollTop;
-  await userEvent.hover(element(".paragraph-rail-place")!);
-  await expect.poll(top).toBe(0);
-  element("[data-paragraph-rail-card]")!.scrollTop = 200;
-  await new Promise(requestAnimationFrame);
-  workspace.server.release(read);
-  // The pointer stays at the rail, so the browser can open the card of the new Chapter again.
-  const places = new Set<number | undefined>();
-  for (let after = 0; after < 10; after += workspace.editor() === editor ? 0 : 1) {
-    if (workspace.editor() !== editor) places.add(top());
-    await new Promise(requestAnimationFrame);
-  }
-  expect([...places].filter((place) => place !== undefined && place !== 0)).toEqual([]);
-  await expect.poll(() => [workspace.shown().title, workspace.shown().editable]).toEqual(["Chapter B", true]);
-  await userEvent.hover(element(".editor-panel h2")!);
-  await userEvent.hover(element(".paragraph-rail-place")!);
-  await expect.poll(top).toBe(0);
 });
 
 it("has no row while an Author Undo runs, and while a step waits for the candidates", async () => {

@@ -7,7 +7,6 @@ import type { HeldBlock } from "../../src/accepted-at-click.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
-import { RailCard } from "../../src/paragraph-rail.tsx";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 
 const PROPOSAL = "018f0000-0000-7001-8000-0000002321b1";
@@ -136,23 +135,6 @@ it("shows the paragraphs of the text from the click of 接受 to the install of 
   expect({ saved, held, shown, marked, installed }).toEqual({ saved: ["甲。", "乙。", "丙。", "丁。"],
     held: ["甲。", "新丙。", "新段。", "再段。", "丁。"], shown: ["甲。", "新丙。", "新段。", "再段。", "丁。"],
     marked: [["再段。"], ["新段。"]], installed: ["甲。", "新丙。", "新段。", "再段。", "丁。"] });
-});
-
-it("closes a kept card when the pointer moves at another place", async () => {
-  const blocks = chapter(["甲。", "乙。"]);
-  const { panel } = await showEditor(blocks);
-  // The pointer left the rail while this new one replaced the earlier one.
-  await userEvent.hover(panel, { position: { x: 5, y: 5 } });
-  await withActEnvironment(async () => {
-    await act(async () => {
-      mounted!.root.render(createElement(RailCard.Provider, { value: { current: {} } },
-        createElement(ManuscriptEditor, { blocks, editable: true, proposals: [] })));
-    });
-  });
-  const card = () => document.querySelector("[data-paragraph-rail-card]");
-  await expect.poll(card).not.toBeNull();
-  await userEvent.hover(document.querySelector("[data-manuscript-editor] > p")!);
-  await expect.poll(card).toBeNull();
 });
 
 it("moves the line of the current place while the author scrolls and writes", async () => {

@@ -53,7 +53,6 @@ import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type Chall
 import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnchangedError, InputBoundStopError,
   createEditorSessionWritingController } from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
-import { RailCard, type RailCardPlace } from "./paragraph-rail.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
 import { fieldsOf, useProjectFields } from "./project-fields.ts";
 import {
@@ -277,7 +276,6 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const editor = useRef<ProjectEditorHandle | undefined>(undefined);
   // The ⋯ is not in the editor part, so its open menu stays when that part starts again (#2599).
   const historyControls = useRef<HistoryControls>(null);
-  const railCard = useMemo<RailCardPlace>(() => ({ current: undefined }), [state.chapter.chapter.chapter_id]);
   const [requestRecord, setRequestRecord] = useState<ReplacedVersionsSource>();
   // The place in the top row where the tree puts its plus symbol.
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
@@ -473,28 +471,26 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       )}
       editor={<>
         <ManuscriptMore controls={historyControls} />
-        <RailCard.Provider value={railCard}>
-          <ProjectEditorView key={editorKey} {...props} tree={tree} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
-            treeOpen={treeOpen}
-            historyControls={historyControls}
-            handle={editor}
-            shownWork={shownWork}
-            histories={histories}
-            decisionCall={decisionCall}
-            onDecisionPhase={onDecisionPhase}
-            decisionCalls={decisionCalls}
-            copies={copies}
-            handOverStore={handOverStore}
-            caretStore={caretStore}
-            waitingStore={waitingStore}
-            placeStore={placeStore}
-            sentenceStore={sentenceStore}
-            decisionSentenceStore={decisionSentenceStore}
-            activityStore={activityStore}
-            requestRecord={requestRecord}
-            onUndoTree={readTree}
-            onStatus={setStatus} />
-        </RailCard.Provider>
+        <ProjectEditorView key={editorKey} {...props} tree={tree} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
+          treeOpen={treeOpen}
+          historyControls={historyControls}
+          handle={editor}
+          shownWork={shownWork}
+          histories={histories}
+          decisionCall={decisionCall}
+          onDecisionPhase={onDecisionPhase}
+          decisionCalls={decisionCalls}
+          copies={copies}
+          handOverStore={handOverStore}
+          caretStore={caretStore}
+          waitingStore={waitingStore}
+          placeStore={placeStore}
+          sentenceStore={sentenceStore}
+          decisionSentenceStore={decisionSentenceStore}
+          activityStore={activityStore}
+          requestRecord={requestRecord}
+          onUndoTree={readTree}
+          onStatus={setStatus} />
       </>}
     />
   );
