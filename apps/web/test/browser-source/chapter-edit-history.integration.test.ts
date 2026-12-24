@@ -1672,7 +1672,7 @@ it("keeps the step for a paragraph with an open candidate, and changes no text t
   await expect.poll(() => document.querySelector(".block-proposal")?.textContent).toContain("请先接受或拒绝。");
   // The 拒绝 goes back first, and the step still waits for its paragraph.
   await click("[data-proposal-reject]");
-  await expect.poll(() => [cards(), workspace.saveState()]).toEqual([[], "saved"]);
+  await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
   await undo();
   await expect.poll(() => [cards(), workspace.saveState(), count(workspace, UNDO)]).toEqual([[FIRST_PART.operation_id], "saved", 1]);
   expect(body(workspace)).toContain("Basex\n");
