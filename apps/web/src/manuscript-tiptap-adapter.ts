@@ -471,7 +471,7 @@ export function storyosManuscriptExtensions(
             key: new PluginKey("storyosManuscriptAdapter"),
             props: {
               handleKeyDown: (view, event) => {
-                const move = historyKey(view, event);
+                const move = historyKey(event);
                 if (move !== undefined) onHistoryKey?.(move, event.repeat);
                 return move !== undefined;
               },
@@ -672,7 +672,7 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
     handleDOMEvents: {
       keydown: (view: EditorView, event: KeyboardEvent) => {
         // The keys of undo and redo are not an input of the text (ADR 0125).
-        if (!cardButtonFocused(view.dom) || historyKey(view, event) !== undefined) return false;
+        if (!cardButtonFocused(view.dom) || historyKey(event) !== undefined) return false;
         // The select-all of the browser can give the focus to the text.
         if (selectAllKey(view, event)) event.preventDefault();
         return true;

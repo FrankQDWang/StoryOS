@@ -37,6 +37,8 @@ import { acceptedRemovalCaret, reopenWithCaret, type BlockCaret } from "./accept
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
 import type { PageDecisionCall } from "./proposal-decision-flow.ts";
 import { ManuscriptMore, type HistoryControls } from "./manuscript-more.tsx";
+import { type ProjectOpen, useEmptyProjectUndo } from "./empty-project-undo.ts";
+import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
 import { createChapterHistories, type ChapterHistories } from "./chapter-edit-history.ts";
 import { chapterText, createChapterCopies, editorParagraphs, type ChapterCopies } from "./chapter-copies.ts";
 import { deleteOwnedChapter } from "./delete-chapter.ts";
@@ -251,15 +253,6 @@ const EDIT_LIMIT_SENTENCES: readonly string[] = Object.values(EDIT_LIMIT_MESSAGE
 export const INPUT_BOUND_STOP_MESSAGE =
   "等待保存时输入过多，编辑器已停止输入。已写入本机的输入会在刷新页面后继续保存，最后几次输入可能没有保存。请先复制需要保留的文字，再刷新页面。";
 
-const AUTHOR_UNDO_UNCHANGED_MESSAGE = "这次没有撤销，请稍后再试。";
-/** The status text for an Author Undo that the Server reports unavailable. */
-const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reason"], string> = {
-  barrier: "无法继续撤销：更早的操作不能撤销。",
-  no_frontier: "没有可以撤销的操作。",
-  source_unavailable: "无法撤销：这个操作的记录已不可用。",
-  // The editor always sends its Editor Session, so the Server gives it no such answer (ADR 0155).
-  editor_session_required: AUTHOR_UNDO_UNCHANGED_MESSAGE,
-};
 const AUTHOR_UNDO_LATER_CHAPTER = "无法撤销：最近的修改在";
 const chapterName = (tree: GetManuscriptTreeResponse | undefined, chapterId: string): string | undefined =>
   tree?.volumes.flatMap((volume) => volume.chapters).find((chapter) => chapter.chapter_id === chapterId)?.title;
@@ -1745,6 +1738,7 @@ function EmptyProjectReadyView({
   cryptoImpl,
   onVolumeCreated,
   onChapterCreated,
+  open,
   unsavedNotice,
   settingsControl,
   searchTimers,
@@ -1760,6 +1754,8 @@ function EmptyProjectReadyView({
   cryptoImpl: Crypto;
   onVolumeCreated: () => void;
   onChapterCreated: () => void;
+  /** The open of the Project after an Author Undo. */
+  open: ProjectOpen;
   unsavedNotice: ArrivalNotice;
 }) {
   useTabTitle(workspaceTabTitle(name.title, undefined));
@@ -1767,14 +1763,17 @@ function EmptyProjectReadyView({
   // A Project with no Chapter has no match, and the search says so.
   const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl,
     chapterTitles: new Map(), currentChapterId: undefined, timers: searchTimers });
-  const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view.
   const opens = useRef(0);
-  const changes = useTreeChanges(() => opens.current, openedTree);
-  useLayoutEffect(() => { changes.take(opens.current, openedTree); }, [openedTree]);
+  const ownChanges = useTreeChanges(() => opens.current, openedTree);
+  useLayoutEffect(() => { ownChanges.take(opens.current, openedTree); }, [openedTree]);
+  const undo = useEmptyProjectUndo({ projectId: project.project.project_id, opened: openedTree, changes: ownChanges,
+    open: { read: () => { opens.current += 1; return open.read(); }, show: open.show }, baseUrl, fetchImpl, cryptoImpl });
+  const { changes } = undo;
   const { tree } = changes;
-  const reopen = (open: () => void) => { opens.current += 1; open(); };
+  const reopen = (openAgain: () => void) => { opens.current += 1; openAgain(); };
+  const failure = undo.sentence ?? addressNotice;
   // A Project with no Chapter has no Chapter to open from the address.
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId: undefined, canChangeCurrentChapter: false,
     open: async () => false, onNotFound: () => setAddressNotice(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
@@ -1794,9 +1793,7 @@ function EmptyProjectReadyView({
               fetchImpl={fetchImpl} leave={settingsControl.leave} />}
             search={search} />
           {search.matches}
-          {(volumeRemoval ?? addressNotice) === undefined ? null : (
-            <p role="alert">{volumeRemoval ?? addressNotice}</p>
-          )}
+          {failure === undefined ? null : <p role="alert">{failure}</p>}
           <ArrivalNoticeSlot notice={unsavedNotice} />
           <ManuscriptTree
             plusSlot={plusSlot}
@@ -1825,14 +1822,14 @@ function EmptyProjectReadyView({
                   && removed.effect.kind !== "no_effect"
                 ) {
                   change.end();
-                  setVolumeRemoval("无法删除章节。");
+                  undo.tell("无法删除章节。");
                   return;
                 }
                 change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onChapterCreated);
               }).catch((error: unknown) => {
                 change.end();
-                setVolumeRemoval(historicalAcknowledgementUnavailable(error)
+                undo.tell(historicalAcknowledgementUnavailable(error)
                   ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : "无法删除章节。");
               });
             }}
@@ -1852,18 +1849,15 @@ function EmptyProjectReadyView({
                   && removed.effect.kind !== "no_effect"
                 ) {
                   change.end();
-                  setVolumeRemoval("无法删除卷。");
+                  undo.tell("无法删除卷。");
                   return;
                 }
                 change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onVolumeCreated);
               }).catch((error: unknown) => {
                 change.end();
-                setVolumeRemoval(
-                  historicalAcknowledgementUnavailable(error)
-                    ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-                    : "无法删除卷。",
-                );
+                undo.tell(historicalAcknowledgementUnavailable(error)
+                  ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : "无法删除卷。");
               });
             }}
           />
@@ -1872,7 +1866,10 @@ function EmptyProjectReadyView({
           </div>
         </>
       )}
-      editor={<p className="no-chapter-line">还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。</p>}
+      editor={<>
+        <ManuscriptMore controls={undo.controls} />
+        <p className="no-chapter-line">还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。</p>
+      </>}
     />
   );
 }
@@ -2299,6 +2296,8 @@ function Stage1View({
             cryptoImpl,
           }).then(take);
         }}
+        open={{ read: () => openControlledProject({ baseUrl, projectId: current.project.project.project_id, fetchImpl,
+          cryptoImpl }), show: take }}
         unsavedNotice={unsavedNotice}
         settingsControl={settings.control}
       />

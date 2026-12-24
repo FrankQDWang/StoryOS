@@ -1,0 +1,382 @@
+import { beforeAll, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import "../support/short-poll.ts";
+import { CHAPTER_B, CHAPTER_C, P, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER } from "./scenario.ts";
+
+// Issue 2589 (ADR 0155): ⌘Z and the ⋯ in a Project with no Chapter take the commands of the tree back.
+useArrivalWorkspace();
+beforeAll(async () => {
+  for (const href of ["/src/writing-workspace.css", "/src/new-project.css"]) {
+    const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
+    const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+    document.head.append(styles);
+    await loaded;
+  }
+});
+
+type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
+const VOLUMES = `POST ${P}/volumes`;
+const UNCHANGED = "这次没有撤销，请稍后再试。";
+const element = <Item extends HTMLElement>(selector: string) => document.querySelector<Item>(selector);
+const click = async (selector: string) => {
+  await expect.poll(() => element(selector)).not.toBeNull();
+  await userEvent.click(element(selector)!);
+};
+const key = (keys = "{Meta>}z{/Meta}") => userEvent.keyboard(keys);
+const undos = ({ server }: Workspace) => server.requests.filter((name) => name === UNDO).length;
+const text = (selector: string) => [...document.querySelectorAll(selector)].map((item) => item.textContent?.trim());
+/** The names of the Volumes and the Chapters, whether the line of no Chapter shows, and the sentence. */
+const page = () => ({ volumes: text("[data-volume-title]"), chapters: text("[data-chapter-title]"),
+  empty: element(".no-chapter-line") !== null, sentence: element('.tree-panel [role="alert"]')?.textContent });
+const EMPTY = { volumes: ["Volume A"], chapters: [], empty: true, sentence: undefined };
+const shows = (expected: object) => expect.poll(page).toEqual({ ...EMPTY, ...expected });
+const rests = () => expect.poll(() => element("[aria-busy]")).toBeNull();
+const menu = async (undo: boolean) => {
+  await click("[data-manuscript-more]");
+  const rows = () => [...document.querySelectorAll<HTMLButtonElement>("[data-manuscript-menu] [data-menu-row]")]
+    .map((row) => [row.textContent, !row.disabled]);
+  await expect.poll(rows).toEqual([["撤销⌘Z", undo], ["重做⇧⌘Z", false]]);
+};
+
+/** A Project with the one Chapter C, and `prepare` on its Server. */
+const open = (prepare: (server: Workspace["server"]) => void = () => {}) => openWorkspace((server) => {
+  Reflect.deleteProperty(server.texts, CHAPTER);
+  Reflect.deleteProperty(server.texts, CHAPTER_B);
+  server.moveTo(CHAPTER_C);
+  Object.assign(server, { deleteChapter: true, undoEdits: true, acceptEdits: true });
+  prepare(server);
+});
+const deleteOnly = async () => {
+  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  await shows({});
+  await rests();
+};
+/** The Project after the delete of its one Chapter. */
+const emptied = async (prepare?: (server: Workspace["server"]) => void) => {
+  const workspace = await open(prepare);
+  await deleteOnly();
+  return workspace;
+};
+const createVolume = async (title: string) => {
+  await click("[data-add-chapter]");
+  await click("[data-create-volume-action]");
+  await userEvent.keyboard(`${title}{Enter}`);
+};
+
+it.each(["the key", "the key after a reload", "the ⋯"])("gives the deleted only Chapter back with its text: %s", async (way) => {
+  const workspace = await emptied();
+  if (way === "the key after a reload") await workspace.reload();
+  await rests();
+  if (way === "the ⋯") {
+    await menu(true);
+    await click('[data-menu-row="undo"]');
+  } else await key();
+  await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
+  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter C", body: "Gamma", editable: true });
+  expect(page()).toEqual({ ...EMPTY, chapters: ["Chapter C"], empty: false });
+  // The request has no Editor Session and no expected Head.
+  expect(workspace.server.undoInputs.map((input) => Object.keys(input).sort())).toEqual([["client_contract_revision",
+    "correlation_id", "expected_author_undo_frontier_sequence", "security_policy_revision"]]);
+});
+
+it("goes on in the editor with the step before the delete", async () => {
+  const workspace = await open();
+  await workspace.typeAtEnd("a");
+  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Gammaa", "saved"]);
+  await deleteOnly();
+  await key();
+  await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
+  await expect.poll(workspace.shown).toMatchObject({ body: "Gammaa", editable: true });
+  await expect.poll(workspace.saveState).toBe("saved");
+  await key();
+  await expect.poll(() => workspace.shown().body).toBe("Gamma");
+});
+
+it("takes a new Volume and then the delete back, one press for each", async () => {
+  const workspace = await emptied();
+  await createVolume("Later");
+  await shows({ volumes: ["Volume A", "Later"] });
+  await rests();
+  await key();
+  await shows({});
+  await rests();
+  await key();
+  await expect.poll(() => page().chapters).toEqual(["Chapter C"]);
+  expect(undos(workspace)).toBe(2);
+});
+
+it("counts each press during the wait for the answer, and a held key does nothing", async () => {
+  const workspace = await emptied();
+  await createVolume("One");
+  await rests();
+  await createVolume("Two");
+  await shows({ volumes: ["Volume A", "One", "Two"] });
+  await rests();
+  workspace.server.hold(UNDO);
+  await key();
+  await key();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await menu(false);
+  await userEvent.keyboard("{Escape}");
+  expect([undos(workspace), page().volumes]).toEqual([1, ["Volume A", "One", "Two"]]);
+  workspace.server.release(UNDO);
+  await shows({});
+  await rests();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, repeat: true, bubbles: true, cancelable: true }));
+  await new Promise(requestAnimationFrame);
+  expect(undos(workspace)).toBe(2);
+});
+
+it("does nothing at a press during a command of the tree, also when the Server refuses the command", async () => {
+  const workspace = await emptied();
+  workspace.server.hold(VOLUMES);
+  await createVolume("Later");
+  await expect.poll(() => workspace.server.isHeld(VOLUMES)).toBe(true);
+  await key();
+  await menu(false);
+  await userEvent.keyboard("{Escape}");
+  // Another tab changes the tree, so the Server refuses the new Volume.
+  workspace.server.treeElsewhere();
+  workspace.server.release(VOLUMES);
+  await expect.poll(() => element("[data-create-volume-error]")).not.toBeNull();
+  await rests();
+  await new Promise(requestAnimationFrame);
+  expect([undos(workspace), page()]).toEqual([0, EMPTY]);
+});
+
+const NEW_VOLUME = '[name="volume-title"]';
+const volumeRequests = ({ server }: Workspace) => server.requests.filter((name) => name === VOLUMES).length;
+const menuVolume = async () => {
+  await click("[data-add-chapter]");
+  await click("[data-create-volume-action]");
+  await new Promise(requestAnimationFrame);
+};
+
+it("opens no form of a new Volume during an Undo, so a waiting press takes no new Volume back", async () => {
+  const workspace = await emptied();
+  await createVolume("One");
+  await rests();
+  await createVolume("Two");
+  await shows({ volumes: ["Volume A", "One", "Two"] });
+  await rests();
+  workspace.server.hold(UNDO);
+  await key();
+  await key();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await menuVolume();
+  expect(element(NEW_VOLUME)).toBeNull();
+  workspace.server.release(UNDO);
+  await shows({});
+  await rests();
+  expect([undos(workspace), volumeRequests(workspace)]).toEqual([2, 2]);
+  // After the Undo, the form opens again.
+  await createVolume("New");
+  await shows({ volumes: ["Volume A", "New"] });
+});
+
+it("opens no form during the Undo that gives the Chapter back", async () => {
+  const workspace = await emptied();
+  workspace.server.hold(UNDO);
+  await key();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await menuVolume();
+  expect(element(NEW_VOLUME)).toBeNull();
+  workspace.server.release(UNDO);
+  await expect.poll(() => page().chapters).toEqual(["Chapter C"]);
+});
+
+it.each([
+  ["Volume", VOLUMES, NEW_VOLUME, "[data-add-chapter]", "[data-create-volume-action]"],
+  ["Chapter", `POST ${P}/volumes/${VOLUME}/chapters`, '[name="chapter-title"]',
+    `[data-create-chapter-menu="${VOLUME}"]`, '[data-chapter-placement="append"]'],
+] as const)("keeps the text of an open form of a new %s during an Undo, and sends it at the next Enter", async (_name, request, field, opener, row) => {
+  const workspace = await emptied();
+  await createVolume("Later");
+  await rests();
+  await click(opener);
+  await click(row);
+  await expect.poll(() => element(field)).not.toBeNull();
+  // The author leaves the empty form open.
+  element(field)!.blur();
+  workspace.server.hold(UNDO);
+  await key();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await userEvent.click(element(field)!);
+  await userEvent.keyboard("Kept{Enter}");
+  const sent = () => workspace.server.requests.filter((name) => name === request).length;
+  const before = sent();
+  expect(element<HTMLInputElement>(field)?.value).toBe("Kept");
+  workspace.server.release(UNDO);
+  await expect.poll(() => page().volumes).toEqual(["Volume A"]);
+  await rests();
+  expect([sent(), element<HTMLInputElement>(field)?.value]).toEqual([before, "Kept"]);
+  await userEvent.click(element(field)!);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(sent).toBe(before + 1);
+});
+
+it("takes a new first Chapter back in its editor, and then the command before it with no Chapter", async () => {
+  const workspace = await emptied();
+  await createVolume("Later");
+  await rests();
+  await click(`[data-create-chapter-menu="${VOLUME}"]`);
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("First{Enter}");
+  await expect.poll(() => [page().chapters, element("[data-manuscript-editor]") !== null]).toEqual([["First"], true]);
+  await expect.poll(workspace.saveState).toBe("saved");
+  await rests();
+  element("[data-manuscript-more]")!.focus();
+  await key();
+  await shows({ volumes: ["Volume A", "Later"] });
+  await rests();
+  await key();
+  await shows({});
+  expect(workspace.server.undoInputs.map((input) => "editor_session_id" in input)).toEqual([true, false]);
+});
+
+it.each(["an Undo", "the next command of the tree"])("ends the sentence of a refused delete at %s", async (way) => {
+  const workspace = await emptied();
+  await createVolume("Later");
+  await rests();
+  const [volume] = workspace.server.laterVolumes;
+  // The fake has no route of this delete, so its answer does not come.
+  workspace.server.routes.set(`DELETE ${P}/volumes/${volume!.id}`, () => { throw new TypeError("Failed to fetch"); });
+  await click(`[data-create-chapter-menu="${volume!.id}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-volume]");
+  await shows({ volumes: ["Volume A", "Later"], sentence: "无法删除卷。" });
+  await rests();
+  if (way === "an Undo") await key();
+  else await createVolume("Next");
+  await shows({ volumes: way === "an Undo" ? ["Volume A"] : ["Volume A", "Later", "Next"] });
+  await rests();
+  expect(page().sentence).toBeUndefined();
+});
+
+it("does no waiting press after an Undo with no answer, because the new frontier can be of another tab", async () => {
+  const workspace = await emptied();
+  await createVolume("One");
+  await rests();
+  workspace.server.lostUndo = 2;
+  workspace.server.hold(UNDO);
+  await key();
+  await key();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  workspace.server.release(UNDO);
+  await shows({});
+  await rests();
+  await new Promise(requestAnimationFrame);
+  // The two requests are the one Undo and its repeat. The delete of the Chapter stays.
+  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size, page()]).toEqual([2, 1, EMPTY]);
+});
+
+it("starts no delete of a Volume while the Undo runs, as during each other command of the tree", async () => {
+  const workspace = await emptied();
+  await createVolume("Later");
+  await rests();
+  const [volume] = workspace.server.laterVolumes;
+  workspace.server.hold(UNDO);
+  await key();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await click(`[data-create-chapter-menu="${volume!.id}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-volume]");
+  await new Promise(requestAnimationFrame);
+  expect([page(), workspace.server.requests.filter((name) => name.startsWith("DELETE") && name.includes("/volumes/"))])
+    .toEqual([{ ...EMPTY, volumes: ["Volume A", "Later"] }, []]);
+  workspace.server.release(UNDO);
+  await shows({});
+});
+
+it("has no row and no effect with no action to take back", async () => {
+  const workspace = await open((server) => { server.undoEdits = false; });
+  await deleteOnly();
+  await menu(false);
+  await userEvent.keyboard("{Escape}");
+  await key();
+  await new Promise(requestAnimationFrame);
+  expect([undos(workspace), page()]).toEqual([0, EMPTY]);
+});
+
+it.each([
+  ["the name field of the Project", async () => { await click("[data-project-menu]"); await click('[data-menu-row="rename"]'); }],
+  ["an open menu", () => click("[data-add-chapter]")],
+] as const)("starts no Undo from %s", async (_name, place) => {
+  const workspace = await emptied();
+  await place();
+  await key();
+  await new Promise(requestAnimationFrame);
+  expect(undos(workspace)).toBe(0);
+});
+
+it("reads the Project again after a change of another tab, and takes nothing back at that press", async () => {
+  const workspace = await emptied();
+  const other = { id: "018f0000-0000-7001-8000-000000258901", title: "Other tab" };
+  workspace.server.laterVolumes.push(other);
+  workspace.server.act("tree", () => { workspace.server.laterVolumes.length = 0; });
+  await key();
+  await shows({ volumes: ["Volume A", "Other tab"], sentence: UNCHANGED });
+  await rests();
+  await key();
+  await shows({});
+});
+
+it("opens the Chapter of another tab at the press, and takes nothing back", async () => {
+  const workspace = await emptied();
+  workspace.server.undoElsewhere();
+  await key();
+  await expect.poll(() => page().chapters).toEqual(["Chapter C"]);
+  expect([undos(workspace), workspace.server.texts[CHAPTER_C]?.body]).toEqual([1, "Gamma"]);
+});
+
+it.each([["a rejection", "barrier"], ["a late save of another tab", "plain"]] as const)(
+  "tells that an earlier action has no way back after %s", async (_name, act) => {
+  const workspace = await emptied();
+  workspace.server.act(act);
+  await workspace.reload();
+  await key();
+  await shows({ sentence: "无法继续撤销：更早的操作不能撤销。" });
+  // The next command of the tree ends the sentence.
+  await rests();
+  workspace.server.hold(VOLUMES);
+  await createVolume("Later");
+  await shows({ volumes: ["Volume A", "Later"] });
+  workspace.server.release(VOLUMES);
+  await rests();
+});
+
+it("repeats the same Undo when its answer does not come", async () => {
+  const workspace = await emptied((server) => { server.lostUndo = 1; });
+  await key();
+  await expect.poll(() => page().chapters).toEqual(["Chapter C"]);
+  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([2, 1]);
+});
+
+it("shows no sentence when the read has the Undo whose two answers did not come", async () => {
+  const workspace = await emptied();
+  await createVolume("Later");
+  await shows({ volumes: ["Volume A", "Later"] });
+  await rests();
+  workspace.server.lostUndo = 2;
+  await key();
+  await shows({});
+  await rests();
+  expect(page()).toEqual(EMPTY);
+});
+
+it.each([["the Undo", [UNDO]], ["the Undo and the reads", [UNDO, `GET ${P}`]]] as const)(
+  "keeps the tree and tells it when the Server is away for %s, and the next press is the same Undo", async (_name, away) => {
+  const workspace = await emptied();
+  for (const name of away) workspace.server.refuse.add(name);
+  await key();
+  await shows({ sentence: UNCHANGED });
+  await rests();
+  workspace.server.refuse.clear();
+  await key();
+  await expect.poll(() => page().chapters).toEqual(["Chapter C"]);
+  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([3, 1]);
+});
