@@ -157,6 +157,24 @@ it("sends a new Volume after the Undo that runs", async () => {
   await shows({ volumes: ["Volume A", "New"] });
 });
 
+it("starts no delete of a Volume while the Undo runs, as during each other command of the tree", async () => {
+  const workspace = await emptied();
+  await createVolume("Later");
+  await rests();
+  const [volume] = workspace.server.laterVolumes;
+  workspace.server.hold(UNDO);
+  await key();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await click(`[data-create-chapter-menu="${volume!.id}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-volume]");
+  await new Promise(requestAnimationFrame);
+  expect([page(), workspace.server.requests.filter((name) => name.startsWith("DELETE") && name.includes("/volumes/"))])
+    .toEqual([{ ...EMPTY, volumes: ["Volume A", "Later"] }, []]);
+  workspace.server.release(UNDO);
+  await shows({});
+});
+
 it("has no row and no effect with no action to take back", async () => {
   const workspace = await open((server) => { server.undoEdits = false; });
   await deleteOnly();
