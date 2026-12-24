@@ -74,7 +74,7 @@ When `make check-fast` and the tests that the ticket adds or changes pass, push 
 
 ### 6. Review
 
-Before the review line, complete each evidence record that an acceptance criterion requires, except the Check Evidence Line of the tier. For a criterion that says "each", name one test case for each member. A fake obeys the [fake rules](../../CODING_STANDARDS.md#tests).
+Before the review line, complete each evidence record that an acceptance criterion requires, except the Check Evidence Line of the tier. For a criterion that says "each", name one test case for each member. A fake obeys the [fake rules](../../CODING_STANDARDS.md#tests). The pull request body has the runtime component table of [Complexity](../../CODING_STANDARDS.md#complexity), or the line `Runtime components: none`.
 
 When the work of the ticket is complete, `make check-fast` and the tests of the ticket pass, and the pull request is open, send the coordinator the review line `#<ticket> READY FOR REVIEW: PR <number> head <full SHA>`, and end the turn. The coordinator runs one [cross review](#cross-review) on that head and sends its findings comment.
 
@@ -153,7 +153,7 @@ The coordinator runs one cross review on the head of the review line, also for a
    - REVIEW/ticket.md is the ticket that the pull request implements.
    - REVIEW/pr-body.md is the body of the pull request.
    - REVIEW/pr.diff is the diff against the base.
-   - AGENTS.md and CODING_STANDARDS.md give the rules of the repository.
+   - AGENTS.md and CODING_STANDARDS.md give the rules of the repository. For each thing that the change adds, use the Complexity section of CODING_STANDARDS.md.
 
    Question: Is it a well and clean implementation?
 
