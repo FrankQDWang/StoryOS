@@ -175,6 +175,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   tree: GetManuscriptTreeResponse | undefined;
   /** The tree with the change that the Server did not confirm, for the labels of new Selection References. */
   shownTree: GetManuscriptTreeResponse | undefined;
+  /** The latest name that the tree had for each Chapter. */
+  chapterNames: ReadonlyMap<string, string>;
   treeChanges: TreeChanges;
   /** The state of the open whose read gave `tree`, and `first` when that read is the first tree read of the open. */
   treeOpen: { open: unknown; first: boolean } | undefined;
@@ -255,6 +257,8 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
 };
 const AUTHOR_UNDO_UNCHANGED_MESSAGE = "这次没有撤销，请稍后再试。";
 const AUTHOR_UNDO_LATER_CHAPTER = "无法撤销：最近的修改在";
+const chapterName = (tree: GetManuscriptTreeResponse | undefined, chapterId: string): string | undefined =>
+  tree?.volumes.flatMap((volume) => volume.chapters).find((chapter) => chapter.chapter_id === chapterId)?.title;
 const laterChapterMessage = (title: string | undefined) =>
   `${AUTHOR_UNDO_LATER_CHAPTER}${title === undefined ? "其他章节里，请先到那里" : `《${title}》里，请先到那一章`}撤销。`;
 const isAuthorUndoSentence = (sentence: string) => sentence === AUTHOR_UNDO_UNCHANGED_MESSAGE
@@ -320,10 +324,14 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { void readTree(); },
     begins: commandBegins, ready: () => editor.current?.undoAnswer(), applied: histories.treeChanged });
   const { tree, shown: shownTree } = changes;
-  // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
-  const shownChapter = status.shown;
-  useTabTitle(workspaceTabTitle(name.title, shownTree?.volumes.flatMap((volume) => volume.chapters)
-    .find((chapter) => chapter.chapter_id === shownChapter.chapterId)?.title ?? shownChapter.title));
+  // The names of the Chapters on the page. The tree has a rename at the click, and a read of the Chapter can be from
+  // before it. A Chapter keeps the latest name that the tree had for it, because it leaves the tree at the click of its
+  // delete.
+  const [chapterNames] = useState(() => new Map<string, string>());
+  for (const chapter of shownTree?.volumes.flatMap((volume) => volume.chapters) ?? []) {
+    chapterNames.set(chapter.chapter_id, chapter.title);
+  }
+  useTabTitle(workspaceTabTitle(name.title, chapterNames.get(status.shown.chapterId) ?? status.shown.title));
   const currentChapterId = state.project.project.open.kind === "current_chapter"
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
@@ -457,7 +465,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           </div>
         </>
       )}
-      editor={<ProjectEditorView key={editorKey} {...props} tree={tree} shownTree={shownTree} treeChanges={changes}
+      editor={<ProjectEditorView key={editorKey} {...props} tree={tree} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
         treeOpen={treeOpen}
         handle={editor}
         shownWork={shownWork}
@@ -483,7 +491,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onReopenedAnew, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, histories, decisionCall,
+  proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, treeOpen, handle, shownWork, histories, decisionCall,
   onDecisionPhase, decisionCalls, onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
@@ -1339,8 +1347,7 @@ function ProjectEditorView({
       return;
     }
     if (error instanceof AuthorUndoLaterChapterError) {
-      setSwitchRecovery(laterChapterMessage(shownTree?.volumes.flatMap((volume) => volume.chapters)
-        .find((chapter) => chapter.chapter_id === error.chapterId)?.title));
+      setSwitchRecovery(laterChapterMessage(chapterName(shownTree, error.chapterId)));
       return;
     }
     if (error instanceof AuthorUndoUnchangedError) {
@@ -1479,7 +1486,7 @@ function ProjectEditorView({
   const markedChapterId = arrival ?? selectedChapterId;
   // An Arriving Chapter with no copy does not show its text, so the editor part still shows the selected Chapter.
   const shownChapterId = arriving === undefined ? selectedChapterId : arrival ?? selectedChapterId;
-  const shownTitle = arriving?.title ?? selectedChapter.chapter.title;
+  const shownTitle = chapterNames.get(shownChapterId) ?? arriving?.title ?? selectedChapter.chapter.title;
   useEffect(() => {
     onStatus({ selectedChapterId: markedChapterId, canSubmit, waitsForSave,
       shown: { chapterId: shownChapterId, title: shownTitle } });
