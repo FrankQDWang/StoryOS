@@ -44,6 +44,7 @@ import { currentRead, ProposalReadCache, readProposal, type ProposalLocator, typ
   from "./proposal-read-cache.ts";
 import { readOpenProposalList, type OpenProposalList } from "./open-proposal-list.ts";
 import { RemoveSymbol } from "./ui-symbols.tsx";
+import { endedInRead, ofDecision, otherCards, samePart, undoneCard, useReadAfterFailure, withKeptCards } from "./waiting-cards.ts";
 
 /** The sentences of an Acceptance that the Server did not apply because the text or its check changed. */
 const NOT_ACCEPTED_SENTENCES = {
@@ -75,13 +76,13 @@ export type SuggestionReadPart = "list" | "proposals";
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  onAccepted, onDecisionEnd, sentenceStore, shownWork, decisionCall, onDecisionPhase, decisionCalls = NO_CALLS, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
+  onAccepted: onReopen, onDecisionEnd, sentenceStore, shownWork, decisionCall, onDecisionPhase, decisionCalls = NO_CALLS, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
   requestRecord?: ReplacedVersionsSource | undefined;
   /** The undo and redo steps of each Chapter. A decision belongs to the Chapter of its Proposal. */
-  histories?: Pick<ChapterHistories, "of" | "proposalChapters" | "acceptedEnd"> | undefined;
+  histories?: Pick<ChapterHistories, "of" | "proposalChapters" | "acceptedEnd" | "openCards"> | undefined;
   scope: ProjectScope;
   chapterId: string;
   authoritativeRevisionId: string;
@@ -267,6 +268,9 @@ export function BlockProposalDisplay({
     const settled = { proposalId, revisionId, operationIds, readStart: proposalReadStarts.current,
       listStart: listReadStarts.current };
     setSettledOperations((current) => [...current.filter(earlierReadsShown), settled]);
+    const ended = ofDecision({ proposalId, operationIds });
+    shownCards.current = otherCards(shownCards.current, ended);
+    setKeptCards((current) => otherCards(current, ended));
   };
   // The candidates that a click on Accept, Reject, or Withdraw took away (ADR 0123). Their candidate references stay in
   // the message draft while the answer waits.
@@ -311,8 +315,19 @@ export function BlockProposalDisplay({
     const waiting = historyOfProposal(proposalId)?.waiting;
     if (waiting !== undefined) Object.assign(waiting, { presses: 0, acceptance: runs });
   };
-  // The cards that an Author Undo gave back, until the page has them from the Server: a read can fail.
-  const [returnedCards, setReturnedCards] = useState<readonly BlockProposalProjection[]>([]);
+  // The cards at the click of a decision or at the press of an Author Undo that goes through the Server, and the ones
+  // that ⌘Z gave back, until the page has them from the Server and can take a decision (ADR 0153): a read can fail.
+  const [keptCards, setKeptCards] = useState<readonly BlockProposalProjection[]>(() => {
+    const given = histories?.openCards;
+    return given?.chapterId === chapterId ? given.cards : [];
+  });
+  useEffect(() => { if (histories !== undefined) histories.openCards = undefined; }, []);
+  const shownCards = useRef<readonly BlockProposalProjection[]>([]);
+  /** Opens the Project again after a decision. The next part shows the other cards from its start. */
+  const onAccepted: typeof onReopen = (...options) => {
+    if (histories !== undefined) histories.openCards = { chapterId, cards: shownCards.current };
+    return onReopen(...options);
+  };
   /** A decision or an Author Undo that runs, or a held Block: then no other decision starts. */
   const busy = () => acceptingRef.current || shownHeld.length > 0 || editorProps.writing?.undoInProgress() === true;
   /**
@@ -358,7 +373,7 @@ export function BlockProposalDisplay({
       const own = histories?.proposalChapters.get(response.receipt.proposal_id);
       if (own !== undefined) {
         histories!.of(own).accepted.set(response.effect.author_action_sequence,
-          { cards, before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) });
+          { cards: cards.map(undoneCard), before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) });
       }
     }
     const applied = { shownRevisionId: shownRevision.current, revisionId };
@@ -439,6 +454,9 @@ export function BlockProposalDisplay({
   // not have the Proposal, until the page gets the new text (#2105).
   const [reloadIds, setReloadIds] = useState<readonly string[]>([]);
   const acceptedNotShown = (proposalId: string) => {
+    // The page takes no decision before a reload, so no button waits.
+    setKeptCards([]);
+    if (histories !== undefined) histories.openCards = undefined;
     setReloadIds((current) => current.includes(proposalId) ? current : [...current, proposalId]);
   };
   // The work of the decision that runs. The end of the display ends it, when no result came.
@@ -497,6 +515,7 @@ export function BlockProposalDisplay({
     if (own !== undefined) histories?.proposalChapters.set(proposalId, own);
     setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
     acceptingRef.current = true;
+    setKeptCards(projections);
     setAccepting(proposalId);
     setAcceptanceRefusals((current) => ({ ...current, [proposalId]: null }));
     return clickControl(proposalId);
@@ -672,14 +691,16 @@ export function BlockProposalDisplay({
     reads.some(({ proposal }) => proposal?.proposal_id === item.proposalId));
   useEffect(() => {
     if (!readsEnded()) return;
-    const checked = recoveryUnavailable || reads.every(({ locator }) =>
-      acceptanceCheck?.proposalIds.split("|").includes(locator.proposalId));
+    const checked = recoveryUnavailable || acceptanceCheck?.generation === decisionGeneration && reads.every(({ locator }) =>
+      acceptanceCheck.proposalIds.split("|").includes(locator.proposalId));
     readWaits.current = readWaits.current.filter(({ list, checks, end }) => {
       if (list === listReadStarts.current || checks && !checked) return true;
       end();
       return false;
     });
-    if (returnedCards.length > 0 && readWaits.current.length === 0 && checked && candidatesRest()) setReturnedCards([]);
+    if (readWaits.current.length > 0 || !checked || runs || !candidatesRest()) return;
+    if (keptCards.length > 0) setKeptCards([]);
+    if (histories !== undefined) histories.openCards = undefined;
   });
   useEffect(() => () => { for (const { end } of readWaits.current) end(); }, []);
 
@@ -788,8 +809,8 @@ export function BlockProposalDisplay({
     blockCounts.set(block.manuscript_block_id,
       (blockCounts.get(block.manuscript_block_id) ?? 0) + 1);
   }
-  const projections: BlockProposalProjection[] = [];
-  const unavailable: ProposalRead[] = [];
+  let projections: BlockProposalProjection[] = [];
+  let unavailable: ProposalRead[] = [];
   // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it.
   const absentTargets: { proposalId: string; operationId: string; blockId: string;
     rejectEligible: boolean; retryRejection: boolean }[] = [];
@@ -843,12 +864,14 @@ export function BlockProposalDisplay({
     condition: ProposalConditionKind) => proposalCardControls({
     proposal: {
       generation: proposal.generation, validation: proposal.validation, closure: proposal.closure, condition,
-      exactBase: proposal.base_authoritative_revision_id === authoritativeRevisionId,
       receiptResult: proposal.validation_receipt.kind === "present" ? proposal.validation_receipt.result : undefined,
       problemCode: knownProblems[proposal.proposal_id]?.code,
     },
     operation: { reservationState: operation.reservation_state, removal: operation.operation_kind === "removal",
-      candidateEmpty: operation.candidate_text.length === 0 },
+      candidateEmpty: operation.candidate_text.length === 0,
+      targetChanged: proposal.base_authoritative_revision_id !== authoritativeRevisionId
+        && operation.base_text !== editorProps.blocks.find((block) =>
+          block.manuscript_block_id === operation.manuscript_block_id)?.text },
     local: {
       allRead, journalChecked: journalChecked(proposal.proposal_id), recoveryUnavailable,
       journalPending: journalPendingIds.length > 0, sessionOpen: editorProps.persistWorkspace !== undefined,
@@ -921,24 +944,29 @@ export function BlockProposalDisplay({
     });
   }
 
-  // The cards of an Acceptance that ⌘Z took back show at once. The Server gives no card back while another open candidate
-  // has one of its Blocks. It can give a new Proposal with the same Operations (`undo_acceptance_link`).
-  const returned = [...returnedCards, ...writing?.undone?.cards ?? []]
-    .filter(({ sourceRunId }) => replaced?.includes(sourceRunId) !== true);
-  if (!returned.some((card) => openCandidates.some((other) => other.blockId === card.blockId
-    && other.operationId !== card.operationId))) {
-    for (const card of returned) {
-      const read = projections.find((item) => item.blockId === card.blockId && item.operationId === card.operationId);
-      if (read !== undefined) {
-        read.buttonsWait = !read.eligible && read.rejectEligible !== true;
-        continue;
-      }
-      const { proposalId, operationId, blockId } = card;
-      openCandidates.push({ blockId, proposalId, operationId });
-      projections.push({ ...card, focused: false, eligible: false, retryPending: false, candidateEditable: false, rejectEligible: false,
-        earlierBase: false, copyEligible: false, buttonsWait: true });
-    }
-  }
+  // An Author Undo that goes through the Server, to the end of its reads. An Undo of a step in the page has none of the two.
+  const undoRuns = writing?.undoing === true || writing?.undone !== undefined;
+  const runs = accepting !== undefined || shownHeld.length > 0 || undoRuns;
+  const ended = (card: BlockProposalProjection) => endedInRead(card,
+    reads.find(({ proposal }) => proposal?.proposal_id === card.proposalId)?.proposal);
+  const shown = withKeptCards({ cards: projections, kept: keptCards, undone: writing?.undone?.cards ?? [], openCandidates,
+    runs,
+    // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
+    stopped: !runs && !(editorProps.editable && journalAccepts) && writing?.projection.save_state === "needs_attention",
+    isGone: (card) => replaced?.includes(card.sourceRunId) === true || takenAway.some((entry) => ofDecision(entry)(card))
+      || ended(card) });
+  projections = shown.cards;
+  openCandidates.push(...shown.added.map(({ blockId, proposalId, operationId }) => ({ blockId, proposalId, operationId })));
+  unavailable = unavailable.filter(({ locator }) => !shown.added.some((card) => card.proposalId === locator.proposalId));
+  shownCards.current = projections;
+  useLayoutEffect(() => {
+    // The cards that ⌘Z gives back come from the Undo itself: when it changes nothing, they go.
+    if (undoRuns) setKeptCards(shownCards.current.filter((card) => writing?.undone?.cards.some(samePart(card)) !== true));
+  }, [undoRuns]);
+  // A later failed read does not bring an ended card back.
+  useEffect(() => { if (keptCards.some(ended)) setKeptCards((current) => current.filter((card) => !ended(card))); });
+  useReadAfterFailure(openList.kind === "failed" || reads.some(({ proposal }) => proposal === undefined),
+    () => { if (readsEnded()) setSettlementRefresh((value) => value + 1); });
 
   /** True when a covered Operation or its candidate text is not the one that the author saw at the press (#2541). */
   const changedSincePress = ({ proposalId, texts = {}, otherParts }: DecisionTarget) => otherParts === true
@@ -1458,7 +1486,9 @@ export function BlockProposalDisplay({
   const copyDisplayed = (proposalId: string) => {
     const click = clickControl(proposalId);
     const displayed = reads.find(({ proposal }) => proposal?.proposal_id === proposalId)?.proposal;
-    if (displayed === undefined || displayed.candidate_text.length === 0) return;
+    // A kept card has no read.
+    if (displayed === undefined ? !projections.some((item) => item.proposalId === proposalId)
+      : displayed.candidate_text.length === 0) return;
     void (async () => {
       const current = await getProposal({ baseUrl: editorProps.baseUrl,
         fetchImpl: editorProps.fetchImpl, projectId: scope.project_id, proposalId });
@@ -1499,7 +1529,7 @@ export function BlockProposalDisplay({
           }
           setSettlementRefresh((value) => value + 1);
           const checks = writing?.undone !== undefined;
-          if (checks) setReturnedCards((current) => [...current, ...writing.undone!.cards]);
+          if (checks) setKeptCards((current) => [...current, ...writing.undone!.cards]);
           return new Promise((end) => { readWaits.current.push({ list: listReadStarts.current, checks, end }); });
         }}
         candidatesRest={candidatesRest}

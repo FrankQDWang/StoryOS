@@ -9,8 +9,8 @@ import { MoreSymbol, RedoSymbol, UndoSymbol } from "./ui-symbols.tsx";
 export interface HistoryControls {
   /** True when a press of the key of `move` now changes something, or shows a sentence. */
   can(move: HistoryMove): boolean;
-  /** Does what one press of the key of `move` does. */
-  run(move: HistoryMove): void;
+  /** Does what one press of the key of `move` does. `pressed` gets the focus after the press. */
+  run(move: HistoryMove, pressed: Element | null): void;
   /** Gives the focus to the editor. A Project with no Chapter has none. */
   focus?(): void;
 }
@@ -35,7 +35,7 @@ export function ManuscriptMore({ controls }: { controls: RefObject<HistoryContro
   }, [open, controls]);
   const row = (key: HistoryMove, label: string, keys: string, symbol: ReactNode) => ({ key, label, keys, symbol,
     disabled: controls.current?.can(key) !== true,
-    onChoose: () => { chosen.current = true; controls.current?.run(key); } });
+    onChoose: () => { chosen.current = true; controls.current?.run(key, control.current); } });
   return <>
     <SymbolButton ref={control} className="symbol-button manuscript-more" data-manuscript-more="" name="更多"
       aria-haspopup="menu" aria-expanded={open}

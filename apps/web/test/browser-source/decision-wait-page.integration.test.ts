@@ -85,7 +85,9 @@ const waitPage = (decision: Decision, id: string, retry?: string): Page => retry
   ? { editable: "false", cards: [], controls: [], statuses: [[id, WAIT, []]] }
   : retry === undefined ? { editable: "false", cards: [id], controls: decision.kept.map((label) => [id, label]),
     statuses: [[id, WAIT, []]] }
-  : { editable: "false", cards: [id], controls: decision.kept.map((label) => [id, label]),
+  // The card of the retry keeps its 拒绝, disabled (#2604).
+  : { editable: "false", cards: [id], controls: [...decision.name === "Withdrawal" ? [[id, "拒绝", "disabled"]] : [],
+    ...decision.kept.map((label) => [id, label])],
     statuses: [[id, `${WAIT}${retry}`, [retry]]] };
 
 /** Timers that keep each callback until `fire`, and record each delay, each handle, and each cleared handle. */

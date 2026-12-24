@@ -83,6 +83,7 @@ pub(super) async fn get_proposal(
                         ProposalOperationKind::Removal => contracts::ProposalOperationKind::Removal,
                     },
                     candidate_text: operation.candidate_text,
+                    base_text: operation.base_text,
                     operation_id: operation.operation_id,
                     manuscript_block_id: operation.manuscript_block_id,
                     resolution: operation.resolution,

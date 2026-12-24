@@ -316,7 +316,14 @@
     },
     "ProposalOperationInspect": {
       "additionalProperties": false,
+      "description": "`base_text` is the text of the Block in the base Revision, or null when that Revision does not have the Block.",
       "properties": {
+        "base_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "candidate_text": {
           "type": "string"
         },

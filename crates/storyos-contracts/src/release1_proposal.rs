@@ -156,11 +156,13 @@ pub enum ProposalOperationKind {
     Removal,
 }
 
+/// `base_text` is the text of the Block in the base Revision, or null when that Revision does not have the Block.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalOperationInspect {
     pub operation_kind: ProposalOperationKind,
     pub candidate_text: String,
+    pub base_text: Option<String>,
     pub operation_id: String,
     pub manuscript_block_id: String,
     pub resolution: String,

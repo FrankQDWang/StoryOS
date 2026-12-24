@@ -12,7 +12,8 @@ On 2026-12-23 the author decided that there is no wait between ⌘Z and its effe
 6. When the Server does not apply the undo, or its result is not known, the accepted text shows again with the sentence or the state of today.
 7. A press of ⌘Z from the click on 接受 to the time when the page shows its result and takes input waits, by rule 5 of [ADR 0152](0152-leave-a-chapter-switch-out-of-the-undo-order.md). The page then does it as in rule 2. When the Acceptance is not applied, or its result is not known, the waiting presses end, and no Author Undo goes.
 8. A command of the tree, a Chapter switch, an export, a message, and a 重新生成 wait for the answer of the undo.
-9. An Acceptance has no redo. After its undo the card is back, and 接受 does it again.
+9. At a decision and at an Author Undo that goes through the Server, each other card of the Chapter stays at its place, as it was at the click or at the press: its note, and each of its buttons. 接受, 拒绝, and 撤回 are disabled from then until the page can take a decision (#2604). 复制 stays as it was, and a card with 重试接受 or 重试拒绝 does not change. The page keeps these cards over each end of the decision until a read of the list gives the candidates. In 需要处理 with a read-only editor they have no 接受, 拒绝, or 撤回. After a failed read, the return to the tab, the return of the network, and the next save start the read again.
+10. An Acceptance has no redo. After its undo the card is back, and 接受 does it again.
 
 ## Considered Options
 

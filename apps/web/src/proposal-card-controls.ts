@@ -11,8 +11,6 @@ export type ProposalCardFacts = {
     validation: string;
     closure: string;
     condition: ProposalConditionKind;
-    /** The base of the Proposal is the Authoritative Revision of the Chapter. */
-    exactBase: boolean;
     /** The result of the validation receipt, or `undefined` when the Proposal has no receipt. */
     receiptResult: string | undefined;
     /** The code of the known problem of the last decision, or `undefined` when there is none. */
@@ -22,6 +20,8 @@ export type ProposalCardFacts = {
     reservationState: string;
     removal: boolean;
     candidateEmpty: boolean;
+    /** The text of the target Block is not its text in the base Revision of the Proposal. */
+    targetChanged: boolean;
   };
   local: {
     /** The page read each listed Proposal. */
@@ -84,7 +84,7 @@ export function proposalCardControls({ proposal, operation, local }: ProposalCar
     rejectEligible: controlsReady && open,
     retryRejection: local.pendingRejection && !local.clickInFlight,
     // The note of a removal says that Accept removes the current text of its Block (ADR 0064).
-    earlierBase: eligible && !proposal.exactBase,
+    earlierBase: eligible && operation.targetChanged,
     withdrawEligible: controlsReady && recoveryConflict && open && !local.pendingAcceptance && !local.pendingRejection
       && !local.pendingWithdraw,
     copyEligible: !operation.candidateEmpty

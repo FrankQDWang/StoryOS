@@ -100,9 +100,13 @@ function answerRejection(workspace: EditorReadyState, proposal: Proposal): typeo
   };
 }
 
+/** A Proposal from an earlier Revision, in which its paragraph had another text. */
+const onEarlierText = (proposal: Proposal): Proposal => ({ ...proposal, base_authoritative_revision_id: EARLIER_BASE,
+  operations: proposal.operations.map((operation) => ({ ...operation, base_text: "Earlier text" })) });
+
 function withCondition(proposal: Proposal, kind: "proposal_conflict" | "proposal_recovery_conflict"): Proposal {
   const ref = kind === "proposal_conflict" ? "proposal_conflict_ref" : "proposal_recovery_conflict_ref";
-  return { ...proposal, base_authoritative_revision_id: EARLIER_BASE, condition_refs: [CONDITION],
+  return { ...onEarlierText(proposal), condition_refs: [CONDITION],
     source_condition: { kind, [ref]: CONDITION } } as Proposal;
 }
 
@@ -123,7 +127,7 @@ it("shows Accept, Reject, and candidate editing and no Replan control for a Prop
 
 it("accepts a Block Proposal on an earlier base with one click and keeps Accept and Reject after a deleted target refuses it", async () => {
   const test = await openJournalAppendTestWorkspace();
-  const proposal = { ...candidateFor(test.workspace), base_authoritative_revision_id: EARLIER_BASE };
+  const proposal = onEarlierText(candidateFor(test.workspace));
   const workspace = test.workspace;
   const accept = answerAcceptance(workspace, proposal, [{ kind: "refused", reason: "missing_target" }]);
   const confirmed: string[] = [];
@@ -709,7 +713,7 @@ it("shows a removal Operation as its struck Block and a card with the sentence, 
       for (const [name, proposal, expected] of [
         ["removal", removal, removalCard],
         // The note of an earlier base on a removal says that Accept removes the current text (ADR 0064).
-        ["removal on an earlier base", { ...removal, base_authoritative_revision_id: EARLIER_BASE },
+        ["removal on an earlier base", onEarlierText(removal),
           { ...removalCard, card: [...removalCard.card, REMOVAL_NOTE], note: REMOVAL_NOTE }],
         // A replacement keeps its candidate, shows no explanation, and stays editable.
         ["replacement", replacement, { struck: [], card: [replacement.candidate_text], buttons: ["接受", "拒绝"],
