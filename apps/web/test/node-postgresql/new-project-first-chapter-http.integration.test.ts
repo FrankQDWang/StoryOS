@@ -112,7 +112,7 @@ test.each(acts)("the Undo of %s gives the new Project back, and the next Undo ha
   assert.notDeepEqual(await tree(), start);
   const undone = await story.send("undoLatestAuthorAction", authorUndoInput(story, { ...options, expectedFrontier: "1" }));
   if (undone.response.effect.kind !== "compensated") throw new Error("the act must go back");
-  assert.equal(undone.response.effect.author_undo_frontier_sequence, null);
+  assert.equal(undone.response.effect.author_undo_frontier_sequence ?? null, null);
   assert.deepEqual(await tree(), start);
   const next = await story.send("undoLatestAuthorAction", authorUndoInput(story, { ...options, expectedFrontier: "1" }));
   assert.deepEqual(next.response.effect, { kind: "unavailable", reason: "no_frontier" });

@@ -69,7 +69,7 @@ The inspectable determination that a restored Project Scope includes and has app
 _Avoid_: Successful database boot, point-in-time restore alone, best-effort lifecycle replay, counting a lawful empty Project as a missing Chapter
 
 **Empty Project create**:
-The public `createProject` command that inserts one Project with `current_chapter_id` as SQL NULL and creates no Volume, Chapter, or manuscript payload. Canonical Snapshot create may already write Replay Generation and Replay Floor; those records are not a Chapter. This committed empty state is lawful.
+The public `createProject` command with no first titles. It inserts one Project with `current_chapter_id` as SQL NULL and creates no Volume, Chapter, or manuscript payload. With the first titles, the command also creates the first Volume and Chapter, and the Project is not empty. Canonical Snapshot create may already write Replay Generation and Replay Floor; those records are not a Chapter. This committed empty state is lawful.
 _Avoid_: Starter Chapter, manufactured manuscript, treating emptiness as missing recovery evidence
 
 **Non-Revival Recovery Oracle**:

@@ -62,8 +62,6 @@ import {
 } from "./block-proposal-display.tsx";
 import type { DecisionSentenceStore, ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
 import type { ReplacedVersionsSource } from "./replaced-answer-candidates.ts";
-import { createOwnedChapter } from "./create-chapter.ts";
-import { createOwnedVolume } from "./create-volume.ts";
 import { type SearchPlace, useManuscriptSearch } from "./manuscript-search.tsx";
 import { ManuscriptStatisticsPanel } from "./manuscript-statistics.tsx";
 import { ManuscriptExport } from "./manuscript-readable-export.tsx";
@@ -1877,23 +1875,6 @@ function EmptyProjectReadyView({
 /** The start of the first paragraph of a Chapter, as a ProseMirror position. */
 const CHAPTER_START: EditorSelection = { anchor: 1, head: 1 };
 
-/**
- * Creates the first Volume and its first Chapter in a new Project. A failed step ends the
- * sequence with no new attempt, and the Project opens as it is.
- */
-async function createFirstChapter(projectId: string, props: Omit<Stage1ViewProps, "state">): Promise<void> {
-  const options = { baseUrl: props.baseUrl, fetchImpl: props.fetchImpl, cryptoImpl: props.cryptoImpl, projectId };
-  try {
-    const tree = await getManuscriptTree(options);
-    const volume = await createOwnedVolume({ ...options, title: "第一卷", expectedTreeRevision: tree.tree_revision });
-    if (volume.effect.kind !== "authoritative_applied") return;
-    await createOwnedChapter({ ...options, volumeId: volume.effect.volume_id, title: "第一章",
-      expectedTreeRevision: volume.effect.tree_revision });
-  } catch {
-    // The tree of the opened Project shows how to create a Chapter.
-  }
-}
-
 async function createNewProject(
   title: string,
   props: Omit<Stage1ViewProps, "state">,
@@ -1902,6 +1883,7 @@ async function createNewProject(
     const idempotencyKey = uuidV7(props.cryptoImpl);
     const createProjectInput = {
       title,
+      first_chapter: { volume_title: "第一卷", chapter_title: "第一章" },
       client_contract_revision:
         RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
       security_policy_revision: SECURITY_POLICY_REVISION,
@@ -1927,7 +1909,6 @@ async function createNewProject(
         create_project_input: createProjectInput,
       },
     });
-    await createFirstChapter(created.project_scope.project_id, props);
     return await openControlledProject({
       baseUrl: props.baseUrl,
       projectId: created.project_scope.project_id,
