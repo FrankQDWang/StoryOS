@@ -340,6 +340,7 @@ export function createEditorSessionWritingController({
   let inputStopped = false;
   let queuedOperations = 0;
   let queue: Promise<void> = Promise.resolve();
+  let openCandidate: string | undefined;
   // The candidate of the latest captured input. It continues before its Journal append completes.
   let capturedCandidate: string | undefined;
   let chapterTextWaits = journal.chapter_text_unsettled === true;
@@ -780,6 +781,7 @@ export function createEditorSessionWritingController({
     if (failed || stopped || inputStopped) return true;
     pendingIntentCount = projection.author_edit_unsettled_intent_count ?? projection.unsettled_intent_count;
     pendingTarget = target;
+    openCandidate = candidateKey(edit);
     lastCompletedAt = completedAt;
     install(projection);
     // After a reload, the first input after a refused save stops the editor again.
@@ -1235,8 +1237,8 @@ export function createEditorSessionWritingController({
       const key = candidate === undefined ? undefined : `${candidate.proposalId}:${candidate.operationId}`;
       // A record of a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107).
       if (key !== undefined && textWaits()) return false;
-      // Input in a candidate continues its open group, or it follows the group of another candidate (#2597).
-      if (key !== undefined) return !inputEnded;
+      // Input in the candidate of the open or in-progress group continues it (ADR 0046).
+      if (key !== undefined && (key === openCandidate || key === capturedCandidate)) return true;
       return !submissionClosed && (!hardBoundary || pendingIntentCount === 0 && unjournaled === 0);
     },
     endInput() {

@@ -550,7 +550,7 @@ export async function validatePayloadChains(
     if (proposalTarget !== undefined) {
       // The checkpoint of a candidate run that follows a group is the candidate text before the run.
       const runFirst = chainRecords[0]!;
-      const prior = records.filter((record) => record.local_intent_sequence < runFirst.local_intent_sequence && !closed(record)
+      const prior = records.filter((record) => record.local_intent_sequence < runFirst.local_intent_sequence
         && record.proposal_target?.proposal_id === proposalTarget.proposal_id
         && record.proposal_target.operation_id === proposalTarget.operation_id).at(-1);
       const before = prior === undefined ? undefined : bodyBySequence.get(prior.local_intent_sequence);
