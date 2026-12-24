@@ -23,6 +23,8 @@ export type BlockProposalProjection = {
   earlierBase?: boolean;
   withdrawEligible?: boolean;
   copyEligible?: boolean;
+  /** The buttons of a card that came back by ⌘Z show disabled until the answer of the Server (ADR 0153). */
+  buttonsWait?: boolean;
   conditionKind?: string;
   validity?: string;
   sessionEligible?: boolean;
@@ -55,7 +57,7 @@ const PROPOSAL_ATTRIBUTES = [
   "proposalId", "operationId", "revisionId", "blockId", "sourceRunId",
   "sourceDecisionId", "eligible", "retryPending", "expectedHeads",
   "rejectEligible", "retryRejection", "earlierBase", "withdrawEligible",
-  "copyEligible", "conditionKind", "validity", "sessionEligible",
+  "copyEligible", "buttonsWait", "conditionKind", "validity", "sessionEligible",
   "candidateEditable", "focused", "pendingOperationIds", "atomicBundle", "removal", "explanation", "inputRefused",
   "firstLine",
 ] as const;
@@ -165,6 +167,7 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         earlierBase: proposal.earlierBase ?? false,
         withdrawEligible: proposal.withdrawEligible ?? false,
         copyEligible: proposal.copyEligible ?? false,
+        buttonsWait: proposal.buttonsWait ?? false,
         conditionKind: proposal.conditionKind ?? "absent",
         validity: proposal.validity ?? "",
         sessionEligible: proposal.sessionEligible ?? false,
@@ -303,9 +306,11 @@ export const blockProposalDecoration = TiptapNode.create({
     return [keptCards, proposalChangeMarks(), heldBlocksPlugin()];
   },
   renderHTML({ node }) {
-    const eligible = node.attrs.eligible === true;
+    const waits = node.attrs.buttonsWait === true;
+    const disabled = waits ? { disabled: "" } : {};
+    const eligible = waits || node.attrs.eligible === true;
     const retryPending = node.attrs.retryPending === true;
-    const rejectEligible = node.attrs.rejectEligible === true;
+    const rejectEligible = waits || node.attrs.rejectEligible === true;
     const retryRejection = node.attrs.retryRejection === true;
     const withdrawEligible = node.attrs.withdrawEligible === true;
     const copyEligible = node.attrs.copyEligible === true;
@@ -320,7 +325,7 @@ export const blockProposalDecoration = TiptapNode.create({
       "data-proposal-source-run-id": node.attrs.sourceRunId,
       "data-proposal-source-decision-id": node.attrs.sourceDecisionId,
       "data-proposal-target-id": node.attrs.blockId,
-      "data-proposal-eligibility": eligible ? "eligible" : "ineligible",
+      "data-proposal-eligibility": eligible && !waits ? "eligible" : "ineligible",
       "data-proposal-validity": node.attrs.validity ?? "",
       "data-proposal-condition": node.attrs.conditionKind ?? "absent",
       "data-proposal-session": node.attrs.sessionEligible === true ? "eligible" : "ineligible",
@@ -341,12 +346,12 @@ export const blockProposalDecoration = TiptapNode.create({
       type: "button",
       class: "block-proposal-accept",
       "data-proposal-accept": node.attrs.proposalId,
-      ...all,
+      ...all, ...disabled,
       contenteditable: "false",
     }, ...retryPending ? ["重试接受"] : [decisionSymbol("accept"), "接受"]]] : []),
     ...(rejectEligible || retryRejection ? [["button", {
       type: "button", class: "block-proposal-reject",
-      "data-proposal-reject": node.attrs.proposalId, ...all, contenteditable: "false",
+      "data-proposal-reject": node.attrs.proposalId, ...all, ...disabled, contenteditable: "false",
     }, ...retryRejection ? ["重试拒绝"] : [decisionSymbol("reject"), "拒绝"]]] : []),
     ...(withdrawEligible ? [["button", {
       type: "button", class: "block-proposal-withdraw",

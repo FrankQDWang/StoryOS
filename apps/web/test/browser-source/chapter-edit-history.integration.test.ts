@@ -559,12 +559,17 @@ const accept = async (workspace: Workspace, text: string) => {
 };
 const UNDOING = "正在撤销…";
 
-it("moves no other step from an Author Undo to its text on the page", async () => {
+const withdraw = async (workspace: Workspace) => {
+  await click("[data-proposal-withdraw]");
+  await expect.poll(() => [cards(), workspace.shown().editable, workspace.saveState()]).toEqual([[], true, "saved"]);
+};
+
+it("moves no other step from an Author Undo to its result on the page", async () => {
   const workspace = await start();
   await typed(workspace, 2, "w");
   await typed(workspace, 0, "x");
-  await withCandidate(workspace);
-  await accept(workspace, "First new.");
+  await withCandidate(workspace, { ...ONE, ...RECOVERY });
+  await withdraw(workspace);
   workspace.server.holdAnswer(UNDO);
   await undo();
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
@@ -572,16 +577,14 @@ it("moves no other step from an Author Undo to its text on the page", async () =
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.server.isHeld(SESSION_READ)).toBe(true);
   for (const key of [undo, undo, redo]) await key();
-  expect([body(workspace), workspace.footer()]).toEqual(["First new.\nSecondv\nThirdw", UNDOING]);
+  expect([body(workspace), workspace.footer()]).toEqual(["Basex\nSecondv\nThirdw", UNDOING]);
   workspace.server.release(SESSION_READ);
   await expect.poll(() => [cards(), workspace.server.texts[CHAPTER]!.body, workspace.saveState(), workspace.footer()])
-    .toEqual([[FIRST_PART.operation_id], "Basex\nSecondv\nThirdw", "saved", ""]);
-  await undo();
-  await expect.poll(() => workspace.server.texts[CHAPTER]!.body).toBe("Basex\nSecond\nThirdw");
+    .toEqual([[FIRST_PART.operation_id], "Basex\nSecond\nThirdw", "saved", ""]);
   expect(count(workspace, UNDO)).toBe(1);
 });
 
-it("keeps a step of the text when a letter comes before the text of an Author Undo", async () => {
+it("keeps a step of the text when a letter comes before the result of an Author Undo", async () => {
   const workspace = await start();
   const { server } = workspace;
   await typed(workspace, 2, "w");
@@ -597,17 +600,13 @@ it("keeps a step of the text when a letter comes before the text of an Author Un
   server.hold(SESSION_READ);
   server.release(UNDO);
   await expect.poll(() => server.isHeld(SESSION_READ)).toBe(true);
-  server.hold(AUTHOR_EDITS);
   await end(1);
   await userEvent.keyboard("z");
   await undo();
-  expect(body(workspace)).toBe("First new.\nSecond\nThirdw");
+  expect(body(workspace)).toBe("Basex\nSecond\nThirdw");
   await undo();
-  expect(body(workspace)).toBe("First new.\nSecond\nThirdw");
-  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  expect(body(workspace)).toBe("Basex\nSecond\nThirdw");
   server.release(SESSION_READ);
-  server.release(AUTHOR_EDITS);
-  // The page opens again on the later Revision. This fake gives it the same Editor Session, so the save state is not read.
   await expect.poll(() => [cards(), body(workspace), server.texts[CHAPTER]!.body])
     .toEqual([[FIRST_PART.operation_id], "Basex\nSecond\nThirdw", "Basex\nSecond\nThirdw"]);
 });
@@ -639,13 +638,13 @@ it.each(["waits", "takes a letter"])("keeps a step in a candidate until its card
   await undo();
   await expect.poll(() => [body(workspace), count(workspace, list)]).toEqual(["Base\nSecondv\nThirdx", lists + 1]);
   if (does === "waits") {
-    expect(workspace.footer()).toBe(UNDOING);
+    expect(workspace.footer()).toBe("");
     await undo();
     await redo();
-    expect([body(workspace), workspace.footer()]).toEqual(["Base\nSecondv\nThirdx", UNDOING]);
+    expect([body(workspace), workspace.footer()]).toEqual(["Base\nSecondv\nThirdx", ""]);
     workspace.server.release(list);
   } else {
-    // The letter ends the state of the Undo. The page still does not know the candidates.
+    // The text takes a letter. The page still does not know the candidates.
     await end(2);
     await userEvent.keyboard("z");
     expect([body(workspace), workspace.footer()]).toEqual(["Base\nSecondv\nThirdxz", ""]);

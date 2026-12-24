@@ -2,6 +2,7 @@ import { act } from "react";
 import { expect, it } from "vitest";
 import "../support/short-poll.ts";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import { createChapterHistories } from "../../src/chapter-edit-history.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { accepted, rejected, server, withdrawn, type FakeOptions, type Planned } from "./decision-page-fake.ts";
@@ -28,7 +29,7 @@ const twoOperations = (workspace: EditorReadyState): Proposal => {
     { ...first!, operation_id: SECOND, manuscript_block_id: SECOND_BLOCK, candidate_text: "Second." }] } as Proposal;
 };
 
-type Order = { fake: ReturnType<typeof server>; record: ReturnType<typeof fakeRecord>; run: string;
+type Order = { histories: ReturnType<typeof createChapterHistories>; fake: ReturnType<typeof server>; record: ReturnType<typeof fakeRecord>; run: string;
   /** Each reference of the message draft: the Operation of a candidate reference, or the kind of another one. */
   kept: () => string[];
   card: (operation?: string) => Element | null;
@@ -64,9 +65,10 @@ async function withOrder(two: boolean, planned: Planned[], options: FakeOptions,
       coordinate_profile: "storyos.editor.utf16-code-unit.v1", start_offset: 0, end_offset: 3 } })));
   const answers: string[] = [];
   const view = { refreshKey: 0 };
+  const histories = createChapterHistories();
   await withActEnvironment(async () => {
     const tab = await renderTab(test.workspace, [{ proposalId: proposal.proposal_id, runId: run,
-      decisionId: proposal.source.decision_id }], fake.fetchImpl, undefined, { requestRecord: record.source,
+      decisionId: proposal.source.decision_id }], fake.fetchImpl, undefined, { requestRecord: record.source, histories,
       get refreshKey() { return view.refreshKey; },
       onSuggestionReads: (part: string, failed: boolean) => { answers.push(`${part} ${failed ? "failed" : "read"}`); },
       // As the app does (stage1-view.tsx), the editor tracks the references of the message draft.
@@ -76,7 +78,7 @@ async function withOrder(two: boolean, planned: Planned[], options: FakeOptions,
       `.block-proposal[data-proposal-id="${proposal.proposal_id}"][data-proposal-operation-id="${operation}"]`);
     try {
       await decisionControlsReady(card);
-      await steps({ fake, record, run, card, answers: () => answers,
+      await steps({ histories, fake, record, run, card, answers: () => answers,
         kept: () => draftEntries(scope).map(({ reference }) => reference.kind === "proposal_candidate_text"
           ? reference.operation_id : reference.kind),
         click: async (control, operation = FIRST) => {
@@ -336,5 +338,18 @@ it.each([
       if (mounted) await tab.unmount();
       await test.close();
     }
+  });
+});
+
+// #2577: an Author Undo gives no card of a replaced answer back, so ⌘Z of its Acceptance waits for the Server.
+it.each([["admitted", ADMITTED], ["not sent", SHOWN]] as const)("keeps no card for ⌘Z when a 重新生成 is %s", async (result, next) => {
+  await withOrder(false, [], {}, async ({ histories, record, run }) => {
+    const { accepted } = histories.of("018f0000-0000-7001-8000-000000257701");
+    const change = (sourceRunId: string) => ({ before: [], after: [], cards: [{ proposalId: "", operationId: "",
+      revisionId: "", blockId: "", sourceRunId, sourceDecisionId: "", text: "", eligible: true, expectedHeads: [] }] });
+    accepted.set("1", change(run)).set("2", change("018f0000-0000-7001-8000-000000257702"));
+    await record.set(CLICKED(run));
+    await record.set(next(run));
+    expect([...accepted.keys()]).toEqual(result === "admitted" ? ["2"] : ["1", "2"]);
   });
 });

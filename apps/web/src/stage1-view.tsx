@@ -154,6 +154,8 @@ interface ProjectEditorHandle {
   showRecovery: (sentence: string) => void;
   /** An act of the author ends the sentence of an Author Undo. */
   endUndoSentence: () => void;
+  /** The wait for the answer of an Author Undo that the page already shows. `undefined` with none. */
+  undoAnswer: () => Promise<void> | undefined;
   /** Saves the input of the writing controller of this part. False when the part shows 需要处理. */
   saved: () => Promise<boolean>;
 }
@@ -316,7 +318,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     return end;
   }, [commandBegins, onDecisionPhase]);
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { void readTree(); },
-    begins: commandBegins, applied: histories.treeChanged });
+    begins: commandBegins, ready: () => editor.current?.undoAnswer(), applied: histories.treeChanged });
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
@@ -703,7 +705,8 @@ function ProjectEditorView({
     // A change of only the Undo state or the candidates does not touch the save state or the failure (ADR 0123).
     let shown: { projection: PendingEditProjection; local: boolean } | undefined;
     let undoing = false;
-    return writing?.subscribe(() => {
+    const take = (paint: (show: () => void) => void) => {
+      if (writing === undefined) return;
       if (selectedChapterIdRef.current !== currentChapterId) return;
       const now = writing.snapshot();
       // Each input gives a new projection, and the end of the Undo gives none.
@@ -717,10 +720,14 @@ function ProjectEditorView({
         setPending(projection);
         setSaveState(projection.save_state);
       };
-      if (local) flushSync(show);
+      if (local) paint(show);
       else show();
       if (projection.save_state !== "needs_attention") setEditorFailure(undefined);
-    });
+    };
+    histories.shows(currentChapterId);
+    // The new editor can already show an Author Undo of a press that waited for it.
+    if (writing?.snapshot().local === true) take((show) => { show(); });
+    return writing?.subscribe(() => { take(flushSync); });
   }, [writing, currentChapterId]);
 
   // A reopen after a settled command of this page reads the Project, the list of Projects, the Chapter `chapterId` (by
@@ -949,7 +956,8 @@ function ProjectEditorView({
     switchWaitRef.current = active;
     // The arrival ends the earlier editor. During an IME composition the quiet step refuses, and an Author Undo ends
     // with its editor, so then the earlier editor stays as today.
-    const arrives = contents && !writing.hasIncompleteInput() && !writing.undoInProgress();
+    const arrives = contents && !writing.hasIncompleteInput()
+      && (writing.snapshot().undone !== undefined || !writing.undoInProgress());
     newestRef.current = arrives ? chapterId : undefined;
     if (arrives) setArrival(chapterId);
     endUndoSentence();
@@ -1383,6 +1391,7 @@ function ProjectEditorView({
     openCreatedChapter, removeChapter, removeVolume, openedProposal, reportedProposal,
     showRecovery: setSwitchRecovery,
     endUndoSentence,
+    undoAnswer: () => writing?.undoAnswer(),
     saved: async () => {
       if (writing === undefined) return true;
       await writing.whenComposed();

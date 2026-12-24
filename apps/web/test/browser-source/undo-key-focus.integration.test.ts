@@ -374,7 +374,7 @@ const decides = (control: string, name: string): Place => async (workspace) => {
   await expect.poll(() => workspace.server.isHeld(name)).toBe(true);
 };
 /** The requests that a state holds. The test releases each one, and the page then ends its work. */
-const HELD = [SWITCH, RENAME_B, ACCEPT, REJECT, READ_C];
+const HELD = [SWITCH, RENAME_B, REJECT, READ_C];
 const STATES: [string, Place, ((server: Server) => void) | undefined, string?][] = [
   ["a menu is open", async () => {
     await click("[data-project-menu]");
@@ -386,7 +386,6 @@ const STATES: [string, Place, ((server: Server) => void) | undefined, string?][]
     await expect.poll(() => element("[data-paragraph-rail-card]")).not.toBeNull();
     focused().blur();
   }, undefined],
-  ["接受 runs", decides("accept", ACCEPT), suggestion],
   ["拒绝 runs", decides("reject", REJECT), suggestion],
   ["a Chapter arrives", async ({ server, button, shown }) => {
     server.hold(SWITCH);
@@ -435,6 +434,18 @@ it.each(STATES)("starts no Author Undo while %s", async (_name, enter, prepare, 
   await pageBody(workspace);
   workspace.server.undoAnswer = barrier;
   await undoesOnce(workspace);
+});
+
+it("starts no Author Undo while 接受 runs, and one after it", async () => {
+  const workspace = await typed((server) => { suggestion(server); server.undoAnswer = barrier; });
+  await decides("accept", ACCEPT)(workspace);
+  await undo();
+  expect(seen(workspace).undos).toBe(0);
+  workspace.server.act("acceptance");
+  workspace.server.release(ACCEPT);
+  await expect.poll(() => seen(workspace).undos).toBe(1);
+  await expect.poll(() => [workspace.shown().editable, undoing()]).toEqual([true, false]);
+  expect(seen(workspace).undos).toBe(1);
 });
 
 it.each([

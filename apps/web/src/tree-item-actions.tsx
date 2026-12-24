@@ -102,7 +102,7 @@ export function TreeItemActions({
     };
     const update = { baseUrl, fetchImpl, cryptoImpl, projectId, title: nextTitle, order: nextOrder,
       expectedTreeRevision };
-    void (kind === "chapter"
+    void change.send<Awaited<ReturnType<typeof updateOwnedChapter | typeof updateOwnedVolume>>>(() => kind === "chapter"
       ? updateOwnedChapter({ ...update, chapterId: itemId })
       : updateOwnedVolume({ ...update, volumeId: itemId })
     ).then((updated) => {
