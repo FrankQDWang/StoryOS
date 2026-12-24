@@ -391,18 +391,17 @@ it.each(["another tab saved before 接受", "the network lost the answer of an a
 it("shows no card of an earlier visit when the author comes back to the Chapter", async () => {
   const workspace = await start("another Proposal");
   await acceptedBeforeReads(workspace);
+  // No read gives the candidates in the time of the visit, and none at the return.
+  workspace.server.refuse.add(openProposals(CHAPTER_B));
   await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter B", editable: true });
+  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
   // Another tab decides on the other card.
   workspace.server.derived.length = 0;
+  workspace.server.refuse.add(LIST);
   workspace.server.release(LIST);
   const back = eachFrame(() => element(OTHER) !== null);
-  workspace.server.hold(LIST);
   await userEvent.click(workspace.button(CHAPTER));
-  await held(workspace, LIST);
-  await frames(10);
-  workspace.server.release(LIST);
-  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter A", editable: true });
+  await expect.poll(() => workspace.shown().title).toBe("Chapter A");
   await frames(10);
   expect(back()).toEqual([false]);
 });

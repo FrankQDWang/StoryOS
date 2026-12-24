@@ -60,14 +60,14 @@ export const samePart = (left: Card) => (right: Card) => left.blockId === right.
  * cards of an Acceptance that ⌘Z took back (`undone`) show at once. The Server gives no card back while another open
  * candidate has one of its Blocks. It can give a new Proposal with the same Operations (`undo_acceptance_link`).
  */
-export function withKeptCards({ cards, kept, undone, openCandidates, runs, undoRuns, stopped, isGone }: {
+export function withKeptCards({ cards, kept, undone, openCandidates, runs, stopped, isGone }: {
   cards: readonly Card[]; kept: readonly Card[]; undone: readonly Card[];
   openCandidates: readonly { blockId: string; operationId: string }[];
-  runs: boolean; undoRuns: boolean; stopped: boolean; isGone: (card: Card) => boolean;
+  runs: boolean; stopped: boolean; isGone: (card: Card) => boolean;
 }): { cards: Card[]; added: Card[] } {
   const all = [...undone, ...kept].filter((card, at, list) => !isGone(card) && list.findIndex(samePart(card)) === at);
   const waiting = stopped ? cards : cards.map((card) => {
-    const shown = all.find(samePart(card)) ?? (undoRuns ? card : undefined);
+    const shown = all.find(samePart(card));
     return shown === undefined ? card : waitingCard(card, cardAtClick(shown), runs);
   });
   const notRead = all.filter((card) => !cards.some(samePart(card)));

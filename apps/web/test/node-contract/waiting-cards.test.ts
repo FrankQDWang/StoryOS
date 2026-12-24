@@ -60,7 +60,7 @@ test("adds each kept card that no read gives one time, and none on a Block with 
   const other = { ...CARD, operationId: "o2", blockId: "b2" };
   const undone = { ...CARD, operationId: "o3", blockId: "b3" };
   const shown = (change: Partial<Parameters<typeof withKeptCards>[0]> = {}) => withKeptCards({ cards: [CARD],
-    kept: [CARD, other, undone], undone: [undone], openCandidates: [CARD], runs: true, undoRuns: false, stopped: false,
+    kept: [CARD, other, undone], undone: [undone], openCandidates: [CARD], runs: true, stopped: false,
     isGone: () => false, ...change });
   const parts = ({ cards, added }: ReturnType<typeof shown>) => [cards, added].map((list) =>
     list.map((card) => [card.operationId, card.waits !== undefined]));

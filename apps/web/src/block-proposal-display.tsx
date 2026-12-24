@@ -950,7 +950,7 @@ export function BlockProposalDisplay({
   const ended = (card: BlockProposalProjection) => endedInRead(card,
     reads.find(({ proposal }) => proposal?.proposal_id === card.proposalId)?.proposal);
   const shown = withKeptCards({ cards: projections, kept: keptCards, undone: writing?.undone?.cards ?? [], openCandidates,
-    runs, undoRuns,
+    runs,
     // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
     stopped: !runs && !(editorProps.editable && journalAccepts) && writing?.projection.save_state === "needs_attention",
     isGone: (card) => replaced?.includes(card.sourceRunId) === true || takenAway.some((entry) => ofDecision(entry)(card))
