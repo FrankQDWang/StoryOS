@@ -4,7 +4,7 @@ On 2026-12-23 the author decided that there is no wait between ⌘Z and its effe
 
 ## Rules
 
-1. At the applied answer of 接受, the page keeps the Blocks before and after the Acceptance and its cards, in the history of the Chapter (`apps/web/src/undone-acceptance.ts`). A reload ends this record. A 重新生成 of the answer ends it too, because the Author Undo then gives no card back.
+1. At the applied answer of 接受, the page keeps the Blocks before and after the Acceptance and its cards, in the history of the Chapter (`apps/web/src/undone-decision.ts`). A reload ends this record. A 重新生成 of the answer ends it too, because the Author Undo then gives no card back.
 2. ⌘Z shows the earlier Blocks and the cards in the same frame, with the caret at the change, when the page knows the result: it has the record, the accepted text is on the page, and the Acceptance is the Author Undo Frontier, or the page can take back each save after it. Else ⌘Z waits as before. 正在撤销… does not show for an undo that already shows.
 3. The buttons of a card that came back are in their place, but disabled, until the page can take a decision on it.
 4. When the answer gives the text that shows, nothing in the editor changes: the page takes only the new base.
@@ -14,6 +14,7 @@ On 2026-12-23 the author decided that there is no wait between ⌘Z and its effe
 8. A command of the tree, a Chapter switch, an export, a message, and a 重新生成 wait for the answer of the undo.
 9. At a decision and at an Author Undo that goes through the Server, each other card of the Chapter stays at its place, as it was at the click or at the press: its note, and each of its buttons. 接受, 拒绝, and 撤回 are disabled from then until the page can take a decision (#2604). 复制 stays as it was, and a card with 重试接受 or 重试拒绝 does not change. The page keeps these cards over each end of the decision until a read of the list gives the candidates. In 需要处理 with a read-only editor they have no 接受, 拒绝, or 撤回. After a failed read, the return to the tab, the return of the network, and the next save start the read again.
 10. An Acceptance has no redo. After its undo the card is back, and 接受 does it again.
+11. The same rules hold for ⌘Z of 拒绝 (#2563): the record has the cards of the click and no Blocks, because a Rejection changes no text. The text and the caret stay, and the card comes into the view. A read from before the Undo has the Operation as rejected, so it takes no card away that ⌘Z gave back. 拒绝 starts no read of the Editor Session, so the page takes the Rejection as the latest action when the Frontier that it read is an earlier one, or when it read none. When the Server gives no card back, the card goes away again, and the same press goes on to the act before ([ADR 0157](0157-take-a-rejection-back-in-a-new-proposal-revision.md)).
 
 ## Considered Options
 

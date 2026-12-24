@@ -66,6 +66,14 @@ export const leavesChapter = (answer: UndoLatestAuthorActionResponse, chapterId:
   answer.effect.kind === "compensated" && answer.effect.authoritative_revision === undefined && "project" in answer
     && (answer.project.open.kind === "empty" || answer.project.open.current_chapter_id !== chapterId);
 
+/**
+ * True when the Server took a Rejection back whose card cannot come back (ADR 0157): the answer in the Chapter of the page
+ * has no commit and no Proposal Revision.
+ */
+export const givesNoCard = (answer: UndoLatestAuthorActionResponse, chapterId: string): boolean =>
+  answer.effect.kind === "compensated" && answer.effect.authoritative_commit_id == null
+    && answer.proposal_revision_id == null && !leavesChapter(answer, chapterId);
+
 /** The Chapter of the latest open action when it is another one than the Chapter of the page (ADR 0152). */
 export function laterChapter(session: GetEditorSessionResponse): string | undefined {
   const chapterId = session.author_undo_frontier_chapter_id;

@@ -442,7 +442,8 @@ it("takes input and a click again when the Undo gives the Chapter of the page", 
   const undone = () => [server.answered.filter((name) => name === UNDO).length, workspace.footer()];
   await press();
   await expect.poll(undone).toEqual([1, ""]);
-  server.undoAnswer = () => withNoRevision(CHAPTER_B);
+  // The Undo of a Withdrawal or of an edit of a candidate.
+  server.undoAnswer = () => ({ ...withNoRevision(CHAPTER_B), proposal_revision_id: "018f0000-0000-7001-8000-000000256301" });
   await press();
   await expect.poll(undone).toEqual([2, ""]);
   await expect.poll(() => [workspace.shown().title, workspace.shown().editable]).toEqual(["Chapter B", true]);

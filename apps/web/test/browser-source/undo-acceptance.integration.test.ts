@@ -4,80 +4,20 @@ import { userEvent } from "vitest/browser";
 import { CANDIDATE_WAITS_FOR_CHAPTER } from "../../src/block-proposal-decoration.ts";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, RETURN_C, RUN, SWITCH, UNDO, VOLUME, openProposals, openWorkspace, seedRun }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, RETURN_C, RUN, SWITCH, UNDO, VOLUME, openProposals, seedRun }
   from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer } from "./decision-answer-fixture.ts";
-import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SECOND, SESSION, THIRD, TWO, cards, click, keyOf, lostAnswer, reroute,
-  suggest, useDecisionPage, type Inspect, type Workspace } from "./decision-page.ts";
+import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SESSION, TWO, cards, click, keyOf, lostAnswer, reroute, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
-import { BLOCK, CHAPTER, createBrowserScenario, jsonResponse } from "./scenario.ts";
+import { CHAPTER, createBrowserScenario, jsonResponse } from "./scenario.ts";
+import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo,
+  heldUndo, listOther, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2577, slice 3: ⌘Z after 接受 shows the earlier text and the card at the press, and the Server follows.
 useDecisionPage();
 
 const RENAME_B = `PATCH ${P}/chapters/${CHAPTER_B}`;
 const UNCHANGED = "这次没有撤销，请稍后再试。";
-const redo = () => userEvent.keyboard("{Meta>}{Shift>}z{/Shift}{/Meta}");
-const undo = () => userEvent.keyboard("{Meta>}z{/Meta}");
-const end = (block: number) => applyTrustedInput({ operation: "click_block_end", block });
-const body = (workspace: Workspace) => workspace.shown().body;
-const serverText = (workspace: Workspace) => workspace.server.texts[CHAPTER]!.body;
-const count = ({ server }: Workspace, name: string) => server.requests.filter((item) => item === name).length;
-const buttons = () => [...document.querySelectorAll<HTMLButtonElement>(".proposal-actions button")]
-  .map((button) => [button.textContent, button.disabled]);
-const WAITING = [["接受", true], ["拒绝", true]];
-const READY = [["接受", false], ["拒绝", false]];
-const PART = [FIRST_PART.operation_id];
-const OLD = "Base\nSecond\nThird";
-const NEW = "First new.\nSecond\nThird";
-
-async function start(fields: object = ONE, prepare: (server: Workspace["server"]) => void = () => {}) {
-  const workspace = await openWorkspace((server) => {
-    Object.assign(server, { acceptEdits: true, undoEdits: true });
-    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: OLD, blocks: [[BLOCK, "Base"], [SECOND, "Second"],
-      [THIRD, "Third"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! })) };
-    suggest(server, fields);
-    prepare(server);
-  });
-  await expect.poll(() => [buttons().length > 0, buttons().every(([, disabled]) => !disabled)]).toEqual([true, true]);
-  return workspace;
-}
-async function accepted(workspace: Workspace, text = NEW) {
-  await click("[data-proposal-accept]");
-  await expect.poll(() => [cards(), body(workspace), workspace.saveState(), workspace.shown().editable])
-    .toEqual([[], text, "saved", true]);
-}
-/** The page in the first frame after the press of Z. */
-async function frameOfUndo<Seen>(seen: () => Seen) {
-  const frame = new Promise<Seen>((resolve) => {
-    const pressed = ({ key }: KeyboardEvent) => {
-      if (key.toLowerCase() !== "z") return;
-      window.removeEventListener("keydown", pressed, true);
-      requestAnimationFrame(() => { resolve(seen()); });
-    };
-    window.addEventListener("keydown", pressed, true);
-  });
-  await undo();
-  return frame;
-}
-/** What each frame shows until the call of the result. */
-function eachFrame(seen: () => unknown) {
-  const kinds = new Set<string>();
-  let watches = true;
-  const watch = () => {
-    if (!watches) return;
-    kinds.add(JSON.stringify(seen()));
-    requestAnimationFrame(watch);
-  };
-  watch();
-  return () => {
-    watches = false;
-    return [...kinds].map((frame) => JSON.parse(frame) as unknown);
-  };
-}
-const heldUndo = async (workspace: Workspace) => {
-  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
-};
 
 it("shows the earlier text and the card in the frame of ⌘Z, and the buttons work after the answer", async () => {
   const workspace = await start();
@@ -569,20 +509,6 @@ it.each([["⌘Z ⌘Z", undo, "Third"], ["⌘Z ⌘Z ⇧⌘Z", async () => { await
     .toEqual([`Base\nSecond\n${third}`, `Base\nSecond\n${third}`, READY, "saved", true]);
 });
 
-const P2 = "018f0000-0000-7001-8000-000000257771";
-/** The list of the Chapter has the Proposal `P2` with the Operation `operation` from now on. */
-function listOther(server: Workspace["server"], operation: object) {
-  server.listedProposal = P2;
-  server.lists[CHAPTER] ??= "018f0000-0000-7001-8000-000000257772";
-  const read = server.routes.get(PROPOSAL_READ)!;
-  server.routes.set(`GET ${P}/proposals/${P2}`, async () => {
-    const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
-    return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, closure: "open",
-      revision_id: server.lists[CHAPTER]!, operations: [operation] } });
-  });
-}
-const proposals = () => [...document.querySelectorAll(".block-proposal")].map((card) => card.getAttribute("data-proposal-id"));
-
 it("shows the text with no card of the 接受 when another candidate has its paragraph", async () => {
   const workspace = await start();
   await heldAccept(workspace);
@@ -658,25 +584,6 @@ it("exports after the undo", async () => {
   await expect.poll(() => exported[0]).toBe(OLD);
 });
 
-it("takes a 拒绝 back through the Server at ⌘Z, and the 接受 before it at the next one", async () => {
-  const workspace = await start({ ...TWO, bundle_policy: "independent" });
-  await click("[data-proposal-accept]");
-  await expect.poll(() => [cards(), body(workspace), workspace.saveState(), workspace.shown().editable])
-    .toEqual([[OTHER_PART.operation_id], NEW, "saved", true]);
-  await click("[data-proposal-reject]");
-  await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
-  workspace.server.holdAnswer(UNDO);
-  expect(await frameOfUndo(() => [body(workspace), cards()])).toEqual([NEW, []]);
-  await heldUndo(workspace);
-  await expect.poll(() => workspace.footer()).toBe("正在撤销…");
-  workspace.server.release(UNDO);
-  await expect.poll(() => [body(workspace), cards(), buttons(), workspace.saveState(), workspace.footer()])
-    .toEqual([NEW, [OTHER_PART.operation_id], READY, "saved", ""]);
-  await undo();
-  await expect.poll(() => [body(workspace), cards(), workspace.saveState(), workspace.shown().alert])
-    .toEqual([OLD, TWO_PARTS, "saved", undefined]);
-});
-
 /** Accepts the two parts of an independent Proposal, after a letter in the third paragraph. */
 async function twoAccepted() {
   const workspace = await start({ ...TWO, bundle_policy: "independent" });
@@ -691,7 +598,6 @@ async function twoAccepted() {
   return workspace;
 }
 const BOTH = "First new.\nSecond new.\nThirdp";
-const TWO_PARTS = [FIRST_PART.operation_id, OTHER_PART.operation_id];
 
 it("takes two Acceptances and the letter before them back with three presses before the first answer", async () => {
   const workspace = await twoAccepted();

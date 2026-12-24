@@ -7,7 +7,7 @@ import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type
   from "./manuscript-doc.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { AcceptedChange } from "./undone-acceptance.ts";
+import type { DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
@@ -52,7 +52,7 @@ export interface HistoryStep extends HistoryEdit { readonly anchor: string | und
 
 /**
  * The Author Actions that only Author Undo takes back, by their Author Action Sequence (ADR 0151): a command of the
- * tree, an Acceptance, or a Withdrawal. One list for the page, and it has an action until the Frontier is below it.
+ * tree, an Acceptance, a Rejection, or a Withdrawal. One list for the page, and it has an action until the Frontier is below it.
  */
 export class ServerActs {
   #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly at: number }[] = [];
@@ -132,16 +132,16 @@ export function replaced(blocks: Blocks, at: number, from: Blocks, to: Blocks): 
 }
 
 /**
- * The presses of ⌘Z that wait for a result, in the order of the author (ADR 0152). `acceptance` is true from the click on
- * 接受 until the editor part that shows its result takes input, so the presses stay when that part opens.
+ * The presses of ⌘Z that wait for a result, in the order of the author (ADR 0152). `decision` is true from the click on
+ * 接受 or 拒绝 until the editor part that shows its result takes input, so the presses stay when that part opens.
  */
-export interface WaitingPresses { presses: number; acceptance: boolean;
+export interface WaitingPresses { presses: number; decision: boolean;
   /** The element that had the focus at the latest press. */
   pressed?: Element | null }
 
 /** The undo and redo steps of one Chapter. They live in the memory of the page. */
 export class ChapterEditHistory {
-  readonly waiting: WaitingPresses = { presses: 0, acceptance: false };
+  readonly waiting: WaitingPresses = { presses: 0, decision: false };
   #undo: HistoryStep[] = [];
   #redo: HistoryStep[] = [];
   #runs = false;
@@ -160,14 +160,6 @@ export class ChapterEditHistory {
     if (action == null) return;
     this.#acts.add(BigInt(action), this.#chapterId);
     this.endRedo();
-  }
-
-  /** A Rejection has no way back, so the steps in the text of its candidates leave. */
-  rejected(proposalId: string, operationIds: readonly string[]): void {
-    const owners = operationIds.map((operationId) => `${proposalId}:${operationId}`);
-    const stays = (step: HistoryStep) => !step.candidate || !owners.includes(step.before[0]!.manuscript_block_id);
-    this.#undo = this.#undo.filter(stays);
-    this.#redo = this.#redo.filter(stays);
   }
 
   /**
@@ -294,8 +286,8 @@ export interface ChapterHistory {
   readonly noWayBack: Map<string, UndoLatestAuthorActionUnavailableReason>;
   /** The ones of `noWayBack` that a redo of the page made. In their Chapter, the page has the step to take them back. */
   readonly redone: Set<string>;
-  /** The Acceptances of this page, by their Author Action. */
-  readonly accepted: Map<string, AcceptedChange>;
+  /** The Acceptances and the Rejections of this page, by their Author Action. */
+  readonly decisions: Map<string, DecidedChange>;
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
@@ -308,7 +300,7 @@ export function createChapterHistories() {
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
     proposalChapters: new Map<string, string>(),
     /** The cards that a decision leaves, for the next display only. It takes them when it shows this Chapter (ADR 0153). */
-    openCards: undefined as { readonly chapterId: string; readonly cards: AcceptedChange["cards"] } | undefined,
+    openCards: undefined as { readonly chapterId: string; readonly cards: DecidedChange["cards"] } | undefined,
     of(chapterId: string): ChapterHistory {
       let history = histories.get(chapterId);
       if (history === undefined) {
@@ -319,26 +311,26 @@ export function createChapterHistories() {
           return saves;
         };
         history = { edits: new ChapterEditHistory(acts, chapterId), saves: new OpenSaves(), savesIn, acts, noWayBack, redone,
-          accepted: new Map() };
+          decisions: new Map() };
         histories.set(chapterId, history);
       }
       return history;
     },
     /**
-     * Ends the record of each Acceptance with a card of `ends`: the page does not know the result of its Author Undo.
+     * Ends the record of each decision with a card of `ends`: the page does not know the result of its Author Undo.
      * A new version of an answer closes the cards of the version before it.
      */
-    acceptedEnd(ends: (card: AcceptedChange["cards"][number]) => boolean): void {
-      for (const { accepted } of histories.values()) {
-        for (const [action, { cards }] of accepted) {
-          if (cards.some(ends)) accepted.delete(action);
+    decisionsEnd(ends: (card: DecidedChange["cards"][number]) => boolean): void {
+      for (const { decisions } of histories.values()) {
+        for (const [action, { cards }] of decisions) {
+          if (cards.some(ends)) decisions.delete(action);
         }
       }
     },
     /** The page shows an editor of `chapterId`. A change of the shown Chapter ends each press that waits in another one. */
     shows(chapterId: string): void {
       for (const [id, { edits }] of histories) {
-        if (id !== chapterId) Object.assign(edits.waiting, { presses: 0, acceptance: false });
+        if (id !== chapterId) Object.assign(edits.waiting, { presses: 0, decision: false });
       }
     },
     /**

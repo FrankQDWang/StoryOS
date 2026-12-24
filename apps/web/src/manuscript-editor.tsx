@@ -454,13 +454,13 @@ export function ManuscriptEditor({
     focus: () => { editor?.view.focus(); },
   }));
   /**
-   * True when a press must wait for a result that the page does not have (ADR 0152): during an Acceptance, and from an
+   * True when a press must wait for a result that the page does not have (ADR 0152): during 接受 or 拒绝, and from an
    * Author Undo to its answer. After the answer of an Undo that already shows, only a step in a candidate and an act of
    * the Server wait for the reads.
    */
   const needsResult = (move: HistoryMove, { snapshot, waiting }: EditorSessionWritingController): boolean => {
     const { undoing, undone } = snapshot();
-    if (editor === null || waiting.acceptance || undoing || undone?.answered === false) return true;
+    if (editor === null || waiting.decision || undoing || undone?.answered === false) return true;
     return undone !== undefined && history !== undefined
       && (nextMove(editor.state, history, move, rests) !== "step" || history.next(move)?.candidate === true);
   };
@@ -970,7 +970,7 @@ export function ManuscriptEditor({
     // As after a step of the text, the author types on at the change.
     if (caretWaitsRef.current && focusIsFree()) editor.view.focus();
     caretWaitsRef.current = false;
-    writing.waiting.acceptance = false;
+    writing.waiting.decision = false;
     doWaiting();
   });
 
