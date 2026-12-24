@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, UNDO, asksToStay, openWorkspace, useArrivalWorkspace }
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, UNDO, VOLUME, asksToStay, openWorkspace, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
 import { click } from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
@@ -124,7 +124,7 @@ it("shows the text that no save took after a load of the Project with no Chapter
 });
 
 it("gives the text that never went to the Server back to the editor when the Chapter comes back", async () => {
-  const workspace = await lateSave("the only Chapter", undefined, undefined, { at: CHALLENGE });
+  const workspace = await lateSave("the only Chapter", undefined, undefined, { at: CHALLENGE, sessionBases: true });
   await workspace.reload();
   await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
   await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
@@ -133,6 +133,39 @@ it("gives the text that never went to the Server back to the editor when the Cha
   await expect.poll(() => [workspace.shown().body, workspace.saveState(), workspace.server.texts[CHAPTER_C]!.body])
     .toEqual(["Gamma!", "saved", "Gamma!"]);
 });
+
+it.each([["the answer", AUTHOR_EDITS], ["the save", CHALLENGE]])(
+  "opens the next Chapter with the text in the list when the page loaded before %s", async (_name, at) => {
+    const workspace = await lateSave("one of three", undefined, undefined, { at, sessionBases: true });
+    for (let loads = 0; loads < 2; loads += 1) {
+      await workspace.reload();
+      await expect.poll(() => page(workspace)).toMatchObject({ ...NEXT, kept: ["Base!"] });
+      expect(workspace.shown().body).toBe("Beta");
+    }
+    await workspace.typeAtEnd("z");
+    await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Betaz", "saved"]);
+  });
+
+// The text is of the deleted Chapter, so no other Chapter gets it, and the list keeps it.
+it.each([["the Server refused the save", AUTHOR_EDITS, false], ["the page loaded before the answer", AUTHOR_EDITS, true],
+  ["the page loaded before the save", CHALLENGE, true]] as const)(
+  "keeps the text in the list when the author makes another Chapter: %s", async (_name, at, loads) => {
+    const workspace = await lateSave("the only Chapter", undefined, undefined, { at, sessionBases: true });
+    if (loads) await workspace.reload();
+    else workspace.server.release(at);
+    await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
+    await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
+    const before = workspace.server.editRequests.length;
+    await click(`[data-create-chapter-menu="${VOLUME}"]`);
+    await click('[data-chapter-placement="append"]');
+    await userEvent.keyboard("First{Enter}");
+    const first = { title: "First", editable: true, attention: false, kept: ["Gamma!"] };
+    await expect.poll(() => page(workspace)).toMatchObject(first);
+    expect(workspace.shown().body).toBe("");
+    await workspace.reload();
+    await expect.poll(() => page(workspace)).toMatchObject(first);
+    expect([workspace.shown().body, workspace.server.editRequests.length - before]).toEqual(["", 0]);
+  });
 
 it.each(["edits the next Chapter", "goes to another Chapter"])("opens the Project when the other tab then %s", async (act) => {
   const workspace = await lateSave("one of three", (server) => {
