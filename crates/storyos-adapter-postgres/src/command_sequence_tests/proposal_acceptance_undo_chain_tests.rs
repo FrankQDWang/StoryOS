@@ -9,6 +9,7 @@ use storyos_core::{TransitionOutcome, UndoLatestAuthorActionUnavailable};
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
+use crate::open_author_action::latest_open_author_action;
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{ACCEPT_PROPOSAL, accept_proposal};
@@ -103,7 +104,7 @@ async fn undo_latest(
 }
 
 /// The compensated source of an Author Undo that must compensate.
-async fn undo_source(
+pub(super) async fn undo_source(
     store: &PostgresProjectReader,
     admin: &Client,
     proposal: &mut TwoOperationProposal,
@@ -621,6 +622,9 @@ async fn a_drifted_acceptance_undo_places_a_derived_or_a_reversal_proposal() {
             .await
             .unwrap(),
     );
+    // The Forward action of the Undo is a Barrier, which names no Chapter.
+    let barrier = latest_open_author_action(&admin, &reversed.scope).await;
+    assert_eq!(barrier.unwrap().unwrap().chapter_id, None);
 
     assert_eq!(
         (

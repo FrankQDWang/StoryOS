@@ -1,6 +1,7 @@
 //! A Run of the tool loop profile whose referenced candidate the author changes during the Run
 //! (ADR 0085, ADR 0091), with the fake model of that profile.
 
+use crate::PostgresProjectReader;
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
@@ -28,7 +29,7 @@ use crate::shared_tests::command_sequence_support::issued;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
-use crate::shared_tests::test_leads::lead_prefix;
+use crate::shared_tests::test_leads::{block_suffix, lead_prefix};
 
 const EDITED: &str = "Still, ";
 const FINAL_TEXT: &str =
@@ -217,6 +218,75 @@ async fn a_run_with_no_accepted_call_after_the_author_edit_completes_with_its_fi
     );
 }
 
+/// The decision `decision` of the author on each candidate of the Proposal of `reference`.
+async fn decide(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    fixture: &Fixture,
+    reference: &SelectionReference,
+    decision: &str,
+    suffix: u16,
+) -> AuthorAction {
+    let target = reference.candidate_target().unwrap();
+    let (editor_session_id, head) = fixture.writer();
+    let receipt: String = admin
+        .query_one(
+            "SELECT validation_receipt_id::text FROM storyos.validation_receipts
+              WHERE proposal_revision_id = $1::text::uuid",
+            &[&target.revision_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    let scope = &fixture.scope;
+    let operations = admin
+        .query_one(
+            "SELECT array_agg(operation_id::text) FROM storyos.proposal_operations
+              WHERE proposal_id = $1::text::uuid",
+            &[&target.proposal_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    match decision {
+        "accept" => {
+            let input = AcceptProposalInput {
+                editor_session_id,
+                proposal_id: target.proposal_id,
+                proposal_revision_id: target.revision_id,
+                validation_receipt_id: receipt,
+                selected_operation_ids: operations,
+                expected_authoritative_revision_id: head.to_owned(),
+            };
+            let call = issued(store, scope, suffix, &ACCEPT_PROPOSAL, input).await;
+            AuthorAction::Accept(Box::new(call))
+        }
+        "reject" => {
+            let input = RejectProposalOperationsInput {
+                editor_session_id,
+                proposal_id: target.proposal_id,
+                proposal_revision_id: target.revision_id,
+                selected_pending_operation_ids: operations,
+                expected_authoritative_revision_id: head.to_owned(),
+                rejection_note: RejectionNote::Omitted,
+            };
+            let call = issued(store, scope, suffix, &REJECT_PROPOSAL_OPERATIONS, input).await;
+            AuthorAction::Reject(Box::new(call))
+        }
+        _ => {
+            let input = WithdrawProposalInput {
+                editor_session_id,
+                proposal_id: target.proposal_id,
+                proposal_revision_id: target.revision_id,
+                expected_authoritative_revision_id: head.to_owned(),
+                withdrawal_note: WithdrawalNote::Omitted,
+            };
+            let call = issued(store, scope, suffix, &WITHDRAW_PROPOSAL, input).await;
+            AuthorAction::Withdraw(Box::new(call))
+        }
+    }
+}
+
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_candidate_that_the_author_resolved_keeps_the_refusal_of_the_run() {
@@ -232,58 +302,10 @@ async fn a_candidate_that_the_author_resolved_keeps_the_refusal_of_the_run() {
         let fixture = Fixture::new(&store, &admin, lead, tool_loop.clone()).await;
         let scope = &fixture.scope;
         let reference = fixture.candidates(&admin).await.remove(0);
-        let target = reference.candidate_target().unwrap();
         let run_id = fixture
             .admit(&store, 2, REVISE, vec![reference.clone()])
             .await;
-        let (editor_session_id, head) = fixture.writer();
-        let receipt: String = admin
-            .query_one(
-                "SELECT validation_receipt_id::text FROM storyos.validation_receipts
-                  WHERE proposal_revision_id = $1::text::uuid",
-                &[&target.revision_id],
-            )
-            .await
-            .unwrap()
-            .get(/*idx*/ 0);
-        let operations = vec![target.operation_id.clone()];
-        let action = match decision {
-            "accept" => {
-                let input = AcceptProposalInput {
-                    editor_session_id,
-                    proposal_id: target.proposal_id,
-                    proposal_revision_id: target.revision_id,
-                    validation_receipt_id: receipt,
-                    selected_operation_ids: operations,
-                    expected_authoritative_revision_id: head.to_owned(),
-                };
-                let call = issued(&store, scope, suffix, &ACCEPT_PROPOSAL, input).await;
-                AuthorAction::Accept(Box::new(call))
-            }
-            "reject" => {
-                let input = RejectProposalOperationsInput {
-                    editor_session_id,
-                    proposal_id: target.proposal_id,
-                    proposal_revision_id: target.revision_id,
-                    selected_pending_operation_ids: operations,
-                    expected_authoritative_revision_id: head.to_owned(),
-                    rejection_note: RejectionNote::Omitted,
-                };
-                let call = issued(&store, scope, suffix, &REJECT_PROPOSAL_OPERATIONS, input).await;
-                AuthorAction::Reject(Box::new(call))
-            }
-            _ => {
-                let input = WithdrawProposalInput {
-                    editor_session_id,
-                    proposal_id: target.proposal_id,
-                    proposal_revision_id: target.revision_id,
-                    expected_authoritative_revision_id: head.to_owned(),
-                    withdrawal_note: WithdrawalNote::Omitted,
-                };
-                let call = issued(&store, scope, suffix, &WITHDRAW_PROPOSAL, input).await;
-                AuthorAction::Withdraw(Box::new(call))
-            }
-        };
+        let action = decide(&store, &admin, &fixture, &reference, decision, suffix).await;
         let author = AuthorAt::new(&store, Moment::DuringRequest(1), action);
         settle(&store, &admin, scope, &run_id, &author)
             .await
@@ -500,8 +522,7 @@ async fn a_removed_chapter_or_a_chapter_over_the_item_limit_keeps_the_refusal_of
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_steering_reference_keeps_its_range_when_the_author_edits_another_candidate_of_its_proposal()
- {
+async fn a_steering_reference_keeps_its_range_when_the_author_does_not_change_its_candidate() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
@@ -509,8 +530,12 @@ async fn a_steering_reference_keeps_its_range_when_the_author_edits_another_cand
     let mut observed = Vec::new();
     let mut expected = Vec::new();
     // The steering input names one candidate of a grown Proposal, and the author edits another:
-    // first a joined candidate and the candidate of the Proposal block, then the reverse.
-    for (lead, suffix, referenced, edited) in [(0xbf0, 0xbfe0_u16, 0, 2), (0xbf8, 0xbfe8, 2, 0)] {
+    // first a joined candidate and the candidate of the Proposal block, then the reverse. After it,
+    // the author takes one decision back, and the reference names a joined candidate.
+    for (lead, suffix, referenced, edited, decision) in [
+        (0xbf0, 0xbfe0_u16, 0, 2, "reject"),
+        (0xbf8, 0xbfe8, 2, 0, "accept"),
+    ] {
         let fixture = Fixture::new(&store, &admin, lead, tool_loop.clone()).await;
         let scope = &fixture.scope;
         let mut references = fixture.candidates(&admin).await;
@@ -560,6 +585,65 @@ async fn a_steering_reference_keeps_its_range_when_the_author_edits_another_cand
             .get(/*idx*/ 0);
         let mut moved = json!(part);
         moved["revision_id"] = json!(edited_revision);
+        observed.push(step_references(&admin, &run_id).await[1].clone());
+        expected.push(json!([1, [moved]]));
+        // The Undo of a decision appends a copy of the head, which changes no candidate.
+        admin
+            .execute(
+                "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
+                  WHERE project_id = $1::text::uuid",
+                &[&scope.project_id.as_ref()],
+            )
+            .await
+            .unwrap();
+        let mut part = json!(fixture.candidates(&admin).await[0]);
+        part["end_offset"] = json!(3);
+        let part: SelectionReference = serde_json::from_value(part).unwrap();
+        let run_id = fixture
+            .admit(&store, 4, "Help with this passage.", Vec::new())
+            .await;
+        let added = Some(vec![part.clone()]);
+        let input = steering(
+            &store,
+            scope,
+            block_suffix(suffix, 1),
+            &run_id,
+            REVISE,
+            added,
+        )
+        .await;
+        let action = AuthorAction::Sequence(vec![
+            AuthorAction::Steer(vec![input]),
+            decide(
+                &store,
+                &admin,
+                &fixture,
+                &part,
+                decision,
+                block_suffix(suffix, 2),
+            )
+            .await,
+            AuthorAction::Undo {
+                scope: scope.clone(),
+                editor_session_id: fixture.writer().0.as_ref().to_owned(),
+                suffix: block_suffix(suffix, 3),
+            },
+        ]);
+        let author = AuthorAt::new(&store, Moment::DuringRequest(1), action);
+        settle(&store, &admin, scope, &run_id, &author)
+            .await
+            .unwrap();
+        let copy: String = admin
+            .query_one(
+                "SELECT revision_id::text FROM storyos.proposal_revisions
+                  WHERE parent_revision_id = $1::text::uuid",
+                &[&part.candidate_target().unwrap().revision_id],
+            )
+            .await
+            .unwrap()
+            .get(/*idx*/ 0);
+        let mut moved = json!(part);
+        moved["revision_id"] = json!(copy);
         observed.push(step_references(&admin, &run_id).await[1].clone());
         expected.push(json!([1, [moved]]));
     }
