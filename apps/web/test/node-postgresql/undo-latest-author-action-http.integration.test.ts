@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
 
-import { getApplyAuthorEditOutcome, getChapter, getEditorSession, getManuscriptTree, getProject, getProposal } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { getApplyAuthorEditOutcome, getChapter, getEditorSession, getManuscriptTree, getProject, getProposal,
+  listChapterOpenProposals } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { USER_A, UUID_V7, addVolume, assertForeignRefused, authorEditInput, authorUndoInput, createStory, drainLeftoverWork, openProposal,
   problemOf, serverForFile } from "../support/http-harness.ts";
 import type { CommandInput, TestProject, TestStory } from "../support/http-harness.ts";
@@ -126,9 +127,9 @@ test("undoLatestAuthorAction replays its first acknowledgements after later chan
   assert.deepEqual(await compensated.command.send(), { response: compensated.response, body: compensated.body });
 });
 
-test("undoLatestAuthorAction of an Operation rejection is a Barrier and keeps the rejection", async () => {
+test("undoLatestAuthorAction of an Operation rejection opens the Operation again in a new Revision", async () => {
   await drainLeftoverWork();
-  const story = await createStory(server, { title: "Undo Barrier Novel", assistance: true });
+  const story = await createStory(server, { title: "Undo Rejection Novel", assistance: true });
   const opened = (await openProposal(story)).proposal;
   const session = await story.openEditorSession();
   const head = (await getChapter({ baseUrl: story.baseUrl, projectId: story.projectId, chapterId: story.chapterIds[0] ?? "",
@@ -146,17 +147,34 @@ test("undoLatestAuthorAction of an Operation rejection is a Barrier and keeps th
     },
   }, path: { proposalId: opened.proposal_id } });
   if (rejected.response.effect.kind !== "resolved") throw new Error("expected a rejection");
-  const inspect = async () => (await getProposal({ baseUrl: story.baseUrl, projectId: story.projectId,
-    proposalId: opened.proposal_id, fetchImpl: story.fetchImpl })).proposal;
-  const beforeUndo = await inspect();
-  assert.equal(beforeUndo.operation_resolution, "rejected");
+  const call = { baseUrl: story.baseUrl, projectId: story.projectId, fetchImpl: story.fetchImpl };
+  const inspect = async () => (await getProposal({ ...call, proposalId: opened.proposal_id })).proposal;
+  const listed = async () => (await listChapterOpenProposals({ ...call, chapterId: story.chapterIds[0] ?? "" })).proposals
+    .map((entry) => [entry.proposal_id, entry.revision_id]);
+  assert.equal((await inspect()).operation_resolution, "rejected");
+  assert.deepEqual(await listed(), []);
+  const readSession = await getEditorSession({ ...call, editorSessionId });
+  assert.deepEqual([readSession.author_undo_frontier_sequence, readSession.author_undo_frontier_chapter_id],
+    [rejected.response.effect.author_action_sequence, story.chapterIds[0]]);
 
-  const blocked = await story.send("undoLatestAuthorAction", authorUndoInput(story, {
+  const undone = await story.send("undoLatestAuthorAction", authorUndoInput(story, {
     expectedFrontier: rejected.response.effect.author_action_sequence, expectedRevisionId: head, editorSessionId }));
-  assert.deepEqual(blocked.response.effect, { kind: "unavailable", reason: "barrier" });
-  assertPublishedReceiptSequence(blocked.body, null);
-  assert.deepEqual(await blocked.command.send(), { response: blocked.response, body: blocked.body });
-  assert.deepEqual(await inspect(), beforeUndo);
+  const { effect } = undone.response;
+  if (effect.kind !== "compensated") throw new Error("expected a Proposal Compensation");
+  assert.deepEqual([effect.source_sequence, Object.hasOwn(effect, "authoritative_revision"),
+    Object.hasOwn(effect, "authoritative_commit_id")], [rejected.response.effect.author_action_sequence, false, false]);
+  assertPublishedReceiptSequence(undone.body, effect.author_action_sequence);
+  const revisionId = undone.response.proposal_revision_id;
+  assert.notEqual(revisionId, opened.revision_id);
+  // The card is the one from before the Rejection, on its new Revision with its own Validation Receipt.
+  const { validation_receipt: receipt, ...card } = await inspect();
+  const { validation_receipt: openedReceipt, ...openedCard } = opened;
+  assert.deepEqual(card, { ...openedCard, revision_id: revisionId,
+    revision_comparison: { ...openedCard.revision_comparison, candidate_revision_id: revisionId } });
+  assert.equal(receipt.kind, openedReceipt.kind);
+  assert.notDeepEqual(receipt, openedReceipt);
+  assert.deepEqual(await listed(), [[opened.proposal_id, revisionId]]);
+  assert.deepEqual(await undone.command.send(), { response: undone.response, body: undone.body });
 });
 
 /** Opens one Proposal, withdraws it as the author, and returns the facts of the withdrawal. */
@@ -417,9 +435,9 @@ test("the Undo of a new Chapter in its editor and then the Undo with no Editor S
   assert.deepEqual(await facts(), ["empty", undefined, 0]);
 });
 
-test("a rejection of another tab after the delete is a Barrier for the Undo with no Editor Session", async () => {
+test("an Undo with no Editor Session does not take a rejection of another tab after the delete back", async () => {
   await drainLeftoverWork();
-  const story = await createStory(server, { title: "Undo Below A Barrier Novel", assistance: true });
+  const story = await createStory(server, { title: "Undo Below A Rejection Novel", assistance: true });
   const [chapterId = ""] = story.chapterIds;
   const opened = (await openProposal(story)).proposal;
   const call = { baseUrl: story.baseUrl, projectId: story.projectId, fetchImpl: story.fetchImpl };
@@ -439,7 +457,7 @@ test("a rejection of another tab after the delete is a Barrier for the Undo with
   assert.equal(await frontier(), rejected.response.effect.author_action_sequence);
   const blocked = await story.send("undoLatestAuthorAction",
     undoWithNoEditor(story, rejected.response.effect.author_action_sequence));
-  assert.deepEqual(blocked.response.effect, { kind: "unavailable", reason: "barrier" });
+  assert.deepEqual(blocked.response.effect, { kind: "conflicted", reason: "wrong_target_head" });
   assertPublishedReceiptSequence(blocked.body, null);
   assert.deepEqual([(await openProject(story)).open.kind, await frontier()],
     ["empty", rejected.response.effect.author_action_sequence]);

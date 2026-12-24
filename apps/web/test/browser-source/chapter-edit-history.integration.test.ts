@@ -1056,7 +1056,7 @@ it("keeps a rename and the letter before it while a redo in another Chapter is i
   await expect.poll(() => [workspace.server.texts[CHAPTER_B]!.body, workspace.saveState()]).toEqual([text, "saved"]);
 });
 
-it.each([true, false])("passes over a Rejection of another Chapter as over one of its own, with a letter to take back: %s", async (
+it.each([true, false])("names the Chapter of a later Rejection and changes nothing, with a letter to take back: %s", async (
   letter) => {
   const workspace = await start();
   await openChapter(workspace, CHAPTER_B, "Chapter B");
@@ -1075,8 +1075,8 @@ it.each([true, false])("passes over a Rejection of another Chapter as over one o
   await openChapter(workspace, CHAPTER_B, letter ? "Chapter B!" : "Chapter B");
   await undo();
   await expect.poll(() => [body(workspace), workspace.shown().alert, workspace.footer(), workspace.saveState()])
-    .toEqual([text, letter ? undefined : "无法继续撤销：更早的操作不能撤销。", "", "saved"]);
-  expect(count(workspace, UNDO)).toBe(1);
+    .toEqual([letter ? `${text}z` : text, laterIn("Chapter A"), "", "saved"]);
+  expect(count(workspace, UNDO)).toBe(0);
 });
 
 it("does a press of ⌘Z that came during an Author Undo after the first one passed over an act", async () => {
@@ -1683,7 +1683,6 @@ it("keeps the step for a paragraph with an open candidate, and changes no text t
   await undo();
   expect(body(workspace)).toContain("Basex\n");
   await expect.poll(() => document.querySelector(".block-proposal")?.textContent).toContain("请先接受或拒绝。");
-  // No Author Undo takes a Rejection back, so the key goes on to the text.
   await click("[data-proposal-reject]");
   await expect.poll(() => [cards(), workspace.saveState()]).toEqual([[], "saved"]);
   await undo();

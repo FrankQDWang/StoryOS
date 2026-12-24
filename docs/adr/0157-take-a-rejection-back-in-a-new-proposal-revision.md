@@ -1,0 +1,33 @@
+# Take a Rejection Back in a New Proposal Revision
+
+A Rejection was a Barrier of Author Undo, so ⌘Z after 拒绝 showed 无法继续撤销：更早的操作不能撤销。, and no act before the 拒绝 could go back through the Server. The one recorded reason was that no handler existed. In an ordinary editor the refusal of a suggestion is one undo step (#2563), so Author Undo now compensates a Rejection. It appends a Proposal Revision that copies the head and its Validation Receipt, and it opens the Operations of that one Rejection again.
+
+## Rules
+
+1. The Compensation has no Authoritative Commit, and it changes no text of the Chapter. The new Revision keeps the validation, the base, and the candidate of the head, so 接受 works on the card as it did before the Rejection.
+2. All Operations of one Rejection open again, or none. None opens when a later version of the answer is admitted ([ADR 0139](0139-close-the-open-changes-of-a-replaced-answer-at-the-admission-of-its-version.md)), when an open Operation reserves one of the paragraphs, or when the head is not `open`.
+3. When none opens, the Compensation writes only its Author Action, and the Undo Receipt payload is empty. The answer is `compensated` with no `proposal_revision_id`, so the page can go on to the act before. The Rejection is taken back, and it does not stop the acts before it.
+4. In the lineage walk of the Proposal head ([ADR 0068](0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md)), the step from the new Revision goes to its parent, and not to the rejected Revision. The Agent can write a Revision after the Rejection, and the Undo of an earlier candidate edit must not replace its text.
+5. A decision has no redo ([ADR 0153](0153-show-the-undo-of-an-acceptance-at-the-key.md)). The author presses 拒绝 again.
+
+## What the Barrier Protected
+
+| The Barrier stopped | What stops it now |
+| --- | --- |
+| A second open candidate for one paragraph | The check of the open Operations, and the unique index `proposal_operations_one_unresolved_block` |
+| The return of a candidate of a replaced answer | The check of the versions of the turn |
+| The return of a candidate of a withdrawn Proposal | The check of the closure of the head |
+| The Undo of a candidate edit over a later text of the Agent | Rule 4 |
+| The Undo of a candidate edit whose Operation stays rejected | That edit is a Barrier itself, because its Operation is not `pending` |
+
+## Considered Options
+
+- **Open the Operations again with no new Revision.** Rejected: the Undo Receipt payload cannot tell an exact retry if the card came back, and the page hides a decided Operation by its Revision, so a read from before the Undo looks the same as one after it.
+- **The form of the Undo of a Withdrawal.** Rejected: its Revision has the validation `pending` and no Validation Receipt, and an Acceptance refuses that Revision.
+- **Keep the Barrier when the card cannot come back.** Rejected: the 拒绝 then stops each act before it, and the author can do nothing about the cause.
+
+## Consequences
+
+- The Author Undo Frontier names the Chapter of a Rejection. ⌘Z in another Chapter thus names that Chapter ([ADR 0152](0152-leave-a-chapter-switch-out-of-the-undo-order.md)).
+- A condition of the earlier Revision does not go to the new one, as at an edit of a candidate. The next Acceptance classifies again.
+- A Rejection from before this decision can go back too: its stored records are sufficient, and there is no migration.

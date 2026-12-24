@@ -394,7 +394,7 @@ async fn an_undo_with_no_editor_session_takes_back_only_a_command_of_the_tree() 
     let (store, admin) = stores().await;
     let bases: [u16; APPLIED.len() + ZERO_AUTHORITY.len()] = [
         0xf640, 0xf650, 0xf6b0, 0xf6c0, 0xf6d0, 0xf6e0, 0xf6f0, 0xf700, 0xf7b0, 0xf7d0, 0xf840,
-        0xf850, 0x58f0,
+        0xf850, 0x0cf0,
     ];
     let structure = ("authoritative_applied", [1, 1, 0, 1, 0]);
     let conflicted = ("conflicted", [1, 0, 0, 0, 0]);

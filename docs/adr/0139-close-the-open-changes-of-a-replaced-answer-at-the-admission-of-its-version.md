@@ -27,7 +27,7 @@ The admission is no Author Action, so Author Undo of an earlier action of the au
 - An Undo of an Accept of an Operation of a Proposal whose source Run is replaced takes the text back and places no Proposal, also when each Operation was accepted and the admission did not close the Proposal. The Core function `undo_acceptance_link` decides the link from the facts: the source Run replaced, the head current, a Block reserved. The author gets the outcome `compensated` with no Proposal, the present form of an Undo whose Blocks another Proposal reserves. When the Undo needs a Reversal Proposal, it places it as before.
 - An Undo of a candidate edit of the author appends a Revision that keeps the closure of the head and its `superseding_run_id`, as it keeps a withdrawn head withdrawn (ADR 0069).
 - An Undo of a Withdrawal of the author reads only a withdrawn head. A Proposal that the author withdrew before the admission is not in the set: its Blocks stay reserved, and its Undo opens it as before.
-- A Reject is a Barrier of Author Undo.
+- An Undo of a Reject takes the Reject back and opens no Operation of a Proposal whose source Run is replaced ([ADR 0157](0157-take-a-rejection-back-in-a-new-proposal-revision.md)).
 
 ## The Readers
 

@@ -93,10 +93,10 @@ fn records(settlement: &UndoLatestAuthorActionSettlement) -> &UndoRecords {
 async fn author_undo_opens_a_rejected_operation_that_an_acceptance_then_applies() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut proposal = two_operation_proposal(&store, &admin, /*base*/ 0x5800).await;
+    let mut proposal = two_operation_proposal(&store, &admin, /*base*/ 0x0c00).await;
     let prior = latest_forward(&admin, &proposal.scope).await;
     let head = proposal_head_revision(&admin, &proposal.proposal_id).await;
-    let rejected = reject(&store, &admin, &proposal, &[0], /*suffix*/ 0x5809).await;
+    let rejected = reject(&store, &admin, &proposal, &[0], /*suffix*/ 0x0c09).await;
     let after_rejection = operation_states(&admin, &proposal).await;
     let call = undo_call(
         &store,
@@ -104,7 +104,7 @@ async fn author_undo_opens_a_rejected_operation_that_an_acceptance_then_applies(
         &proposal.scope,
         &proposal.editor_session_id,
         &proposal.chapter_revision_id,
-        /*suffix*/ 0x580a,
+        /*suffix*/ 0x0c0a,
     )
     .await;
     let undone = undo(&store, &call).await.unwrap();
@@ -144,7 +144,7 @@ async fn author_undo_opens_a_rejected_operation_that_an_acceptance_then_applies(
         &admin,
         &mut proposal,
         &[0, 1],
-        /*suffix*/ 0x580b,
+        /*suffix*/ 0x0c0b,
     )
     .await;
     let texts = chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
@@ -160,17 +160,17 @@ async fn author_undo_opens_a_rejected_operation_that_an_acceptance_then_applies(
 async fn author_undo_opens_the_operations_of_one_rejection_at_a_time() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let apart = two_operation_proposal(&store, &admin, /*base*/ 0x5820).await;
-    let first = reject(&store, &admin, &apart, &[0], /*suffix*/ 0x5829).await;
-    let second = reject(&store, &admin, &apart, &[1], /*suffix*/ 0x582a).await;
+    let apart = two_operation_proposal(&store, &admin, /*base*/ 0x0c20).await;
+    let first = reject(&store, &admin, &apart, &[0], /*suffix*/ 0x0c29).await;
+    let second = reject(&store, &admin, &apart, &[1], /*suffix*/ 0x0c2a).await;
     let mut steps = Vec::new();
-    for suffix in [0x582b, 0x582c] {
+    for suffix in [0x0c2b, 0x0c2c] {
         let undone = compensated(&undo_latest(&store, &admin, &apart, suffix).await).0;
         steps.push((undone, operation_states(&admin, &apart).await));
     }
-    let together = two_operation_proposal(&store, &admin, /*base*/ 0x5840).await;
-    let both = reject(&store, &admin, &together, &[0, 1], /*suffix*/ 0x5849).await;
-    let undone = compensated(&undo_latest(&store, &admin, &together, /*suffix*/ 0x584a).await).0;
+    let together = two_operation_proposal(&store, &admin, /*base*/ 0x0c40).await;
+    let both = reject(&store, &admin, &together, &[0, 1], /*suffix*/ 0x0c49).await;
+    let undone = compensated(&undo_latest(&store, &admin, &together, /*suffix*/ 0x0c4a).await).0;
     steps.push((undone, operation_states(&admin, &together).await));
 
     assert_eq!(
@@ -191,7 +191,7 @@ async fn author_undo_of_a_letter_below_a_rejection_keeps_a_later_text_of_the_age
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
-    for (base, agent_writes) in [(0x5860, false), (0x5880, true)] {
+    for (base, agent_writes) in [(0x0c60, false), (0x0c80, true)] {
         let proposal = two_operation_proposal(&store, &admin, base).await;
         let letter = on(
             /*operation*/ 0,
@@ -257,9 +257,9 @@ async fn author_undo_takes_a_rejection_back_with_no_card_when_it_cannot_open() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     for (cause, base) in [
-        ("the answer is replaced", 0x58a0),
-        ("another Proposal reserves a Block", 0x58c0),
-        ("the Proposal is withdrawn", 0x58e0),
+        ("the answer is replaced", 0x0ca0),
+        ("another Proposal reserves a Block", 0x0cc0),
+        ("the Proposal is withdrawn", 0x0ce0),
     ] {
         let proposal = derivable_proposal(&store, &admin, base).await;
         let before = latest_forward(&admin, &proposal.scope).await;
