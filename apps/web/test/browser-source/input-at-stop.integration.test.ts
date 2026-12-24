@@ -3,11 +3,13 @@ import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
 import { focusManuscriptEnd, manuscriptIsEditable } from "../support/manuscript-surface.ts";
-import { AUTHOR_EDITS, CHALLENGE, P, asksToStay, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { AUTHOR_EDITS, CHALLENGE, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
+import { ONE, open, useDecisionPage } from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
 
 // Issues 2566, 2567, and 2591: when a save stops the editor, the input from before the stop is in the Local Edit Journal.
-useArrivalWorkspace();
+useDecisionPage();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 type Server = Workspace["server"];
@@ -59,6 +61,11 @@ it.each(NAMES)("keeps each letter from before the stop when %s", async (name) =>
   await workspace.reload();
   await expect.poll(() => workspace.shown().body).not.toBe("");
   expect([later > 0 && later < 200, workspace.shown().body]).toEqual([true, body]);
+  if (name === "the Server refuses the save") return;
+  // With the network, the next load saves the letters.
+  workspace.server.refuse.delete(CHALLENGE);
+  await workspace.reload();
+  await expect.poll(() => [workspace.shown().body, workspace.saveState(), workspace.server.texts[CHAPTER]!.body]).toEqual([body, "saved", body]);
 });
 
 /** Brings the tab to the front, and tells if the check ends: how often the page looks if it is in front. */
@@ -152,11 +159,27 @@ it("keeps the first letter after a reload that comes after a refused save", asyn
   await expect.poll(() => workspace.shown().body).toBe(`${body}Z`);
 });
 
-it("saves the letters of a lost network after a reload", async () => {
-  const { workspace } = await stopWhileTyping("the network goes away before the Challenge");
-  await expect.poll(asksToStay, WRITES).toBe(false);
-  const { body } = workspace.shown();
-  workspace.server.refuse.delete(CHALLENGE);
-  await workspace.reload();
-  await expect.poll(() => [workspace.shown().body, workspace.saveState(), workspace.server.texts[CHAPTER]!.body]).toEqual([body, "saved", body]);
+// The letter in the Chapter follows the group of the candidate, and it does not continue the kept text.
+it("takes input in the Chapter after the author kept its text, during the save of a candidate", async () => {
+  const workspace = await open(ONE, (server) => { Object.assign(server, { undoEdits: true, reconfirmEdits: true }); });
+  const { server } = workspace;
+  const shows = (chapter: string, candidate: string) => expect.poll(() => [workspace.shown().body,
+    document.querySelector(".block-proposal-text")?.textContent, workspace.saveState(), kept()])
+    .toEqual([`Base\nSecond\n${chapter}`, candidate, "saved", ["Base\nSecond\nThirda"]]);
+  const typeAt = async (letter: string) => {
+    await applyTrustedInput({ operation: "click_block_end", block: 2 });
+    await userEvent.keyboard(letter);
+  };
+  await typeAt("a");
+  await expect.poll(() => document.querySelector("[data-local-recovery-continue]")).not.toBeNull();
+  server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+  await shows("Third", "First new.");
+  server.hold(AUTHOR_EDITS);
+  await userEvent.click(document.querySelector(".block-proposal-text")!);
+  await userEvent.keyboard("{End}b");
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await typeAt("c");
+  server.release(AUTHOR_EDITS);
+  await shows("Thirdc", "First new.b");
 });

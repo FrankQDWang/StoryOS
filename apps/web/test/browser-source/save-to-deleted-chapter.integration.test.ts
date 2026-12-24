@@ -43,6 +43,12 @@ async function lateSave(chapters: "the only Chapter" | "one of three", prepare: 
   prepare(workspace.server);
   return workspace;
 }
+/** The author makes the Chapter "New" at the end of the Volume. */
+async function makesNew() {
+  await click(`[data-create-chapter-menu="${VOLUME}"]`);
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("New{Enter}");
+}
 const EMPTY = { title: undefined, editable: false, attention: false };
 const NEXT = { title: "Chapter B", editable: true, attention: false };
 
@@ -81,10 +87,7 @@ it("gives the deleted only Chapter back with one ⌘Z after a late save, and kee
 it.each(["has no answer", "has the Chapter"])("shows 需要处理 when the read of the tree %s", async (name) => {
   const workspace = await lateSave("one of three", (server) => {
     if (name === "has no answer") server.refuse.add(TREE);
-    else {
-      server.undoElsewhere();
-      server.editRefusal = "target_mismatch";
-    }
+    else Object.assign(server, { editRefusal: "target_mismatch" }).undoElsewhere();
   });
   const reads = () => workspace.server.requests.filter((request) => request === TREE).length;
   const before = reads();
@@ -128,32 +131,21 @@ it.each([["the Server refused the save", AUTHOR_EDITS, false], ["the page loaded
   ["the page loaded before the save", CHALLENGE, true]] as const)(
   "keeps the text in the list when the author makes another Chapter: %s", async (_name, at, loads) => {
     const workspace = await lateSave("the only Chapter", undefined, undefined, { at, sessionBases: true });
-    if (loads) await workspace.reload();
-    else workspace.server.release(at);
+    await (loads ? workspace.reload() : workspace.server.release(at));
     await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
     await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
-    const before = workspace.server.editRequests.length;
-    await click(`[data-create-chapter-menu="${VOLUME}"]`);
-    await click('[data-chapter-placement="append"]');
-    await userEvent.keyboard("First{Enter}");
-    const first = { title: "First", editable: true, attention: false, kept: ["Gamma!"] };
-    await expect.poll(() => page(workspace)).toMatchObject(first);
-    expect(workspace.shown().body).toBe("");
-    await workspace.reload();
-    await expect.poll(() => page(workspace)).toMatchObject(first);
-    expect([workspace.shown().body, workspace.server.editRequests.length - before]).toEqual(["", 0]);
+    await makesNew();
+    await goesOn(workspace, "New", "", ["Gamma!"]);
   });
 
 it.each(["edits the next Chapter", "goes to another Chapter"])("opens the Project when the other tab then %s", async (act) => {
   const workspace = await lateSave("one of three", (server) => {
-    if (act === "edits the next Chapter") server.editElsewhere(CHAPTER_B);
-    else server.moveTo(CHAPTER_C);
+    server[act === "edits the next Chapter" ? "editElsewhere" : "moveTo"](act === "edits the next Chapter" ? CHAPTER_B : CHAPTER_C);
   }, undefined, { sessionBases: true });
   workspace.server.release(AUTHOR_EDITS);
   const title = act === "edits the next Chapter" ? "Chapter B" : "Chapter C";
   await expect.poll(() => page(workspace)).toEqual({ ...NEXT, title, kept: ["Base!"], reason: true });
-  await workspace.reload();
-  await expect.poll(() => page(workspace)).toEqual({ ...NEXT, title, kept: ["Base!"], reason: true });
+  await goesOn(workspace, title, act === "edits the next Chapter" ? "Beta~" : "Gamma", ["Base!"]);
 });
 
 // The answer of the read decides, also for an act of the author that waits for the save.
@@ -226,17 +218,16 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
     const workspace = await lateSave(next ? "one of three" : "the only Chapter", undefined, undefined,
       { sessionBases: true, at: work === WORKS[0] ? CHALLENGE : AUTHOR_EDITS });
     const { server } = workspace;
-    if (work === "a refused save") server.hold(TREE);
-    if (work === "a save whose refusal did not arrive") server.holdAnswer(AUTHOR_EDITS);
-    if (work === "a refused save" || work === "a save whose refusal did not arrive") {
+    if (work === WORKS[3]) server.hold(TREE);
+    if (work === WORKS[2]) server.holdAnswer(AUTHOR_EDITS);
+    if (work === WORKS[2] || work === WORKS[3]) {
       server.release(AUTHOR_EDITS);
-      await expect.poll(() => server.isHeld(work === "a refused save" ? TREE : AUTHOR_EDITS)).toBe(true);
+      await expect.poll(() => server.isHeld(work === WORKS[3] ? TREE : AUTHOR_EDITS)).toBe(true);
     }
-    const back = shows.startsWith("the Chapter that came back");
     if (shows === "a new first Chapter") makeFirst(server);
-    if (back) server.undoElsewhere();
+    if (shows.startsWith("the Chapter that came back")) server.undoElsewhere();
     if (shows.endsWith("as current")) server.moveTo(CHAPTER_B);
-    if (work === "a refused save") server.release(TREE);
+    if (work === WORKS[3]) server.release(TREE);
     await workspace.reload(real);
     // A refusal after the Chapter came back stops the editor, as each refusal in a Chapter of the Project. The load ends it.
     if (work === WORKS[2] && shows === "the Chapter that came back" && !real) {
@@ -249,15 +240,14 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
       makeFirst(server);
       await workspace.reload(real);
     }
-    if (shows === "no Chapter" || shows === "a new first Chapter") await goesOn(workspace, "First", "", [kept]);
-    else if (shows.endsWith("one of three")) await goesOn(workspace, "Chapter A", "Base", [kept]);
-    else if (next) await goesOn(workspace, "Chapter B", "Beta", [kept]);
-    else if (work === WORKS[0]) await goesOn(workspace, "Chapter C", "Gamma!", []);
+    const [title, body] = shows === "no Chapter" || shows === "a new first Chapter" ? ["First", ""]
+      : shows.endsWith("one of three") ? ["Chapter A", "Base"] : next ? ["Chapter B", "Beta"]
+      : ["Chapter C", work === WORKS[0] || work === WORKS[1] ? "Gamma!" : "Gamma"];
     // The page asks for the result of the save again.
-    else if (work === WORKS[1]) {
+    if (body === "Gamma!" && work === WORKS[1]) {
       await expect.poll(() => [page(workspace), workspace.shown().body, workspace.saveState()]).toMatchObject(
-        [{ title: "Chapter C", editable: true, attention: false, kept: [] }, "Gamma!", "saving"]);
-    } else await goesOn(workspace, "Chapter C", "Gamma", [kept]);
+        [{ title, editable: true, attention: false, kept: [] }, body, "saving"]);
+    } else await goesOn(workspace, title!, body!, body === "Gamma!" ? [] : [kept]);
   });
 
 it("opens the next Chapter when another tab deletes the Chapter between two reads of the open", async () => {
@@ -319,10 +309,7 @@ it.each(["the only Chapter", "one of three", "the only Volume"])("keeps a letter
   await deletes(server, route);
   await workspace.typeAtEnd("!");
   await ends(workspace, route);
-  if (item === "one of three") {
-    await goesOn(workspace, "Chapter B", "Beta", ["Gamma!"]);
-    return;
-  }
+  if (item === "one of three") return goesOn(workspace, "Chapter B", "Beta", ["Gamma!"]);
   await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
   makeFirst(server);
   await workspace.reload(true);
@@ -331,9 +318,7 @@ it.each(["the only Chapter", "one of three", "the only Volume"])("keeps a letter
 
 /** The author makes the Chapter "New", and the command that opens it waits. */
 async function opensNew(server: Server) {
-  await click(`[data-create-chapter-menu="${VOLUME}"]`);
-  await click('[data-chapter-placement="append"]');
-  await userEvent.keyboard("New{Enter}");
+  await makesNew();
   await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
 }
 // The switch moves the Session, so it cannot save the letter in the earlier Chapter.
@@ -356,8 +341,7 @@ it.each(["a delete of another Chapter", "the open of a new Chapter"].flatMap((co
     const opens = command === "the open of a new Chapter";
     const route = opens ? SWITCH : DELETE_C;
     if (opens) {
-      if (result === "applies") server.holdAnswer(SWITCH);
-      else server.hold(SWITCH);
+      server[result === "applies" ? "holdAnswer" : "hold"](SWITCH);
       await opensNew(server);
     }
     // The Server refuses a command on an earlier tree with a conflict.
@@ -369,6 +353,5 @@ it.each(["a delete of another Chapter", "the open of a new Chapter"].flatMap((co
     for (let task = 0; task < 20; task += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });
     if (result === "has no answer") server.refuse.add(route);
     await ends(workspace, route);
-    if (opens && result === "applies") await goesOn(workspace, "New", "", ["Base!"]);
-    else await goesOn(workspace, "Chapter B", "Beta", ["Base!"]);
+    await (opens && result === "applies" ? goesOn(workspace, "New", "", ["Base!"]) : goesOn(workspace, "Chapter B", "Beta", ["Base!"]));
   });
