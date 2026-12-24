@@ -5,6 +5,7 @@ import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { heldBlocksPlugin } from "./accepted-at-click.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
+import { focusIsFree } from "./tree-change.ts";
 import { decisionSymbol } from "./ui-symbols-dom.ts";
 
 export type BlockProposalProjection = {
@@ -189,7 +190,8 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
       };
       const card = candidateType.create(attrs, text.length ? schema.text(text) : undefined);
       next.push(card);
-      const change = current === undefined ? undefined : contiguousUtf16Replace(current.textContent, text);
+      const change = current === undefined || current.textContent === text ? undefined
+        : contiguousUtf16Replace(current.textContent, text);
       if (showsChange && change !== undefined) changed = { key: nodeKey(card), offset: change.from + change.text.length };
     }
   });
@@ -211,6 +213,8 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
   }
   transaction.setMeta("storyos.hydrate", true);
   transaction.setMeta("addToHistory", false);
+  // The view scrolls only to a caret that has the focus.
+  if (changed !== undefined && focusIsFree()) editor.view.focus();
   editor.view.dispatch(changed === undefined ? transaction : transaction.scrollIntoView());
 }
 

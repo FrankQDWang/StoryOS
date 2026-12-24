@@ -147,16 +147,18 @@ export async function verifyProductionParagraphMenu(context: BrowserContext, ori
 export async function verifyProductionCandidateInput(context: BrowserContext, origin: string) {
   const { page, projectId, edits, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Candidate input");
   const card = page.locator(".block-proposal-removal");
-  // The save of a letter in another paragraph waits, so the page draws no card when the author types in the paragraph
-  // of the candidate (#2358).
+  // The save of a letter in another paragraph waits while the author types in the paragraph of the candidate (#2358).
+  // The card stays (#2561).
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/manuscript/author-edits", async (route) => { await held; await route.continue(); });
+  let heldSaves = 0;
+  await page.route("**/manuscript/author-edits", async (route) => { heldSaves += 1; await held; await route.continue(); });
   const typedFrom = edits.length;
   await blocks.nth(1).click();
   await page.keyboard.press("End");
   await page.keyboard.type("y");
-  await expect(card).toHaveCount(0);
+  await expect.poll(() => heldSaves).toBe(1);
+  await expect(card).toHaveCount(1);
   await blocks.nth(2).click();
   await page.keyboard.press("End");
   await page.keyboard.type("x");

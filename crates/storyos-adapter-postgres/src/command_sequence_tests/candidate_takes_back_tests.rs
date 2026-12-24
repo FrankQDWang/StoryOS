@@ -265,8 +265,9 @@ async fn the_undo_of_letters_in_two_parts_takes_each_letter_back() {
     assert_eq!(author.page.author_undo().await, earlier);
 }
 
-/// Two letters of the first part, each with its save back, after an earlier edit. The lineage of the
-/// Head goes through the two saves to the earlier edit.
+/// Two letters of the first part, each with its save back, after an earlier edit. An Author Undo
+/// takes one more letter back before each save. The lineage of the Head goes through the two saves
+/// to the earlier edit.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_lineage_goes_through_two_saves_that_take_letters_back() {
@@ -277,6 +278,8 @@ async fn the_lineage_goes_through_two_saves_that_take_letters_back() {
     let earlier = author.save(FIRST, (0, 0, "Earlier "), None).await;
     for letter in ["a", "b"] {
         let action = author.save(FIRST, (0, 0, letter), None).await;
+        let one_more = author.save(FIRST, (0, 0, "c"), None).await;
+        assert_eq!(author.page.author_undo().await, one_more);
         author.save(FIRST, (0, 1, ""), Some(action)).await;
     }
     assert_eq!(author.page.author_undo().await, earlier);

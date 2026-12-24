@@ -401,6 +401,14 @@ export function createEditorSessionWritingController({
       ...(blocks === undefined ? {} : shownText(blocks)) } });
   };
 
+  /** A save of the candidate `saved` made the Revision `to`. Each candidate of the Proposal keeps its text at it. */
+  const revised = (saved: string, { from, to }: { from: string; to: string }): void => {
+    successors.set(from, to);
+    publish({ candidates: new Map([...state.candidates].map(([key, shown]) => [key,
+      key === saved || shown.revisions.includes(from)
+        ? { ...shown, revisions: [...new Set([...shown.revisions, to])] } : shown])) });
+  };
+
   const setCandidate = (key: string, revisions: readonly string[], text: string): void => {
     const current = state.candidates.get(key);
     const merged = [...new Set([...(current?.revisions ?? []), ...revisions])];
@@ -484,11 +492,7 @@ export function createEditorSessionWritingController({
     if (submittedCandidate !== undefined) {
       // Input during the request or an unknown outcome enters the Journal and follows the group.
       const outcome = await candidateOutcome(workspace, submittedCandidate);
-      if (outcome.kind === "revised") {
-        successors.set(outcome.from, outcome.to);
-        const shown = state.candidates.get(submittedCandidate);
-        if (shown !== undefined) setCandidate(submittedCandidate, [outcome.to], shown.text);
-      }
+      if (outcome.kind === "revised") revised(submittedCandidate, outcome);
       if (outcome.kind === "other") {
         install(projection);
         enterAttention();
@@ -782,7 +786,8 @@ export function createEditorSessionWritingController({
   /** Resolves when each input captured before the call is settled, needs attention, or has a still-unknown outcome. */
   /** A later save, decision, or command comes after the read. */
   const readJournal = () => { void enqueue(async () => { await refresh().catch(() => {}); }); };
-  const flush = async (): Promise<boolean> => {
+  /** Settles the records from before the call. Gives true when each of them settled. */
+  const settleRecords = async (): Promise<boolean> => {
     clearIdle();
     // Records enter the Journal in the order of capture, and groups settle in that order.
     const through = appendedTotal + unjournaled;
@@ -799,10 +804,13 @@ export function createEditorSessionWritingController({
         || state.settlements === settlementsBefore) {
         // The close of the part ends its save state, so then only the Server answers count.
         const done = appendedTotal >= through && unsettledBefore() <= 0;
-        return done && !failed && !inputStopped && (stopped || state.projection.save_state === "saved");
+        return done && !failed && !inputStopped;
       }
     }
   };
+
+  const flush = async (): Promise<boolean> =>
+    await settleRecords() && (stopped || state.projection.save_state === "saved");
 
   /** Resolves when the queue is empty and no request is in flight. */
   const whenIdle = async (): Promise<void> => {
@@ -845,7 +853,8 @@ export function createEditorSessionWritingController({
       void enqueue(async () => {
         await append({ edit, origin: "deletion", createdAt: new Date(now()).toISOString(), mark: { move: "cancel", above: act } });
       });
-      if (!await flush()) return true;
+      // The page shows the undo of an Acceptance as 保存中, so its save state does not count here.
+      if (!await settleRecords() || attention) return true;
     }
     return true;
   };
