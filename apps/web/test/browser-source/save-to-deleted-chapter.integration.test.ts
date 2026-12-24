@@ -297,6 +297,18 @@ async function deletes(server: Server, route: string) {
   await expect.poll(() => server.isHeld(route)).toBe(true);
 }
 
+/** Ends the command, and types during the reads of the open after it. The value is the text that the page shows then. */
+async function endsWhileTyping(workspace: Workspace, route: string) {
+  const { server } = workspace;
+  server.hold(`GET ${P}`);
+  server.release(route);
+  await expect.poll(() => server.isHeld(`GET ${P}`)).toBe(true);
+  document.execCommand("insertText", false, "x");
+  const { body } = workspace.shown();
+  server.release(`GET ${P}`);
+  return body;
+}
+
 it.each(["the only Chapter", "one of three", "the only Volume"])("keeps a letter that comes during the delete of %s by this tab", async (item) => {
   const workspace = await openTab(CHAPTER_C, item !== "one of three");
   const { server } = workspace;
@@ -308,15 +320,31 @@ it.each(["the only Chapter", "one of three", "the only Volume"])("keeps a letter
   const route = item === "the only Volume" ? DELETE_VOLUME : DELETE_C;
   await deletes(server, route);
   await workspace.typeAtEnd("!");
-  server.release(route);
+  const text = await endsWhileTyping(workspace, route);
   if (item === "one of three") {
-    await goesOn(workspace, "Chapter B", "Beta", ["Gamma!"]);
+    await goesOn(workspace, "Chapter B", "Beta", [text]);
     return;
   }
-  await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
+  await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: [text] });
   makeFirst(server);
   await workspace.reload(true);
-  await goesOn(workspace, "First", "", ["Gamma!"]);
+  await goesOn(workspace, "First", "", [text]);
+});
+
+/** The author makes the Chapter "New", and the command that opens it waits. */
+async function opensNew(server: Server) {
+  await click(`[data-create-chapter-menu="${VOLUME}"]`);
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("New{Enter}");
+  await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
+}
+// The switch moves the Session, so it cannot save the letter in the earlier Chapter.
+it("keeps a letter that comes during the open of a new Chapter", async () => {
+  const workspace = await openTab(CHAPTER);
+  workspace.server.hold(SWITCH);
+  await opensNew(workspace.server);
+  await workspace.typeAtEnd("!");
+  await goesOn(workspace, "New", "", [await endsWhileTyping(workspace, SWITCH)]);
 });
 
 // The answer "deleted" comes during a command of the tree, and applies at its end. The open of a new Chapter keeps the
@@ -331,10 +359,7 @@ it.each(["a delete of another Chapter", "the open of a new Chapter"].flatMap((co
     if (opens) {
       if (result === "applies") server.holdAnswer(SWITCH);
       else server.hold(SWITCH);
-      await click(`[data-create-chapter-menu="${VOLUME}"]`);
-      await click('[data-chapter-placement="append"]');
-      await userEvent.keyboard("New{Enter}");
-      await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
+      await opensNew(server);
     }
     // The Server refuses a command on an earlier tree with a conflict.
     if (opens || result !== "conflicts") server.deleteAsAction(CHAPTER);
@@ -344,7 +369,7 @@ it.each(["a delete of another Chapter", "the open of a new Chapter"].flatMap((co
     await expect.poll(() => server.editRequests.length).toBe(1);
     for (let task = 0; task < 20; task += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });
     if (result === "has no answer") server.refuse.add(route);
-    server.release(route);
-    if (opens && result === "applies") await goesOn(workspace, "New", "", ["Base!"]);
-    else await goesOn(workspace, "Chapter B", "Beta", ["Base!"]);
+    const text = await endsWhileTyping(workspace, route);
+    if (opens && result === "applies") await goesOn(workspace, "New", "", [text]);
+    else await goesOn(workspace, "Chapter B", "Beta", [text]);
   });

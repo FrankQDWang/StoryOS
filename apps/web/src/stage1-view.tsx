@@ -1143,6 +1143,8 @@ function ProjectEditorView({
                   serverChapterRef.current = switched.effect.current_chapter_id;
                   movedRef.current = true;
                   reopenAt = switched.effect.current_chapter_id;
+                  // A letter during the reads of the reopen would get no save (#2606).
+                  flushSync(() => { setReadOnly(true); });
                 }
                 if (generation !== switchGenerationRef.current) return;
                 // A selection during the command goes on from the result of the command.
