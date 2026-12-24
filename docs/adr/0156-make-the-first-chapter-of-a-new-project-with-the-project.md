@@ -19,4 +19,4 @@ A new Project opened with the first Volume 第一卷 and the first Chapter 第�
 ## Consequences
 
 - Migration 0021 adds one alternative to the stored rule of the payload. It changes no stored row, and the payload of an empty Project stays valid.
-- The page sends one command for a new Project in place of three, and one read of the tree less. A new Project can no longer open with a Volume and no Chapter because a second command failed.
+- The page sends one command for a new Project in place of three, and one read of the tree less. When an answer of the Challenge or of the command does not come, it sends the same request one more time with the same idempotency key. A new Project can no longer open with a Volume and no Chapter because a second command failed.

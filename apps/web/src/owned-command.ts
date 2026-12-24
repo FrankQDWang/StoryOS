@@ -61,6 +61,16 @@ export type OwnedCommand<Request extends { command_schema: string }, Response> =
 export const endsWithoutRetry = (error: unknown): boolean =>
   historicalAcknowledgementUnavailable(error) || challengeRefused(error);
 
+/** Gives the result of `send`, and calls it one more time after a failure, unless the failure ends the command. */
+export async function withOneRetry<Result>(send: () => Promise<Result>): Promise<Result> {
+  try {
+    return await send();
+  } catch (error) {
+    if (endsWithoutRetry(error)) throw error;
+    return send();
+  }
+}
+
 /** After a Challenge rate limit (status 429), waits for Retry-After and one more second, and forgets the nonce. */
 export async function waitAfterRateLimit(error: unknown, flight: CommandFlight): Promise<void> {
   if (!(error instanceof StoryOSProtocolError) || error.status !== 429) return;

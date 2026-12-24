@@ -14,13 +14,20 @@ const P = `/api/v1/projects/${PROJECT}`;
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 const NO_CHAPTER_LINE = "还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。";
 
-/** A Server with no Project. The Project that the page creates has these Volumes and no Chapter. */
-function fakeServer(titles: readonly string[]) {
+const CREATE_CHALLENGE = "POST /api/v1/anti-forgery-challenges";
+const CREATE = "POST /api/v1/projects";
+
+/**
+ * A Server with no Project. The Project that the page creates has these Volumes and no Chapter. The first answer of each
+ * request in `lost` does not arrive, after the Server did the request.
+ */
+function fakeServer(titles: readonly string[], lost: readonly string[] = []) {
   const creations: unknown[] = [];
+  const sent: Record<string, string[]> = { [CREATE_CHALLENGE]: [], [CREATE]: [] };
   const unexpected: string[] = [];
   let created = false;
   const volumes = titles.map((title, index) => ({ volume_id: VOLUME, title, order: String(index + 1), chapters: [] }));
-  const fetchImpl: typeof fetch = async (input, init) => {
+  const answer: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path}`;
     switch (request) {
@@ -51,7 +58,16 @@ function fakeServer(titles: readonly string[]) {
         throw new Error(`unexpected request: ${request}`);
     }
   };
-  return { fetchImpl, creations, unexpected };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const response = await answer(input, init);
+    const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    const sends = sent[name];
+    if (sends === undefined) return response;
+    sends.push(`${new Headers(init?.headers).get("idempotency-key")} ${String(init?.body)}`);
+    if (sends.length === 1 && lost.includes(name)) throw new TypeError("the answer is lost");
+    return response;
+  };
+  return { fetchImpl, creations, sent, unexpected };
 }
 
 beforeAll(async () => {
@@ -64,11 +80,13 @@ beforeAll(async () => {
 });
 
 // The first Volume and Chapter come with Create Project, so the page sends no second command (ADR 0156).
-it.each<[string, string[]]>([
-  ["no Volume", []],
-  ["a Volume", ["另一卷"]],
-])("asks for the first Chapter with the Project, and shows a Project with %s and no Chapter as it is", async (_name, volumes) => {
-  const server = fakeServer(volumes);
+it.each<[string, string[], string[]]>([
+  ["no Volume", [], []],
+  ["a Volume", ["另一卷"], []],
+  ["no Volume, after a lost answer of the Challenge,", [], [CREATE_CHALLENGE]],
+  ["no Volume, after a lost answer of the command,", [], [CREATE]],
+])("asks for the first Chapter with the Project, and shows a Project with %s and no Chapter as it is", async (_name, volumes, lost) => {
+  const server = fakeServer(volumes, lost);
   document.body.innerHTML = '<main id="app"></main>';
   // The new Project opens at its address in the page of the test, so the test restores its address.
   const startAddress = location.href;
@@ -90,12 +108,15 @@ it.each<[string, string[]]>([
     const createVolume = loaded.root.querySelector<HTMLButtonElement>("[data-create-volume-action]")!;
     expect({
       line: [...loaded.root.querySelectorAll("p")].some((line) => line.textContent === NO_CHAPTER_LINE),
-      creations: server.creations,
+      creations: [...new Set(server.creations.map((first) => JSON.stringify(first)))],
+      sends: Object.values(server.sent).map((sends) => [sends.length, new Set(sends).size]),
       append: { disabled: append.disabled, text: append.textContent,
         muted: getComputedStyle(append).color !== getComputedStyle(createVolume).color },
       unexpected: server.unexpected,
     }).toEqual({
-      line: true, creations: [{ volume_title: "第一卷", chapter_title: "第一章" }],
+      line: true, creations: ['{"volume_title":"第一卷","chapter_title":"第一章"}'],
+      // A repeat is the exact request: the same key and the same body.
+      sends: [CREATE_CHALLENGE, CREATE].map((name) => [lost.includes(name) ? 2 : 1, 1]),
       // The note of 创建章 gives its place in grey, or the step before it.
       append: volumes.length === 0 ? { disabled: true, text: "创建章请先创建卷", muted: true }
         : { disabled: false, text: `创建章${volumes.at(-1)}末尾`, muted: false },

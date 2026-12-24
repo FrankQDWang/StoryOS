@@ -56,6 +56,7 @@ import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnch
   createEditorSessionWritingController } from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
+import { withOneRetry } from "./owned-command.ts";
 import { fieldsOf, useProjectFields } from "./project-fields.ts";
 import {
   BlockProposalDisplay,
@@ -1889,7 +1890,8 @@ async function createNewProject(
       security_policy_revision: SECURITY_POLICY_REVISION,
       correlation_id: uuidV7(props.cryptoImpl),
     };
-    const challenge = await createProjectChallenge({
+    // The Server gives a repeat with the same key the first answer, so a lost answer makes no second Project.
+    const challenge = await withOneRetry(() => createProjectChallenge({
       baseUrl: props.baseUrl,
       fetchImpl: props.fetchImpl,
       request: {
@@ -1897,8 +1899,8 @@ async function createNewProject(
         create_project_input: createProjectInput,
         idempotency_key: idempotencyKey,
       },
-    });
-    const created = await createProject({
+    }));
+    const created = await withOneRetry(() => createProject({
       baseUrl: props.baseUrl,
       fetchImpl: props.fetchImpl,
       idempotencyKey,
@@ -1908,7 +1910,7 @@ async function createNewProject(
         prospective_project_id: challenge.prospective_project_id,
         create_project_input: createProjectInput,
       },
-    });
+    }));
     return await openControlledProject({
       baseUrl: props.baseUrl,
       projectId: created.project_scope.project_id,
