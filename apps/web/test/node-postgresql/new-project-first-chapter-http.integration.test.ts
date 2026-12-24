@@ -76,7 +76,7 @@ test("Create Project makes one Volume and one Chapter with no Author Action, and
     .map((volume) => volume.chapters), [[]]);
 });
 
-test("Create Project with no first titles makes an empty Project, as for a page of an earlier package", async () => {
+test("Create Project with no first titles makes an empty Project", async () => {
   const created = await creation("Empty Novel", {});
   assert.deepEqual((await created.send()).response.project.open, { kind: "empty" });
   const project = new TestProject(server, created.projectId, "session-a");
