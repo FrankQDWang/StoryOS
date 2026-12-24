@@ -908,7 +908,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     try {
       if (stored === undefined) throw new Error("The Journal of the stored Editor Session is not readable");
       // A kept row alone does not keep the Session: the list shows it with each Session.
-      if (!await journalHasOpenWork(stored, true) && !await hasStoredDecision(stored)) {
+      if (!await journalHasOpenWork(stored) && !await hasStoredDecision(stored)) {
         start = { ...start, active: null };
       } else {
         text = await earlierBaseText(stored, chapter.chapter.chapter_id, shown);
