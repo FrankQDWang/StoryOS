@@ -3,7 +3,7 @@
 
 use storyos_application::{
     AuthorEditSettlementEffect, ChapterId, EditorSessionId, ExportHumanReadableManuscriptInput,
-    IssueProjectCommandChallenge, OpenChapter, ProjectScope, ReadableExportExtent,
+    IssueProjectCommandChallenge, OpenChapter, ProjectScope, ReadableExportExtent, UndoEditor,
     UndoLatestAuthorActionInput, UpdateProjectInput, VerifiedExportArchive,
     claim_next_archive_export, complete_archive_export, get_verified_export_archive,
     issue_project_command_challenge, open_chapter, open_project,
@@ -184,9 +184,11 @@ async fn the_first_line_edit_conflicts_on_a_reserved_block_and_one_undo_takes_it
         &proposal.scope,
         /*suffix*/ 0x1e8b,
         UndoLatestAuthorActionInput {
-            editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
+            editor: Some(UndoEditor {
+                editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
+                expected_authoritative_revision_id: edited_head.clone(),
+            }),
             expected_author_undo_frontier_sequence: latest_forward(&admin, &proposal.scope).await,
-            expected_authoritative_revision_id: edited_head.clone(),
         },
     )
     .await;
@@ -302,9 +304,11 @@ async fn an_acceptance_keeps_the_first_line_of_its_target_and_a_new_block_has_no
         &scope,
         /*suffix*/ 0x268a,
         UndoLatestAuthorActionInput {
-            editor_session_id: call.input.editor_session_id.clone(),
+            editor: Some(UndoEditor {
+                editor_session_id: call.input.editor_session_id.clone(),
+                expected_authoritative_revision_id: resulting.clone(),
+            }),
             expected_author_undo_frontier_sequence: latest_forward(&admin, &scope).await,
-            expected_authoritative_revision_id: resulting.clone(),
         },
     )
     .await;

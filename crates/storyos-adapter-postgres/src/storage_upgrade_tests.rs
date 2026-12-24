@@ -4,6 +4,7 @@
 //! `provider-activation` gives on the image of the hosted provider.
 
 use sha2::{Digest, Sha256};
+use storyos_core::TransitionOutcome;
 use tokio_postgres::NoTls;
 use tokio_postgres::error::SqlState;
 
@@ -17,8 +18,12 @@ use super::{
 use crate::PostgresProjectReader;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_structure::{titled_chapter, titled_volume};
-use crate::shared_tests::command_sequence_support::{run_without_foreign_keys, seed_owned_project};
+use crate::shared_tests::command_sequence_support::{
+    run_without_foreign_keys, seed_owned_project, undo_named,
+};
+use crate::shared_tests::command_sequence_undo::{latest_forward, session_chapter_head};
 use crate::shared_tests::postgres_container::PostgresContainer;
+use crate::shared_tests::set_current_chapter_authority::open_session;
 
 const ADMIN_URL: &str = "STORYOS_TEST_UPGRADE_ADMIN_URL";
 const OWNER: &str = "018f0000-0000-7001-8000-000000000001";
@@ -47,6 +52,9 @@ async fn an_active_database_of_an_earlier_package_takes_the_upgrade_edge() {
     );
     let admin = connect(&admin_url).await;
     let (project_id, chapter_id) = write_project_with_chapter(&admin, &admin_url).await;
+    let undo_rows = undo_rows(&admin).await;
+    // One applied Undo and one conflicted Undo, each with its Admission and its Receipt.
+    assert_eq!(undo_rows.len(), 4);
 
     refusals_keep_the_proof_and_the_ledger(&admin, &admin_url, earlier_files).await;
     a_failing_new_file_keeps_the_earlier_state(&admin, &admin_url, &earlier, earlier_files).await;
@@ -75,6 +83,7 @@ async fn an_active_database_of_an_earlier_package_takes_the_upgrade_edge() {
         .map(|row| (row.get(0), row.get(1)))
         .unwrap();
     assert_eq!(titles, ("Empty Novel".to_owned(), "Chapter A".to_owned()));
+    assert_eq!(self::undo_rows(&admin).await, undo_rows);
     let runtime = connect(&runtime_url(&admin_url)).await;
     runtime.simple_query("SELECT 1").await.unwrap();
     let (_, later_files) = EMBEDDED_SOURCES.split_at(earlier_files.len());
@@ -382,7 +391,34 @@ async fn write_project_with_chapter(admin: &Client, admin_url: &str) -> (String,
     let scope = seed_owned_project(&store, OWNER, "0a01").await;
     let volume_id = titled_volume(&store, &scope, "0a02", "Volume A", 1).await;
     let chapter_id = titled_chapter(&store, &scope, "0a03", &volume_id, "Chapter A", 2).await;
+    titled_chapter(&store, &scope, "0a04", &volume_id, "Chapter B", 3).await;
+    let session = open_session(&store, &scope, "0a05").await;
+    let head = session_chapter_head(admin, &session).await;
+    let frontier = latest_forward(admin, &scope).await;
+    let applied = undo_named(&store, &scope, &session, frontier, &head, "0a06").await;
+    let stale = undo_named(&store, &scope, &session, frontier, &head, "0a07").await;
+    assert!(matches!(applied.outcome, TransitionOutcome::Applied(_)));
+    assert!(matches!(stale.outcome, TransitionOutcome::Conflicted(_)));
     (scope.project_id.as_ref().to_owned(), chapter_id)
+}
+
+/// Each Admission and each Receipt of an Author Undo.
+async fn undo_rows(admin: &Client) -> Vec<String> {
+    admin
+        .query(
+            "SELECT to_jsonb(admission)::text FROM storyos.author_command_admissions AS admission
+              WHERE command_kind = 'undoLatestAuthorAction'
+             UNION ALL
+             SELECT to_jsonb(receipt)::text FROM storyos.domain_receipts AS receipt
+              WHERE command_kind = 'undoLatestAuthorAction'
+             ORDER BY 1",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get(0))
+        .collect()
 }
 
 /// The identity of a package with `files` and the route catalog `route_catalog`, as `build.rs`

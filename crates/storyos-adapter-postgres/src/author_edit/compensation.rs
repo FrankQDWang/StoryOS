@@ -155,6 +155,10 @@ pub(crate) async fn compensate_revision(
     sequences: RevisionSequences,
     source_sequence: u64,
 ) -> Result<UndoRecords, ProjectCommandError> {
+    let editor = command
+        .editor
+        .as_ref()
+        .ok_or(ProjectCommandError::BindingConflict)?;
     let applied = write_revision(
         client,
         &command.project_scope,
@@ -167,7 +171,7 @@ pub(crate) async fn compensate_revision(
             payload: frontier.prior_payload.clone(),
             members: RevisionMembers::CopyFrom(frontier.prior_revision_id.clone()),
             disposition: ActionDisposition::Compensation { source_sequence },
-            editor_session_id: command.editor_session_id.as_ref().to_owned(),
+            editor_session_id: editor.editor_session_id.as_ref().to_owned(),
             session_base: RevisionBase::Required,
             reports_session: false,
         },

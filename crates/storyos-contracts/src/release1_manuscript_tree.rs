@@ -63,4 +63,8 @@ pub struct GetManuscriptTreeResponse {
     #[ts(type = "SnapshotDescriptor")]
     pub snapshot: SnapshotDescriptor,
     pub volumes: Vec<ManuscriptVolumeNode>,
+    // Only for a Project with no Current Chapter, because it has no Editor Session that gives it (ADR 0155).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub author_undo_frontier_sequence: Option<String>,
 }

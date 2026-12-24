@@ -1,6 +1,8 @@
 //! Acceptance and Author Undo of an Author Edit of a secondary Proposal Operation.
 
-use storyos_application::{AcceptProposalInput, EditorSessionId, UndoLatestAuthorActionInput};
+use storyos_application::{
+    AcceptProposalInput, EditorSessionId, UndoEditor, UndoLatestAuthorActionInput,
+};
 use storyos_core::TransitionOutcome;
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -68,9 +70,11 @@ async fn author_undo_of_a_secondary_candidate_edit_restores_that_operation() {
         &proposal.scope,
         /*suffix*/ 0xe8ca,
         UndoLatestAuthorActionInput {
-            editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
+            editor: Some(UndoEditor {
+                editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
+                expected_authoritative_revision_id: proposal.chapter_revision_id.clone(),
+            }),
             expected_author_undo_frontier_sequence: edit_sequence,
-            expected_authoritative_revision_id: proposal.chapter_revision_id.clone(),
         },
     )
     .await;
@@ -149,9 +153,11 @@ async fn author_undo_of_an_earlier_secondary_candidate_edit_is_unavailable() {
         &proposal.scope,
         /*suffix*/ 0xe8ea,
         UndoLatestAuthorActionInput {
-            editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
+            editor: Some(UndoEditor {
+                editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
+                expected_authoritative_revision_id: proposal.chapter_revision_id.clone(),
+            }),
             expected_author_undo_frontier_sequence: latest_forward(&admin, &proposal.scope).await,
-            expected_authoritative_revision_id: proposal.chapter_revision_id.clone(),
         },
     )
     .await;

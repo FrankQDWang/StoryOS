@@ -149,6 +149,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "author_undo_frontier_sequence": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "correlation_id": {
       "format": "uuid",
       "type": "string"

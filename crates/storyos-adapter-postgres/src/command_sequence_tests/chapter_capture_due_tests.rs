@@ -5,7 +5,7 @@
 use std::time::SystemTime;
 
 use crate::statement_cache::Client;
-use storyos_application::{EditorSessionId, ProjectScope, UndoLatestAuthorActionInput};
+use storyos_application::{EditorSessionId, ProjectScope, UndoEditor, UndoLatestAuthorActionInput};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::create_volume_authority::{NamedEdit, apply_named_edit};
@@ -141,9 +141,11 @@ async fn each_commit_that_changes_the_text_of_a_chapter_writes_the_due_time_of_i
     edit(&store, &admin, &scope, &session, (0x8372, "Rain. ")).await;
     step("applyAuthorEdit", &mut rows).await;
     let input = UndoLatestAuthorActionInput {
-        editor_session_id: EditorSessionId::new(session.as_str()),
+        editor: Some(UndoEditor {
+            editor_session_id: EditorSessionId::new(session.as_str()),
+            expected_authoritative_revision_id: session_chapter_head(&admin, &session).await,
+        }),
         expected_author_undo_frontier_sequence: latest_forward(&admin, &scope).await,
-        expected_authoritative_revision_id: session_chapter_head(&admin, &session).await,
     };
     let call = issued_undo(&store, &scope, 0x8373, input).await;
     undo(&store, &call).await.unwrap();

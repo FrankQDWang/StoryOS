@@ -38,6 +38,7 @@ pub struct CanonicalManuscriptTree {
     pub snapshot: CanonicalSnapshot,
     pub tree_revision: u64,
     pub volumes: Vec<VolumeNode>,
+    pub author_undo_frontier_sequence: Option<u64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -63,6 +64,8 @@ pub struct CanonicalTreeFacts {
     pub snapshot: CanonicalSnapshot,
     pub tree_revision: u64,
     pub volumes: Vec<VolumeFact>,
+    /// The latest open Author Action, only of a Project with no Current Chapter (ADR 0155).
+    pub author_undo_frontier_sequence: Option<u64>,
 }
 
 /// Live tree facts bound to one Snapshot, or a closed missing/resync outcome.
@@ -112,6 +115,7 @@ pub async fn get_manuscript_tree(
                     project_scope: scope.clone(),
                     snapshot: facts.snapshot,
                     tree_revision: facts.tree_revision,
+                    author_undo_frontier_sequence: facts.author_undo_frontier_sequence,
                     volumes: facts
                         .volumes
                         .into_iter()

@@ -9,7 +9,10 @@ use crate::transition_outcome::reason_codes;
 pub struct UndoLatestAuthorAction {
     pub expected_author_undo_frontier_sequence: u64,
     pub current_author_undo_frontier: Option<AuthorUndoFrontier>,
-    pub expected_head_revision_id: String,
+    /// The head that the Editor Session of the request saw. `None` for a request with no Editor
+    /// Session (ADR 0155).
+    pub expected_head_revision_id: Option<String>,
+    pub project_has_current_chapter: bool,
     pub current_head_revision_id: String,
     /// The Revision that the current Head restores. Go from the current Head through each
     /// Compensation to the prior Revision of its source. It is the current Head when no
@@ -41,7 +44,10 @@ pub enum AuthorUndoFrontierKind {
         /// with its Block ID and its place.
         prior_members_mismatch: bool,
     },
+    /// A command of the manuscript tree.
     ReversibleStructureTransition,
+    /// An edit of a candidate or a withdrawal of the author.
+    ReversibleProposalAction,
     Barrier,
 }
 
@@ -71,6 +77,8 @@ pub enum UndoLatestAuthorActionUnavailable {
     NoFrontier,
     Barrier,
     SourceUnavailable,
+    /// The Project has a Chapter, and the request has no Editor Session.
+    EditorSessionRequired,
 }
 
 reason_codes!(UndoLatestAuthorActionConflict {
@@ -81,12 +89,21 @@ reason_codes!(UndoLatestAuthorActionUnavailable {
     NoFrontier => "no_frontier",
     Barrier => "barrier",
     SourceUnavailable => "source_unavailable",
+    EditorSessionRequired => "editor_session_required",
 });
 
-/// Classify one Undo Latest Author Action against the derived Author Undo Frontier.
+/// Classify one Undo Latest Author Action against the derived Author Undo Frontier. With no Editor
+/// Session, it takes back only a command of the tree in a Project with no Chapter (ADR 0155).
 pub fn undo_latest_author_action(
     command: &UndoLatestAuthorAction,
 ) -> UndoLatestAuthorActionOutcome {
+    if command.expected_head_revision_id.is_none() && command.project_has_current_chapter {
+        return TransitionOutcome::Refused(
+            UndoLatestAuthorActionUnavailable::EditorSessionRequired,
+        );
+    }
+    let expects_current_head =
+        command.expected_head_revision_id.as_ref() == Some(&command.current_head_revision_id);
     let Some(frontier) = command.current_author_undo_frontier.as_ref() else {
         return TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::NoFrontier);
     };
@@ -102,6 +119,16 @@ pub fn undo_latest_author_action(
                 source_sequence: frontier.sequence,
             })
         }
+        AuthorUndoFrontierKind::ReversibleProposalAction => {
+            if command.expected_head_revision_id.is_none() {
+                return TransitionOutcome::Conflicted(
+                    UndoLatestAuthorActionConflict::WrongTargetHead,
+                );
+            }
+            TransitionOutcome::Applied(UndoLatestAuthorActionApplied::Compensated {
+                source_sequence: frontier.sequence,
+            })
+        }
         AuthorUndoFrontierKind::ReversibleAcceptance {
             resulting_revision_id,
             prior_evidence_usable,
@@ -109,7 +136,7 @@ pub fn undo_latest_author_action(
             removed_blocks,
             prior_members_mismatch,
         } => {
-            if command.current_head_revision_id != command.expected_head_revision_id {
+            if !expects_current_head {
                 return TransitionOutcome::Conflicted(
                     UndoLatestAuthorActionConflict::WrongTargetHead,
                 );
@@ -136,7 +163,7 @@ pub fn undo_latest_author_action(
             resulting_revision_id,
         } => {
             if &command.current_head_lineage_revision_id != resulting_revision_id
-                || command.current_head_revision_id != command.expected_head_revision_id
+                || !expects_current_head
             {
                 return TransitionOutcome::Conflicted(
                     UndoLatestAuthorActionConflict::WrongTargetHead,
