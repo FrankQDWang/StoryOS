@@ -103,7 +103,7 @@ async fn undo_latest(
 }
 
 /// The compensated source of an Author Undo that must compensate.
-async fn undo_source(
+pub(super) async fn undo_source(
     store: &PostgresProjectReader,
     admin: &Client,
     proposal: &mut TwoOperationProposal,

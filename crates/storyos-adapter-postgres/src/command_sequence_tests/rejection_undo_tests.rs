@@ -5,12 +5,12 @@ use storyos_application::{UndoLatestAuthorActionSettlement, UndoRecords};
 use storyos_core::{TransitionOutcome, UndoLatestAuthorActionUnavailable};
 use uuid::Uuid;
 
-use super::proposal_acceptance_undo_chain::{accept, derivable_proposal};
+use super::proposal_acceptance_undo_chain::{accept, derivable_proposal, undo_source};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::seed_run;
 use crate::shared_tests::command_sequence_producer_withdrawal_undo::producer_withdraw;
 use crate::shared_tests::command_sequence_proposal_undo_chain::{
-    compensated, edit, on, reject, undo_call, undo_latest,
+    compensated, edit, on, reject, undo_call, undo_latest, withdraw,
 };
 use crate::shared_tests::command_sequence_secondary_operation::{
     PRIMARY_TEXT, SECONDARY_TEXT, TwoOperationProposal, chapter_blocks, operation_candidates,
@@ -319,4 +319,89 @@ async fn author_undo_takes_a_rejection_back_with_no_card_when_it_cannot_open() {
             "{cause}"
         );
     }
+}
+
+/// A letter in one part, its Acceptance, and the Rejection of the other part go back one after the
+/// other.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_takes_the_acceptance_and_the_letter_before_a_rejection_back() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut proposal = derivable_proposal(&store, &admin, /*base*/ 0x0d00).await;
+    let letter = on(
+        /*operation*/ 0, /*suffix*/ 0x0d09, /*local_intent_sequence*/ 3,
+    );
+    let letter = edit(&store, &admin, &proposal, letter).await;
+    let accepted = accept(&store, &admin, &mut proposal, &[0], /*suffix*/ 0x0d0a).await;
+    let rejected = reject(&store, &admin, &proposal, &[1], /*suffix*/ 0x0d0b).await;
+    let mut undone = Vec::new();
+    for suffix in [0x0d0c, 0x0d0d, 0x0d0e] {
+        undone.push((
+            undo_source(&store, &admin, &mut proposal, suffix).await,
+            operation_states(&admin, &proposal).await,
+        ));
+    }
+
+    assert_eq!(
+        (undone, operation_candidates(&admin, &proposal).await),
+        (
+            vec![
+                (rejected, ["applied resolved", PENDING].map(str::to_owned)),
+                (accepted, [PENDING, PENDING].map(str::to_owned)),
+                (letter, [PENDING, PENDING].map(str::to_owned)),
+            ],
+            vec![PRIMARY_TEXT.to_owned(), SECONDARY_TEXT.to_owned()],
+        )
+    );
+}
+
+/// The card that the Undo of a Withdrawal gives back takes an Acceptance, also after the Undo of
+/// an earlier Rejection.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_acceptance_applies_after_the_undo_of_a_withdrawal() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    for (base, rejects) in [(0x0d20, false), (0x0d40, true)] {
+        let mut proposal = two_operation_proposal(&store, &admin, base).await;
+        let head = proposal_head_revision(&admin, &proposal.proposal_id).await;
+        let before = revision_copy(&admin, &head).await;
+        if rejects {
+            reject(&store, &admin, &proposal, &[0], base + 9).await;
+        }
+        withdraw(&store, &admin, &proposal, base + 10).await;
+        undo_source(&store, &admin, &mut proposal, base + 11).await;
+        if rejects {
+            undo_source(&store, &admin, &mut proposal, base + 12).await;
+        }
+        let opened = proposal_head_revision(&admin, &proposal.proposal_id).await;
+        assert_eq!(revision_copy(&admin, &opened).await, before);
+        accept(&store, &admin, &mut proposal, &[0, 1], base + 13).await;
+    }
+}
+
+/// The admission of a later version closes no Reversal Proposal (ADR 0139), so its card comes back.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_opens_a_rejected_reversal_proposal_of_a_replaced_answer() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let proposal = derivable_proposal(&store, &admin, /*base*/ 0x0d60).await;
+    run_without_foreign_keys(
+        &admin,
+        &format!(
+            "UPDATE storyos.proposals SET kind = 'reversal' WHERE proposal_id = '{}'",
+            proposal.proposal_id
+        ),
+    )
+    .await;
+    reject(&store, &admin, &proposal, &[0, 1], /*suffix*/ 0x0d69).await;
+    replace_source_run(&admin, &proposal).await;
+    compensated(&undo_latest(&store, &admin, &proposal, /*suffix*/ 0x0d6a).await);
+
+    assert_eq!(
+        operation_states(&admin, &proposal).await,
+        [PENDING, PENDING].map(str::to_owned)
+    );
 }
