@@ -87,7 +87,7 @@ impl CompensationAdapter for ProposalEditCompensation {
             command,
             sequences,
             source_sequence,
-            proposal_revision_id,
+            Some(proposal_revision_id),
         )
         .await
     }
@@ -120,14 +120,105 @@ pub(crate) fn proposal_receipt_payload(
     .collect()
 }
 
-/// Records the Compensation Author Action of a Proposal Compensation that appended
-/// `proposal_revision_id`.
+/// Appends `revision_id`, an open copy of the head `head_revision_id` with its Validation Receipt,
+/// so that an Acceptance applies to it as to the head. It changes no candidate, and its base is the
+/// one of `base_of_revision_id`.
+pub(crate) async fn append_head_copy(
+    client: &Client,
+    command: &UndoRequest,
+    proposal_id: &str,
+    head_revision_id: &str,
+    revision_id: &str,
+    base_of_revision_id: &str,
+) -> Result<(), ProjectCommandError> {
+    let owner = command.project_scope.owner_user_id.as_ref();
+    let project = command.project_scope.project_id.as_ref();
+    client
+        .execute(
+            "INSERT INTO storyos.proposal_revisions
+               (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
+                closure, candidate_text, base_authoritative_revision_id, parent_revision_id,
+                candidate_blocks)
+             SELECT head.owner_user_id, head.project_id, head.proposal_id, $5::text::uuid,
+                    head.generation, head.validation, 'open', head.candidate_text,
+                    base.base_authoritative_revision_id, head.revision_id, head.candidate_blocks
+               FROM storyos.proposal_revisions AS head
+               JOIN storyos.proposal_revisions AS base
+                 ON (base.owner_user_id, base.project_id, base.proposal_id) =
+                    (head.owner_user_id, head.project_id, head.proposal_id)
+                AND base.revision_id = $6::text::uuid
+              WHERE head.owner_user_id = $1::text::uuid AND head.project_id = $2::text::uuid
+                AND head.proposal_id = $3::text::uuid AND head.revision_id = $4::text::uuid",
+            &[
+                &owner,
+                &project,
+                &proposal_id,
+                &head_revision_id,
+                &revision_id,
+                &base_of_revision_id,
+            ],
+        )
+        .await
+        .map_err(undo_database_error)?;
+    client
+        .execute(
+            "INSERT INTO storyos.validation_receipts
+               (owner_user_id, project_id, validation_receipt_id, proposal_id,
+                proposal_revision_id, result, base_authoritative_revision_id,
+                manuscript_block_id, candidate_text, reservation_state)
+             SELECT receipt.owner_user_id, receipt.project_id, $6::text::uuid, receipt.proposal_id,
+                    copy.revision_id, receipt.result, copy.base_authoritative_revision_id,
+                    receipt.manuscript_block_id, receipt.candidate_text, 'unresolved'
+               FROM storyos.validation_receipts AS receipt
+               JOIN storyos.proposal_revisions AS copy
+                 ON (copy.owner_user_id, copy.project_id, copy.proposal_id,
+                     copy.parent_revision_id) =
+                    (receipt.owner_user_id, receipt.project_id, receipt.proposal_id,
+                     receipt.proposal_revision_id)
+                AND copy.revision_id = $5::text::uuid
+              WHERE receipt.owner_user_id = $1::text::uuid AND receipt.project_id = $2::text::uuid
+                AND receipt.proposal_id = $3::text::uuid
+                AND receipt.proposal_revision_id = $4::text::uuid",
+            &[
+                &owner,
+                &project,
+                &proposal_id,
+                &head_revision_id,
+                &revision_id,
+                &Uuid::now_v7().to_string(),
+            ],
+        )
+        .await
+        .map_err(undo_database_error)?;
+    let moved = client
+        .execute(
+            "UPDATE storyos.proposal_heads SET current_revision_id = $5::text::uuid
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND proposal_id = $3::text::uuid AND current_revision_id = $4::text::uuid",
+            &[
+                &owner,
+                &project,
+                &proposal_id,
+                &head_revision_id,
+                &revision_id,
+            ],
+        )
+        .await
+        .map_err(undo_database_error)?;
+    if moved != 1 {
+        return Err(ProjectCommandError::BindingConflict);
+    }
+    Ok(())
+}
+
+/// Records the Compensation Author Action of a Proposal Compensation. `proposal_revision_id` is the
+/// Revision that it appended.
 pub(crate) async fn settle_proposal_compensation(
     client: &Client,
     command: &UndoRequest,
     sequences: CompensationAction,
     source_sequence: u64,
-    proposal_revision_id: String,
+    proposal_revision_id: Option<String>,
 ) -> Result<UndoRecords, ProjectCommandError> {
     insert_author_action(
         client,
@@ -139,7 +230,7 @@ pub(crate) async fn settle_proposal_compensation(
     )
     .await?;
     Ok(UndoRecords::Proposal {
-        proposal_revision_id: Some(proposal_revision_id),
+        proposal_revision_id,
         project_activity_position: sequences.project_activity_position,
     })
 }

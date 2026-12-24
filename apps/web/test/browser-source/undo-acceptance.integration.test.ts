@@ -658,16 +658,23 @@ it("exports after the undo", async () => {
   await expect.poll(() => exported[0]).toBe(OLD);
 });
 
-it("shows no earlier text at ⌘Z when a 拒绝 came after the 接受", async () => {
+it("takes a 拒绝 back through the Server at ⌘Z, and the 接受 before it at the next one", async () => {
   const workspace = await start({ ...TWO, bundle_policy: "independent" });
   await click("[data-proposal-accept]");
   await expect.poll(() => [cards(), body(workspace), workspace.saveState(), workspace.shown().editable])
     .toEqual([[OTHER_PART.operation_id], NEW, "saved", true]);
   await click("[data-proposal-reject]");
   await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
+  workspace.server.holdAnswer(UNDO);
   expect(await frameOfUndo(() => [body(workspace), cards()])).toEqual([NEW, []]);
-  await expect.poll(() => workspace.shown().alert).toBe("无法继续撤销：更早的操作不能撤销。");
-  expect([body(workspace), cards()]).toEqual([NEW, []]);
+  await heldUndo(workspace);
+  await expect.poll(() => workspace.footer()).toBe("正在撤销…");
+  workspace.server.release(UNDO);
+  await expect.poll(() => [body(workspace), cards(), buttons(), workspace.saveState(), workspace.footer()])
+    .toEqual([NEW, [OTHER_PART.operation_id], READY, "saved", ""]);
+  await undo();
+  await expect.poll(() => [body(workspace), cards(), workspace.saveState(), workspace.shown().alert])
+    .toEqual([OLD, TWO_PARTS, "saved", undefined]);
 });
 
 /** Accepts the two parts of an independent Proposal, after a letter in the third paragraph. */

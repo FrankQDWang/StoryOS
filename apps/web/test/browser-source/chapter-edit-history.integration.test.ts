@@ -604,7 +604,7 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
     await renameB(workspace);
     workspace.server.act("tree", () => { workspace.server.texts[CHAPTER_B]!.title = "Chapter B?"; });
   }, ["Chapter B?", "Chapter B", "Base"]],
-  ["a Rejection after a rename", async (workspace) => {
+  ["a Barrier after a rename", async (workspace) => {
     await typed(workspace, 0, "a");
     await renameB(workspace);
     workspace.server.act("barrier");
@@ -636,9 +636,9 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
     await expect.poll(() => [workspace.saveState(), workspace.footer()]).toEqual(["saved", ""]);
   }
   expect(presses).toEqual(expected);
-  // Only an act of the Server needs an Author Undo. A Rejection refuses the one for the rename before it.
+  // Only an act of the Server needs an Author Undo. A Barrier refuses the one for the rename before it.
   expect(count(workspace, UNDO)).toBe(expected.filter((shown) => shown.startsWith("Chapter")).length
-    + (_name === "a Rejection after a rename" ? 1 : 0));
+    + (_name === "a Barrier after a rename" ? 1 : 0));
 });
 
 it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
@@ -1056,7 +1056,7 @@ it("keeps a rename and the letter before it while a redo in another Chapter is i
   await expect.poll(() => [workspace.server.texts[CHAPTER_B]!.body, workspace.saveState()]).toEqual([text, "saved"]);
 });
 
-it.each([true, false])("passes over a Rejection of another Chapter as over one of its own, with a letter to take back: %s", async (
+it.each([true, false])("names the Chapter of a later Rejection and changes nothing, with a letter to take back: %s", async (
   letter) => {
   const workspace = await start();
   await openChapter(workspace, CHAPTER_B, "Chapter B");
@@ -1075,8 +1075,8 @@ it.each([true, false])("passes over a Rejection of another Chapter as over one o
   await openChapter(workspace, CHAPTER_B, letter ? "Chapter B!" : "Chapter B");
   await undo();
   await expect.poll(() => [body(workspace), workspace.shown().alert, workspace.footer(), workspace.saveState()])
-    .toEqual([text, letter ? undefined : "无法继续撤销：更早的操作不能撤销。", "", "saved"]);
-  expect(count(workspace, UNDO)).toBe(1);
+    .toEqual([letter ? `${text}z` : text, laterIn("Chapter A"), "", "saved"]);
+  expect(count(workspace, UNDO)).toBe(0);
 });
 
 it("does a press of ⌘Z that came during an Author Undo after the first one passed over an act", async () => {
@@ -1629,7 +1629,7 @@ it.each(["after", "before"])("has a rename between two letters in its place when
   expect(count(workspace, UNDO)).toBe(1);
 });
 
-it("sends one Author Undo for two renames before a Rejection", async () => {
+it("sends one Author Undo for two renames before a Barrier", async () => {
   const workspace = await start();
   await renameB(workspace);
   await clickRenameB();
@@ -1683,9 +1683,8 @@ it("keeps the step for a paragraph with an open candidate, and changes no text t
   await undo();
   expect(body(workspace)).toContain("Basex\n");
   await expect.poll(() => document.querySelector(".block-proposal")?.textContent).toContain("请先接受或拒绝。");
-  // No Author Undo takes a Rejection back, so the key goes on to the text.
   await click("[data-proposal-reject]");
-  await expect.poll(() => [cards(), workspace.saveState()]).toEqual([[], "saved"]);
+  await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
   await undo();
   await saved(workspace, "Base\nSecond\nThird");
   expect(count(workspace, UNDO)).toBe(0);

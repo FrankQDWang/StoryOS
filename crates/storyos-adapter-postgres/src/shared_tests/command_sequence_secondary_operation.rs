@@ -20,6 +20,7 @@ pub(crate) const SECONDARY_TEXT: &str = "Secondary candidate";
 
 /// A new Project whose Chapter B has two Blocks, and one valid Proposal with one pending
 /// Operation for each Block. The Block of the Proposal is the first Block.
+#[derive(Clone)]
 pub(crate) struct TwoOperationProposal {
     pub(crate) scope: ProjectScope,
     pub(crate) editor_session_id: String,
