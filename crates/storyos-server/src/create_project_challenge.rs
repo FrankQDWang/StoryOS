@@ -194,3 +194,7 @@ fn digest_value(stored: &str) -> Result<contracts::DigestValue, ApiError> {
         })
         .ok_or_else(challenge_store_unavailable)
 }
+
+#[cfg(test)]
+#[path = "create_project_challenge_tests.rs"]
+mod tests;

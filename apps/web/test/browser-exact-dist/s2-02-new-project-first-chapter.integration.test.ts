@@ -78,7 +78,7 @@ it("⌘Z in a new Project that the author did not touch changes nothing", async 
   const frontier = root.querySelector("[data-save-state]")?.getAttribute("data-author-undo-frontier");
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await new Promise((resolve) => setTimeout(resolve, 1_500));
-  expect([frontier ?? null, shown()]).toEqual([null, untouched]);
+  expect([frontier, shown()]).toEqual(["", untouched]);
   root.querySelector<HTMLButtonElement>("[data-manuscript-more]")!.click();
   await expect.poll(() => [...root.ownerDocument.querySelectorAll<HTMLButtonElement>("[data-manuscript-menu] button")]
     .map((row) => row.disabled)).toEqual([true, true]);

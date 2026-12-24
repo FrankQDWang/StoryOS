@@ -64,10 +64,10 @@ beforeAll(async () => {
 });
 
 // The first Volume and Chapter come with Create Project, so the page sends no second command (ADR 0156).
-it.each([
-  { with: "no Volume", volumes: [] },
-  { with: "a Volume", volumes: ["另一卷"] },
-])("asks for the first Chapter with the Project, and shows a Project with $with and no Chapter as it is", async ({ volumes }) => {
+it.each<[string, string[]]>([
+  ["no Volume", []],
+  ["a Volume", ["另一卷"]],
+])("asks for the first Chapter with the Project, and shows a Project with %s and no Chapter as it is", async (_name, volumes) => {
   const server = fakeServer(volumes);
   document.body.innerHTML = '<main id="app"></main>';
   // The new Project opens at its address in the page of the test, so the test restores its address.
