@@ -1117,6 +1117,6 @@ it("takes over no partition of other revisions, and keeps its scan rows at a rel
   const taken = await takeStoredSession(journal, SESSION, `${OWNER}:${PROJECT}:${SESSION}:`, other);
   journal.close();
 
-  expect({ chosen, taken, stored: await stored() }).toEqual({ chosen: undefined, taken: undefined,
-    stored: { texts: [["closed", "Base!?"]], marks: scanned(CLOSED), seen: [CLOSED] } });
+  expect({ chosen, taken, stored: await stored() }).toEqual({ chosen: undefined,
+    taken: { next: undefined, listed: false }, stored: { texts: [["closed", "Base!?"]], marks: scanned(CLOSED), seen: [CLOSED] } });
 });

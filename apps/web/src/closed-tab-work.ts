@@ -289,16 +289,18 @@ export async function endSessionCopy(database: IDBDatabase, storedPartitionId: s
  * `left` gives its own next Session at the next call.
  */
 export async function takeStoredSession(database: IDBDatabase, editorSessionId: string, partitionPrefix: string,
-  revisions: ClientRevisions): Promise<string | "unavailable" | undefined> {
+  revisions: ClientRevisions): Promise<{ next?: string | undefined; listed: boolean }> {
   const transaction = database.transaction("metadata", "readwrite");
   const metadata = transaction.objectStore("metadata");
   const [marks, transfer] = await Promise.all([requestResult(metadata.getAll(IDBKeyRange.bound(
     partitionMarkKey(partitionPrefix), `${partitionMarkKey(partitionPrefix)}\uffff`))) as
     Promise<{ key: string; value: PartitionMark }[]>, sessionTransferTarget(metadata, editorSessionId)]);
+  let listed = false;
   for (const mark of marks) {
     // A partition of other revisions is not the partition that this client opens, so its rows stay.
     if (mark.value.by !== "scanned" || !ownPartition(mark.key.slice(MARK_PREFIX.length), revisions)) continue;
     const rows = `${recoveryPrefix}${mark.key.slice(MARK_PREFIX.length)}:earlier_journal`;
+    listed = true;
     metadata.delete(mark.key);
     metadata.delete(IDBKeyRange.bound(rows, `${rows}\uffff`));
   }
@@ -311,5 +313,5 @@ export async function takeStoredSession(database: IDBDatabase, editorSessionId: 
       ? left.to.editor_session_id : "unavailable";
   }
   await transactionResult(transaction);
-  return next;
+  return { next, listed };
 }

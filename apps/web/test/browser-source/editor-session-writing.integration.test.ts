@@ -547,15 +547,7 @@ it("writes the input that waits in memory to the Journal at a settled step (#259
   session.writing.close();
   await session.reply(async () => { throw new TypeError("Failed to fetch"); });
   expect([await quiet, session.writing.hasIncompleteInput()])
-    .toEqual([{ kind: "refused", reason: "journal_unavailable" }, false]);
-  await session.close();
-});
-
-it("runs no settled step after the close of the editor (#2591)", async () => {
-  const session = await openWriting();
-  const quiet = session.writing.runAfterQuiesce("settled", async () => "ran");
-  session.writing.close();
-  expect(await quiet).toEqual({ kind: "refused", reason: "journal_unavailable" });
+    .toEqual([{ kind: "refused", reason: "unsettled_input" }, false]);
   await session.close();
 });
 

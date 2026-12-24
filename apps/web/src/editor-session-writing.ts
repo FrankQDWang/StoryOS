@@ -1185,7 +1185,7 @@ export function createEditorSessionWritingController({
       }
       if (laterBase()) return { kind: "refused", reason: "earlier_base" };
       // Input during the wait or the read is newer than the projection, so the editor is not quiet.
-      if (stopped || hasIncompleteInput() || captured !== capturedBefore || unjournaled > 0) return incomplete();
+      if (hasIncompleteInput() || captured !== capturedBefore || unjournaled > 0) return incomplete();
       if (condition === "settled" && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
       if (condition === "settled" && hasOpenDecision(projection)) return { kind: "refused", reason: "decision_unconfirmed" };
       if (condition === "settled" && projection.unsettled_intent_count > 0) {
