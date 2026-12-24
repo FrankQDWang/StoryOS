@@ -74,7 +74,7 @@ export async function sha256(body: string): Promise<string> {
 export function revisionOf(text: Text) {
   return text.blocks === undefined ? chapterRevision(text.revision, text.body, undefined, text.firstLine)
     : { revision_id: text.revision,
-    body: text.body, blocks: text.blocks.map((block) => ({ manuscript_block_id: block.manuscript_block_id, block_kind: "paragraph" as const, ...block })) };
+    body: text.body, blocks: text.blocks.map(({ manuscript_block_id, ...rest }) => ({ manuscript_block_id, block_kind: "paragraph" as const, ...rest })) };
 }
 
 /** A search match as the Server gives it, with no text before and after the match unless `sides` gives it. */
