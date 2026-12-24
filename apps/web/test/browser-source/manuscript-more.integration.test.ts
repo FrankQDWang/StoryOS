@@ -246,7 +246,7 @@ it("has 撤销 for a save from before the load, and not for an undo of the page"
   await shows(false, true);
   await workspace.reload();
   await shows(true, false);
-  // The undo of a first line is no Compensation, so the page has no way back past it.
+  // Another action is between the edit and its undo, so the undo is no Compensation and the page has no way back past it.
   await userEvent.keyboard("{Escape}");
   await applyTrustedInput({ operation: "click_block_start", block: 0 });
   await userEvent.keyboard("{Backspace}");
@@ -254,7 +254,7 @@ it("has 撤销 for a save from before the load, and not for an undo of the page"
     .toEqual(["flush", "saved"]);
   await choose("undo");
   await expect.poll(() => [workspace.server.texts[CHAPTER]!.blocks![0]!.first_line, workspace.saveState()])
-    .toEqual(["indented", "saved"]);
+    .toEqual([undefined, "saved"]);
   await shows(false, true);
   // The action has no way back in each Chapter, so the row of another Chapter is disabled too.
   await userEvent.keyboard("{Escape}");
