@@ -46,8 +46,8 @@ import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard } from "./selection-card.tsx";
 import type { HistoryControls } from "./manuscript-more.tsx";
-import { HISTORY_MOVE, candidateText, changedEnd, moveHistory, nextMove, selectedPlaces, type ChapterEditHistory, type HistoryEdit,
-  type HistoryMove, type InputMark, type Selected } from "./chapter-edit-history.ts";
+import { HISTORY_MOVE, candidateText, changedEnd, moveHistory, nextMove, selectedPlaces, undoClock,
+  type ChapterEditHistory, type HistoryEdit, type HistoryMove, type InputMark, type Selected } from "./chapter-edit-history.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import {
@@ -215,9 +215,9 @@ export function ManuscriptEditor({
   const crossingCompositionRef = useRef<{ from: number; to: number; anchor: number; head: number } | undefined>(undefined);
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
   const candidateCompositionStartRef = useRef<ProseMirrorNode | null>(null);
-  /** The document and the selection at the start of the open composition. */
-  const compositionStartRef = useRef<{ doc: ProseMirrorNode; from: number; to: number; anchor: number; head: number }
-    | undefined>(undefined);
+  /** The document, the selection, and the time at the start of the open composition. */
+  const compositionStartRef = useRef<{ doc: ProseMirrorNode; from: number; to: number; anchor: number; head: number;
+    at: number } | undefined>(undefined);
   const candidateCompositionBlockedRef = useRef(false);
   // The reason of the latest refused input at each open candidate (ADR 0125), by `proposalId:operationId`, for its card.
   const [refusedCards, setRefusedCards] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -809,7 +809,7 @@ export function ManuscriptEditor({
       // The editor reads the selection of the page after the start of the composition (#2019).
       const made = pageSelection(editor.view) ?? editor.state.selection;
       const { from, to, anchor, head } = made;
-      compositionStartRef.current = { doc, from, to, anchor, head };
+      compositionStartRef.current = { doc, from, to, anchor, head, at: undoClock.now() };
       composingRef.current = true;
       sink.setComposing(true);
       const { parent } = made.$from;
@@ -847,7 +847,8 @@ export function ManuscriptEditor({
       const start = compositionStartRef.current;
       selectedRef.current = selectedPlaces(editor.state.doc, editor.state.selection);
       historyRef.current?.record({ ...edit, mark, run: true, selectedAfter: selectedRef.current,
-        selectedBefore: start === undefined ? undefined : selectedPlaces(start.doc, start) }, commandRunsRef.current?.());
+        selectedBefore: start === undefined ? undefined : selectedPlaces(start.doc, start) }, commandRunsRef.current?.(),
+      start?.at);
       return mark;
     };
     const onCompositionEnd = (event: CompositionEvent): void => {

@@ -3,7 +3,8 @@ import { userEvent } from "vitest/browser";
 
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { withCards, type View } from "./card-button-harness.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, UNDO, authorWaits, openProposals, openWorkspace }
+  from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, RECOVERY, ROUTES, SECOND, THIRD, TWO, cards, click, lostAnswer, reroute, suggest, useDecisionPage, type Workspace }
   from "./decision-page.ts";
 import { BLOCK, CHAPTER, projectUpdatedEvent } from "./scenario.ts";
@@ -301,6 +302,74 @@ it.each<[string, [string[], string][]]>([
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
   workspace.server.release(AUTHOR_EDITS);
   await saved(workspace, `Base${parts[0]![1]}\nSecond\nThird`);
+});
+
+const letters = (text: string) => userEvent.keyboard(text);
+/** A composition of `text` after `from` letters, with a choice of `choice` milliseconds in the list of the input method. */
+const chosen = async (marks: readonly string[], text: string, from: number, choice: number) => {
+  let last = from;
+  for (const item of marks) { await mark(item, from, last); last = from + item.length; }
+  authorWaits(choice);
+  await applyTrustedInput({ operation: "insert_text", text });
+};
+// Issue 2595: a pause of more than 500 ms between two inputs ends a step. `shown` has the text after each ⌘Z, and ⇧⌘Z
+// gives the same texts in the other direction.
+it.each<[string, () => Promise<unknown>, string[]]>([
+  ["two groups of letters with a pause", async () => { await letters("ab"); authorWaits(); await letters("cd"); },
+    ["Baseab", "Base"]],
+  ["letters with no pause", () => letters("abcd"), ["Base"]],
+  ["letters with 500 ms between them", async () => {
+    await letters("a"); authorWaits(500); await letters("b"); authorWaits(500); await letters("c");
+  }, ["Base"]],
+  ["a composition with a long choice after a letter", async () => {
+    await letters("a"); await chosen(["n", "ni"], "你", 5, 5000);
+  }, ["Base"]],
+  ["two compositions with long choices and no pause between them", async () => {
+    await chosen(["n", "ni"], "你", 4, 5000); await chosen(["h", "hao"], "好", 5, 5000);
+  }, ["Base"]],
+  ["two compositions with a pause between them", async () => {
+    await chosen(["n", "ni"], "你", 4, 0); authorWaits(); await chosen(["h", "hao"], "好", 5, 0);
+  }, ["Base你", "Base"]],
+  ["a letter after a cancelled composition that took a long time", async () => {
+    await letters("a"); await mark("n", 5, 5); authorWaits(); await applyImeComposition({ operation: "cancel" }); await letters("b");
+  }, ["Basea", "Base"]],
+  ["a letter, a pause, and its deletion", async () => { await letters("a"); authorWaits(); await letters("{Backspace}"); },
+    ["Basea", "Base"]],
+])("has a step for each run with no pause: %s", async (_name, act, shown) => {
+  const workspace = await start();
+  await end(0);
+  await act();
+  const first = () => body(workspace).split("\n")[0]!;
+  const last = first();
+  const seen: string[] = [];
+  for (const _step of shown) { await undo(); seen.push(first()); }
+  expect(seen).toEqual(shown);
+  for (const text of [...shown.slice(0, -1).reverse(), last]) { await redo(); expect(first()).toBe(text); }
+  await saved(workspace, `${last}\nSecond\nThird`);
+  expect(count(workspace, UNDO)).toBe(0);
+});
+
+it("takes two runs of one save and the rename before them back, each with its own press", async () => {
+  const workspace = await start();
+  await renameB(workspace);
+  workspace.server.holdAnswer(AUTHOR_EDITS);
+  await end(0);
+  await letters("a");
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  authorWaits();
+  await letters("b");
+  authorWaits();
+  await letters("c");
+  workspace.server.release(AUTHOR_EDITS);
+  await saved(workspace, "Baseabc\nSecond\nThird");
+  expect(workspace.server.editRequests.length).toBe(2);
+  for (const text of ["Baseab", "Basea", "Base"]) {
+    await undo();
+    await saved(workspace, `${text}\nSecond\nThird`);
+  }
+  // The first undo is in the middle of a save, so it names nothing (ADR 0150).
+  expect(names(workspace, 2)).toEqual([undefined, "3", "2"]);
+  await reachesRename(workspace);
 });
 
 it("leaves the keys to the input method during a composition", async () => {
@@ -1219,6 +1288,12 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[], (string |
     await userEvent.keyboard("{End}y{Enter}");
     await expect.poll(() => [workspace.server.editRequests.length, workspace.saveState()]).toEqual([2, "saved"]);
   }, ["First new.y", "First new.", "Chapter B"], [undefined, "3"]],
+  ["two runs with a pause between them", async (workspace) => {
+    await typeInPart(workspace, 0, "y");
+    authorWaits();
+    await userEvent.keyboard("z");
+    await expect.poll(() => [workspace.server.editRequests.length, workspace.saveState()]).toEqual([3, "saved"]);
+  }, ["First new.y", "First new.", "Chapter B"], ["4", "3"]],
   ["a redo", async (workspace) => {
     await typeInPart(workspace, 0, "y");
     await undo();

@@ -15,6 +15,11 @@ type Blocks = readonly ManuscriptParagraph[];
 type Place = { readonly owner: string; readonly offset: number };
 export type Selected = { readonly anchor: Place; readonly head: Place } | undefined;
 
+/** A longer pause between two inputs ends a run of typing, as in `prosemirror-history`. */
+export const UNDO_STEP_PAUSE_MS = 500;
+/** The clock of the pauses, in milliseconds. A test can put its own `now` here. */
+export const undoClock = { now: () => performance.now() };
+
 export type HistoryMove = "undo" | "redo";
 /** One input of the author, from the editor to its save. The save gives it its place among the actions of the Server. */
 export interface InputMark {
@@ -138,6 +143,8 @@ export class ChapterEditHistory {
   #undo: HistoryStep[] = [];
   #redo: HistoryStep[] = [];
   #runs = false;
+  /** The end of the latest input. */
+  #endedAt = 0;
   readonly #acts: ServerActs;
   readonly #chapterId: string | undefined;
 
@@ -175,12 +182,15 @@ export class ChapterEditHistory {
   }
 
   /**
-   * A run of typing with no other act between its inputs is one step, for each input method. While a command runs, the
-   * Server can take it between two saves, so a step then has the inputs of one save.
+   * A run of typing with no other act and no pause between its inputs is one step, for each input method. A composition
+   * is one input from `startedAt` to now, so its length is no pause. While a command runs, the Server can take it between
+   * two saves, so a step then has the inputs of one save.
    */
-  record(edit: HistoryEdit, commandRuns = false): void {
+  record(edit: HistoryEdit, commandRuns = false, startedAt = undoClock.now()): void {
     const last = this.#undo.at(-1);
-    const joins = this.#runs && edit.run && last !== undefined && last.candidate === edit.candidate
+    const paused = startedAt - this.#endedAt > UNDO_STEP_PAUSE_MS;
+    this.#endedAt = undoClock.now();
+    const joins = this.#runs && !paused && edit.run && last !== undefined && last.candidate === edit.candidate
       && !(commandRuns && last.mark.after !== undefined)
       && sameSelection(last.selectedAfter, edit.selectedBefore);
     const start = joins ? replaced(edit.before, indexIn(edit.before, last.anchor, last.after), last.after, last.before)
