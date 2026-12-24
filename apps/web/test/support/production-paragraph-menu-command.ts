@@ -193,9 +193,9 @@ export async function verifyProductionCandidateInput(context: BrowserContext, or
 }
 
 /**
- * A letter in the Chapter, a letter in a candidate and its undo, a reload, and a letter in the candidate and its
- * deletion, with the real Server (ADR 0154). The next ⌘Z takes the letter of the Chapter back, and no letter comes back
- * in the candidate.
+ * A letter in the Chapter, a letter in a candidate and its undo, a reload, and a letter in the candidate, a pause, and
+ * its deletion, with the real Server (ADR 0154). ⌘Z gives the letter back, the next one takes it away, and the third one
+ * takes the letter of the Chapter back.
  */
 export async function verifyProductionCandidateUndo(context: BrowserContext, origin: string) {
   const { page, edits, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Candidate undo",
@@ -225,11 +225,17 @@ export async function verifyProductionCandidateUndo(context: BrowserContext, ori
   await page.keyboard.press("End");
   await page.keyboard.type("z");
   await saved(4, `${text}z`);
+  // This pause ends the undo step of the letter on each host (ADR 0151).
+  await page.waitForTimeout(600);
   await page.keyboard.press("Backspace");
   await saved(5, text);
   await page.keyboard.press("ControlOrMeta+z");
+  await saved(6, `${text}z`);
+  await page.keyboard.press("ControlOrMeta+z");
+  await saved(7, text);
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(chapterBlocks).toEqual(TEXTS);
-  await saved(6, text);
+  await saved(7, text);
   expect(await blocks.allTextContents()).toEqual(TEXTS);
   const sent = (edits as { request: { compensated_source_sequence?: string }; body: ApplyAuthorEditResponse | null }[])
     .map(({ request, body }) => ({ names: request.compensated_source_sequence, kind: body?.effect.kind,
@@ -237,7 +243,7 @@ export async function verifyProductionCandidateUndo(context: BrowserContext, ori
         ? body.effect.author_action_sequence : undefined }));
   expect(sent.map(({ names, kind }) => [names, kind])).toEqual([[undefined, "authoritative_applied"],
     [undefined, "proposal_revised"], [sent[1]!.action, "proposal_revised"], [undefined, "proposal_revised"],
-    [undefined, "proposal_revised"], [sent[3]!.action, "proposal_revised"]]);
+    [undefined, "proposal_revised"], [sent[4]!.action, "proposal_revised"], [sent[3]!.action, "proposal_revised"]]);
   await page.close();
 }
 

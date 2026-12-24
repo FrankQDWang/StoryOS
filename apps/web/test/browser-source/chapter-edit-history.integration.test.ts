@@ -312,64 +312,107 @@ const chosen = async (marks: readonly string[], text: string, from: number, choi
   authorWaits(choice);
   await applyTrustedInput({ operation: "insert_text", text });
 };
-// Issue 2595: a pause of more than 500 ms between two inputs ends a step. `shown` has the text after each ⌘Z, and ⇧⌘Z
-// gives the same texts in the other direction.
-it.each<[string, () => Promise<unknown>, string[]]>([
-  ["two groups of letters with a pause", async () => { await letters("ab"); authorWaits(); await letters("cd"); },
-    ["Baseab", "Base"]],
-  ["letters with no pause", () => letters("abcd"), ["Base"]],
+/** A composition whose text the editor gets after its end. */
+const chosenLate = async (workspace: Workspace, text: string, choice: number) => {
+  workspace.editor().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+  authorWaits(choice);
+  workspace.editor().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: text }));
+  await applyTrustedInput({ operation: "insert_text", text });
+};
+// Issue 2595: a pause of more than 500 ms between two inputs ends a step. `shown` has the text of the input and then the
+// text after each ⌘Z, and ⇧⌘Z gives the same texts in the other direction.
+it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
+  ["two groups of letters with 501 ms between them", async () => { await letters("ab"); authorWaits(501); await letters("cd"); },
+    ["Baseabcd", "Baseab", "Base"]],
+  ["letters with no pause", () => letters("abcd"), ["Baseabcd", "Base"]],
   ["letters with 500 ms between them", async () => {
     await letters("a"); authorWaits(500); await letters("b"); authorWaits(500); await letters("c");
-  }, ["Base"]],
+  }, ["Baseabc", "Base"]],
   ["a composition with a long choice after a letter", async () => {
     await letters("a"); await chosen(["n", "ni"], "你", 5, 5000);
-  }, ["Base"]],
+  }, ["Basea你", "Base"]],
+  ["a composition with a long choice whose text comes after its end", async (workspace) => {
+    await letters("a"); authorWaits(100); await chosenLate(workspace, "你", 5000);
+  }, ["Basea你", "Base"]],
   ["two compositions with long choices and no pause between them", async () => {
     await chosen(["n", "ni"], "你", 4, 5000); await chosen(["h", "hao"], "好", 5, 5000);
-  }, ["Base"]],
+  }, ["Base你好", "Base"]],
   ["two compositions with a pause between them", async () => {
     await chosen(["n", "ni"], "你", 4, 0); authorWaits(); await chosen(["h", "hao"], "好", 5, 0);
-  }, ["Base你", "Base"]],
+  }, ["Base你好", "Base你", "Base"]],
   ["a letter after a cancelled composition that took a long time", async () => {
     await letters("a"); await mark("n", 5, 5); authorWaits(); await applyImeComposition({ operation: "cancel" }); await letters("b");
-  }, ["Basea", "Base"]],
+  }, ["Baseab", "Basea", "Base"]],
   ["a letter, a pause, and its deletion", async () => { await letters("a"); authorWaits(); await letters("{Backspace}"); },
-    ["Basea", "Base"]],
+    ["Base", "Basea", "Base"]],
 ])("has a step for each run with no pause: %s", async (_name, act, shown) => {
   const workspace = await start();
   await end(0);
-  await act();
+  await act(workspace);
   const first = () => body(workspace).split("\n")[0]!;
-  const last = first();
-  const seen: string[] = [];
-  for (const _step of shown) { await undo(); seen.push(first()); }
-  expect(seen).toEqual(shown);
-  for (const text of [...shown.slice(0, -1).reverse(), last]) { await redo(); expect(first()).toBe(text); }
-  await saved(workspace, `${last}\nSecond\nThird`);
+  const back = [first()];
+  for (const _step of shown.slice(1)) { await undo(); back.push(first()); }
+  expect(back).toEqual(shown);
+  const again: string[] = [];
+  for (const _step of shown.slice(1)) { await redo(); again.unshift(first()); }
+  expect(again).toEqual(shown.slice(0, -1));
+  await saved(workspace, `${shown[0]!}\nSecond\nThird`);
   expect(count(workspace, UNDO)).toBe(0);
 });
 
 it("takes two runs of one save and the rename before them back, each with its own press", async () => {
   const workspace = await start();
   await renameB(workspace);
-  workspace.server.holdAnswer(AUTHOR_EDITS);
-  await end(0);
-  await letters("a");
-  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await typed(workspace, 0, "a");
+  // The test ends the wait of each save, so the two runs are in one save on each host.
+  workspace.stopIdle();
+  const savedNow = async (text: string) => {
+    await expect.poll(() => { workspace.runIdle(); return [body(workspace), workspace.server.texts[CHAPTER]!.body, workspace.saveState()]; })
+      .toEqual([text, text, "saved"]);
+  };
   authorWaits();
   await letters("b");
   authorWaits();
   await letters("c");
-  workspace.server.release(AUTHOR_EDITS);
-  await saved(workspace, "Baseabc\nSecond\nThird");
+  await savedNow("Baseabc\nSecond\nThird");
   expect(workspace.server.editRequests.length).toBe(2);
   for (const text of ["Baseab", "Basea", "Base"]) {
     await undo();
-    await saved(workspace, `${text}\nSecond\nThird`);
+    await savedNow(`${text}\nSecond\nThird`);
   }
   // The first undo is in the middle of a save, so it names nothing (ADR 0150).
   expect(names(workspace, 2)).toEqual([undefined, "3", "2"]);
   await reachesRename(workspace);
+});
+
+it("gives a letter back that the author deleted after its save and a pause, and then reaches the rename below", async () => {
+  const workspace = await start();
+  await renameB(workspace);
+  await typed(workspace, 0, "a");
+  authorWaits();
+  await letters("{Backspace}");
+  await saved(workspace, "Base\nSecond\nThird");
+  await undo();
+  await saved(workspace, "Basea\nSecond\nThird");
+  await undo();
+  await saved(workspace, "Base\nSecond\nThird");
+  expect(names(workspace)).toEqual([undefined, undefined, "3", "2"]);
+  await reachesRename(workspace);
+});
+
+it("takes a rename and then the two runs before it back, and each save names its own run", async () => {
+  const workspace = await start();
+  await typed(workspace, 0, "ab");
+  authorWaits();
+  await letters("cd");
+  await saved(workspace, "Baseabcd\nSecond\nThird");
+  await renameB(workspace);
+  await reachesRename(workspace);
+  await undo();
+  await saved(workspace, "Baseab\nSecond\nThird");
+  await undo();
+  await saved(workspace, "Base\nSecond\nThird");
+  expect(names(workspace)).toEqual([undefined, undefined, "2", "1"]);
 });
 
 it("leaves the keys to the input method during a composition", async () => {
@@ -1288,6 +1331,12 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[], (string |
     await userEvent.keyboard("{End}y{Enter}");
     await expect.poll(() => [workspace.server.editRequests.length, workspace.saveState()]).toEqual([2, "saved"]);
   }, ["First new.y", "First new.", "Chapter B"], [undefined, "3"]],
+  ["a letter, its save, a pause, and its deletion", async (workspace) => {
+    await typeInPart(workspace, 0, "y");
+    authorWaits();
+    await userEvent.keyboard("{Backspace}");
+    await expect.poll(() => [texts()[0], workspace.server.editRequests.length, workspace.saveState()]).toEqual(["First new.", 3, "saved"]);
+  }, ["First new.y", "First new.", "Chapter B"], ["4", "3"]],
   ["two runs with a pause between them", async (workspace) => {
     await typeInPart(workspace, 0, "y");
     authorWaits();

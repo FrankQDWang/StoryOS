@@ -16,7 +16,7 @@ type Place = { readonly owner: string; readonly offset: number };
 export type Selected = { readonly anchor: Place; readonly head: Place } | undefined;
 
 /** A longer pause between two inputs ends a run of typing, as in `prosemirror-history`. */
-export const UNDO_STEP_PAUSE_MS = 500;
+const UNDO_STEP_PAUSE_MS = 500;
 /** The clock of the pauses, in milliseconds. A test can put its own `now` here. */
 export const undoClock = { now: () => performance.now() };
 

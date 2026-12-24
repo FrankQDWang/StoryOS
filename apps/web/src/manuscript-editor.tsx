@@ -218,6 +218,8 @@ export function ManuscriptEditor({
   /** The document, the selection, and the time at the start of the open composition. */
   const compositionStartRef = useRef<{ doc: ProseMirrorNode; from: number; to: number; anchor: number; head: number;
     at: number } | undefined>(undefined);
+  /** The start of a composition that ended with text and has no undo step yet: the editor can get the text later. */
+  const composedAtRef = useRef<number | undefined>(undefined);
   const candidateCompositionBlockedRef = useRef(false);
   // The reason of the latest refused input at each open candidate (ADR 0125), by `proposalId:operationId`, for its card.
   const [refusedCards, setRefusedCards] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -360,7 +362,8 @@ export function ManuscriptEditor({
       const mark = transaction.getMeta(HISTORY_MOVE) as InputMark | undefined ?? {};
       const record = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">, run: boolean) => {
         if (mark.move === undefined) historyRef.current?.record(
-          { ...edit, mark, selectedBefore, selectedAfter, run }, commandRunsRef.current?.());
+          { ...edit, mark, selectedBefore, selectedAfter, run }, commandRunsRef.current?.(), composedAtRef.current);
+        composedAtRef.current = undefined;
       };
       if (isStoryosHydrateTransaction(transaction) || !transaction.docChanged) {
         if (!current.view.composing && !composingRef.current) observedBlocksRef.current = nextBlocks;
@@ -845,6 +848,7 @@ export function ManuscriptEditor({
     const recordComposed = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">): InputMark => {
       const mark: InputMark = {};
       const start = compositionStartRef.current;
+      composedAtRef.current = undefined;
       selectedRef.current = selectedPlaces(editor.state.doc, editor.state.selection);
       historyRef.current?.record({ ...edit, mark, run: true, selectedAfter: selectedRef.current,
         selectedBefore: start === undefined ? undefined : selectedPlaces(start.doc, start) }, commandRunsRef.current?.(),
@@ -866,6 +870,7 @@ export function ManuscriptEditor({
         return;
       }
       sink.setComposing(false);
+      composedAtRef.current = event.data === "" ? undefined : compositionStartRef.current?.at;
       const candidateStart = candidateCompositionStartRef.current;
       candidateCompositionStartRef.current = null;
       candidateCompositionBlockedRef.current = false;

@@ -19,7 +19,7 @@ import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
-import { UNDO_STEP_PAUSE_MS, undoClock } from "../../src/chapter-edit-history.ts";
+import { undoClock } from "../../src/chapter-edit-history.ts";
 import { paragraphsEqual } from "../../src/manuscript-doc.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
@@ -921,7 +921,7 @@ export function useArrivalWorkspace() {
 }
 let authorTime = 0;
 /** The author waits this time before the next input. The default is a pause that ends an undo step. */
-export const authorWaits = (milliseconds = UNDO_STEP_PAUSE_MS + 1) => { authorTime += milliseconds; };
+export const authorWaits = (milliseconds = 501) => { authorTime += milliseconds; };
 
 /**
  * Opens the workspace of Chapter A with the writer at the address `path`. The stay timers of the pointer wait until the test runs them; each
