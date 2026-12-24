@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { act, createElement, useLayoutEffect, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
-import { freezeOneIntentSubmission } from "../../src/author-edit-submission.ts";
+import { freezeOneIntentSubmission, submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import { appendAuthorEdit } from "../../src/editor-session.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
@@ -14,7 +14,7 @@ import {
   openJournalAppendTestWorkspace,
   withDigestBudget,
 } from "./local-edit-journal-append-fixture.ts";
-import { BLOCK } from "./scenario.ts";
+import { BLOCK, createAppliedAuthorEditResponse, jsonResponse, requireDigestValue } from "./scenario.ts";
 
 it("returns the valid append projection without a second Journal reconstruction", async () => {
   const test = await openJournalAppendTestWorkspace();
@@ -90,6 +90,45 @@ it("keeps the first line of a first-line edit over the first line of the base af
       await test.close();
     }
   });
+
+it("recovers a first line that the author took away after a reload before the save, and sends it one time", async () => {
+  const test = await openJournalAppendTestWorkspace("flush");
+  try {
+    const base = test.workspace.session.base_snapshot.materialized_revision.blocks as ManuscriptParagraph[];
+    const { first_line: _flush, ...cleared } = base[0]!;
+    await appendAuthorEdit(test.workspace, { ...captureManuscriptChange(base, [cleared])!, inputOrigin: "set_first_line",
+      undoGroupId: "018f0000-0000-7001-8000-0000002586e1", createdAt: "2026-08-15T08:00:00.000Z" });
+    const reopened = await test.reopen();
+    const { blocks: rebuilt } = await rebuildPendingProjection(reopened);
+    const sent: unknown[] = [];
+    const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...session } = reopened.session;
+    const revision = { revision_id: "018f0000-0000-7001-8000-0000002586e2", body: "Base", blocks: [cleared] };
+    let commandDigest: ReturnType<typeof requireDigestValue> | undefined;
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      const request = JSON.parse(String(init?.body));
+      if (request.canonical_command_digest !== undefined) {
+        commandDigest = requireDigestValue(request.canonical_command_digest, "command digest");
+        return jsonResponse({ nonce: "a".repeat(64), expires_at: "2099-08-13T08:05:00.000Z",
+          limit_profile_revision: "storyos.foundation.absolute.v1" });
+      }
+      sent.push(request.author_edit_units.map((unit: { normalized_primitives: unknown }) => unit.normalized_primitives));
+      const answer = createAppliedAuthorEditResponse({ request, body: revision.body, blocks: [cleared],
+        authoritativeRevisionId: revision.revision_id, commandDigest: commandDigest!,
+        idempotencyKey: new Headers(init?.headers).get("idempotency-key") ?? "" });
+      return jsonResponse({ ...answer, effect: { ...answer.effect, authoritative_revision: revision },
+        schema_id: "storyos.command.apply-author-edit.response.v3", editor_session_state: { ...session, base_snapshot: {
+          ...session.base_snapshot, snapshot_id: "018f0000-0000-7001-8000-0000002586e3", project_activity_position: "1",
+          authoritative_head_revision_id: revision.revision_id, materialized_revision: revision } } });
+    };
+    const saved = await submitOnePendingAuthorEdit({ workspace: reopened, baseUrl: location.origin, fetchImpl });
+    expect({ rebuilt, sent, state: saved.save_state, unsettled: saved.unsettled_intent_count, blocks: saved.blocks })
+      .toEqual({ rebuilt: [cleared], sent: [[[{ kind: "set_first_line", manuscript_block_id: BLOCK }]]],
+        state: "saved", unsettled: 0, blocks: [cleared] });
+    expect("first_line" in rebuilt[0]!).toBe(false);
+  } finally {
+    await test.close();
+  }
+});
 
 // #2382: a paste of a line break and a line at the end of the paragraph keeps the text of the first Block.
 it("stores a paste that makes a new paragraph after the text of a paragraph as one record, and rebuilds it after a "

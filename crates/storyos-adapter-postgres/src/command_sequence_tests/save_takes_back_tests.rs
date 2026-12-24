@@ -8,7 +8,8 @@ use storyos_application::{
     UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, UpdateChapterInput, VolumeId,
 };
 use storyos_core::{
-    AuthorEditPrimitive, FirstLine, TransitionOutcome, UndoLatestAuthorActionUnavailable,
+    AuthorEditPrimitive, AuthorEditUnit, FirstLine, TransitionOutcome,
+    UndoLatestAuthorActionUnavailable,
 };
 use uuid::Uuid;
 
@@ -128,6 +129,28 @@ impl<'a> Page<'a> {
         (from, to, text): (u32, u32, &str),
         named: Option<u64>,
     ) -> ApplyAuthorEditCommand {
+        self.command_of(text, named, |unit| {
+            let selection = &mut unit.selection_snapshot;
+            (selection.from, selection.to) = (from, to);
+            if let AuthorEditPrimitive::ReplaceBlockSelection {
+                from: start,
+                to: end,
+                ..
+            } = &mut unit.normalized_primitives[0]
+            {
+                (*start, *end) = (from, to);
+            }
+        })
+        .await
+    }
+
+    /// The save of `text` at the start of the Block of the page, after `adjust`.
+    async fn command_of(
+        &mut self,
+        text: &str,
+        named: Option<u64>,
+        adjust: impl FnOnce(&mut AuthorEditUnit),
+    ) -> ApplyAuthorEditCommand {
         self.saves += 1;
         let id = || Uuid::now_v7().to_string();
         let suffix = format!("{:04x}", block_suffix(self.base, self.last_offset.into()));
@@ -152,20 +175,18 @@ impl<'a> Page<'a> {
             command.undo_group_id = id();
             command.completed_intent_record_id = id();
             command.compensated_source_sequence = named;
-            let selection = &mut command.author_edit_units[0].selection_snapshot;
-            (selection.from, selection.to) = (from, to);
-            if let AuthorEditPrimitive::ReplaceBlockSelection {
-                manuscript_block_id,
-                from: start,
-                to: end,
-                ..
-            } = &mut command.author_edit_units[0].normalized_primitives[0]
+            let unit = &mut command.author_edit_units[0];
+            if let (
+                Some(block_id),
+                AuthorEditPrimitive::ReplaceBlockSelection {
+                    manuscript_block_id,
+                    ..
+                },
+            ) = (&self.block_id, &mut unit.normalized_primitives[0])
             {
-                if let Some(block_id) = &self.block_id {
-                    manuscript_block_id.clone_from(block_id);
-                }
-                (*start, *end) = (from, to);
+                manuscript_block_id.clone_from(block_id);
             }
+            adjust(unit);
         })
         .await
     }
@@ -184,19 +205,22 @@ impl<'a> Page<'a> {
         first_line: Option<FirstLine>,
         named: Option<u64>,
     ) -> (u64, Option<u64>) {
-        let mut command = self.save_command((0, 0, ""), named).await;
-        let primitive = &mut command.author_edit_units[0].normalized_primitives[0];
-        let AuthorEditPrimitive::ReplaceBlockSelection {
-            manuscript_block_id,
-            ..
-        } = primitive
-        else {
-            panic!("the save must name a Block, got {primitive:?}");
-        };
-        *primitive = AuthorEditPrimitive::SetFirstLine {
-            manuscript_block_id: std::mem::take(manuscript_block_id),
-            first_line,
-        };
+        let command = self
+            .command_of("", named, |unit| {
+                let primitive = &mut unit.normalized_primitives[0];
+                let AuthorEditPrimitive::ReplaceBlockSelection {
+                    manuscript_block_id,
+                    ..
+                } = primitive
+                else {
+                    panic!("the save must name a Block, got {primitive:?}");
+                };
+                *primitive = AuthorEditPrimitive::SetFirstLine {
+                    manuscript_block_id: std::mem::take(manuscript_block_id),
+                    first_line,
+                };
+            })
+            .await;
         let settled = self.store.apply_author_edit(&command).await.unwrap();
         self.saved(&settled)
     }

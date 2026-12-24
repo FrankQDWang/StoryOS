@@ -112,8 +112,7 @@ pub enum AuthorEditPrimitive {
     },
     SetFirstLine {
         manuscript_block_id: String,
-        // With no value, the paragraph follows the default of the Project again. The field can be absent, but its value
-        // cannot be null.
+        // With no value, the paragraph follows the default of the Project again. A null is refused.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
