@@ -825,7 +825,7 @@ export function createEditorSessionWritingController({
   };
 
   /**
-   * A letter and its deletion are two open actions, and the page has no step for them. Before an Author Undo, one save
+   * A letter and its deletion with no pause between them are two open actions, and the page has no step for them. Before an Author Undo, one save
    * with no change takes each such pair of the Chapter and of each candidate back, the latest first, so that the Undo
    * reaches the action before them. The Server refuses a save that names a Block with an open candidate (ADR 0125), so a
    * save of the Chapter names a free Block. Gives false when it has none. A pair from before `act` stays, because ⌘Z

@@ -122,7 +122,7 @@ The page keeps its own Page Undo Steps before the Frontier ([ADR 0151](../adr/01
 _Avoid_: Silent history skip
 
 **Page Undo Step**:
-One change of the author to the text of a Chapter or of a candidate that the page can take back and do again at the key: a run of typing, or one paste, cut, drop, Enter, or paragraph command. The page keeps the steps of each Chapter in memory until a reload, in one order with the actions that only Author Undo takes back. The result goes to the Server as an Author Edit ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
+One change of the author to the text of a Chapter or of a candidate that the page can take back and do again at the key: a run of typing with no pause of more than 500 ms, or one paste, cut, drop, Enter, or paragraph command. The page keeps the steps of each Chapter in memory until a reload, in one order with the actions that only Author Undo takes back. The result goes to the Server as an Author Edit ([ADR 0151](../adr/0151-undo-and-redo-the-text-in-the-page-at-the-key.md)).
 _Avoid_: Author Undo, durable redo, editor history as truth
 
 **Head Lineage Revision**:
