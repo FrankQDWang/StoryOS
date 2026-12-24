@@ -345,18 +345,6 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
     await deleteJournal(scenario.journalName);
   }
 
-  async function persistBlocked(workspace: EditorReadyState): Promise<void> {
-    await expect(appendAuthorEdit(workspace, {
-      from: 6,
-      to: 6,
-      text: "+",
-      resultingBody: "Base!?+",
-      inputOrigin: "typing",
-      undoGroupId: "018f0000-0000-7001-8000-000000000041",
-      createdAt: "2026-08-15T08:00:01.000Z",
-    })).rejects.toThrow(/limit failed|incompatible|settlement/);
-  }
-
   async function persistFollower(workspace: EditorReadyState): Promise<void> {
     await appendAuthorEdit(workspace, { from: 6, to: 6, text: "+", resultingBody: "Base!?+", inputOrigin: "typing",
       undoGroupId: "018f0000-0000-7001-8000-000000000041", createdAt: "2026-08-15T08:00:01.000Z" });
@@ -517,7 +505,14 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
       kind: "outcome_query_rejected_no_admission",
       reason: "challenge_expired_unconsumed",
     });
-    await persistBlocked(workspace);
+    // Input from before the stop goes into the Journal after the stopped group, so a later open still has it (#2567).
+    await persistFollower(workspace);
+    workspace.database.close();
+    workspace = await openReady();
+    expect(await rebuildPendingProjection(workspace)).toMatchObject({
+      body: "Base!?+", save_state: "needs_attention", unsettled_intent_count: 2, authoritative_revision_id: REVISION,
+    });
+    expect({ authorEdits: counts.authorEdits, outcomes: counts.outcomes }).toEqual({ authorEdits: 1, outcomes: 1 });
     await closeScenario(workspace);
 
     outcomeMode = "challenge";
