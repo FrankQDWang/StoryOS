@@ -530,7 +530,9 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
         resulting_authoritative_revision_ids: input.expected_target_revisions,
         ...(refusal !== undefined ? { result: "refused" } : rejection === "resolved" ? {} : { result: rejection }) } });
   };
+  const own = runningTest;
   const fetchImpl: typeof fetch = async (input, init) => {
+    if (own !== runningTest) return new Promise(() => {});
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     log.started.push(name);
     log.events.push(`start ${name}`);
@@ -609,6 +611,9 @@ const openDatabases = new Set<IDBDatabase>();
 // The end of each transaction that the page started on the Journal, in order.
 const journalTransactions: Promise<void>[] = [];
 let journalTransactionStarted = () => {};
+// A test can end while its page still opens the Project. That page then gets no answer and keeps no connection, because
+// a connection stops the delete of the Journal in each later test.
+let runningTest: object | undefined;
 // Each Journal connection that the page closed.
 const closedDatabases = new Set<IDBDatabase>();
 const unmounts: (() => void)[] = [];
@@ -616,10 +621,12 @@ const unmounts: (() => void)[] = [];
 const openJournal = indexedDB.open.bind(indexedDB);
 
 beforeEach(() => {
+  const own = runningTest = {};
   Object.defineProperty(indexedDB, "open", { configurable: true, value: (name: string, version?: number) => {
     const request = openJournal(name, version);
     request.addEventListener("success", () => {
       const database = request.result;
+      if (own !== runningTest) { database.close(); return; }
       trackDatabase(database, openDatabases);
       const transaction = database.transaction.bind(database);
       database.transaction = (...args: Parameters<IDBDatabase["transaction"]>) => {
@@ -638,8 +645,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  runningTest = undefined;
   for (const unmount of unmounts.splice(0)) unmount();
-  Reflect.deleteProperty(indexedDB, "open");
   history.replaceState(null, "", location.pathname);
   closeTrackedDatabases(openDatabases);
   closedDatabases.clear();

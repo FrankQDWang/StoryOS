@@ -1099,13 +1099,10 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   const copy = async (chapterId: string) => {
     const list = openProposals(chapterId);
     const lists = (names: readonly string[]) => names.filter((name) => name === list).length;
-    // An earlier test can leave the real pointer on another Chapter, whose timer is not of this stay.
+    // The real pointer can be on another Chapter, whose timer is not of this stay. A Chapter with a copy starts none.
     const early = new Set(stays);
     pointer(chapterId, true);
-    const own = stays.filter((timer) => !early.has(timer) && !timer.cleared);
-    expect(own.length).toBe(1);
-    own[0]!.fired = true;
-    own[0]!.callback();
+    for (const timer of stays.filter((each) => !early.has(each))) { timer.fired = true; timer.callback(); }
     pointer(chapterId, false);
     await expect.poll(() => [`GET ${P}/chapters/${chapterId}`, list].every((name) => server.answered.includes(name)))
       .toBe(true);
