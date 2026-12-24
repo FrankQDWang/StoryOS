@@ -147,3 +147,37 @@ it("takes a rename and the letters before and after it back in the order of the 
     await waitSaved(root);
   }
 });
+
+it("gives the deleted only Chapter back with its text, also after a reload", async () => {
+  const { frame, projectId } = await openChapterEditor("StoryOS exact-dist undo empty", "Undo Empty Novel");
+  const type = async (root: Element) => {
+    const editor = manuscriptEditor(root, applicationWindow(frame));
+    editor.focus();
+    focusManuscriptEnd(editor, applicationWindow(frame));
+    await applyTrustedInput({ operation: "insert_text", text: "Kept" });
+    await waitSaved(root);
+  };
+  await type(appRoot(frame));
+  const removeAndUndo = async (shown: HTMLIFrameElement, reload: boolean): Promise<HTMLIFrameElement> => {
+    const state = (of: HTMLIFrameElement) => of.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state");
+    await beginTreeAction(shown.contentDocument!, "li[data-chapter-id]", "[data-delete-chapter]");
+    appRoot(shown).querySelector<HTMLButtonElement>("[data-delete-chapter]")!.click();
+    await expect.poll(() => appRoot(shown).querySelector("[data-confirm-delete-chapter]")).not.toBeNull();
+    appRoot(shown).querySelector<HTMLButtonElement>("[data-confirm-delete-chapter]")!.click();
+    await expect.poll(() => state(shown), { timeout: 15_000 }).toBe("empty-project-ready");
+    let next = shown;
+    if (reload) {
+      await destroyApplicationFrame(shown);
+      next = await openApplicationFrame("StoryOS exact-dist undo empty reload", `/projects/${projectId}`);
+      await expect.poll(() => state(next), { timeout: 10_000 }).toBe("empty-project-ready");
+    }
+    // The key works from each place that is no text field, and the test command needs a focused element.
+    appRoot(next).querySelector<HTMLButtonElement>("[data-manuscript-more]")!.focus();
+    await applyTrustedInput({ operation: "undo_latest_author_action" });
+    await expect.poll(() => next.contentDocument?.querySelector(MANUSCRIPT_EDITOR_SELECTOR) ?? null, { timeout: 15_000 })
+      .not.toBeNull();
+    await expect.poll(() => manuscriptBody(manuscriptEditor(appRoot(next), applicationWindow(next)))).toBe("Kept");
+    return next;
+  };
+  await removeAndUndo(await removeAndUndo(frame, false), true);
+});

@@ -1,15 +1,17 @@
 import { useEffect } from "react";
 import { keydownHandler } from "@tiptap/pm/keymap";
-import type { EditorView } from "@tiptap/pm/view";
 
 import { modalOpen } from "./workspace-card.tsx";
 
 /** The Undo or Redo key of `event`. */
-export function historyKey(view: EditorView, event: KeyboardEvent): "undo" | "redo" | undefined {
+export function historyKey(event: KeyboardEvent): "undo" | "redo" | undefined {
   let key: "undo" | "redo" | undefined;
   const redo = () => { key = "redo"; return true; };
-  // One handler, as in the editor: with Caps Lock, two handlers can both match one key.
-  keydownHandler({ "Mod-z": () => { key = "undo"; return true; }, "Shift-Mod-z": redo, "Mod-y": redo })(view, event);
+  // One handler, as in the editor: with Caps Lock, two handlers can both match one key. Its commands use no editor, so
+  // a Project with no editor has the same keys.
+  const keys: { press(view: object, event: KeyboardEvent): boolean } = {
+    press: keydownHandler({ "Mod-z": () => { key = "undo"; return true; }, "Shift-Mod-z": redo, "Mod-y": redo }) };
+  keys.press({}, event);
   return key;
 }
 
@@ -17,10 +19,10 @@ export function historyKey(view: EditorView, event: KeyboardEvent): "undo" | "re
  * The Undo or Redo key of `event` outside each text field. A text field, an open composition, and the manuscript with
  * its card buttons have their own keys, so they give nothing here.
  */
-export function pageUndoKey(view: EditorView, event: KeyboardEvent): "undo" | "redo" | undefined {
+export function pageUndoKey(event: KeyboardEvent): "undo" | "redo" | undefined {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.target instanceof Element
     && event.target.closest("input, textarea, [contenteditable='true']") !== null) return undefined;
-  return historyKey(view, event);
+  return historyKey(event);
 }
 
 /** True while a menu, a card, or a drawer is open over the workspace. The card of a selection can be hidden. */

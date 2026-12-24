@@ -515,7 +515,7 @@ export function ManuscriptEditor({
   useEffect(() => {
     if (editor === null) return;
     const pressed = (event: KeyboardEvent) => {
-      const key = pageUndoKey(editor.view, event);
+      const key = pageUndoKey(event);
       if (key === undefined) return;
       event.preventDefault();
       if (!workspaceCovered()) onHistoryKeyRef.current(key, event.repeat);

@@ -10,6 +10,16 @@ The author deleted the only Chapter of a Project, and ⌘Z could not bring it ba
 4. The Admission is then an `explicit_project_command`, as for each command of the tree, and the Receipt has no heads. No column of a Receipt tells that its request had no Editor Session, so the database takes such a Receipt for each Undo that has a commit or that changed nothing. The Core is the only guard against an Undo with an Editor Session and a Receipt with no heads.
 5. `author_undo_frontier_sequence` is in the answer of the tree read only when the Project has no Current Chapter and has an open Author Action.
 
+## The Page
+
+- The ⋯ of the manuscript and ⌘Z work in a Project with no Chapter. The page sends the frontier of its last tree read, and after each answer it reads the Project again.
+- During an Undo each press of ⌘Z counts, as in ADR 0152. When a Chapter opens, or when a sentence shows, the presses that wait go away. A press during a command of the tree does nothing, as in the workspace. Issue #2562 owns a better behaviour for the two.
+- During an Undo the page takes no command of the tree, held or sent, and opens no create form, because the Undo can end this view. A form that was open before keeps its text while the view stays. When the Undo opens a Chapter, the form goes away with the view.
+- After an Undo with no answer, the page reads the Project, and no waiting press goes on. With the same frontier, the sentence of an Undo that changed nothing shows, and the next press sends the same command with the same idempotency key. With another frontier there is no sentence. The Server did the Undo, or another tab did a command. The page cannot tell the two apart, and it shows the tree of the read.
+- The page keeps the command of an Undo with no answer until an answer comes. When the read showed the Undo, no press sends that command again, and it stays in memory until a reload.
+- For `wrong_target_head` the page shows the sentence of an action with no way back, because each later press has the same answer.
+- The page keeps no record of a frontier with no way back: each press asks the Server again. ADR 0151 keeps such a record in the editor. Here the default is sufficient, because the view has no text step below that action.
+
 ## What the Two Fields Protect
 
 | Field | It protects | Why a command of the tree does not need it |
