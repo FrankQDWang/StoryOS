@@ -218,8 +218,9 @@ async fn head_lineage_path(
 
 /// Whether `target_revision_id` is a Proposal Head Lineage Revision of the head of a Proposal
 /// (ADR 0068). A Proposal Compensation appends a Revision to the head, and its Undo Receipt
-/// records the appended Revision and its parent. The walk goes from such a Revision to the prior
-/// Revision of the compensated Forward action, and continues. The walk goes from the reopen
+/// records the appended Revision and its parent. The Receipt of a save that is a Compensation
+/// (ADR 0150) binds its Revision. The walk goes from such a Revision to the prior Revision of the
+/// compensated Forward action, and continues. The walk goes from the reopen
 /// Revision of an Acceptance Compensation to the accepted Revision. The walk stops at a Revision
 /// that no recorded Compensation explains.
 pub(crate) async fn proposal_head_restores(
@@ -244,10 +245,11 @@ pub(crate) async fn proposal_head_restores(
                    JOIN storyos.domain_receipts AS receipt
                      ON (receipt.owner_user_id, receipt.project_id) =
                         (appended.owner_user_id, appended.project_id)
-                    AND receipt.result_payload->>'proposal_revision_id' =
-                        appended.revision_id::text
-                    AND receipt.result_payload->>'source_proposal_revision_id' =
-                        appended.parent_revision_id::text
+                    AND (receipt.proposal_revision_ids = ARRAY[appended.revision_id]
+                      OR (receipt.result_payload->>'proposal_revision_id' =
+                            appended.revision_id::text
+                        AND receipt.result_payload->>'source_proposal_revision_id' =
+                            appended.parent_revision_id::text))
                    JOIN storyos.author_action_entries AS compensation
                      ON (compensation.owner_user_id, compensation.project_id,
                          compensation.receipt_id) =

@@ -4,19 +4,20 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OpenAuthorAction {
     pub sequence: u64,
-    /// The action is an Author Edit that wrote a Revision of the Chapter of the save.
-    pub edits_chapter: bool,
+    /// The action is an applied Author Edit of the text that the save changes: the Chapter, or the
+    /// candidate of one Operation of one Proposal.
+    pub edits_target: bool,
 }
 
 /// Whether a save takes back each open action from `named` on. `open` has the open actions from
-/// the latest one to `named`. `restores_text` tells if the save gives the Blocks from before
+/// the latest one to `named`. `restores_text` tells if the save gives the text from before
 /// `named`. When one fact is false, the save is an ordinary edit, and it is not refused.
 pub fn author_edit_takes_back(named: u64, open: &[OpenAuthorAction], restores_text: bool) -> bool {
     restores_text
         && open
             .last()
             .is_some_and(|earliest| earliest.sequence == named)
-        && open.iter().all(|action| action.edits_chapter)
+        && open.iter().all(|action| action.edits_target)
 }
 
 #[cfg(test)]

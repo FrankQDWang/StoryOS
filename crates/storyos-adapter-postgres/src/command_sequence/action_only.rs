@@ -1,18 +1,79 @@
-//! The `ActionOnly` settlement profile: one Forward Author Action and no Project Activity
-//! record, Authoritative Commit, or Snapshot (ADR 0076).
+//! The `ActionOnly` settlement profile: one Author Action and no Project Activity record,
+//! Authoritative Commit, or Snapshot (ADR 0076). The action is a Forward action, but the save of a
+//! candidate can write a Compensation (ADR 0150).
 
 use crate::statement_cache::Client;
 use storyos_application::{
     ActionApplied, ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
 };
 
-use super::{AppliedVariant, SettlementProfile, SingleRecordSet, unavailable};
+use super::{ActionDisposition, AppliedVariant, SettlementProfile, SingleRecordSet, unavailable};
 use crate::command_replay::{CommandReplay, ReplayFault};
 
-/// The Author Action Sequence position that one Forward Author Action uses.
+/// The Author Action Sequence position that one Author Action uses.
 pub(crate) struct ActionSequence(pub(crate) u64);
 
 pub(crate) struct ActionOnly;
+
+impl ActionOnly {
+    /// Writes the Author Action of the applied outcome with `disposition`.
+    pub(crate) async fn write<E: Send>(
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+        variant: AppliedVariant,
+        ActionSequence(sequence): ActionSequence,
+        disposition: ActionDisposition,
+        effect: E,
+    ) -> Result<ActionApplied<E>, ProjectCommandError> {
+        let (disposition, source_sequence) = disposition.columns();
+        client
+            .execute(
+                "INSERT INTO storyos.author_action_entries
+                   (owner_user_id, project_id, author_action_sequence, disposition,
+                    compensated_source_sequence, receipt_id, receipt_result_kind)
+                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::numeric, $4,
+                         $5::text::numeric, $6::text::uuid, $7::text)",
+                &[
+                    &envelope.project_scope.owner_user_id.as_ref(),
+                    &envelope.project_scope.project_id.as_ref(),
+                    &sequence.to_string(),
+                    &disposition,
+                    &source_sequence,
+                    &envelope.ids.receipt_id,
+                    &variant.result_kind(),
+                ],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(ActionApplied {
+            effect,
+            author_action_sequence: sequence,
+        })
+    }
+
+    /// Replays an outcome whose Author Action has one of `dispositions`.
+    pub(crate) fn replay_as<E: Send>(
+        dispositions: &[&str],
+        decode: impl FnOnce() -> Result<E, ReplayFault>,
+        replay: &CommandReplay,
+    ) -> Result<ActionApplied<E>, ReplayFault> {
+        let sequence = replay
+            .author_action_disposition
+            .as_deref()
+            .filter(|disposition| dispositions.contains(disposition))
+            .and(replay.author_action_sequence.as_deref())
+            .ok_or_else(|| {
+                ReplayFault::Unavailable("the applied Receipt has no Author Action".into())
+            })?;
+        let author_action_sequence = sequence
+            .parse()
+            .map_err(|error| ReplayFault::Unavailable(Box::new(error)))?;
+        Ok(ActionApplied {
+            effect: decode()?,
+            author_action_sequence,
+        })
+    }
+}
 
 impl SingleRecordSet for ActionOnly {
     async fn allocate(
@@ -51,50 +112,17 @@ impl SettlementProfile for ActionOnly {
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         variant: AppliedVariant,
-        ActionSequence(sequence): ActionSequence,
+        sequence: ActionSequence,
         effect: E,
     ) -> Result<ActionApplied<E>, ProjectCommandError> {
-        client
-            .execute(
-                "INSERT INTO storyos.author_action_entries
-                   (owner_user_id, project_id, author_action_sequence, disposition,
-                    receipt_id, receipt_result_kind)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::numeric, 'forward',
-                         $4::text::uuid, $5::text)",
-                &[
-                    &envelope.project_scope.owner_user_id.as_ref(),
-                    &envelope.project_scope.project_id.as_ref(),
-                    &sequence.to_string(),
-                    &envelope.ids.receipt_id,
-                    &variant.result_kind(),
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        Ok(ActionApplied {
-            effect,
-            author_action_sequence: sequence,
-        })
+        let forward = ActionDisposition::Forward;
+        Self::write(client, envelope, variant, sequence, forward, effect).await
     }
 
     fn replay<E: Send>(
         decode: impl FnOnce() -> Result<E, ReplayFault>,
         replay: &CommandReplay,
     ) -> Result<ActionApplied<E>, ReplayFault> {
-        let (Some(sequence), Some("forward")) = (
-            replay.author_action_sequence.as_deref(),
-            replay.author_action_disposition.as_deref(),
-        ) else {
-            return Err(ReplayFault::Unavailable(
-                "the applied Receipt has no Forward Author Action".into(),
-            ));
-        };
-        let author_action_sequence = sequence
-            .parse()
-            .map_err(|error| ReplayFault::Unavailable(Box::new(error)))?;
-        Ok(ActionApplied {
-            effect: decode()?,
-            author_action_sequence,
-        })
+        Self::replay_as(&["forward"], decode, replay)
     }
 }

@@ -22,7 +22,7 @@ use crate::shared_tests::command_sequence_support::{issued, run_without_foreign_
 use crate::shared_tests::command_sequence_undo::{latest_forward, undo};
 
 /// The Proposal fixture with its AgentRun, which a derived Proposal copies.
-async fn derivable_proposal(
+pub(super) async fn derivable_proposal(
     store: &PostgresProjectReader,
     admin: &Client,
     base: u16,
@@ -42,7 +42,7 @@ async fn derivable_proposal(
 
 /// Accepts the selected Operations of the current Proposal head and returns the Acceptance.
 /// The Chapter head of `proposal` moves to the accepted Revision.
-async fn accept(
+pub(super) async fn accept(
     store: &PostgresProjectReader,
     admin: &Client,
     proposal: &mut TwoOperationProposal,

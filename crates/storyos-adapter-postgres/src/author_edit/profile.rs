@@ -9,8 +9,9 @@ use storyos_application::{
 use super::sequence::AuthorEditPlan;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
-    ActionOnly, ActionSequence, AppliedVariant, AuthoritativeRevision, RevisionSequences,
-    RevisionWrite, SelectsRecords, SettlementProfile, SingleRecordSet, unavailable,
+    ActionDisposition, ActionOnly, ActionSequence, AppliedVariant, AuthoritativeRevision,
+    RevisionSequences, RevisionWrite, SelectsRecords, SettlementProfile, SingleRecordSet,
+    unavailable,
 };
 
 /// The record set of an applied Author Edit.
@@ -18,7 +19,7 @@ use crate::command_sequence::{
 pub(crate) enum AuthorEditSelector {
     /// A new Authoritative Revision.
     Revision,
-    /// A new Proposal Revision and a Forward Author Action.
+    /// A new Proposal Revision and an Author Action.
     Proposal,
 }
 
@@ -47,7 +48,10 @@ pub(crate) enum AuthorEditSequences {
 /// The applied writes of an Author Edit.
 pub(crate) enum AuthorEditWrite<E> {
     Revision(Box<RevisionWrite<E>>),
-    Proposal { effect: E },
+    Proposal {
+        effect: E,
+        disposition: ActionDisposition,
+    },
 }
 
 /// The applied value of an Author Edit settlement.
@@ -100,9 +104,16 @@ impl SettlementProfile for AuthorEditProfile {
                         .await?;
                 Ok(AuthorEditProfileApplied::Revision(applied))
             }
-            (AuthorEditSequences::Proposal(sequence), AuthorEditWrite::Proposal { effect }) => {
+            (
+                AuthorEditSequences::Proposal(sequence),
+                AuthorEditWrite::Proposal {
+                    effect,
+                    disposition,
+                },
+            ) => {
                 let applied =
-                    ActionOnly::persist(client, envelope, variant, sequence, effect).await?;
+                    ActionOnly::write(client, envelope, variant, sequence, disposition, effect)
+                        .await?;
                 Ok(AuthorEditProfileApplied::Proposal(applied))
             }
             (AuthorEditSequences::Revision(_), AuthorEditWrite::Proposal { .. })
@@ -120,7 +131,8 @@ impl SettlementProfile for AuthorEditProfile {
             "authoritative_applied" => AuthoritativeRevision::replay(decode, replay)
                 .map(AuthorEditProfileApplied::Revision),
             "proposal_revised" => {
-                ActionOnly::replay(decode, replay).map(AuthorEditProfileApplied::Proposal)
+                ActionOnly::replay_as(&["forward", "compensation"], decode, replay)
+                    .map(AuthorEditProfileApplied::Proposal)
             }
             _ => Err(ReplayFault::BindingConflict),
         }

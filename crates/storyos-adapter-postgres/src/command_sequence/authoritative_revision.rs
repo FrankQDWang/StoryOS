@@ -37,6 +37,18 @@ pub(crate) enum ActionDisposition {
     },
 }
 
+impl ActionDisposition {
+    /// The `disposition` and the `compensated_source_sequence` of the Author Action.
+    pub(super) fn columns(&self) -> (&'static str, Option<String>) {
+        match self {
+            Self::Forward => ("forward", None),
+            Self::Compensation { source_sequence } => {
+                ("compensation", Some(source_sequence.to_string()))
+            }
+        }
+    }
+}
+
 /// The move of the base Snapshot of the Editor Session to the new Revision.
 pub(crate) enum RevisionBase {
     /// Moves the base when it is on the prior Revision. Another base stays.

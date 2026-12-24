@@ -3,15 +3,15 @@ use super::{OpenAuthorAction, author_edit_takes_back};
 fn edit(sequence: u64) -> OpenAuthorAction {
     OpenAuthorAction {
         sequence,
-        edits_chapter: true,
+        edits_target: true,
     }
 }
 
 #[test]
-fn a_save_takes_back_only_open_edits_of_its_chapter_from_the_named_one_with_the_text_before_it() {
+fn a_save_takes_back_only_open_edits_of_its_text_from_the_named_one_with_the_text_before_it() {
     let other = OpenAuthorAction {
         sequence: 8,
-        edits_chapter: false,
+        edits_target: false,
     };
     let rows = [
         ("one edit", 9, vec![edit(9)], true, true),
