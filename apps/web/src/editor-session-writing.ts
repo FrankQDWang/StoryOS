@@ -245,13 +245,12 @@ async function hasEarlierBase(workspace: EditorWorkspace): Promise<boolean> {
       && group.settlement.effect.kind === "conflicted" && group.settlement.effect.reason === "stale_authoritative_head");
 }
 
-/** True when the answer for the group `groupId` is one that the Server gives for a Chapter that it removed (#2606). */
+/** True when the Server refused the group `groupId`, or gave a conflict: it does so for a Chapter that it removed (#2606). */
 async function chapterCanBeRemoved(workspace: EditorWorkspace, groupId: string | undefined): Promise<boolean> {
   const settlement = (await readJournalSnapshot(workspace)).groups
     .find((group) => group.journal_submission_group_id === groupId)?.settlement;
   return settlement?.kind === "zero_authority_receipt_settled"
-    && (settlement.effect.kind === "refused" && settlement.effect.reason === "target_mismatch"
-      || settlement.effect.kind === "conflicted" && settlement.effect.reason === "stale_authoritative_head");
+    && (settlement.effect.kind === "refused" || settlement.effect.kind === "conflicted");
 }
 
 export function createEditorSessionWritingController({
@@ -277,8 +276,8 @@ export function createEditorSessionWritingController({
   submitGroup?: typeof submitOnePendingAuthorEdit;
   onFailure: (error: unknown) => void;
   /**
-   * Runs when a save finds a later Revision on the Server, or that the Server removed the Chapter. Later captured input stays visible and held, and the caller
-   * catches up with the text that the editor shows (ADR 0107). Without it, the save requires attention.
+   * Runs when a save finds a later Revision on the Server, or that the Server removed the Chapter. Later captured input
+   * stays visible and held, and the caller catches up with the text that the editor shows (ADR 0107). Without it, the save requires attention.
    */
   onEarlierBase?: () => void;
   /** Reads if the Server removed the Chapter of the Session. A failed read is refused. */

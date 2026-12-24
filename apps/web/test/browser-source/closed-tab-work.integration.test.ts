@@ -1118,5 +1118,5 @@ it("takes over no partition of other revisions, and keeps its scan rows at a rel
   journal.close();
 
   expect({ chosen, taken, stored: await stored() }).toEqual({ chosen: undefined,
-    taken: { next: undefined, listed: false }, stored: { texts: [["closed", "Base!?"]], marks: scanned(CLOSED), seen: [CLOSED] } });
+    taken: { next: undefined, chapterId: undefined }, stored: { texts: [["closed", "Base!?"]], marks: scanned(CLOSED), seen: [CLOSED] } });
 });

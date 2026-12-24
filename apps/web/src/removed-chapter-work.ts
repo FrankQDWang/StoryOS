@@ -16,7 +16,9 @@ const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.s
  * partition gets one recovery row for each target with the text after its last record, and the rows close the work.
  * A Chapter with a group whose outcome is not known keeps its work. The value tells if the check wrote rows. With `own`,
  * the check has the Chapter of the base too, because it is possible that the Server removed that one. `own.shown` is
- * the text that the page shows of it, with the input that is not in the Journal.
+ * the text that the page shows of it, with the input that is not in the Journal. A save that the Server refused with
+ * `target_mismatch` went to a removed Chapter, so its work closes with no read of the tree, also when the Chapter came
+ * back.
  */
 export async function closeRemovedChapterWork(workspace: EditorWorkspace, { readTree, read, own }: {
   readTree: () => Promise<GetManuscriptTreeResponse>;
@@ -28,14 +30,20 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace, { read
   // A Chapter with no record after its closure has nothing more to close.
   const lastSequence = (chapterId: string) => Math.max(0, ...snapshot.records
     .filter((record) => record.chapter_object_id === chapterId).map((record) => record.local_intent_sequence));
+  const refused = new Set(snapshot.groups.filter(({ settlement }) =>
+    settlement.kind === "zero_authority_receipt_settled" && settlement.effect.kind === "refused"
+      && settlement.effect.reason === "target_mismatch").map((group) => group.frozen_request_body.chapter_id));
   const open = [...chaptersWithOpenWork(snapshot, base)]
-    .filter(([chapterId, unknown]) => !unknown && (own !== undefined || chapterId !== base.chapter_id)
+    .filter(([chapterId, unknown]) => !unknown
+      && (own !== undefined || chapterId !== base.chapter_id || refused.has(chapterId))
       && !closedByRemoval(snapshot, chapterId, lastSequence(chapterId)));
   if (open.length === 0) return false;
-  const listed = new Set((await readTree()).volumes.flatMap((volume) =>
-    volume.chapters.map((chapter) => chapter.chapter_id)));
-  workspace.listedChapters = listed;
-  const removed = open.map(([chapterId]) => chapterId).filter((chapterId) => !listed.has(chapterId));
+  if (open.some(([chapterId]) => !refused.has(chapterId))) {
+    workspace.listedChapters = new Set((await readTree()).volumes.flatMap((volume) =>
+      volume.chapters.map((chapter) => chapter.chapter_id)));
+  }
+  const removed = open.map(([chapterId]) => chapterId).filter((chapterId) =>
+    refused.has(chapterId) || workspace.listedChapters?.has(chapterId) === false);
   if (removed.length === 0) return false;
   // The recovery list already shows the text of a group that the author kept.
   const kept = retainedRecoverySequences(snapshot);

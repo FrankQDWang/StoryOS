@@ -286,21 +286,21 @@ export async function endSessionCopy(database: IDBDatabase, storedPartitionId: s
  * closed. It gives the Session that the load goes on in: the target of a transfer of the version 5 rows
  * (`recordSessionTransfer`), or the Session that a partition left for (`endSessionCopy`). That Session is "unavailable"
  * when it has the mark `retained` or `copying`, and the load then has no stored Session. A Session with the mark
- * `left` gives its own next Session at the next call.
+ * `left` gives its own next Session at the next call. `chapterId` is the Chapter of the base of the partition.
  */
 export async function takeStoredSession(database: IDBDatabase, editorSessionId: string, partitionPrefix: string,
-  revisions: ClientRevisions): Promise<{ next?: string | undefined; listed: boolean }> {
+  revisions: ClientRevisions): Promise<{ next?: string | undefined; chapterId: unknown }> {
   const transaction = database.transaction("metadata", "readwrite");
   const metadata = transaction.objectStore("metadata");
-  const [marks, transfer] = await Promise.all([requestResult(metadata.getAll(IDBKeyRange.bound(
+  const [marks, transfer, bases] = await Promise.all([requestResult(metadata.getAll(IDBKeyRange.bound(
     partitionMarkKey(partitionPrefix), `${partitionMarkKey(partitionPrefix)}\uffff`))) as
-    Promise<{ key: string; value: PartitionMark }[]>, sessionTransferTarget(metadata, editorSessionId)]);
-  let listed = false;
+    Promise<{ key: string; value: PartitionMark }[]>, sessionTransferTarget(metadata, editorSessionId),
+    requestResult(metadata.getAll(IDBKeyRange.bound(`active_base:${partitionPrefix}`, `active_base:${partitionPrefix}\uffff`))) as
+      Promise<{ key: string; value?: { chapter_id?: unknown } }[]>]);
   for (const mark of marks) {
     // A partition of other revisions is not the partition that this client opens, so its rows stay.
     if (mark.value.by !== "scanned" || !ownPartition(mark.key.slice(MARK_PREFIX.length), revisions)) continue;
     const rows = `${recoveryPrefix}${mark.key.slice(MARK_PREFIX.length)}:earlier_journal`;
-    listed = true;
     metadata.delete(mark.key);
     metadata.delete(IDBKeyRange.bound(rows, `${rows}\uffff`));
   }
@@ -313,5 +313,5 @@ export async function takeStoredSession(database: IDBDatabase, editorSessionId: 
       ? left.to.editor_session_id : "unavailable";
   }
   await transactionResult(transaction);
-  return { next, listed };
+  return { next, chapterId: bases.find(({ key }) => ownPartition(key, revisions))?.value?.chapter_id };
 }

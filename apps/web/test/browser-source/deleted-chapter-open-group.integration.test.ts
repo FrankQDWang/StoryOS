@@ -213,14 +213,19 @@ it("keeps an outcome_query_requires_reconfirmation group that the author kept wh
   (workspace.page().querySelector("[data-local-recovery-continue]") as HTMLButtonElement).click();
   await expect.poll(() => workspace.page().querySelector("[data-local-recovery-continue]")).toBeNull();
   const after = await deleteReloadAndType(workspace);
-  // The recovery list shows the kept text one time. The kept group stays, and no group after it leaves.
-  const kept = "1-1:A:outcome_query_requires_reconfirmation";
+  // The recovery list shows the kept text one time. The kept group stays alone in its Session, and the tab goes on in a
+  // new one, because no Chapter can show a group whose result is not known (#2606).
+  const old = { session: "session 1", records: 1, groups: ["1-1:A:outcome_query_requires_reconfirmation"] };
+  const tab = (records: number, ...groups: string[]) =>
+    ({ active: "session 2", partitions: [old, { session: "session 2", records, groups }] });
+  const last = { screen: shown("Chapter B", "Betaxyzuvw", "saved", "", ["Base!"]),
+    journal: tab(3, "5-7:other:applied_receipt_settled") };
   expect(after).toEqual({
-    opened: { screen: shown("Chapter B", "Beta", "saved", "", ["Base!"]), journal: one(1, kept) },
+    opened: { screen: shown("Chapter B", "Beta", "saved", "", ["Base!"]), journal: tab(0) },
     batches: [{ screen: shown("Chapter B", "Betaxyz", "saved", "", ["Base!"]),
-      journal: one(4, kept, "2-4:other:applied_receipt_settled") },
-    { screen: shown("Chapter B", "Betaxyzuvw", "saved", "", ["Base!"]),
-      journal: one(7, kept, "2-4:other:applied_receipt_settled", "5-7:other:applied_receipt_settled") }] });
+      journal: tab(3, "2-4:other:applied_receipt_settled") }, last] });
+  await workspace.reload();
+  expect(await state(workspace)).toEqual(last);
 }, 60_000);
 
 it("closes a no_effect follower group of a Challenge wait with its group", async () => {

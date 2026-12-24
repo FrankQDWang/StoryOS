@@ -1,6 +1,5 @@
 import type { EditLimit } from "./author-edit-limit.ts";
 import { LocalRecoveryPanel, StoredRecoveryPanel } from "./local-recovery-panel.tsx";
-import { closeRemovedChapterWork } from "./removed-chapter-work.ts";
 import {
   useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
 } from "react";
@@ -750,7 +749,7 @@ function ProjectEditorView({
   // A reopen after a settled command of this page reads the Project, the list of Projects, the Chapter `chapterId` (by
   // default the Current Chapter of the page), and the Editor Session at the same time. It does not read the protocol
   // profile again.
-  const opened = { profile: state.profile, project: state.project };
+  const opened = { profile: state.profile, project: state.project, editor: state.editor };
   const reopen = (chapterId?: string) => reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, chapterId });
 
   // The tab found a later Revision: it opens again on it with its text, and shows no sentence (ADR 0107).
@@ -777,10 +776,6 @@ function ProjectEditorView({
       if (next.kind === "project-ready" && unselected?.chapterId === next.chapter.chapter.chapter_id) {
         placeStore.current = unselected;
       }
-      // No Editor Session opens in a Project with no Chapter, so this part keeps the text of the removed one (#2606).
-      if (next.kind === "empty-project-ready" && state.editor.kind === "editor-ready") {
-        await closeRemovedChapterWork(state.editor, { readTree: async () => next.tree, own: { shown } }).catch(() => false);
-      }
       sentenceStore.current = undoSentenceRef.current;
       // The input of this editor part ended, so a new one starts, also when the base did not move (#2562).
       onReopenedAnew(next);
@@ -805,9 +800,17 @@ function ProjectEditorView({
   /** Whether each decision of a page that opened for one is settled: then the page opens again (#2562). */
   const decisionSettled = async () => state.atDecision === true && state.editor.kind === "editor-ready"
     && !await hasStoredDecision(state.editor);
-  // A structural command in flight catches up when its quiet step refuses with `earlier_base`.
+  // During a structural command, the catch-up waits for the end of the command, also when its quiet step refuses with
+  // `earlier_base`. With `replaced`, another editor part or a hand-over goes on after the command.
+  const catchUpWaitsRef = useRef(false);
   onEarlierBaseRef.current = () => {
-    if (!structureInFlightRef.current) catchUp();
+    if (structureInFlightRef.current) catchUpWaitsRef.current = true;
+    else catchUp();
+  };
+  const endStructure = (replaced = false) => {
+    structureInFlightRef.current = false;
+    if (catchUpWaitsRef.current && !replaced) catchUp();
+    catchUpWaitsRef.current = false;
   };
   const checkFrontRef = useRef<() => void>(() => {});
   // When the tab comes to the front, it waits for the end of an open IME composition, saves its input, and reads the
@@ -1230,7 +1233,7 @@ function ProjectEditorView({
         );
       } finally {
         // A cancelled wait belongs to an earlier click or to a view that closed.
-        if (!cancelled) structureInFlightRef.current = false;
+        if (!cancelled) endStructure(handedOff);
         // A switch that reached the editor starts this part again. Each other end shows the earlier Chapter again.
         if (!cancelled && generation === switchGenerationRef.current) {
           endArrival();
@@ -1290,6 +1293,7 @@ function ProjectEditorView({
     if (change === undefined) return;
     let applied = false;
     let reopened = false;
+    let replaced = false;
     structureInFlightRef.current = true;
     refuseHandOver();
     const generation = switchGenerationRef.current + 1;
@@ -1314,9 +1318,19 @@ function ProjectEditorView({
           }
           // A deletion moves only the bases on its Chapter, so the editor part can stay and keep an earlier sentence.
           setSwitchRecovery(undefined);
+          // The text of the deleted Chapter of this editor goes to the list with the input of the time of the command.
+          if (writing !== undefined && (item.id === currentChapterId || latestTree.volumes.some((volume) =>
+            volume.volume_id === item.id && volume.chapters.some((chapter) => chapter.chapter_id === currentChapterId)))) {
+            catchUpWaitsRef.current = true;
+          }
+          if (catchUpWaitsRef.current) {
+            reopened = true;
+            return;
+          }
           const next = await reopen();
           if (generation !== switchGenerationRef.current) return;
           reopened = true;
+          replaced = true;
           onReopened(next);
         });
         // A save found a later Revision: the tab catches up, and the author deletes again on the later Revision.
@@ -1334,7 +1348,7 @@ function ProjectEditorView({
             : `无法删除${noun}。`,
         );
       } finally {
-        structureInFlightRef.current = false;
+        endStructure(replaced);
         // The tree read of the open ends an applied delete.
         if (!reopened) change.end();
       }

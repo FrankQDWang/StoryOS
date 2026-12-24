@@ -12,7 +12,7 @@ useArrivalWorkspace();
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 type Server = Workspace["server"];
 const STOPS = {
-  "the Server refuses the save": [AUTHOR_EDITS, (server: Server) => { server.editRefusal = "target_mismatch"; }],
+  "the Server refuses the save": [AUTHOR_EDITS, (server: Server) => { server.editRefusal = "invalid_selection"; }],
   "the network goes away before the Challenge": [CHALLENGE, (server: Server) => { server.refuse.add(CHALLENGE); }],
 } as const;
 const NAMES = Object.keys(STOPS) as (keyof typeof STOPS)[];
