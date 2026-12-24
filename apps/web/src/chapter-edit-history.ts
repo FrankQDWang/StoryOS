@@ -135,7 +135,9 @@ export function replaced(blocks: Blocks, at: number, from: Blocks, to: Blocks): 
  * The presses of ⌘Z that wait for a result, in the order of the author (ADR 0152). `acceptance` is true from the click on
  * 接受 until the editor part that shows its result takes input, so the presses stay when that part opens.
  */
-export interface WaitingPresses { presses: number; acceptance: boolean }
+export interface WaitingPresses { presses: number; acceptance: boolean;
+  /** The element that had the focus at the latest press. */
+  pressed?: Element | null }
 
 /** The undo and redo steps of one Chapter. They live in the memory of the page. */
 export class ChapterEditHistory {
@@ -305,6 +307,8 @@ export function createChapterHistories() {
   return {
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
     proposalChapters: new Map<string, string>(),
+    /** The cards that a decision leaves, for the next display only. It takes them when it shows this Chapter (ADR 0153). */
+    openCards: undefined as { readonly chapterId: string; readonly cards: AcceptedChange["cards"] } | undefined,
     of(chapterId: string): ChapterHistory {
       let history = histories.get(chapterId);
       if (history === undefined) {
@@ -423,7 +427,7 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
   if (step.candidate) {
     state.doc.forEach((node) => {
       if (node.type.name === "blockProposal" && ownerOf(node) === from[0]!.manuscript_block_id
-        && node.attrs.buttonsWait !== true) {
+        && node.attrs.waits === null) {
         shown = candidateText(ownerOf(node), node.textContent);
       }
     });

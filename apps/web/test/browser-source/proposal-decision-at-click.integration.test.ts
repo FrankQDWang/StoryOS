@@ -142,6 +142,8 @@ async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, 
   });
 }
 
+const WAITING = [[ID, "接受", "disabled"], [ID, "拒绝", "disabled"]];
+
 it.each([
   { route: "rejections" as const, control: "reject" as const },
   { route: "withdrawals" as const, control: "withdraw" as const },
@@ -324,10 +326,12 @@ it("keeps the other Operation of the Proposal and its status while the reject of
       const before = page(view.tab.host);
       await view.click("reject");
       await expect.poll(fake.held).toBe(1);
-      // During a decision, a card shows no decision control, as on `main`.
+      // During a decision, another card keeps its decision controls at their place, disabled (#2604). This card, with a
+      // recovery conflict, has 拒绝 and 撤回.
       expect({ operations: view.operations(), controls: page(view.tab.host).controls,
         statuses: page(view.tab.host).statuses })
-        .toEqual({ operations: [SECOND_OPERATION], controls: [[ID, "复制"]], statuses: before.statuses });
+        .toEqual({ operations: [SECOND_OPERATION], controls: [[ID, "拒绝", "disabled"], [ID, "撤回", "disabled"],
+          [ID, "复制"]], statuses: before.statuses });
       fake.release();
       await ended(fake, "rejections");
       // After the resolved answer, the other Operation shows with the status of the Proposal, as before the click.
@@ -355,9 +359,9 @@ it.each([
       fake.release();
       await ended(fake, "rejections");
       await expect.poll(view.operations).toEqual([SECOND_OPERATION]);
-      // The controls of the other Operation show after the checks that follow the resolved reject (issue 2313).
-      await expect.poll(() => view.card(SECOND_OPERATION)?.querySelector(`button[data-proposal-${control}]`) ?? null)
-        .not.toBeNull();
+      // The controls of the other Operation wait, disabled, until the end of the checks that follow the resolved reject
+      // (#2604, issue 2313).
+      await decisionControlsReady(() => view.card(SECOND_OPERATION));
       await view.click(control, SECOND_OPERATION);
       await expect.poll(fake.held).toBe(1);
       fake.release();
@@ -619,8 +623,8 @@ it("keeps the accepted text of an applied Operation of an independent group on e
       async (view, fake) => {
         await view.click("accept");
         await expect.poll(fake.held).toBe(1);
-        // The other Operation keeps its card, with no control during the wait, as on `main`.
-        expect(acceptPage(view)).toMatchObject({ cards: [ID], controls: [], statuses: [[ID, ACCEPTED, []]],
+        // The other Operation keeps its card, with its controls disabled during the wait (#2604).
+        expect(acceptPage(view)).toMatchObject({ cards: [ID], controls: WAITING, statuses: [[ID, ACCEPTED, []]],
           texts: [CANDIDATE, "Second"] });
         const shown = firstTexts(view);
         fake.release();

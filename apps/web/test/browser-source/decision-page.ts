@@ -75,6 +75,10 @@ export function suggest(server: Server, fields: object) {
   let revisions = 0;
   // The Undo of an Acceptance puts the Proposal on the Revision that it makes: `none` until the first read after it.
   let base: string | undefined | "none";
+  // The text of each target in the base Revision, or null when that Revision does not have it.
+  const baseText = (blocks = server.texts[CHAPTER]!.blocks) => (item: Omit<Inspect["operations"][number], "base_text">) => ({ ...item,
+    base_text: blocks?.find((block) => block.manuscript_block_id === item.manuscript_block_id)?.text ?? null });
+  let withBase = baseText();
   server.candidateEdit = async (id, primitives) => {
     const { revision_id: head, operations } = (await proposal()).proposal;
     const before = operations.find((item) => item.operation_id === id)!.candidate_text;
@@ -99,26 +103,33 @@ export function suggest(server: Server, fields: object) {
       const resolution = ended.get(operation.operation_id);
       return resolution === undefined ? operation : { ...operation, resolution, reservation_state: "resolved" };
     });
-    if (base === "none") base = server.texts[CHAPTER]!.revision;
+    if (base === "none") {
+      base = server.texts[CHAPTER]!.revision;
+      withBase = baseText();
+    }
     const now = edited === undefined ? {} : { ...base === undefined ? {} : { base_authoritative_revision_id: base }, revision_id: edited.revision, candidate_text: operations[0]!.candidate_text,
       validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(edited.revision) } };
-    return { ...answer, proposal: { ...answer.proposal, ...now, closure, operations,
+    return { ...answer, proposal: { ...answer.proposal, ...now, closure, operations: operations.map(withBase),
       operation_resolution: operations[0]!.resolution, reservation_state: operations[0]!.reservation_state } };
   };
   const derivedBlocks: string[] = [];
   server.candidateBlocks = async () => [...derivedBlocks, ...closure !== "open" ? [] : (await proposal()).proposal.operations
     .flatMap((item) => item.resolution === "pending" ? [item.manuscript_block_id] : [])];
   /** A new Proposal with the accepted Operations: the head is not the accepted Revision (`undo_acceptance_link.rs`). */
-  const derive = (operations: readonly Inspect["operations"][number][]) => {
+  const derive = (operations: readonly Omit<Inspect["operations"][number], "base_text">[]) => {
     const suffix = String(server.derived.length + 1).padStart(2, "0");
     const [id, revision] = [`018f0000-0000-7001-8000-0000002578${suffix}`, `018f0000-0000-7001-8000-0000002579${suffix}`];
     server.derived.push([id, revision]);
     derivedBlocks.push(...operations.map((item) => item.manuscript_block_id));
     let on: string | undefined;
+    let withOwnBase = withBase;
     server.routes.set(`GET ${P}/proposals/${id}`, async () => {
       const answer = await proposal();
-      on ??= server.texts[CHAPTER]!.revision;
-      return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: id, closure: "open", operations,
+      if (on === undefined) {
+        on = server.texts[CHAPTER]!.revision;
+        withOwnBase = baseText();
+      }
+      return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: id, closure: "open", operations: operations.map(withOwnBase),
         revision_id: revision, base_authoritative_revision_id: on, candidate_text: operations[0]!.candidate_text,
         operation_resolution: "pending", reservation_state: "unresolved",
         validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(revision) } } });

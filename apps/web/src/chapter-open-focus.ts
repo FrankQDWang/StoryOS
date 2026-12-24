@@ -55,13 +55,12 @@ export function chooseJump(jump: object): void {
 export const jumpEnded = (jump: object | undefined): boolean => jump !== undefined && choices.get(jump)?.ended === true;
 
 /**
- * True when the focus of the page is free, in an editor, or still on the element that had it at the choice of `jump`.
- * A move of the focus by the author or by the page keeps the focus where it is.
+ * True when the focus of the page is free, in an editor, or still on `at`, the element that had it at the choice of the
+ * author. A move of the focus by the author or by the page keeps the focus where it is.
  */
-function focusCanMove(jump?: object): boolean {
+function focusCanMove(at: Element | null | undefined): boolean {
   const active = document.activeElement;
-  return active === null || active === document.body || active.closest("[data-manuscript-editor]") !== null
-    || (jump !== undefined && active === choices.get(jump)?.at);
+  return active === null || active === document.body || active.closest("[data-manuscript-editor]") !== null || active === at;
 }
 
 /**
@@ -69,4 +68,16 @@ function focusCanMove(jump?: object): boolean {
  * shows the jump (its caret or selection with the focus, the scroll, the landing mark, and the focused look of a
  * candidate) only when the author did not end it and the focus can move. A jump that the editor showed keeps its mark.
  */
-export const showsJump = (jump?: object): boolean => !jumpEnded(jump) && focusCanMove(jump);
+export const showsJump = (jump?: object): boolean => !jumpEnded(jump) && focusCanMove(jump && choices.get(jump)?.at);
+
+/**
+ * The jump to `place` in a Chapter that opens after the wait of an Author Undo, or `undefined` when the author moved the
+ * focus after the press at `pressed`. It runs before the view changes: a field that goes away with its view leaves the
+ * focus free, and the next letters must not go into the Chapter.
+ */
+export function jumpAfterWait<Place extends object>(place: Place, pressed: Element | null): Place | undefined {
+  if (!focusCanMove(pressed)) return undefined;
+  const jump = { ...place };
+  chooseJump(jump);
+  return jump;
+}

@@ -95,9 +95,9 @@ export interface ManuscriptEditorProps {
   candidatesRest?: (() => boolean) | undefined;
   /**
    * Receives the end of each Author Undo: the Current Chapter after a compensation, `null` when the Project has no
-   * Chapter, or `undefined` at each other end.
+   * Chapter, or `undefined` at each other end. `pressed` had the focus at the start of the Undo.
    */
-  onUndoCurrentChapter?: (chapterId: string | null | undefined) => void;
+  onUndoCurrentChapter?: (chapterId: string | null | undefined, pressed: Element | null) => void;
   /** True while the page opens the Chapter that an Author Undo gave. No Author Undo starts then. */
   undoOpens?: (() => boolean) | undefined;
   /** An Author Undo reversed a command of the manuscript tree. */
@@ -281,7 +281,7 @@ export function ManuscriptEditor({
     if (JSON.stringify(selected) !== JSON.stringify(selectedRef.current)) historyRef.current?.endRun();
     selectedRef.current = selected;
   };
-  const onHistoryKeyRef = useRef<(move: HistoryMove, repeat: boolean) => void>(() => {});
+  const onHistoryKeyRef = useRef<(move: HistoryMove, repeat: boolean, pressed?: Element | null) => void>(() => {});
   const referenceSourceRef = useRef(referenceSource);
   referenceSourceRef.current = referenceSource;
   // The draft references of this Chapter that the editor moves with the author edits.
@@ -450,7 +450,7 @@ export function ManuscriptEditor({
       return next === "step" || move === "undo" && next !== "waits" && arrivalRef.current === undefined
         && writingRef.current?.canUndo(next === "act") === true;
     },
-    run: (move) => { onHistoryKeyRef.current(move, false); },
+    run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
     focus: () => { editor?.view.focus(); },
   }));
   /**
@@ -467,24 +467,27 @@ export function ManuscriptEditor({
   /** Does each waiting press that has its result. A press that must wait again stays, with the ones after it. */
   const doWaiting = () => {
     const current = writingRef.current;
+    const pressed = current?.waiting.pressed ?? null;
     while (current !== undefined && current.waiting.presses > 0 && !historyWaits() && !needsResult("undo", current)) {
       current.waiting.presses -= 1;
-      moveOnce(current, "undo", false);
+      moveOnce(current, "undo", false, pressed);
     }
   };
-  onHistoryKeyRef.current = (move, repeat) => {
+  onHistoryKeyRef.current = (move, repeat, pressed = document.activeElement) => {
     const current = writingRef.current;
     // As in an ordinary editor each press counts. A held key does not wait.
     if (current !== undefined && arrivalRef.current === undefined
       && (current.waiting.presses > 0 || needsResult(move, current))) {
       if (repeat) return;
       current.waiting.presses = Math.max(0, current.waiting.presses + (move === "undo" ? 1 : -1));
+      current.waiting.pressed = pressed;
       doWaiting();
       return;
     }
-    if (!historyWaits()) moveOnce(current, move, repeat);
+    if (!historyWaits()) moveOnce(current, move, repeat, pressed);
   };
-  const moveOnce = (current: EditorSessionWritingController | undefined, move: HistoryMove, repeat: boolean) => {
+  const moveOnce = (current: EditorSessionWritingController | undefined, move: HistoryMove, repeat: boolean,
+    pressed: Element | null) => {
     if (editor === null || history !== undefined && moveHistory(editor, history, move, rests)) return;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105). A held key stops here: each
     // Author Undo takes an earlier action of the Project back, which can be outside this text.
@@ -502,11 +505,13 @@ export function ManuscriptEditor({
     void current.undo(() => onUndoTreeRef.current?.(), { blockId: free?.manuscript_block_id, candidates }, show).then((outcome) => {
       if (outcome === "passed") {
         if (writingRef.current !== current) return;
+        // A later press that waits keeps its own element.
+        if (current.waiting.presses === 0) current.waiting.pressed = pressed;
         current.waiting.presses += 1;
         doWaiting();
         return;
       }
-      onUndoCurrentChapterRef.current?.(outcome?.currentChapterId);
+      onUndoCurrentChapterRef.current?.(outcome?.currentChapterId, pressed);
     });
   };
 

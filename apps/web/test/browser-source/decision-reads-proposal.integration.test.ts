@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { CHANGED, CONDITION, ID, OTHER, OTHER_OPERATION, PARTS, R2, R3, ROUTE, TEXT, part, press, withCards, type View }
@@ -431,7 +432,9 @@ it.each([
     await view.listAhead(next);
     await click(control);
     await expect.poll(view.fake.heldProposalReads).toBe(2);
-    expect({ button: view.button(), decided: view.decided }).toEqual({ button: null, decided: [] });
+    // Another part that stays keeps its buttons, disabled (#2604).
+    expect({ enabled: view.tab.host.querySelectorAll(".proposal-actions button:not(:disabled)").length,
+      decided: view.decided }).toEqual({ enabled: 0, decided: [] });
     view.fake.releaseRead(-1);
     await expect.poll(view.statuses).toContain(CHANGED);
     await view.ended();
@@ -504,7 +507,9 @@ it("starts no other decision and takes no input while a decision reads", async (
     await clickThatReads(view, "reject");
     await applyTrustedInput({ operation: "pointer_down", selector: `[data-proposal-id="${OTHER}"] button[data-proposal-reject]` });
     await applyTrustedInput({ operation: "pointer_up" });
-    await view.typeInThird("?");
+    // The button of the other card waits, so it takes no focus (#2604).
+    await view.caretInThird();
+    await userEvent.keyboard("?");
     expect({ third: view.dom.querySelector(":scope > p:last-of-type")!.textContent, reads: view.fake.heldProposalReads() })
       .toEqual({ third: "Third", reads: 2 });
     view.fake.releaseRead(-1);

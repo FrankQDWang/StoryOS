@@ -14,7 +14,8 @@ import { undoOwnedTreeAction } from "./undo-tree-action.ts";
 /** Reads the Project after an Undo, and shows what the read gave. */
 export interface ProjectOpen {
   read: () => Promise<ControlledProjectState>;
-  show: (state: ControlledProjectState) => void;
+  /** `pressed` had the focus at the press. */
+  show: (state: ControlledProjectState, pressed: Element | null) => void;
 }
 
 /**
@@ -38,6 +39,8 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
   const [, setRuns] = useState(false);
   const runs = useRef(false);
   const presses = useRef(0);
+  // The element that had the focus at the latest press.
+  const pressedAt = useRef<Element | null>(null);
   const live = useRef(false);
   const frontier = useRef<string | null | undefined>(undefined);
   useLayoutEffect(() => { frontier.current = opened.author_undo_frontier_sequence; });
@@ -46,7 +49,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     return () => { live.current = false; };
   }, []);
   /** One Undo and the read after it. Gives the sentence of an Undo that changed nothing. */
-  const undoOne = async (source: string): Promise<string | undefined> => {
+  const undoOne = async (source: string, pressed: Element | null): Promise<string | undefined> => {
     let told: string | undefined;
     let answered = true;
     try {
@@ -69,7 +72,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     if (!live.current) return undefined;
     // With no answer and no read, the network is away, and the page keeps its tree.
     const read = answered || fieldsOf(next) !== undefined;
-    if (read) flushSync(() => { open.show(next); });
+    if (read) flushSync(() => { open.show(next, pressed); });
     // Another frontier after a lost answer can be this Undo or a command of another tab, so no waiting press goes on.
     if (!answered) presses.current = 0;
     return answered || !read || frontier.current === source ? told : undefined;
@@ -79,7 +82,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     setRuns(true);
     setSentence(undefined);
     for (let source: string | null | undefined = first; source != null; source = frontier.current) {
-      const told = await undoOne(source);
+      const told = await undoOne(source, pressedAt.current);
       if (!live.current) return;
       if (told !== undefined) setSentence(told);
       if (told !== undefined || presses.current === 0) break;
@@ -92,7 +95,8 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
   // A new row that waits for its command goes before a press, also when that command ended and the row is not sent yet.
   const ready = () => !runs.current && !changes.waits() && changes.newRows.length === 0
     && opened.author_undo_frontier_sequence != null;
-  const press = (move: "undo" | "redo") => {
+  const press = (move: "undo" | "redo", pressed: Element | null) => {
+    pressedAt.current = pressed;
     if (runs.current) presses.current = Math.max(0, presses.current + (move === "undo" ? 1 : -1));
     else if (move === "undo" && ready()) void undo(opened.author_undo_frontier_sequence!);
   };
@@ -103,7 +107,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     if (key === undefined) return;
     event.preventDefault();
     // A held key does no Author Undo, as in the editor.
-    if (!event.repeat && !workspaceCovered()) press(key);
+    if (!event.repeat && !workspaceCovered()) press(key, document.activeElement);
   });
   useEffect(() => {
     const listener = (event: KeyboardEvent) => { pressed(event); };

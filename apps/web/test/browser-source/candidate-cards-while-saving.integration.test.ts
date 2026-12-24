@@ -8,6 +8,7 @@ import { recordPages } from "./at-click-support.ts";
 import { AUTHOR_EDITS, P, PROPOSAL, SESSION_READ, UNDO, openProposals, openWorkspace, suggestBlockEdit, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
+import { frames } from "./frames.ts";
 import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
@@ -34,7 +35,7 @@ const CANDIDATE = OPERATION.candidate_text;
 const UNAVAILABLE = "候选文字暂不可用，请检查当前章节和正文。";
 const NOT_SAVED = "稿件还没有保存好，这次没有执行。";
 const NOT_CHANGED = "稿件还没有保存好，这次没有修改。";
-/** The note of a Proposal on an earlier base. Its line moves the text below it (issue 2565). */
+/** The note of a card whose paragraph changed. A save of another paragraph gives none (issue 2565). */
 const EARLIER_BASE = "[data-proposal-earlier-base]";
 const CONDITION = "018f0000-0000-7001-8000-000000256102";
 const REF: string = "proposal_recovery_conflict_ref";
@@ -42,7 +43,7 @@ const WORKSPACE = { partition: { project_scope: { owner_user_id: OWNER, project_
   session: { base_snapshot: { chapter_id: CHAPTER } } };
 
 const PARTS = [OPERATION, { ...OPERATION, operation_id: "018f0000-0000-7001-8000-000000256101",
-  manuscript_block_id: SECOND }];
+  manuscript_block_id: SECOND, base_text: "Second" }];
 const CARDS = {
   "one candidate": {},
   "two candidates": { bundle_policy: "independent", operations: PARTS },
@@ -103,13 +104,24 @@ it.each(["one candidate", "two candidates", "an atomic Proposal", "a part with n
     await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
     workspace.server.release(AUTHOR_EDITS);
     await expect.poll(workspace.saveState).toBe("saved");
-    await expect.poll(() => document.querySelector(EARLIER_BASE)).not.toBeNull();
+    await frames(5);
     const shown = pages.stop();
     expect(before).toMatchObject({ count: ["two candidates", "an atomic Proposal"].includes(card) ? 2 : 1 });
-    // Only the note moves the line.
-    expect(shown.filter(({ note }) => !note)).toEqual([{ ...before, note: false }]);
-    expect(shown.filter(({ count }) => count !== before.count)).toEqual([]);
+    expect(shown).toEqual([{ ...before, note: false }]);
   });
+
+it("shows the note only on the card whose paragraph has another text than in the base", async () => {
+  const workspace = await withCards("two candidates", (server) => {
+    const blocks = blocksOf("Base");
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: [blocks[0]!, { ...blocks[1]!, text: "Second now" }, blocks[2]!],
+      body: "Base\nSecond now\nThird" };
+  });
+  await typeLetter(workspace);
+  await expect.poll(workspace.saveState).toBe("saved");
+  await expect.poll(() => [...document.querySelectorAll(EARLIER_BASE)]
+    .map((note) => note.closest("[data-proposal-operation-id]")?.getAttribute("data-proposal-operation-id")))
+    .toEqual([PARTS[1]!.operation_id]);
+});
 
 it.each([
   ["Enter", () => userEvent.keyboard("{Enter}")],
@@ -371,7 +383,8 @@ it.each(DECISIONS)("starts no %s while an Author Undo waits for the save, and on
   await userEvent.keyboard("{Backspace}");
   await userEvent.keyboard("{Meta>}z{/Meta}");
   await expect.poll(() => document.body.textContent).toContain("正在撤销…");
-  await userEvent.click(button(control)!);
+  // The buttons of a card wait during an Author Undo that goes through the Server, as during a decision (#2604).
+  await expect.poll(() => button(control)?.disabled).toBe(true);
   server.release(AUTHOR_EDITS);
   await expect.poll(() => [paragraph(2)?.textContent, workspace.saveState(), sent(workspace, UNDO)])
     .toEqual(["Third", "saved", 1]);

@@ -86,6 +86,8 @@ it("keeps the first line of a paragraph after 撤销, a reload, and a change of 
   const undoing = shown(frame).paragraphs[2];
   await updateAuthorEditSubmissionHold({ action: "release" });
   await waitSaved(appRoot(frame), before);
+  // The sentence of the undo goes after the saved text.
+  await expect.poll(line).toBe("");
   const undone = { line: line(), paragraph: shown(frame).paragraphs[2] };
 
   await reloadProject(frame, projectId);

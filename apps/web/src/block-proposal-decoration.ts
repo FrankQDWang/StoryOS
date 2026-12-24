@@ -7,6 +7,7 @@ import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { decisionSymbol } from "./ui-symbols-dom.ts";
+import type { CardAtClick } from "./waiting-cards.ts";
 
 export type BlockProposalProjection = {
   proposalId: string;
@@ -24,8 +25,8 @@ export type BlockProposalProjection = {
   earlierBase?: boolean;
   withdrawEligible?: boolean;
   copyEligible?: boolean;
-  /** The buttons of a card that came back by ⌘Z show disabled until the answer of the Server (ADR 0153). */
-  buttonsWait?: boolean;
+  /** The buttons that show disabled until the page can take a decision (ADR 0153). */
+  waits?: CardAtClick | undefined;
   conditionKind?: string;
   validity?: string;
   sessionEligible?: boolean;
@@ -58,7 +59,7 @@ const PROPOSAL_ATTRIBUTES = [
   "proposalId", "operationId", "revisionId", "blockId", "sourceRunId",
   "sourceDecisionId", "eligible", "retryPending", "expectedHeads",
   "rejectEligible", "retryRejection", "earlierBase", "withdrawEligible",
-  "copyEligible", "buttonsWait", "conditionKind", "validity", "sessionEligible",
+  "copyEligible", "waits", "conditionKind", "validity", "sessionEligible",
   "candidateEditable", "focused", "pendingOperationIds", "atomicBundle", "removal", "explanation", "inputRefused",
   "firstLine",
 ] as const;
@@ -173,7 +174,7 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         earlierBase: proposal.earlierBase ?? false,
         withdrawEligible: proposal.withdrawEligible ?? false,
         copyEligible: proposal.copyEligible ?? false,
-        buttonsWait: proposal.buttonsWait ?? false,
+        waits: proposal.waits ?? null,
         conditionKind: proposal.conditionKind ?? "absent",
         validity: proposal.validity ?? "",
         sessionEligible: proposal.sessionEligible ?? false,
@@ -318,13 +319,13 @@ export const blockProposalDecoration = TiptapNode.create({
     return [keptCards, proposalChangeMarks(), heldBlocksPlugin()];
   },
   renderHTML({ node }) {
-    const waits = node.attrs.buttonsWait === true;
-    const disabled = waits ? { disabled: "" } : {};
-    const eligible = waits || node.attrs.eligible === true;
+    const waits = node.attrs.waits as CardAtClick | null;
+    const disabled = waits === null ? {} : { disabled: "" };
+    const eligible = waits?.accept === true || node.attrs.eligible === true;
     const retryPending = node.attrs.retryPending === true;
-    const rejectEligible = waits || node.attrs.rejectEligible === true;
+    const rejectEligible = waits?.reject === true || node.attrs.rejectEligible === true;
     const retryRejection = node.attrs.retryRejection === true;
-    const withdrawEligible = node.attrs.withdrawEligible === true;
+    const withdrawEligible = waits?.withdraw === true || node.attrs.withdrawEligible === true;
     const copyEligible = node.attrs.copyEligible === true;
     const all = node.attrs.atomicBundle === true ? { "data-proposal-all": "" } : {};
     const removal = node.attrs.removal === true;
@@ -337,7 +338,7 @@ export const blockProposalDecoration = TiptapNode.create({
       "data-proposal-source-run-id": node.attrs.sourceRunId,
       "data-proposal-source-decision-id": node.attrs.sourceDecisionId,
       "data-proposal-target-id": node.attrs.blockId,
-      "data-proposal-eligibility": eligible && !waits ? "eligible" : "ineligible",
+      "data-proposal-eligibility": eligible && waits === null ? "eligible" : "ineligible",
       "data-proposal-validity": node.attrs.validity ?? "",
       "data-proposal-condition": node.attrs.conditionKind ?? "absent",
       "data-proposal-session": node.attrs.sessionEligible === true ? "eligible" : "ineligible",
@@ -367,7 +368,7 @@ export const blockProposalDecoration = TiptapNode.create({
     }, ...retryRejection ? ["重试拒绝"] : [decisionSymbol("reject"), "拒绝"]]] : []),
     ...(withdrawEligible ? [["button", {
       type: "button", class: "block-proposal-withdraw",
-      "data-proposal-withdraw": node.attrs.proposalId, contenteditable: "false",
+      "data-proposal-withdraw": node.attrs.proposalId, ...disabled, contenteditable: "false",
     }, "撤回"]] : []),
     ...(copyEligible ? [["button", {
       type: "button", class: "block-proposal-copy",
