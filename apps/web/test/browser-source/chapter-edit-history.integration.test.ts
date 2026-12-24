@@ -65,6 +65,27 @@ it("gives the heading, the tab title, and the tree the earlier name after ⌘Z o
   await expect.poll(seen).toEqual(["Chapter B", "Chapter B", "Chapter B"]);
 });
 
+it("keeps the latest name of a removed Chapter in the heading and the tab title until another Chapter shows", async () => {
+  const workspace = await start((server) => { server.deleteChapter = true; });
+  workspace.button(CHAPTER_C).click();
+  await expect.poll(() => [workspace.shown().title, workspace.shown().editable]).toEqual(["Chapter C", true]);
+  // The tree read after the next command has the rename of another tab, and the Chapter read is from before it.
+  workspace.server.texts[CHAPTER_C] = { ...workspace.server.texts[CHAPTER_C]!, title: "Chapter C!" };
+  await renameB(workspace);
+  const seen = () => [workspace.shown().title, document.title.split(" · ")[0]];
+  await expect.poll(seen).toEqual(["Chapter C!", "Chapter C!"]);
+  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
+  await click(`[data-delete-chapter="${CHAPTER_C}"]`);
+  const frames = new Set([JSON.stringify(seen())]);
+  await click(`[data-confirm-delete-chapter="${CHAPTER_C}"]`);
+  while (workspace.shown().title !== "Chapter B!") {
+    frames.add(JSON.stringify(seen()));
+    await new Promise(requestAnimationFrame);
+  }
+  expect([...frames]).toEqual([JSON.stringify(["Chapter C!", "Chapter C!"])]);
+  await expect.poll(seen).toEqual(["Chapter B!", "Chapter B!"]);
+});
+
 it("shows an undo and a redo in the frame of the key while the Server gives no answer", async () => {
   const workspace = await start();
   await typed(workspace, 0, "abc");

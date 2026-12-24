@@ -129,10 +129,12 @@ afterEach(async () => { await cleanup?.(); cleanup = undefined; });
  * Challenge waits for `gate.release`. `holdTree` holds the first tree read after the first command, and with `failTree`
  * each tree read after it fails. `ends` gives the end of each command in order; a command after them ends with `end`.
  * With `deleteVolumeB`, the other tab also deletes the Volume B after an applied command. With `applyLost`, a command
- * with no answer applies, and a command with a known idempotency key applies no second time, as on the Server.
+ * with no answer applies, and a command with a known idempotency key applies no second time, as on the Server. With
+ * `holdChallenge`, that Challenge waits in place of the first one.
  */
 async function open(end: End = "applied",
-  options: { holdTree?: boolean; failTree?: boolean; ends?: End[]; deleteVolumeB?: boolean; applyLost?: boolean } = {}) {
+  options: { holdTree?: boolean; failTree?: boolean; ends?: End[]; deleteVolumeB?: boolean; applyLost?: boolean;
+    holdChallenge?: number } = {}) {
   const scenario = createBrowserScenario();
   const scope = scenario.project.project_scope;
   let volumes: Volume[] = [
@@ -191,7 +193,7 @@ async function open(end: End = "applied",
     if (route === `POST ${API}/anti-forgery-challenges`) {
       // The open of the Editor Session also asks for a Challenge.
       if (recording) challenges += 1;
-      if (recording && challenges === 1) { gate.arrive(); await gate.wait; }
+      if (recording && challenges === (options.holdChallenge ?? 1)) { gate.arrive(); await gate.wait; }
       return jsonResponse(challenge());
     }
     const command = commandOf(method, path);
@@ -355,21 +357,41 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
     });
 
   // #2594: the heading above the manuscript and the tab title have the name that the tree shows.
+  const namesOf = (page: Opened) => [page.root.querySelector(`${CHAPTER_ROW(CHAPTER)} [data-chapter-title]`)?.textContent,
+    page.root.querySelector(".editor-panel h2")?.textContent, document.title.split(" · ")[0]];
   it.each<[End, string]>([["applied", "New"], ["refused", "A"], ["failure", "A"]])(
     "shows one name of the shown Chapter in the tree, the heading, and the tab title when its rename ends %s", async (end, after) => {
       const page = await open(end);
-      const names = () => [page.root.querySelector(`${CHAPTER_ROW(CHAPTER)} [data-chapter-title]`)?.textContent,
-        page.root.querySelector(".editor-panel h2")?.textContent, document.title.split(" · ")[0]];
+      const names = () => namesOf(page);
       await menu(page, CHAPTER_ROW(CHAPTER), "[data-begin-rename-chapter]");
       await type(page, "New");
       await page.gate.reached;
       expect(names()).toEqual(["New", "New", "New"]);
       page.gate.release();
       if (end === "applied") await expect.poll(() => page.outline()).toEqual([["Volume A", ["New", "B", "C2"]], ["Volume B", []]]);
-      else await expect.poll(() => page.sentence()).toBeTruthy();
-      // After a failure the row has the form with the typed title.
-      await expect.poll(names).toEqual([end === "applied" ? after : undefined, after, after]);
+      else {
+        // The row has the form with the typed title until Escape.
+        await expect.poll(() => page.sentence()).toBeTruthy();
+        await expect.poll(names).toEqual([undefined, after, after]);
+        await userEvent.click(page.input()!);
+        await userEvent.keyboard("{Escape}");
+      }
+      await expect.poll(names).toEqual([after, after, after]);
     });
+
+  it("keeps the new name of the shown Chapter in the heading and the tab title during its delete, and after a refusal", async () => {
+    const page = await open("applied", { ends: ["applied", "refused"], holdChallenge: 2 });
+    await menu(page, CHAPTER_ROW(CHAPTER), "[data-begin-rename-chapter]");
+    await type(page, "New");
+    await expect.poll(() => page.outline()).toEqual([["Volume A", ["New", "B", "C2"]], ["Volume B", []]]);
+    await menu(page, CHAPTER_ROW(CHAPTER), "[data-delete-chapter]");
+    click(page.root, `[data-confirm-delete-chapter="${CHAPTER}"]`);
+    await page.gate.reached;
+    expect(namesOf(page)).toEqual([undefined, "New", "New"]);
+    page.gate.release();
+    await expect.poll(() => page.sentence()).toBe("无法删除章节。");
+    expect(namesOf(page)).toEqual(["New", "New", "New"]);
+  });
 
   // #2308: after the answer of a create of a Volume, the change waits for the tree read that started after the answer.
   // A click on 创建章 of the new Volume during that wait opens the form at once (ADR 0123).
