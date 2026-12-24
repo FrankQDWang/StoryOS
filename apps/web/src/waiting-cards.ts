@@ -53,7 +53,7 @@ export const endedInRead = (card: Card, proposal: BlockProposalInspect | undefin
   !["pending", "applied", undefined].includes(proposal?.operations.find((item) =>
     item.operation_id === card.operationId)?.resolution);
 
-const samePart = (left: Card) => (right: Card) => left.blockId === right.blockId && left.operationId === right.operationId;
+export const samePart = (left: Card) => (right: Card) => left.blockId === right.blockId && left.operationId === right.operationId;
 
 /**
  * The cards of the reads, in their waiting form where it is due, and the kept cards that no read gives (`added`). The

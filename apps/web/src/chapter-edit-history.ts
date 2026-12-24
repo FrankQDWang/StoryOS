@@ -135,7 +135,9 @@ export function replaced(blocks: Blocks, at: number, from: Blocks, to: Blocks): 
  * The presses of ⌘Z that wait for a result, in the order of the author (ADR 0152). `acceptance` is true from the click on
  * 接受 until the editor part that shows its result takes input, so the presses stay when that part opens.
  */
-export interface WaitingPresses { presses: number; acceptance: boolean }
+export interface WaitingPresses { presses: number; acceptance: boolean;
+  /** The element that had the focus at the latest press. */
+  pressed?: Element | null }
 
 /** The undo and redo steps of one Chapter. They live in the memory of the page. */
 export class ChapterEditHistory {
@@ -294,11 +296,6 @@ export interface ChapterHistory {
   readonly redone: Set<string>;
   /** The Acceptances of this page, by their Author Action. */
   readonly accepted: Map<string, AcceptedChange>;
-  /**
-   * The other cards at an applied Acceptance, for the display that starts with the Revision `revisionId` of its answer.
-   * They go when that display has the open candidates from the Server (ADR 0153).
-   */
-  openCards?: { readonly revisionId: string; readonly cards: AcceptedChange["cards"] } | undefined;
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
@@ -310,6 +307,8 @@ export function createChapterHistories() {
   return {
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
     proposalChapters: new Map<string, string>(),
+    /** The cards that a decision leaves, for the next display only. It takes them when it shows this Chapter (ADR 0153). */
+    openCards: undefined as { readonly chapterId: string; readonly cards: AcceptedChange["cards"] } | undefined,
     of(chapterId: string): ChapterHistory {
       let history = histories.get(chapterId);
       if (history === undefined) {

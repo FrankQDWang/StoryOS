@@ -39,6 +39,8 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
   const [, setRuns] = useState(false);
   const runs = useRef(false);
   const presses = useRef(0);
+  // The element that had the focus at the latest press.
+  const pressedAt = useRef<Element | null>(null);
   const live = useRef(false);
   const frontier = useRef<string | null | undefined>(undefined);
   useLayoutEffect(() => { frontier.current = opened.author_undo_frontier_sequence; });
@@ -76,12 +78,11 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     return answered || !read || frontier.current === source ? told : undefined;
   };
   const undo = async (first: string) => {
-    const pressed = document.activeElement;
     runs.current = true;
     setRuns(true);
     setSentence(undefined);
     for (let source: string | null | undefined = first; source != null; source = frontier.current) {
-      const told = await undoOne(source, pressed);
+      const told = await undoOne(source, pressedAt.current);
       if (!live.current) return;
       if (told !== undefined) setSentence(told);
       if (told !== undefined || presses.current === 0) break;
@@ -94,7 +95,8 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
   // A new row that waits for its command goes before a press, also when that command ended and the row is not sent yet.
   const ready = () => !runs.current && !changes.waits() && changes.newRows.length === 0
     && opened.author_undo_frontier_sequence != null;
-  const press = (move: "undo" | "redo") => {
+  const press = (move: "undo" | "redo", pressed: Element | null) => {
+    pressedAt.current = pressed;
     if (runs.current) presses.current = Math.max(0, presses.current + (move === "undo" ? 1 : -1));
     else if (move === "undo" && ready()) void undo(opened.author_undo_frontier_sequence!);
   };
@@ -105,7 +107,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     if (key === undefined) return;
     event.preventDefault();
     // A held key does no Author Undo, as in the editor.
-    if (!event.repeat && !workspaceCovered()) press(key);
+    if (!event.repeat && !workspaceCovered()) press(key, document.activeElement);
   });
   useEffect(() => {
     const listener = (event: KeyboardEvent) => { pressed(event); };

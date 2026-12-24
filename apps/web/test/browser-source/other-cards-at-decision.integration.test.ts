@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { P, PROPOSAL, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, P, PROPOSAL, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SECOND, SESSION, THIRD, TWO, click, element, keyOf, lostAnswer, suggest,
   useDecisionPage, type Inspect, type Server, type Workspace } from "./decision-page.ts";
@@ -272,21 +272,137 @@ it("shows no sentence of a candidate that is not available beside a kept card", 
   await expect.poll(() => buttons()).toEqual(READY);
 });
 
-it("lets the buttons of the other card wait during the Author Undo of an Acceptance", async () => {
-  const workspace = await start("another Proposal");
-  await click("[data-proposal-accept]");
-  await expect.poll(() => [workspace.shown().body, buttons()]).toEqual(["First new.\nSecond\nThird", READY]);
-  await frames(5);
+/** The other card from the press of ⌘Z to the end of the reads: `answered` gives the state after the answer. */
+async function atUndo(workspace: Workspace, held_: () => Promise<unknown>) {
   const before = card();
   const shown = eachFrame(card);
   workspace.server.hold(UNDO);
   await userEvent.keyboard("{Meta>}z{/Meta}");
   await held(workspace, UNDO);
   await frames(3);
-  expect([workspace.shown().body, buttons()]).toEqual(["Base\nSecond\nThird", WAITING]);
-  workspace.server.release(UNDO);
+  expect(card().waits).toEqual([true]);
+  await held_();
+  const { waits: _waits, ...same } = before;
+  return () => { expect(kinds(shown())).toEqual({ cards: [JSON.stringify(same)], waits: ["[false]", "[true]"] }); };
+}
+
+it("keeps the other card at the Author Undo of an Acceptance until the end of the reads", async () => {
+  const workspace = await start("another Proposal");
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [workspace.shown().body, buttons()]).toEqual(["First new.\nSecond\nThird", READY]);
+  await frames(5);
+  const read = `GET ${P}/proposals/018f0000-0000-7001-8000-000000257801`;
+  const same = await atUndo(workspace, async () => {
+    // The list has the two Proposals, and the read of the one that came back is open.
+    workspace.server.hold(PROPOSAL_READ);
+    workspace.server.hold(read);
+    workspace.server.release(UNDO);
+    await expect.poll(() => workspace.server.isHeld(read) || workspace.server.isHeld(PROPOSAL_READ)).toBe(true);
+    await frames(5);
+    expect([workspace.shown().body, buttons()]).toEqual(["Base\nSecond\nThird", WAITING]);
+    workspace.server.release(read);
+    workspace.server.release(PROPOSAL_READ);
+  });
   await expect.poll(() => buttons("[data-proposal-operation-id]")).toEqual([...READY, ...READY]);
   await frames(3);
-  const { waits: _waits, ...same } = before;
-  expect(kinds(shown()).cards).toEqual([JSON.stringify(same)]);
+  same();
+});
+
+it.each(["an Acceptance from before the load", "a save from before the load"])("keeps the other card at the Author Undo of %s", async (act) => {
+  const workspace = await start("another Proposal");
+  if (act.startsWith("an Acceptance")) {
+    await click("[data-proposal-accept]");
+    await expect.poll(() => [workspace.shown().body, buttons()]).toEqual(["First new.\nSecond\nThird", READY]);
+  } else {
+    await applyTrustedInput({ operation: "click_block_end", block: 1 });
+    await userEvent.keyboard("x");
+    await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Base\nSecondx\nThird", "saved"]);
+  }
+  await workspace.reload();
+  await expect.poll(() => buttons()).toEqual(READY);
+  await frames(5);
+  const same = await atUndo(workspace, async () => {
+    workspace.server.hold(LIST);
+    workspace.server.release(UNDO);
+    await held(workspace, LIST);
+    await frames(5);
+    expect(card().waits).toEqual([true]);
+    workspace.server.release(LIST);
+  });
+  await expect.poll(() => [workspace.shown().body, card().waits]).toEqual(["Base\nSecond\nThird", [false]]);
+  await frames(3);
+  same();
+});
+
+it("does not bring a card back that a read ended, when a later read of the list fails", async () => {
+  const workspace = await start("another Proposal");
+  const { server } = workspace;
+  const read = server.routes.get(P2_READ)!;
+  server.routes.set(P2_READ, async () => {
+    const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
+    return jsonResponse({ ...answer, proposal: { ...answer.proposal, closure: "closed", operations:
+      answer.proposal.operations.map((item) => ({ ...item, resolution: "rejected", reservation_state: "resolved" })) } });
+  });
+  server.hold(LIST);
+  await click("[data-proposal-reject]");
+  await expect.poll(() => element(OTHER)).toBeNull();
+  const back = eachFrame(() => element(OTHER) !== null);
+  await held(workspace, LIST);
+  server.refuse.add(LIST);
+  server.release(LIST);
+  await expect.poll(() => server.answered.includes(LIST)).toBe(true);
+  await frames(10);
+  expect(back()).toEqual([false]);
+});
+
+it.each(["another tab saved before 接受", "the network lost the answer of an applied 接受"])("keeps the other card when the Chapter opens at a later Revision: %s", async (cause) => {
+  const workspace = await start("another Proposal");
+  const applied = !cause.startsWith("another tab");
+  const accept = workspace.server.routes.get(ROUTES.accept)!;
+  if (applied) {
+    workspace.server.routes.set(ROUTES.accept, async (init) => {
+      workspace.server.routes.set(ROUTES.accept, accept);
+      await accept(init);
+      return lostAnswer();
+    });
+  }
+  const before = card();
+  const shown = eachFrame(card);
+  workspace.server.hold(ROUTES.accept);
+  await click("[data-proposal-accept]");
+  await held(workspace, ROUTES.accept);
+  if (!applied) {
+    workspace.server.editElsewhere(CHAPTER);
+    const later = workspace.server.texts[CHAPTER]!;
+    later.blocks = later.blocks!.map((block) => block.manuscript_block_id === SECOND ? { ...block, text: "Second~" } : block);
+    later.body = "Base\nSecond~\nThird";
+  }
+  workspace.server.hold(P2_READ);
+  workspace.server.release(ROUTES.accept);
+  await expect.poll(() => workspace.shown().body).toBe(applied ? "First new.\nSecond\nThird" : "Base\nSecond~\nThird");
+  await held(workspace, P2_READ);
+  await frames(5);
+  workspace.server.release(P2_READ);
+  await expect.poll(() => card().waits).toEqual([false]);
+  const { waits: _waits, height: _height, note: _note, ...same } = before;
+  expect(shown().map(({ below, buttons: all }) => ({ below, buttons: all }))).toEqual(shown().map(() => same));
+});
+
+it("shows no card of an earlier visit when the author comes back to the Chapter", async () => {
+  const workspace = await start("another Proposal");
+  await acceptedBeforeReads(workspace);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter B", editable: true });
+  // Another tab decides on the other card.
+  workspace.server.derived.length = 0;
+  workspace.server.release(LIST);
+  const back = eachFrame(() => element(OTHER) !== null);
+  workspace.server.hold(LIST);
+  await userEvent.click(workspace.button(CHAPTER));
+  await held(workspace, LIST);
+  await frames(10);
+  workspace.server.release(LIST);
+  await expect.poll(workspace.shown).toMatchObject({ title: "Chapter A", editable: true });
+  await frames(10);
+  expect(back()).toEqual([false]);
 });

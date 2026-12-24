@@ -383,7 +383,8 @@ it.each(DECISIONS)("starts no %s while an Author Undo waits for the save, and on
   await userEvent.keyboard("{Backspace}");
   await userEvent.keyboard("{Meta>}z{/Meta}");
   await expect.poll(() => document.body.textContent).toContain("正在撤销…");
-  await userEvent.click(button(control)!);
+  // The buttons of a card wait during an Author Undo that goes through the Server, as during a decision (#2604).
+  await expect.poll(() => button(control)?.disabled).toBe(true);
   server.release(AUTHOR_EDITS);
   await expect.poll(() => [paragraph(2)?.textContent, workspace.saveState(), sent(workspace, UNDO)])
     .toEqual(["Third", "saved", 1]);

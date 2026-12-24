@@ -96,6 +96,41 @@ it.each(KINDS)("takes the next letter in the text when a button had the focus at
   await expect.poll(() => workspace.shown().body).toBe("aGamma");
 });
 
+it.each(KINDS)("takes the next letter in the text after the row 撤销 gives %s back", async (kind) => {
+  const workspace = await open(kind);
+  await deleteOpen();
+  if (kind === "one of three Chapters") await expect.poll(workspace.shown).toMatchObject({ title: "Chapter B", editable: true });
+  workspace.server.hold(UNDO);
+  await click("[data-manuscript-more]");
+  await click('[data-menu-row="undo"]');
+  await held(workspace);
+  await opens(workspace);
+  await userEvent.keyboard("a");
+  await expect.poll(() => workspace.shown().body).toBe("aGamma");
+});
+
+it.each(KINDS)("leaves the caret in the message when the author goes to it while a second press waits: %s", async (kind) => {
+  const workspace = await open(kind);
+  await deleteOpen();
+  await click("[data-add-chapter]");
+  await click("[data-create-volume-action]");
+  await userEvent.keyboard("Later{Enter}");
+  await expect.poll(() => [document.querySelectorAll("[data-volume-title]").length, element("[aria-busy]")]).toEqual([2, null]);
+  if (kind === "one of three Chapters") {
+    await expect.poll(workspace.shown).toMatchObject({ title: "Chapter B", editable: true });
+    await userEvent.click(element(EDITOR)!);
+  }
+  workspace.server.hold(UNDO);
+  await undo();
+  await undo();
+  await held(workspace);
+  await click("textarea");
+  await userEvent.keyboard("ask");
+  await opens(workspace);
+  await userEvent.keyboard("x");
+  expect([inText(), workspace.shown().body, element<HTMLTextAreaElement>("textarea")!.value]).toEqual([false, "Gamma", "askx"]);
+});
+
 it("puts no letter of a search into the text when the Undo gives the only Chapter back", async () => {
   const workspace = await heldUndo("the only Chapter");
   await userEvent.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
