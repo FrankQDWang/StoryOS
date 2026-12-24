@@ -246,15 +246,15 @@ it("has 撤销 for a save from before the load, and not for an undo of the page"
   await shows(false, true);
   await workspace.reload();
   await shows(true, false);
+});
+
+it("has no 撤销 in another Chapter after an undo of the page that has no way back", async () => {
   // Another action is between the edit and its undo, so the undo is no Compensation and the page has no way back past it.
-  await userEvent.keyboard("{Escape}");
-  await applyTrustedInput({ operation: "click_block_start", block: 0 });
-  await userEvent.keyboard("{Backspace}");
-  await expect.poll(() => [workspace.server.texts[CHAPTER]!.blocks![0]!.first_line, workspace.saveState()])
-    .toEqual(["flush", "saved"]);
+  const workspace = await start((server) => { server.compensates = false; });
+  await typeAtEnd("a");
+  await saved(workspace, "Basea");
   await choose("undo");
-  await expect.poll(() => [workspace.server.texts[CHAPTER]!.blocks![0]!.first_line, workspace.saveState()])
-    .toEqual([undefined, "saved"]);
+  await saved(workspace, "Base");
   await shows(false, true);
   // The action has no way back in each Chapter, so the row of another Chapter is disabled too.
   await userEvent.keyboard("{Escape}");
