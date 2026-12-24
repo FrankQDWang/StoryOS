@@ -2,8 +2,10 @@
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::command_sequence_agent_run::CANCEL_AGENT_RUN;
+use crate::shared_tests::command_sequence_proposal_undo_chain::{compensated, undo_call};
 use crate::shared_tests::command_sequence_steer_agent_run::STEER_AGENT_RUN;
-use crate::shared_tests::command_sequence_support::{CommandCall, issued};
+use crate::shared_tests::command_sequence_support::{CommandCall, issued, stores};
+use crate::shared_tests::command_sequence_undo::{session_chapter_head, undo};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run, queued_run_offering};
 use crate::statement_cache::Client;
@@ -47,6 +49,12 @@ pub(crate) enum AuthorAction {
     Accept(Box<CommandCall<storyos_application::AcceptProposalInput>>),
     Reject(Box<CommandCall<storyos_application::RejectProposalOperationsInput>>),
     Withdraw(Box<CommandCall<storyos_application::WithdrawProposalInput>>),
+    /// The Author Undo of the latest open Author Action, with the ID suffix of its command.
+    Undo {
+        scope: ProjectScope,
+        editor_session_id: String,
+        suffix: u16,
+    },
     /// The admission of a Run, as a version of a turn (ADR 0139).
     CreateAgentRun(Box<CommandCall<storyos_application::CreateAgentRunInput>>),
     DeleteChapter(Box<CommandCall<storyos_application::DeleteChapterInput>>),
@@ -160,6 +168,16 @@ impl<'a> AuthorAt<'a> {
                         .withdraw_proposal(&call.envelope, &call.input)
                         .await
                         .unwrap();
+                }
+                AuthorAction::Undo {
+                    scope,
+                    editor_session_id: session,
+                    suffix,
+                } => {
+                    let (_, admin) = stores().await;
+                    let head = session_chapter_head(&admin, session).await;
+                    let call = undo_call(self.store, &admin, scope, session, &head, *suffix).await;
+                    compensated(&undo(self.store, &call).await.unwrap());
                 }
                 AuthorAction::CreateAgentRun(call) => {
                     self.store
