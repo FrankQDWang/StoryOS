@@ -135,7 +135,7 @@ pub use create_agent_run::{
 };
 pub use create_project::{
     CreateProjectCommand, CreateProjectError, CreateProjectSettlement, CreateProjectStore,
-    create_project,
+    FirstChapterTitles, create_project,
 };
 pub use create_project_challenge::{
     CreateProjectChallenge, CreateProjectChallengeBinding, CreateProjectChallengeStore,

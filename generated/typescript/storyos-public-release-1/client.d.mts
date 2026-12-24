@@ -23,7 +23,9 @@ export type Release1CompatibilityIdentity = { schema_id: string, api_major: numb
 
 export type Release1ProtocolProfile = { schema_id: string, api_major: number, public_protocol_release: string, envelope_version: number, problem_profile: string, activity_profile: string, limit_profile_revision: string, max_json_string_utf8_bytes: number, compatibility_profile: string, contract_revision: string, required_capabilities: Array<string>, release_identity: Release1CompatibilityIdentity, };
 
-export type CreateProjectInput = { title: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type FirstChapterInput = { volume_title: string, chapter_title: string, };
+
+export type CreateProjectInput = { title: string, first_chapter?: FirstChapterInput, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type CreateProjectChallengeRequest = { command_schema: string, create_project_input: CreateProjectInput, idempotency_key: string, };
 

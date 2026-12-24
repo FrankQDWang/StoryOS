@@ -15,7 +15,7 @@ use crate::release1_create_project::{
     CREATE_PROJECT, CREATE_PROJECT_CHALLENGE, CREATE_PROJECT_DIGEST_PROFILE,
     CREATE_PROJECT_REQUEST_SCHEMA_ID, CreateProjectChallengeRequest,
     CreateProjectChallengeResponse, CreateProjectInput, CreateProjectRequest,
-    CreateProjectResponse,
+    CreateProjectResponse, FirstChapterInput,
 };
 use crate::release1_list_projects::{LIST_PROJECTS, ListProjectsResponse, ProjectListItem};
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
@@ -80,6 +80,7 @@ pub(super) const CREATE_PROJECT_CHALLENGE_ROW: OperationRow = OperationRow {
         ),
     ),
     typescript: &[
+        FirstChapterInput::decl,
         CreateProjectInput::decl,
         CreateProjectChallengeRequest::decl,
         CreateProjectChallengeResponse::decl,
@@ -115,7 +116,7 @@ pub(super) const CREATE_PROJECT_ROW: OperationRow = OperationRow {
             .notes("The only command admitted against a prospective Project Scope."),
     )
     .client(ClientOverride::NoDigest),
-    summary: "Create one empty Project",
+    summary: "Create one Project, with its first Chapter when the request names it",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
         SchemaSource::typed(
@@ -324,6 +325,12 @@ const GET_PROTOCOL_PROFILE_NOTES: &str =
 
 const CREATE_PROJECT_CHALLENGE_NOTES: &str = "Allocates only a prospective ProjectId and one challenge-bound idempotency record; it creates no Project, Admission, Receipt, or Core effect.";
 
+const CREATE_PROJECT_TITLES: &[&str] = &[
+    "/$defs/CreateProjectInput/properties/title",
+    "/$defs/FirstChapterInput/properties/chapter_title",
+    "/$defs/FirstChapterInput/properties/volume_title",
+];
+
 const CREATE_PROJECT_CHALLENGE_REQUEST: &[Patch] = &[
     Patch(
         UUID,
@@ -332,14 +339,8 @@ const CREATE_PROJECT_CHALLENGE_REQUEST: &[Patch] = &[
             "/properties/idempotency_key",
         ],
     ),
-    Patch(
-        Edit::MinLength(1),
-        &["/$defs/CreateProjectInput/properties/title"],
-    ),
-    Patch(
-        Edit::MaxUtf8Bytes(1024),
-        &["/$defs/CreateProjectInput/properties/title"],
-    ),
+    Patch(Edit::MinLength(1), CREATE_PROJECT_TITLES),
+    Patch(Edit::MaxUtf8Bytes(1024), CREATE_PROJECT_TITLES),
     Patch(
         Edit::Const(CREATE_PROJECT_REQUEST_SCHEMA_ID),
         &["/properties/command_schema"],
@@ -374,14 +375,8 @@ const CREATE_PROJECT_REQUEST: &[Patch] = &[
             "/properties/prospective_project_id",
         ],
     ),
-    Patch(
-        Edit::MinLength(1),
-        &["/$defs/CreateProjectInput/properties/title"],
-    ),
-    Patch(
-        Edit::MaxUtf8Bytes(1024),
-        &["/$defs/CreateProjectInput/properties/title"],
-    ),
+    Patch(Edit::MinLength(1), CREATE_PROJECT_TITLES),
+    Patch(Edit::MaxUtf8Bytes(1024), CREATE_PROJECT_TITLES),
     Patch(SCHEMA_ID, &["/properties/command_schema"]),
 ];
 

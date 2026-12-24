@@ -1,6 +1,6 @@
 use storyos_application::{
     AuthorCommandAdmissionIds, CreateProjectCommand, CreateProjectError, CreateProjectSettlement,
-    CreateProjectStore, ProjectCommandChallengeError,
+    CreateProjectStore, FirstChapterTitles, ProjectCommandChallengeError,
 };
 use uuid::Uuid;
 
@@ -181,6 +181,14 @@ async fn persist_create_project(
         )
         .await
         .map_err(create_project_database_error)?;
+    let first_chapter = match &command.first_chapter {
+        Some(titles) => Some(
+            insert_first_chapter(client, &command.project_scope, titles)
+                .await
+                .map_err(create_project_database_error)?,
+        ),
+        None => None,
+    };
     client
         .execute(
             "INSERT INTO storyos.command_idempotency
@@ -295,11 +303,20 @@ async fn persist_create_project(
         .parse::<u64>()
         .map_err(|error| CreateProjectError::Unavailable(Box::new(error)))?;
     let activity_event_id = Uuid::now_v7().to_string();
-    let payload = serde_json::json!({
-        "kind": "project_created",
-        "open_kind": "empty",
-        "title": command.title,
-    })
+    let payload = match &first_chapter {
+        None => serde_json::json!({
+            "kind": "project_created",
+            "open_kind": "empty",
+            "title": command.title,
+        }),
+        Some((volume_id, chapter_id)) => serde_json::json!({
+            "kind": "project_created",
+            "open_kind": "current_chapter",
+            "title": command.title,
+            "volume_id": volume_id,
+            "chapter_id": chapter_id.as_ref(),
+        }),
+    }
     .to_string();
     client
         .execute(
@@ -358,10 +375,44 @@ async fn persist_create_project(
     Ok(CreateProjectSettlement {
         ids: command.ids.clone(),
         title: command.title.clone(),
+        first_chapter_id: first_chapter.map(|(_, chapter_id)| chapter_id),
         receipt_created_at,
         project_activity_position: activity_position,
         project_activity_event_id: activity_event_id,
     })
+}
+
+/// Writes the first Volume of a new Project and its one Chapter, and opens that Chapter. The two are
+/// part of the Project, so they get no Author Action, no commit, and no Receipt of their own, and
+/// they do not move the tree revision (ADR 0156).
+async fn insert_first_chapter(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    titles: &FirstChapterTitles,
+) -> Result<(String, ChapterId), tokio_postgres::Error> {
+    let volume_id = Uuid::now_v7().to_string();
+    let chapter_id = Uuid::now_v7().to_string();
+    crate::create_volume::insert_volume(client, scope, &volume_id, &titles.volume).await?;
+    crate::create_chapter::insert_last_chapter(
+        client,
+        scope,
+        &volume_id,
+        &chapter_id,
+        &titles.chapter,
+    )
+    .await?;
+    client
+        .execute(
+            "UPDATE storyos.projects SET current_chapter_id = $3::text::uuid
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &chapter_id,
+            ],
+        )
+        .await?;
+    Ok((volume_id, ChapterId::new(chapter_id)))
 }
 
 async fn read_create_project_settlement(
@@ -426,17 +477,21 @@ async fn read_create_project_settlement(
             .ok_or(CreateProjectError::BindingConflict)?;
         let creation: serde_json::Value = serde_json::from_str(&row.get::<_, String>(4))
             .map_err(|error| CreateProjectError::Unavailable(Box::new(error)))?;
-        let title = creation
-            .as_object()
-            .filter(|payload| {
-                payload.len() == 3
-                    && payload.get("kind").and_then(serde_json::Value::as_str)
-                        == Some("project_created")
-                    && payload.get("open_kind").and_then(serde_json::Value::as_str) == Some("empty")
+        let field = |name: &str| creation.get(name).and_then(serde_json::Value::as_str);
+        let first_chapter_id = field("chapter_id");
+        // The digest binds the first titles, so a replay has them exactly when the first request had them.
+        let (fields, open_kind) = match command.first_chapter {
+            None => (3, "empty"),
+            Some(_) => (5, "current_chapter"),
+        };
+        let title = field("title")
+            .filter(|title| {
+                *title == command.title
+                    && creation.as_object().map(serde_json::Map::len) == Some(fields)
+                    && field("kind") == Some("project_created")
+                    && field("open_kind") == Some(open_kind)
+                    && first_chapter_id.is_some() == command.first_chapter.is_some()
             })
-            .and_then(|payload| payload.get("title"))
-            .and_then(serde_json::Value::as_str)
-            .filter(|title| *title == command.title)
             .ok_or_else(|| {
                 CreateProjectError::Unavailable(Box::new(std::io::Error::other(
                     "The original Create Project evidence is invalid",
@@ -450,6 +505,7 @@ async fn read_create_project_settlement(
             },
             receipt_created_at: row.get(3),
             title: title.to_owned(),
+            first_chapter_id: first_chapter_id.map(ChapterId::new),
             project_activity_position: row
                 .get::<_, String>(5)
                 .parse::<u64>()

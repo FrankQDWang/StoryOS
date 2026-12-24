@@ -46,7 +46,7 @@ pub(super) const CREATE_PROJECT: QueryOperation = QueryOperation {
     request_schema: CREATE_PROJECT_REQUEST_SCHEMA_ID,
     response_schema: CREATE_PROJECT_RESPONSE_SCHEMA_ID,
     responses: &[
-        (200, "Empty Project created"),
+        (200, "Project created"),
         (400, "Invalid request"),
         (401, "Authentication required"),
         (403, "Request origin refused"),
@@ -71,9 +71,21 @@ pub const CREATE_PROJECT_METHOD: &str = CREATE_PROJECT.method.as_str();
 #[serde(deny_unknown_fields)]
 pub struct CreateProjectInput {
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub first_chapter: Option<FirstChapterInput>,
     pub client_contract_revision: String,
     pub security_policy_revision: String,
     pub correlation_id: String,
+}
+
+/// The first Volume of a new Project and its one Chapter. They are no act of the author, so an Author
+/// Undo does not take them back (ADR 0156).
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct FirstChapterInput {
+    pub volume_title: String,
+    pub chapter_title: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

@@ -5,6 +5,7 @@ use storyos_application::{
     issue_create_project_challenge,
 };
 
+use super::command_admission::structure_title;
 use super::project_command_challenge::{
     SESSION_BINDING_HMAC_PROFILE, hex_bytes, plain_digest, secret_digest, valid_uuid_v7,
     validate_json_content_type,
@@ -37,12 +38,11 @@ pub(super) async fn create_project_challenge(
     if request.command_schema != contracts::CREATE_PROJECT_REQUEST_SCHEMA_ID
         || request.create_project_input.client_contract_revision != session.client_contract_revision
         || request.create_project_input.security_policy_revision != session.security_policy_revision
-        || request.create_project_input.title.is_empty()
-        || request.create_project_input.title.len() > 1024
         || !valid_uuid_v7(&request.idempotency_key)
     {
         return Err(invalid_request());
     }
+    valid_titles(&request.create_project_input)?;
     valid_uuid(&request.create_project_input.correlation_id)?;
     let secret = state
         .config
@@ -101,17 +101,34 @@ pub(super) async fn create_project_challenge(
     }))
 }
 
+pub(super) fn valid_titles(input: &contracts::CreateProjectInput) -> Result<(), ApiError> {
+    structure_title(&input.title)?;
+    if let Some(first) = &input.first_chapter {
+        structure_title(&first.volume_title)?;
+        structure_title(&first.chapter_title)?;
+    }
+    Ok(())
+}
+
 pub(super) fn create_project_command_digest(
     project_id: &str,
     input: &contracts::CreateProjectInput,
 ) -> String {
-    let canonical = canonical_json(serde_json::json!({
+    let mut fields = serde_json::json!({
         "client_contract_revision": input.client_contract_revision,
         "correlation_id": input.correlation_id,
         "project_id": project_id,
         "security_policy_revision": input.security_policy_revision,
         "title": input.title,
-    }));
+    });
+    // An empty Project has the digest from before the field.
+    if let Some(first) = &input.first_chapter {
+        fields["first_chapter"] = serde_json::json!({
+            "volume_title": first.volume_title,
+            "chapter_title": first.chapter_title,
+        });
+    }
+    let canonical = canonical_json(fields);
     let digest = Sha256::digest(
         serde_json::to_vec(&canonical).expect("Create Project digest input must serialize"),
     );

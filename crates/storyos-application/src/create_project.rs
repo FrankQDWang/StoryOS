@@ -3,7 +3,8 @@ use std::future::Future;
 use storyos_contracts::CommandKind;
 
 use crate::{
-    AuthorCommandAdmissionIds, CreateProjectChallengeBinding, EditorClientBinding, ProjectScope,
+    AuthorCommandAdmissionIds, ChapterId, CreateProjectChallengeBinding, EditorClientBinding,
+    ProjectScope,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -15,13 +16,23 @@ pub struct CreateProjectCommand {
     pub canonical_command_bytes: Vec<u8>,
     pub correlation_id: String,
     pub title: String,
+    pub first_chapter: Option<FirstChapterTitles>,
     pub ids: AuthorCommandAdmissionIds,
+}
+
+/// The titles of the first Volume of a new Project and of its one Chapter (ADR 0156).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FirstChapterTitles {
+    pub volume: String,
+    pub chapter: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CreateProjectSettlement {
     pub ids: AuthorCommandAdmissionIds,
     pub title: String,
+    /// The first Chapter, also after the author deleted it. `None` for an empty Project.
+    pub first_chapter_id: Option<ChapterId>,
     pub receipt_created_at: String,
     pub project_activity_position: u64,
     pub project_activity_event_id: String,
@@ -65,6 +76,11 @@ pub trait CreateProjectStore: Sync {
     ) -> impl Future<Output = Result<CreateProjectSettlement, CreateProjectError>> + Send;
 }
 
+fn titles(command: &CreateProjectCommand) -> impl Iterator<Item = &String> {
+    let first = command.first_chapter.iter();
+    std::iter::once(&command.title).chain(first.flat_map(|first| [&first.volume, &first.chapter]))
+}
+
 pub async fn create_project(
     store: &impl CreateProjectStore,
     command: &CreateProjectCommand,
@@ -80,8 +96,7 @@ pub async fn create_project(
         || challenge.method != "POST"
         || challenge.route_template != "/api/v1/projects"
         || challenge.command_schema != "storyos.command.create-project.request.v1"
-        || command.title.is_empty()
-        || command.title.len() > 1024
+        || !titles(command).all(|title| (1..=1024).contains(&title.len()))
     {
         return Err(CreateProjectError::BindingConflict);
     }

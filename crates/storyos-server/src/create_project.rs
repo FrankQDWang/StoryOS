@@ -1,10 +1,12 @@
 use axum::body::to_bytes;
 use storyos_application::{
     AuthorCommandAdmissionIds, CreateProjectChallengeBinding, CreateProjectCommand,
-    CreateProjectError, EditorClientBinding,
+    CreateProjectError, EditorClientBinding, FirstChapterTitles,
 };
 
-use super::create_project_challenge::{create_input_digest, create_project_command_digest};
+use super::create_project_challenge::{
+    create_input_digest, create_project_command_digest, valid_titles,
+};
 use super::editor_session::{exact_header, session_binding_ref};
 use super::project_command_challenge::{plain_digest, valid_uuid_v7, validate_json_content_type};
 use super::*;
@@ -31,11 +33,10 @@ pub(super) async fn create_project(
     if body.command_schema != contracts::CREATE_PROJECT_REQUEST_SCHEMA_ID
         || body.create_project_input.client_contract_revision != session.client_contract_revision
         || body.create_project_input.security_policy_revision != session.security_policy_revision
-        || body.create_project_input.title.is_empty()
-        || body.create_project_input.title.len() > 1024
     {
         return Err(invalid_request());
     }
+    valid_titles(&body.create_project_input)?;
     valid_uuid(&body.prospective_project_id)?;
     valid_uuid(&body.create_project_input.correlation_id)?;
     let idempotency_key = exact_header(&headers, "idempotency-key")?;
@@ -92,6 +93,14 @@ pub(super) async fn create_project(
             canonical_command_bytes: bytes.to_vec(),
             correlation_id: body.create_project_input.correlation_id.clone(),
             title: body.create_project_input.title.clone(),
+            first_chapter: body
+                .create_project_input
+                .first_chapter
+                .as_ref()
+                .map(|first| FirstChapterTitles {
+                    volume: first.volume_title.clone(),
+                    chapter: first.chapter_title.clone(),
+                }),
             ids: AuthorCommandAdmissionIds {
                 command_id: Uuid::now_v7().to_string(),
                 author_command_admission_id: Uuid::now_v7().to_string(),
@@ -162,7 +171,12 @@ fn create_project_response(
         project: contracts::ControlledProject {
             project_id: scope.project_id.as_ref().to_owned(),
             title: settlement.title,
-            open: contracts::ProjectOpenState::Empty,
+            open: match settlement.first_chapter_id {
+                Some(chapter_id) => contracts::ProjectOpenState::CurrentChapter {
+                    current_chapter_id: chapter_id.as_ref().to_owned(),
+                },
+                None => contracts::ProjectOpenState::Empty,
+            },
         },
     }))
 }

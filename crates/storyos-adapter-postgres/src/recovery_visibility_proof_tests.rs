@@ -207,6 +207,7 @@ async fn create_empty_project(store: &PostgresProjectReader, suffix: &str) -> St
         &CreateProjectCommand {
             canonical_command_bytes: br#"{"title":"Lawful Empty"}"#.to_vec(),
             title: TITLE.to_owned(),
+            first_chapter: None,
             ..create_project_command(binding.clone(), &issue.nonce_digest, suffix)
         },
     )

@@ -10,6 +10,16 @@
           "format": "uuid",
           "type": "string"
         },
+        "first_chapter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FirstChapterInput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "security_policy_revision": {
           "type": "string"
         },
@@ -24,6 +34,27 @@
         "client_contract_revision",
         "security_policy_revision",
         "correlation_id"
+      ],
+      "type": "object"
+    },
+    "FirstChapterInput": {
+      "additionalProperties": false,
+      "description": "The first Volume of a new Project and its one Chapter. They are no act of the author, so an Author\nUndo does not take them back (ADR 0156).",
+      "properties": {
+        "chapter_title": {
+          "minLength": 1,
+          "type": "string",
+          "x-storyos-max-utf8-bytes": 1024
+        },
+        "volume_title": {
+          "minLength": 1,
+          "type": "string",
+          "x-storyos-max-utf8-bytes": 1024
+        }
+      },
+      "required": [
+        "volume_title",
+        "chapter_title"
       ],
       "type": "object"
     }

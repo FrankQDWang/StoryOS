@@ -188,6 +188,7 @@ pub(crate) fn create_project_command(
         canonical_command_bytes: br#"{"title":"Empty Novel"}"#.to_vec(),
         correlation_id: format!("018f0000-0000-7001-8000-00000000{ids_suffix}"),
         title: "Empty Novel".to_owned(),
+        first_chapter: None,
         ids: AuthorCommandAdmissionIds {
             command_id: format!("018f0000-0000-7001-8000-00000001{ids_suffix}"),
             author_command_admission_id: format!("018f0000-0000-7001-8000-00000002{ids_suffix}"),
