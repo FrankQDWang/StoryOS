@@ -512,7 +512,7 @@ fn retype_block(
 fn set_first_line(
     payload: &mut ManuscriptPayload,
     manuscript_block_id: &str,
-    first_line: FirstLine,
+    first_line: Option<FirstLine>,
 ) -> Result<(), AuthorEditRefusal> {
     let Some(block) = payload.blocks.iter_mut().find(|block| {
         block.manuscript_block_id == manuscript_block_id
@@ -520,6 +520,6 @@ fn set_first_line(
     }) else {
         return Err(AuthorEditRefusal::InvalidSelection);
     };
-    block.first_line = Some(first_line);
+    block.first_line = first_line;
     Ok(())
 }

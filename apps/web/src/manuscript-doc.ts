@@ -66,7 +66,8 @@ export type CapturedManuscriptEdit =
   | {
     kind: "set_first_line";
     manuscript_block_id: string;
-    first_line: FirstLine;
+    /** With no value, the paragraph follows the default of the Project. Only an undo gives this. */
+    first_line?: FirstLine;
     resultingBody: string;
     resultingBlocks: ManuscriptParagraph[];
   };
@@ -103,7 +104,7 @@ export type ContiguousReplacementPrimitive =
   | {
     kind: "set_first_line";
     manuscript_block_id: string;
-    first_line: FirstLine;
+    first_line?: FirstLine;
   };
 
 /** The ids of the Blocks that an edit names. */
@@ -460,15 +461,15 @@ function captureSetFirstLine(
     if (before.manuscript_block_id !== after.manuscript_block_id || before.text !== after.text
       || blockKind(before) !== blockKind(after)) return undefined;
     if (before.first_line === after.first_line) continue;
-    if (changed !== undefined || after.first_line === undefined || blockKind(after) !== "paragraph") return undefined;
+    if (changed !== undefined || blockKind(after) !== "paragraph") return undefined;
     changed = after;
   }
-  if (changed?.first_line === undefined) return undefined;
+  if (changed === undefined) return undefined;
   const resultingBlocks = next.map((block) => ({ ...block }));
   return {
     kind: "set_first_line",
     manuscript_block_id: changed.manuscript_block_id,
-    first_line: changed.first_line,
+    ...changed.first_line === undefined ? {} : { first_line: changed.first_line },
     resultingBlocks,
     resultingBody: flattenChapterBody(resultingBlocks),
   };
@@ -541,16 +542,16 @@ function encodeContiguousReplacement(
     }
   }
   // A Block that takes the place of the Blocks before it keeps its kind (删除段落 on the first Block), and the first
-  // line that it showed (ADR 0126): a retype gives no first line, and a set gives the shown one.
+  // line that it showed (ADR 0126). A retype gives no first line.
   let firstLine = left.first_line;
   if (blockKind(nextLeft) !== blockKind(left)) {
     primitives.push({ kind: "retype_block", manuscript_block_id: left.manuscript_block_id,
       block_kind: blockKind(nextLeft) });
     firstLine = undefined;
   }
-  if (nextLeft.first_line !== undefined && nextLeft.first_line !== firstLine) {
+  if (nextLeft.first_line !== firstLine) {
     primitives.push({ kind: "set_first_line", manuscript_block_id: left.manuscript_block_id,
-      first_line: nextLeft.first_line });
+      ...nextLeft.first_line === undefined ? {} : { first_line: nextLeft.first_line } });
   }
   if (primitives.length <= 1) return undefined;
   const resultingBlocks = next.map((block) => ({ ...block }));

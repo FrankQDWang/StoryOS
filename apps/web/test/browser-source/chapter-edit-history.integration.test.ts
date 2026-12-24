@@ -156,20 +156,58 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   expect(blocks()).toEqual(after);
 });
 
-// The Server has no clear of a first line, so the undo sets the one that the paragraph showed.
-it("takes a first line back to the one that the paragraph showed, and then the letter before it", async () => {
+const lines = ({ server }: Workspace) => server.texts[CHAPTER]!.blocks!.map((block) => block.first_line);
+const flush = async (workspace: Workspace, block: number) => {
+  await applyTrustedInput({ operation: "click_block_start", block });
+  await userEvent.keyboard("{Backspace}");
+  await expect.poll(() => [lines(workspace)[block], workspace.saveState()]).toEqual(["flush", "saved"]);
+};
+
+it("takes a first line back to the value from before each edit, and then the letter before them", async () => {
   const workspace = await start();
-  const lines = () => workspace.server.texts[CHAPTER]!.blocks!.map((block) => block.first_line);
   await typed(workspace, 1, "x");
-  await userEvent.keyboard("{Meta>}{ArrowLeft}{/Meta}{Backspace}");
-  await expect.poll(lines).toEqual([undefined, "flush", undefined]);
-  for (const [key, text, line] of [[undo, "Secondx", "indented"], [undo, "Second", "indented"], [redo, "Secondx", "indented"],
-    [redo, "Secondx", "flush"]] as const) {
+  await flush(workspace, 1);
+  await userEvent.keyboard("{Tab}");
+  await expect.poll(() => lines(workspace)).toEqual([undefined, "indented", undefined]);
+  for (const [key, text, line] of [[undo, "Secondx", "flush"], [undo, "Secondx", undefined], [undo, "Second", undefined],
+    [redo, "Secondx", undefined], [redo, "Secondx", "flush"]] as const) {
     await key();
     await saved(workspace, `Base\n${text}\nThird`);
-    await expect.poll(lines).toEqual([undefined, line, undefined]);
+    await expect.poll(() => lines(workspace)).toEqual([undefined, line, undefined]);
   }
-  expect(count(workspace, UNDO)).toBe(0);
+  expect([names(workspace, 3), count(workspace, UNDO)]).toEqual([["3", "2", "1", undefined, undefined], 0]);
+});
+
+it("keeps the undone first line after a reload, and ⌘Z then takes the rename before it back", async () => {
+  const workspace = await start();
+  await renameB(workspace);
+  await flush(workspace, 1);
+  await undo();
+  await expect.poll(() => [lines(workspace), workspace.saveState()]).toEqual([[undefined, undefined, undefined], "saved"]);
+  await workspace.reload();
+  await end(1);
+  await undo();
+  await expect.poll(() => [titleB(workspace), workspace.saveState(), workspace.footer()]).toEqual(["Chapter B", "saved", ""]);
+  expect(lines(workspace)).toEqual([undefined, undefined, undefined]);
+});
+
+it("takes a first line back while the Chapter arrives, and saves it after the arrival", async () => {
+  const workspace = await start();
+  await flush(workspace, 1);
+  await userEvent.click(workspace.button(CHAPTER_C));
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter C", false]);
+  await workspace.copy(CHAPTER);
+  const read = `GET ${P}/chapters/${CHAPTER}`;
+  workspace.server.hold(read);
+  await userEvent.click(workspace.button(CHAPTER));
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter A", true]);
+  await end(1);
+  await undo();
+  expect(lines(workspace)).toEqual([undefined, "flush", undefined]);
+  workspace.server.release(read);
+  await saved(workspace, "Base\nSecond\nThird");
+  await expect.poll(() => lines(workspace)).toEqual([undefined, undefined, undefined]);
+  expect([names(workspace), count(workspace, UNDO)]).toEqual([[undefined, "1"], 0]);
 });
 
 it("gives a replaced selection back with its text", async () => {
@@ -389,15 +427,13 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
   }, ["Base", NO_WAY_BACK]],
   ["an undo of a first line", async (workspace) => {
     await renameB(workspace);
-    await end(0);
-    await userEvent.keyboard("{Meta>}{ArrowLeft}{/Meta}{Backspace}");
-    await expect.poll(() => [workspace.server.editRequests.length, workspace.saveState()]).toEqual([1, "saved"]);
-  }, ["indented", NO_WAY_BACK]],
+    await flush(workspace, 0);
+  }, ["no first line", "Chapter B"]],
 ])("changes something or shows a sentence at each press when the latest action is %s", async (_name, act, expected) => {
   const workspace = await start();
   await act(workspace);
   const seen = () => [body(workspace).split("\n")[0], titleB(workspace), workspace.shown().alert,
-    workspace.server.texts[CHAPTER]!.blocks![0]!.first_line];
+    lines(workspace)[0] ?? "no first line"];
   const presses: unknown[] = [];
   for (const _press of expected) {
     const before = seen();
@@ -1081,14 +1117,11 @@ it("does no press of ⌘Z in the Chapter that an Author Undo opened", async () =
 
 it("puts the caret at the end of the paragraph whose first line an Author Undo changed", async () => {
   const workspace = await start();
-  await applyTrustedInput({ operation: "click_block_start", block: 0 });
-  await userEvent.keyboard("{Backspace}");
-  const line = () => workspace.server.texts[CHAPTER]!.blocks![0]!.first_line;
-  await expect.poll(() => [line(), workspace.saveState()]).toEqual(["flush", "saved"]);
+  await flush(workspace, 0);
   await workspace.reload();
   await end(2);
   await undo();
-  await expect.poll(() => [line(), workspace.saveState(), workspace.footer()]).toEqual([undefined, "saved", ""]);
+  await expect.poll(() => [lines(workspace)[0], workspace.saveState(), workspace.footer()]).toEqual([undefined, "saved", ""]);
   await userEvent.keyboard("x");
   expect(body(workspace)).toBe("Basex\nSecond\nThird");
 });

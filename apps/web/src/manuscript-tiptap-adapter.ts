@@ -111,7 +111,7 @@ const paragraphFirstLine = new Plugin<FirstLine>({
 });
 
 /** The default first line of the Project that the editor has. */
-export const projectFirstLine = (state: EditorState): FirstLine => PARAGRAPH_FIRST_LINE.getState(state) ?? "indented";
+const projectFirstLine = (state: EditorState): FirstLine => PARAGRAPH_FIRST_LINE.getState(state) ?? "indented";
 
 /** Gives the editor the default first line of the Project. */
 export function setParagraphFirstLine(view: EditorView, value: FirstLine): void {
@@ -331,8 +331,8 @@ export function blockEdit(state: EditorState, kind: BlockEditKind, position: num
       // The first Block keeps its identity (ADR 0017): it joins the second Block and takes its kind and the first line
       // that it showed (ADR 0126), so the text of the second Block keeps its place and its look.
       transaction.delete(position + 1, end + 1);
-      // When only the first Block has a value of its own, it takes the value that the second Block showed, because the
-      // Server has no clear.
+      // When only the first Block has a value of its own, it takes the value that the second Block showed: only an undo
+      // takes a value away.
       const own: unknown = next.type === node.type ? node.attrs.firstLine : null;
       transaction.setNodeMarkup(position, next.type, { ...next.attrs, id: node.attrs.id,
         ...next.attrs.firstLine == null && own != null ? { firstLine: shownFirstLine(state, next) } : {} });

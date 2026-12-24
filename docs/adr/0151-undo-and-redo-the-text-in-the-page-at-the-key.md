@@ -23,6 +23,6 @@ On 2026-12-23 the author decided that an undo shows at the press and that a redo
 ## Consequences
 
 - This replaces rule 3 of [ADR 0123](0123-show-an-action-of-the-author-at-the-click.md) for the undo of text, and the ⌘Z consequence of [ADR 0125](0125-refuse-each-input-in-a-paragraph-with-an-open-candidate.md): an undo step is an input of the editor, so rule A of ADR 0125 refuses it in a paragraph with an open candidate.
-- The Server has no clear of a first line ([ADR 0126](0126-store-the-first-line-of-a-paragraph-on-its-block-and-a-default-on-the-project.md)). The undo of a first line sets the value that the paragraph showed, so that paragraph does not follow a later change of the default of the Project. Author Undo takes the own value away.
+- The undo of a first line gives the value from before the edit. With no value before, the save takes the value away ([ADR 0126](0126-store-the-first-line-of-a-paragraph-on-its-block-and-a-default-on-the-project.md)), so the paragraph follows the default of the Project again, and the save is a Compensation.
 - An Acceptance or a Withdrawal with no known result, which the page later finds applied, is no act on the list. ⌘Z then goes to the step before it.
-- The undo of text in a candidate, and of a first line, is no Compensation at the Server. Author Undo then reaches no earlier action, and after a reload it can put the text back (issue 2586).
+- The undo of text in a candidate is no Compensation at the Server. Author Undo then reaches no earlier action, and after a reload it can put the text back (issue 2586).

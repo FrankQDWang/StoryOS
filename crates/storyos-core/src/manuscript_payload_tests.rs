@@ -968,7 +968,7 @@ fn each_primitive_keeps_moves_or_removes_the_first_line_by_its_rule() {
             "the first-line edit sets the value of one paragraph",
             vec![AuthorEditPrimitive::SetFirstLine {
                 manuscript_block_id: id("block-right"),
-                first_line: Flush,
+                first_line: Some(Flush),
             }],
             0,
             0,
@@ -976,6 +976,16 @@ fn each_primitive_keeps_moves_or_removes_the_first_line_by_its_rule() {
                 (id("block-left"), Some(Flush)),
                 (id("block-right"), Some(Flush)),
             ],
+        ),
+        (
+            "the first-line edit with no value takes the value of one paragraph away",
+            vec![AuthorEditPrimitive::SetFirstLine {
+                manuscript_block_id: id("block-right"),
+                first_line: None,
+            }],
+            0,
+            0,
+            vec![(id("block-left"), Some(Flush)), (id("block-right"), None)],
         ),
     ];
     for (name, primitives, from, to, expected) in rows {
@@ -1001,7 +1011,7 @@ fn the_first_line_edit_is_refused_for_a_small_heading_and_an_unknown_block() {
                 payload,
                 vec![AuthorEditPrimitive::SetFirstLine {
                     manuscript_block_id: block.to_owned(),
-                    first_line: FirstLine::Indented,
+                    first_line: Some(FirstLine::Indented),
                 }],
                 0,
                 0,
@@ -1015,7 +1025,7 @@ fn the_first_line_edit_is_refused_for_a_small_heading_and_an_unknown_block() {
             first_line_payload(),
             vec![AuthorEditPrimitive::SetFirstLine {
                 manuscript_block_id: "block-left".to_owned(),
-                first_line: FirstLine::Flush,
+                first_line: Some(FirstLine::Flush),
             }],
             0,
             0,

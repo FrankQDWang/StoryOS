@@ -112,7 +112,16 @@ pub enum AuthorEditPrimitive {
     },
     SetFirstLine {
         manuscript_block_id: String,
-        first_line: crate::release1::FirstLine,
+        // With no value, the paragraph follows the default of the Project again. The field can be absent, but its value
+        // cannot be null.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::release1::first_line"
+        )]
+        #[schemars(with = "crate::release1::FirstLine")]
+        #[ts(optional)]
+        first_line: Option<crate::release1::FirstLine>,
     },
 }
 

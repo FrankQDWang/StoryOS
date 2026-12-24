@@ -101,7 +101,9 @@ export function applyAuthorEditPrimitive(
     if (block === undefined || block.block_kind !== "paragraph") {
       throw new Error("Local Edit Journal reconstruction failed");
     }
-    block.first_line = primitive.first_line;
+    // With no value, the paragraph follows the default of the Project (ADR 0126).
+    if (primitive.first_line === undefined) delete block.first_line;
+    else block.first_line = primitive.first_line;
     return;
   }
   throw new Error("Local Edit Journal reconstruction failed");

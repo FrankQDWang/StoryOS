@@ -47,11 +47,20 @@ test("the capture of each edit gives the primitives and the first lines that the
       { kind: "set_first_line", manuscript_block_id: A, first_line: "indented" },
     ], blocks: [block(A, "乙。", "indented")] },
   });
-  // The Server has no clear, and one edit sets one Block.
+  // An undo takes the value away (#2586), and one edit sets one Block.
   assert.deepEqual({
     clear: capture([block(A, "甲。"), block(B, "乙。")]),
+    clearWithText: capture([block(A, "乙。")]),
     two: capture([block(A, "甲。", "indented"), block(B, "乙。", "flush")]),
-  }, { clear: "refused", two: "refused" });
+  }, {
+    clear: { primitives: [{ kind: "set_first_line", manuscript_block_id: A }], blocks: [block(A, "甲。"), block(B, "乙。")] },
+    clearWithText: { primitives: [
+      { kind: "join_blocks", left_manuscript_block_id: A, right_manuscript_block_id: B },
+      { kind: "replace_block_selection", manuscript_block_id: A, from: 0, to: 2, text: "" },
+      { kind: "set_first_line", manuscript_block_id: A },
+    ], blocks: [block(A, "乙。")] },
+    two: "refused",
+  });
 });
 
 test("the undo of an edit that removed a Block gives the Block back with its kind and its first line", () => {
@@ -120,6 +129,8 @@ test("each primitive keeps, moves, or removes the first line as the Server does"
   assert.deepEqual({
     split: after({ kind: "split_block", manuscript_block_id: A, offset: 1, new_manuscript_block_id: B }),
     set: after({ kind: "set_first_line", manuscript_block_id: B, first_line: "indented" }),
+    clear: after({ kind: "set_first_line", manuscript_block_id: B }),
+    again: after({ kind: "set_first_line", manuscript_block_id: B, first_line: "indented" }),
     retype: after({ kind: "retype_block", manuscript_block_id: A, block_kind: "heading" }),
     back: after({ kind: "retype_block", manuscript_block_id: A, block_kind: "paragraph" }),
     // A join keeps the first line of the left Block, here none.
@@ -127,6 +138,8 @@ test("each primitive keeps, moves, or removes the first line as the Server does"
   }, {
     split: [block(A, "甲", "flush"), block(B, "乙")],
     set: [block(A, "甲", "flush"), block(B, "乙", "indented")],
+    clear: [block(A, "甲", "flush"), block(B, "乙")],
+    again: [block(A, "甲", "flush"), block(B, "乙", "indented")],
     retype: [heading(A, "甲"), block(B, "乙", "indented")],
     back: [block(A, "甲"), block(B, "乙", "indented")],
     join: [block(A, "甲乙")],
@@ -157,8 +170,8 @@ test("the catch-up takes the first line as a field of its own", () => {
     textAndOtherFirstLine: onCurrent([block(A, "雨夜，风起。"), base[1]!], [block(A, "雨夜。", "flush"), base[1]!]),
     // The other tab deleted B, which the tab changed: B goes in again with a new ID and its first line.
     again: onCurrent([base[0]!, block(B, "渡口无人。", "flush")], [base[0]!]),
-    // The tab retyped B to a small heading and back, so it has no value: the catch-up keeps the current value.
-    noClear: onCurrent([base[0]!, block(B, "渡口。")], [base[0]!, block(B, "渡口。", "flush")]),
+    // The tab took the value of B away (an undo, or a small heading and back): the value of the other tab leaves too.
+    clear: onCurrent([base[0]!, block(B, "渡口。")], [base[0]!, block(B, "渡口。", "flush")]),
     // The two tabs set different first lines for A: the value of the tab stays.
     twoFirstLines: onCurrent([block(A, "雨夜。", "flush"), base[1]!], [block(A, "雨夜。", "indented"), base[1]!]),
     // The tab deleted B, and the other tab changed only its first line: B leaves.
@@ -168,7 +181,7 @@ test("the catch-up takes the first line as a field of its own", () => {
     onlyFirstLineJoined: [block(A, "雨夜。渡口。")],
     textAndOtherFirstLine: [block(A, "雨夜，风起。", "flush"), base[1]!],
     again: [base[0]!, block(MINTED, "渡口无人。", "flush")],
-    noClear: [base[0]!, block(B, "渡口。", "flush")],
+    clear: [base[0]!, block(B, "渡口。")],
     twoFirstLines: [block(A, "雨夜。", "flush"), base[1]!],
     deletedFirstLine: [base[0]!],
   });
@@ -184,6 +197,7 @@ test("the steps of the catch-up give each first line of the result in the form t
     set: steps([block(A, "甲。"), block(B, "乙。")], [block(A, "甲。"), block(B, "乙。", "flush")]),
     textAndSet: steps([block(A, "甲。")], [block(A, "甲，风。", "indented")]),
     retypeThenSet: steps([heading(A, "甲。")], [block(A, "甲。", "flush")]),
+    clear: steps([block(A, "甲。", "flush")], [block(A, "甲，风。")]),
     added: steps([block(A, "甲。")], [block(A, "甲。"), block(B, "乙。", "flush")]),
     kept: steps([block(A, "甲。", "flush")], [block(A, "甲。", "flush")]),
   }, {
@@ -197,6 +211,10 @@ test("the steps of the catch-up give each first line of the result in the form t
       { kind: "retype_block", manuscript_block_id: A, block_kind: "paragraph" },
       { kind: "set_first_line", manuscript_block_id: A, first_line: "flush" },
     ], blocks: [block(A, "甲。", "flush")] },
+    clear: { primitives: [
+      { kind: "replace_block_selection", manuscript_block_id: A, from: 1, to: 1, text: "，风" },
+      { kind: "set_first_line", manuscript_block_id: A },
+    ], blocks: [block(A, "甲，风。")] },
     added: { primitives: [
       { kind: "split_block", manuscript_block_id: A, offset: 2, new_manuscript_block_id: B },
       { kind: "replace_block_selection", manuscript_block_id: B, from: 0, to: 0, text: "乙。" },
