@@ -1943,7 +1943,9 @@ it.each([["no other open Proposal", false], ["two other open Proposals of the Ch
     const editableAtInput = editor()?.getAttribute("contenteditable");
     focusManuscriptEnd(editor()!, window);
     await applyTrustedInput({ operation: "insert_text", text: "雨" });
-    await expect.poll(() => editor()?.textContent?.endsWith("雨")).toBe(true);
+    // The cards of the other Proposals are after their paragraphs (#2604).
+    const last = () => [...editor()?.querySelectorAll(":scope > p") ?? []].at(-1)?.textContent;
+    await expect.poll(() => last()?.endsWith("雨")).toBe(true);
     // The key is accepted when the Journal has its record.
     const typed = async () => {
       const journal = await requestResult(indexedDB.open(server.scenario.journalName)) as IDBDatabase;
@@ -1961,7 +1963,7 @@ it.each([["no other open Proposal", false], ["two other open Proposals of the Ch
     await expect.poll(() => sorted(server.log.started.slice(before + startedAtInput.length))).toEqual(later);
     await expect.poll(server.held).toBe(later.length);
     await applyTrustedInput({ operation: "insert_text", text: "夜" });
-    await expect.poll(() => editor()?.textContent?.endsWith("雨夜")).toBe(true);
+    await expect.poll(() => last()?.endsWith("雨夜")).toBe(true);
     server.release();
     await expect.poll(server.inFlight).toEqual([]);
     expect({ steps: startedAtInput.slice(0, 2), heldAtInput: startedAtInput.slice(2).sort(),

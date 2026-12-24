@@ -976,10 +976,9 @@ export function BlockProposalDisplay({
   shownCards.current = projections;
   const decides = runs || !allRead || !acceptanceChecked;
   useEffect(() => { if (cardsAtClick.size > 0 && !decides && readsEnded()) setCardsAtClick(new Map()); });
-  // A failed read has no other later read of this page. The return to the tab, the network, and a save start the next one.
+  // After a failed read, the return to the tab and the return of the network start the next one, as each save does.
   const readFailed = openList.kind === "failed" || reads.some(({ proposal }) => proposal === undefined);
   const readAgain = useEffectEvent(() => { if (readFailed && readsEnded()) setSettlementRefresh((value) => value + 1); });
-  useEffect(() => { readAgain(); }, [authoritativeRevisionId]);
   useEffect(() => {
     if (!readFailed) return undefined;
     const front = () => { if (document.visibilityState === "visible") readAgain(); };

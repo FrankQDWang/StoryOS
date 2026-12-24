@@ -153,6 +153,22 @@ it.each<[string, (workspace: Workspace) => Promise<unknown> | void]>([
   await expect.poll(() => buttons()).toEqual(READY);
 });
 
+it("keeps the caret in the text at a press on a button that waits", async () => {
+  const workspace = await start("another Proposal");
+  workspace.server.refuse.add(LIST);
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable]).toEqual(["First new.\nSecond\nThird", true]);
+  await applyTrustedInput({ operation: "click_block_end", block: 1 });
+  await frames(5);
+  expect(buttons()).toEqual(WAITING);
+  for (const control of ["accept", "reject"]) {
+    await applyTrustedInput({ operation: "pointer_down", selector: `button[data-proposal-${control}]` });
+    await applyTrustedInput({ operation: "pointer_up" });
+  }
+  await userEvent.keyboard("y");
+  expect(workspace.shown().body).toBe("First new.\nSecondy\nThird");
+});
+
 it("shows the accepted card again beside the other one at ⌘Z before the reads", async () => {
   const workspace = await start("another part");
   await acceptedBeforeReads(workspace);

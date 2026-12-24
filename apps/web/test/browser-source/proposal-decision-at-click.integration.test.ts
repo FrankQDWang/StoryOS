@@ -142,6 +142,8 @@ async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, 
   });
 }
 
+const WAITING = [[ID, "接受", "disabled"], [ID, "拒绝", "disabled"]];
+
 it.each([
   { route: "rejections" as const, control: "reject" as const },
   { route: "withdrawals" as const, control: "withdraw" as const },
@@ -324,10 +326,10 @@ it("keeps the other Operation of the Proposal and its status while the reject of
       const before = page(view.tab.host);
       await view.click("reject");
       await expect.poll(fake.held).toBe(1);
-      // During a decision, a card shows no decision control, as on `main`.
+      // During a decision, another card keeps its decision controls at their place, disabled (#2604).
       expect({ operations: view.operations(), controls: page(view.tab.host).controls,
         statuses: page(view.tab.host).statuses })
-        .toEqual({ operations: [SECOND_OPERATION], controls: [[ID, "复制"]], statuses: before.statuses });
+        .toEqual({ operations: [SECOND_OPERATION], controls: [...WAITING, [ID, "复制"]], statuses: before.statuses });
       fake.release();
       await ended(fake, "rejections");
       // After the resolved answer, the other Operation shows with the status of the Proposal, as before the click.
@@ -619,8 +621,8 @@ it("keeps the accepted text of an applied Operation of an independent group on e
       async (view, fake) => {
         await view.click("accept");
         await expect.poll(fake.held).toBe(1);
-        // The other Operation keeps its card, with no control during the wait, as on `main`.
-        expect(acceptPage(view)).toMatchObject({ cards: [ID], controls: [], statuses: [[ID, ACCEPTED, []]],
+        // The other Operation keeps its card, with its controls disabled during the wait (#2604).
+        expect(acceptPage(view)).toMatchObject({ cards: [ID], controls: WAITING, statuses: [[ID, ACCEPTED, []]],
           texts: [CANDIDATE, "Second"] });
         const shown = firstTexts(view);
         fake.release();

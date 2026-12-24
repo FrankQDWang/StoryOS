@@ -78,14 +78,18 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
     async unmount() { await act(async () => { root.unmount(); }); writing.close(); host.remove(); } };
 }
 
-/** What the page shows: the input of the editor, each card, the controls of the cards, and each status line. */
+/**
+ * What the page shows: the input of the editor, each card, the controls of the cards, and each status line. A 接受 or a
+ * 拒绝 that waits for a decision has the mark `disabled` (ADR 0153).
+ */
 export function page(host: HTMLElement) {
   return {
     editable: host.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable") ?? null,
     cards: [...host.querySelectorAll(".block-proposal[data-proposal-id]")].map((card) =>
       card.getAttribute("data-proposal-id")).sort(),
     controls: [...host.querySelectorAll(".block-proposal button")].map((button) =>
-      [button.closest(".block-proposal")?.getAttribute("data-proposal-id"), button.textContent]),
+      [button.closest(".block-proposal")?.getAttribute("data-proposal-id"), button.textContent,
+        ...button.hasAttribute("disabled") ? ["disabled"] : []]),
     statuses: [...host.querySelectorAll("[data-proposal-decision]")].map((status) =>
       [status.getAttribute("data-proposal-decision"), status.textContent,
         [...status.querySelectorAll("button")].map((button) => button.textContent)]),
