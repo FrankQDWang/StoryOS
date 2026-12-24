@@ -462,6 +462,7 @@ export function createEditorSessionWritingController({
   };
 
   /** The unsettled records outside the group of the current submission. */
+  const allSaved = () => journal.save_state === "saved" && unjournaled === 0 && pendingIntentCount === 0;
   const unsubmitted = (): number => pendingIntentCount - (submittingUnits ?? 0);
 
   const clearIdle = (): void => {
@@ -939,7 +940,7 @@ export function createEditorSessionWritingController({
     canUndo(act) {
       if (abandonUndo !== undefined || stopped || inputEnded) return false;
       if (act) return true;
-      if (journal.save_state !== "saved" || unjournaled > 0 || pendingIntentCount > 0) return false;
+      if (!allSaved()) return false;
       const { author_undo_frontier_sequence: latest, base_snapshot: base } = workspace.session;
       const { blocks } = base.materialized_revision;
       const saves = history?.saves.at(blocks, latest);
@@ -948,6 +949,10 @@ export function createEditorSessionWritingController({
     },
     undo(onTreeChanged, free, show) {
       if (abandonUndo !== undefined || stopped || inputEnded) return Promise.resolve(undefined);
+      // The author did nothing yet, for example in a new Project, so the press does nothing (#2603).
+      if (allSaved() && workspace.session.author_undo_frontier_sequence == null && history?.edits.act() === undefined) {
+        return Promise.resolve(undefined);
+      }
       let abandoned = false;
       const isCurrent = () => !abandoned && !stopped;
       const undoAdmission = createChallengeAdmissionWait({ setTimeoutImpl, clearTimeoutImpl });

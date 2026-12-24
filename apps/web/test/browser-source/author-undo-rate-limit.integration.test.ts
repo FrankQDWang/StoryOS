@@ -28,6 +28,7 @@ function gate() {
 
 async function openUndoEditor() {
   const test = await openJournalAppendTestWorkspace();
+  test.workspace.session.author_undo_frontier_sequence = "1";
   const scenario = createBrowserScenario();
   const firstChallenge = gate();
   const undoResponse = gate();
