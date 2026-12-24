@@ -145,6 +145,8 @@ export const leftField = (field: HTMLElement): boolean => field.checkVisibility(
 export type TreeChangeEnd = {
   /** The tree revision of the tree that the change starts on. */
   revision: string;
+  /** Sends the command. It goes after the answer of an Author Undo that the page already shows (ADR 0153). */
+  send: <Answer>(command: () => Promise<Answer>) => Promise<Answer>;
   /** The Server applied the change, or it had no effect and gave no Author Action. */
   applied: (id?: string, action?: string | null) => void;
   end: () => void;
@@ -201,9 +203,10 @@ type WaitingRow = { sent: () => void; end: (end: WorkEnd) => void };
 /**
  * `work` gets each change as work of the page (#2342). A change that the Server did not apply leaves the tree unknown,
  * so a tree read that starts after its end is work too: `read` starts it. `begins` runs at the submit of each change,
- * also of a row that waits, and again when the change starts. `applied` runs at its answer with the Author Action.
+ * also of a row that waits, and again when the change starts. `ready` gives the wait before its command, or `undefined`.
+ * `applied` runs at its answer with the Author Action.
  */
-type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void;
+type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void; ready: () => Promise<void> | undefined;
   applied: (action: string | null) => void };
 /** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
 export function useTreeChanges(started: () => number, initial: Tree): TreeChanges<Tree>;
@@ -282,6 +285,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
       const mine = () => current.current.record?.token === token ? current.current.record : undefined;
       return {
         revision: now.tree.tree_revision,
+        send: (command) => work?.ready()?.then(command) ?? command(),
         applied: (id, action = null) => {
           const at = mine();
           if (phase !== "waiting") return;

@@ -12,7 +12,7 @@ import type { HeldBlock } from "./accepted-at-click.ts";
 import type { OpenCandidate } from "./candidate-input-rule.ts";
 import { paragraphsEqual } from "./manuscript-doc.ts";
 import { editorParagraphs } from "./chapter-copies.ts";
-import type { ChapterHistories, HistoryMove } from "./chapter-edit-history.ts";
+import type { ChapterHistories } from "./chapter-edit-history.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
@@ -306,34 +306,13 @@ export function BlockProposalDisplay({
   const shownHeld = held.filter(({ applied }) => applied === undefined
     || (applied.shownRevisionId === authoritativeRevisionId && applied.revisionId !== authoritativeRevisionId));
   const isHeld = (proposalId: string) => shownHeld.some((item) => item.proposalId === proposalId);
-  // The Acceptance that ⌘Z took back before the page had its result. The page shows the document, which has the earlier
-  // text, and the cards. The next editor part starts the Author Undo (ADR 0153).
-  const [undoneToken, setUndoneToken] = useState<number>();
-  const undoneHeld = shownHeld.find((item) => item.token === undoneToken);
-  const heldBlocks = shownHeld.flatMap((item) => item.token === undoneToken ? [] : item.blocks);
-  const chapterHistory = (proposalId: string) => {
-    const own = histories?.proposalChapters.get(proposalId);
-    return own === undefined ? undefined : histories!.of(own);
+  /** ⌘Z waits while an Acceptance runs (ADR 0152). When the page has no result of it, nothing is left to take back. */
+  const pressesWait = (proposalId: string, runs: boolean) => {
+    const waiting = historyOfProposal(proposalId)?.waiting;
+    if (waiting !== undefined) Object.assign(waiting, { presses: 0, acceptance: runs });
   };
-  const undoDecision = (move: HistoryMove) => {
-    const running = shownHeld.filter((item) => item.proposalId === accepting).at(-1);
-    const history = running === undefined ? undefined : chapterHistory(running.proposalId);
-    if (running === undefined || history === undefined) return false;
-    // ⇧⌘Z takes a waiting press away. The Acceptance has no redo: its card is back, with 接受.
-    if (move === "redo") {
-      history.undoAtOpen = Math.min(history.undoAtOpen, Math.max(1, history.undoAtOpen - 1));
-      return true;
-    }
-    history.undoAtOpen += 1;
-    setUndoneToken(running.token);
-    return true;
-  };
-  /** The page shows no result of the Acceptance, so there is nothing to take back. */
-  const endUndoDecision = (proposalId: string) => {
-    const history = chapterHistory(proposalId);
-    if (history !== undefined) history.undoAtOpen = 0;
-    setUndoneToken(undefined);
-  };
+  // The cards that an Author Undo gave back, until the page has them from the Server: a read can fail.
+  const [returnedCards, setReturnedCards] = useState<readonly BlockProposalProjection[]>([]);
   /** A decision or an Author Undo that runs, or a held Block: then no other decision starts. */
   const busy = () => acceptingRef.current || shownHeld.length > 0 || editorProps.writing?.undoInProgress() === true;
   /**
@@ -376,8 +355,11 @@ export function BlockProposalDisplay({
       .filter((item) => accepted.includes(item.operationId)) ?? [];
     if (cards.length === accepted.length
       && base?.authoritative_head_revision_id === response.receipt.prior_authoritative_revision_ids[0]) {
-      chapterHistory(response.receipt.proposal_id)?.accepted.set(response.effect.author_action_sequence,
-        { cards, before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) });
+      const own = histories?.proposalChapters.get(response.receipt.proposal_id);
+      if (own !== undefined) {
+        histories!.of(own).accepted.set(response.effect.author_action_sequence,
+          { cards, before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) });
+      }
     }
     const applied = { shownRevisionId: shownRevision.current, revisionId };
     setHeld((current) => current.map((item) => item.token !== token ? item : { ...item, applied,
@@ -685,6 +667,9 @@ export function BlockProposalDisplay({
   // An Author Undo waits here until the page has its candidates. Each entry has the last list read before that Undo.
   // With `checks`, it waits also until the page checked each candidate, so that the buttons of a card can work.
   const readWaits = useRef<{ list: number; checks: boolean; end: () => void }[]>([]);
+  /** The page has each open candidate of the Chapter. */
+  const candidatesRest = () => readsEnded() && openList.kind === "listed" && openList.locators.every((item) =>
+    reads.some(({ proposal }) => proposal?.proposal_id === item.proposalId));
   useEffect(() => {
     if (!readsEnded()) return;
     const checked = recoveryUnavailable || reads.every(({ locator }) =>
@@ -694,6 +679,7 @@ export function BlockProposalDisplay({
       end();
       return false;
     });
+    if (returnedCards.length > 0 && readWaits.current.length === 0 && checked && candidatesRest()) setReturnedCards([]);
   });
   useEffect(() => () => { for (const { end } of readWaits.current) end(); }, []);
 
@@ -936,11 +922,11 @@ export function BlockProposalDisplay({
   }
 
   // The cards of an Acceptance that ⌘Z took back show at once. The Server gives no card back while another open candidate
-  // has one of its Blocks (`undo_acceptance_link`).
-  const returned = (writing?.undone?.cards ?? undoneHeld?.cards ?? [])
+  // has one of its Blocks. It can give a new Proposal with the same Operations (`undo_acceptance_link`).
+  const returned = [...returnedCards, ...writing?.undone?.cards ?? []]
     .filter(({ sourceRunId }) => replaced?.includes(sourceRunId) !== true);
   if (!returned.some((card) => openCandidates.some((other) => other.blockId === card.blockId
-    && other.proposalId !== card.proposalId))) {
+    && other.operationId !== card.operationId))) {
     for (const card of returned) {
       const read = projections.find((item) => item.blockId === card.blockId && item.operationId === card.operationId);
       if (read !== undefined) {
@@ -949,7 +935,7 @@ export function BlockProposalDisplay({
       }
       const { proposalId, operationId, blockId } = card;
       openCandidates.push({ blockId, proposalId, operationId });
-      projections.push({ ...card, focused: false, eligible: false, candidateEditable: false, rejectEligible: false,
+      projections.push({ ...card, focused: false, eligible: false, retryPending: false, candidateEditable: false, rejectEligible: false,
         earlierBase: false, copyEligible: false, buttonsWait: true });
     }
   }
@@ -1071,6 +1057,7 @@ export function BlockProposalDisplay({
       return;
     }
     const click = startDecision(target.proposalId);
+    pressesWait(target.proposalId, true);
     const opened = openWait(target.proposalId);
     const operationIds = target.operationIds ?? [target.operationId];
     let token: number | undefined;
@@ -1143,10 +1130,9 @@ export function BlockProposalDisplay({
           setSettlementRefresh((value) => value + 1);
         };
         if (!reopens) readAgain();
-        if (!refresh) endUndoDecision(target.proposalId);
         try { if (refresh) await onAccepted(true, response, acceptedRemovals(target.proposalId, response.receipt)); }
         catch {
-          endUndoDecision(target.proposalId);
+          pressesWait(target.proposalId, false);
           if (applied) acceptedNotShown(target.proposalId);
         }
         if (reopens) readAgain();
@@ -1156,7 +1142,7 @@ export function BlockProposalDisplay({
         if (!applied) endHeld(token, target.proposalId);
         await acceptanceFailed(target.proposalId, click, opened.wait, () => acceptanceFailure(error));
       } finally {
-        if (!applied) endUndoDecision(target.proposalId);
+        if (!applied) pressesWait(target.proposalId, false);
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(applied);
         else endCall();
@@ -1202,6 +1188,7 @@ export function BlockProposalDisplay({
     const workspace = editorProps.persistWorkspace;
     if (busy() || workspace === undefined) return;
     const click = startDecision(proposalId);
+    pressesWait(proposalId, true);
     const opened = openWait(proposalId);
     // The retry shows the accepted form at the click when the page has each Operation of the stored command (ADR 0123).
     const stored = storedAcceptances[proposalId];
@@ -1238,10 +1225,9 @@ export function BlockProposalDisplay({
         notAccepted(proposalId, click, response);
         // Also when the reopen fails, the accepted Operations do not show from the reads before the Acceptance.
         // A failed reopen of a result that is not applied goes to the handler below, as on `main`.
-        if (!refresh) endUndoDecision(proposalId);
         try { if (refresh) await onAccepted(true, response, acceptedRemovals(proposalId, response.receipt)); }
         catch (error) {
-          endUndoDecision(proposalId);
+          pressesWait(proposalId, false);
           if (response.effect.kind !== "applied") throw error;
           acceptedNotShown(proposalId);
         } finally {
@@ -1256,7 +1242,7 @@ export function BlockProposalDisplay({
         await acceptanceFailed(proposalId, click, opened.wait, () => place === "card" ? acceptanceFailure(error)
           : "接受结果暂不可确认。请重试同一操作。");
       } finally {
-        if (!applied) endUndoDecision(proposalId);
+        if (!applied) pressesWait(proposalId, false);
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(applied);
         else endCall();
@@ -1493,18 +1479,17 @@ export function BlockProposalDisplay({
       arrival={arriving.input} initialSelection={arriving.initialSelection} focusPlace={arriving.place}
       marksLanding={false} onEditLimit={editorProps.onEditLimit} history={arriving.history}
       historyControls={editorProps.historyControls}
-      heldBlocks={arriving.input === undefined ? heldBlocks : []} />;
+      heldBlocks={arriving.input === undefined ? shownHeld.flatMap((item) => item.blocks) : []} />;
   }
   return (
     <>
       <ManuscriptEditor key="editor" {...editorProps}
         // While a hand-over waits, the input goes to the Arrival Input, and the hand-over waits for the input check.
-        editable={editorProps.editable && journalAccepts
+        editable={editorProps.editable && journalAccepts && writing?.undone?.answered !== false
           && (editorProps.arrival !== undefined || inputChecked || (locators.length === 0
             && recoveredProposalIds.length === 0 && writing?.projection.unsettled_intent_count === 0))}
         proposals={projections}
-        heldBlocks={heldBlocks}
-        onUndoDecision={undoDecision}
+        heldBlocks={shownHeld.flatMap((item) => item.blocks)}
         openCandidates={openCandidates}
         onCandidateSettled={(proposalId) => {
           // The card of an Undo that already shows does not need the first read of its Proposal, so the editor takes input.
@@ -1514,10 +1499,10 @@ export function BlockProposalDisplay({
           }
           setSettlementRefresh((value) => value + 1);
           const checks = writing?.undone !== undefined;
+          if (checks) setReturnedCards((current) => [...current, ...writing.undone!.cards]);
           return new Promise((end) => { readWaits.current.push({ list: listReadStarts.current, checks, end }); });
         }}
-        candidatesRest={() => readsEnded() && openList.kind === "listed" && openList.locators.every((item) =>
-          reads.some(({ proposal }) => proposal?.proposal_id === item.proposalId))}
+        candidatesRest={candidatesRest}
         onAcceptProposal={acceptDisplayed} onRejectProposal={rejectDisplayed}
         onWithdrawProposal={withdrawDisplayed}
         onCopyProposal={copyDisplayed} />

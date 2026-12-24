@@ -185,6 +185,8 @@ export function arrivalServer() {
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
     /** The identity of each next Run that `admitRuns` admits. With no item, the Run is `RUN`. */
     runIds: [] as string[],
+    /** The Proposals of Chapter A, with their Revisions, that an Undo of an Acceptance made. */
+    derived: [] as (readonly [proposalId: string, revisionId: string])[],
     listedProposal: PROPOSAL, sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
@@ -368,9 +370,11 @@ export function arrivalServer() {
     if (listed !== undefined) {
       return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000c71", project_scope: scope, chapter_id: listed,
-        completeness: server.truncated ? "truncated" : "complete", proposals: server.lists[listed] === undefined ? [] : [{ kind: "block_edit",
-          proposal_id: server.listedProposal, revision_id: server.lists[listed], source: { kind: "agent_run_decision",
-            run_id: "018f0000-0000-7001-8000-000000000472", decision_id: "018f0000-0000-7001-8000-000000000473" } }] });
+        completeness: server.truncated ? "truncated" : "complete", proposals: [
+          ...server.lists[listed] === undefined ? [] : [[server.listedProposal, server.lists[listed]!] as const],
+          ...listed === CHAPTER ? server.derived : []].map(([proposal_id, revision_id]) => ({ kind: "block_edit", proposal_id,
+          revision_id, source: { kind: "agent_run_decision",
+            run_id: "018f0000-0000-7001-8000-000000000472", decision_id: "018f0000-0000-7001-8000-000000000473" } })) });
     }
     if (name === `GET ${P}/proposals/${PROPOSAL}` && !server.routes.has(name)
       && (Object.keys(server.lists).length > 0 || server.run !== undefined)) {
