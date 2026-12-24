@@ -27,7 +27,7 @@ function otherProposal(server: Server) {
   server.routes.set(`GET ${P}/proposals/${P2}`, async () => {
     const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
     return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, closure: "open",
-      revision_id: revision, operations: [{ ...OTHER_PART, manuscript_block_id: THIRD }] } });
+      revision_id: revision, operations: [{ ...OTHER_PART, manuscript_block_id: THIRD, base_text: "Third" }] } });
   });
 }
 const CARDS = {
@@ -100,9 +100,11 @@ it.each([
   await frames(3);
   // After a Rejection the page can take the next decision at once: the text did not change.
   expect([during, buttons()]).toEqual([WAITING, decision === "accept" ? WAITING : READY]);
-  expect(shown()).toEqual([before]);
   server.release(LIST);
   await expect.poll(() => buttons()).toEqual(READY);
+  await frames(3);
+  // The decision did not change the text of this paragraph, so no note comes (#2565).
+  expect(shown()).toEqual([before]);
   expect(before.buttons).toEqual(["接受", "拒绝"]);
   // The card takes its own decision now.
   await userEvent.click(element(`${OTHER} [data-proposal-reject]`)!);

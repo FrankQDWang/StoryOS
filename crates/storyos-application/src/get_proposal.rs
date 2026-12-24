@@ -35,6 +35,8 @@ pub struct BlockProposalRecord {
 pub struct ProposalOperationRecord {
     pub kind: storyos_core::ProposalOperationKind,
     pub candidate_text: String,
+    /// The text of the Block in the base Revision, or `None` when that Revision does not have the Block.
+    pub base_text: Option<String>,
     pub operation_id: String,
     pub manuscript_block_id: String,
     pub resolution: String,

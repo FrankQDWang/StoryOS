@@ -117,6 +117,9 @@ test("accept all of a grown Proposal applies each Operation, and a part of it is
   const { proposal: before } = await openProposal(started, seeded);
   const { grown } = await grow(started, seeded, before);
   const operationIds = grown.operations.map((operation) => operation.operation_id);
+  const baseTexts = async () => (await readProposal(started, seeded, grown.proposal_id)).operations
+    .map((operation) => operation.base_text);
+  assert.deepEqual(await baseTexts(), SENTENCES.slice(0, 2));
   const part = await acceptOperations(started, seeded, grown, [grown.operation_id], `${seeded.ns}81`);
   assert.deepEqual(part.effect, { kind: "refused", reason: "incomplete_bundle_closure" });
   const all = await acceptOperations(started, seeded, grown, [...operationIds].sort(), `${seeded.ns}82`);
@@ -126,6 +129,8 @@ test("accept all of a grown Proposal applies each Operation, and a part of it is
   assert.deepEqual((await readProposal(started, seeded, grown.proposal_id)).operations
     .map(({ resolution, reservation_state }) => ({ resolution, reservation_state })),
     operationIds.map(() => ({ resolution: "applied", reservation_state: "resolved" })));
+  // The text of the base Revision, and not the text of the Chapter now (#2565).
+  assert.deepEqual(await baseTexts(), SENTENCES.slice(0, 2));
 });
 
 test("a withdrawal closes all of a grown Proposal in one step", async () => {

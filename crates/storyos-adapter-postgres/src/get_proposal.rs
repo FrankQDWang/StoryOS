@@ -83,20 +83,19 @@ impl ProposalReader for PostgresProjectReader {
         let latest_acceptance_refusal =
             crate::acceptance_refusal::read_latest_refusal(&transaction, scope, proposal_id)
                 .await?;
-        let operations = read_operations(&transaction, scope, proposal_id).await?;
-        let base_block = match row.as_ref() {
+        let base_blocks = match row.as_ref() {
             Some(row) => {
-                load_exact_base_block(
+                load_exact_base_blocks(
                     &transaction,
                     scope,
                     &row.get::<_, String>(8),
                     &row.get::<_, String>(10),
-                    &row.get::<_, String>(9),
                 )
                 .await?
             }
-            None => None,
+            None => Vec::new(),
         };
+        let operations = read_operations(&transaction, scope, proposal_id, &base_blocks).await?;
         transaction.commit().await.map_err(read_error)?;
         row.map(|row| {
             Ok(BlockProposalRecord {
@@ -132,7 +131,7 @@ impl ProposalReader for PostgresProjectReader {
                     &row.get::<_, String>(6),
                     &row.get::<_, String>(10),
                     &row.get::<_, String>(12),
-                    base_block.as_ref(),
+                    base_block(&base_blocks, &row.get::<_, String>(9)),
                 ),
             })
         })
@@ -163,6 +162,7 @@ async fn read_operations(
     client: &impl crate::statement_cache::GenericClient,
     scope: &ProjectScope,
     proposal_id: &str,
+    base_blocks: &[ManuscriptBlock],
 ) -> Result<Vec<ProposalOperationRecord>, ProjectReadError> {
     let rows = client
         .query(
@@ -242,6 +242,8 @@ async fn read_operations(
                         ))
                     })?,
                 candidate_text: row.get(/*idx*/ 4),
+                base_text: base_block(base_blocks, &row.get::<_, String>(1))
+                    .map(|block| block.text.clone()),
                 operation_id: row.get(0),
                 manuscript_block_id: row.get(1),
                 resolution: row.get(2),
@@ -252,13 +254,22 @@ async fn read_operations(
         .collect()
 }
 
-async fn load_exact_base_block(
+fn base_block<'a>(
+    blocks: &'a [ManuscriptBlock],
+    manuscript_block_id: &str,
+) -> Option<&'a ManuscriptBlock> {
+    blocks
+        .iter()
+        .find(|block| block.manuscript_block_id == manuscript_block_id)
+}
+
+/// The Blocks of the base Revision, or none when the Chapter does not have that Revision.
+async fn load_exact_base_blocks(
     client: &impl crate::statement_cache::GenericClient,
     scope: &ProjectScope,
     chapter_id: &str,
     base_revision_id: &str,
-    manuscript_block_id: &str,
-) -> Result<Option<ManuscriptBlock>, ProjectReadError> {
+) -> Result<Vec<ManuscriptBlock>, ProjectReadError> {
     let row = client
         .query_opt(
             "SELECT convert_from(payload.canonical_bytes, 'UTF8')
@@ -280,10 +291,10 @@ async fn load_exact_base_block(
         .await
         .map_err(read_error)?;
     let Some(row) = row else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let body: String = row.get(0);
-    let blocks = crate::manuscript_block::load_revision_blocks(
+    crate::manuscript_block::load_revision_blocks(
         client,
         scope.owner_user_id.as_ref(),
         scope.project_id.as_ref(),
@@ -292,10 +303,7 @@ async fn load_exact_base_block(
         &body,
     )
     .await
-    .map_err(read_error)?;
-    Ok(blocks
-        .into_iter()
-        .find(|block| block.manuscript_block_id == manuscript_block_id))
+    .map_err(read_error)
 }
 
 fn bound_comparison(

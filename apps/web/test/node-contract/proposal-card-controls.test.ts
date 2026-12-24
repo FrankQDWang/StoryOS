@@ -9,9 +9,9 @@ type Change = { proposal?: Partial<ProposalCardFacts["proposal"]>; operation?: P
 
 /** A ready replacement on the exact base, with no condition, no problem, and no local decision in work. */
 const READY: ProposalCardFacts = {
-  proposal: { generation: "ready", validation: "valid", closure: "open", condition: "absent", exactBase: true,
+  proposal: { generation: "ready", validation: "valid", closure: "open", condition: "absent",
     receiptResult: "valid", problemCode: undefined },
-  operation: { reservationState: "unresolved", removal: false, candidateEmpty: false },
+  operation: { reservationState: "unresolved", removal: false, candidateEmpty: false, targetChanged: false },
   local: { allRead: true, journalChecked: true, recoveryUnavailable: false, journalPending: false, sessionOpen: true,
     sessionBlocked: false, editable: true, clickInFlight: false, pendingAcceptance: false,
     pendingRejection: false, pendingWithdraw: false },
@@ -21,7 +21,7 @@ const READY_CONTROLS: ProposalCardControls = { eligible: true, candidateEditable
   sessionEligible: true };
 /** A removal has the empty candidate text (migration 0008). */
 const REMOVAL: Change = { operation: { removal: true, candidateEmpty: true } };
-const EARLIER: Change = { proposal: { exactBase: false } };
+const EARLIER: Change = { operation: { targetChanged: true } };
 /** A Proposal with a condition has the validation `conflicted` (`proposal_validation_conditions`). */
 const RECOVERY: Change = { proposal: { condition: "proposal_recovery_conflict", validation: "conflicted",
   receiptResult: "conflicted" } };

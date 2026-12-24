@@ -867,12 +867,14 @@ export function BlockProposalDisplay({
     condition: ProposalConditionKind) => proposalCardControls({
     proposal: {
       generation: proposal.generation, validation: proposal.validation, closure: proposal.closure, condition,
-      exactBase: proposal.base_authoritative_revision_id === authoritativeRevisionId,
       receiptResult: proposal.validation_receipt.kind === "present" ? proposal.validation_receipt.result : undefined,
       problemCode: knownProblems[proposal.proposal_id]?.code,
     },
     operation: { reservationState: operation.reservation_state, removal: operation.operation_kind === "removal",
-      candidateEmpty: operation.candidate_text.length === 0 },
+      candidateEmpty: operation.candidate_text.length === 0,
+      targetChanged: proposal.base_authoritative_revision_id !== authoritativeRevisionId
+        && operation.base_text !== editorProps.blocks.find((block) =>
+          block.manuscript_block_id === operation.manuscript_block_id)?.text },
     local: {
       allRead, journalChecked: journalChecked(proposal.proposal_id), recoveryUnavailable,
       journalPending: journalPendingIds.length > 0, sessionOpen: editorProps.persistWorkspace !== undefined,
