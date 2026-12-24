@@ -14,7 +14,8 @@ import { undoOwnedTreeAction } from "./undo-tree-action.ts";
 /** Reads the Project after an Undo, and shows what the read gave. */
 export interface ProjectOpen {
   read: () => Promise<ControlledProjectState>;
-  show: (state: ControlledProjectState) => void;
+  /** `pressed` had the focus at the press. */
+  show: (state: ControlledProjectState, pressed: Element | null) => void;
 }
 
 /**
@@ -46,7 +47,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     return () => { live.current = false; };
   }, []);
   /** One Undo and the read after it. Gives the sentence of an Undo that changed nothing. */
-  const undoOne = async (source: string): Promise<string | undefined> => {
+  const undoOne = async (source: string, pressed: Element | null): Promise<string | undefined> => {
     let told: string | undefined;
     let answered = true;
     try {
@@ -69,17 +70,18 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     if (!live.current) return undefined;
     // With no answer and no read, the network is away, and the page keeps its tree.
     const read = answered || fieldsOf(next) !== undefined;
-    if (read) flushSync(() => { open.show(next); });
+    if (read) flushSync(() => { open.show(next, pressed); });
     // Another frontier after a lost answer can be this Undo or a command of another tab, so no waiting press goes on.
     if (!answered) presses.current = 0;
     return answered || !read || frontier.current === source ? told : undefined;
   };
   const undo = async (first: string) => {
+    const pressed = document.activeElement;
     runs.current = true;
     setRuns(true);
     setSentence(undefined);
     for (let source: string | null | undefined = first; source != null; source = frontier.current) {
-      const told = await undoOne(source);
+      const told = await undoOne(source, pressed);
       if (!live.current) return;
       if (told !== undefined) setSentence(told);
       if (told !== undefined || presses.current === 0) break;

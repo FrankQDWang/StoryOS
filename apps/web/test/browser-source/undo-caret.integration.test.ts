@@ -5,6 +5,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import "../support/short-poll.ts";
 import { CHAPTER_B, CHAPTER_C, P, UNDO, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { frames } from "./frames.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Issue 2609: an Author Undo that opens a Chapter puts the caret at the start of its text.
@@ -43,6 +44,7 @@ async function open(kind: Kind) {
   });
   return workspace;
 }
+const held = (workspace: Awaited<ReturnType<typeof open>>) => expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
 /** Deletes the open Chapter, and holds the Undo of the delete. */
 async function heldUndo(kind: Kind) {
   const workspace = await open(kind);
@@ -53,7 +55,7 @@ async function heldUndo(kind: Kind) {
   }
   workspace.server.hold(UNDO);
   await undo();
-  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await held(workspace);
   return workspace;
 }
 const opens = async (workspace: Awaited<ReturnType<typeof heldUndo>>) => {
@@ -78,6 +80,31 @@ it.each(KINDS)("leaves the caret in the message of the author when the Undo give
   await opens(workspace);
   await userEvent.keyboard("x");
   expect([inText(), workspace.shown().body, element<HTMLTextAreaElement>("textarea")!.value]).toEqual([false, "Gamma", "askx"]);
+});
+
+it.each(KINDS)("takes the next letter in the text when a button had the focus at the press, and the Undo gives %s back", async (kind) => {
+  const workspace = await open(kind);
+  await deleteOpen();
+  if (kind === "one of three Chapters") await expect.poll(workspace.shown).toMatchObject({ title: "Chapter B", editable: true });
+  workspace.server.hold(UNDO);
+  element("[data-manuscript-more]")!.focus();
+  await undo();
+  await held(workspace);
+  expect(document.activeElement).toBe(element("[data-manuscript-more]"));
+  await opens(workspace);
+  await userEvent.keyboard("a");
+  await expect.poll(() => workspace.shown().body).toBe("aGamma");
+});
+
+it("puts no letter of a search into the text when the Undo gives the only Chapter back", async () => {
+  const workspace = await heldUndo("the only Chapter");
+  await userEvent.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
+  await expect.poll(() => document.activeElement?.getAttribute("name")).toBe("manuscript-search-query");
+  await userEvent.keyboard("q");
+  await opens(workspace);
+  await frames(5);
+  await userEvent.keyboard("w");
+  expect([inText(), workspace.shown().body]).toEqual([false, "Gamma"]);
 });
 
 it("keeps the unsent message with its Skill when the only Chapter goes, and when it comes back", async () => {

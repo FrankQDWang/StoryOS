@@ -95,9 +95,9 @@ export interface ManuscriptEditorProps {
   candidatesRest?: (() => boolean) | undefined;
   /**
    * Receives the end of each Author Undo: the Current Chapter after a compensation, `null` when the Project has no
-   * Chapter, or `undefined` at each other end.
+   * Chapter, or `undefined` at each other end. `pressed` had the focus at the start of the Undo.
    */
-  onUndoCurrentChapter?: (chapterId: string | null | undefined) => void;
+  onUndoCurrentChapter?: (chapterId: string | null | undefined, pressed: Element | null) => void;
   /** True while the page opens the Chapter that an Author Undo gave. No Author Undo starts then. */
   undoOpens?: (() => boolean) | undefined;
   /** An Author Undo reversed a command of the manuscript tree. */
@@ -499,6 +499,7 @@ export function ManuscriptEditor({
       .map(({ attrs, textContent }) => ({ text: textContent, expectedProposalHeads: attrs.expectedHeads as string[],
         target: { proposal_id: attrs.proposalId as string, operation_id: attrs.operationId as string,
           revision_id: attrs.revisionId as string, manuscript_block_id: attrs.blockId as string } }));
+    const pressed = document.activeElement;
     void current.undo(() => onUndoTreeRef.current?.(), { blockId: free?.manuscript_block_id, candidates }, show).then((outcome) => {
       if (outcome === "passed") {
         if (writingRef.current !== current) return;
@@ -506,7 +507,7 @@ export function ManuscriptEditor({
         doWaiting();
         return;
       }
-      onUndoCurrentChapterRef.current?.(outcome?.currentChapterId);
+      onUndoCurrentChapterRef.current?.(outcome?.currentChapterId, pressed);
     });
   };
 

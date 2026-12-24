@@ -91,7 +91,7 @@ import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx"
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu, placeOf, type MenuOpening } from "./menu.tsx";
 import { composerPortOf } from "./composer-port.ts";
-import { chooseJump, onAuthorAct } from "./chapter-open-focus.ts";
+import { chooseJump, jumpAfterWait, onAuthorAct } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
@@ -1571,7 +1571,7 @@ function ProjectEditorView({
               if (limit?.aborted !== true) onReopened(next);
             });
           }}
-          onUndoCurrentChapter={(chapterId) => {
+          onUndoCurrentChapter={(chapterId, pressed) => {
             const ended = () => {
               // A new editor part ended this one. When this part stays, it goes on with its base.
               const undone = undoOpensRef.current;
@@ -1590,8 +1590,9 @@ function ProjectEditorView({
             void (chapterId !== null ? reopen(chapterId) : openControlledProject({ baseUrl,
               projectId: state.project.project.project_id, fetchImpl, cryptoImpl }))
               .then((next) => {
-                if (next.kind === "project-ready") {
-                  caretStore.current = { chapterId: next.chapter.chapter.chapter_id, selection: CHAPTER_START };
+                const selection = next.kind === "project-ready" ? jumpAfterWait(CHAPTER_START, pressed) : undefined;
+                if (next.kind === "project-ready" && selection !== undefined) {
+                  caretStore.current = { chapterId: next.chapter.chapter.chapter_id, selection };
                 }
                 flushSync(() => { onReopened(next); });
               })
@@ -2163,8 +2164,6 @@ function Stage1View({
   const [proposalNotice, setProposalNotice] = useState<string>();
   const proposalNavigation = useRef<ProposalNavigation>({ sequence: 0, queue: Promise.resolve() });
   const proposalLocatorStore = useRef(new Map<string, ProposalLocator[]>());
-  // The Project that the home page created, or whose first Chapter the author created. Its first editor starts with the
-  // caret at the start of the Chapter.
   // The next workspace of this Project starts with the caret at the start of its Chapter.
   const [caretProjectId, setCaretProjectId] = useState<string>();
   // Another tab or browser deleted the open Project (ADR 0120): the tab shows only that, and it removes its copies.
@@ -2289,7 +2288,11 @@ function Stage1View({
           }).then(take);
         }}
         open={{ read: () => openControlledProject({ baseUrl, projectId: current.project.project.project_id, fetchImpl,
-          cryptoImpl }), show: (next) => { setCaretProjectId(current.project.project.project_id); take(next); } }}
+          cryptoImpl }), show: (next, pressed) => {
+            setCaretProjectId(next.kind === "project-ready" && jumpAfterWait(CHAPTER_START, pressed) !== undefined
+              ? next.project.project.project_id : undefined);
+            take(next);
+          } }}
         unsavedNotice={unsavedNotice}
         settingsControl={settings.control}
       />
