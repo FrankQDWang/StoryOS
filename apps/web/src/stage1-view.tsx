@@ -181,6 +181,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   /** The state of the open whose read gave `tree`, and `first` when that read is the first tree read of the open. */
   treeOpen: { open: unknown; first: boolean } | undefined;
   handle: { current: ProjectEditorHandle | undefined };
+  /** What the editor gives to the ⋯. */
+  historyControls: { current: HistoryControls | null };
   /** The work that the page shows and the Server does not have (#2342). It lives longer than each editor part. */
   shownWork: ShownWork;
   /** The undo and redo steps of each Chapter. They live longer than each editor part. */
@@ -272,6 +274,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const { state, baseUrl, fetchImpl, cryptoImpl, name } = props;
   const projectId = state.project.project.project_id;
   const editor = useRef<ProjectEditorHandle | undefined>(undefined);
+  // The ⋯ is not in the editor part, so its open menu stays when that part starts again (#2599).
+  const historyControls = useRef<HistoryControls>(null);
   const [requestRecord, setRequestRecord] = useState<ReplacedVersionsSource>();
   // The place in the top row where the tree puts its plus symbol.
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
@@ -465,25 +469,29 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           </div>
         </>
       )}
-      editor={<ProjectEditorView key={editorKey} {...props} tree={tree} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
-        treeOpen={treeOpen}
-        handle={editor}
-        shownWork={shownWork}
-        histories={histories}
-        decisionCall={decisionCall}
-        onDecisionPhase={onDecisionPhase}
-        decisionCalls={decisionCalls}
-        copies={copies}
-        handOverStore={handOverStore}
-        caretStore={caretStore}
-        waitingStore={waitingStore}
-        placeStore={placeStore}
-        sentenceStore={sentenceStore}
-        decisionSentenceStore={decisionSentenceStore}
-        activityStore={activityStore}
-        requestRecord={requestRecord}
-        onUndoTree={readTree}
-        onStatus={setStatus} />}
+      editor={<>
+        <ManuscriptMore controls={historyControls} />
+        <ProjectEditorView key={editorKey} {...props} tree={tree} shownTree={shownTree} chapterNames={chapterNames} treeChanges={changes}
+          treeOpen={treeOpen}
+          historyControls={historyControls}
+          handle={editor}
+          shownWork={shownWork}
+          histories={histories}
+          decisionCall={decisionCall}
+          onDecisionPhase={onDecisionPhase}
+          decisionCalls={decisionCalls}
+          copies={copies}
+          handOverStore={handOverStore}
+          caretStore={caretStore}
+          waitingStore={waitingStore}
+          placeStore={placeStore}
+          sentenceStore={sentenceStore}
+          decisionSentenceStore={decisionSentenceStore}
+          activityStore={activityStore}
+          requestRecord={requestRecord}
+          onUndoTree={readTree}
+          onStatus={setStatus} />
+      </>}
     />
   );
 }
@@ -491,7 +499,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onReopenedAnew, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, treeOpen, handle, shownWork, histories, decisionCall,
+  proposalLocatorStore, writingTimers, tree, shownTree, chapterNames, treeChanges, treeOpen, handle, historyControls, shownWork, histories, decisionCall,
   onDecisionPhase, decisionCalls, onStatus, onUndoTree,
   copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
@@ -1462,7 +1470,6 @@ function ProjectEditorView({
   // Each applied save moves the authoritative revision of the Editor Session.
   const authoritativeRevision = pending?.authoritative_revision_id ?? selectedChapter.chapter.current_revision.revision_id;
   const settlements = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().settlements ?? 0);
-  const historyControls = useRef<HistoryControls>(null);
   // The sentence of an Author Undo shows from its start to its end (ADR 0123).
   const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
@@ -1496,7 +1503,6 @@ function ProjectEditorView({
     ? state.editor.session.base_snapshot.materialized_revision : selectedChapter.chapter.current_revision;
   return (
     <>
-      <ManuscriptMore controls={historyControls} />
       <div className="manuscript-notice">
         {switchWaiting !== undefined ? <p role="status">{CHAPTER_SWITCH_WAITING_SENTENCE}</p>
           : (switchRecovery ?? proposalNotice) === undefined ? null : (

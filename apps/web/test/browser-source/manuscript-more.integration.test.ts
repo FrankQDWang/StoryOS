@@ -3,7 +3,7 @@ import { page as testPage, userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { FIRST_PART, ONE, ROUTES, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 
 // Issue 2577: the ⋯ of the manuscript has 撤销 and 重做, with the effect of the keys.
@@ -264,6 +264,68 @@ it("has no 撤销 in another Chapter after an undo of the page that has no way b
   await shows(false, false);
 });
 
+// Issue 2599: each of these ends starts the editor part again. `begins` holds the answer and gives the route of it.
+it.each<[string, (workspace: Workspace) => Promise<string>, string, boolean]>([
+  ["接受", async (workspace) => {
+    suggest(workspace.server, ONE);
+    await applyTrustedInput({ operation: "click_block_end", block: 1 });
+    await userEvent.keyboard("v");
+    await expect.poll(() => cards()).toEqual([FIRST_PART.operation_id]);
+    workspace.server.hold(ROUTES.accept);
+    await click("[data-proposal-accept]");
+    return ROUTES.accept;
+  }, "Chapter A", false],
+  ["the undo of a new Chapter", async (workspace) => {
+    await click("[data-add-chapter]");
+    await click('[data-chapter-placement="append"]');
+    await userEvent.keyboard("Chapter D{Enter}");
+    await expect.poll(() => [workspace.shown().title, workspace.shown().editable, workspace.footer()]).toEqual(["Chapter D", true, ""]);
+    workspace.server.hold(UNDO);
+    await userEvent.keyboard("{Meta>}z{/Meta}");
+    return UNDO;
+  }, "Chapter A", false],
+  ["a click on another Chapter", async (workspace) => {
+    const read = `GET ${P}/chapters/${CHAPTER_B}`;
+    workspace.server.hold(read);
+    await userEvent.click(workspace.button(CHAPTER_B));
+    return read;
+  }, "Chapter B", false],
+  ["the read of a later text of another tab", async (workspace) => {
+    const read = `GET ${P}/chapters/${CHAPTER}`;
+    workspace.server.editElsewhere(CHAPTER);
+    workspace.server.hold(read);
+    document.dispatchEvent(new Event("visibilitychange"));
+    return read;
+  }, "Chapter A", true],
+])("keeps the open menu, with its focus, at the end of %s", async (_name, begins, title, newSession) => {
+  const workspace = await start((server) => {
+    Object.assign(server, { deleteChapter: true, sessionBases: newSession });
+    // An edit of another tab in the fake Server is for a Chapter with one paragraph.
+    if (newSession) return;
+    const blocks = [[BLOCK, "Base"], [SECOND, "Second"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! }));
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond" };
+  });
+  await typeAtEnd("a");
+  await expect.poll(() => workspace.saveState()).toBe("saved");
+  const route = await begins(workspace);
+  await expect.poll(() => workspace.server.isHeld(route)).toBe(true);
+  const editor = workspace.editor();
+  await click(MORE);
+  const menuBox = element("[data-manuscript-menu]");
+  expect(menuBox?.contains(document.activeElement)).toBe(true);
+  // While a command waits, the two keys do nothing. The read of a later text stops no undo of the saved letter.
+  await follows(newSession, false);
+  workspace.server.release(route);
+  await expect.poll(() => [workspace.editor() !== editor, workspace.shown().title, workspace.shown().editable, workspace.saveState()])
+    .toEqual([true, title, true, "saved"]);
+  // The rows of the same menu change to the state of the new editor. A new Editor Session of the fake Server has no
+  // action to take back.
+  await follows(!newSession, false);
+  expect([element("[data-manuscript-menu]") === menuBox, menuBox?.contains(document.activeElement)]).toEqual([true, true]);
+  await userEvent.keyboard("{Escape}");
+  expect([element("[data-manuscript-menu]"), document.activeElement]).toEqual([null, element(MORE)]);
+});
+
 it("has no row while an Author Undo runs, and while a step waits for the candidates", async () => {
   const workspace = await start((server) => {
     const blocks = [[BLOCK, "Base"], [SECOND, "Second"], [THIRD, "Third"]]
@@ -280,7 +342,7 @@ it("has no row while an Author Undo runs, and while a step waits for the candida
   await userEvent.keyboard("{End}y");
   await expect.poll(() => [workspace.saveState(), server.editRequests.at(-1)!.proposal_target != null]).toEqual(["saved", true]);
   await click("[data-proposal-accept]");
-  // The card goes at the click. The editor takes input again after the end of 接受, which closes an open menu.
+  // The card goes at the click. The editor takes input again after the end of 接受.
   await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
   await click(MORE);
   await follows(true, false);
