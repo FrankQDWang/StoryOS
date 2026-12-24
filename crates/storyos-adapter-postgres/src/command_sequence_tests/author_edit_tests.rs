@@ -1,7 +1,8 @@
 use crate::statement_cache::Client;
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditError, AuthorEditProposalTarget,
-    AuthorEditSettlement, AuthorEditSettlementEffect, EditorSessionId, UndoLatestAuthorActionInput,
+    AuthorEditSettlement, AuthorEditSettlementEffect, EditorSessionId, UndoEditor,
+    UndoLatestAuthorActionInput,
 };
 use storyos_core::{AuthorEditConflict, TransitionOutcome};
 use uuid::Uuid;
@@ -1185,9 +1186,11 @@ async fn a_candidate_edit_on_an_earlier_base_is_valid_and_its_undo_keeps_the_bas
                 &proposal.scope,
                 base + 10,
                 UndoLatestAuthorActionInput {
-                    editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
+                    editor: Some(UndoEditor {
+                        editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
+                        expected_authoritative_revision_id: proposal.chapter_revision_id.clone(),
+                    }),
                     expected_author_undo_frontier_sequence: edit_sequence,
-                    expected_authoritative_revision_id: proposal.chapter_revision_id.clone(),
                 },
             )
             .await;

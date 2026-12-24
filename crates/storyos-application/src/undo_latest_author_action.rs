@@ -7,8 +7,15 @@ use crate::{EditorSessionId, ManuscriptBlock, Project, ProjectCommandSettlement}
 /// The typed input of one Undo Latest Author Action.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UndoLatestAuthorActionInput {
-    pub editor_session_id: EditorSessionId,
+    /// `None` for the Undo of a Project with no Chapter (ADR 0155).
+    pub editor: Option<UndoEditor>,
     pub expected_author_undo_frontier_sequence: u64,
+}
+
+/// The Editor Session of one Author Undo, and the head of the Chapter that it saw.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UndoEditor {
+    pub editor_session_id: EditorSessionId,
     pub expected_authoritative_revision_id: String,
 }
 

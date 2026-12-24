@@ -11,8 +11,8 @@ use crate::shared_tests::command_sequence_support::{CommandCall, issued};
 use crate::shared_tests::command_sequence_undo::{issued_undo, latest_forward, undo};
 use crate::statement_cache::Client;
 use storyos_application::{
-    EditorSessionId, ProjectScope, UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement,
-    WithdrawProposalInput, WithdrawalNote,
+    EditorSessionId, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
+    UndoLatestAuthorActionSettlement, WithdrawProposalInput, WithdrawalNote,
 };
 use storyos_core::TransitionOutcome;
 
@@ -26,9 +26,11 @@ pub(crate) async fn undo_call(
     suffix: u16,
 ) -> CommandCall<UndoLatestAuthorActionInput> {
     let input = UndoLatestAuthorActionInput {
-        editor_session_id: EditorSessionId::new(session),
+        editor: Some(UndoEditor {
+            editor_session_id: EditorSessionId::new(session),
+            expected_authoritative_revision_id: expected_head.to_owned(),
+        }),
         expected_author_undo_frontier_sequence: latest_forward(admin, scope).await,
-        expected_authoritative_revision_id: expected_head.to_owned(),
     };
     issued_undo(store, scope, suffix, input).await
 }

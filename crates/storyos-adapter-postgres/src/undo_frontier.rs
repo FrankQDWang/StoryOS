@@ -1,4 +1,4 @@
-use storyos_application::ProjectCommandError;
+use storyos_application::{EditorSessionId, ProjectCommandError, ProjectScope};
 use storyos_core::AuthorUndoFrontierKind;
 
 use crate::accept_proposal::{AcceptanceCompensation, LoadedAcceptance};
@@ -381,7 +381,8 @@ fn undo_parse_error(error: impl std::error::Error + Send + Sync + 'static) -> Pr
 
 pub(crate) async fn editor_session_chapter(
     client: &crate::statement_cache::Client,
-    command: &UndoRequest,
+    scope: &ProjectScope,
+    editor_session_id: &EditorSessionId,
 ) -> Result<Option<String>, ProjectCommandError> {
     let row = client
         .query_opt(
@@ -391,9 +392,9 @@ pub(crate) async fn editor_session_chapter(
                 AND snapshot.project_id = $2::text::uuid
                 AND snapshot.editor_session_id = $3::text::uuid",
             &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &command.editor_session_id.as_ref(),
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &editor_session_id.as_ref(),
             ],
         )
         .await

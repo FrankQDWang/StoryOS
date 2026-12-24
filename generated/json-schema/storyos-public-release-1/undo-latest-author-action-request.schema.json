@@ -12,14 +12,20 @@
         },
         "editor_session_id": {
           "format": "uuid",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "expected_author_undo_frontier_sequence": {
           "type": "string"
         },
         "expected_authoritative_revision_id": {
           "format": "uuid",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "security_policy_revision": {
           "type": "string"
@@ -27,8 +33,6 @@
       },
       "required": [
         "expected_author_undo_frontier_sequence",
-        "expected_authoritative_revision_id",
-        "editor_session_id",
         "client_contract_revision",
         "security_policy_revision",
         "correlation_id"

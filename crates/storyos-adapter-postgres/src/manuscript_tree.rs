@@ -5,6 +5,7 @@ use storyos_application::{
 };
 
 use super::{PostgresProjectReader, read_error, set_scope};
+use crate::open_author_action::latest_open_author_action;
 use crate::snapshot::CanonicalSnapshotQuery;
 
 impl ManuscriptTreeReader for PostgresProjectReader {
@@ -19,9 +20,9 @@ impl ManuscriptTreeReader for PostgresProjectReader {
             .map_err(read_error)?;
         let outcome = async {
             set_scope(&*client, scope).await?;
-            let Some(_) = client
+            let Some(project) = client
                 .query_opt(
-                    "SELECT tree_revision::text
+                    "SELECT current_chapter_id IS NULL
                        FROM storyos.projects
                       WHERE owner_user_id = $1::text::uuid
                         AND project_id = $2::text::uuid",
@@ -35,9 +36,19 @@ impl ManuscriptTreeReader for PostgresProjectReader {
             match crate::snapshot::load_latest_canonical_snapshot_query(&*client, scope).await? {
                 CanonicalSnapshotQuery::Missing => Ok(CanonicalTreeRead::Missing),
                 CanonicalSnapshotQuery::Expired => Ok(CanonicalTreeRead::SnapshotExpired),
-                CanonicalSnapshotQuery::Available(snapshot) => Ok(CanonicalTreeRead::Found(
-                    Box::new(load_live_tree_facts(&*client, scope, snapshot).await?),
-                )),
+                CanonicalSnapshotQuery::Available(snapshot) => {
+                    let mut facts = load_live_tree_facts(&*client, scope, snapshot).await?;
+                    if project.get(/*idx*/ 0) {
+                        facts.author_undo_frontier_sequence =
+                            latest_open_author_action(&client, scope)
+                                .await
+                                .map_err(|error| {
+                                    ProjectReadError::unavailable(std::io::Error::other(error))
+                                })?
+                                .map(|frontier| frontier.sequence);
+                    }
+                    Ok(CanonicalTreeRead::Found(Box::new(facts)))
+                }
             }
         }
         .await;
@@ -135,6 +146,7 @@ pub(crate) async fn load_live_tree_facts(
         snapshot,
         tree_revision,
         volumes,
+        author_undo_frontier_sequence: None,
     })
 }
 

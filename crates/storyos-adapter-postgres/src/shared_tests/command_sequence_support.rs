@@ -13,7 +13,7 @@ use storyos_application::{
 };
 use storyos_application::{
     ChallengeRateClass, ChapterId, EditorSessionId, IssueProjectCommandChallenge, OpenChapter,
-    UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, open_chapter,
+    UndoEditor, UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, open_chapter,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{ReasonCode, TransitionOutcome};
@@ -366,9 +366,11 @@ pub(crate) async fn undo_named(
         suffix,
         &bytes,
         UndoLatestAuthorActionInput {
-            editor_session_id: EditorSessionId::new(editor_session_id),
+            editor: Some(UndoEditor {
+                editor_session_id: EditorSessionId::new(editor_session_id),
+                expected_authoritative_revision_id: expected_revision_id.to_owned(),
+            }),
             expected_author_undo_frontier_sequence: expected_frontier,
-            expected_authoritative_revision_id: expected_revision_id.to_owned(),
         },
     );
     store

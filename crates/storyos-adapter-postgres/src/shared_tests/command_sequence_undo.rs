@@ -23,7 +23,7 @@ use crate::statement_cache::Client;
 use crate::undo_latest_author_action::UndoLatestAuthorAction;
 use storyos_application::{
     AuthorEditProposalTarget, CreateVolumeInput, EditorSessionId, ProjectCommandError,
-    ProjectScope, UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement,
+    ProjectScope, UndoEditor, UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement,
 };
 use storyos_contracts::CommandKind;
 
@@ -313,12 +313,14 @@ pub(crate) async fn undo_call(
     };
     let frontier = latest_forward(admin, &scope).await;
     let input = UndoLatestAuthorActionInput {
-        editor_session_id: EditorSessionId::new(editor_session_id),
+        editor: Some(UndoEditor {
+            editor_session_id: EditorSessionId::new(editor_session_id),
+            expected_authoritative_revision_id,
+        }),
         expected_author_undo_frontier_sequence: match case {
             Case::StaleFrontier => frontier + 1,
             _ => frontier,
         },
-        expected_authoritative_revision_id,
     };
     let call = issued_undo(store, &scope, base + 10, input).await;
     CommandCall {
@@ -354,14 +356,18 @@ pub(crate) async fn issued_undo(
 
 /// The canonical command body of one Author Undo.
 pub(crate) fn undo_body(input: &UndoLatestAuthorActionInput) -> Vec<u8> {
+    let mut fields = serde_json::json!({
+        "expected_author_undo_frontier_sequence":
+            input.expected_author_undo_frontier_sequence.to_string(),
+    });
+    if let Some(editor) = &input.editor {
+        fields["expected_authoritative_revision_id"] =
+            editor.expected_authoritative_revision_id.as_str().into();
+        fields["editor_session_id"] = editor.editor_session_id.as_ref().into();
+    }
     serde_json::json!({
         "command_schema": storyos_contracts::UNDO_LATEST_AUTHOR_ACTION_REQUEST_SCHEMA_ID,
-        "undo_latest_author_action_input": {
-            "expected_author_undo_frontier_sequence":
-                input.expected_author_undo_frontier_sequence.to_string(),
-            "expected_authoritative_revision_id": input.expected_authoritative_revision_id,
-            "editor_session_id": input.editor_session_id.as_ref(),
-        },
+        "undo_latest_author_action_input": fields,
     })
     .to_string()
     .into_bytes()

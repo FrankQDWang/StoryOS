@@ -4,7 +4,7 @@ use storyos_application::{
     ApplyAuthorEditCommand, ApplyAuthorEditOutcome, AuthorCommandAdmissionIds,
     AuthorEditProposalTarget, AuthorEditSettlement, AuthorEditSettlementEffect,
     AuthorUndoFrontierPlace, ChapterId, CreateVolumeInput, DeleteChapterInput, EditorSessionId,
-    ProjectScope, RejectProposalOperationsInput, RejectionNote, SetCurrentChapterInput,
+    ProjectScope, RejectProposalOperationsInput, RejectionNote, SetCurrentChapterInput, UndoEditor,
     UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, UpdateChapterInput, VolumeId,
 };
 use storyos_core::{
@@ -307,9 +307,11 @@ impl<'a> Page<'a> {
     async fn undo_call(&mut self, expected: u64) -> CommandCall<UndoLatestAuthorActionInput> {
         let suffix = self.next_suffix();
         let input = UndoLatestAuthorActionInput {
-            editor_session_id: EditorSessionId::new(self.editor_session_id.clone()),
+            editor: Some(UndoEditor {
+                editor_session_id: EditorSessionId::new(self.editor_session_id.clone()),
+                expected_authoritative_revision_id: self.head.clone(),
+            }),
             expected_author_undo_frontier_sequence: expected,
-            expected_authoritative_revision_id: self.head.clone(),
         };
         issued_undo(self.store, &self.scope, suffix, input).await
     }

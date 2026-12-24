@@ -355,13 +355,13 @@ export type WithdrawProposalEffect = { "kind": "resolved", author_action_sequenc
 
 export type WithdrawProposalResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string | null, receipt: WithdrawalReceipt, project: ControlledProject, effect: WithdrawProposalEffect, };
 
-export type UndoLatestAuthorActionInput = { expected_author_undo_frontier_sequence: string, expected_authoritative_revision_id: string, editor_session_id: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type UndoLatestAuthorActionInput = { expected_author_undo_frontier_sequence: string, expected_authoritative_revision_id?: string, editor_session_id?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type UndoLatestAuthorActionRequest = { command_schema: string, undo_latest_author_action_input: UndoLatestAuthorActionInput, };
 
 export type UndoLatestAuthorActionConflictReason = "frontier_mismatch" | "wrong_target_head";
 
-export type UndoLatestAuthorActionUnavailableReason = "no_frontier" | "barrier" | "source_unavailable";
+export type UndoLatestAuthorActionUnavailableReason = "no_frontier" | "barrier" | "source_unavailable" | "editor_session_required";
 
 export type UndoLatestAuthorActionEffect = { "kind": "compensated", source_sequence: string, author_action_sequence: string, authoritative_commit_id?: string, authoritative_revision?: AuthoritativeChapterRevision, project_activity_position: string, author_undo_frontier_sequence: string | null, } | { "kind": "reversal_required", proposal_id: string, proposal_revision_id: string, author_action_sequence: string, source_sequence: string, } | { "kind": "conflicted", reason: UndoLatestAuthorActionConflictReason, current_author_undo_frontier_sequence: string | null, } | { "kind": "unavailable", reason: UndoLatestAuthorActionUnavailableReason, };
 
@@ -625,7 +625,7 @@ export type ManuscriptChapterNode = { chapter_id: string, title: string, order: 
 
 export type ManuscriptVolumeNode = { volume_id: string, title: string, order: string, chapters: Array<ManuscriptChapterNode>, };
 
-export type GetManuscriptTreeResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, tree_revision: string, snapshot: SnapshotDescriptor, volumes: Array<ManuscriptVolumeNode>, };
+export type GetManuscriptTreeResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, tree_revision: string, snapshot: SnapshotDescriptor, volumes: Array<ManuscriptVolumeNode>, author_undo_frontier_sequence?: string, };
 
 export type GetChapterResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project_activity_position: string, chapter: CurrentChapter, };
 

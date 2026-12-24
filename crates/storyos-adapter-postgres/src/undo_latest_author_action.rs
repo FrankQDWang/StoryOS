@@ -17,9 +17,9 @@ use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     Admission, AppliedReceipt, AppliedVariant, Classification, CommandResponse, CommandSpec,
-    CommandWrite, EditorAdmission, LockedProject, ProfileSequences, ProjectCommand, ReceiptHeads,
-    ReceiptRefs, ReplayEffect, ZeroAuthority, ZeroAuthorityRows, ZeroOutcome, ZeroReceipt,
-    settle_project_command, unavailable,
+    CommandWrite, EditorAdmission, LockedProject, ProfileSequences, ProjectActionClass,
+    ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, ZeroAuthority, ZeroAuthorityRows,
+    ZeroOutcome, ZeroReceipt, settle_project_command, unavailable,
 };
 use crate::undo_compensation::{ForwardCommand, UndoRequest};
 use crate::undo_frontier::{ObservedFrontier, head_lineage_revision, load_observed_frontier};
@@ -76,7 +76,7 @@ impl ProjectCommand for UndoLatestAuthorAction {
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        _project: &LockedProject,
+        project: &LockedProject,
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let request = UndoRequest::new(envelope, &self.input);
         let observed = load_observed_frontier(client, &request).await?;
@@ -98,22 +98,26 @@ impl ProjectCommand for UndoLatestAuthorAction {
                 sequence: frontier.sequence(),
                 kind: frontier.kind(),
             }),
-            expected_head_revision_id: request.expected_authoritative_revision_id.clone(),
+            expected_head_revision_id: request.expected_head().map(str::to_owned),
+            project_has_current_chapter: project.current_chapter_id.is_some(),
             current_head_revision_id: current_head,
             current_head_lineage_revision_id: current_head_lineage,
         });
         let admission = undo_admission(client, &request, observed.as_ref()).await?;
-        let expected = request.expected_authoritative_revision_id.clone();
-        let head = observed
-            .as_ref()
-            .and_then(ObservedFrontier::prose_head)
-            .unwrap_or(expected.as_str())
-            .to_owned();
-        let zero_heads = ReceiptHeads {
-            expected: vec![expected.clone()],
-            prior: vec![head.clone()],
-            resulting: vec![head],
-        };
+        let expected = request.expected_head();
+        // With no Editor Session, the Receipt has no heads, as the Receipt of a command of the tree.
+        let zero_heads = expected.map_or_else(ReceiptHeads::default, |expected| {
+            let head = observed
+                .as_ref()
+                .and_then(ObservedFrontier::prose_head)
+                .unwrap_or(expected)
+                .to_owned();
+            ReceiptHeads {
+                expected: vec![expected.to_owned()],
+                prior: vec![head.clone()],
+                resulting: vec![head],
+            }
+        });
         let frontier = AuthorUndoFrontierPosition {
             current_author_undo_frontier_sequence: observed
                 .as_ref()
@@ -133,7 +137,7 @@ impl ProjectCommand for UndoLatestAuthorAction {
             TransitionOutcome::Refused(reason) => TransitionOutcome::Refused(reason),
         };
         let heads = match &outcome {
-            TransitionOutcome::Applied(((), plan)) => plan.heads(&expected),
+            TransitionOutcome::Applied(((), plan)) => plan.heads(expected),
             TransitionOutcome::NoEffect(_)
             | TransitionOutcome::Conflicted(_)
             | TransitionOutcome::Refused(_) => zero_heads,
@@ -200,11 +204,16 @@ impl ZeroAuthority<UndoLatestAuthorAction> for UndoLatestAuthorAction {
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        _outcome: &ZeroOutcome<'_, Self>,
+        outcome: &ZeroOutcome<'_, Self>,
     ) -> Result<AuthorUndoFrontierPosition, ProjectCommandError> {
         let request = UndoRequest::new(envelope, &self.input);
         let observed = load_observed_frontier(client, &request).await?;
-        if let Some(ObservedFrontier::Acceptance(loaded)) = &observed {
+        // A request that must have an Editor Session says nothing about the Acceptance.
+        let judged = !matches!(
+            outcome,
+            ZeroOutcome::Refused(UndoLatestAuthorActionUnavailable::EditorSessionRequired)
+        );
+        if judged && let Some(ObservedFrontier::Acceptance(loaded)) = &observed {
             crate::accept_proposal::record_unavailable(client, &request, loaded).await?;
         }
         Ok(AuthorUndoFrontierPosition {
@@ -224,14 +233,25 @@ impl ZeroAuthority<UndoLatestAuthorAction> for UndoLatestAuthorAction {
     }
 }
 
-/// The Admission of an Author Undo: the Chapter and the expected Revision of its frontier.
+/// The Admission of an Author Undo: the Chapter and the expected Revision of its frontier. An Undo
+/// with no Editor Session has the Admission of a command of the tree.
 async fn undo_admission(
     client: &Client,
     request: &UndoRequest,
     observed: Option<&ObservedFrontier>,
 ) -> Result<Admission, ProjectCommandError> {
-    let expected = request.expected_authoritative_revision_id.as_str();
-    let session_chapter = crate::undo_frontier::editor_session_chapter(client, request).await?;
+    let Some(editor) = request.editor.as_ref() else {
+        return Ok(Admission::Project(
+            ProjectActionClass::ExplicitProjectCommand,
+        ));
+    };
+    let expected = editor.expected_authoritative_revision_id.as_str();
+    let session_chapter = crate::undo_frontier::editor_session_chapter(
+        client,
+        &request.project_scope,
+        &editor.editor_session_id,
+    )
+    .await?;
     let (chapter, expected_revision) = match observed {
         Some(ObservedFrontier::Acceptance(frontier)) => {
             (Some(frontier.chapter_id.as_str()), Some(expected))
@@ -254,7 +274,7 @@ async fn undo_admission(
         }
     };
     Ok(Admission::ExplicitEditorCommand(EditorAdmission {
-        editor_session_id: request.editor_session_id.as_ref().to_owned(),
+        editor_session_id: editor.editor_session_id.as_ref().to_owned(),
         chapter_object_id: chapter.map(str::to_owned),
         expected_authoritative_revision_id: expected_revision.map(str::to_owned),
         target_refs: Vec::new(),

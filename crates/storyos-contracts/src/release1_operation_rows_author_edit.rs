@@ -196,7 +196,15 @@ pub(super) const UNDO_LATEST_AUTHOR_ACTION_ROW: OperationRow = OperationRow {
             "author_undo_frontier_exact",
             "expected_authoritative_head",
         ],
-        OperationCatalog::new("author-action:undo", Owner::Core, Binding::EDITOR_COMMAND),
+        OperationCatalog::new(
+            "author-action:undo",
+            Owner::Core,
+            // A Project with no Current Chapter has no Editor Session (ADR 0155).
+            Binding {
+                editor: EditorRule::Optional,
+                ..Binding::EDITOR_COMMAND
+            },
+        ),
     ),
     summary: "Undo one exact admitted Author Action",
     headers: Headers::COMMAND,

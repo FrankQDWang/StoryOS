@@ -449,7 +449,8 @@
       "enum": [
         "no_frontier",
         "barrier",
-        "source_unavailable"
+        "source_unavailable",
+        "editor_session_required"
       ],
       "type": "string"
     }
