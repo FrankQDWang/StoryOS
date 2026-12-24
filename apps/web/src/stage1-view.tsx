@@ -1588,7 +1588,12 @@ function ProjectEditorView({
             // The new editor shows before the flag ends, so no key reaches the earlier one after it.
             void (chapterId !== null ? reopen(chapterId) : openControlledProject({ baseUrl,
               projectId: state.project.project.project_id, fetchImpl, cryptoImpl }))
-              .then((next) => { flushSync(() => { onReopened(next); }); })
+              .then((next) => {
+                if (next.kind === "project-ready") {
+                  caretStore.current = { chapterId: next.chapter.chapter.chapter_id, selection: CHAPTER_START };
+                }
+                flushSync(() => { onReopened(next); });
+              })
               .finally(ended);
           }}
           onUndoTree={onUndoTree}
@@ -2155,7 +2160,8 @@ function Stage1View({
   const proposalLocatorStore = useRef(new Map<string, ProposalLocator[]>());
   // The Project that the home page created, or whose first Chapter the author created. Its first editor starts with the
   // caret at the start of the Chapter.
-  const [createdProjectId, setCreatedProjectId] = useState<string>();
+  // The next workspace of this Project starts with the caret at the start of its Chapter.
+  const [caretProjectId, setCaretProjectId] = useState<string>();
   // Another tab or browser deleted the open Project (ADR 0120): the tab shows only that, and it removes its copies.
   const [deleted, setDeleted] = useState(false);
   const openScope = current.kind === "project-ready" || current.kind === "empty-project-ready"
@@ -2245,7 +2251,7 @@ function Stage1View({
         paragraphFirstLine={firstLine.shown}
         onProjectActivity={fields.activity}
         unsavedNotice={unsavedNotice}
-        startCaret={createdProjectId === current.project.project.project_id ? CHAPTER_START : undefined}
+        startCaret={caretProjectId === current.project.project.project_id ? CHAPTER_START : undefined}
         settingsControl={settings.control}
       />
     </>;
@@ -2271,7 +2277,7 @@ function Stage1View({
           }).then(take);
         }}
         onChapterCreated={() => {
-          setCreatedProjectId(current.project.project.project_id);
+          setCaretProjectId(current.project.project.project_id);
           void openControlledProject({
             baseUrl,
             projectId: current.project.project.project_id,
@@ -2280,7 +2286,7 @@ function Stage1View({
           }).then(take);
         }}
         open={{ read: () => openControlledProject({ baseUrl, projectId: current.project.project.project_id, fetchImpl,
-          cryptoImpl }), show: take }}
+          cryptoImpl }), show: (next) => { setCaretProjectId(current.project.project.project_id); take(next); } }}
         unsavedNotice={unsavedNotice}
         settingsControl={settings.control}
       />
@@ -2293,7 +2299,7 @@ function Stage1View({
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}
         setCurrent={(next) => { openedFromHome(next); take(next); }}
-        onCreated={(next) => { openedFromHome(next); setCreatedProjectId(fieldsOf(next)?.projectId); take(next); }}
+        onCreated={(next) => { openedFromHome(next); setCaretProjectId(fieldsOf(next)?.projectId); take(next); }}
       />
     );
   }
