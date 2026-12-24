@@ -53,6 +53,17 @@ async function renameB(workspace: Workspace) {
 }
 const titleB = (workspace: Workspace) => workspace.button(CHAPTER_B).textContent;
 
+it("gives the heading, the tab title, and the tree the earlier name after ⌘Z of a rename of the shown Chapter", async () => {
+  const workspace = await start();
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => [workspace.shown().title, workspace.shown().editable]).toEqual(["Chapter B", true]);
+  const seen = () => [titleB(workspace), workspace.shown().title, document.title.split(" · ")[0]];
+  await renameB(workspace);
+  expect(seen()).toEqual(["Chapter B!", "Chapter B!", "Chapter B!"]);
+  await undo();
+  await expect.poll(seen).toEqual(["Chapter B", "Chapter B", "Chapter B"]);
+});
+
 it("shows an undo and a redo in the frame of the key while the Server gives no answer", async () => {
   const workspace = await start();
   await typed(workspace, 0, "abc");

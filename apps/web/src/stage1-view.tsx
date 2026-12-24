@@ -255,6 +255,9 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
 };
 const AUTHOR_UNDO_UNCHANGED_MESSAGE = "这次没有撤销，请稍后再试。";
 const AUTHOR_UNDO_LATER_CHAPTER = "无法撤销：最近的修改在";
+/** The name of a Chapter on the page. The tree has a rename at the click, and a read of the Chapter can be from before it. */
+const chapterName = (tree: GetManuscriptTreeResponse | undefined, chapterId: string): string | undefined =>
+  tree?.volumes.flatMap((volume) => volume.chapters).find((chapter) => chapter.chapter_id === chapterId)?.title;
 const laterChapterMessage = (title: string | undefined) =>
   `${AUTHOR_UNDO_LATER_CHAPTER}${title === undefined ? "其他章节里，请先到那里" : `《${title}》里，请先到那一章`}撤销。`;
 const isAuthorUndoSentence = (sentence: string) => sentence === AUTHOR_UNDO_UNCHANGED_MESSAGE
@@ -320,10 +323,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { void readTree(); },
     begins: commandBegins, ready: () => editor.current?.undoAnswer(), applied: histories.treeChanged });
   const { tree, shown: shownTree } = changes;
-  // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
-  const shownChapter = status.shown;
-  useTabTitle(workspaceTabTitle(name.title, shownTree?.volumes.flatMap((volume) => volume.chapters)
-    .find((chapter) => chapter.chapter_id === shownChapter.chapterId)?.title ?? shownChapter.title));
+  useTabTitle(workspaceTabTitle(name.title, chapterName(shownTree, status.shown.chapterId) ?? status.shown.title));
   const currentChapterId = state.project.project.open.kind === "current_chapter"
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
@@ -1339,8 +1339,7 @@ function ProjectEditorView({
       return;
     }
     if (error instanceof AuthorUndoLaterChapterError) {
-      setSwitchRecovery(laterChapterMessage(shownTree?.volumes.flatMap((volume) => volume.chapters)
-        .find((chapter) => chapter.chapter_id === error.chapterId)?.title));
+      setSwitchRecovery(laterChapterMessage(chapterName(shownTree, error.chapterId)));
       return;
     }
     if (error instanceof AuthorUndoUnchangedError) {
@@ -1479,7 +1478,7 @@ function ProjectEditorView({
   const markedChapterId = arrival ?? selectedChapterId;
   // An Arriving Chapter with no copy does not show its text, so the editor part still shows the selected Chapter.
   const shownChapterId = arriving === undefined ? selectedChapterId : arrival ?? selectedChapterId;
-  const shownTitle = arriving?.title ?? selectedChapter.chapter.title;
+  const shownTitle = chapterName(shownTree, shownChapterId) ?? arriving?.title ?? selectedChapter.chapter.title;
   useEffect(() => {
     onStatus({ selectedChapterId: markedChapterId, canSubmit, waitsForSave,
       shown: { chapterId: shownChapterId, title: shownTitle } });

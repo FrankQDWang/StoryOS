@@ -354,6 +354,23 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
       expect({ clicked, answered, commands: page.commands() }).toEqual({ clicked: outline, answered: outline, commands: 1 });
     });
 
+  // #2594: the heading above the manuscript and the tab title have the name that the tree shows.
+  it.each<[End, string]>([["applied", "New"], ["refused", "A"], ["failure", "A"]])(
+    "shows one name of the shown Chapter in the tree, the heading, and the tab title when its rename ends %s", async (end, after) => {
+      const page = await open(end);
+      const names = () => [page.root.querySelector(`${CHAPTER_ROW(CHAPTER)} [data-chapter-title]`)?.textContent,
+        page.root.querySelector(".editor-panel h2")?.textContent, document.title.split(" · ")[0]];
+      await menu(page, CHAPTER_ROW(CHAPTER), "[data-begin-rename-chapter]");
+      await type(page, "New");
+      await page.gate.reached;
+      expect(names()).toEqual(["New", "New", "New"]);
+      page.gate.release();
+      if (end === "applied") await expect.poll(() => page.outline()).toEqual([["Volume A", ["New", "B", "C2"]], ["Volume B", []]]);
+      else await expect.poll(() => page.sentence()).toBeTruthy();
+      // After a failure the row has the form with the typed title.
+      await expect.poll(names).toEqual([end === "applied" ? after : undefined, after, after]);
+    });
+
   // #2308: after the answer of a create of a Volume, the change waits for the tree read that started after the answer.
   // A click on 创建章 of the new Volume during that wait opens the form at once (ADR 0123).
   it("opens the create form of a Chapter at the click while the tree read after a create of a Volume waits", async () => {
