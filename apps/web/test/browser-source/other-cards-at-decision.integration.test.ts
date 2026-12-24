@@ -4,11 +4,14 @@ import { userEvent } from "vitest/browser";
 import "../support/short-poll.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { P, PROPOSAL, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SECOND, THIRD, TWO, click, element, suggest, useDecisionPage,
-  type Inspect, type Server, type Workspace } from "./decision-page.ts";
+import { rejectionAnswer } from "./decision-answer-fixture.ts";
+import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SECOND, SESSION, THIRD, TWO, click, element, keyOf, lostAnswer, suggest,
+  useDecisionPage, type Inspect, type Server, type Workspace } from "./decision-page.ts";
+import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 
-// Issue 2604: a decision on one card leaves each other card of the Chapter at its place, with its two buttons.
+// Issue 2604: a decision on one card leaves each other card of the Chapter as it was at the click, and its
+// buttons wait.
 useDecisionPage();
 
 const P2 = "018f0000-0000-7001-8000-000000260401";
@@ -16,63 +19,81 @@ const LIST = openProposals(CHAPTER);
 const OTHER = `[data-proposal-operation-id="${OTHER_PART.operation_id}"]`;
 const READY = [["接受", false], ["拒绝", false]];
 const WAITING = [["接受", true], ["拒绝", true]];
-const PARTS = { ...TWO, bundle_policy: "independent" };
+const PARTS = { ...TWO, bundle_policy: "none" };
 const REMOVAL = { ...OTHER_PART, operation_kind: "removal", candidate_text: "", explanation: "Too long." };
+const P2_READ = `GET ${P}/proposals/${P2}`;
+const NOTE = "正文已变化。接受会用候选文字替换目标的当前文字。";
 
-/** Another open Proposal of the Chapter, with a candidate for the third paragraph. */
-function otherProposal(server: Server) {
-  const revision = "018f0000-0000-7001-8000-000000260402";
-  server.derived.push([P2, revision]);
-  const read = server.routes.get(PROPOSAL_READ)!;
-  server.routes.set(`GET ${P}/proposals/${P2}`, async () => {
-    const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
-    return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, closure: "open",
-      revision_id: revision, operations: [{ ...OTHER_PART, manuscript_block_id: THIRD, base_text: "Third" }] } });
-  });
+/** Another open Proposal of the Chapter, with a candidate for the third paragraph and `fields`. */
+function otherProposal(fields: object = {}, baseText = "Third") {
+  return (server: Server) => {
+    const revision = "018f0000-0000-7001-8000-000000260402";
+    const listed = [P2, revision] as const;
+    server.derived.push(listed);
+    const read = server.routes.get(PROPOSAL_READ)!;
+    server.routes.set(P2_READ, async () => {
+      const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
+      return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, closure: "open", revision_id: revision,
+        ...fields, operations: [{ ...OTHER_PART, manuscript_block_id: THIRD, base_text: baseText }] } });
+    });
+    const ended = () => { server.derived.splice(server.derived.indexOf(listed), 1); };
+    server.routes.set(`POST ${P}/proposals/${P2}/rejections`, async (init) => {
+      ended();
+      return jsonResponse(await rejectionAnswer(String(init?.body), keyOf(init), SESSION, P2));
+    });
+  };
 }
+/** The base of a Proposal from before the last change of its paragraph. */
+const EARLIER = { base_authoritative_revision_id: "018f0000-0000-7001-8000-000000260403" };
 const CARDS = {
   "another part": [PARTS, () => {}],
   "a removal": [{ ...PARTS, operations: [FIRST_PART, REMOVAL] }, () => {}],
-  "another Proposal": [ONE, otherProposal],
+  "another Proposal": [ONE, otherProposal()],
+  "a Proposal with the note": [ONE, otherProposal(EARLIER, "Third before")],
+  "a Proposal with a recovery conflict": [ONE, otherProposal(RECOVERY)],
 } as const;
 const buttons = (selector = OTHER) => [...document.querySelectorAll<HTMLButtonElement>(`${selector} .proposal-actions button`)]
   .map((button) => [button.textContent, button.disabled]);
+/** What the card shows, and its place below its paragraph. `waits` is the state of its buttons of a decision. */
 const card = () => {
-  const box = element(OTHER)?.getBoundingClientRect();
-  return { height: box?.height, buttons: buttons().map(([text]) => text) };
+  const [shown, paragraph] = [element(OTHER), element(OTHER)?.previousElementSibling];
+  const [box, above] = [shown?.getBoundingClientRect(), paragraph?.getBoundingClientRect()];
+  return { height: box?.height, below: box === undefined || above === undefined ? undefined : box.top - above.bottom,
+    note: shown?.querySelector("[data-proposal-earlier-base]")?.textContent, buttons: buttons().map(([text]) => text),
+    waits: [...new Set(buttons().filter(([text]) => text !== "复制").map(([, disabled]) => disabled))] };
 };
-async function start(kind: keyof typeof CARDS) {
+type Shown = ReturnType<typeof card>;
+/** Each kind of frame with no state of the buttons, and each state of the buttons. */
+const kinds = (seen: Shown[]) => ({ cards: [...new Set(seen.map(({ waits: _waits, ...rest }) => JSON.stringify(rest)))],
+  waits: [...new Set(seen.map(({ waits }) => JSON.stringify(waits)))].sort() });
+async function start(kind: keyof typeof CARDS, first: object = {}) {
   const [fields, prepare] = CARDS[kind];
   const workspace = await openWorkspace((server) => {
     Object.assign(server, { acceptEdits: true, undoEdits: true });
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Base\nSecond\nThird", blocks: [[BLOCK, "Base"],
       [SECOND, "Second"], [THIRD, "Third"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! })) };
-    suggest(server, fields);
+    suggest(server, { ...fields, ...first });
     prepare(server);
   });
-  await expect.poll(() => buttons()).toEqual(READY);
+  await expect.poll(() => card().waits).toEqual([false]);
   return workspace;
 }
 /** Each kind of frame until the call of the result. */
-function eachFrame(seen: () => unknown) {
-  const kinds = new Set<string>();
+function eachFrame<Seen>(seen: () => Seen) {
+  const found = new Set<string>();
   let watches = true;
   const watch = () => {
     if (!watches) return;
-    kinds.add(JSON.stringify(seen()));
+    found.add(JSON.stringify(seen()));
     requestAnimationFrame(watch);
   };
   watch();
   return () => {
     watches = false;
-    return [...kinds].map((frame) => JSON.parse(frame) as unknown);
+    return [...found].map((frame) => JSON.parse(frame) as Seen);
   };
 }
 const held = (workspace: Workspace, name: string) => expect.poll(() => workspace.server.isHeld(name)).toBe(true);
-const frames = (count: number) => new Promise<void>((resolve) => {
-  const next = (left: number) => { if (left === 0) resolve(); else requestAnimationFrame(() => { next(left - 1); }); };
-  next(count);
-});
 /** Accepts the first card. The page then has the answer, and the reads after it wait. */
 async function acceptedBeforeReads(workspace: Workspace) {
   workspace.server.hold(LIST);
@@ -83,10 +104,13 @@ async function acceptedBeforeReads(workspace: Workspace) {
 
 it.each([
   ["another part", "accept"], ["another part", "reject"], ["a removal", "accept"], ["a removal", "reject"],
-  ["another Proposal", "accept"], ["another Proposal", "reject"],
-] as const)("keeps the card of %s with its buttons in each frame of a decision: %s", async (kind, decision) => {
+  ["another Proposal", "accept"], ["another Proposal", "reject"], ["a Proposal with the note", "accept"],
+  ["a Proposal with the note", "reject"], ["a Proposal with a recovery conflict", "accept"],
+  ["a Proposal with a recovery conflict", "reject"],
+] as const)("keeps %s as it was at the click in each frame of a decision: %s", async (kind, decision) => {
   const workspace = await start(kind);
   const { server } = workspace;
+  const read = kind.includes("Proposal") ? P2_READ : PROPOSAL_READ;
   const before = card();
   const shown = eachFrame(card);
   server.hold(ROUTES[decision]);
@@ -94,26 +118,31 @@ it.each([
   await click(`[data-proposal-${decision}]`);
   await held(workspace, ROUTES[decision]);
   await frames(3);
-  const during = buttons();
+  const during = card().waits;
+  server.hold(read);
   server.release(ROUTES[decision]);
   await held(workspace, LIST);
   await frames(3);
   // After a Rejection the page can take the next decision at once: the text did not change.
-  expect([during, buttons()]).toEqual([WAITING, decision === "accept" ? WAITING : READY]);
+  expect([during, card().waits]).toEqual([[true], [decision === "accept"]]);
   server.release(LIST);
-  await expect.poll(() => buttons()).toEqual(READY);
+  await held(workspace, read);
   await frames(3);
-  // The decision did not change the text of this paragraph, so no note comes (#2565).
-  expect(shown()).toEqual([before]);
-  expect(before.buttons).toEqual(["接受", "拒绝"]);
+  server.release(read);
+  await expect.poll(() => card().waits).toEqual([false]);
+  await frames(3);
+  const { waits: _waits, ...same } = before;
+  expect(kinds(shown())).toEqual({ cards: [JSON.stringify(same)], waits: ["[false]", "[true]"] });
+  expect([before.note ?? null, before.buttons]).toEqual([kind === "a Proposal with the note" ? NOTE : null,
+    kind === "a Proposal with a recovery conflict" ? ["拒绝", "撤回", "复制"] : ["接受", "拒绝"]]);
   // The card takes its own decision now.
   await userEvent.click(element(`${OTHER} [data-proposal-reject]`)!);
-  await expect.poll(() => element(OTHER)).toBeNull();
+  await expect.poll(() => [element(OTHER), server.lists[CHAPTER], server.derived.length]).toEqual([null, undefined, 0]);
 });
 
 it("keeps the text that the author wrote in the other candidate", async () => {
   const workspace = await start("another part");
-  await userEvent.click(element(`${OTHER} .block-proposal-content, ${OTHER} [data-proposal-content]`) ?? element(OTHER)!);
+  await userEvent.click(element(`${OTHER} .block-proposal-text`)!);
   await userEvent.keyboard("{End}!");
   await expect.poll(() => [element(OTHER)!.textContent.includes("Second new.!"), workspace.saveState(), buttons()])
     .toEqual([true, "saved", READY]);
@@ -181,4 +210,83 @@ it("shows the accepted card again beside the other one at ⌘Z before the reads"
   workspace.server.release(LIST);
   await expect.poll(() => buttons("[data-proposal-operation-id]")).toEqual([...READY, ...READY]);
   expect(element(`[data-proposal-id="${PROPOSAL}"]`)).not.toBeNull();
+});
+
+it("keeps the other card at a failed read of the list after a Rejection", async () => {
+  const workspace = await start("another Proposal");
+  workspace.server.refuse.add(LIST);
+  const before = card();
+  const shown = eachFrame(card);
+  await click("[data-proposal-reject]");
+  await expect.poll(() => element(`[data-proposal-id="${PROPOSAL}"]`)).toBeNull();
+  await expect.poll(() => buttons()).toEqual(WAITING);
+  await frames(5);
+  const { waits: _waits, ...same } = before;
+  expect(kinds(shown()).cards).toEqual([JSON.stringify(same)]);
+  await applyTrustedInput({ operation: "click_block_end", block: 2 });
+  await userEvent.keyboard("y");
+  expect([workspace.shown().body, element(`[data-proposal-id="${PROPOSAL}"]`)]).toEqual(["Base\nSecond\nThird", null]);
+  workspace.server.refuse.delete(LIST);
+  globalThis.dispatchEvent(new Event("online"));
+  await expect.poll(() => buttons()).toEqual(READY);
+});
+
+it("shows no button of a decision on the other card when 接受 has no result and the list read fails", async () => {
+  const workspace = await start("another Proposal");
+  workspace.server.refuse.add(LIST);
+  workspace.server.routes.set(ROUTES.accept, lostAnswer);
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [workspace.footer(), workspace.shown().editable]).toEqual(["需要处理", false]);
+  await frames(5);
+  expect([element(OTHER)?.textContent, buttons()]).toEqual(["Second new.", []]);
+});
+
+it("keeps the other card at a failed read of the list after a Withdrawal", async () => {
+  const workspace = await start("another Proposal", RECOVERY);
+  workspace.server.refuse.add(LIST);
+  const before = card();
+  const shown = eachFrame(card);
+  await click("[data-proposal-withdraw]");
+  await expect.poll(() => element(`[data-proposal-id="${PROPOSAL}"]`)).toBeNull();
+  await expect.poll(() => workspace.server.answered.filter((name) => name === ROUTES.withdraw).length).toBe(1);
+  await expect.poll(() => card().waits).toEqual([true]);
+  await frames(10);
+  const { waits: _waits, ...same } = before;
+  expect([kinds(shown()).cards, card().waits]).toEqual([[JSON.stringify(same)], [true]]);
+  workspace.server.refuse.delete(LIST);
+  globalThis.dispatchEvent(new Event("online"));
+  await expect.poll(() => card().waits).toEqual([false]);
+});
+
+it("shows no sentence of a candidate that is not available beside a kept card", async () => {
+  const workspace = await start("another Proposal");
+  await acceptedBeforeReads(workspace);
+  const read = workspace.server.routes.get(P2_READ)!;
+  workspace.server.routes.set(P2_READ, () => { throw new TypeError("Failed to fetch"); });
+  workspace.server.release(LIST);
+  await expect.poll(() => workspace.server.requests.at(-1)).toBe(P2_READ);
+  await frames(5);
+  expect([buttons(), element("[data-proposal-unavailable]")]).toEqual([WAITING, null]);
+  workspace.server.routes.set(P2_READ, read);
+  globalThis.dispatchEvent(new Event("online"));
+  await expect.poll(() => buttons()).toEqual(READY);
+});
+
+it("lets the buttons of the other card wait during the Author Undo of an Acceptance", async () => {
+  const workspace = await start("another Proposal");
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [workspace.shown().body, buttons()]).toEqual(["First new.\nSecond\nThird", READY]);
+  await frames(5);
+  const before = card();
+  const shown = eachFrame(card);
+  workspace.server.hold(UNDO);
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await held(workspace, UNDO);
+  await frames(3);
+  expect([workspace.shown().body, buttons()]).toEqual(["Base\nSecond\nThird", WAITING]);
+  workspace.server.release(UNDO);
+  await expect.poll(() => buttons("[data-proposal-operation-id]")).toEqual([...READY, ...READY]);
+  await frames(3);
+  const { waits: _waits, ...same } = before;
+  expect(kinds(shown()).cards).toEqual([JSON.stringify(same)]);
 });

@@ -428,7 +428,7 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
   if (step.candidate) {
     state.doc.forEach((node) => {
       if (node.type.name === "blockProposal" && ownerOf(node) === from[0]!.manuscript_block_id
-        && node.attrs.buttonsWait === false) {
+        && node.attrs.waits === null) {
         shown = candidateText(ownerOf(node), node.textContent);
       }
     });
