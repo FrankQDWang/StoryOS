@@ -18,6 +18,8 @@ export type ComposerPort = {
   addSkill: (skill: SkillPackageReference) => void;
   /** Opens the panel. */
   reveal: () => void;
+  /** The view of the composer changes, and the composer of the next view takes its unsent message. */
+  leaves: () => void;
   /** The Run that a press of 重新生成 can replace now, or `undefined` when a press cannot start. */
   regenerable: string | undefined;
   /** Sends 重新生成 of `runId` with the waits of a send; false when `runId` is not `regenerable`. */
@@ -25,8 +27,10 @@ export type ComposerPort = {
 };
 
 const ports = new Map<string, ComposerPort>();
-// The texts of the cards that closed with text in their field, for the composer of their Project.
-const kept = new Map<string, { text: string; edit: boolean }[]>();
+// The texts of the cards that closed with text in their field, and the message of a composer that went with its view,
+// for the composer of their Project.
+type KeptText = { text: string; edit: boolean; skills: readonly SkillPackageReference[] };
+const kept = new Map<string, KeptText[]>();
 const listeners = new Set<() => void>();
 
 const keyOf = (scope: ProjectScope) => `${scope.owner_user_id}:${scope.project_id}`;
@@ -51,8 +55,9 @@ export function useComposerPort(scope: ProjectScope | undefined): ComposerPort |
  * Keeps the text of a card that closed, until the composer of its Project takes it. `edit: false` is a message that the
  * Server gave back: as the give-back of the sending module, it is not an edit of the author, and it goes before the draft.
  */
-export function keepCardText(scope: ProjectScope, text: string, { edit = true }: { edit?: boolean } = {}): void {
-  kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], { text, edit }]);
+export function keepCardText(scope: ProjectScope, text: string,
+  { edit = true, skills = [] }: Partial<Omit<KeptText, "text">> = {}): void {
+  kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], { text, edit, skills }]);
   changed();
 }
 
@@ -63,14 +68,15 @@ export function useKeptCardTexts(scope: ProjectScope | undefined): number {
 
 /**
  * Gives the kept texts of the Project, and removes them: the messages that the Server gave back (`back`), the texts of
- * the cards, and `edit` when one is an edit of the author.
+ * the cards and of a composer that went, the Skills of that composer, and `edit` when one is an edit of the author.
  */
-export function takeKeptTexts(scope: ProjectScope): { back: string[]; texts: string[]; edit: boolean } {
+export function takeKeptTexts(scope: ProjectScope) {
   const entries = kept.get(keyOf(scope)) ?? [];
   kept.delete(keyOf(scope));
   if (entries.length > 0) changed();
   return { back: entries.flatMap(({ text, edit }) => edit ? [] : [text]),
-    texts: entries.flatMap(({ text, edit }) => edit ? [text] : []), edit: entries.some(({ edit }) => edit) };
+    texts: entries.flatMap(({ text, edit }) => edit ? [text] : []), edit: entries.some(({ edit }) => edit),
+    skills: entries.flatMap(({ skills }) => skills) };
 }
 
 /** The port of the composer of the Project, outside a render. */

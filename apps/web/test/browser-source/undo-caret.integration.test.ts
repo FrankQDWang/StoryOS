@@ -1,9 +1,11 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import "../support/short-poll.ts";
-import { CHAPTER_B, CHAPTER_C, UNDO, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { CHAPTER } from "./scenario.ts";
+import { CHAPTER_B, CHAPTER_C, P, UNDO, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Issue 2609: an Author Undo that opens a Chapter puts the caret at the start of its text.
 useArrivalWorkspace();
@@ -18,8 +20,16 @@ const chapters = () => [...document.querySelectorAll("[data-chapter-title]")].ma
 const undo = () => userEvent.keyboard("{Meta>}z{/Meta}");
 const inText = () => element(EDITOR)!.contains(document.activeElement);
 
-/** Deletes the open Chapter C, the only one or one of three, and holds the Undo of the delete. */
-async function heldUndo(kind: "the only Chapter" | "one of three Chapters") {
+const deleteOpen = async () => {
+  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  await expect.poll(chapters).not.toContain("Chapter C");
+  await expect.poll(() => element("[aria-busy]")).toBeNull();
+};
+type Kind = "the only Chapter" | "one of three Chapters";
+/** A Project with the open Chapter C, the only one or one of three. */
+async function open(kind: Kind) {
   const workspace = await openWorkspace((server) => {
     if (kind === "the only Chapter") {
       Reflect.deleteProperty(server.texts, CHAPTER);
@@ -27,12 +37,16 @@ async function heldUndo(kind: "the only Chapter" | "one of three Chapters") {
     }
     server.moveTo(CHAPTER_C);
     Object.assign(server, { deleteChapter: true, undoEdits: true, acceptEdits: true });
+    const scope = { project_scope: { owner_user_id: OWNER, project_id: PROJECT } };
+    server.routes.set(`GET ${P}/assistance`, async () => jsonResponse({ ...assistanceFixture, ...scope }));
+    server.routes.set(`GET ${P}/skills`, async () => jsonResponse({ ...skillsFixture, ...scope }));
   });
-  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
-  await click('[data-menu-row="delete"]');
-  await click("[data-confirm-delete-chapter]");
-  await expect.poll(chapters).not.toContain("Chapter C");
-  await expect.poll(() => element("[aria-busy]")).toBeNull();
+  return workspace;
+}
+/** Deletes the open Chapter, and holds the Undo of the delete. */
+async function heldUndo(kind: Kind) {
+  const workspace = await open(kind);
+  await deleteOpen();
   if (kind === "one of three Chapters") {
     await expect.poll(workspace.shown).toMatchObject({ title: "Chapter B", editable: true });
     await userEvent.click(element(EDITOR)!);
@@ -64,4 +78,22 @@ it.each(KINDS)("leaves the caret in the message of the author when the Undo give
   await opens(workspace);
   await userEvent.keyboard("x");
   expect([inText(), workspace.shown().body, element<HTMLTextAreaElement>("textarea")!.value]).toEqual([false, "Gamma", "askx"]);
+});
+
+it("keeps the unsent message with its Skill when the only Chapter goes, and when it comes back", async () => {
+  const workspace = await open("the only Chapter");
+  const typed = () => [element<HTMLTextAreaElement>("textarea")!.value,
+    [...document.querySelectorAll("[data-remove-skill]")].length];
+  await click("textarea");
+  await userEvent.keyboard("$");
+  await expect.poll(() => element("[data-skill-picker]")).not.toBeNull();
+  await userEvent.keyboard("{Enter}ask");
+  expect(typed()).toEqual(["ask", 1]);
+  await deleteOpen();
+  await expect.poll(typed).toEqual(["ask", 1]);
+  await userEvent.click(element(".no-chapter-line")!);
+  await undo();
+  await expect.poll(() => element(EDITOR)).not.toBeNull();
+  await expect.poll(workspace.shown).toMatchObject({ body: "Gamma", editable: true });
+  await expect.poll(typed).toEqual(["ask", 1]);
 });

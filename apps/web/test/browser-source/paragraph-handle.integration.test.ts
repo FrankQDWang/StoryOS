@@ -420,7 +420,7 @@ it("shows the handle again when the card of selected text goes away with its edi
 it("adds the whole paragraph to the message with 添加到对话, and opens the panel", async () => {
   const calls: string[] = [];
   const port: ComposerPort = { canSend: true, skills: [], send: () => true, addSkill: () => {}, regenerable: undefined,
-    regenerate: () => false, reveal: () => { calls.push("reveal"); } };
+    regenerate: () => false, reveal: () => { calls.push("reveal"); }, leaves: () => {} };
   publishComposerPort(SCOPE, port);
   const { editor } = await showEditor(blocks("甲。", "江上的雾一直没有散。"));
   await openMenu(editor, 1);
@@ -432,7 +432,7 @@ it("adds the whole paragraph to the message with 添加到对话, and opens the 
 });
 
 it("keeps a reference to the text of the second Block after 删除段落 on the first Block", async () => {
-  publishComposerPort(SCOPE, { canSend: true, skills: [], send: () => true, addSkill: () => {}, reveal: () => {},
+  publishComposerPort(SCOPE, { canSend: true, skills: [], send: () => true, addSkill: () => {}, reveal: () => {}, leaves: () => {},
     regenerable: undefined, regenerate: () => false });
   const { editor } = await showEditor(blocks({ heading: "小标题" }, "江上的雾一直没有散。", "丙。"));
   await openMenu(editor, 1);

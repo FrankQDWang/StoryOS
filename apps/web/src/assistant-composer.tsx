@@ -476,7 +476,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
   };
   const latestPort = useRef({ cardSend, add: picker.add, onReveal, regenerate });
   latestPort.current = { cardSend, add: picker.add, onReveal, regenerate };
-  const focusField = useRef(false);
+  // The first Chapter of a Project, or the last one, changes the view, and the author can type in the field of the earlier one.
+  const [typedBefore] = useState(() => document.activeElement?.matches('textarea[name="assistant-message"]') === true);
+  const focusField = useRef(typedBefore);
   const offered = !takesSkill || skills === undefined || picker.selected.length >= SKILL_SELECTION_LIMIT ? []
     : skills.filter((skill) => !picker.selected.some((selected) => selected.name === skill.reference.name));
   const cardCanSend = canSendWith(1);
@@ -492,6 +494,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
         latestPort.current.onReveal?.();
       },
       reveal: () => latestPort.current.onReveal?.(),
+      leaves: () => { viewChanges.current = true; },
       regenerable: regenerableRun, regenerate: (runId) => latestPort.current.regenerate(runId) });
     return () => publishComposerPort(scope, undefined);
   }, [scope?.owner_user_id, scope?.project_id, cardCanSend, offeredKey, regenerableRun]);
@@ -507,12 +510,20 @@ export function AssistantComposer({ context, available, sending, starting = fals
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
   });
+  const viewChanges = useRef(false);
+  const unsentMessage = useRef({ message, skills: picker.selected });
+  useLayoutEffect(() => { unsentMessage.current = { message, skills: picker.selected }; });
+  useLayoutEffect(() => () => {
+    const { message: text, skills: chosenSkills } = unsentMessage.current;
+    if (scope !== undefined && viewChanges.current && (text.length > 0 || chosenSkills.length > 0)) keepCardText(scope, text, { skills: chosenSkills });
+  }, []);
   // The text of a card that closed goes after the draft, and a message that the Server gave back goes before it, as at
   // `giveBack`, each with one line break.
   const keptTexts = useKeptCardTexts(context?.scope);
   useEffect(() => {
     if (context === undefined || keptTexts === 0) return;
-    const { back, texts, edit } = takeKeptTexts(context.scope);
+    const { back, texts, edit, skills: chosenSkills } = takeKeptTexts(context.scope);
+    for (const skill of chosenSkills) picker.add(skill);
     setMessage((now) => [...back, now, ...texts].filter((text) => text.length > 0).join("\n"));
     if (edit) authorEdit();
     onReveal?.();

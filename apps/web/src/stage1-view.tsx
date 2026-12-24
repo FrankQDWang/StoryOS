@@ -90,6 +90,7 @@ import { ProjectSettingsLink } from "./project-settings.tsx";
 import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx";
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu, placeOf, type MenuOpening } from "./menu.tsx";
+import { composerPortOf } from "./composer-port.ts";
 import { chooseJump, onAuthorAct } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
@@ -2121,7 +2122,11 @@ function Stage1View({
   const [takenBase, setTakenBase] = useState(() => baseOf(state));
   // The one owner of the title, the revision, and the default first line of the open Project (project-fields.ts).
   const fields = useProjectFields({ baseUrl, fetchImpl, opened: state });
+  const openScope = current.kind === "project-ready" || current.kind === "empty-project-ready"
+    ? current.project.project_scope : undefined;
   const take = (next: ControlledProjectState) => {
+    // A Project with a Chapter and one with none have two views, each with its composer.
+    if (next.kind !== current.kind && openScope !== undefined) composerPortOf(openScope)?.leaves();
     setTakenBase(baseOf(next));
     fields.take(next);
     setCurrent(next);
@@ -2164,8 +2169,6 @@ function Stage1View({
   const [caretProjectId, setCaretProjectId] = useState<string>();
   // Another tab or browser deleted the open Project (ADR 0120): the tab shows only that, and it removes its copies.
   const [deleted, setDeleted] = useState(false);
-  const openScope = current.kind === "project-ready" || current.kind === "empty-project-ready"
-    ? current.project.project_scope : undefined;
   useEffect(() => {
     if (openScope === undefined) return undefined;
     // Another browser can delete the Project, so each return to the front reads the Project list one time.

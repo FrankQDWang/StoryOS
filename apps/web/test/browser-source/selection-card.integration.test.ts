@@ -45,7 +45,7 @@ function composerPort(change: Partial<ComposerPort> = {}) {
       return true;
     },
     addSkill: (skill) => { calls.push(["skill", skill.name]); },
-    reveal: () => { calls.push(["reveal"]); },
+    reveal: () => { calls.push(["reveal"]); }, leaves: () => {},
     regenerable: undefined, regenerate: () => false,
     ...change };
   publishComposerPort(SCOPE, port);
