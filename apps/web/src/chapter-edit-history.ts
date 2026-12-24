@@ -123,8 +123,15 @@ export function replaced(blocks: Blocks, at: number, from: Blocks, to: Blocks): 
   return [...blocks.slice(0, at), ...to, ...blocks.slice(at + from.length)];
 }
 
+/**
+ * The presses of ⌘Z that wait for a result, in the order of the author (ADR 0152). `acceptance` is true from the click on
+ * 接受 until the editor part that shows its result takes input, so the presses stay when that part opens.
+ */
+export interface WaitingPresses { presses: number; acceptance: boolean }
+
 /** The undo and redo steps of one Chapter. They live in the memory of the page. */
 export class ChapterEditHistory {
+  readonly waiting: WaitingPresses = { presses: 0, acceptance: false };
   #undo: HistoryStep[] = [];
   #redo: HistoryStep[] = [];
   #runs = false;
@@ -271,11 +278,6 @@ export interface ChapterHistory {
   readonly redone: Set<string>;
   /** The Acceptances of this page, by their Author Action. */
   readonly accepted: Map<string, AcceptedChange>;
-  /**
-   * The presses of ⌘Z during an Acceptance, before the page has its result. The next editor part shows the text from
-   * before it, and starts the Author Undo.
-   */
-  undoAtOpen: number;
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
@@ -291,7 +293,7 @@ export function createChapterHistories() {
       let history = histories.get(chapterId);
       if (history === undefined) {
         history = { edits: new ChapterEditHistory(acts, chapterId), saves: new OpenSaves(), acts, noWayBack, redone,
-          accepted: new Map(), undoAtOpen: 0 };
+          accepted: new Map() };
         histories.set(chapterId, history);
       }
       return history;
@@ -307,8 +309,22 @@ export function createChapterHistories() {
         }
       }
     },
-    /** A click of a command ends each run of typing, so no step has inputs from before and after that command. */
-    endRuns(): void { for (const { edits } of histories.values()) edits.endRun(); },
+    /** The page shows an editor of `chapterId`. A change of the shown Chapter ends each press that waits in another one. */
+    shows(chapterId: string): void {
+      for (const [id, { edits }] of histories) {
+        if (id !== chapterId) Object.assign(edits.waiting, { presses: 0, acceptance: false });
+      }
+    },
+    /**
+     * A click of a command ends each run of typing, so no step has inputs from before and after that command. It ends
+     * each waiting press too, so that no press takes the command back.
+     */
+    endRuns(): void {
+      for (const { edits } of histories.values()) {
+        edits.endRun();
+        edits.waiting.presses = 0;
+      }
+    },
     /** The answer of the Server gave `action` to a command of the tree, or no action when nothing changed. */
     treeChanged(action: string | null): void {
       if (action === null) return;

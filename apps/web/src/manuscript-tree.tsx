@@ -56,14 +56,14 @@ function CreateVolumeForm({
       change.end();
       setFailure({ sentence, title: value, focus: focusIsFree() });
     };
-    void createOwnedVolume({
+    void change.send(() => createOwnedVolume({
       baseUrl,
       fetchImpl,
       cryptoImpl,
       projectId,
       title,
       expectedTreeRevision: revision,
-    }).then((created) => {
+    })).then((created) => {
       if (created.effect.kind === "authoritative_applied") {
         closed.current = true;
         change.applied(created.effect.volume_id, created.receipt.author_action_sequence);

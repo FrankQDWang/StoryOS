@@ -30,7 +30,7 @@ export function InlineCreateChapter(props: {
       setTyped({ title, focus: focusIsFree() });
       setError(sentence);
     };
-    void createOwnedChapter({ ...props, title: title.trim(), expectedTreeRevision: revision })
+    void change.send(() => createOwnedChapter({ ...props, title: title.trim(), expectedTreeRevision: revision }))
       .then((created) => {
         if (created.effect.kind === "authoritative_applied") {
           closed.current = true;

@@ -103,8 +103,25 @@ export function suggest(server: Server, fields: object) {
     return { ...answer, proposal: { ...answer.proposal, ...now, closure, operations,
       operation_resolution: operations[0]!.resolution, reservation_state: operations[0]!.reservation_state } };
   };
-  server.candidateBlocks = async () => closure !== "open" ? [] : (await proposal()).proposal.operations
-    .flatMap((item) => item.resolution === "pending" ? [item.manuscript_block_id] : []);
+  const derivedBlocks: string[] = [];
+  server.candidateBlocks = async () => [...derivedBlocks, ...closure !== "open" ? [] : (await proposal()).proposal.operations
+    .flatMap((item) => item.resolution === "pending" ? [item.manuscript_block_id] : [])];
+  /** A new Proposal with the accepted Operations: the head is not the accepted Revision (`undo_acceptance_link.rs`). */
+  const derive = (operations: readonly Inspect["operations"][number][]) => {
+    const suffix = String(server.derived.length + 1).padStart(2, "0");
+    const [id, revision] = [`018f0000-0000-7001-8000-0000002578${suffix}`, `018f0000-0000-7001-8000-0000002579${suffix}`];
+    server.derived.push([id, revision]);
+    derivedBlocks.push(...operations.map((item) => item.manuscript_block_id));
+    let on: string | undefined;
+    server.routes.set(`GET ${P}/proposals/${id}`, async () => {
+      const answer = await proposal();
+      on ??= server.texts[CHAPTER]!.revision;
+      return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: id, closure: "open", operations,
+        revision_id: revision, base_authoritative_revision_id: on, candidate_text: operations[0]!.candidate_text,
+        operation_resolution: "pending", reservation_state: "unresolved",
+        validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(revision) } } });
+    });
+  };
   const replies = new Map<string, object>();
   const command = (name: string, decided: (body: string, key: string) => Promise<object | Response>) => {
     server.routes.set(name, async (init) => {
@@ -159,7 +176,7 @@ export function suggest(server: Server, fields: object) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",
         message: "The Acceptance binding conflicts." }, 409);
     }
-    const prior = server.texts[CHAPTER]!;
+    const [prior, head] = [server.texts[CHAPTER]!, list];
     await settle(ids, "applied");
     server.editElsewhere(CHAPTER);
     const { revision, blocks } = server.texts[CHAPTER]!;
@@ -173,12 +190,14 @@ export function suggest(server: Server, fields: object) {
     const text = next.map((block) => block.text).join("\n");
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: next, body: text };
     const sequence = !server.undoEdits ? {} : { author_action_sequence: server.act("acceptance", () => {
+      if (list !== head) return derive(selected);
       for (const id of ids) ended.delete(id);
       // The Undo opens the Proposal again in a new Revision (`proposal_placement.rs`).
       base = "none";
       edited = { revision: `018f0000-0000-7001-8000-0000002577${String(revisions += 1).padStart(2, "0")}`,
         texts: edited?.texts ?? {} };
       list = server.lists[CHAPTER] = edited.revision;
+      return undefined;
     }, prior) };
     server.moveBase(own);
     return acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "applied", ...sequence,
