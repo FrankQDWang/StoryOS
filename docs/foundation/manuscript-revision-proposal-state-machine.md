@@ -1166,6 +1166,11 @@ action routes to its registered typed handler:
 - any action without a registered exact handler, for example a rejection
   -> Barrier.
 
+A Project with no Current Chapter has no Editor Session. An Author Undo of such a
+Project comes with no Editor Session and no expected Head, and it takes back only a
+command of the manuscript tree
+([ADR 0155](../adr/0155-undo-a-command-of-the-tree-in-a-project-with-no-chapter.md)).
+
 Every first attempt records:
 
 ```text
