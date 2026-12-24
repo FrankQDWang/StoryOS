@@ -970,6 +970,7 @@ export function createEditorSessionWritingController({
         undoAdmission.cancel();
         if (abandonUndo === abandon) abandonUndo = undefined;
         waiting.presses = 0;
+        waiting.runs = undefined;
         endUndoing(abandon);
       };
       abandonUndo = abandon;
@@ -985,6 +986,9 @@ export function createEditorSessionWritingController({
         else onFailure(error);
       };
       if (!shown) publish({ undoing: true });
+      /** The act is a letter with no card, and the Server takes another action back first, for example of another tab. */
+      const letterStays = (frontier: string | null | undefined) =>
+        history?.acts.isLetter(act!) === true && frontier !== String(act);
       /** True while `act` is the act that ⌘Z takes back next. */
       const next = (frontier: string) => shown ? frontier === String(act) : history?.edits.act() === act;
       let treeRead: Promise<void> | void;
@@ -1026,7 +1030,7 @@ export function createEditorSessionWritingController({
             },
             keeps: (frontier) => {
               const { reason, later } = undoStop(frontier);
-              return reason !== undefined || later !== undefined || !next(frontier);
+              return reason !== undefined || later !== undefined || !next(frontier) || letterStays(frontier);
             },
             onSend: () => { textRests = false; },
             // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
@@ -1048,6 +1052,10 @@ export function createEditorSessionWritingController({
           const frontier = workspace.session.author_undo_frontier_sequence;
           if (settled === undefined) {
             if (!read) return undefined;
+            if (letterStays(frontier)) {
+              history!.acts.dropLetters();
+              return "passed";
+            }
             if (shown && (frontier == null || !next(frontier) && laterChapter(workspace.session) === undefined
               && !history!.noWayBack.has(frontier))) {
               fails(new AuthorUndoUnchangedError(false));

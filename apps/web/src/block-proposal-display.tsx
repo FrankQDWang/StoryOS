@@ -19,7 +19,7 @@ import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
 import { endTakenAway, proposalTakenAway, takenAwayAtClick, type TakenAway } from "./taken-away-at-click.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
-import { authorEditHeads, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
+import { authorEditHeads, hidesProposal, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
   from "./replaced-answer-candidates.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers }
   from "./challenge-admission-wait.ts";
@@ -172,7 +172,7 @@ export function BlockProposalDisplay({
     if (outcome.admitted && outcome.hidden !== undefined) {
       const versions = outcome.hidden;
       // The Server closes no Reversal Proposal then (ADR 0139).
-      histories?.decisionsEnd(({ sourceRunId, reversal }) => reversal !== true && versions.includes(sourceRunId));
+      histories?.decisionsEnd(({ sourceRunId, reversal }) => hidesProposal(versions, sourceRunId, reversal === true));
     }
   }, [outcome]);
   // The holds of the references to the candidates that a 重新生成 hides: the Chapter of the Proposal and the count of
@@ -963,7 +963,7 @@ export function BlockProposalDisplay({
     runs,
     // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
     stopped: !runs && !(editorProps.editable && journalAccepts) && writing?.projection.save_state === "needs_attention",
-    isGone: (card) => replaced?.includes(card.sourceRunId) === true || takenAway.some((entry) => ofDecision(entry)(card))
+    isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true) || takenAway.some((entry) => ofDecision(entry)(card))
       // A read from before the Undo has the Rejection that it takes back.
       || ended(card) && writing?.undone?.cards.some(samePart(card)) !== true });
   projections = shown.cards;

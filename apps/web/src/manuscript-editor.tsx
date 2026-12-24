@@ -455,12 +455,13 @@ export function ManuscriptEditor({
   }));
   /**
    * True when a press must wait for a result that the page does not have (ADR 0152): during 接受 or 拒绝, and from an
-   * Author Undo to its answer. After the answer of an Undo that already shows, only a step in a candidate and an act of
+   * Author Undo to its outcome. After the answer of an Undo that already shows, only a step in a candidate and an act of
    * the Server wait for the reads.
    */
-  const needsResult = (move: HistoryMove, { snapshot, waiting }: EditorSessionWritingController): boolean => {
-    const { undoing, undone } = snapshot();
-    if (editor === null || waiting.decision || undoing || undone?.answered === false) return true;
+  const needsResult = (move: HistoryMove, current: EditorSessionWritingController): boolean => {
+    const { waiting } = current;
+    const { undoing, undone } = current.snapshot();
+    if (editor === null || waiting.decision || waiting.runs?.by === current || undoing || undone?.answered === false) return true;
     return undone !== undefined && history !== undefined
       && (nextMove(editor.state, history, move, rests) !== "step" || history.next(move)?.candidate === true);
   };
@@ -469,8 +470,10 @@ export function ManuscriptEditor({
     const current = writingRef.current;
     const pressed = current?.waiting.pressed ?? null;
     while (current !== undefined && current.waiting.presses > 0 && !historyWaits() && !needsResult("undo", current)) {
+      const { after } = current.waiting;
       current.waiting.presses -= 1;
-      moveOnce(current, "undo", false, pressed);
+      current.waiting.after = undefined;
+      moveOnce(current, "undo", false, pressed, after);
     }
   };
   onHistoryKeyRef.current = (move, repeat, pressed = document.activeElement) => {
@@ -479,6 +482,7 @@ export function ManuscriptEditor({
     if (current !== undefined && arrivalRef.current === undefined
       && (current.waiting.presses > 0 || needsResult(move, current))) {
       if (repeat) return;
+      if (current.waiting.presses === 0) current.waiting.after = undefined;
       current.waiting.presses = Math.max(0, current.waiting.presses + (move === "undo" ? 1 : -1));
       current.waiting.pressed = pressed;
       doWaiting();
@@ -502,21 +506,18 @@ export function ManuscriptEditor({
       .map(({ attrs, textContent }) => ({ text: textContent, expectedProposalHeads: attrs.expectedHeads as string[],
         target: { proposal_id: attrs.proposalId as string, operation_id: attrs.operationId as string,
           revision_id: attrs.revisionId as string, manuscript_block_id: attrs.blockId as string } }));
-    void current.undo(() => onUndoTreeRef.current?.(), { blockId: free?.manuscript_block_id, candidates }, show, after).then((outcome) => {
+    const press = { by: current };
+    current.waiting.runs = press;
+    const ends = () => { if (current.waiting.runs === press) current.waiting.runs = undefined; };
+    void current.undo(() => onUndoTreeRef.current?.(), { blockId: free?.manuscript_block_id, candidates }, show, after).finally(ends).then((outcome) => {
       if (outcome === "passed" || outcome !== undefined && "after" in outcome) {
         if (writingRef.current !== current) return;
-        if (outcome !== "passed" && !historyWaits() && !needsResult("undo", current)) {
-          moveOnce(current, "undo", false, pressed, outcome.after);
-          doWaiting();
-          return;
-        }
         // A later press that waits keeps its own element.
         if (current.waiting.presses === 0) current.waiting.pressed = pressed;
         current.waiting.presses += 1;
-        doWaiting();
-        return;
-      }
-      onUndoCurrentChapterRef.current?.(outcome?.currentChapterId, pressed);
+        current.waiting.after = outcome === "passed" ? undefined : outcome.after;
+      } else onUndoCurrentChapterRef.current?.(outcome?.currentChapterId, pressed);
+      doWaiting();
     });
   };
 

@@ -199,6 +199,105 @@ it.each([["gives the card back", false], ["goes on to the act before when the ca
   expect(workspace.ready().title).toBe("Chapter A");
 });
 
+/** A letter in the first candidate. */
+async function typedInCandidate(workspace: Workspace) {
+  await userEvent.click(document.querySelector(".block-proposal-text")!);
+  await userEvent.keyboard("{End}y");
+  await expect.poll(() => [candidate(), workspace.saveState(), workspace.shown().editable]).toEqual(["First new.y", "saved", true]);
+  await expect.poll(() => buttons().every(([, disabled]) => !disabled)).toBe(true);
+}
+
+// The acts below a 拒绝 whose card cannot come back, and the page after each next press.
+const T = `${OLD}p`;
+it.each([
+  ["a letter in the text", ONE, async (workspace: Workspace) => { await typed(workspace, 2, "p", T); }, [[OLD, [], false], [OLD, [], true]]],
+  ["a letter in the candidate", ONE, typedInCandidate, [[OLD, [], true]]],
+  ["a decision", INDEPENDENT, async (workspace: Workspace) => {
+    await click("[data-proposal-accept]");
+    await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[OTHER_PART.operation_id], "saved", true]);
+  }, [[OLD, PART, false], [OLD, PART, true]]],
+  ["a letter in the text, then one in the candidate", ONE, async (workspace: Workspace) => {
+    await typed(workspace, 2, "p", T);
+    await typedInCandidate(workspace);
+  }, [[OLD, [], false], [OLD, [], true]]],
+  ["a letter in the candidate, then one in the text", ONE, async (workspace: Workspace) => {
+    await typedInCandidate(workspace);
+    await typed(workspace, 2, "p", T);
+  }, [[OLD, [], false], [OLD, [], true]]],
+].flatMap(([name, fields, acts, presses]) => [false, true].map((reloads) => ({ name, fields, acts, presses, reloads }) as {
+  name: string; fields: object; acts: (workspace: Workspace) => Promise<void>; presses: unknown[][]; reloads: boolean })))(
+  "goes on below a card that cannot come back: $name, after a reload: $reloads", async ({ fields, acts, presses, reloads }) => {
+  const { earlier, prepare } = withEarlier();
+  const workspace = await start(fields, prepare);
+  await acts(workspace);
+  await rejected(workspace);
+  if (reloads) {
+    await workspace.reload();
+    await expect.poll(() => workspace.shown().editable).toBe(true);
+    await end(2);
+  }
+  workspace.server.reserved = true;
+  for (const [text, shown, back] of presses) {
+    await undo();
+    await expect.poll(() => [body(workspace), serverText(workspace), cards(), earlier.back, workspace.saveState(),
+      workspace.shown().alert]).toEqual([text, text, shown, back, "saved", undefined]);
+    await expect.poll(() => workspace.shown().editable).toBe(true);
+  }
+});
+
+it("does each press of ⌘Z ⌘Z when the first one goes on below a card that cannot come back", async () => {
+  const { earlier, prepare } = withEarlier();
+  const later = withEarlier();
+  const workspace = await start(ONE, (server) => { prepare(server); later.prepare(server); });
+  await rejected(workspace);
+  workspace.server.reserved = true;
+  workspace.server.holdAnswer(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  await undo();
+  workspace.server.release(UNDO);
+  await expect.poll(() => [later.earlier.back, earlier.back]).toEqual([true, true]);
+  await expect.poll(() => [...rests(workspace), workspace.shown().editable]).toEqual([...RESTS(OLD), true]);
+  expect(count(workspace, UNDO)).toBe(3);
+});
+
+it("keeps the frontier of the first answer for the press that goes on, with a second press and no record", async () => {
+  const { earlier, prepare } = withEarlier();
+  const workspace = await start(ONE, prepare);
+  await rejected(workspace);
+  await workspace.reload();
+  await expect.poll(() => workspace.shown().editable).toBe(true);
+  await end(0);
+  workspace.server.reserved = true;
+  workspace.server.holdAnswer(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  await undo();
+  let other = false;
+  workspace.server.act("plain", () => { other = true; });
+  workspace.server.release(UNDO);
+  await expect.poll(() => workspace.shown().alert).toBe("这次没有撤销，请稍后再试。");
+  await frames(5);
+  expect([other, earlier.back, workspace.shown().editable, count(workspace, UNDO)]).toEqual([false, false, true, 1]);
+});
+
+it("keeps the decision of another tab above a letter in a candidate with no card, and takes the step before the letter", async () => {
+  const workspace = await start();
+  await typed(workspace, 2, "p", T);
+  await typedInCandidate(workspace);
+  await rejected(workspace);
+  workspace.server.reserved = true;
+  workspace.server.holdAnswer(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  let other = false;
+  workspace.server.act("plain", () => { other = true; });
+  workspace.server.release(UNDO);
+  await expect.poll(() => workspace.shown().alert).toBe("这次没有撤销，请稍后再试。");
+  await undo();
+  await expect.poll(() => [body(workspace), serverText(workspace), workspace.saveState(), other]).toEqual([OLD, OLD, "saved", false]);
+});
+
 it("takes no decision of another tab back when it goes on after a card that cannot come back", async () => {
   const { earlier, prepare } = withEarlier();
   const workspace = await start(ONE, prepare);
