@@ -402,9 +402,14 @@ export interface OpenedEditorWorkspace {
 
 type EditorSessionStart =
   | { kind: "started"; database: IDBDatabase; active: string | null | undefined; sessionValue: unknown;
+    /** A scan put the text of the Session into the list, for example at a load with no Chapter. */
+    listed: boolean;
     creation: SessionCreation | undefined; claimed?: Version5Session; taken?: TakeOver }
   | { kind: "failed"; database: IDBDatabase | undefined; error: unknown; claimed?: Version5Session;
     taken?: TakeOver; creation?: SessionCreation | undefined };
+
+/** Closes the open work of a removed Chapter, and tells the tab to leave the Session of a save with no known result. */
+type LeftRemovedChapter = (stored: EditorWorkspace, start: EditorSessionStart & { kind: "started" }) => Promise<boolean>;
 
 /** Opens the Journal and reads the stored Editor Session at once, so that the read is in flight with the Chapter read. */
 export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWorkspaceOpening {
@@ -420,9 +425,11 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
    * result is not known keeps the work open, and no Chapter can show it. Then its text goes to local recovery as the
    * text of a closed tab, and the value tells the tab to leave the Session. A failed read of the tree changes nothing.
    */
-  const leftRemovedChapter = async (stored: EditorWorkspace): Promise<boolean> => {
+  const leaveRemovedChapter = async (stored: EditorWorkspace, start: EditorSessionStart & { kind: "started" }) => {
     const own = stored.session.base_snapshot.chapter_id;
-    if (own === currentChapterId || !await journalHasOpenWork(stored)) return false;
+    // These two are the signs of a removed Chapter. An open with no sign reads no tree.
+    if (!start.listed && !movedFromChapter(stored, start.sessionValue) || own === currentChapterId
+      || !await journalHasOpenWork(stored)) return false;
     const tree = await getManuscriptTree({ baseUrl, projectId: scope.project_id, fetchImpl });
     if (tree.volumes.some((volume) => volume.chapters.some((chapter) => chapter.chapter_id === own))) return false;
     await closeRemovedChapterWork(stored, { own: { shown: options.shown }, readTree: async () => tree });
@@ -432,6 +439,9 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       chapterId: currentChapterId, revisions: clientRevisions(profile), own: stored.session.editor_session.editor_session_id });
     return true;
   };
+  let leaves: Promise<boolean> | undefined;
+  const leftRemovedChapter: LeftRemovedChapter = (stored, start) =>
+    leaves ??= leaveRemovedChapter(stored, start).catch(() => false);
   const started = (async (): Promise<EditorSessionStart> => {
     let database: IDBDatabase | undefined;
     let claimed: Version5Session | undefined;
@@ -459,7 +469,6 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       // before it stored the later Session.
       const next = (editorSessionId: string) => takeStoredSession(database!, editorSessionId,
         `${scope.owner_user_id}:${scope.project_id}:${editorSessionId}:`, clientRevisions(profile));
-      // True when a scan put the text of the Session into the list, for example at a load with no Chapter.
       let listed = false;
       const take = async () => {
         const taking = active ? await next(active) : undefined;
@@ -511,15 +520,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
           sessionValue = stored.session;
         }
       }
-      // A deletion moves the Session to another Chapter. No open shows the removed one, so its work closes first (#2606).
-      const left = active ? await storedWorkspace(database, sessionValue, scope, profile, cryptoImpl).catch(() => undefined)
-        : undefined;
-      if (left !== undefined && (listed || movedFromChapter(left, sessionValue))
-        && await leftRemovedChapter(left).catch(() => false)) {
-        active = null;
-        sessionValue = undefined;
-      }
-      return { kind: "started", database, active, sessionValue, creation, ...(claimed ? { claimed } : {}),
+      return { kind: "started", database, active, sessionValue, creation, listed, ...(claimed ? { claimed } : {}),
         ...(taken ? { taken } : {}) };
     } catch (error) {
       return { kind: "failed", database, error, creation, ...(claimed ? { claimed } : {}), ...(taken ? { taken } : {}) };
@@ -528,7 +529,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
   return {
     finish: async (chapter, read = project, shown) => {
       const opened = await finishEditorWorkspace(started, { baseUrl, project: read, chapter, profile, fetchImpl,
-        cryptoImpl, shown });
+        cryptoImpl, shown, leftRemovedChapter });
       const { claimed } = await started;
       if (claimed === undefined || opened.editor.kind === "editor-ready") return opened;
       // The claimed Session of the version 5 rows did not open. Its text goes to local recovery, and the tab opens a
@@ -556,6 +557,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         // A command of this Editor Session that set another Chapter current moved its Server base there.
         if (server.chapter_id === currentChapterId) return undefined;
         const stored = await storedWorkspace(start.database, start.sessionValue, scope, profile, cryptoImpl);
+        if (await leftRemovedChapter(stored, start)) return undefined;
         const base = stored.session.base_snapshot;
         if (keep) return { chapterId: base.chapter_id, editorSessionId: start.active };
         // A tab with no text to send opens the Current Chapter that the other tab set.
@@ -859,7 +861,7 @@ export const hasStoredDecision = async (workspace: EditorWorkspace): Promise<boo
   await partitionDecisionWork(workspace.database, workspace.partition.journal_partition_id) === "open";
 
 async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
-  baseUrl, project, chapter, profile, fetchImpl, cryptoImpl, shown,
+  baseUrl, project, chapter, profile, fetchImpl, cryptoImpl, shown, leftRemovedChapter,
 }: {
   baseUrl: string;
   project: GetProjectResponse;
@@ -868,6 +870,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
   shown?: readonly ManuscriptParagraph[] | undefined;
+  leftRemovedChapter: LeftRemovedChapter;
 }): Promise<OpenedEditorWorkspace> {
   const scope = project.project_scope;
   let start = await started;
@@ -888,6 +891,10 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     ? await storedWorkspace(start.database, start.sessionValue, scope, profile, cryptoImpl, true)
       .catch(() => undefined)
     : undefined;
+  // No open shows a removed Chapter, so its work closes first (#2606).
+  if (start.kind === "started" && stored !== undefined && await leftRemovedChapter(stored, start)) {
+    start = { ...start, active: null, sessionValue: undefined };
+  }
   const server = start.kind === "started" ? (start.sessionValue as GetEditorSessionResponse | null)?.base_snapshot
     : undefined;
   const journal = stored?.session.base_snapshot;

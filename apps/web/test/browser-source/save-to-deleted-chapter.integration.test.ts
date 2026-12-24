@@ -167,6 +167,20 @@ it.each([["the Server refused the save", AUTHOR_EDITS, false], ["the page loaded
     expect([workspace.shown().body, workspace.server.editRequests.length - before]).toEqual(["", 0]);
   });
 
+it("goes back to the Chapter with the text that never went to the Server when another tab gave it back and left it", async () => {
+  const workspace = await lateSave("the only Chapter", undefined, undefined, { at: CHALLENGE, sessionBases: true });
+  await workspace.reload();
+  await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
+  const { server } = workspace;
+  server.undoElsewhere();
+  server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_C]!, title: "Chapter B", body: "Beta" };
+  server.moveTo(CHAPTER_B);
+  await workspace.reload();
+  await expect.poll(() => page(workspace)).toEqual({ title: "Chapter C", editable: true, attention: false, kept: [], reason: false });
+  await expect.poll(() => [workspace.shown().body, workspace.saveState(), server.texts[CHAPTER_C]!.body])
+    .toEqual(["Gamma!", "saved", "Gamma!"]);
+});
+
 it.each(["edits the next Chapter", "goes to another Chapter"])("opens the Project when the other tab then %s", async (act) => {
   const workspace = await lateSave("one of three", (server) => {
     if (act === "edits the next Chapter") server.editElsewhere(CHAPTER_B);
