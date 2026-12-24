@@ -1,5 +1,6 @@
 use storyos_application::{
-    EditorSessionId, UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, UndoRecords,
+    EditorSessionId, UndoEditor, UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement,
+    UndoRecords,
 };
 use storyos_core::{TransitionOutcome, UndoLatestAuthorActionConflict};
 
@@ -43,14 +44,24 @@ pub(super) async fn undo_latest_author_action(
             };
             // The correlation identity precedes the other identities in the problem order.
             valid_uuid(&input.correlation_id)?;
-            valid_uuid(&input.expected_authoritative_revision_id)?;
-            valid_uuid(&input.editor_session_id)?;
+            let editor = match (
+                &input.expected_authoritative_revision_id,
+                &input.editor_session_id,
+            ) {
+                (Some(expected_head), Some(session)) => {
+                    valid_uuid(expected_head)?;
+                    valid_uuid(session)?;
+                    Some(UndoEditor {
+                        editor_session_id: EditorSessionId::new(session.clone()),
+                        expected_authoritative_revision_id: expected_head.clone(),
+                    })
+                }
+                (None, None) => None,
+                (Some(_), None) | (None, Some(_)) => return Err(invalid_request()),
+            };
             Ok(UndoLatestAuthorActionInput {
-                editor_session_id: EditorSessionId::new(input.editor_session_id.clone()),
+                editor,
                 expected_author_undo_frontier_sequence: expected_frontier,
-                expected_authoritative_revision_id: input
-                    .expected_authoritative_revision_id
-                    .clone(),
             })
         },
     )
@@ -69,13 +80,15 @@ fn undo_response(
     settlement: UndoLatestAuthorActionSettlement,
 ) -> Result<Json<contracts::UndoLatestAuthorActionResponse>, ApiError> {
     let envelope = &admitted.envelope;
-    let expected = admitted.input.expected_authoritative_revision_id.clone();
+    let expected_heads: Vec<String> = (admitted.input.editor.iter())
+        .map(|editor| editor.expected_authoritative_revision_id.clone())
+        .collect();
     let mut acknowledgement = UndoAcknowledgement {
         proposal_id: None,
         proposal_revision_id: None,
         revision_ids: Vec::new(),
         commit_ids: Vec::new(),
-        resulting_head: expected.clone(),
+        resulting_heads: expected_heads.clone(),
         action_sequence: None,
     };
     let (receipt_result, effect) = match settlement.outcome {
@@ -108,7 +121,7 @@ fn undo_response(
                     acknowledgement.proposal_revision_id = proposal_revision_id;
                     acknowledgement.revision_ids = vec![revision_id.clone()];
                     acknowledgement.commit_ids = vec![authoritative_commit_id.clone()];
-                    acknowledgement.resulting_head.clone_from(&revision_id);
+                    acknowledgement.resulting_heads = vec![revision_id.clone()];
                     (
                         contracts::DomainReceiptResult::AuthoritativeApplied,
                         compensated(
@@ -199,7 +212,6 @@ fn undo_response(
         ),
     };
     let project_scope = contract_scope(&envelope.project_scope);
-    let expected_heads = vec![expected];
     Ok(Json(contracts::UndoLatestAuthorActionResponse {
         proposal_id: acknowledgement.proposal_id,
         proposal_revision_id: acknowledgement.proposal_revision_id,
@@ -222,7 +234,7 @@ fn undo_response(
             author_command_admission_id: settlement.ids.author_command_admission_id,
             expected_heads: expected_heads.clone(),
             prior_heads: expected_heads,
-            resulting_heads: vec![acknowledgement.resulting_head],
+            resulting_heads: acknowledgement.resulting_heads,
             authoritative_revision_ids: acknowledgement.revision_ids,
             proposal_revision_ids: Vec::new(),
             authoritative_commit_ids: acknowledgement.commit_ids,
@@ -244,6 +256,6 @@ struct UndoAcknowledgement {
     proposal_revision_id: Option<String>,
     revision_ids: Vec<String>,
     commit_ids: Vec<String>,
-    resulting_head: String,
+    resulting_heads: Vec<String>,
     action_sequence: Option<String>,
 }

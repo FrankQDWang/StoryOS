@@ -33,7 +33,7 @@ impl CompensationAdapter for ProposalEditCompensation {
     }
 
     fn frontier_kind(_evidence: &ObservedProposalFrontier) -> AuthorUndoFrontierKind {
-        AuthorUndoFrontierKind::ReversibleStructureTransition
+        AuthorUndoFrontierKind::ReversibleProposalAction
     }
 
     async fn allocate(

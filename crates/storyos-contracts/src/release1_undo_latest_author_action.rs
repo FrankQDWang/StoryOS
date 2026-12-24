@@ -46,8 +46,13 @@ pub const UNDO_LATEST_AUTHOR_ACTION_METHOD: &str = UNDO_LATEST_AUTHOR_ACTION.met
 #[serde(deny_unknown_fields)]
 pub struct UndoLatestAuthorActionInput {
     pub expected_author_undo_frontier_sequence: String,
-    pub expected_authoritative_revision_id: String,
-    pub editor_session_id: String,
+    // The two fields come together. Only the Undo of a Project with no Current Chapter has none of them (ADR 0155).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub expected_authoritative_revision_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub editor_session_id: Option<String>,
     pub client_contract_revision: String,
     pub security_policy_revision: String,
     pub correlation_id: String,
@@ -73,6 +78,7 @@ pub enum UndoLatestAuthorActionUnavailableReason {
     NoFrontier,
     Barrier,
     SourceUnavailable,
+    EditorSessionRequired,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

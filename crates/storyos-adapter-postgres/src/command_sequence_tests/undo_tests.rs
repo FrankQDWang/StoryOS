@@ -1,6 +1,6 @@
 use crate::statement_cache::Client;
 use storyos_application::{
-    EditorSessionId, UndoLatestAuthorActionInput, UndoRecords, UpdateProjectInput,
+    EditorSessionId, UndoEditor, UndoLatestAuthorActionInput, UndoRecords, UpdateProjectInput,
 };
 use storyos_core::{ReceiptResult, TransitionOutcome};
 
@@ -353,9 +353,11 @@ async fn author_undo_after_a_rename_compensates_the_earlier_prose_edit_and_keeps
         &scope,
         /*suffix*/ 0xe11b,
         UndoLatestAuthorActionInput {
-            editor_session_id: EditorSessionId::new(editor_session_id.clone()),
+            editor: Some(UndoEditor {
+                editor_session_id: EditorSessionId::new(editor_session_id.clone()),
+                expected_authoritative_revision_id: edited_head,
+            }),
             expected_author_undo_frontier_sequence: latest_forward(&admin, &scope).await,
-            expected_authoritative_revision_id: edited_head,
         },
     )
     .await;
@@ -379,4 +381,70 @@ async fn author_undo_after_a_rename_compensates_the_earlier_prose_edit_and_keeps
         ),
         (edit_sequence, "Renamed".to_owned(), "flush".to_owned())
     );
+}
+
+/// ADR 0155: with no Editor Session, a Project with a Chapter refuses the Undo, and a Project with
+/// no Current Chapter takes back only a command of the tree. No outcome of an Acceptance writes its
+/// child Receipt.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_undo_with_no_editor_session_takes_back_only_a_command_of_the_tree() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let bases: [u16; APPLIED.len() + ZERO_AUTHORITY.len()] = [
+        0xf640, 0xf650, 0xf6b0, 0xf6c0, 0xf6d0, 0xf6e0, 0xf6f0, 0xf700, 0xf7b0, 0xf7d0, 0xf840,
+        0xf850,
+    ];
+    let structure = ("authoritative_applied", [1, 1, 0, 1, 0]);
+    let conflicted = ("conflicted", [1, 0, 0, 0, 0]);
+    let refused = ("refused", [1, 0, 0, 0, 0]);
+    for (case, base) in all_cases().zip(bases) {
+        let with_editor = plain(&undo_call(&store, &admin, case, base).await);
+        let scope = with_editor.envelope.project_scope.clone();
+        let input = UndoLatestAuthorActionInput {
+            editor: None,
+            ..with_editor.input
+        };
+        let expected_empty = match case {
+            Case::CreateVolume | Case::CreateChapter => structure,
+            Case::Barrier => refused,
+            Case::WithdrawProposal
+            | Case::ApplyAuthorEdit
+            | Case::EditProposalCandidate
+            | Case::EditSecondaryCandidate
+            | Case::AcceptProposal
+            | Case::AcceptanceReversal
+            | Case::StaleFrontier
+            | Case::AcceptanceWrongHead
+            | Case::AcceptanceUnavailable => conflicted,
+        };
+        for (empty, suffix, expected) in [
+            (false, base + 11, refused),
+            (true, base + 12, expected_empty),
+        ] {
+            if empty {
+                run_without_foreign_keys(
+                    &admin,
+                    &format!(
+                        "UPDATE storyos.projects SET current_chapter_id = NULL
+                          WHERE project_id = '{}'",
+                        scope.project_id.as_ref()
+                    ),
+                )
+                .await;
+            }
+            let call = issued_undo(&store, &scope, suffix, input.clone()).await;
+            let (result_kind, rows) = replayed_outcome(&store, &admin, &call, undo).await;
+            assert_eq!(
+                (result_kind.as_str(), rows),
+                expected,
+                "{case:?}, empty: {empty}"
+            );
+            assert_eq!(
+                undo_acceptance_rows(&admin, &call.envelope.ids.receipt_id).await,
+                0,
+                "{case:?}, empty: {empty}"
+            );
+        }
+    }
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
 
-import { getApplyAuthorEditOutcome, getChapter, getEditorSession, getProject, getProposal } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { getApplyAuthorEditOutcome, getChapter, getEditorSession, getManuscriptTree, getProject, getProposal } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { USER_A, UUID_V7, assertForeignRefused, createStory, drainLeftoverWork, openProposal, problemOf, serverForFile,
 } from "../support/http-harness.ts";
 import type { CommandInput, TestProject, TestStory } from "../support/http-harness.ts";
@@ -295,4 +295,91 @@ test("a save that names an action takes it back, and each answer tells the page 
     expectedRevisionId: (await revision()).revision_id, editorSessionId }));
   assert.equal(restored.response.effect.kind, "compensated");
   assert.equal((await getChapter({ ...call, chapterId: removedId })).chapter.chapter_id, removedId);
+});
+
+/** An Undo with no Editor Session (ADR 0155). `one` adds only one of the two fields of the Editor Session. */
+function undoWithNoEditor(project: TestProject, expectedFrontier: string,
+  one: { expected_authoritative_revision_id?: string; editor_session_id?: string } = {}): CommandInput<"undoLatestAuthorAction"> {
+  return { request: {
+    command_schema: "storyos.command.undo-latest-author-action.request.v1",
+    undo_latest_author_action_input: { expected_author_undo_frontier_sequence: expectedFrontier, ...one, ...project.binding() },
+  } };
+}
+
+test("a Project with no Chapter takes each command of the tree back with no Editor Session", async () => {
+  // The page never opened an Editor Session here: a reload of an empty Project has none.
+  const story = await createStory(server, { title: "Undo In An Empty Novel" });
+  const [chapterId = ""] = story.chapterIds;
+  const call = { baseUrl: story.baseUrl, projectId: story.projectId, fetchImpl: story.fetchImpl };
+  const tree = () => getManuscriptTree(call);
+  const facts = async () => {
+    const read = await tree();
+    return { open: (await openProject(story)).open.kind, frontier: read.author_undo_frontier_sequence,
+      volumes: read.volumes.map((volume) => volume.chapters.map((chapter) => chapter.chapter_id)) };
+  };
+  const undone = async (frontier: string) => story.send("undoLatestAuthorAction", undoWithNoEditor(story, frontier));
+  // The tree of a Project with a Chapter does not have the field.
+  assert.equal(Object.hasOwn(await tree(), "author_undo_frontier_sequence"), false);
+
+  const removal = await story.send("deleteChapter", { request: {
+    command_schema: "storyos.command.delete-chapter.request.v1",
+    delete_chapter_input: { expected_tree_revision: await story.treeRevision(), ...story.binding() },
+  }, path: { chapterId } });
+  const deletion = removal.response.receipt.author_action_sequence;
+  if (deletion === null) throw new Error("Delete Chapter must allocate an Author Action");
+  assert.deepEqual(await facts(), { open: "empty", frontier: deletion, volumes: [[]] });
+
+  // One of the two fields alone is a malformed request.
+  for (const one of [{ expected_authoritative_revision_id: story.key() }, { editor_session_id: story.key() }]) {
+    const refused = await problemOf(story.send("undoLatestAuthorAction", undoWithNoEditor(story, deletion, one)));
+    assert.deepEqual({ status: refused.status, code: refused.code }, { status: 400, code: "invalid_request" });
+  }
+  // Another tab changed the Project.
+  const stale = await undone("1");
+  assert.deepEqual(stale.response.effect,
+    { kind: "conflicted", reason: "frontier_mismatch", current_author_undo_frontier_sequence: deletion });
+  await assertForeignRefused(story, "undoLatestAuthorAction", undoWithNoEditor(story, deletion));
+  assert.deepEqual(await facts(), { open: "empty", frontier: deletion, volumes: [[]] });
+
+  const restored = await undone(deletion);
+  const { effect, receipt } = restored.response;
+  if (effect.kind !== "compensated") throw new Error("expected a Structure Compensation");
+  assert.deepEqual([effect.source_sequence, effect.author_undo_frontier_sequence], [deletion, "2"]);
+  assert.deepEqual([receipt.expected_heads, receipt.prior_heads, receipt.resulting_heads], [[], [], []]);
+  assertPublishedReceiptSequence(restored.body, effect.author_action_sequence);
+  assert.deepEqual(await facts(), { open: "current_chapter", frontier: undefined, volumes: [[chapterId]] });
+
+  // The Project has a Chapter again, so it refuses a request with no Editor Session, and nothing changes.
+  const gated = await undone("2");
+  assert.deepEqual(gated.response.effect, { kind: "unavailable", reason: "editor_session_required" });
+  assertPublishedReceiptSequence(gated.body, null);
+  assert.deepEqual(await facts(), { open: "current_chapter", frontier: undefined, volumes: [[chapterId]] });
+
+  for (const first of [stale, restored, gated]) {
+    assert.deepEqual(await first.command.send(), { response: first.response, body: first.body });
+  }
+  await server.restart();
+  assert.deepEqual(await restored.command.send(), { response: restored.response, body: restored.body });
+});
+
+test("a Project that never had a Chapter takes its Volumes back, and then has no action to take back", async () => {
+  const story = await createStory(server, { title: "Undo Of Volumes Novel", chapters: [] });
+  const call = { baseUrl: story.baseUrl, projectId: story.projectId, fetchImpl: story.fetchImpl };
+  const facts = async () => {
+    const read = await getManuscriptTree(call);
+    return [read.author_undo_frontier_sequence, read.volumes.map((volume) => volume.volume_id)];
+  };
+  const undone = async (frontier: string) =>
+    (await story.send("undoLatestAuthorAction", undoWithNoEditor(story, frontier))).response.effect;
+  assert.deepEqual(await facts(), ["1", [story.volumeId]]);
+  await story.send("deleteVolume", { request: {
+    command_schema: "storyos.command.delete-volume.request.v1",
+    delete_volume_input: { expected_tree_revision: await story.treeRevision(), ...story.binding() },
+  }, path: { volumeId: story.volumeId } });
+  assert.deepEqual(await facts(), ["2", []]);
+  assert.equal((await undone("2")).kind, "compensated");
+  assert.deepEqual(await facts(), ["1", [story.volumeId]]);
+  assert.equal((await undone("1")).kind, "compensated");
+  assert.deepEqual(await facts(), [undefined, []]);
+  assert.deepEqual(await undone("1"), { kind: "unavailable", reason: "no_frontier" });
 });

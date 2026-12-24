@@ -2340,7 +2340,7 @@
       },
       "admission": "author_command",
       "editor": {
-        "session": "required"
+        "session": "optional"
       },
       "error_profile": "editor_command",
       "fixtures": {

@@ -34,7 +34,7 @@ impl CompensationAdapter for AuthorWithdrawalCompensation {
     }
 
     fn frontier_kind(_evidence: &ObservedAuthorWithdrawal) -> AuthorUndoFrontierKind {
-        AuthorUndoFrontierKind::ReversibleStructureTransition
+        AuthorUndoFrontierKind::ReversibleProposalAction
     }
 
     async fn allocate(

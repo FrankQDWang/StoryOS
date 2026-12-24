@@ -3,7 +3,7 @@
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AcceptProposalInput, EditorSessionId, ProjectScope, UndoLatestAuthorActionInput,
+    AcceptProposalInput, EditorSessionId, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
     UndoLatestAuthorActionSettlement, UndoRecords,
 };
 use storyos_core::{
@@ -66,9 +66,11 @@ async fn undo_latest(
     suffix: u16,
 ) -> UndoLatestAuthorActionSettlement {
     let input = UndoLatestAuthorActionInput {
-        editor_session_id: EditorSessionId::new(session),
+        editor: Some(UndoEditor {
+            editor_session_id: EditorSessionId::new(session),
+            expected_authoritative_revision_id: session_chapter_head(admin, session).await,
+        }),
         expected_author_undo_frontier_sequence: latest_forward(admin, scope).await,
-        expected_authoritative_revision_id: session_chapter_head(admin, session).await,
     };
     let call = issued_undo(store, scope, suffix, input).await;
     undo(store, &call).await.unwrap()

@@ -67,5 +67,8 @@ pub(super) async fn get_manuscript_tree(
                     .collect(),
             })
             .collect(),
+        author_undo_frontier_sequence: tree
+            .author_undo_frontier_sequence
+            .map(|sequence| sequence.to_string()),
     }))
 }

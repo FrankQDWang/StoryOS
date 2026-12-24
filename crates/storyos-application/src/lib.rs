@@ -274,7 +274,7 @@ pub use tool_gateway_ports::{
     ToolDispatchClaim, ToolDispatchRecord, ToolDispatchStore, ToolWork,
 };
 pub use undo_latest_author_action::{
-    AuthorUndoFrontierPosition, UndoApplied, UndoLatestAuthorActionInput,
+    AuthorUndoFrontierPosition, UndoApplied, UndoEditor, UndoLatestAuthorActionInput,
     UndoLatestAuthorActionSettlement, UndoRecords,
 };
 pub use update_memory_entry::{

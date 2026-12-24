@@ -5,8 +5,8 @@ use storyos_contracts::CommandKind;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AuthorCommandAdmissionIds, EditorSessionId, ProjectCommandEnvelope, ProjectCommandError,
-    ProjectScope, UndoLatestAuthorActionInput, UndoRecords,
+    AuthorCommandAdmissionIds, ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
+    UndoEditor, UndoLatestAuthorActionInput, UndoRecords,
 };
 use storyos_core::AuthorUndoFrontierKind;
 
@@ -16,9 +16,8 @@ use crate::command_replay::ReplayFault;
 pub(crate) struct UndoRequest {
     pub(crate) project_scope: ProjectScope,
     pub(crate) ids: AuthorCommandAdmissionIds,
-    pub(crate) editor_session_id: EditorSessionId,
+    pub(crate) editor: Option<UndoEditor>,
     pub(crate) expected_author_undo_frontier_sequence: u64,
-    pub(crate) expected_authoritative_revision_id: String,
 }
 
 impl UndoRequest {
@@ -29,10 +28,15 @@ impl UndoRequest {
         Self {
             project_scope: envelope.project_scope.clone(),
             ids: envelope.ids.clone(),
-            editor_session_id: input.editor_session_id.clone(),
+            editor: input.editor.clone(),
             expected_author_undo_frontier_sequence: input.expected_author_undo_frontier_sequence,
-            expected_authoritative_revision_id: input.expected_authoritative_revision_id.clone(),
         }
+    }
+
+    pub(crate) fn expected_head(&self) -> Option<&str> {
+        self.editor
+            .as_ref()
+            .map(|editor| editor.expected_authoritative_revision_id.as_str())
     }
 }
 

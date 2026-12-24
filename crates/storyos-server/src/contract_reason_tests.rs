@@ -360,5 +360,9 @@ fn every_undo_reason_maps_to_its_public_reason() {
             UndoLatestAuthorActionUnavailable::SourceUnavailable,
             contracts::UndoLatestAuthorActionUnavailableReason::SourceUnavailable,
         ),
+        (
+            UndoLatestAuthorActionUnavailable::EditorSessionRequired,
+            contracts::UndoLatestAuthorActionUnavailableReason::EditorSessionRequired,
+        ),
     ]);
 }

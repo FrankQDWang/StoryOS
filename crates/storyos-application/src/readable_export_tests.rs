@@ -28,6 +28,7 @@ fn tree(chapters: Vec<(&str, &str)>) -> CanonicalTreeFacts {
         project_scope: owned_scope(),
         snapshot: snapshot(),
         tree_revision: 2,
+        author_undo_frontier_sequence: None,
         volumes: vec![VolumeFact {
             project_scope: owned_scope(),
             volume_id: VolumeId::new("volume-a"),

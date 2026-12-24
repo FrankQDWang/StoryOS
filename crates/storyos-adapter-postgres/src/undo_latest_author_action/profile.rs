@@ -109,8 +109,12 @@ impl UndoPlan {
         }
     }
 
-    /// The head arrays of the Undo Receipt. The profile gives the resulting head of a Revision.
-    pub(super) fn heads(&self, expected: &str) -> ReceiptHeads {
+    /// The head arrays of the Undo Receipt. The profile gives the resulting head of a Revision. With
+    /// no Editor Session there is no head.
+    pub(super) fn heads(&self, expected: Option<&str>) -> ReceiptHeads {
+        let Some(expected) = expected else {
+            return ReceiptHeads::default();
+        };
         let prior = match &self.family {
             UndoFamily::Prose(frontier) => frontier.current_head_revision_id.clone(),
             UndoFamily::Acceptance(loaded) | UndoFamily::Reversal { loaded, .. } => {
