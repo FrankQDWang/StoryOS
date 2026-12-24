@@ -398,7 +398,7 @@ const STATES: [string, Place, ((server: Server) => void) | undefined, string?][]
     await click("[data-search-toggle]");
     await userEvent.keyboard("Beta");
     server.hold(SWITCH);
-    await click("[data-search-match]");
+    await click('[data-search-query="Beta"] [data-search-match]');
     await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
     expect(shown()).toMatchObject({ title: "Chapter A", editable: true });
     focused().blur();

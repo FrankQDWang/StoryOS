@@ -32,7 +32,8 @@ async function decidesInTheSwitch(control: Control) {
   await click("[data-search-toggle]");
   await userEvent.keyboard("Beta");
   workspace.server.hold(READ_B);
-  await click("[data-search-match]");
+  // A result of an earlier part of the word takes no click.
+  await click('[data-search-query="Beta"] [data-search-match]');
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await decide(workspace, control);
   workspace.server.release(READ_B);
@@ -99,7 +100,7 @@ it.each(["the contents", "a search result"])("row 2: a click in %s during 拒绝
   }
   await decide(workspace, "reject");
   if (place === "the contents") await userEvent.click(workspace.button(CHAPTER_B));
-  else await click("[data-search-match]");
+  else await click('[data-search-query="Beta"] [data-search-match]');
   await expect.poll(() => alert(workspace)).toBe(`无法切换章节：${WAITS}`);
   // The decision runs, so nothing needs the author.
   expect(workspace.saveState()).toBe("saved");
