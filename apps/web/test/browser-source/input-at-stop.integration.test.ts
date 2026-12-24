@@ -213,3 +213,26 @@ it.each([
   await workspace.reload(true);
   await expect.poll(page).toEqual([then, true, "saved", list, then]);
 });
+
+it.each([["a load", "Third~"], ["no load", "Third"]])("goes on in the Chapter with a kept text of a candidate after a save of another tab and %s", async (load, shows) => {
+  const workspace = await open(ONE, (server) => { Object.assign(server, { undoEdits: true, reconfirmEdits: true, sessionBases: true }); });
+  const { server } = workspace;
+  const page = (last: string) => expect.poll(() => [workspace.shown().body, document.querySelector(".block-proposal-text")?.textContent,
+    workspace.shown().editable, workspace.saveState(), kept()])
+    .toEqual([`Base\nSecond\n${last}`, "First new.", true, "saved", ["First new.b"]]);
+  await userEvent.click(document.querySelector(".block-proposal-text")!);
+  await userEvent.keyboard("{End}b");
+  await expect.poll(() => document.querySelector("[data-local-recovery-continue]")).not.toBeNull();
+  server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+  await page("Third");
+  server.editElsewhere(CHAPTER);
+  const blocks = server.texts[CHAPTER]!.blocks!.map((block, index) => index === 2 ? { ...block, text: "Third~" } : block);
+  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond\nThird~" };
+  if (load === "a load") await workspace.reload(true);
+  await page(shows);
+  await applyTrustedInput({ operation: "click_block_end", block: 2 });
+  await userEvent.keyboard("c");
+  await page(`${shows}c`);
+  expect(server.texts[CHAPTER]!.body).toBe(`Base\nSecond\n${shows}c`);
+});
