@@ -24,8 +24,11 @@ export type BlockProposalProjection = {
   earlierBase?: boolean;
   withdrawEligible?: boolean;
   copyEligible?: boolean;
-  /** The buttons of a card that came back by ⌘Z show disabled until the answer of the Server (ADR 0153). */
-  buttonsWait?: boolean;
+  /**
+   * The two buttons show disabled until the page can take a decision (ADR 0153): on a card that came back by ⌘Z, and on
+   * each other card at a decision. With `reject`, the card has only 拒绝.
+   */
+  buttonsWait?: boolean | "reject";
   conditionKind?: string;
   validity?: string;
   sessionEligible?: boolean;
@@ -318,9 +321,9 @@ export const blockProposalDecoration = TiptapNode.create({
     return [keptCards, proposalChangeMarks(), heldBlocksPlugin()];
   },
   renderHTML({ node }) {
-    const waits = node.attrs.buttonsWait === true;
+    const waits = node.attrs.buttonsWait !== false;
     const disabled = waits ? { disabled: "" } : {};
-    const eligible = waits || node.attrs.eligible === true;
+    const eligible = node.attrs.buttonsWait === true || node.attrs.eligible === true;
     const retryPending = node.attrs.retryPending === true;
     const rejectEligible = waits || node.attrs.rejectEligible === true;
     const retryRejection = node.attrs.retryRejection === true;

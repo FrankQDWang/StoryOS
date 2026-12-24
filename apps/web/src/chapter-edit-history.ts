@@ -294,6 +294,11 @@ export interface ChapterHistory {
   readonly redone: Set<string>;
   /** The Acceptances of this page, by their Author Action. */
   readonly accepted: Map<string, AcceptedChange>;
+  /**
+   * The other cards at an applied Acceptance, for the display that starts with the Revision `revisionId` of its answer.
+   * They go when that display has the open candidates from the Server (ADR 0153).
+   */
+  openCards?: { readonly revisionId: string; readonly cards: AcceptedChange["cards"] } | undefined;
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
@@ -423,7 +428,7 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
   if (step.candidate) {
     state.doc.forEach((node) => {
       if (node.type.name === "blockProposal" && ownerOf(node) === from[0]!.manuscript_block_id
-        && node.attrs.buttonsWait !== true) {
+        && node.attrs.buttonsWait === false) {
         shown = candidateText(ownerOf(node), node.textContent);
       }
     });

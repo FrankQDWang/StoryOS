@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { getProposal } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -72,6 +72,9 @@ const RELOAD_MESSAGE = "接受结果已记录。请刷新查看当前正文。";
 
 /** A part of a refresh of the open suggestions: the list read or the Proposal reads. */
 export type SuggestionReadPart = "list" | "proposals";
+
+type WaitingControls = Pick<BlockProposalProjection, "eligible" | "rejectEligible" | "earlierBase" | "buttonsWait">;
+const cardKey = ({ proposalId, operationId }: BlockProposalProjection) => `${proposalId}:${operationId}`;
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
@@ -311,8 +314,16 @@ export function BlockProposalDisplay({
     const waiting = historyOfProposal(proposalId)?.waiting;
     if (waiting !== undefined) Object.assign(waiting, { presses: 0, acceptance: runs });
   };
-  // The cards that an Author Undo gave back, until the page has them from the Server: a read can fail.
-  const [returnedCards, setReturnedCards] = useState<readonly BlockProposalProjection[]>([]);
+  // The cards that an Author Undo gave back, and the ones that an Acceptance left, until the page has them from the
+  // Server: a read can fail.
+  const [returnedCards, setReturnedCards] = useState<readonly BlockProposalProjection[]>(() => {
+    const kept = histories?.of(chapterId).openCards;
+    return kept?.revisionId === authoritativeRevisionId ? kept.cards : [];
+  });
+  // The cards with buttons at the click of a decision. The buttons and the note keep their place, and the buttons are
+  // disabled, until the page can take the next decision (ADR 0153).
+  const [cardsAtClick, setCardsAtClick] = useState<ReadonlyMap<string, WaitingControls>>(new Map());
+  const shownCards = useRef<readonly BlockProposalProjection[]>([]);
   /** A decision or an Author Undo that runs, or a held Block: then no other decision starts. */
   const busy = () => acceptingRef.current || shownHeld.length > 0 || editorProps.writing?.undoInProgress() === true;
   /**
@@ -358,8 +369,13 @@ export function BlockProposalDisplay({
       const own = histories?.proposalChapters.get(response.receipt.proposal_id);
       if (own !== undefined) {
         histories!.of(own).accepted.set(response.effect.author_action_sequence,
-          { cards, before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) });
+          { cards: cards.map((item) => ({ ...item, earlierBase: false })), before: editorParagraphs(base!.materialized_revision.blocks), after: editorParagraphs(after) });
       }
+    }
+    const own = histories?.of(chapterId);
+    if (own !== undefined) {
+      own.openCards = { revisionId, cards: shownCards.current.filter((item) => !accepted.includes(item.operationId))
+        .map((item) => ({ ...item, pendingOperationIds: (item.pendingOperationIds ?? []).filter((id) => !accepted.includes(id)) })) };
     }
     const applied = { shownRevisionId: shownRevision.current, revisionId };
     setHeld((current) => current.map((item) => item.token !== token ? item : { ...item, applied,
@@ -439,6 +455,8 @@ export function BlockProposalDisplay({
   // not have the Proposal, until the page gets the new text (#2105).
   const [reloadIds, setReloadIds] = useState<readonly string[]>([]);
   const acceptedNotShown = (proposalId: string) => {
+    // The page takes no decision before a reload, so no button waits.
+    setCardsAtClick(new Map());
     setReloadIds((current) => current.includes(proposalId) ? current : [...current, proposalId]);
   };
   // The work of the decision that runs. The end of the display ends it, when no result came.
@@ -497,6 +515,9 @@ export function BlockProposalDisplay({
     if (own !== undefined) histories?.proposalChapters.set(proposalId, own);
     setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
     acceptingRef.current = true;
+    setCardsAtClick(new Map(projections.filter((item) => item.eligible || item.rejectEligible === true)
+      .map((item) => [cardKey(item), { eligible: false, rejectEligible: false, earlierBase: item.earlierBase === true,
+        buttonsWait: item.eligible ? true : "reject" }])));
     setAccepting(proposalId);
     setAcceptanceRefusals((current) => ({ ...current, [proposalId]: null }));
     return clickControl(proposalId);
@@ -679,7 +700,10 @@ export function BlockProposalDisplay({
       end();
       return false;
     });
-    if (returnedCards.length > 0 && readWaits.current.length === 0 && checked && candidatesRest()) setReturnedCards([]);
+    if (readWaits.current.length > 0 || !checked || !candidatesRest()) return;
+    if (returnedCards.length > 0) setReturnedCards([]);
+    const own = histories?.of(chapterId);
+    if (own?.openCards?.revisionId === authoritativeRevisionId) own.openCards = undefined;
   });
   useEffect(() => () => { for (const { end } of readWaits.current) end(); }, []);
 
@@ -936,9 +960,34 @@ export function BlockProposalDisplay({
       const { proposalId, operationId, blockId } = card;
       openCandidates.push({ blockId, proposalId, operationId });
       projections.push({ ...card, focused: false, eligible: false, retryPending: false, candidateEditable: false, rejectEligible: false,
-        earlierBase: false, copyEligible: false, buttonsWait: true });
+        copyEligible: false, buttonsWait: card.buttonsWait === "reject" ? "reject" : true });
     }
   }
+  const runs = accepting !== undefined || shownHeld.length > 0;
+  for (const card of projections) {
+    const waiting = cardsAtClick.get(cardKey(card));
+    if (waiting !== undefined && (runs || !card.eligible && card.rejectEligible !== true && card.retryPending !== true
+      && card.retryRejection !== true && card.withdrawEligible !== true)) {
+      Object.assign(card, waiting);
+    }
+  }
+  shownCards.current = projections;
+  const decides = runs || !allRead || !acceptanceChecked;
+  useEffect(() => { if (cardsAtClick.size > 0 && !decides && readsEnded()) setCardsAtClick(new Map()); });
+  // A failed read has no other later read of this page. The return to the tab, the network, and a save start the next one.
+  const readFailed = openList.kind === "failed" || reads.some(({ proposal }) => proposal === undefined);
+  const readAgain = useEffectEvent(() => { if (readFailed && readsEnded()) setSettlementRefresh((value) => value + 1); });
+  useEffect(() => { readAgain(); }, [authoritativeRevisionId]);
+  useEffect(() => {
+    if (!readFailed) return undefined;
+    const front = () => { if (document.visibilityState === "visible") readAgain(); };
+    document.addEventListener("visibilitychange", front);
+    globalThis.addEventListener("online", front);
+    return () => {
+      document.removeEventListener("visibilitychange", front);
+      globalThis.removeEventListener("online", front);
+    };
+  }, [readFailed]);
 
   /** True when a covered Operation or its candidate text is not the one that the author saw at the press (#2541). */
   const changedSincePress = ({ proposalId, texts = {}, otherParts }: DecisionTarget) => otherParts === true
