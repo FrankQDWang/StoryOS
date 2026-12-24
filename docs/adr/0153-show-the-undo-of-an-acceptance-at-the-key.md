@@ -4,7 +4,7 @@ On 2026-12-23 the author decided that there is no wait between ⌘Z and its effe
 
 ## Rules
 
-1. At the applied answer of 接受, the page keeps the Blocks before and after the Acceptance and its cards, in the history of the Chapter (`apps/web/src/undone-decision.ts`). A reload ends this record. A 重新生成 of the answer ends it too, because the Author Undo then gives no card back.
+1. At the applied answer of 接受, the page keeps the Blocks before and after the Acceptance and its cards, in the history of the Chapter (`apps/web/src/undone-decision.ts`). A reload ends this record. A 重新生成 of the answer ends it too, because the Author Undo then gives no card back. The record of a Reversal Proposal stays, because no 重新生成 closes that Proposal ([ADR 0139](0139-close-the-open-changes-of-a-replaced-answer-at-the-admission-of-its-version.md)).
 2. ⌘Z shows the earlier Blocks and the cards in the same frame, with the caret at the change, when the page knows the result: it has the record, the accepted text is on the page, and the Acceptance is the Author Undo Frontier, or the page can take back each save after it. Else ⌘Z waits as before. 正在撤销… does not show for an undo that already shows.
 3. The buttons of a card that came back are in their place, but disabled, until the page can take a decision on it.
 4. When the answer gives the text that shows, nothing in the editor changes: the page takes only the new base.
