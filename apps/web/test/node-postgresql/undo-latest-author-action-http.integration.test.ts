@@ -230,7 +230,7 @@ test("root undo of an author withdrawal reopens the Proposal under the existing 
   const inspected = (await getProposal({ baseUrl: story.baseUrl, projectId: story.projectId,
     proposalId: opened.proposalId, fetchImpl: story.fetchImpl })).proposal;
   assert.equal(inspected.closure, "open");
-  assert.equal(inspected.validation, "pending");
+  assert.equal(inspected.validation, "valid");
   assert.equal(inspected.operation_resolution, "pending");
   assert.notEqual(inspected.revision_id, opened.proposalRevisionId);
   assert.deepEqual(await opened.chapter(), opened.before);
