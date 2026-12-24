@@ -121,6 +121,7 @@ it("shows the earlier text at ⌘Z before the answer of 接受, and sends the un
   workspace.server.holdAnswer(UNDO);
   const seen = () => [document.querySelector("[data-accepted-text]"), body(workspace), cards(), buttons()];
   expect(await frameOfUndo(seen)).toEqual([null, OLD, PART, WAITING]);
+  expect(count(workspace, UNDO)).toBe(0);
   // Each frame from here to the end has the earlier text.
   const frames: unknown[] = [];
   let watches = true;
