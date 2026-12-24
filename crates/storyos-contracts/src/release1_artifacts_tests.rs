@@ -6,7 +6,8 @@ use super::{
 use crate::release1::AuthoritativeChapterRevision;
 use crate::release1::HttpMethod;
 use crate::release1_author_edit::{
-    ApplyAuthorEditEffect, AuthorEditConflictReason, AuthorEditRefusalReason, NoEffectReason,
+    ApplyAuthorEditEffect, AuthorEditConflictReason, AuthorEditPrimitive, AuthorEditRefusalReason,
+    NoEffectReason,
 };
 use crate::release1_operation_table::{OPERATION_TABLE, registered_operations};
 
@@ -17,6 +18,27 @@ pub(super) fn all_generated_files() -> &'static GeneratedFiles {
     static FILES: std::sync::LazyLock<GeneratedFiles> =
         std::sync::LazyLock::new(|| super::generated_files().into_iter().collect());
     &FILES
+}
+
+/// The undo of a first line sends no value (ADR 0126). A null is not a value.
+#[test]
+fn the_first_line_edit_has_a_value_or_no_field() {
+    let edit = |value: Option<serde_json::Value>| {
+        let mut edit = serde_json::json!({
+            "kind": "set_first_line",
+            "manuscript_block_id": "018f0000-0000-7001-8000-000000000031",
+        });
+        if let Some(value) = value {
+            edit["first_line"] = value;
+        }
+        edit
+    };
+    for accepted in [edit(None), edit(Some("flush".into()))] {
+        let read = serde_json::from_value::<AuthorEditPrimitive>(accepted.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), accepted);
+    }
+    let null = edit(Some(serde_json::Value::Null));
+    assert!(serde_json::from_value::<AuthorEditPrimitive>(null).is_err());
 }
 
 #[test]

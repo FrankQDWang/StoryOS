@@ -24,12 +24,12 @@ const withFirstLine = (block: ManuscriptParagraph, firstLine: ManuscriptParagrap
 };
 /**
  * The Block of the result for a Block that the tab and the current Chapter have (ADR 0126). The text and the kind come
- * from the tab when it changed them, else from the current Block. The first line comes from the tab when it set one,
- * else from the current Block: a catch-up does not clear a first line, as the Server has no clear.
+ * from the tab when it changed them, else from the current Block. The first line comes from the tab when it changed or
+ * cleared it, else from the current Block.
  */
 const onCurrent = (mine: ManuscriptParagraph, before: ManuscriptParagraph | undefined, there: ManuscriptParagraph) =>
   withFirstLine(before === undefined || !same(before, mine) ? mine : there,
-    mine.first_line !== undefined && mine.first_line !== before?.first_line ? mine.first_line : there.first_line);
+    mine.first_line !== before?.first_line ? mine.first_line : there.first_line);
 /** A retype gives a Block with no first line (ADR 0126). */
 const withoutFirstLine = ({ first_line: _first, ...block }: ManuscriptParagraph): ManuscriptParagraph => block;
 /** A paragraph that goes in again with a new Block ID keeps the first line of the tab. */
@@ -257,8 +257,8 @@ export function stepsOnCurrent(current: readonly ManuscriptParagraph[], result: 
       return undefined;
     }
     const firstLine = block.first_line;
-    if (now[index]!.first_line !== firstLine && firstLine !== undefined
-      && !step(now.map((item, position) => position === index ? { ...item, first_line: firstLine } : item))) {
+    if (now[index]!.first_line !== firstLine
+      && !step(now.map((item, position) => position === index ? withFirstLine(item, firstLine) : item))) {
       return undefined;
     }
   }

@@ -614,7 +614,9 @@ pub enum AuthorEditPrimitive {
     },
     SetFirstLine {
         manuscript_block_id: String,
-        first_line: crate::FirstLine,
+        /// With no value, the paragraph follows the default of the Project (ADR 0126).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        first_line: Option<crate::FirstLine>,
     },
 }
 

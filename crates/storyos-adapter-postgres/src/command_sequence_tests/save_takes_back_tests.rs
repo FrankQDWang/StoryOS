@@ -7,9 +7,13 @@ use storyos_application::{
     RejectProposalOperationsInput, RejectionNote, SetCurrentChapterInput,
     UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, UpdateChapterInput, VolumeId,
 };
-use storyos_core::{AuthorEditPrimitive, TransitionOutcome, UndoLatestAuthorActionUnavailable};
+use storyos_core::{
+    AuthorEditPrimitive, AuthorEditUnit, FirstLine, TransitionOutcome,
+    UndoLatestAuthorActionUnavailable,
+};
 use uuid::Uuid;
 
+use super::first_line::read_blocks;
 use crate::PostgresProjectReader;
 use crate::author_edit::AuthorEditFault;
 use crate::open_author_action::latest_open_author_action;
@@ -125,6 +129,28 @@ impl<'a> Page<'a> {
         (from, to, text): (u32, u32, &str),
         named: Option<u64>,
     ) -> ApplyAuthorEditCommand {
+        self.command_of(text, named, |unit| {
+            let selection = &mut unit.selection_snapshot;
+            (selection.from, selection.to) = (from, to);
+            if let AuthorEditPrimitive::ReplaceBlockSelection {
+                from: start,
+                to: end,
+                ..
+            } = &mut unit.normalized_primitives[0]
+            {
+                (*start, *end) = (from, to);
+            }
+        })
+        .await
+    }
+
+    /// The save of `text` at the start of the Block of the page, after `adjust`.
+    async fn command_of(
+        &mut self,
+        text: &str,
+        named: Option<u64>,
+        adjust: impl FnOnce(&mut AuthorEditUnit),
+    ) -> ApplyAuthorEditCommand {
         self.saves += 1;
         let id = || Uuid::now_v7().to_string();
         let suffix = format!("{:04x}", block_suffix(self.base, self.last_offset.into()));
@@ -149,20 +175,18 @@ impl<'a> Page<'a> {
             command.undo_group_id = id();
             command.completed_intent_record_id = id();
             command.compensated_source_sequence = named;
-            let selection = &mut command.author_edit_units[0].selection_snapshot;
-            (selection.from, selection.to) = (from, to);
-            if let AuthorEditPrimitive::ReplaceBlockSelection {
-                manuscript_block_id,
-                from: start,
-                to: end,
-                ..
-            } = &mut command.author_edit_units[0].normalized_primitives[0]
+            let unit = &mut command.author_edit_units[0];
+            if let (
+                Some(block_id),
+                AuthorEditPrimitive::ReplaceBlockSelection {
+                    manuscript_block_id,
+                    ..
+                },
+            ) = (&self.block_id, &mut unit.normalized_primitives[0])
             {
-                if let Some(block_id) = &self.block_id {
-                    manuscript_block_id.clone_from(block_id);
-                }
-                (*start, *end) = (from, to);
+                manuscript_block_id.clone_from(block_id);
             }
+            adjust(unit);
         })
         .await
     }
@@ -171,6 +195,32 @@ impl<'a> Page<'a> {
     /// gives to the page.
     async fn save(&mut self, change: (u32, u32, &str), named: Option<u64>) -> (u64, Option<u64>) {
         let command = self.save_command(change, named).await;
+        let settled = self.store.apply_author_edit(&command).await.unwrap();
+        self.saved(&settled)
+    }
+
+    /// Settles one save that gives the first Block `first_line`, or takes its value away.
+    async fn save_first_line(
+        &mut self,
+        first_line: Option<FirstLine>,
+        named: Option<u64>,
+    ) -> (u64, Option<u64>) {
+        let command = self
+            .command_of("", named, |unit| {
+                let primitive = &mut unit.normalized_primitives[0];
+                let AuthorEditPrimitive::ReplaceBlockSelection {
+                    manuscript_block_id,
+                    ..
+                } = primitive
+                else {
+                    panic!("the save must name a Block, got {primitive:?}");
+                };
+                *primitive = AuthorEditPrimitive::SetFirstLine {
+                    manuscript_block_id: std::mem::take(manuscript_block_id),
+                    first_line,
+                };
+            })
+            .await;
         let settled = self.store.apply_author_edit(&command).await.unwrap();
         self.saved(&settled)
     }
@@ -749,6 +799,34 @@ async fn the_undo_of_a_part_of_a_save_closes_with_the_undo_of_the_rest() {
         (page.action(rest).await, rest_frontier, page.text().await),
         (compensation(both), earlier, before)
     );
+}
+
+/// Backspace at the start of a paragraph gives it a first line of its own. The undo takes the value
+/// away, so the Blocks are those from before, and the next Author Undo reaches the rename.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_undo_of_a_first_line_takes_the_edit_back() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (mut page, chapter_b) = Page::open(&store, &admin, 0xddc0).await;
+    let rename = page.update_chapter(&chapter_b, "Renamed", 2).await;
+    let before = read_blocks(&store, &page.scope, &page.chapter_id).await;
+    let (flush, _) = page.save_first_line(Some(FirstLine::Flush), None).await;
+    let flushed = read_blocks(&store, &page.scope, &page.chapter_id).await;
+    let (back, frontier) = page.save_first_line(None, Some(flush)).await;
+    assert_eq!(
+        (before[0].first_line, flushed[0].first_line),
+        (None, Some(FirstLine::Flush))
+    );
+    assert_eq!(
+        (page.action(back).await, frontier),
+        (compensation(flush), Some(rename))
+    );
+    assert_eq!(
+        read_blocks(&store, &page.scope, &page.chapter_id).await,
+        before
+    );
+    assert_eq!(page.author_undo().await, rename);
 }
 
 /// A redo is an ordinary edit, and the next undo names it.

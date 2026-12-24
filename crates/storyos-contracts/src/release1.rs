@@ -458,7 +458,7 @@ pub enum FirstLine {
     Flush,
 }
 
-fn first_line<'de, D: serde::Deserializer<'de>>(
+pub(crate) fn first_line<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<FirstLine>, D::Error> {
     FirstLine::deserialize(deserializer).map(Some)

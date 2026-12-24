@@ -8,7 +8,7 @@ import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptedChange } from "./undone-acceptance.ts";
-import { manuscriptContentWithCandidates, projectFirstLine } from "./manuscript-tiptap-adapter.ts";
+import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
 /** A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. */
@@ -409,37 +409,28 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
     if (shown.length === 0 && (openCandidatesKey.getState(state) ?? []).some((candidate) =>
       `${candidate.proposalId}:${candidate.operationId}` === from[0]!.manuscript_block_id)) return "hidden";
   } else shown = readManuscriptParagraphs(state.doc) ?? [];
-  // The Server has no clear of a first line (ADR 0126), so an undo sets the one that the paragraph showed. The steps
-  // compare the first line that the page shows.
-  const firstLine = projectFirstLine(state);
-  const look = (blocks: Blocks) => blocks.map((block) => block.block_kind === "heading" ? block
-    : { ...block, first_line: block.first_line ?? firstLine });
-  const at = indexIn(look(shown), step.anchor, look(from));
-  const have = shown.slice(at, at + from.length);
-  const want = to.map((block) => {
-    const now = have.find((item) => item.manuscript_block_id === block.manuscript_block_id);
-    return now?.first_line === undefined || block.block_kind === "heading" ? block
-      : { ...block, first_line: block.first_line ?? firstLine };
-  });
-  const next = replaced(shown, at, have, want);
-  return next === undefined ? undefined : { to, selected, have, want, next };
+  const next = replaced(shown, indexIn(shown, step.anchor, from), from, to);
+  return next === undefined ? undefined : { from, to, selected, next };
 }
 
 function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMove, step: HistoryStep): boolean {
   const { state } = editor;
   const place = placeOf(state, move, step);
   if (place === undefined || place === "hidden") return place !== undefined;
-  const { to, selected, have, want, next } = place;
+  const { from, to, selected, next } = place;
   const mark: InputMark = { move };
   const transaction = state.tr.setMeta(HISTORY_MOVE, mark);
-  const [had, has] = [have[0], want[0]];
-  if (have.length === 1 && want.length === 1 && paragraphsEqual([{ ...had!, text: "" }], [{ ...has!, text: "" }])) {
+  const [had, has] = [from[0], to[0]];
+  const one = from.length === 1 && to.length === 1;
+  if (one && paragraphsEqual([{ ...had!, text: "" }], [{ ...has!, text: "" }])) {
     const change = contiguousUtf16Replace(had!.text, has!.text)!;
     const start = positionOf(state.doc, { owner: has!.manuscript_block_id, offset: 0 })!;
     transaction.insertText(change.text, start + change.from, start + change.to);
   } else {
     transaction.replaceWith(0, state.doc.content.size, manuscriptContentWithCandidates(state.doc, next));
-    transaction.setMeta("storyos.origin", "cut");
+    // An Arriving Chapter takes a change of the first line, and no cut (ADR 0105).
+    const firstLineOnly = one && had!.text === has!.text && (had!.block_kind ?? "paragraph") === (has!.block_kind ?? "paragraph");
+    transaction.setMeta("storyos.origin", firstLineOnly ? "set_first_line" : "cut");
   }
   const changed = to.at(-1);
   const end = changed === undefined ? { owner: step.anchor ?? next[0]?.manuscript_block_id ?? "", offset: Infinity }
@@ -454,7 +445,7 @@ function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMov
   }
   editor.view.dispatch(transaction.scrollIntoView());
   if (editor.state === state) return true;
-  history.moved(move, { ...step, mark, ...move === "undo" ? { before: want, after: have } : { before: have, after: want } });
+  history.moved(move, { ...step, mark });
   editor.view.focus();
   return true;
 }

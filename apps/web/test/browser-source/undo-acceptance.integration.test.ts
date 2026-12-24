@@ -344,6 +344,24 @@ it("takes the letters after the 接受, the 接受, and the letters before it ba
   expect([count(workspace, UNDO), workspace.shown().alert]).toEqual([1, undefined]);
 });
 
+it("takes the 接受 back while the save of the undo of a first line is on its way", async () => {
+  const workspace = await start();
+  await accepted(workspace);
+  const second = () => workspace.server.texts[CHAPTER]!.blocks![1]!.first_line;
+  await applyTrustedInput({ operation: "click_block_start", block: 1 });
+  await userEvent.keyboard("{Backspace}");
+  await expect.poll(() => [second(), workspace.saveState()]).toEqual(["flush", "saved"]);
+  workspace.server.hold(AUTHOR_EDITS);
+  await undo();
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  // The Undo of the 接受 needs the save that takes the first line back.
+  expect(await frameOfUndo(() => [body(workspace), cards()])).toEqual([OLD, PART]);
+  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(() => [body(workspace), serverText(workspace), second(), buttons(), workspace.saveState()])
+    .toEqual([OLD, OLD, undefined, READY, "saved"]);
+  expect([count(workspace, UNDO), workspace.shown().alert]).toEqual([1, undefined]);
+});
+
 it("takes the rename before the 接受 back with a second press, after the answer", async () => {
   const workspace = await start();
   await click(`[data-chapter-menu="${CHAPTER_B}"]`);

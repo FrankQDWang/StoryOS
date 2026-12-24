@@ -71,7 +71,7 @@ pub fn author_edit_units_from_wire(
                         first_line,
                     } => storyos_core::AuthorEditPrimitive::SetFirstLine {
                         manuscript_block_id: manuscript_block_id.clone(),
-                        first_line: first_line_from_wire(*first_line),
+                        first_line: first_line.map(first_line_from_wire),
                     },
                 })
                 .collect(),

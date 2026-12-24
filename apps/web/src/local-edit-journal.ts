@@ -1702,7 +1702,7 @@ export async function appendAuthorEdit(
       primitives: () => [{
         kind: "set_first_line",
         manuscript_block_id: edit.manuscript_block_id,
-        first_line: edit.first_line,
+        ...edit.first_line === undefined ? {} : { first_line: edit.first_line },
       }],
       from: 0,
       to: 0,

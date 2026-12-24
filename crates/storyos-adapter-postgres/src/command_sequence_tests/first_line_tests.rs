@@ -39,7 +39,7 @@ const READABLE_EXPORT: Route = Route {
 };
 
 /// The Blocks of a new read of one Chapter.
-async fn read_blocks(
+pub(super) async fn read_blocks(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
     chapter_id: &str,
@@ -88,7 +88,7 @@ async fn set_first_line(
             command.author_edit_units = vec![AuthorEditUnit {
                 normalized_primitives: vec![AuthorEditPrimitive::SetFirstLine {
                     manuscript_block_id: block_id,
-                    first_line,
+                    first_line: Some(first_line),
                 }],
                 selection_snapshot: SelectionSnapshot {
                     coordinate_profile: storyos_core::UTF16_COORDINATE_PROFILE.to_owned(),
