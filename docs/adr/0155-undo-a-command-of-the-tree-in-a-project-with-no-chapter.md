@@ -10,6 +10,12 @@ The author deleted the only Chapter of a Project, and ⌘Z could not bring it ba
 4. The Admission is then an `explicit_project_command`, as for each command of the tree, and the Receipt has no heads.
 5. `author_undo_frontier_sequence` is in the answer of the tree read only when the Project has no Current Chapter and has an open Author Action.
 
+## The Page
+
+- The ⋯ of the manuscript and ⌘Z work in a Project with no Chapter. The page sends the frontier of its last tree read, and after each answer it reads the Project again.
+- A command of the tree and an Undo wait for each other, and each press of ⌘Z counts, as in ADR 0152. When a Chapter opens, the presses that wait go away.
+- After an Undo with no answer, the page reads the Project. Another frontier shows that the Server did the Undo, so there is no sentence. With the same frontier, the sentence of an Undo that changed nothing shows, and the next press sends the same command with the same idempotency key.
+
 ## What the Two Fields Protect
 
 | Field | It protects | Why a command of the tree does not need it |

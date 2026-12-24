@@ -111,7 +111,9 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * tree command gives the next tree revision.
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
- * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
+ * gives `requires_reconfirmation`. The responses of the next `lostUndo` Undos of `undoEdits` do not arrive. A repeat
+ * with the same idempotency key gets the response of the first one. With no Chapter, the tree read has the Author Undo
+ * Frontier, and only then an Undo with no Editor Session applies (ADR 0155). A name in `refuse` of an Undo, the Activity read, the Project read, the Editor Session read, or the Command
  * Challenge has no answer. `search` has the matches of each search of the manuscript scope.
  * With `sessionBases`, the fake keeps one base and one identity for each Editor Session, as the Server does: a creation
  * gives a new identity on the Current Chapter, and an applied Author Edit or switch moves only the base of its own Editor Session
@@ -148,6 +150,8 @@ export function arrivalServer() {
   let editDigest: ReturnType<typeof requireDigestValue> | undefined;
   // The response of each applied switch, by its idempotency key.
   const switchReplies = new Map<string, unknown>();
+  // The response of each Undo with no Editor Session, by its idempotency key.
+  const undoReplies = new Map<string, Response>();
   const server = { requests: [] as string[], unexpected: [] as string[], texts, refuse: new Set<string>(),
     activity: [] as ProjectActivityEvent[], assistance: false, undo: false, undoAnswer: undefined as unknown,
     editKeys, lists: {} as Record<string, string>,
@@ -174,6 +178,7 @@ export function arrivalServer() {
       return state;
     },
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
+    lostUndo: 0, undoKeys: [] as string[], undoInputs: [] as Record<string, unknown>[],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
     deleted: false,
@@ -328,7 +333,7 @@ export function arrivalServer() {
   };
   // With `emptyAfterSwitch`, the Project becomes empty after the response of the switch.
   let empty = false;
-  const open = () => empty ? { kind: "empty" as const }
+  const open = () => empty || Object.keys(texts).length === 0 ? { kind: "empty" as const }
     : { kind: "current_chapter" as const, current_chapter_id: current };
   const answer = async (name: string, init: RequestInit | undefined): Promise<Response> => {
     if (name === "GET /api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
@@ -389,6 +394,8 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope, tree_revision: String(treeRevision),
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
+        ...open().kind === "empty" && server.undoEdits && actions.length > 0
+          ? { author_undo_frontier_sequence: actions.at(-1)!.sequence } : {},
         volumes: [{ volume_id: VOLUME, title: server.volumeTitle, order: "1", chapters: Object.keys(texts)
           .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) })) },
         ...server.laterVolumes.map(({ id, title }, index) => ({ volume_id: id, title, order: String(index + 2),
@@ -430,6 +437,10 @@ export function arrivalServer() {
         undo_latest_author_action_input: { expected_author_undo_frontier_sequence: string } };
       const action = actions.at(-1)!;
       const latest = actions.at(-1)?.sequence ?? null;
+      if (open().kind !== "empty" && !("editor_session_id" in request.undo_latest_author_action_input)) {
+        return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() }, receipt: {
+          ...undoFixture.receipt, result: "refused" }, effect: { kind: "unavailable", reason: "editor_session_required" } });
+      }
       if (request.undo_latest_author_action_input.expected_author_undo_frontier_sequence !== latest) {
         return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
           receipt: { ...undoFixture.receipt, result: "conflicted", authoritative_revision_ids: [], authoritative_commit_ids: [] },
@@ -710,6 +721,8 @@ export function arrivalServer() {
       if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
       const author_action_sequence = treeAction();
       const created = texts[CHAPTER_D] === undefined ? CHAPTER_D : CHAPTER_E;
+      // The first Chapter of a Project becomes its Current Chapter.
+      if (open().kind === "empty") current = created;
       texts[created] = { revision: uuidV7(crypto), title, body: "" };
       treeRevision += 1;
       return jsonResponse({ receipt: { ...createChapterFixture.receipt, author_action_sequence },
@@ -837,7 +850,20 @@ export function arrivalServer() {
       throw new TypeError("Failed to fetch");
     }
     const lostEdit = name === AUTHOR_EDITS && server.reconfirmEdits;
-    const response = lostEdit ? undefined : await answer(name, init);
+    const undoKey = name !== UNDO ? undefined : requestHeaders(init).get("idempotency-key") ?? "";
+    if (undoKey !== undefined) {
+      server.undoKeys.push(undoKey);
+      server.undoInputs.push((JSON.parse(String(init?.body)) as { undo_latest_author_action_input: Record<string, unknown> })
+        .undo_latest_author_action_input);
+      if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
+    }
+    const undone = undoKey === undefined ? undefined : undoReplies.get(undoKey);
+    const response = lostEdit ? undefined : undone?.clone() ?? await answer(name, init);
+    if (undoKey !== undefined && response !== undefined) undoReplies.set(undoKey, response.clone());
+    if (undoKey !== undefined && server.lostUndo > 0) {
+      server.lostUndo -= 1;
+      throw new TypeError("Failed to fetch");
+    }
     if (name === SWITCH && server.lostSwitch > 0) {
       server.lostSwitch -= 1;
       throw new TypeError("Failed to fetch");
@@ -993,7 +1019,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
       fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
     view = mountStage1View(lastLoad.root, { ...lastLoad, writingTimers, searchTimers });
     root = lastLoad.root;
-    await expect.poll(() => root.querySelector("[data-save-state]")).not.toBeNull();
+    await expect.poll(() => root.querySelector("[data-save-state], .no-chapter-line")).not.toBeNull();
   };
   /** The button of a Chapter in the tree. While the matches of a search hide the tree, the author cannot reach it. */
   const button = (chapterId: string) => {

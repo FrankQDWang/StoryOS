@@ -5,13 +5,14 @@ import { Menu } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol, RedoSymbol, UndoSymbol } from "./ui-symbols.tsx";
 
-/** What the editor of the shown Chapter gives to a control outside it. */
+/** What the editor of the shown Chapter, or a Project with no Chapter, gives to a control outside it. */
 export interface HistoryControls {
   /** True when a press of the key of `move` now changes something, or shows a sentence. */
   can(move: HistoryMove): boolean;
   /** Does what one press of the key of `move` does. */
   run(move: HistoryMove): void;
-  focus(): void;
+  /** Gives the focus to the editor. A Project with no Chapter has none. */
+  focus?(): void;
 }
 
 /** The ⋯ of the manuscript: 撤销 and 重做. Another row needs a decision of the author. */
@@ -45,7 +46,10 @@ export function ManuscriptMore({ controls }: { controls: RefObject<HistoryContro
         return { x: box?.right ?? 0, y: (box?.bottom ?? 0) + 4, width: 172, edge: "right", side: "below" };
       }}
       // After a choice the author types on, so the editor gets the focus with its caret.
-      focusBack={() => { if (chosen.current) controls.current?.focus(); else control.current?.focus(); }}
+      focusBack={() => {
+        if (chosen.current && controls.current?.focus !== undefined) controls.current.focus();
+        else control.current?.focus();
+      }}
       groups={[{ rows: [row("undo", "撤销", "⌘Z", <UndoSymbol />), row("redo", "重做", "⇧⌘Z", <RedoSymbol />)] }]} />}
   </>;
 }
