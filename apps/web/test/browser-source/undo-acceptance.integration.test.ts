@@ -160,6 +160,33 @@ it("sends no undo when the Server does not apply the 接受 that ⌘Z took back"
   expect(count(workspace, UNDO)).toBe(0);
 });
 
+it("ends the undo of a 接受 that did not go out, and the next 接受 stays", async () => {
+  const workspace = await start();
+  const { server } = workspace;
+  // A letter in the candidate gives it a new Revision, so the decision reads its Proposal before its command.
+  const reads: (() => void)[] = [];
+  let waits = true;
+  reroute(server, PROPOSAL_READ, (before, init) => waits
+    ? new Promise((resolve) => { reads.push(() => { resolve(jsonResponse({ schema_id: "storyos.problem.v1",
+      code: "resource_unavailable", message: "No." }, 404)); }); }) : before(init));
+  await userEvent.click(document.querySelector(".block-proposal-text")!);
+  await userEvent.keyboard("{End}y");
+  await expect.poll(() => [count(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
+  await click("[data-proposal-accept]");
+  await expect.poll(() => document.querySelector("[data-accepted-text]")?.textContent).toBe("First new.y");
+  await undo();
+  await expect.poll(() => buttons()).toEqual(WAITING);
+  await expect.poll(() => reads.length).toBeGreaterThan(1);
+  waits = false;
+  for (const release of reads) release();
+  await expect.poll(() => document.body.textContent).toContain("本次请求未能执行。");
+  await accepted(workspace, "First new.y\nSecond\nThird");
+  await end(2);
+  await userEvent.keyboard("s");
+  await expect.poll(() => [serverText(workspace), workspace.saveState()]).toEqual(["First new.y\nSecond\nThirds", "saved"]);
+  expect([count(workspace, ROUTES.accept), count(workspace, UNDO)]).toEqual([1, 0]);
+});
+
 it("ends the undo of a 接受 whose result is not known, and the retry gives the accepted text", async () => {
   const workspace = await start();
   let lost = true;
