@@ -281,8 +281,8 @@ it("ends the press when 拒绝 has no known result, and ⌘Z after 重试拒绝 
 
 it("gives a card with 撤回 back with no 接受 after 重试拒绝", async () => {
   const workspace = await start({ ...ONE, ...RECOVERY });
-  const before = buttons();
-  expect(before.map(([name]) => name)).toEqual(["拒绝", "撤回", "复制"]);
+  const before = [["拒绝", false], ["撤回", false], ["复制", false]];
+  await expect.poll(buttons).toEqual(before);
   let lost = true;
   reroute(workspace.server, ROUTES.reject, (answer, init) => lost ? lostAnswer() : answer(init));
   await click("[data-proposal-reject]");
