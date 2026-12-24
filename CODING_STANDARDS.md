@@ -111,6 +111,35 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 - Regenerate it with the StoryOS-owned command, classify its diff separately from hand-written lines, and review the generated diff for drift.
 - Describe a public operation as one row of the operation table `OPERATION_TABLE` in `storyos-contracts` ([ADR 0081](docs/adr/0081-generate-the-contract-artifacts-from-one-operation-table.md)). Put only the hand fields in the row. Do not write OpenAPI, JSON Schema, TypeScript, or fixture code for one operation.
 
+## Complexity
+
+The default: a request reads the source directly, does its work in the request, and keeps state only in the source. For the Web Client the source is the Server. For the Server it is PostgreSQL, the provider, or the deployment file. Remove first at run time: each new runtime component, also a correct one, brings the four questions below, and components combine.
+
+Examine each part of a change by layer. A part in more than one layer passes each of them.
+
+| Layer | Examples | Rule |
+|---|---|---|
+| Code | More types, a wrapper, a local abstraction | Permitted. The cost stays in the module, and a later change is cheap. |
+| Architecture | A general framework, a new layer, a new configuration option | Name two places in this change that use it now. |
+| Run time | A thing with its own state or its own time of execution: a copy of data (a cache, a kept result, a kept copy of a Chapter or of a read), an asynchronous task, a timer, a queue, state that tabs or Server instances share, a setting that changes during operation | A row in the runtime component table. |
+
+A new thing in a present database, store, or scheduler is also a new runtime component. Only the use of a present ability with no new data and no new task is "the present state is sufficient". Data that the product must keep and whose source is StoryOS, such as a Revision or the Local Edit Journal, is not a copy. In the Web Client, state that only one part has and only that part shows is code, not a runtime component.
+
+The runtime component table is in the pull request body, and in the plan when the ticket has one. A change with no new runtime component says so in one line: `Runtime components: none`. Each row has:
+
+1. The component and its module.
+2. The reason, one of three: the product step needs it (a save after an idle time); a required number (a delay, a quantity, reliability); a limit of the source (a rate limit of the provider, the connection limit of the pooler). The reason names a criterion, an ADR, a decision of the author, or a measurement.
+3. The difference from the default: the value without the component, measured or estimated, and where it comes from. Necessary when the reason is a number.
+4. Four answers, along its flow with what is before and after it:
+   - What happens when its state and the source disagree.
+   - How it recovers after a failure.
+   - The order of install and rollback.
+   - How to tell a fault in this component from a fault before or after it.
+
+A reason is verified or is a decision of the author. With only an estimate, use the default. When the executor thinks that the component is necessary, it asks the coordinator, and a question about the product or a number goes to the author.
+
+This section is for a component that a change adds. A component from before 2026-12-24 needs no table.
+
 ## Change size
 
 - Count only the added lines. Deleted lines and mechanical changes, for example a generated artifact, do not count.
