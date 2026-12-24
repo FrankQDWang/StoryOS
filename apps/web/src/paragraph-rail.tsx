@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 
@@ -11,6 +11,11 @@ const READING_LINE = 120;
 const SCROLL_SHOWN_MS = 700;
 
 type Entry = ShownBlock;
+
+/** The open card of the rail, with its scroll place, or `undefined` while it is closed. */
+export type RailCardPlace = { current: { top?: number } | undefined };
+/** The page keeps the card of a Chapter here, so it stays when the editor part starts again (#2599). */
+export const RailCard = createContext<RailCardPlace | undefined>(undefined);
 
 /**
  * Each paragraph and small heading that the page shows with text, also the paragraphs of an Acceptance from its click
@@ -51,7 +56,13 @@ function currentEntry(editor: Editor, entries: readonly Entry[], panel: HTMLElem
 export function ParagraphRail({ editor }: { editor: Editor }) {
   const [entries, setEntries] = useState(() => entriesOf(editor.state));
   const [current, setCurrent] = useState(0);
-  const [open, setOpen] = useState(false);
+  const own = useRef<{ top?: number }>(undefined);
+  const place = useContext(RailCard) ?? own;
+  const [open, setOpen] = useState(() => place.current !== undefined);
+  const show = (next: boolean) => {
+    place.current = next ? place.current ?? {} : undefined;
+    setOpen(next);
+  };
   const rail = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const panelOf = () => rail.current?.closest<HTMLElement>(".editor-panel") ?? null;
@@ -95,10 +106,24 @@ export function ParagraphRail({ editor }: { editor: Editor }) {
   }, [editor]);
 
   useLayoutEffect(() => {
+    if (card.current !== null && place.current?.top !== undefined) {
+      card.current.scrollTop = place.current.top;
+      return;
+    }
     const row = card.current?.querySelector<HTMLElement>("[aria-current]");
     if (card.current !== null && row !== null && row !== undefined) {
       card.current.scrollTop = row.offsetTop - card.current.clientHeight / 2;
     }
+  }, [open]);
+
+  // The pointer can leave the card while a new rail replaces the earlier one. The new one then gets no leave.
+  useEffect(() => {
+    if (!open) return undefined;
+    const over = (event: MouseEvent) => {
+      if (event.target instanceof Node && rail.current?.contains(event.target) !== true) show(false);
+    };
+    document.addEventListener("mouseover", over);
+    return () => { document.removeEventListener("mouseover", over); };
   }, [open]);
 
   const go = (entry: Entry) => {
@@ -116,12 +141,13 @@ export function ParagraphRail({ editor }: { editor: Editor }) {
   return (
     <div className="paragraph-rail" ref={rail} data-paragraph-rail="">
       {lines.length === 0 ? null : <div className="paragraph-rail-place"
-        onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+        onMouseEnter={() => show(true)} onMouseLeave={() => show(false)}>
         <div className="paragraph-rail-lines" aria-hidden="true">
           {lines.map((index) => <span key={index} data-heading={entries[index]!.heading || undefined}
             data-current={index === currentLine || undefined} />)}
         </div>
-        {open ? <div className="paragraph-rail-card soft-edge" ref={card} data-paragraph-rail-card="">
+        {open ? <div className="paragraph-rail-card soft-edge" ref={card} data-paragraph-rail-card=""
+          onScroll={(event) => { if (place.current !== undefined) place.current.top = event.currentTarget.scrollTop; }}>
           {entries.map((entry, index) => <button key={`${entry.position}:${entry.part}`} type="button"
             data-heading={entry.heading || undefined} aria-current={index === current ? "location" : undefined}
             onClick={() => go(entry)}>{entry.text}</button>)}
