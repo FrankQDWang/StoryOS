@@ -43,7 +43,7 @@ const WORKSPACE = { partition: { project_scope: { owner_user_id: OWNER, project_
   session: { base_snapshot: { chapter_id: CHAPTER } } };
 
 const PARTS = [OPERATION, { ...OPERATION, operation_id: "018f0000-0000-7001-8000-000000256101",
-  manuscript_block_id: SECOND }];
+  manuscript_block_id: SECOND, base_text: "Second" }];
 const CARDS = {
   "one candidate": {},
   "two candidates": { bundle_policy: "independent", operations: PARTS },
@@ -109,6 +109,19 @@ it.each(["one candidate", "two candidates", "an atomic Proposal", "a part with n
     expect(before).toMatchObject({ count: ["two candidates", "an atomic Proposal"].includes(card) ? 2 : 1 });
     expect(shown).toEqual([{ ...before, note: false }]);
   });
+
+it("shows the note only on the card whose paragraph has another text than in the base", async () => {
+  const workspace = await withCards("two candidates", (server) => {
+    const blocks = blocksOf("Base");
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: [blocks[0]!, { ...blocks[1]!, text: "Second now" }, blocks[2]!],
+      body: "Base\nSecond now\nThird" };
+  });
+  await typeLetter(workspace);
+  await expect.poll(workspace.saveState).toBe("saved");
+  await expect.poll(() => [...document.querySelectorAll(EARLIER_BASE)]
+    .map((note) => note.closest("[data-proposal-operation-id]")?.getAttribute("data-proposal-operation-id")))
+    .toEqual([PARTS[1]!.operation_id]);
+});
 
 it.each([
   ["Enter", () => userEvent.keyboard("{Enter}")],
