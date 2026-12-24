@@ -1033,3 +1033,20 @@ fn the_first_line_edit_is_refused_for_a_small_heading_and_an_unknown_block() {
         TransitionOutcome::NoEffect(AuthorEditNoEffect::ContentUnchanged)
     );
 }
+
+#[test]
+fn an_edit_of_a_removed_chapter_is_refused_only_at_its_head() {
+    let refused = Some(AuthorEditRefusal::TargetMismatch);
+    for (chapter_removed, expected, refusal) in [
+        (true, "head", refused),
+        (true, "earlier", None),
+        (false, "head", None),
+        (false, "earlier", None),
+    ] {
+        assert_eq!(
+            removed_chapter_refusal(chapter_removed, expected, "head"),
+            refusal,
+            "{chapter_removed} {expected}"
+        );
+    }
+}

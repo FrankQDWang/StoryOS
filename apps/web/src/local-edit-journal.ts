@@ -497,6 +497,8 @@ export async function validatePayloadChains(
   workspace: EditorWorkspace,
   records: JournalIntentRecord[],
   payloadChains: JournalPayloadChain[],
+  /** Tells if local recovery has the text of the record. A later run does not continue such a text. */
+  closed: (record: JournalIntentRecord) => boolean = () => false,
 ) {
   const recordsByChain = new Map<string, JournalIntentRecord[]>();
   for (const record of records) {
@@ -548,7 +550,7 @@ export async function validatePayloadChains(
     if (proposalTarget !== undefined) {
       // The checkpoint of a candidate run that follows a group is the candidate text before the run.
       const runFirst = chainRecords[0]!;
-      const prior = records.filter((record) => record.local_intent_sequence < runFirst.local_intent_sequence
+      const prior = records.filter((record) => record.local_intent_sequence < runFirst.local_intent_sequence && !closed(record)
         && record.proposal_target?.proposal_id === proposalTarget.proposal_id
         && record.proposal_target.operation_id === proposalTarget.operation_id).at(-1);
       const before = prior === undefined ? undefined : bodyBySequence.get(prior.local_intent_sequence);
@@ -567,7 +569,7 @@ export async function validatePayloadChains(
     } else if (chainRecords[0]!.follows_submission_group !== undefined) {
       // The checkpoint of a run that follows a group is the text before the run.
       const runFirst = chainRecords[0]!.local_intent_sequence;
-      const prior = records.filter((record) => record.local_intent_sequence < runFirst
+      const prior = records.filter((record) => record.local_intent_sequence < runFirst && !closed(record)
         && record.proposal_target === undefined).at(-1);
       const before = prior === undefined ? undefined : blocksBySequence.get(prior.local_intent_sequence);
       if (before !== undefined && !manuscriptBlocksEqual(before, checkpointBlocks)
@@ -794,13 +796,11 @@ export async function validateJournalSnapshot(
     && JSON.stringify(activeBase) !== JSON.stringify(workspace.session.base_snapshot)) {
     throw new Error("Local Edit Journal active base is corrupt");
   }
-  const { bodyBySequence, blocksBySequence } = await validatePayloadChains(
-    workspace, records, payloadChains,
-  );
   const kept = retainedRecoverySequences(snapshot);
-  const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary,
-    (record) => closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence)
-      || kept.has(record.local_intent_sequence));
+  const closed = (record: JournalIntentRecord) =>
+    closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence) || kept.has(record.local_intent_sequence);
+  const { bodyBySequence, blocksBySequence } = await validatePayloadChains(workspace, records, payloadChains, closed);
+  const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary, closed);
   const pendingRecords = records.filter((record) => !covered.has(record.local_intent_sequence)
     && record.follows_submission_group === undefined);
   // Each run of records that follow a group is one later group.

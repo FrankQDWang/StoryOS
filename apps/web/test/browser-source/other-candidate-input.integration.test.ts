@@ -2,8 +2,9 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, P, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHALLENGE, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
 import { ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, TWO, suggest, useDecisionPage, type Inspect, type Server } from "./decision-page.ts";
+import { receiptOf } from "./decision-page-fake.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2597: the save of one candidate does not stop the input in another open candidate.
@@ -24,6 +25,8 @@ function otherProposal(server: Server) {
   server.routes.set(`GET ${P}/proposals/${P2}`, async () => {
     const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
     return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, revision_id: revision(), candidate_text: text,
+      operation_id: operation, manuscript_block_id: THIRD,
+      validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(revision()) },
       operations: [{ ...OTHER_PART, operation_id: operation, manuscript_block_id: THIRD, base_text: "Third", candidate_text: text }] } });
   });
   const own = server.candidateEdit!;
@@ -86,7 +89,24 @@ it("keeps the letters in the second part over a reload when the save of the firs
   workspace.server.release(CHALLENGE);
   await expect.poll(workspace.footer).toBe("需要处理");
   expect(texts()).toEqual(["First new.a", "Second new.bc"]);
+  await expect.poll(asksToStay).toBe(false);
   workspace.server.refuse.delete(CHALLENGE);
   await workspace.reload();
   await saves(workspace, ["First new.a", "Second new.bc"]);
+});
+
+it("takes input in a candidate whose earlier text the author kept, after a save of the other candidate", async () => {
+  const workspace = await open("another part");
+  workspace.server.reconfirmEdits = true;
+  await typeIn(0, "a");
+  await expect.poll(() => document.querySelector("[data-local-recovery-continue]")).not.toBeNull();
+  workspace.server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+  await expect.poll(() => [texts(), workspace.saveState()]).toEqual([["First new.", "Second new."], "saved"]);
+  workspace.server.hold(AUTHOR_EDITS);
+  await typeIn(1, "b");
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await typeIn(0, "c");
+  expect(texts()).toEqual(["First new.c", "Second new.b"]);
+  await saves(workspace, ["First new.c", "Second new.b"]);
 });

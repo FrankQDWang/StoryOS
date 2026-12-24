@@ -547,7 +547,39 @@ it("writes the input that waits in memory to the Journal at a settled step (#259
   session.writing.close();
   await session.reply(async () => { throw new TypeError("Failed to fetch"); });
   expect([await quiet, session.writing.hasIncompleteInput()])
-    .toEqual([{ kind: "refused", reason: "unsettled_input" }, false]);
+    .toEqual([{ kind: "refused", reason: "journal_unavailable" }, false]);
+  await session.close();
+});
+
+it("runs no settled step after the close of the editor (#2591)", async () => {
+  const session = await openWriting();
+  const quiet = session.writing.runAfterQuiesce("settled", async () => "ran");
+  session.writing.close();
+  expect(await quiet).toEqual({ kind: "refused", reason: "journal_unavailable" });
+  await session.close();
+});
+
+it("ends a settled step when a save stopped the editor and input stays in memory (#2591)", async () => {
+  const session = await openWriting();
+  session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
+  await session.waitTimer(250);
+  session.fire(250);
+  await session.sentCount(1);
+  // The Journal has the answer, and the next step of the save fails. A letter and a paste wait behind that step.
+  const { database } = session.workspace;
+  const transaction = database.transaction.bind(database);
+  database.transaction = ((stores, mode, options) => {
+    if (mode !== "readwrite" || ![stores].flat().includes("partitions")) return transaction(stores, mode, options);
+    database.transaction = transaction;
+    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
+    session.writing.capture(SECOND_APPEND_EDIT, "paste", [{ manuscript_block_id: BLOCK, text: "Base!?" }]);
+    throw new DOMException("The Journal did not answer", "UnknownError");
+  }) as IDBDatabase["transaction"];
+  await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+  await expect.poll(() => session.failures.length).toBe(1);
+  await session.writing.whenIdle();
+  expect({ held: session.writing.hasIncompleteInput(), quiet: await session.writing.runAfterQuiesce("settled", async () => "ran") })
+    .toEqual({ held: true, quiet: { kind: "refused", reason: "journal_unavailable" } });
   await session.close();
 });
 

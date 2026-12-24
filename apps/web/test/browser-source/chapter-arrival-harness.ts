@@ -968,6 +968,12 @@ export function useArrivalWorkspace() {
   beforeEach(() => { undoClock.now = () => authorTime; });
   afterEach(() => { undoClock.now = now; });
 }
+/** True while the page asks the author before it leaves, because input is not in the Journal. */
+export const asksToStay = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  globalThis.dispatchEvent(event);
+  return event.defaultPrevented;
+};
 let authorTime = 0;
 /** The author waits this time before the next input. The default is a pause that ends an undo step. */
 export const authorWaits = (milliseconds = 501) => { authorTime += milliseconds; };

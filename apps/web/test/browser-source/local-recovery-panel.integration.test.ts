@@ -71,13 +71,20 @@ it.each([["multi_block", "no"], ["candidate", "no"], ["multi_block", "later"], [
     }
     const texts = () => [...host.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent);
     let continued = false;
-    const render = async () => act(async () => root.render(createElement(LocalRecoveryPanel, { workspace, refreshKey: "0", onContinue: async () => { continued = true; } })));
+    // The last input from before the stop can still be on its way to the Journal.
+    let written!: () => void;
+    const inputWritten = new Promise<void>((resolve) => { written = resolve; });
+    const render = async () => act(async () => root.render(createElement(LocalRecoveryPanel, { workspace, refreshKey: "0",
+      inputWritten: () => inputWritten, onContinue: async () => { continued = true; } })));
     await render();
     await expect.poll(texts).toEqual([completeText, ...otherTexts]);
     expect(host.textContent).toContain("服务器无法恢复原写入请求");
     await act(async () => host.querySelector<HTMLButtonElement>("[data-local-recovery-copy]")!.click());
     expect(clipboard).toHaveBeenCalledWith(completeText); expect(posts).toBe(1);
     await act(async () => host.querySelector<HTMLButtonElement>("[data-local-recovery-continue]")!.click());
+    for (let task = 0; task < 20; task += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect((await readJournalSnapshot(workspace)).localRecovery).toEqual([]);
+    written();
     await expect.poll(() => continued).toBe(true);
     const retained = await readLocalRecovery(workspace);
     expect(retained[0]?.text).toBe(completeText);
@@ -90,6 +97,11 @@ it.each([["multi_block", "no"], ["candidate", "no"], ["multi_block", "later"], [
     await expect.poll(texts).toEqual([completeText, ...otherTexts]);
     expect(host.querySelector("[data-local-recovery-continue]")).toBeNull();
     expect(await readLocalRecovery(workspace)).toEqual(retained);
+    const kept = await readJournalSnapshot(workspace);
+    for (const records of [undefined, []]) {
+      await expect(validateJournalSnapshot(workspace, { ...kept, localRecovery: kept.localRecovery!.map((item) => ({ ...item, records })) as never }))
+        .rejects.toThrow("Local recovery record is corrupt");
+    }
     expect(workspace.openedProjection.body).toBe(kind === "candidate" ? "Base+" : "Base+\nSecond");
     expect(posts).toBe(1);
   } finally {

@@ -1463,7 +1463,7 @@ it("retains the text of a taken Session whose base on the Server is on another C
 });
 
 // The fallback of a take-over opens the Project as a load with no take-over does: the last Chapter went in another tab,
-// so the Project read again is empty.
+// so the Project read again is empty. No editor can show the text of the closed tab, so it goes to local recovery (#2606).
 it("opens the empty Project when a take-over does not open and the Project has no Chapter now", async () => {
   const server = fakeServer();
   await closeDuringSave(server, "edit");
@@ -1476,9 +1476,9 @@ it("opens the empty Project when a take-over does not open and the Project has n
   const { databases, openSpy } = trackOpens();
   try {
     const { state } = await load(server);
-    expect({ state: state.kind, marks: await marks(), held: (await navigator.locks.query()).held?.map(
-      (lock) => lock.name), unexpected: server.unexpected }).toEqual({ state: "empty-project-ready", marks: {},
-      held: [], unexpected: [] });
+    expect({ state: state.kind, marks: await marks(), retained: await retained(), held: (await navigator.locks.query()).held?.map(
+      (lock) => lock.name), unexpected: server.unexpected }).toEqual({ state: "empty-project-ready",
+      marks: { [SESSION]: "scanned" }, retained: [RETAINED_TEXT], held: [], unexpected: [] });
   } finally {
     closeTrackedDatabases(databases);
     openSpy.mockRestore();

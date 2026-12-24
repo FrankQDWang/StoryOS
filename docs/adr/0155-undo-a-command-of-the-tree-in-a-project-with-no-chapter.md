@@ -30,7 +30,7 @@ The author deleted the only Chapter of a Project, and ⌘Z could not bring it ba
 
 The binding of the Client Session, the Command Challenge, and the idempotency key stay the same for the two forms.
 
-No order of a record changes, and an Author Undo has no record in the Local Edit Journal. One state stays open. Another tab can have a save on its way when the author deletes the only Chapter. When the Server applies that save after the delete, it is the latest action, each Undo gives `wrong_target_head`, and the delete cannot be reached. Issue #2606 owns this state.
+No order of a record changes, and an Author Undo has no record in the Local Edit Journal. One state stays open. Another tab can have a save on its way when the author deletes the only Chapter. When the Server applies that save after the delete, it is the latest action, each Undo gives `wrong_target_head`, and the delete cannot be reached. Issue #2606 closed this state: the Server refuses such a save.
 
 ## Considered Options
 

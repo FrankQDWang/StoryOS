@@ -30,13 +30,15 @@ it.each(CONTROLS.flatMap((control) => [[control, "the only Chapter"], [control, 
     expect(server.requests.filter((name) => name === ROUTES[control]).length).toBe(1);
   });
 
-it("keeps the text of a late save of a candidate in a deleted Chapter", async () => {
+// With a save of another tab before the delete, the Server answers with the conflict of an earlier base.
+it.each(["the same", "a later"])("keeps the text of a late save of a candidate in a deleted Chapter at %s Head", async (head) => {
   const workspace = await open(ONE);
   const { server } = workspace;
   server.hold(AUTHOR_EDITS);
   await userEvent.click(document.querySelector(".block-proposal-text")!);
   await userEvent.keyboard("{End}!");
   await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  if (head === "a later") server.editElsewhere(CHAPTER);
   server.deleteElsewhere(CHAPTER);
   server.release(AUTHOR_EDITS);
   await expect.poll(page).toMatchObject({ title: expect.stringContaining("Beta"), cards: 0, attention: false });

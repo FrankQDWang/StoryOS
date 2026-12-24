@@ -142,7 +142,10 @@ export function suggest(server: Server, fields: object) {
       if (!replies.has(key)) {
         const reply = await decided(String(init?.body), key);
         if (reply instanceof Response) return reply;
-        replies.set(key, reply);
+        // The Project of the answer is on the Chapter that is current after the command, or on none.
+        const open = Object.keys(server.texts).length === 0 ? { kind: "empty" }
+          : { kind: "current_chapter", current_chapter_id: server.currentChapter() };
+        replies.set(key, { ...reply, project: { ...(reply as { project: object }).project, open } });
       }
       return jsonResponse(replies.get(key)!);
     });

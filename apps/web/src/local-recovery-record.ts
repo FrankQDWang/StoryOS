@@ -139,7 +139,7 @@ export function validateRecoveryDispositions(snapshot: ValidatedJournalSnapshot)
   const seen = new Set<string>();
   for (const material of snapshot.localRecovery ?? []) {
     const group = snapshot.groups.find((item) => item.journal_submission_group_id === material.group?.journal_submission_group_id);
-    const expected = group && recoveryMaterial(snapshot, group, material.records?.at(-1)?.local_intent_sequence);
+    const expected = group && recoveryMaterial(snapshot, group, material.records.at(-1)!.local_intent_sequence);
     if (material.format_version !== 1 || !group || group.settlement.kind !== "outcome_query_requires_reconfirmation"
       || material.disposition !== "retained_for_manual_reentry" || seen.has(group.journal_submission_group_id)
       || !equal({ ...material, disposition: "awaiting_author_choice" }, { ...expected })) {
@@ -150,7 +150,14 @@ export function validateRecoveryDispositions(snapshot: ValidatedJournalSnapshot)
 }
 
 export function retainedRecoverySequences(snapshot: Pick<JournalSnapshot, "localRecovery">): Set<number> {
-  return new Set((snapshot.localRecovery ?? []).flatMap((item) => item.records.map((record) => record.local_intent_sequence)));
+  return new Set((snapshot.localRecovery ?? []).flatMap((item) => {
+    // The records have those of the group.
+    if (!Array.isArray(item.records)
+      || (item.records.at(-1)?.local_intent_sequence ?? 0) < (item.group?.covered_sequence_range?.last ?? Infinity)) {
+      throw new Error("Local recovery record is corrupt");
+    }
+    return item.records.map((record) => record.local_intent_sequence);
+  }));
 }
 
 const sameCandidate = (left: Target, right: Target) => left?.proposal_id === right?.proposal_id
@@ -161,8 +168,7 @@ type Target = { proposal_id: string; operation_id: string } | null | undefined;
  * The material of `group`, with each record up to `through` that follows it: of a row that the author did not keep yet,
  * each record that no other group covers.
  */
-export function recoveryMaterial(snapshot: Pick<ValidatedJournalSnapshot, "records" | "groups" | "payloadChains"
-  | "bodyBySequence" | "blocksBySequence">, group: JournalSubmissionGroup, through = Infinity): LocalRecoveryMaterial {
+export function recoveryMaterial(snapshot: ValidatedJournalSnapshot, group: JournalSubmissionGroup, through = Infinity): LocalRecoveryMaterial {
   const covered = new Set(snapshot.groups.flatMap((item) => item === group ? []
     : item.ordered_coverage.map((coverage) => coverage.local_intent_sequence)));
   const { first, last } = group.covered_sequence_range;

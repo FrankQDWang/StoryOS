@@ -779,7 +779,7 @@ function ProjectEditorView({
       }
       // No Editor Session opens in a Project with no Chapter, so this part keeps the text of the removed one (#2606).
       if (next.kind === "empty-project-ready" && state.editor.kind === "editor-ready") {
-        await closeRemovedChapterWork(state.editor, async () => next.tree, undefined, true).catch(() => false);
+        await closeRemovedChapterWork(state.editor, { readTree: async () => next.tree, own: { shown } }).catch(() => false);
       }
       sentenceStore.current = undoSentenceRef.current;
       // The input of this editor part ended, so a new one starts, also when the base did not move (#2562).
@@ -815,12 +815,13 @@ function ProjectEditorView({
   // check also uses it.
   useEffect(() => {
     if (writing === undefined) return undefined;
+    let open = true;
     const front = () => {
       const kept = keptRef.current;
       if (document.visibilityState === "visible" && kept !== undefined) {
         keptRef.current = undefined;
         void readCurrentChapter({ baseUrl, fetchImpl } as StoryOSQueryOptions, state.project.project.project_id,
-          currentChapterId, state.project.project_scope.owner_user_id).then((read) => reopenWith(kept, read),
+          currentChapterId, state.project.project_scope.owner_user_id).then((read) => open ? reopenWith(kept, read) : undefined,
           () => { keptRef.current = kept; });
         return;
       }
@@ -828,7 +829,8 @@ function ProjectEditorView({
         || selectedChapterIdRef.current !== currentChapterId || frontReadRef.current !== undefined
         || catchingUpRef.current) return;
       // Input during the quiet step refuses it, so the check waits for the end of that input and its save, and runs
-      // again, with no limit: each wait is for the editor, not a timer. A tab that went to the background ends the
+      // again, with no limit: each wait is for the editor, not a timer. An editor that stopped, needs the author, or
+      // closed gives another refusal, and that ends the check (#2591). A tab that went to the background ends the
       // check, and its next return to the front starts a new one. A Revision that the tab installed during the read is
       // not earlier than the read, so that read starts no catch-up.
       const check = async () => {
@@ -854,12 +856,15 @@ function ProjectEditorView({
       frontReadRef.current = read;
       void read.then((chapter) => {
         frontReadRef.current = undefined;
-        if (chapter !== undefined && !structureInFlightRef.current) catchUp(chapter);
+        if (chapter !== undefined && open && !structureInFlightRef.current) catchUp(chapter);
       });
     };
     checkFrontRef.current = front;
     document.addEventListener("visibilitychange", front);
-    return () => { document.removeEventListener("visibilitychange", front); };
+    return () => {
+      open = false;
+      document.removeEventListener("visibilitychange", front);
+    };
   }, [writing]);
 
   // A read-only editor has no writing controller and no input to wait for.
@@ -1696,6 +1701,7 @@ function ProjectEditorView({
         workspace={state.editor}
         // The input from before the stop comes into the Journal after it, each with its projection (#2566).
         refreshKey={pending?.requires_local_reconfirmation === true ? pending : null}
+        inputWritten={async () => { await writing?.whenIdle(); }}
         onContinue={async () => {
           const next = await openControlledProject({ baseUrl,
             projectId: state.project.project.project_id, fetchImpl, cryptoImpl });

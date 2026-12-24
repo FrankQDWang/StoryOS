@@ -276,19 +276,20 @@ impl ProjectCommand for AuthorEdit<'_> {
             successor,
             proposal_context,
             candidate_text,
-        } = if row.get(/*idx*/ 2)
-            && command.expected_authoritative_revision_id == current_revision_id
-        {
-            // The target is not in the Project. The deletion of a Chapter keeps its Head, so another
-            // Head still gives the conflict of an earlier base.
-            ClassifiedAuthorEdit {
-                result: TransitionOutcome::Refused(storyos_core::AuthorEditRefusal::TargetMismatch),
+        } = match storyos_core::removed_chapter_refusal(
+            row.get(/*idx*/ 2),
+            &command.expected_authoritative_revision_id,
+            &current_revision_id,
+        ) {
+            Some(refusal) => ClassifiedAuthorEdit {
+                result: TransitionOutcome::Refused(refusal),
                 successor: None,
                 proposal_context: None,
                 candidate_text: None,
+            },
+            None => {
+                classify_author_edit(client, command, &current_revision_id, current_body).await?
             }
-        } else {
-            classify_author_edit(client, command, &current_revision_id, current_body).await?
         };
         let candidate = proposal_context.as_ref().zip(candidate_text);
         let disposition = match (command.compensated_source_sequence, &successor, &candidate) {

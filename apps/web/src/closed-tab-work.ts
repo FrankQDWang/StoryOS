@@ -61,7 +61,9 @@ const newerFirst = (a: { newest: string; partitionId: string }, b: { newest: str
   a.newest !== b.newest ? (a.newest < b.newest ? 1 : -1) : a.partitionId < b.partitionId ? 1 : -1;
 
 /** The options of a scan: the Current Chapter of the Project read of the load, and the revisions of this client. */
-type ScanOptions = { choose: boolean; chapterId?: string | undefined; revisions: ClientRevisions };
+type ScanOptions = { choose: boolean; chapterId?: string | undefined; revisions: ClientRevisions;
+  /** The Editor Session of this tab, which has no editor now. The scan examines it with no lock. */
+  own?: string | null | undefined };
 
 /** The Chapter of the base of the partition, from its stored Session. */
 async function baseChapter(database: IDBDatabase, partitionId: string): Promise<unknown> {
@@ -78,7 +80,7 @@ async function baseChapter(database: IDBDatabase, partitionId: string): Promise<
  * later load. The scan sends nothing.
  */
 export async function scanClosedTabs(database: IDBDatabase, cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number,
-  { choose, chapterId, revisions }: ScanOptions): Promise<TakeOver | undefined> {
+  { choose, chapterId, revisions, own }: ScanOptions): Promise<TakeOver | undefined> {
   const read = database.transaction(["partitions", "metadata"], "readonly");
   const [partitions, marked, version5] = await Promise.all([
     requestResult(read.objectStore("partitions").getAll()) as Promise<JournalPartition[]>,
@@ -91,7 +93,7 @@ export async function scanClosedTabs(database: IDBDatabase, cryptoImpl: Crypto, 
     for (const partition of partitions) {
       const sessionId = partition.editor_session_id;
       if (marked.has(partition.journal_partition_id) || version5.has(sessionId)) continue;
-      if (!ends.has(sessionId)) {
+      if (sessionId !== own && !ends.has(sessionId)) {
         const end = await lockSessionForScan(sessionId);
         if (end === undefined) continue;
         ends.set(sessionId, end);

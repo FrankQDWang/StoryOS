@@ -31,14 +31,17 @@ export function StoredRecoveryPanel({ scope, cryptoImpl }: { scope: StoredRecove
       void opened.then((database) => { database.close(); }, () => {});
     };
   }, [scope.owner_user_id, scope.project_id, cryptoImpl]);
-  return stored === undefined ? null : <LocalRecoveryPanel workspace={stored} refreshKey="" onContinue={async () => {}} />;
+  return stored === undefined ? null : <LocalRecoveryPanel workspace={stored} />;
 }
 
-export function LocalRecoveryPanel({ workspace, refreshKey, onContinue }: {
+export function LocalRecoveryPanel({ workspace, refreshKey, inputWritten, onContinue }: {
   workspace: EditorWorkspace | StoredRecovery;
   /** The panel reads the Journal again at each new value. */
-  refreshKey: unknown;
-  onContinue: () => Promise<void>;
+  refreshKey?: unknown;
+  /** Resolves when the input from before the stop is in the Journal. */
+  inputWritten?: () => Promise<void>;
+  /** The Project of a stored Journal has no row that waits for a choice of the author. */
+  onContinue?: () => Promise<void>;
 }) {
   const [materials, setMaterials] = useState<(LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText
     | OpenProposalText)[]>([]);
@@ -97,7 +100,8 @@ export function LocalRecoveryPanel({ workspace, refreshKey, onContinue }: {
           <p>继续后，编辑区显示当前服务器正文；上方未应用修改仍会保留，不会自动重试。请自行选择位置重新输入。</p>
           <button type="button" data-local-recovery-continue="" disabled={busy} onClick={() => {
             setBusy(true);
-            void retainLocalRecovery(workspace, material.group.journal_submission_group_id)
+            void (inputWritten?.() ?? Promise.resolve())
+              .then(() => retainLocalRecovery(workspace, material.group.journal_submission_group_id))
               .then(onContinue).catch(() => setFailure("无法继续编辑，恢复内容仍保留"))
               .finally(() => setBusy(false));
           }}>保留恢复内容并继续当前正文</button>

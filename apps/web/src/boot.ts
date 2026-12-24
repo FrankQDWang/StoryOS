@@ -21,7 +21,7 @@ import type {
   ProtocolBootState,
   StateDifference,
 } from "./editor-types.ts";
-import { startEditorWorkspace, type EditorWorkspaceOpening, type OtherChapter } from "./editor-session.ts";
+import { keepTextsWithNoChapter, startEditorWorkspace, type EditorWorkspaceOpening, type OtherChapter } from "./editor-session.ts";
 import { setOwnedCurrentChapter } from "./set-current-chapter.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import { startProjectReads, type ProjectReads } from "./project-reads.ts";
@@ -205,7 +205,7 @@ export async function reopenControlledProject(options: ReopenOptions):
     chapter: settle(options.chapter?.chapter.chapter_id === chapterId ? Promise.resolve(options.chapter)
       : readCurrentChapter(queryOptions, scope.project_id, chapterId, scope.owner_user_id)),
     opening: startEditorWorkspace({ baseUrl, project: opened.project, profile: opened.profile, fetchImpl,
-      indexedDBImpl, cryptoImpl, earlyChallenge: false }) };
+      indexedDBImpl, cryptoImpl, earlyChallenge: false, shown: options.shown }) };
   try {
     const read = await readSessionProject(queryOptions, scope.project_id);
     if (read === undefined) {
@@ -275,11 +275,13 @@ async function openProjectWorkspace(
         || treeView.tree_revision.length === 0
         || !Array.isArray(treeView?.volumes)) throw new Error("Manuscript tree Scope mismatch");
       const tree = treeValue as GetManuscriptTreeResponse;
+      // A reopen has a page that shows the text of this tab. A failure keeps the Journal for the next open.
+      await keepTextsWithNoChapter({ project, profile, indexedDBImpl, cryptoImpl, ownTab: early === undefined }).catch(() => {});
       return { kind: "empty-project-ready", profile, project, revision, tree };
     }
     // Only the first open of a page takes over a closed tab (ADR 0122). A reopen is of a page that has its editor.
     const opening = used?.opening ?? startEditorWorkspace({ baseUrl, project, profile, fetchImpl, indexedDBImpl,
-      cryptoImpl, takeOver });
+      cryptoImpl, takeOver, shown });
     let current: Promise<ReadResult<GetChapterResponse>> | undefined;
     const readCurrent = () =>
       current ??= settle(readCurrentChapter(queryOptions, projectId, open.current_chapter_id, ownerUserId));

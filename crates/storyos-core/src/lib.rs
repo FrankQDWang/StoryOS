@@ -281,7 +281,8 @@ pub use manuscript_payload::{
     ManuscriptPayload, StoredAuthorEditOutcome, StoredChapter, VERSIONED_PAYLOAD_FORMAT,
     VersionedTargetOwnership, apply_stored_author_edit, apply_versioned_author_edit,
     chapter_display_body, first_line_from_text, first_line_text, held_by_store,
-    parse_versioned_payload, stored_chapter, stored_chapter_payload, upgrade_legacy_manuscript,
+    parse_versioned_payload, removed_chapter_refusal, stored_chapter, stored_chapter_payload,
+    upgrade_legacy_manuscript,
 };
 pub use memory_capture::{
     CaptureAdmissionFacts, CaptureEnd, CaptureInputKind, CaptureReferences, CaptureRefusal,

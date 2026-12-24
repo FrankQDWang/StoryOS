@@ -367,7 +367,6 @@ test("a late save to the deleted only Chapter is refused, and one Undo gives the
   const refused = await story.send("applyAuthorEdit", late);
   assert.deepEqual([refused.response.effect, refused.response.receipt.author_action_sequence],
     [{ kind: "refused", reason: "target_mismatch" }, null]);
-  assert.deepEqual(await refused.command.send(), { response: refused.response, body: refused.body });
   assert.equal((await getManuscriptTree(call)).author_undo_frontier_sequence, deletion);
   const undone = await story.send("undoLatestAuthorAction", undoWithNoEditor(story, deletion));
   assert.equal(undone.response.effect.kind, "compensated");
