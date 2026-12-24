@@ -45,7 +45,11 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     let answered = true;
     try {
       const { effect } = await undoOwnedTreeAction({ baseUrl, fetchImpl, cryptoImpl, projectId, frontier });
-      if (effect.kind !== "compensated") {
+      // The latest action can be no command of the tree, for example a late save of another tab (#2606). Each later
+      // press has the same answer, so the sentence is the one of an action with no way back.
+      if (effect.kind === "conflicted" && effect.reason === "wrong_target_head") {
+        told = AUTHOR_UNDO_UNAVAILABLE_MESSAGES.barrier;
+      } else if (effect.kind !== "compensated") {
         told = effect.kind === "unavailable" ? AUTHOR_UNDO_UNAVAILABLE_MESSAGES[effect.reason]
           : AUTHOR_UNDO_UNCHANGED_MESSAGE;
       }

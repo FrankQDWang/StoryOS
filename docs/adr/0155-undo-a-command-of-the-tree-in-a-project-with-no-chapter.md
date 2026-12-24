@@ -7,7 +7,7 @@ The author deleted the only Chapter of a Project, and ⌘Z could not bring it ba
 1. A request has the two fields `editor_session_id` and `expected_authoritative_revision_id`, or none of them. One field alone is a malformed request.
 2. Only a Project with no Current Chapter takes a request with none of them. Each other Project refuses it with the reason `editor_session_required`, before it compares the frontier. A Project with a Chapter always has an editor that can send the two fields, so their protection stays for it.
 3. With none of them, the Undo takes back only a command of the tree. For an edit of the text, an Acceptance, an edit of a candidate, and a withdrawal of the author it gives the conflict `wrong_target_head`. The Core has its own kind for the last two, because they had the kind of a command of the tree.
-4. The Admission is then an `explicit_project_command`, as for each command of the tree, and the Receipt has no heads.
+4. The Admission is then an `explicit_project_command`, as for each command of the tree, and the Receipt has no heads. No column of a Receipt tells that its request had no Editor Session, so the database takes such a Receipt for each Undo that has a commit or that changed nothing. The Core is the only guard against an Undo with an Editor Session and a Receipt with no heads.
 5. `author_undo_frontier_sequence` is in the answer of the tree read only when the Project has no Current Chapter and has an open Author Action.
 
 ## The Page
@@ -15,6 +15,7 @@ The author deleted the only Chapter of a Project, and ⌘Z could not bring it ba
 - The ⋯ of the manuscript and ⌘Z work in a Project with no Chapter. The page sends the frontier of its last tree read, and after each answer it reads the Project again.
 - A command of the tree and an Undo wait for each other, and each press of ⌘Z counts, as in ADR 0152. When a Chapter opens, the presses that wait go away.
 - After an Undo with no answer, the page reads the Project. Another frontier shows that the Server did the Undo, so there is no sentence. With the same frontier, the sentence of an Undo that changed nothing shows, and the next press sends the same command with the same idempotency key.
+- For `wrong_target_head` the page shows the sentence of an action with no way back, because each later press has the same answer.
 
 ## What the Two Fields Protect
 
@@ -25,7 +26,7 @@ The author deleted the only Chapter of a Project, and ⌘Z could not bring it ba
 
 The binding of the Client Session, the Command Challenge, and the idempotency key stay the same for the two forms.
 
-No order of a record changes. An Author Undo has no record in the Local Edit Journal, and a page with no Chapter has no text in it, so there is no new recovery case.
+No order of a record changes, and an Author Undo has no record in the Local Edit Journal. One state stays open. Another tab can have a save on its way when the author deletes the only Chapter. When the Server applies that save after the delete, it is the latest action, each Undo gives `wrong_target_head`, and the delete cannot be reached. Issue #2606 owns this state.
 
 ## Considered Options
 
@@ -37,4 +38,5 @@ No order of a record changes. An Author Undo has no record in the Local Edit Jou
 ## Consequences
 
 - Migration 0020 adds one alternative to three stored rules. It changes no stored row and no earlier alternative.
+- A deletion of an earlier package can have no prior Current Chapter in its record. Its Undo in a Project with no Current Chapter now opens the restored Chapter. Before, the Project stayed with no Chapter to open.
 - The first Volume and the first Chapter of a new Project come from the normal commands, so an Undo can take them back too. Issue #2603 owns that.

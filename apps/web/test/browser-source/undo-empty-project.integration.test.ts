@@ -198,9 +198,10 @@ it("opens the Chapter of another tab at the press, and takes nothing back", asyn
   expect([undos(workspace), workspace.server.texts[CHAPTER_C]?.body]).toEqual([1, "Gamma"]);
 });
 
-it("tells that an earlier action has no way back", async () => {
+it.each([["a rejection", "barrier"], ["a late save of another tab", "plain"]] as const)(
+  "tells that an earlier action has no way back after %s", async (_name, act) => {
   const workspace = await emptied();
-  workspace.server.act("barrier");
+  workspace.server.act(act);
   await workspace.reload();
   await key();
   await shows({ sentence: "无法继续撤销：更早的操作不能撤销。" });

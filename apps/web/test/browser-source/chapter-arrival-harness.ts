@@ -113,7 +113,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
  * gives `requires_reconfirmation`. The responses of the next `lostUndo` Undos of `undoEdits` do not arrive. A repeat
  * with the same idempotency key gets the response of the first one. With no Chapter, the tree read has the Author Undo
- * Frontier, and only then an Undo with no Editor Session applies (ADR 0155). A name in `refuse` of an Undo, the Activity read, the Project read, the Editor Session read, or the Command
+ * Frontier, and only then an Undo with no Editor Session applies, to a command of the tree (ADR 0155). A name in `refuse` of an Undo, the Activity read, the Project read, the Editor Session read, or the Command
  * Challenge has no answer. `search` has the matches of each search of the manuscript scope.
  * With `sessionBases`, the fake keeps one base and one identity for each Editor Session, as the Server does: a creation
  * gives a new identity on the Current Chapter, and an applied Author Edit or switch moves only the base of its own Editor Session
@@ -445,6 +445,11 @@ export function arrivalServer() {
         return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
           receipt: { ...undoFixture.receipt, result: "conflicted", authoritative_revision_ids: [], authoritative_commit_ids: [] },
           effect: { kind: "conflicted", reason: "frontier_mismatch", current_author_undo_frontier_sequence: latest } });
+      }
+      if (open().kind === "empty" && action.act !== "tree" && action.act !== "barrier") {
+        return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() }, receipt: {
+          ...undoFixture.receipt, result: "conflicted" }, effect: { kind: "conflicted", reason: "wrong_target_head",
+          current_author_undo_frontier_sequence: latest } });
       }
       if (action.act === "barrier") {
         return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },

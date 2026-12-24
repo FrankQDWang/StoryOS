@@ -445,6 +445,21 @@ async fn an_undo_with_no_editor_session_takes_back_only_a_command_of_the_tree() 
                 0,
                 "{case:?}, empty: {empty}"
             );
+            // The database takes no applied Receipt with no heads and no commit (migration 0020).
+            if result_kind == "authoritative_applied" {
+                let refused = admin
+                    .execute(
+                        "UPDATE storyos.domain_receipts SET authoritative_commit_ids = '{}'
+                          WHERE receipt_id = $1::text::uuid",
+                        &[&call.envelope.ids.receipt_id],
+                    )
+                    .await
+                    .unwrap_err();
+                assert_eq!(
+                    refused.as_db_error().and_then(|error| error.constraint()),
+                    Some("domain_receipts_common_shape")
+                );
+            }
         }
     }
 }

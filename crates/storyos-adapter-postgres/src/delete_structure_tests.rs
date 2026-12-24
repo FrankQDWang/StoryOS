@@ -4,14 +4,20 @@
 
 use storyos_application::{
     ChapterId, GetManuscriptTree, OpenChapter, ProjectScope, StructureAuthority, UndoApplied,
-    UndoRecords, UserId, get_manuscript_tree, open_chapter, open_project,
+    UndoLatestAuthorActionInput, UndoRecords, UserId, get_manuscript_tree, open_chapter,
+    open_project,
 };
 use storyos_core::{DeleteChapterCurrent, ReceiptResult, TransitionOutcome};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_structure::outcome_code;
-use crate::shared_tests::command_sequence_support::{applied, seed_project, stores, undo_named};
+use crate::shared_tests::command_sequence_structure::{
+    delete_chapter, delete_chapter_call, outcome_code,
+};
+use crate::shared_tests::command_sequence_support::{
+    applied, run_without_foreign_keys, seed_project, stores, undo_named,
+};
+use crate::shared_tests::command_sequence_undo::{issued_undo, undo};
 use crate::shared_tests::delete_structure::{settle_delete_chapter, settle_delete_volume};
 use crate::shared_tests::set_current_chapter_authority::open_session;
 use crate::shared_tests::test_leads::block_suffix;
@@ -290,4 +296,37 @@ async fn author_undo_of_each_delete_restores_the_prior_identity_and_place() {
             .unwrap();
         assert_eq!([0, 1].map(|index| counts.get::<_, i64>(index)), [1, 0]);
     }
+}
+
+/// A deletion that an earlier package settled can have no prior Current Chapter in its Activity
+/// record. Its Undo in a Project with no Chapter opens the restored Chapter.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_undo_of_a_deletion_without_the_historical_prior_current_field_opens_the_chapter() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = delete_chapter_call(&store, /*base*/ 0xf610).await;
+    let scope = call.envelope.project_scope.clone();
+    let deleted = delete_chapter(&store, &call).await.unwrap();
+    run_without_foreign_keys(
+        &admin,
+        &format!(
+            "UPDATE storyos.project_activity_event_payloads
+                SET payload = payload - 'prior_current_chapter_id'
+              WHERE receipt_id = '{}'",
+            call.envelope.ids.receipt_id
+        ),
+    )
+    .await;
+    assert_eq!(current_chapter(&store, &scope).await, None);
+    let input = UndoLatestAuthorActionInput {
+        editor: None,
+        expected_author_undo_frontier_sequence: applied(&deleted).1.author_action_sequence,
+    };
+    let undone = issued_undo(&store, &scope, 0xf61b, input).await;
+    undo(&store, &undone).await.unwrap();
+    assert_eq!(
+        current_chapter(&store, &scope).await,
+        Some(call.input.chapter_id.clone())
+    );
 }
