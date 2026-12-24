@@ -191,6 +191,55 @@ export async function verifyProductionCandidateInput(context: BrowserContext, or
 }
 
 /**
+ * A letter in the Chapter, a letter in a candidate and its undo, a reload, and a letter in the candidate and its
+ * deletion, with the real Server (ADR 0154). The next ⌘Z takes the letter of the Chapter back, and no letter comes back
+ * in the candidate.
+ */
+export async function verifyProductionCandidateUndo(context: BrowserContext, origin: string) {
+  const { page, edits, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Candidate undo",
+    { script: "propose_block" });
+  const candidate = page.locator(".block-proposal-text");
+  const text = await candidate.textContent();
+  assert.ok(text);
+  edits.length = 0;
+  const saved = async (count: number, shown: string) => {
+    await expect.poll(() => edits.length).toBe(count);
+    await page.locator(SAVED).waitFor();
+    await expect(candidate).toHaveText(shown);
+  };
+  await blocks.nth(0).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  await saved(1, text);
+  await candidate.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("y");
+  await saved(2, `${text}y`);
+  await page.keyboard.press("ControlOrMeta+z");
+  await saved(3, text);
+  await page.reload();
+  await expect(candidate).toHaveText(text);
+  await candidate.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("z");
+  await saved(4, `${text}z`);
+  await page.keyboard.press("Backspace");
+  await saved(5, text);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(chapterBlocks).toEqual(TEXTS);
+  await saved(6, text);
+  expect(await blocks.allTextContents()).toEqual(TEXTS);
+  const sent = (edits as { request: { compensated_source_sequence?: string }; body: ApplyAuthorEditResponse | null }[])
+    .map(({ request, body }) => ({ names: request.compensated_source_sequence, kind: body?.effect.kind,
+      action: body?.effect.kind === "proposal_revised" || body?.effect.kind === "authoritative_applied"
+        ? body.effect.author_action_sequence : undefined }));
+  expect(sent.map(({ names, kind }) => [names, kind])).toEqual([[undefined, "authoritative_applied"],
+    [undefined, "proposal_revised"], [sent[1]!.action, "proposal_revised"], [undefined, "proposal_revised"],
+    [undefined, "proposal_revised"], [sent[3]!.action, "proposal_revised"]]);
+  await page.close();
+}
+
+/**
  * A letter in a paragraph with an open candidate that the page did not read, with the real Server, for a removal
  * candidate and a change candidate (ADR 0135). The Server refuses the Author Edit with `proposal_head_present`. The page
  * catches up: it shows the stored text and the card, the letter is in 本地恢复内容, and the save state is 已保存, not
