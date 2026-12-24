@@ -1,13 +1,13 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { CHAPTER_B, PROPOSAL, UNDO, openProposals } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SESSION, TWO, cards, click, keyOf, lostAnswer, reroute, useDecisionPage,
+import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, TWO, cards, click, keyOf, lostAnswer, reroute, useDecisionPage,
   type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, heldUndo,
+import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun, heldUndo,
   listOther, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2563: ⌘Z after 拒绝 shows the card again at the press, and the Server follows.
@@ -141,6 +141,7 @@ it.each(["接受 then 拒绝", "拒绝 then 接受"])("takes %s of two parts bac
   await expect.poll(() => [buttons(), workspace.saveState()]).toEqual([READY, "saved"]);
   expect(await frameOfUndo(() => [body(workspace), cards()])).toEqual([OLD, TWO_PARTS]);
   await expect.poll(() => [buttons(), ...rests(workspace)]).toEqual([[...READY, ...READY], ...RESTS(OLD)]);
+  expect(proposals()).toEqual([PROPOSAL, PROPOSAL]);
 });
 
 it.each([["in this page", false], ["after a reload", true]] as const)(
@@ -168,6 +169,52 @@ it("takes the letter before the 拒绝 back with the same press when the card ca
   await undo();
   await expect.poll(() => [cards(), ...rests(workspace)]).toEqual([[], ...RESTS(OLD)]);
   expect(count(workspace, UNDO)).toBe(1);
+});
+
+it("passes the letter in a candidate that stays rejected with the same press", async () => {
+  const { earlier, prepare } = withEarlier();
+  const workspace = await start(ONE, prepare);
+  await userEvent.click(document.querySelector(".block-proposal-text")!);
+  await userEvent.keyboard("{End}y");
+  await expect.poll(() => [candidate(), workspace.saveState(), buttons()]).toEqual(["First new.y", "saved", READY]);
+  await rejected(workspace);
+  workspace.server.reserved = true;
+  await undo();
+  await expect.poll(() => earlier.back).toBe(true);
+  await expect.poll(() => [cards(), ...rests(workspace)]).toEqual([[], ...RESTS(OLD)]);
+  expect(count(workspace, UNDO)).toBe(3);
+});
+
+it.each([["gives the card back", false], ["goes on to the act before when the card cannot come back", true]] as const)(
+  "%s, and stays in its Chapter, while another tab has another Chapter open", async (_name, reserved) => {
+  const { earlier, prepare } = withEarlier();
+  const workspace = await start(ONE, (server) => { server.sessionBases = true; prepare(server); });
+  await rejected(workspace);
+  workspace.server.reserved = reserved;
+  workspace.server.moveTo(CHAPTER_B);
+  await undo();
+  await expect.poll(() => [cards(), buttons(), earlier.back]).toEqual(reserved ? [[], [], true] : [PART, READY, false]);
+  await expect.poll(() => [...rests(workspace), workspace.shown().editable]).toEqual([...RESTS(OLD), true]);
+  await frames(5);
+  expect(workspace.ready().title).toBe("Chapter A");
+});
+
+it("takes no decision of another tab back when it goes on after a card that cannot come back", async () => {
+  const { earlier, prepare } = withEarlier();
+  const workspace = await start(ONE, prepare);
+  await rejected(workspace);
+  workspace.server.reserved = true;
+  workspace.server.holdAnswer(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  let other = false;
+  workspace.server.act("plain", () => { other = true; });
+  workspace.server.release(UNDO);
+  await expect.poll(() => workspace.shown().alert).toBe("这次没有撤销，请稍后再试。");
+  expect([other, earlier.back, workspace.shown().editable]).toEqual([false, false, true]);
+  // The next press is a new one.
+  await undo();
+  await expect.poll(() => [other, earlier.back]).toEqual([true, false]);
 });
 
 it("keeps the new card of the paragraph, and goes on to the act before", async () => {
@@ -230,6 +277,25 @@ it("ends the press when 拒绝 has no known result, and ⌘Z after 重试拒绝 
   await heldUndo(workspace);
   workspace.server.release(UNDO);
   await expect.poll(() => [cards(), buttons()]).toEqual([PART, READY]);
+});
+
+it("gives a card with 撤回 back with no 接受 after 重试拒绝", async () => {
+  const workspace = await start({ ...ONE, ...RECOVERY });
+  const before = buttons();
+  expect(before.map(([name]) => name)).toEqual(["拒绝", "撤回", "复制"]);
+  let lost = true;
+  reroute(workspace.server, ROUTES.reject, (answer, init) => lost ? lostAnswer() : answer(init));
+  await click("[data-proposal-reject]");
+  const retry = () => [...document.querySelectorAll("button")].find((button) => button.textContent === "重试拒绝");
+  await expect.poll(retry).toBeDefined();
+  lost = false;
+  await userEvent.click(retry()!);
+  await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
+  workspace.server.hold(UNDO);
+  expect(await frameOfUndo(buttons)).toEqual([["拒绝", true], ["撤回", true], ["复制", false]]);
+  await heldUndo(workspace);
+  workspace.server.release(UNDO);
+  await expect.poll(buttons).toEqual(before);
 });
 
 it("takes the card away again when the undo changes nothing", async () => {
@@ -316,10 +382,10 @@ it.each([["the list", openProposals(CHAPTER)], ["the Proposal", PROPOSAL_READ]] 
   await undo();
   await heldUndo(workspace);
   workspace.server.refuse.add(read);
-  const before = workspace.server.answered.filter((name) => name === read).length;
+  const before = count(workspace, read);
   const shown = eachFrame(() => [cards(), document.querySelector("[data-proposal-decision]")?.textContent ?? null]);
   workspace.server.release(UNDO);
-  await expect.poll(() => workspace.server.answered.filter((name) => name === read).length).toBeGreaterThan(before);
+  await expect.poll(() => count(workspace, read)).toBeGreaterThan(before);
   await expect.poll(() => [workspace.saveState(), workspace.shown().editable]).toEqual(["saved", true]);
   await frames(5);
   expect(shown()).toEqual([[TWO_PARTS, null]]);
@@ -327,6 +393,39 @@ it.each([["the list", openProposals(CHAPTER)], ["the Proposal", PROPOSAL_READ]] 
   await end(2);
   await userEvent.keyboard("s");
   await expect.poll(() => [cards(), buttons(), ...rests(workspace)]).toEqual([TWO_PARTS, [...READY, ...READY], ...RESTS(`${OLD}s`)]);
+});
+
+it("keeps the card when a read from before ⌘Z answers after a failed read of the list", async () => {
+  const workspace = await start(INDEPENDENT, fromRun);
+  await heldReject(workspace);
+  // The read after the 拒绝 has the rejected part, and its answer comes late.
+  workspace.server.holdAnswer(PROPOSAL_READ);
+  workspace.server.release(ROUTES.reject);
+  await expect.poll(() => workspace.server.isHeld(PROPOSAL_READ)).toBe(true);
+  await expect.poll(() => [cards(), workspace.saveState()]).toEqual([[OTHER_PART.operation_id], "saved"]);
+  workspace.server.hold(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  workspace.server.refuse.add(openProposals(CHAPTER));
+  const shown = eachFrame(cards);
+  workspace.server.release(UNDO);
+  await expect.poll(() => workspace.server.answered.includes(UNDO)).toBe(true);
+  await frames(3);
+  workspace.server.release(PROPOSAL_READ);
+  await expect.poll(() => [workspace.saveState(), workspace.shown().editable]).toEqual(["saved", true]);
+  await frames(10);
+  expect(shown()).toEqual([TWO_PARTS]);
+});
+
+it("scrolls to no card after ⌘Z of 接受", async () => {
+  const workspace = await start();
+  await accepted(workspace);
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  await undo();
+  await expect.poll(buttons).toEqual(READY);
+  const scrolled = scroll.mock.contexts.filter((element) => (element as Element).matches(".block-proposal"));
+  scroll.mockRestore();
+  expect(scrolled).toEqual([]);
 });
 
 it("brings a card outside the view into the view", async () => {

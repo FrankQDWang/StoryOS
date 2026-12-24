@@ -3,7 +3,7 @@ import { expect } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { P, UNDO, openWorkspace } from "./chapter-arrival-harness.ts";
+import { P, RETURN_C, RUN, UNDO, openWorkspace, seedRun } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, cards, click, suggest, type Inspect, type Workspace }
   from "./decision-page.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
@@ -85,3 +85,16 @@ export function listOther(server: Workspace["server"], operation: object) {
   });
 }
 export const proposals = () => [...document.querySelectorAll(".block-proposal")].map((card) => card.getAttribute("data-proposal-id"));
+
+/** The candidate came from a Run of this page, so an editor part takes no input until it read the Proposal. */
+export const fromRun = (server: Workspace["server"]) => {
+  const { outcome } = RETURN_C;
+  seedRun(server, CHAPTER, [{ ...RETURN_C, chapter_id: CHAPTER, candidate_text: FIRST_PART.candidate_text,
+    outcome: { ...outcome, operation_id: FIRST_PART.operation_id } }]);
+  // The Run is the source of the Proposal.
+  const source = "018f0000-0000-7001-8000-000000000472";
+  for (const key of Object.keys(sessionStorage)) {
+    sessionStorage.setItem(key, sessionStorage.getItem(key)!.replaceAll(RUN, source));
+  }
+  server.run = { ...server.run!, run_id: source };
+};

@@ -11,11 +11,12 @@ export type CardAtClick = { readonly accept: boolean; readonly reject: boolean; 
   readonly copy: boolean; readonly note: boolean };
 
 type Card = BlockProposalProjection;
-const decides = (card: Card) => card.eligible || card.rejectEligible === true || card.withdrawEligible === true;
+const decides = (card: Pick<Card, "eligible" | "rejectEligible" | "withdrawEligible">) => card.eligible || card.rejectEligible === true || card.withdrawEligible === true;
 const retries = (card: Card) => card.retryPending === true || card.retryRejection === true;
 
 /** What `card` shows now, or `undefined` for a card with no button of a decision. */
-export const cardAtClick = (card: Card): CardAtClick | undefined => !decides(card) ? card.waits
+export const cardAtClick = (card: Pick<Card, "eligible" | "rejectEligible" | "withdrawEligible" | "copyEligible"
+  | "earlierBase" | "waits">): CardAtClick | undefined => !decides(card) ? card.waits
   : { accept: card.eligible, reject: card.rejectEligible === true, withdraw: card.withdrawEligible === true,
     copy: card.copyEligible === true, note: card.earlierBase === true };
 
@@ -33,8 +34,12 @@ export const undoneCard = (card: Card): Card => ({ ...card, retryPending: false,
   eligible: true, rejectEligible: true, withdrawEligible: false, copyEligible: false, waits: undefined });
 
 /** The card of a rejected Operation as its Author Undo gives it back: as at the click, or as before a 重试拒绝. */
-export const unrejectedCard = (card: Card): Card => ({ ...card, focused: false, retryRejection: false,
-  eligible: card.eligible || card.retryRejection === true, rejectEligible: true, waits: undefined });
+export const unrejectedCard = (card: Card): Card => {
+  const shown = card.beforeRetry ?? cardAtClick(card);
+  return { ...card, focused: false, retryRejection: false, beforeRetry: undefined, waits: undefined, rejectEligible: true,
+    eligible: shown?.accept === true, withdrawEligible: shown?.withdraw === true, copyEligible: shown?.copy === true,
+    earlierBase: shown?.note === true };
+};
 
 /** True for the cards of a decision on `operationIds`, or on each Operation of the Proposal. */
 export const ofDecision = ({ proposalId, operationIds }: { proposalId: string; operationIds: readonly string[] | "*" }) =>

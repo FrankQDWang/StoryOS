@@ -341,15 +341,17 @@ it.each([
   });
 });
 
-// #2577: an Author Undo gives no card of a replaced answer back, so ⌘Z of its Acceptance waits for the Server.
+// #2577: an Author Undo gives no card of a replaced answer back, so ⌘Z of its Acceptance waits for the Server. The
+// Server closes no Reversal Proposal, so its card shows at the press (#2563).
 it.each([["admitted", ADMITTED], ["not sent", SHOWN]] as const)("keeps no card for ⌘Z when a 重新生成 is %s", async (result, next) => {
   await withOrder(false, [], {}, async ({ histories, record, run }) => {
     const { decisions } = histories.of("018f0000-0000-7001-8000-000000257701");
-    const change = (sourceRunId: string) => ({ cards: [{ proposalId: "", operationId: "",
+    const change = (sourceRunId: string, reversal = false) => ({ cards: [{ reversal, proposalId: "", operationId: "",
       revisionId: "", blockId: "", sourceRunId, sourceDecisionId: "", text: "", eligible: true, expectedHeads: [] }] });
-    decisions.set("1", change(run)).set("2", change("018f0000-0000-7001-8000-000000257702"));
+    decisions.set("1", change(run)).set("2", change("018f0000-0000-7001-8000-000000257702"))
+      .set("3", change(run, true));
     await record.set(CLICKED(run));
     await record.set(next(run));
-    expect([...decisions.keys()]).toEqual(result === "admitted" ? ["2"] : ["1", "2"]);
+    expect([...decisions.keys()]).toEqual(result === "admitted" ? ["2", "3"] : ["1", "2", "3"]);
   });
 });

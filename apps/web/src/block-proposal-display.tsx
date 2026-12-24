@@ -30,7 +30,7 @@ import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplay
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
   settledDisplayedAcceptance, type StoredAcceptance } from "./acceptance-journal.ts";
 import { proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
-import { proposalCardControls } from "./proposal-card-controls.ts";
+import { proposalCardControls, type ProposalCardFacts } from "./proposal-card-controls.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
 import { DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
 import { dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry, pendingWithdrawIds, WITHDRAW_UNCHANGED_MESSAGES,
@@ -44,7 +44,7 @@ import { currentRead, ProposalReadCache, readProposal, type ProposalLocator, typ
   from "./proposal-read-cache.ts";
 import { readOpenProposalList, type OpenProposalList } from "./open-proposal-list.ts";
 import { RemoveSymbol } from "./ui-symbols.tsx";
-import { endedInRead, ofDecision, otherCards, samePart, undoneCard, unrejectedCard, useReadAfterFailure, withKeptCards }
+import { cardAtClick, endedInRead, ofDecision, otherCards, samePart, undoneCard, unrejectedCard, useReadAfterFailure, withKeptCards }
   from "./waiting-cards.ts";
 
 /** The sentences of an Acceptance that the Server did not apply because the text or its check changed. */
@@ -171,7 +171,8 @@ export function BlockProposalDisplay({
   useEffect(() => {
     if (outcome.admitted && outcome.hidden !== undefined) {
       const versions = outcome.hidden;
-      histories?.decisionsEnd(({ sourceRunId }) => versions.includes(sourceRunId));
+      // The Server closes no Reversal Proposal then (ADR 0139).
+      histories?.decisionsEnd(({ sourceRunId, reversal }) => reversal !== true && versions.includes(sourceRunId));
     }
   }, [outcome]);
   // The holds of the references to the candidates that a 重新生成 hides: the Chapter of the Proposal and the count of
@@ -473,6 +474,11 @@ export function BlockProposalDisplay({
   decisionCallRef.current = decisionCall;
   const onDecisionPhaseRef = useRef(onDecisionPhase);
   onDecisionPhaseRef.current = onDecisionPhase;
+  /** Takes away the reads of `proposalIds`, also the ones in flight: each can have the state before an answer. */
+  const dropReads = (proposalIds: readonly string[]) => {
+    for (const proposalId of proposalIds) proposalReads.current?.discardOpen(proposalId);
+    setReads((current) => current.filter(({ locator }) => !proposalIds.includes(locator.proposalId)));
+  };
   const callPhase = (proposalId: string, phase: "released" | "answered") => {
     release.current?.();
     // A read in flight can have the state before the answer.
@@ -496,8 +502,7 @@ export function BlockProposalDisplay({
       .map((call) => call.proposalId);
     knownAnswers.current = new Set(answered.map((call) => call.end));
     if (decided.length === 0) return;
-    for (const proposalId of decided) proposalReads.current?.discardOpen(proposalId);
-    setReads((current) => current.filter(({ locator }) => !decided.includes(locator.proposalId)));
+    dropReads(decided);
     setSettlementRefresh((value) => value + 1);
   }, [decisionCalls]);
   const endCall = () => {
@@ -862,7 +867,7 @@ export function BlockProposalDisplay({
           .some((item) => item.proposalId === proposal.proposal_id)));
   // The facts of the display for one pending Operation of a read Proposal.
   const controlsOf = (proposal: BlockProposalInspect, operation: BlockProposalInspect["operations"][number],
-    condition: ProposalConditionKind) => proposalCardControls({
+    condition: ProposalConditionKind, local: Partial<ProposalCardFacts["local"]> = {}) => proposalCardControls({
     proposal: {
       generation: proposal.generation, validation: proposal.validation, closure: proposal.closure, condition,
       receiptResult: proposal.validation_receipt.kind === "present" ? proposal.validation_receipt.result : undefined,
@@ -883,6 +888,7 @@ export function BlockProposalDisplay({
       pendingAcceptance: pendingAcceptances.includes(proposal.proposal_id),
       pendingRejection: pendingRejections.includes(proposal.proposal_id),
       pendingWithdraw: pendingWithdrawals.includes(proposal.proposal_id),
+      ...local,
     },
   });
   const savedBlocks = editorParagraphs(
@@ -935,6 +941,9 @@ export function BlockProposalDisplay({
       sourceDecisionId: proposal.source.kind === "agent_run_decision" ? proposal.source.decision_id : "",
       text: localText ?? operation.candidate_text,
       ...controls,
+      reversal: proposal.kind === "reversal",
+      beforeRetry: controls.retryRejection ? cardAtClick(controlsOf(proposal, operation, condition, { allRead: true,
+        journalChecked: true, journalPending: false, editable: true, pendingRejection: false })) : undefined,
       // The retry is of the stored command, so only the card of one of its Operations, in its Revision, has it.
       retryPending: controls.retryPending && (stored === undefined || (stored.revisionId === proposal.revision_id
         && stored.operationIds.includes(operation.operation_id))),
@@ -966,7 +975,7 @@ export function BlockProposalDisplay({
     if (undoRuns) setKeptCards(shownCards.current.filter((card) => writing?.undone?.cards.some(samePart(card)) !== true));
   }, [undoRuns]);
   // The Undo of an Acceptance puts the caret at the change. The one of a Rejection changes no text.
-  const givenBack = writing?.undone?.cards.at(-1)?.operationId;
+  const givenBack = writing?.undone?.text === false ? writing.undone.cards.at(-1)?.operationId : undefined;
   useEffect(() => {
     if (givenBack === undefined) return;
     document.querySelector(`.block-proposal[data-proposal-operation-id="${givenBack}"]`)?.scrollIntoView({ block: "nearest" });
@@ -1550,9 +1559,11 @@ export function BlockProposalDisplay({
           const checks = writing?.undone !== undefined;
           if (checks) {
             const { cards } = writing.undone!;
-            const earlier = new Set(cards.filter(ended).map((card) => card.proposalId));
-            for (const id of earlier) proposalReads.current?.discardOpen(id);
-            setReads((current) => current.filter(({ locator }) => !earlier.has(locator.proposalId)));
+            const undone = cards.map((card) => card.proposalId);
+            dropReads(undone);
+            for (const set of [setDecisionMessages, setSettledMessages]) {
+              set((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !undone.includes(id))));
+            }
             setKeptCards((current) => [...current, ...cards]);
           }
           return new Promise((end) => { readWaits.current.push({ list: listReadStarts.current, checks, end }); });

@@ -4,13 +4,13 @@ import { userEvent } from "vitest/browser";
 import { CANDIDATE_WAITS_FOR_CHAPTER } from "../../src/block-proposal-decoration.ts";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, RETURN_C, RUN, SWITCH, UNDO, VOLUME, openProposals, seedRun }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, SWITCH, UNDO, VOLUME, openProposals }
   from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer } from "./decision-answer-fixture.ts";
 import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SESSION, TWO, cards, click, keyOf, lostAnswer, reroute, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, createBrowserScenario, jsonResponse } from "./scenario.ts";
-import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo,
+import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun,
   heldUndo, listOther, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2577, slice 3: ⌘Z after 接受 shows the earlier text and the card at the press, and the Server follows.
@@ -116,18 +116,6 @@ async function heldAccept(workspace: Workspace, answer = true) {
   await click("[data-proposal-accept]");
   await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
 }
-/** The candidate came from a Run of this page, so an editor part takes no input until it read the Proposal. */
-const fromRun = (server: Workspace["server"]) => {
-  const { outcome } = RETURN_C;
-  seedRun(server, CHAPTER, [{ ...RETURN_C, chapter_id: CHAPTER, candidate_text: FIRST_PART.candidate_text,
-    outcome: { ...outcome, operation_id: FIRST_PART.operation_id } }]);
-  // The Run is the source of the Proposal.
-  const source = "018f0000-0000-7001-8000-000000000472";
-  for (const key of Object.keys(sessionStorage)) {
-    sessionStorage.setItem(key, sessionStorage.getItem(key)!.replaceAll(RUN, source));
-  }
-  server.run = { ...server.run!, run_id: source };
-};
 /** Releases the held answer of 接受, and holds the first reads of the new editor part until the call of the result. */
 async function heldReads({ server }: Workspace) {
   const reads = [openProposals(CHAPTER), PROPOSAL_READ];

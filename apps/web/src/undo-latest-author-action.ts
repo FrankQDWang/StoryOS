@@ -59,20 +59,21 @@ export async function installAuthoritativeBaseSnapshot(
 }
 
 /**
- * True when the Undo changed no text and the Current Chapter of the Project is another one than `chapterId`, or none.
- * An Undo of the text gives a Revision of `chapterId`, also when another tab set another Chapter current.
+ * True when the Undo of a command of the tree leaves the Current Chapter of the Project another one than `chapterId`, or
+ * none (ADR 0152). Only such an Undo has a commit and no Revision. Each other one stays in `chapterId`, also when
+ * another tab set another Chapter current.
  */
 export const leavesChapter = (answer: UndoLatestAuthorActionResponse, chapterId: string): boolean =>
-  answer.effect.kind === "compensated" && answer.effect.authoritative_revision === undefined && "project" in answer
+  answer.effect.kind === "compensated" && answer.effect.authoritative_commit_id != null
+    && answer.effect.authoritative_revision === undefined && "project" in answer
     && (answer.project.open.kind === "empty" || answer.project.open.current_chapter_id !== chapterId);
 
 /**
- * True when the Server took a Rejection back whose card cannot come back (ADR 0157): the answer in the Chapter of the page
- * has no commit and no Proposal Revision.
+ * True when the Server took a Rejection, or a letter in a rejected candidate, back and no card can come back (ADR 0157):
+ * the answer has no commit and no Proposal Revision.
  */
-export const givesNoCard = (answer: UndoLatestAuthorActionResponse, chapterId: string): boolean =>
-  answer.effect.kind === "compensated" && answer.effect.authoritative_commit_id == null
-    && answer.proposal_revision_id == null && !leavesChapter(answer, chapterId);
+export const givesNoCard = (answer: UndoLatestAuthorActionResponse): boolean =>
+  answer.effect.kind === "compensated" && answer.effect.authoritative_commit_id == null && answer.proposal_revision_id == null;
 
 /** The Chapter of the latest open action when it is another one than the Chapter of the page (ADR 0152). */
 export function laterChapter(session: GetEditorSessionResponse): string | undefined {
@@ -90,6 +91,8 @@ export async function undoOwnedLatestAuthorAction(options: {
   isCurrent: () => boolean;
   challengeAdmission: ChallengeAdmissionWait;
   onChallengeWait: () => void;
+  /** The only Author Undo Frontier that this Undo can take back. */
+  after?: string | null | undefined;
   /** The Author Undo Frontier that the read gave, also when input abandoned the Undo. */
   onFrontier?: (frontier: string | null | undefined) => void;
   /** True for a latest action that no Author Undo takes back here: for example an undo or a redo of the page (ADR 0150). */
@@ -120,7 +123,8 @@ export async function undoOwnedLatestAuthorAction(options: {
   }
   options.onFrontier?.(canonical.author_undo_frontier_sequence);
   if (canonical.base_snapshot.chapter_id !== base.chapter_id
-    || canonical.base_snapshot.authoritative_head_revision_id !== base.authoritative_head_revision_id) {
+    || canonical.base_snapshot.authoritative_head_revision_id !== base.authoritative_head_revision_id
+    || options.after !== undefined && options.after !== (canonical.author_undo_frontier_sequence ?? null)) {
     return { unchanged: true, earlierBase: true };
   }
   if (!options.isCurrent()) throw new Error("Undo view changed");

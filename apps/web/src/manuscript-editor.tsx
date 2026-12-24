@@ -487,7 +487,7 @@ export function ManuscriptEditor({
     if (!historyWaits()) moveOnce(current, move, repeat, pressed);
   };
   const moveOnce = (current: EditorSessionWritingController | undefined, move: HistoryMove, repeat: boolean,
-    pressed: Element | null) => {
+    pressed: Element | null, after?: string | null) => {
     if (editor === null || history !== undefined && moveHistory(editor, history, move, rests)) return;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105). A held key stops here: each
     // Author Undo takes an earlier action of the Project back, which can be outside this text.
@@ -502,9 +502,14 @@ export function ManuscriptEditor({
       .map(({ attrs, textContent }) => ({ text: textContent, expectedProposalHeads: attrs.expectedHeads as string[],
         target: { proposal_id: attrs.proposalId as string, operation_id: attrs.operationId as string,
           revision_id: attrs.revisionId as string, manuscript_block_id: attrs.blockId as string } }));
-    void current.undo(() => onUndoTreeRef.current?.(), { blockId: free?.manuscript_block_id, candidates }, show).then((outcome) => {
-      if (outcome === "passed") {
+    void current.undo(() => onUndoTreeRef.current?.(), { blockId: free?.manuscript_block_id, candidates }, show, after).then((outcome) => {
+      if (outcome === "passed" || outcome !== undefined && "after" in outcome) {
         if (writingRef.current !== current) return;
+        if (outcome !== "passed" && !historyWaits() && !needsResult("undo", current)) {
+          moveOnce(current, "undo", false, pressed, outcome.after);
+          doWaiting();
+          return;
+        }
         // A later press that waits keeps its own element.
         if (current.waiting.presses === 0) current.waiting.pressed = pressed;
         current.waiting.presses += 1;
