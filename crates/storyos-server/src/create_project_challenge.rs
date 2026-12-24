@@ -114,20 +114,9 @@ pub(super) fn create_project_command_digest(
     project_id: &str,
     input: &contracts::CreateProjectInput,
 ) -> String {
-    let mut fields = serde_json::json!({
-        "client_contract_revision": input.client_contract_revision,
-        "correlation_id": input.correlation_id,
-        "project_id": project_id,
-        "security_policy_revision": input.security_policy_revision,
-        "title": input.title,
-    });
-    // An empty Project has the digest from before the field.
-    if let Some(first) = &input.first_chapter {
-        fields["first_chapter"] = serde_json::json!({
-            "volume_title": first.volume_title,
-            "chapter_title": first.chapter_title,
-        });
-    }
+    let mut fields =
+        serde_json::to_value(input).expect("Create Project digest input must serialize");
+    fields["project_id"] = project_id.into();
     let canonical = canonical_json(fields);
     let digest = Sha256::digest(
         serde_json::to_vec(&canonical).expect("Create Project digest input must serialize"),

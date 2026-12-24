@@ -118,7 +118,10 @@ precondition, sequence, or source of causal order.
 
 Each Project Scope has one `AuthoritativeCommitSequence`, beginning at 1. A Core
 Transition that successfully changes Authoritative State allocates exactly the
-next value and appends one `AuthoritativeCommit`. Failed, refused, conflicted,
+next value and appends one `AuthoritativeCommit`. Create Project is the one
+exception: the first Volume and the first Chapter of a new Project are part of
+the Project and allocate none
+([ADR 0156](../adr/0156-make-the-first-chapter-of-a-new-project-with-the-project.md)). Failed, refused, conflicted,
 invalid, and no-effect attempts allocate none. Transaction rollback leaves no
 gap in the committed sequence.
 
