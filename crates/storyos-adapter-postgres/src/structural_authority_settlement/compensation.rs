@@ -141,13 +141,19 @@ async fn restore_prior_tree(
         | ObservedStructureIdentity::VolumeDelete { .. }
         | ObservedStructureIdentity::VolumeUpdate { .. }
         | ObservedStructureIdentity::ChapterUpdate { .. } => None,
+        // A deletion that an earlier package settled can have no prior Current Chapter. A Project
+        // with no Current Chapter then opens the restored one.
         ObservedStructureIdentity::ChapterDelete {
+            chapter_id,
             prior_current_chapter_id,
             resulting_current_chapter_id,
-            ..
-        } => prior_current_chapter_id
-            .as_deref()
-            .map(|prior| (resulting_current_chapter_id.as_deref(), Some(prior))),
+        } => Some(
+            prior_current_chapter_id
+                .as_deref()
+                .map_or((None, Some(chapter_id.as_str())), |prior| {
+                    (resulting_current_chapter_id.as_deref(), Some(prior))
+                }),
+        ),
         ObservedStructureIdentity::Chapter {
             chapter_id,
             prior_current_chapter_id,

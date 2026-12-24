@@ -251,8 +251,8 @@ const EDIT_LIMIT_SENTENCES: readonly string[] = Object.values(EDIT_LIMIT_MESSAGE
 export const INPUT_BOUND_STOP_MESSAGE =
   "等待保存时输入过多，编辑器已停止输入。已写入本机的输入会在刷新页面后继续保存，最后几次输入可能没有保存。请先复制需要保留的文字，再刷新页面。";
 
-/** The status text for an Author Undo that the Server reports unavailable. */
 const AUTHOR_UNDO_UNCHANGED_MESSAGE = "这次没有撤销，请稍后再试。";
+/** The status text for an Author Undo that the Server reports unavailable. */
 const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reason"], string> = {
   barrier: "无法继续撤销：更早的操作不能撤销。",
   no_frontier: "没有可以撤销的操作。",

@@ -2,7 +2,9 @@
 -- Chapter (ADR 0155). Its Admission then has the shape of the Admission of a command of the
 -- manuscript tree, and its Receipt has no heads. A Project with a Chapter refuses such a request with
 -- the reason editor_session_required. This migration reads each present definition and adds one
--- alternative to it, so it keeps each change of an earlier migration and each stored row.
+-- alternative to it, so it keeps each change of an earlier migration and each stored row. An applied
+-- Receipt with no heads has a commit, as each Compensation of a command of the tree. No column of a
+-- Receipt tells that its request had no Editor Session. Its Admission tells it.
 
 SET LOCAL ROLE storyos_owner;
 
@@ -45,6 +47,8 @@ BEGIN
         AND authoritative_revision_ids = '{}'::uuid[]
         AND proposal_revision_ids = '{}'::uuid[]
         AND array_position(authoritative_commit_ids, NULL::uuid) IS NULL
+        AND cardinality(authoritative_commit_ids)
+            = CASE WHEN result_kind = 'authoritative_applied'::text THEN 1 ELSE 0 END
         AND draft_artifact_refs = '{}'::text[]
         AND artifact_lifecycle_event_refs = '{}'::text[]
         AND condition_refs = '{}'::text[]
