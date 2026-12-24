@@ -249,7 +249,7 @@ it("has 撤销 for a save from before the load, and not for an undo of the page"
 });
 
 it("has no 撤销 in another Chapter after an undo of the page that has no way back", async () => {
-  // Another action is between the edit and its undo, so the undo is no Compensation and the page has no way back past it.
+  // The fake Server makes no save a Compensation, so the page has no way back past the undo.
   const workspace = await start((server) => { server.compensates = false; });
   await typeAtEnd("a");
   await saved(workspace, "Basea");

@@ -572,7 +572,8 @@ export function arrivalServer() {
         const { before, after, head: latest, revise } = await server.candidateEdit(operation!,
           units.flatMap((unit) => unit.normalized_primitives));
         // The Server answers an earlier Revision with a conflict, and the page then needs the author.
-        if (target !== latest) server.unexpected.push(`${name} of an earlier Revision of a candidate`);
+        const heads = request.expected_proposal_head_revision_ids as string[];
+        if (target !== latest || !heads.includes(latest)) server.unexpected.push(`${name} of an earlier Revision of a candidate`);
         const head = texts[current]!.revision;
         const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
           idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });

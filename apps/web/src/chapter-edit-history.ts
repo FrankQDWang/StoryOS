@@ -216,7 +216,8 @@ export class ChapterEditHistory {
 
 /**
  * The open saves of one text that the page knows, each with the text after it (ADR 0150, ADR 0154): the text of a
- * Chapter, or of a candidate. A save that takes earlier saves back takes them off the list. An entry with no action is a text that another command gave.
+ * Chapter, or of a candidate. A save that takes earlier saves back takes them off the list. An entry with no action is
+ * a text that another command gave.
  */
 export class OpenSaves {
   #saves: { readonly action?: string; readonly frontier?: string | null | undefined; readonly blocks: Blocks }[] = [];

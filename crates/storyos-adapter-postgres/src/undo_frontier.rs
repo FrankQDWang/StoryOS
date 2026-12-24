@@ -219,7 +219,7 @@ async fn head_lineage_path(
 /// Whether `target_revision_id` is a Proposal Head Lineage Revision of the head of a Proposal
 /// (ADR 0068). A Proposal Compensation appends a Revision to the head, and its Undo Receipt
 /// records the appended Revision and its parent. The Receipt of a save that is a Compensation
-/// (ADR 0150) binds its Revision. The walk goes from such a Revision to the prior Revision of the
+/// (ADR 0154) binds its Revision. The walk goes from such a Revision to the prior Revision of the
 /// compensated Forward action, and continues. The walk goes from the reopen
 /// Revision of an Acceptance Compensation to the accepted Revision. The walk stops at a Revision
 /// that no recorded Compensation explains.

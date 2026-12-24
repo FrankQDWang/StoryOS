@@ -66,7 +66,7 @@ export type CapturedManuscriptEdit =
   | {
     kind: "set_first_line";
     manuscript_block_id: string;
-    /** With no value, the paragraph follows the default of the Project. Only an undo gives this. */
+    /** With no value, the paragraph follows the default of the Project: an undo and a catch-up give this. */
     first_line?: FirstLine;
     resultingBody: string;
     resultingBlocks: ManuscriptParagraph[];

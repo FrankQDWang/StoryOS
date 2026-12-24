@@ -6,7 +6,7 @@ import { withCards, type View } from "./card-button-harness.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, RECOVERY, ROUTES, SECOND, THIRD, TWO, cards, click, lostAnswer, reroute, suggest, useDecisionPage, type Workspace }
   from "./decision-page.ts";
-import { BLOCK, CHAPTER } from "./scenario.ts";
+import { BLOCK, CHAPTER, projectUpdatedEvent } from "./scenario.ts";
 
 // Issue 2577: undo and redo of the text take effect in the page at the key, and the Server gets an ordinary save. Each
 // row of the state table of the issue that has a text step is a test here.
@@ -163,6 +163,53 @@ const flush = async (workspace: Workspace, block: number) => {
   await expect.poll(() => [lines(workspace)[block], workspace.saveState()]).toEqual(["flush", "saved"]);
 };
 
+/** The first line that each paragraph shows. */
+const looks = (workspace: Workspace) => [...workspace.editor().querySelectorAll<HTMLElement>(":scope > p")]
+  .map((item) => parseFloat(getComputedStyle(item).textIndent) > 0 ? "indented" : "flush");
+
+it("lets a paragraph follow a later default of the Project again after the undo of its first line", async () => {
+  const workspace = await start();
+  await expect.poll(() => workspace.root.querySelector("[data-activity-processed-through]")
+    ?.getAttribute("data-activity-processed-through")).toBe("0");
+  await flush(workspace, 1);
+  expect(looks(workspace)).toEqual(["indented", "flush", "indented"]);
+  await undo();
+  await expect.poll(() => [lines(workspace), workspace.saveState()]).toEqual([[undefined, undefined, undefined], "saved"]);
+  expect(looks(workspace)).toEqual(["indented", "indented", "indented"]);
+  Object.assign(workspace.server, { firstLine: "flush", projectRevision: 2,
+    activity: [await projectUpdatedEvent("Project A", "2")] });
+  // The page reads the Activity after a save.
+  await typed(workspace, 2, "x");
+  await expect.poll(() => looks(workspace)).toEqual(["flush", "flush", "flush"]);
+  expect(lines(workspace)).toEqual([undefined, undefined, undefined]);
+});
+
+it.each<[string, (string | undefined)[], () => Promise<unknown>]>([
+  ["a small heading", [undefined, "flush", undefined], async () => {
+    await end(1);
+    await userEvent.keyboard("{Meta>}{Alt>}1{/Alt}{/Meta}");
+  }],
+  ["删除段落 on the first paragraph", [undefined, "flush", undefined], async () => {
+    await end(0);
+    await applyTrustedInput({ operation: "paragraph_menu" });
+    await click('[data-paragraph-action="delete"]');
+  }],
+])("gives each first line back with the undo of %s", async (_name, values, act) => {
+  const workspace = await start((server) => {
+    server.texts[CHAPTER]!.blocks = THREE.map((block, at) => values[at] === undefined ? block
+      : { ...block, first_line: values[at] as "flush" });
+  });
+  const blocks = () => workspace.server.texts[CHAPTER]!.blocks!.map(({ manuscript_block_id: id, text, block_kind, first_line }) =>
+    [id, text, block_kind ?? "paragraph", first_line]);
+  const before = [blocks(), looks(workspace)];
+  await act();
+  await expect.poll(() => [workspace.server.editRequests.length, workspace.saveState()]).toEqual([1, "saved"]);
+  expect(blocks()).not.toEqual(before[0]);
+  await undo();
+  await expect.poll(() => [workspace.server.editRequests.length, workspace.saveState()]).toEqual([2, "saved"]);
+  expect([blocks(), looks(workspace)]).toEqual(before);
+});
+
 it("takes a first line back to the value from before each edit, and then the letter before them", async () => {
   const workspace = await start();
   await typed(workspace, 1, "x");
@@ -202,8 +249,10 @@ it("takes a first line back while the Chapter arrives, and saves it after the ar
   await userEvent.click(workspace.button(CHAPTER));
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter A", true]);
   await end(1);
+  expect(looks(workspace)[1]).toBe("flush");
   await undo();
-  expect(lines(workspace)).toEqual([undefined, "flush", undefined]);
+  // The page shows the undo before the Server has it.
+  expect([looks(workspace)[1], lines(workspace)]).toEqual(["indented", [undefined, "flush", undefined]]);
   workspace.server.release(read);
   await saved(workspace, "Base\nSecond\nThird");
   await expect.poll(() => lines(workspace)).toEqual([undefined, undefined, undefined]);

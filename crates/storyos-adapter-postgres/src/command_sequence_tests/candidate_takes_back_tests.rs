@@ -141,7 +141,7 @@ fn saved(settled: &AuthorEditSettlement) -> u64 {
 async fn the_undo_of_a_run_in_a_candidate_takes_its_saves_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut author = CandidatePage::open(&store, &admin, 0xf710).await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfa60).await;
     let volume = author.page.create_volume().await;
     let original = author.candidates().await;
     let earlier = author.save(FIRST, (0, 0, "Earlier "), None).await;
@@ -170,7 +170,7 @@ async fn the_undo_of_a_run_in_a_candidate_takes_its_saves_back() {
 async fn a_save_with_no_change_of_a_candidate_takes_back_a_letter_and_its_deletion() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut author = CandidatePage::open(&store, &admin, 0xf720).await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfa70).await;
     let earlier = author.save(FIRST, (0, 0, "Earlier "), None).await;
     let before = author.candidates().await;
     let letter = author.save(FIRST, (0, 0, "a"), None).await;
@@ -204,7 +204,7 @@ async fn a_save_with_no_change_of_a_candidate_takes_back_a_letter_and_its_deleti
 async fn the_undo_of_letters_in_two_parts_takes_each_letter_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut author = CandidatePage::open(&store, &admin, 0xf730).await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfb40).await;
     let earlier = author.save(FIRST, (0, 0, "Earlier "), None).await;
     let before = author.candidates().await;
     let in_first = author.save(FIRST, (0, 0, "a"), None).await;
@@ -237,7 +237,7 @@ async fn the_undo_of_letters_in_two_parts_takes_each_letter_back() {
 async fn the_undo_of_a_redo_in_a_candidate_takes_the_redo_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut author = CandidatePage::open(&store, &admin, 0xf740).await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfb50).await;
     let volume = author.page.create_volume().await;
     let letter = author.save(FIRST, (0, 0, "a"), None).await;
     author.save(FIRST, (0, 1, ""), Some(letter)).await;
@@ -264,13 +264,13 @@ async fn a_save_of_a_candidate_that_does_not_take_back_what_it_names_is_an_ordin
     let mut observed = Vec::new();
     let mut expected = Vec::new();
     for (case, base) in [
-        ("another text", 0xf750),
-        ("an action that is not open", 0xf760),
-        ("a structure change between", 0xf770),
-        ("a letter in the other part between", 0xf780),
-        ("a letter in the Chapter between", 0xf790),
-        ("a Rejection of the other part between", 0xf7a0),
-        ("a Revision with no edited part", 0xf7b0),
+        ("another text", 0xfb80),
+        ("an action that is not open", 0xfba0),
+        ("a structure change between", 0xfbb0),
+        ("a letter in the other part between", 0xfbc0),
+        ("a letter in the Chapter between", 0xfbd0),
+        ("a Rejection of the other part between", 0xfbe0),
+        ("a Revision with no edited part", 0xfbf0),
     ] {
         let mut author = CandidatePage::open(&store, &admin, base).await;
         let letter = author.save(SECOND, (0, 0, "a"), None).await;
@@ -339,7 +339,7 @@ async fn a_save_of_a_candidate_that_does_not_take_back_what_it_names_is_an_ordin
 async fn the_undo_of_a_letter_after_the_undo_of_its_acceptance_takes_the_letter_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut author = CandidatePage::open(&store, &admin, 0xf7e0).await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfc80).await;
     let earlier = author.save(FIRST, (0, 0, "Earlier "), None).await;
     let before = author.candidates().await;
     let letter = author.save(FIRST, (0, 0, "a"), None).await;
@@ -361,7 +361,7 @@ async fn the_undo_of_a_letter_after_the_undo_of_its_acceptance_takes_the_letter_
 async fn a_save_does_not_take_back_a_letter_in_the_proposal_before_a_derived_one() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let base = 0xf7f0;
+    let base = 0xfc90;
     let proposal = derivable_proposal(&store, &admin, base).await;
     let mut author = CandidatePage::of(&store, &admin, proposal, base).await;
     let letter = author.save(FIRST, (0, 0, "a"), None).await;
@@ -393,7 +393,7 @@ async fn a_save_does_not_take_back_a_letter_in_the_proposal_before_a_derived_one
 async fn an_exact_retry_of_the_undo_in_a_candidate_gives_the_first_answer() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut author = CandidatePage::open(&store, &admin, 0xf7c0).await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfc00).await;
     let letter = author.save(FIRST, (0, 0, "a"), None).await;
     let command = author.command(FIRST, (0, 1, ""), Some(letter)).await;
     let settled = store.apply_author_edit(&command).await.unwrap();
@@ -419,7 +419,7 @@ async fn an_exact_retry_of_the_undo_in_a_candidate_gives_the_first_answer() {
 async fn the_outcome_query_of_a_cut_save_of_a_candidate_takes_back_what_it_names() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut author = CandidatePage::open(&store, &admin, 0xf7d0).await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfc70).await;
     let before = author.candidates().await;
     let letter = author.save(FIRST, (0, 0, "a"), None).await;
     let command = author.command(FIRST, (0, 1, ""), Some(letter)).await;

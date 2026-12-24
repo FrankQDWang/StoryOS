@@ -1,6 +1,6 @@
 //! The `ActionOnly` settlement profile: one Author Action and no Project Activity record,
 //! Authoritative Commit, or Snapshot (ADR 0076). The action is a Forward action, but the save of a
-//! candidate can write a Compensation (ADR 0150).
+//! candidate can write a Compensation (ADR 0154).
 
 use crate::statement_cache::Client;
 use storyos_application::{
