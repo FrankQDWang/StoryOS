@@ -220,9 +220,11 @@ async fn head_lineage_path(
 /// (ADR 0068). A Proposal Compensation appends a Revision to the head, and its Undo Receipt
 /// records the appended Revision and its parent. The Receipt of a save that is a Compensation
 /// (ADR 0154) binds its Revision. The walk goes from such a Revision to the prior Revision of the
-/// compensated Forward action, and continues. The walk goes from the reopen
-/// Revision of an Acceptance Compensation to the accepted Revision. The walk stops at a Revision
-/// that no recorded Compensation explains.
+/// compensated Forward action, and continues. A save can take back a range of actions, so it is a
+/// step only when the actions from its source to itself made each Revision between: an Author Undo
+/// must not replace a Revision of the Agent. The walk goes from the reopen Revision of an
+/// Acceptance Compensation to the accepted Revision. The walk stops at a Revision that no recorded
+/// Compensation explains.
 pub(crate) async fn proposal_head_restores(
     client: &crate::statement_cache::Client,
     command: &UndoRequest,
@@ -283,6 +285,41 @@ pub(crate) async fn proposal_head_restores(
                           AND withdrawal.proposal_revision_id IS NOT NULL)
                       OR (source_receipt.command_kind = 'applyAuthorEdit'
                           AND resulting.parent_revision_id IS NOT NULL))
+                    AND (receipt.command_kind <> 'applyAuthorEdit' OR NOT EXISTS (
+                      WITH RECURSIVE between_revisions(revision_id) AS (
+                          SELECT appended.parent_revision_id
+                        UNION ALL
+                          SELECT revision.parent_revision_id
+                            FROM between_revisions
+                            JOIN storyos.proposal_revisions AS revision
+                              ON (revision.owner_user_id, revision.project_id,
+                                  revision.proposal_id, revision.revision_id) =
+                                 (appended.owner_user_id, appended.project_id,
+                                  appended.proposal_id, between_revisions.revision_id)
+                           WHERE between_revisions.revision_id <> resulting.revision_id
+                      )
+                      SELECT 1 FROM between_revisions
+                       WHERE NOT EXISTS (
+                         SELECT 1
+                           FROM storyos.author_action_entries AS action
+                           JOIN storyos.domain_receipts AS made
+                             ON (made.owner_user_id, made.project_id, made.receipt_id) =
+                                (action.owner_user_id, action.project_id, action.receipt_id)
+                      LEFT JOIN storyos.undo_acceptance_receipts AS undone
+                             ON (undone.owner_user_id, undone.project_id,
+                                 undone.author_undo_receipt_id) =
+                                (made.owner_user_id, made.project_id, made.receipt_id)
+                            AND undone.outcome = 'compensated'
+                          WHERE action.owner_user_id = appended.owner_user_id
+                            AND action.project_id = appended.project_id
+                            AND action.author_action_sequence >= source.author_action_sequence
+                            AND action.author_action_sequence
+                                < compensation.author_action_sequence
+                            AND between_revisions.revision_id::text IN (
+                                made.proposal_revision_ids[1]::text,
+                                CASE WHEN made.command_kind = 'undoLatestAuthorAction'
+                                     THEN made.result_payload->>'proposal_revision_id' END,
+                                undone.proposal_revision_id::text))))
                UNION ALL
                  SELECT reopened.parent_revision_id
                    FROM storyos.proposal_revisions AS reopened

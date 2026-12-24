@@ -118,6 +118,40 @@ impl<'a> CandidatePage<'a> {
         self.page.head = self.page.shown().await[2].clone();
     }
 
+    /// The Agent revises the candidate of `part` to `text`: a Revision with no Author Action.
+    async fn agent_revises(&self, part: usize, text: &str) {
+        run_without_foreign_keys(
+            self.admin,
+            &format!(
+                "INSERT INTO storyos.proposal_revisions
+                   (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
+                    closure, candidate_text, base_authoritative_revision_id, parent_revision_id)
+                 SELECT owner_user_id, project_id, proposal_id, '{next}', generation, validation,
+                        closure, candidate_text, base_authoritative_revision_id, revision_id
+                   FROM storyos.proposal_revisions
+                  WHERE revision_id = '{head}';
+                 INSERT INTO storyos.validation_receipts
+                   (owner_user_id, project_id, validation_receipt_id, proposal_id,
+                    proposal_revision_id, result, base_authoritative_revision_id,
+                    manuscript_block_id, candidate_text, reservation_state)
+                 SELECT owner_user_id, project_id, '{validation}', proposal_id, '{next}', result,
+                        base_authoritative_revision_id, manuscript_block_id, candidate_text,
+                        reservation_state
+                   FROM storyos.validation_receipts
+                  WHERE proposal_revision_id = '{head}';
+                 UPDATE storyos.proposal_heads SET current_revision_id = '{next}'
+                  WHERE current_revision_id = '{head}';
+                 UPDATE storyos.proposal_operations SET candidate_text = '{text}'
+                  WHERE operation_id = '{operation}'",
+                next = Uuid::now_v7(),
+                validation = Uuid::now_v7(),
+                head = proposal_head_revision(self.admin, &self.proposal.proposal_id).await,
+                operation = self.proposal.operations[part].0,
+            ),
+        )
+        .await;
+    }
+
     async fn candidates(&self) -> Vec<String> {
         operation_candidates(self.admin, &self.proposal).await
     }
@@ -229,6 +263,48 @@ async fn the_undo_of_letters_in_two_parts_takes_each_letter_back() {
         )
     );
     assert_eq!(author.page.author_undo().await, earlier);
+}
+
+/// Two letters of the first part, each with its save back, after an earlier edit. The lineage of the
+/// Head goes through the two saves to the earlier edit.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_lineage_goes_through_two_saves_that_take_letters_back() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfa40).await;
+    let original = author.candidates().await;
+    let earlier = author.save(FIRST, (0, 0, "Earlier "), None).await;
+    for letter in ["a", "b"] {
+        let action = author.save(FIRST, (0, 0, letter), None).await;
+        author.save(FIRST, (0, 1, ""), Some(action)).await;
+    }
+    assert_eq!(author.page.author_undo().await, earlier);
+    assert_eq!(author.candidates().await, original);
+}
+
+/// The Agent revises the first part between a letter in the second part and its undo. The save takes
+/// the letter back, but the Author Undo of the edit before it would replace the text of the Agent.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_lineage_does_not_go_over_a_revision_of_the_agent() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfa50).await;
+    let original = author.candidates().await;
+    let in_first = author.save(FIRST, (0, 0, "a"), None).await;
+    let in_second = author.save(SECOND, (0, 0, "b"), None).await;
+    author.agent_revises(FIRST, "new").await;
+    let back = author.save(SECOND, (0, 1, ""), Some(in_second)).await;
+    assert_eq!(
+        (author.page.action(back).await, author.page.frontier().await),
+        (compensation(in_second), Some(in_first))
+    );
+    author.page.author_undo_stops().await;
+    assert_eq!(
+        author.candidates().await,
+        ["new".to_owned(), original[SECOND].clone()]
+    );
 }
 
 /// A redo is an ordinary edit, and the next undo names it.

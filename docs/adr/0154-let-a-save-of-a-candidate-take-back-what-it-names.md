@@ -8,7 +8,7 @@ The page keeps the open saves of each candidate as it keeps those of the Chapter
 
 ## Considered Options
 
-- Compare the Head of the Proposal too. Rejected: the Agent can revise a candidate between the letter and its undo with no Author Action (ADR 0071). The save changes one Operation, and its text is then the text from before the letter, so the Compensation says what is true. The walk to an action before the letter goes on only through the Revisions that the author made.
+- Compare the Head of the Proposal too. Rejected: the Agent can revise a candidate between the letter and its undo with no Author Action (ADR 0071). The save changes one Operation, and its text is then the text from before the letter, so the Compensation says what is true. The walk to an action before the letter then stops: it goes through such a save only when the actions from its source to the save made each Revision between. So no Author Undo replaces a text of the Agent.
 - Take back a range with the text of the Chapter and of a candidate in it. Rejected: one save has one text. When the deletions of two texts cross each other, their actions stay open, and the page goes on to the next step.
 - Put the two Revision IDs into the payload of the Receipt, as an Author Undo does. Rejected: the shape of a `proposal_revised` Receipt then needs a migration, and the Receipt already binds the Revision.
 
