@@ -161,6 +161,11 @@ impl ProjectCommand for RejectProposalOperationsInput {
                      ON (chapter_head.owner_user_id, chapter_head.project_id,
                          chapter_head.manuscript_object_id) =
                         (proposal.owner_user_id, proposal.project_id, proposal.chapter_id)
+                    AND NOT EXISTS (
+                      SELECT 1 FROM storyos.chapter_removal_decisions AS removal
+                       WHERE (removal.owner_user_id, removal.project_id, removal.chapter_id) =
+                             (proposal.owner_user_id, proposal.project_id, proposal.chapter_id)
+                    )
                   WHERE proposal.owner_user_id = $1::text::uuid
                     AND proposal.project_id = $2::text::uuid
                     AND proposal.proposal_id = $3::text::uuid",

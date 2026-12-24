@@ -20,6 +20,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import { undoClock } from "../../src/chapter-edit-history.ts";
+import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { paragraphsEqual } from "../../src/manuscript-doc.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
@@ -73,7 +74,7 @@ export async function sha256(body: string): Promise<string> {
 export function revisionOf(text: Text) {
   return text.blocks === undefined ? chapterRevision(text.revision, text.body, undefined, text.firstLine)
     : { revision_id: text.revision,
-    body: text.body, blocks: text.blocks.map((block) => ({ block_kind: "paragraph" as const, ...block })) };
+    body: text.body, blocks: text.blocks.map(({ manuscript_block_id, ...rest }) => ({ manuscript_block_id, block_kind: "paragraph" as const, ...rest })) };
 }
 
 /** A search match as the Server gives it, with no text before and after the match unless `sides` gives it. */
@@ -123,7 +124,9 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * Editor Session. `deleteElsewhere` is a Delete Chapter of another Editor Session: when the Chapter is current, the
  * next Chapter, or else the previous one, becomes current with a new Snapshot (`successor` of
  * `crates/storyos-core/src/delete_chapter.rs`), and each base on the Chapter moves to the Current Chapter
- * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). `outcomes` is the answer of the outcome
+ * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). A base keeps the last Chapter of the
+ * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
+ * `deleteAsAction` is that removal as an Author Action of `undoEdits`. `outcomes` is the answer of the outcome
  * read of an Author Edit that the network refused: no answer, `still_unknown` with the Challenge, or `rejected` after
  * the Challenge expired unconsumed.
  */
@@ -135,6 +138,8 @@ export function arrivalServer() {
     [CHAPTER_B]: { revision: "018f0000-0000-7001-8000-000000000805", title: "Chapter B", body: "Beta" },
     [CHAPTER_C]: { revision: "018f0000-0000-7001-8000-000000000806", title: "Chapter C", body: "Gamma" },
   };
+  /** The removed Chapters with their last text, the latest one last. */
+  const removed = new Map<string, Text>();
   let current = CHAPTER;
   let treeRevision = 3;
   let snapshot = { id: scenario.session.base_snapshot.snapshot_id, position: "0" };
@@ -144,6 +149,8 @@ export function arrivalServer() {
   const wait = (name: string) => new Promise<void>((resolve) => { held.set(name, [...held.get(name) ?? [], resolve]); });
   // The idempotency keys of the Author Edit commands that the network refused.
   const editKeys = new Set<string>();
+  /** The answer of each Author Edit that the Server refused, for the read of its outcome. */
+  const refusals = new Map<string, unknown>();
   // The idempotency keys of the Author Edit commands whose outcome needs a reconfirmation.
   const reconfirmKeys = new Set<string>();
   // The command digest that the Challenge of the next Author Edit names.
@@ -159,7 +166,7 @@ export function arrivalServer() {
     answered: [] as string[], acceptEdits: false,
     // The idempotency key of each Command Challenge that the fake issued.
     challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
-    editRefusal: undefined as string | undefined, undoEdits: false,
+    editRefusal: undefined as string | undefined, removedConflict: undefined as string | undefined, undoEdits: false,
     /** False when another action is between a letter and its undo: each save is then an ordinary edit (ADR 0150). */
     compensates: true,
     /** The Volumes after Volume A. */
@@ -262,15 +269,29 @@ export function arrivalServer() {
     deleteElsewhere(chapterId: string) {
       const order = Object.keys(texts);
       const at = order.indexOf(chapterId);
+      removed.delete(chapterId);
+      removed.set(chapterId, texts[chapterId]!);
       Reflect.deleteProperty(texts, chapterId);
       if (current === chapterId) current = order[at + 1] ?? order[at - 1] ?? Object.keys(texts)[0]!;
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
       for (const [id, base] of bases) {
-        if (base.chapter === chapterId) {
+        if (base.chapter === chapterId && order.length > 1) {
           bases.set(id, { ...base, chapter: current, text: { ...texts[current]! }, snapshot: uuidV7(crypto),
             position: snapshot.position });
         }
       }
+    },
+    deleteAsAction(chapterId: string) {
+      const [prior, entries] = [current, Object.entries(texts)];
+      const author_action_sequence = treeAction(() => {
+        order(entries.map(([id, text]) => [id, texts[id] ?? text]));
+        // As the Server does, only in place of the Chapter that the removal opened.
+        if (current === opened) current = prior;
+      });
+      server.deleteElsewhere(chapterId);
+      const opened = current;
+      treeRevision += 1;
+      return author_action_sequence;
     },
     /** The identity of each Editor Session, in the order of creation. */
     sessionIds: () => [...bases.keys()],
@@ -285,9 +306,9 @@ export function arrivalServer() {
       ...chapter === undefined ? {} : { author_undo_frontier_chapter_id: chapter } };
   };
   const session = async () => {
-    const text = texts[current]!;
-    const base = { ...scenario.session.base_snapshot, chapter_id: current, authoritative_head_revision_id: text.revision,
-      target_refs: [`manuscript:${current}`], materialized_revision: revisionOf(text),
+    const [chapterId, text] = texts[current] === undefined ? [...removed].at(-1)! : [current, texts[current]!] as const;
+    const base = { ...scenario.session.base_snapshot, chapter_id: chapterId, authoritative_head_revision_id: text.revision,
+      target_refs: [`manuscript:${chapterId}`], materialized_revision: revisionOf(text),
       materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
         value_hex_lowercase: await sha256(text.body) } };
     return { ...scenario.session, ...undoFrontier(), base_snapshot: { ...base, snapshot_id: snapshot.id, project_activity_position: snapshot.position } };
@@ -326,13 +347,14 @@ export function arrivalServer() {
       if (texts[current] === undefined) current = prior;
     }));
   };
-  /** The answer of an Author Edit on an earlier Chapter Head than `head`. */
-  const staleHead = (request: Record<string, unknown>, init: RequestInit | undefined, head: string) => {
+  /** The answer of an Author Edit on an earlier Chapter Head than `head`, or of a conflict with another `reason`. */
+  const staleHead = (request: Record<string, unknown>, init: RequestInit | undefined, head: string,
+    reason = "stale_authoritative_head") => {
     const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
       idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
     return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
       editor_session_state: null,
-      effect: { kind: "conflicted", reason: "stale_authoritative_head", current_authoritative_revision_id: head },
+      effect: { kind: "conflicted", reason, current_authoritative_revision_id: head },
       receipt: { ...answer.receipt, result: "conflicted", expected_heads: [request.expected_authoritative_revision_id],
         prior_heads: [head], resulting_heads: [head], authoritative_revision_ids: [], authoritative_commit_ids: [],
         author_action_sequence: null } });
@@ -376,7 +398,8 @@ export function arrivalServer() {
     }
     // The Server does not find a deleted Chapter.
     if (name === READ_C && server.deleteChapter && texts[CHAPTER_C] === undefined
-      || name === `GET ${P}/chapters/${CHAPTER}` && texts[CHAPTER] === undefined) {
+      || name === `GET ${P}/chapters/${CHAPTER}` && texts[CHAPTER] === undefined
+      || [...removed.keys()].some((id) => texts[id] === undefined && name === openProposals(id))) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     const listed = Object.keys(texts).find((id) => name === openProposals(id));
@@ -397,6 +420,7 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `GET ${P}/manuscript/tree`) {
+      if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope, tree_revision: String(treeRevision),
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
@@ -522,16 +546,30 @@ export function arrivalServer() {
             expires_at: "2026-09-12T00:00:00.000Z" } } });
     }
     // With `editRefusal`, the Server refuses each Author Edit with this reason, and the Chapter does not change.
-    if (name === AUTHOR_EDITS && server.editRefusal !== undefined) {
-      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    const edited = name === AUTHOR_EDITS
+      ? JSON.parse(String(init?.body)) as Record<string, unknown> & { chapter_id: string } : undefined;
+    const gone = edited === undefined || texts[edited.chapter_id] !== undefined ? undefined : removed.get(edited.chapter_id);
+    if (edited !== undefined && (server.editRefusal !== undefined || gone !== undefined)) {
+      const request = edited;
       server.editRequests.push(request);
-      const head = texts[current]!.revision;
-      const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
-        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
-      return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
-        editor_session_state: null, effect: { kind: "refused", reason: server.editRefusal },
+      const head = (gone ?? texts[current]!).revision;
+      if (gone !== undefined && (server.removedConflict !== undefined || request.expected_authoritative_revision_id !== head)) {
+        return staleHead(request, init, head, server.removedConflict);
+      }
+      const idempotencyKey = requestHeaders(init).get("idempotency-key") ?? "";
+      const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!, idempotencyKey });
+      const refusal = { ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
+        editor_session_state: null, effect: { kind: "refused", reason: server.editRefusal ?? "target_mismatch" },
         receipt: { ...answer.receipt, result: "refused", resulting_heads: [head], authoritative_revision_ids: [],
-          authoritative_commit_ids: [], author_action_sequence: null } });
+          authoritative_commit_ids: [], author_action_sequence: null } };
+      const { editor_session_state: _state, ...stored } = refusal;
+      refusals.set(`GET ${P}/manuscript/author-edit-outcomes/${idempotencyKey}`, stored);
+      return jsonResponse(refusal);
+    }
+    if (refusals.has(name)) {
+      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000199404", project_scope: scope,
+        outcome: { outcome_kind: "committed", response: refusals.get(name) } });
     }
     if (name === AUTHOR_EDITS && server.acceptEdits && server.sessionBases) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown> & { chapter_id: string;
@@ -752,17 +790,12 @@ export function arrivalServer() {
           tree_revision: String(treeRevision) } });
     }
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {
+      const { expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
+        delete_chapter_input: { expected_tree_revision: string } }).delete_chapter_input;
+      if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
       const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,
         PROJECT)) as typeof deleteChapterFixture;
-      const [prior, entries] = [current, Object.entries(texts)];
-      const author_action_sequence = treeAction(() => {
-        order(entries.map(([id, text]) => [id, texts[id] ?? text]));
-        // As the Server does, only in place of the Chapter that the removal opened.
-        if (current === opened) current = prior;
-      });
-      server.deleteElsewhere(CHAPTER_C);
-      const opened = current;
-      treeRevision += 1;
+      const author_action_sequence = server.deleteAsAction(CHAPTER_C);
       return jsonResponse({ ...reply, project: { ...reply.project, open: open() },
         receipt: { ...reply.receipt, author_action_sequence },
         effect: { ...reply.effect, chapter_id: CHAPTER_C, volume_id: VOLUME, tree_revision: String(treeRevision) } });
@@ -845,6 +878,8 @@ export function arrivalServer() {
     if ([`GET ${P}/manuscript/statistics`, `GET ${P}/assistance`, `GET ${P}/skills`].includes(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
+    // No answer tells the outcome of an Author Edit that did not reach the Server.
+    if (name.startsWith(`GET ${P}/manuscript/author-edit-outcomes/`)) throw new TypeError("Failed to fetch");
     server.unexpected.push(name);
     throw new Error(`unexpected request: ${name}`);
   };
@@ -957,6 +992,12 @@ export function useArrivalWorkspace() {
   beforeEach(() => { undoClock.now = () => authorTime; });
   afterEach(() => { undoClock.now = now; });
 }
+/** True while the page asks the author before it leaves, because input is not in the Journal. */
+export const asksToStay = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  globalThis.dispatchEvent(event);
+  return event.defaultPrevented;
+};
 let authorTime = 0;
 /** The author waits this time before the next input. The default is a pause that ends an undo step. */
 export const authorWaits = (milliseconds = 501) => { authorTime += milliseconds; };
@@ -1021,9 +1062,13 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   unmounts.push(() => view.unmount());
   let root = loaded.root;
   let lastLoad = loaded;
-  /** Loads the page again in the same tab, with the same Journal and the same stored Editor Session. */
-  const reload = async () => {
+  /**
+   * Loads the page again in the same tab, with the same Journal and the same stored Editor Session. With `real`, the end
+   * of the page also ended its locks, as in a browser, so the load asks the outcome of each save with no known result.
+   */
+  const reload = async (real = false) => {
     view.unmount();
+    if (real) for (const id of server.sessionIds()) releaseEditorSession(id);
     closeTrackedDatabases(openDatabases);
     document.body.innerHTML = '<main id="app"></main>';
     lastLoad = await loadStoryOSWebState({ documentImpl: document,
@@ -1078,8 +1123,10 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   const copy = async (chapterId: string) => {
     const list = openProposals(chapterId);
     const lists = (names: readonly string[]) => names.filter((name) => name === list).length;
+    // The real pointer can be on another Chapter, whose timer is not of this stay. A Chapter with a copy starts none.
+    const early = new Set(stays);
     pointer(chapterId, true);
-    expect(stay()).toBe(1);
+    for (const timer of stays.filter((each) => !early.has(each))) { timer.fired = true; timer.callback(); }
     pointer(chapterId, false);
     await expect.poll(() => [`GET ${P}/chapters/${chapterId}`, list].every((name) => server.answered.includes(name)))
       .toBe(true);

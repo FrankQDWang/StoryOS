@@ -308,7 +308,7 @@ it("retires the settled candidate follower groups of a Chapter that the tree lis
       expect(await append("w", 1)).toEqual({ boundary: undefined, records: [false, false, false, false, true],
         groups: ["proposal_revised", "proposal_revised", "applied_receipt_settled", "proposal_revised"] });
       // The open of B reads the tree, which lists the Chapter. The text of the revised Proposal is on the Server.
-      expect(await closeRemovedChapterWork(moved, () => tree([CHAPTER, OTHER_CHAPTER]))).toBe(false);
+      expect(await closeRemovedChapterWork(moved, { readTree: () => tree([CHAPTER, OTHER_CHAPTER]) })).toBe(false);
       expect(await append("ww", 2)).toEqual({ boundary: 4, records: [true, true], groups: [] });
       other.close();
       expect(editor.failures).toEqual([]);
@@ -412,10 +412,10 @@ it("closes the proposal_revised follower groups of a wait when the Server remove
     expect(await journalHasOpenWork(moved)).toBe(true);
 
     // A tree that lists the Chapter is an ordinary switch and changes nothing.
-    await closeRemovedChapterWork(moved, () => tree([CHAPTER, OTHER_CHAPTER]));
+    await closeRemovedChapterWork(moved, { readTree: () => tree([CHAPTER, OTHER_CHAPTER]) });
     expect((await read())[3]).toEqual([]);
 
-    await closeRemovedChapterWork(moved, () => tree([OTHER_CHAPTER]));
+    await closeRemovedChapterWork(moved, { readTree: () => tree([OTHER_CHAPTER]) });
     const [projection, candidates, , recovery] = await read();
     expect({ save: projection.save_state, unsettled: projection.unsettled_intent_count, candidates: candidates.size,
       open: await journalHasOpenWork(moved),
@@ -453,7 +453,7 @@ it("closes the proposal_revised follower groups of a wait when the Server remove
     }
     restored.close();
     await putActiveBase(moved);
-    await closeRemovedChapterWork(moved, () => tree([OTHER_CHAPTER]));
+    await closeRemovedChapterWork(moved, { readTree: () => tree([OTHER_CHAPTER]) });
     expect((await readLocalRecovery(moved)).map((item) => item.disposition === "retained_from_removed_chapter"
       ? [item.closed_through_sequence, item.proposal_target?.proposal_id, item.text] : item.disposition))
       .toEqual([[4, PROPOSAL, "Candidate!xz"], [6, PROPOSAL, "Candidate!xzq"]]);

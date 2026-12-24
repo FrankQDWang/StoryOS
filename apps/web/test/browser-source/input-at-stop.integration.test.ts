@@ -1,0 +1,185 @@
+import { expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import "../support/short-poll.ts";
+import { focusManuscriptEnd, manuscriptIsEditable } from "../support/manuscript-surface.ts";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { AUTHOR_EDITS, CHALLENGE, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
+import { ONE, open, useDecisionPage } from "./decision-page.ts";
+import { CHAPTER } from "./scenario.ts";
+
+// Issues 2566, 2567, and 2591: when a save stops the editor, the input from before the stop is in the Local Edit Journal.
+useDecisionPage();
+
+type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
+type Server = Workspace["server"];
+const STOPS = {
+  "the Server refuses the save": [AUTHOR_EDITS, (server: Server) => { server.editRefusal = "invalid_selection"; }],
+  "the network goes away before the Challenge": [CHALLENGE, (server: Server) => { server.refuse.add(CHALLENGE); }],
+} as const;
+const NAMES = Object.keys(STOPS) as (keyof typeof STOPS)[];
+
+/** The time in which a slow host writes the letters of one test to the Journal. */
+const WRITES = { timeout: 10_000 };
+const nextTask = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+const type = (text: string) => { document.execCommand("insertText", false, text); };
+
+/** Holds a save, and gives its end. The author then types letters in each task until the editor takes no more input. */
+async function stopWhileTyping(name: keyof typeof STOPS) {
+  const [at, prepare] = STOPS[name];
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  prepare(workspace.server);
+  workspace.server.hold(at);
+  focusManuscriptEnd(workspace.editor(), window);
+  type("1");
+  await expect.poll(() => workspace.server.isHeld(at)).toBe(true);
+  let later = 0;
+  /** Letters with no task between them, in which the Journal could write one. */
+  const burst = async () => {
+    for (let letter = 0; letter < 4 && manuscriptIsEditable(workspace.editor()); letter += 1) {
+      type("abcdefghij"[later % 10]!);
+      later += 1;
+      await Promise.resolve();
+    }
+  };
+  await burst();
+  workspace.server.release(at);
+  while (manuscriptIsEditable(workspace.editor()) && later < 200) {
+    await burst();
+    await nextTask();
+  }
+  await expect.poll(() => [workspace.footer(), manuscriptIsEditable(workspace.editor())]).toEqual(["需要处理", false]);
+  return { workspace, later };
+}
+
+it.each(NAMES)("keeps each letter from before the stop when %s", async (name) => {
+  const { workspace, later } = await stopWhileTyping(name);
+  await expect.poll(asksToStay, WRITES).toBe(false);
+  // A letter that came into the Journal after the stop does not hide it.
+  expect(workspace.footer()).toBe("需要处理");
+  const { body } = workspace.shown();
+  await workspace.reload();
+  await expect.poll(() => workspace.shown().body).not.toBe("");
+  expect([later > 0 && later < 200, workspace.shown().body]).toEqual([true, body]);
+  if (name === "the Server refuses the save") return;
+  // With the network, the next load saves the letters.
+  workspace.server.refuse.delete(CHALLENGE);
+  await workspace.reload();
+  await expect.poll(() => [workspace.shown().body, workspace.saveState(), workspace.server.texts[CHAPTER]!.body]).toEqual([body, "saved", body]);
+});
+
+/** Brings the tab to the front, and tells if the check ends: how often the page looks if it is in front. */
+const LOOKS = 100;
+async function endsAtReturn() {
+  let looks = 0;
+  // A check with no end gives the test no task, so the tab goes to the background after `LOOKS`.
+  Object.defineProperty(document, "visibilityState", { configurable: true,
+    get: () => { looks += 1; return looks > LOOKS ? "hidden" : "visible"; } });
+  try {
+    document.dispatchEvent(new Event("visibilitychange"));
+    for (let task = 0; task < 120; task += 1) await nextTask();
+    return { looks: looks > 0, ends: looks <= LOOKS };
+  } finally {
+    Reflect.deleteProperty(document, "visibilityState");
+  }
+}
+
+it.each(NAMES)("ends its check at the return to the tab after %s", async (name) => {
+  await stopWhileTyping(name);
+  expect(await endsAtReturn()).toEqual({ looks: true, ends: true });
+});
+
+it("ends its check at the return to the tab after the Journal took no write", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  focusManuscriptEnd(workspace.editor(), window);
+  const add = IDBObjectStore.prototype.add;
+  IDBObjectStore.prototype.add = () => { throw new DOMException("The disk is full", "QuotaExceededError"); };
+  try {
+    type("1");
+    type("2");
+    await expect.poll(() => [workspace.footer(), manuscriptIsEditable(workspace.editor())]).toEqual(["需要处理", false]);
+  } finally {
+    IDBObjectStore.prototype.add = add;
+  }
+  expect([await endsAtReturn(), workspace.shown().body, asksToStay()]).toEqual([{ looks: true, ends: true }, "Base12", true]);
+});
+
+const kept = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent);
+
+it("does nothing with the read of its check after the page closed", async () => {
+  const read = `GET ${P}/chapters/${CHAPTER}`;
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  const { server } = workspace;
+  server.editElsewhere(CHAPTER);
+  server.holdAnswer(read);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => server.isHeld(read)).toBe(true);
+  await workspace.reload();
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable]).toEqual(["Base~", true]);
+  const opens = () => server.requests.filter((name) => name === `GET ${P}`).length;
+  const before = opens();
+  server.release(read);
+  await expect.poll(() => server.answered.filter((name) => name === read).length).toBe(server.requests.filter((name) => name === read).length);
+  for (let task = 0; task < 60; task += 1) await nextTask();
+  expect(opens()).toBe(before);
+});
+
+it("keeps the later letters with the text that the Server cannot give back, and goes on after the choice of the author", async () => {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, reconfirmEdits: true }); });
+  workspace.server.hold(CHALLENGE);
+  focusManuscriptEnd(workspace.editor(), window);
+  type("1");
+  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  workspace.server.release(CHALLENGE);
+  for (let later = 0; manuscriptIsEditable(workspace.editor()) && later < 200; later += 1) {
+    type("abcdefghij"[later % 10]!);
+    await nextTask();
+  }
+  const { body } = workspace.shown();
+  expect(body.length).toBeGreaterThan("Base1".length);
+  await expect.poll(kept, WRITES).toEqual([body]);
+  workspace.server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable, kept()]).toEqual(["Base", true, [body]]);
+  await workspace.typeAtEnd("x");
+  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Basex", "saved"]);
+  await workspace.reload();
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable, kept()]).toEqual(["Basex", true, [body]]);
+});
+
+it("keeps the first letter after a reload that comes after a refused save", async () => {
+  const { workspace } = await stopWhileTyping("the Server refuses the save");
+  await expect.poll(asksToStay, WRITES).toBe(false);
+  await workspace.reload();
+  await expect.poll(() => [workspace.footer(), workspace.shown().editable]).toEqual(["需要处理", true]);
+  const { body } = workspace.shown();
+  await workspace.typeAtEnd("Z");
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable, asksToStay()]).toEqual([`${body}Z`, false, false]);
+  await workspace.reload();
+  await expect.poll(() => workspace.shown().body).toBe(`${body}Z`);
+});
+
+// The letter in the Chapter follows the group of the candidate, and it does not continue the kept text.
+it("takes input in the Chapter after the author kept its text, during the save of a candidate", async () => {
+  const workspace = await open(ONE, (server) => { Object.assign(server, { undoEdits: true, reconfirmEdits: true }); });
+  const { server } = workspace;
+  const shows = (chapter: string, candidate: string) => expect.poll(() => [workspace.shown().body,
+    document.querySelector(".block-proposal-text")?.textContent, workspace.saveState(), kept()])
+    .toEqual([`Base\nSecond\n${chapter}`, candidate, "saved", ["Base\nSecond\nThirda"]]);
+  const typeAt = async (letter: string) => {
+    await applyTrustedInput({ operation: "click_block_end", block: 2 });
+    await userEvent.keyboard(letter);
+  };
+  await typeAt("a");
+  await expect.poll(() => document.querySelector("[data-local-recovery-continue]")).not.toBeNull();
+  server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+  await shows("Third", "First new.");
+  server.hold(AUTHOR_EDITS);
+  await userEvent.click(document.querySelector(".block-proposal-text")!);
+  await userEvent.keyboard("{End}b");
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await typeAt("c");
+  server.release(AUTHOR_EDITS);
+  await shows("Thirdc", "First new.b");
+});

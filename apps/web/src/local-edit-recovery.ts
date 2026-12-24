@@ -11,13 +11,15 @@ const itemKey = (item: RecoveryItem) => item.disposition === "retained_from_earl
     : item.disposition === "retained_from_open_proposal" ? openProposalKey(item) : recoveryKey(item);
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
-/** Keep a terminal local source for manual re-entry without changing its settlement. */
+/** Keep a terminal local source, and the input after it, for manual re-entry without changing its settlement. */
 export async function retainLocalRecovery(workspace: EditorWorkspace, groupId: string): Promise<void> {
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const group = snapshot.groups.find((item) => item.journal_submission_group_id === groupId);
   if (!group || group.settlement.kind !== "outcome_query_requires_reconfirmation"
     || snapshot.groups.some((item) => item.settlement.kind === "unsettled")
-    || snapshot.records.some((record) => !snapshot.covered.has(record.local_intent_sequence))) {
+    || snapshot.records.some((record) => !snapshot.covered.has(record.local_intent_sequence)
+      && (record.follows_submission_group === undefined
+        || record.local_intent_sequence < group.covered_sequence_range.first))) {
     throw new Error("Only a closed Author Edit can be kept for manual re-entry");
   }
   if (snapshot.localRecovery?.some((item) => item.group.journal_submission_group_id === groupId)) return;
@@ -46,9 +48,14 @@ export async function retainLocalRecovery(workspace: EditorWorkspace, groupId: s
   await completed;
 }
 
-/** Read retained local material across this Project's Editor Sessions. */
-export async function readLocalRecovery(workspace: EditorWorkspace, after?: RecoveryItem): Promise<RecoveryItem[]> {
-  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
+/** The Local Edit Journal of a Project with no open Editor Session. */
+export type StoredRecovery = Pick<EditorWorkspace, "database"> & { project_scope: JournalSubmissionGroup["project_scope"] };
+
+/** Read retained local material across this Project's Editor Sessions, and the material of the open one. */
+export async function readLocalRecovery(workspace: EditorWorkspace | StoredRecovery, after?: RecoveryItem): Promise<RecoveryItem[]> {
+  const own = "partition" in workspace;
+  const projectScope = own ? workspace.partition.project_scope : workspace.project_scope;
+  const snapshot = own ? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace)) : undefined;
   const retained: RecoveryItem[] = [];
   for (let cursor = after; retained.length < RECOVERY_PAGE_SIZE;) {
     const limit = RECOVERY_PAGE_SIZE - retained.length;
@@ -59,10 +66,10 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
     if (page.some((item) => item.format_version !== 1 || (item.disposition === "retained_from_earlier_journal"
       || item.disposition === "retained_from_removed_chapter" || item.disposition === "retained_from_open_proposal"
       ? typeof (item.disposition === "retained_from_removed_chapter" && item.proposal_target === undefined
-        ? item.text ?? "" : item.text) !== "string" || !equal(item.project_scope, workspace.partition.project_scope)
+        ? item.text ?? "" : item.text) !== "string" || !equal(item.project_scope, projectScope)
       : item.disposition !== "retained_for_manual_reentry"
         || item.group.settlement.kind !== "outcome_query_requires_reconfirmation"
-        || !equal(item.group.project_scope, workspace.partition.project_scope)))) {
+        || !equal(item.group.project_scope, projectScope)))) {
       throw new Error("Local recovery record is corrupt");
     }
     // A retained record with a shape of a removed path stays in the store, and the page shows no text of it (ADR 0099).
@@ -75,14 +82,15 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
     if (page.length < limit) break;
     cursor = page.at(-1);
   }
+  if (after !== undefined || snapshot === undefined) return retained;
   // The text of a group of a removed Chapter is in the row of that Chapter.
-  const pending = after ? [] : snapshot.groups.filter((group) => group.settlement.kind === "outcome_query_requires_reconfirmation"
+  const pending = snapshot.groups.filter((group) => group.settlement.kind === "outcome_query_requires_reconfirmation"
     && !closedByRemoval(snapshot, group.frozen_request_body.chapter_id, group.covered_sequence_range.last)
     && !snapshot.localRecovery?.some((item) => item.group.journal_submission_group_id === group.journal_submission_group_id))
     .map((group) => recoveryMaterial(snapshot, group));
   // The Server has no Admission of a rejected version 5 group, and the client sends no v1 request again. Its text is
   // in the editor and here, for manual re-entry.
-  const rejected = after ? [] : snapshot.groups.filter((group) => hasVersion5Request(group)
+  const rejected = snapshot.groups.filter((group) => hasVersion5Request(group)
     && group.settlement.kind === "outcome_query_rejected_no_admission").map((group): EarlierJournalText => {
     const target = group.frozen_request_body.proposal_target;
     return { format_version: 1, disposition: "retained_from_earlier_journal", project_scope: group.project_scope,

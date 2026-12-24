@@ -31,6 +31,8 @@ export interface ProjectReads {
   take<Key extends keyof EarlyReadValues>(key: Key): Promise<EarlyReadValues[Key]> | undefined;
   takeStatistics(): StatisticsRead | undefined;
   takeTree(): TreeRead | undefined;
+  /** The same tree read for the open, which looks for a deleted Chapter (#2606). The view can still take it. */
+  tree: TreeRead["tree"];
 }
 
 /**
@@ -39,8 +41,9 @@ export interface ProjectReads {
  */
 export function startProjectReads(options: { baseUrl: string; projectId: string; fetchImpl: typeof fetch },
   { panels = false }: { panels?: boolean } = {}): ProjectReads {
-  let tree: TreeRead | undefined = startTreeRead(options);
-  tree.tree.catch(() => {});
+  const treeRead = startTreeRead(options);
+  let tree: TreeRead | undefined = treeRead;
+  treeRead.tree.catch(() => {});
   let statistics: StatisticsRead | undefined = startStatisticsRead(options);
   statistics.page.catch(() => {});
   const reads: { [Key in keyof EarlyReadValues]?: Promise<EarlyReadValues[Key]> } = {
@@ -49,6 +52,7 @@ export function startProjectReads(options: { baseUrl: string; projectId: string;
   // A read that the view does not take fails with no unhandled rejection.
   for (const read of Object.values(reads)) read.catch(() => {});
   return {
+    tree: treeRead.tree,
     take(key) {
       const read = reads[key];
       delete reads[key];

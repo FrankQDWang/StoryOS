@@ -527,6 +527,63 @@ it("runs a journaled command after captured input enters the Journal, without a 
   }
 });
 
+/** A letter in the Journal, and a paste that waits in memory for the group of the letter: no submission starts in a composition. */
+async function openWithHeldPaste() {
+  const session = await openWriting();
+  session.writing.setComposing(true);
+  session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
+  session.writing.capture(SECOND_APPEND_EDIT, "paste", [{ manuscript_block_id: BLOCK, text: "Base!?" }]);
+  await session.writing.whenIdle();
+  session.writing.setComposing(false);
+  expect(session.writing.hasIncompleteInput()).toBe(true);
+  return session;
+}
+
+it("writes the input that waits in memory to the Journal at a settled step (#2591)", async () => {
+  const session = await openWithHeldPaste();
+  const quiet = session.writing.runAfterQuiesce("settled", async () => "ran");
+  // No idle timer fires.
+  await session.sentCount(1);
+  session.writing.close();
+  await session.reply(async () => { throw new TypeError("Failed to fetch"); });
+  expect([await quiet, session.writing.hasIncompleteInput()])
+    .toEqual([{ kind: "refused", reason: "unsettled_input" }, false]);
+  await session.close();
+});
+
+it("ends a settled step when a save stopped the editor and input stays in memory (#2591)", async () => {
+  const session = await openWriting();
+  session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
+  await session.waitTimer(250);
+  session.fire(250);
+  await session.sentCount(1);
+  // The Journal has the answer, and the next step of the save fails. A letter and a paste wait behind that step.
+  const { database } = session.workspace;
+  const transaction = database.transaction.bind(database);
+  database.transaction = ((stores, mode, options) => {
+    if (mode !== "readwrite" || ![stores].flat().includes("partitions")) return transaction(stores, mode, options);
+    database.transaction = transaction;
+    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
+    session.writing.capture(SECOND_APPEND_EDIT, "paste", [{ manuscript_block_id: BLOCK, text: "Base!?" }]);
+    throw new DOMException("The Journal did not answer", "UnknownError");
+  }) as IDBDatabase["transaction"];
+  await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+  await expect.poll(() => session.failures.length).toBe(1);
+  await session.writing.whenIdle();
+  expect({ held: session.writing.hasIncompleteInput(), quiet: await session.writing.runAfterQuiesce("settled", async () => "ran") })
+    .toEqual({ held: true, quiet: { kind: "refused", reason: "journal_unavailable" } });
+  await session.close();
+});
+
+it.each(["fails", "closes"])("ends a settled step when the editor %s with input in memory (#2591)", async (then) => {
+  const session = await openWithHeldPaste();
+  if (then === "fails") session.writing.fail(new Error("The Journal took no write"));
+  else session.writing.close();
+  expect(await session.writing.runAfterQuiesce("settled", async () => "ran"))
+    .toEqual({ kind: "refused", reason: "journal_unavailable" });
+  await session.close();
+});
+
 it("ends input for a catch-up only after an open IME composition ends, and its confirmed text enters the Journal",
   async () => {
     const session = await openWriting();
@@ -638,7 +695,7 @@ async function replyDuringHeldSettlement(session: Awaited<ReturnType<typeof open
   return hold;
 }
 
-it("holds input that arrives during the write of a conflicted settlement, and the editor needs attention", async () => {
+it("writes input that arrives during the write of a conflicted settlement to the Journal, and the editor needs attention", async () => {
   const session = await openWriting();
   try {
     session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
@@ -652,7 +709,7 @@ it("holds input that arrives during the write of a conflicted settlement, and th
     await session.writing.whenIdle();
     expect({ failures: session.failures.map(String), held: session.writing.hasIncompleteInput(),
       records: (await readJournalSnapshot(session.workspace)).records.length })
-      .toEqual({ failures: [ATTENTION], held: true, records: 1 });
+      .toEqual({ failures: [ATTENTION], held: false, records: 2 });
   } finally {
     await session.close();
   }

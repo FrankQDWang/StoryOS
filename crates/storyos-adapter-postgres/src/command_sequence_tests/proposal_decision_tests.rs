@@ -2,18 +2,26 @@ use crate::statement_cache::Client;
 use tokio_postgres::error::SqlState;
 use uuid::Uuid;
 
+use storyos_application::ProjectScope;
+use storyos_core::{AcceptProposalRefusal, TransitionOutcome};
+
 use crate::PostgresProjectReader;
 use crate::command_sequence::{ProjectCommand, settle_project_command};
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_acceptance::{
+    ACCEPT_PROPOSAL, accept_proposal, acceptable_proposal,
+};
 use crate::shared_tests::command_sequence_damaged_evidence::{ReplayError, damaged_replay};
 use crate::shared_tests::command_sequence_proposal_decision::{
-    reject_proposal_operations, reject_proposal_operations_call, withdraw_proposal_call,
+    reject_proposal_operations, reject_proposal_operations_call, withdraw_proposal,
+    withdraw_proposal_call,
 };
 use crate::shared_tests::command_sequence_support::{
-    CommandCall, SequenceError, replayed_outcome, run_without_foreign_keys, stores,
+    CommandCall, SequenceError, issued, replayed_outcome, run_without_foreign_keys, stores,
     with_new_request_ids,
 };
+use crate::shared_tests::delete_structure::delete_chapter_now;
 
 /// The effect row of one applied Proposal decision and its preserved Proposal State Axes.
 struct PreservedEffect {
@@ -186,4 +194,56 @@ fn compensation_action(receipt_id: &str) -> String {
             SET disposition = 'compensation', compensated_source_sequence = author_action_sequence
           WHERE receipt_id = '{receipt_id}'"
     )
+}
+
+/// Deletes the Chapter of the Proposal, as another Editor Session does.
+async fn delete_chapter_of(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    scope: &ProjectScope,
+    proposal_id: &str,
+    suffix: &str,
+) {
+    let chapter_id: String = admin
+        .query_one(
+            "SELECT chapter_id::text FROM storyos.proposals WHERE proposal_id = $1::text::uuid",
+            &[&proposal_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    delete_chapter_now(store, admin, scope, suffix, &chapter_id).await;
+}
+
+/// Issue 2606: the late decision changes nothing.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_decision_in_a_deleted_chapter_conflicts_and_writes_no_action() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+
+    let reject = reject_proposal_operations_call(&store, &admin, /*base*/ 0xf160).await;
+    let (scope, proposal) = (&reject.envelope.project_scope, &reject.input.proposal_id);
+    delete_chapter_of(&store, &admin, scope, proposal, "f16c").await;
+    let rejected = replayed_outcome(&store, &admin, &reject, reject_proposal_operations).await;
+
+    let withdraw = withdraw_proposal_call(&store, &admin, /*base*/ 0xf170).await;
+    let (scope, proposal) = (
+        &withdraw.envelope.project_scope,
+        &withdraw.input.proposal_id,
+    );
+    delete_chapter_of(&store, &admin, scope, proposal, "f17c").await;
+    let withdrawn = replayed_outcome(&store, &admin, &withdraw, withdraw_proposal).await;
+
+    let (scope, input, _head) = acceptable_proposal(&store, &admin, /*base*/ 0xf400).await;
+    let accept = issued(&store, &scope, 0xf409, &ACCEPT_PROPOSAL, input).await;
+    delete_chapter_of(&store, &admin, &scope, &accept.input.proposal_id, "f40c").await;
+    let accepted = accept_proposal(&store, &accept).await.unwrap();
+
+    let zero = ("conflicted".to_owned(), [1, 0, 0, 0, 0]);
+    assert_eq!([rejected, withdrawn], [zero.clone(), zero]);
+    assert_eq!(
+        accepted.outcome,
+        TransitionOutcome::Refused(AcceptProposalRefusal::MissingTarget)
+    );
 }

@@ -1,5 +1,5 @@
 import type { EditLimit } from "./author-edit-limit.ts";
-import { LocalRecoveryPanel } from "./local-recovery-panel.tsx";
+import { LocalRecoveryPanel, StoredRecoveryPanel } from "./local-recovery-panel.tsx";
 import {
   useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
 } from "react";
@@ -23,7 +23,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { stoppedFetch } from "./decision-request-limit.ts";
+import { DECISION_SEND_LIMIT_MS, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedProjectState, hasStoredDecision } from "./editor-session.ts";
 import {
   CHAPTER_SWITCH_WAITING_SENTENCE,
@@ -658,7 +658,12 @@ function ProjectEditorView({
   const writing = useMemo(() => editorState.kind === "editor-ready"
     ? createEditorSessionWritingController({ workspace: editorState, baseUrl, fetchImpl, cryptoImpl, ...writingTimers,
       onFailure: (error) => { onEditorFailureRef.current(error); },
-      onEarlierBase: () => { onEarlierBaseRef.current(); }, onUndoLeaves: () => {
+      onEarlierBase: () => { onEarlierBaseRef.current(); }, chapterRemoved: async () => {
+        const { volumes } = await getManuscriptTree({ baseUrl, projectId: state.project.project.project_id,
+          fetchImpl: stoppedFetch(fetchImpl, AbortSignal.timeout(DECISION_SEND_LIMIT_MS)) });
+        return !volumes.some((volume) => volume.chapters.some((chapter) =>
+          chapter.chapter_id === editorState.session.base_snapshot.chapter_id));
+      }, onUndoLeaves: () => {
         // No key and no selection reaches this editor from the answer to the end of the reopen.
         undoOpensRef.current = { resumes: !readOnlyRef.current };
         flushSync(() => { setReadOnly(true); });
@@ -744,7 +749,7 @@ function ProjectEditorView({
   // A reopen after a settled command of this page reads the Project, the list of Projects, the Chapter `chapterId` (by
   // default the Current Chapter of the page), and the Editor Session at the same time. It does not read the protocol
   // profile again.
-  const opened = { profile: state.profile, project: state.project };
+  const opened = { profile: state.profile, project: state.project, editor: state.editor };
   const reopen = (chapterId?: string) => reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, chapterId });
 
   // The tab found a later Revision: it opens again on it with its text, and shows no sentence (ADR 0107).
@@ -795,9 +800,17 @@ function ProjectEditorView({
   /** Whether each decision of a page that opened for one is settled: then the page opens again (#2562). */
   const decisionSettled = async () => state.atDecision === true && state.editor.kind === "editor-ready"
     && !await hasStoredDecision(state.editor);
-  // A structural command in flight catches up when its quiet step refuses with `earlier_base`.
+  // During a structural command, the catch-up waits for the end of the command, also when its quiet step refuses with
+  // `earlier_base`. With `replaced`, another editor part or a hand-over goes on after the command.
+  const catchUpWaitsRef = useRef(false);
   onEarlierBaseRef.current = () => {
-    if (!structureInFlightRef.current) catchUp();
+    if (structureInFlightRef.current) catchUpWaitsRef.current = true;
+    else catchUp();
+  };
+  const endStructure = (replaced = false) => {
+    structureInFlightRef.current = false;
+    if (catchUpWaitsRef.current && !replaced) catchUp();
+    catchUpWaitsRef.current = false;
   };
   const checkFrontRef = useRef<() => void>(() => {});
   // When the tab comes to the front, it waits for the end of an open IME composition, saves its input, and reads the
@@ -805,12 +818,13 @@ function ProjectEditorView({
   // check also uses it.
   useEffect(() => {
     if (writing === undefined) return undefined;
+    let open = true;
     const front = () => {
       const kept = keptRef.current;
       if (document.visibilityState === "visible" && kept !== undefined) {
         keptRef.current = undefined;
         void readCurrentChapter({ baseUrl, fetchImpl } as StoryOSQueryOptions, state.project.project.project_id,
-          currentChapterId, state.project.project_scope.owner_user_id).then((read) => reopenWith(kept, read),
+          currentChapterId, state.project.project_scope.owner_user_id).then((read) => open ? reopenWith(kept, read) : undefined,
           () => { keptRef.current = kept; });
         return;
       }
@@ -818,7 +832,8 @@ function ProjectEditorView({
         || selectedChapterIdRef.current !== currentChapterId || frontReadRef.current !== undefined
         || catchingUpRef.current) return;
       // Input during the quiet step refuses it, so the check waits for the end of that input and its save, and runs
-      // again, with no limit: each wait is for the editor, not a timer. A tab that went to the background ends the
+      // again, with no limit: each wait is for the editor, not a timer. An editor that stopped, needs the author, or
+      // closed gives another refusal, and that ends the check (#2591). A tab that went to the background ends the
       // check, and its next return to the front starts a new one. A Revision that the tab installed during the read is
       // not earlier than the read, so that read starts no catch-up.
       const check = async () => {
@@ -844,12 +859,15 @@ function ProjectEditorView({
       frontReadRef.current = read;
       void read.then((chapter) => {
         frontReadRef.current = undefined;
-        if (chapter !== undefined && !structureInFlightRef.current) catchUp(chapter);
+        if (chapter !== undefined && open && !structureInFlightRef.current) catchUp(chapter);
       });
     };
     checkFrontRef.current = front;
     document.addEventListener("visibilitychange", front);
-    return () => { document.removeEventListener("visibilitychange", front); };
+    return () => {
+      open = false;
+      document.removeEventListener("visibilitychange", front);
+    };
   }, [writing]);
 
   // A read-only editor has no writing controller and no input to wait for.
@@ -1125,6 +1143,8 @@ function ProjectEditorView({
                   serverChapterRef.current = switched.effect.current_chapter_id;
                   movedRef.current = true;
                   reopenAt = switched.effect.current_chapter_id;
+                  // A letter during the reads of the reopen would get no save (#2606).
+                  flushSync(() => { setReadOnly(true); });
                 }
                 if (generation !== switchGenerationRef.current) return;
                 // A selection during the command goes on from the result of the command.
@@ -1215,7 +1235,7 @@ function ProjectEditorView({
         );
       } finally {
         // A cancelled wait belongs to an earlier click or to a view that closed.
-        if (!cancelled) structureInFlightRef.current = false;
+        if (!cancelled) endStructure(handedOff);
         // A switch that reached the editor starts this part again. Each other end shows the earlier Chapter again.
         if (!cancelled && generation === switchGenerationRef.current) {
           endArrival();
@@ -1275,6 +1295,7 @@ function ProjectEditorView({
     if (change === undefined) return;
     let applied = false;
     let reopened = false;
+    let replaced = false;
     structureInFlightRef.current = true;
     refuseHandOver();
     const generation = switchGenerationRef.current + 1;
@@ -1299,9 +1320,19 @@ function ProjectEditorView({
           }
           // A deletion moves only the bases on its Chapter, so the editor part can stay and keep an earlier sentence.
           setSwitchRecovery(undefined);
+          // The text of the deleted Chapter of this editor goes to the list with the input of the time of the command.
+          if (writing !== undefined && (item.id === currentChapterId || latestTree.volumes.some((volume) =>
+            volume.volume_id === item.id && volume.chapters.some((chapter) => chapter.chapter_id === currentChapterId)))) {
+            catchUpWaitsRef.current = true;
+          }
+          if (catchUpWaitsRef.current) {
+            reopened = true;
+            return;
+          }
           const next = await reopen();
           if (generation !== switchGenerationRef.current) return;
           reopened = true;
+          replaced = true;
           onReopened(next);
         });
         // A save found a later Revision: the tab catches up, and the author deletes again on the later Revision.
@@ -1319,7 +1350,7 @@ function ProjectEditorView({
             : `无法删除${noun}。`,
         );
       } finally {
-        structureInFlightRef.current = false;
+        endStructure(replaced);
         // The tree read of the open ends an applied delete.
         if (!reopened) change.end();
       }
@@ -1684,7 +1715,9 @@ function ProjectEditorView({
       </div>
       {state.editor.kind === "editor-ready" ? <LocalRecoveryPanel
         workspace={state.editor}
-        refreshKey={String(pending?.requires_local_reconfirmation === true)}
+        // The input from before the stop comes into the Journal after it, each with its projection (#2566).
+        refreshKey={pending?.requires_local_reconfirmation === true ? pending : null}
+        inputWritten={async () => { await writing?.whenIdle(); }}
         onContinue={async () => {
           const next = await openControlledProject({ baseUrl,
             projectId: state.project.project.project_id, fetchImpl, cryptoImpl });
@@ -1875,6 +1908,7 @@ function EmptyProjectReadyView({
       editor={<>
         <ManuscriptMore controls={undo.controls} />
         <p className="no-chapter-line">还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。</p>
+        <StoredRecoveryPanel scope={project.project_scope} cryptoImpl={cryptoImpl} />
       </>}
     />
   );

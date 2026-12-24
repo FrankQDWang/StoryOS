@@ -61,7 +61,9 @@ const newerFirst = (a: { newest: string; partitionId: string }, b: { newest: str
   a.newest !== b.newest ? (a.newest < b.newest ? 1 : -1) : a.partitionId < b.partitionId ? 1 : -1;
 
 /** The options of a scan: the Current Chapter of the Project read of the load, and the revisions of this client. */
-type ScanOptions = { choose: boolean; chapterId?: string | undefined; revisions: ClientRevisions };
+type ScanOptions = { choose: boolean; chapterId?: string | undefined; revisions: ClientRevisions;
+  /** The Editor Session of this tab, which has no editor now. The scan examines it with no lock. */
+  own?: string | null | undefined };
 
 /** The Chapter of the base of the partition, from its stored Session. */
 async function baseChapter(database: IDBDatabase, partitionId: string): Promise<unknown> {
@@ -78,7 +80,7 @@ async function baseChapter(database: IDBDatabase, partitionId: string): Promise<
  * later load. The scan sends nothing.
  */
 export async function scanClosedTabs(database: IDBDatabase, cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number,
-  { choose, chapterId, revisions }: ScanOptions): Promise<TakeOver | undefined> {
+  { choose, chapterId, revisions, own }: ScanOptions): Promise<TakeOver | undefined> {
   const read = database.transaction(["partitions", "metadata"], "readonly");
   const [partitions, marked, version5] = await Promise.all([
     requestResult(read.objectStore("partitions").getAll()) as Promise<JournalPartition[]>,
@@ -91,7 +93,7 @@ export async function scanClosedTabs(database: IDBDatabase, cryptoImpl: Crypto, 
     for (const partition of partitions) {
       const sessionId = partition.editor_session_id;
       if (marked.has(partition.journal_partition_id) || version5.has(sessionId)) continue;
-      if (!ends.has(sessionId)) {
+      if (sessionId !== own && !ends.has(sessionId)) {
         const end = await lockSessionForScan(sessionId);
         if (end === undefined) continue;
         ends.set(sessionId, end);
@@ -284,15 +286,17 @@ export async function endSessionCopy(database: IDBDatabase, storedPartitionId: s
  * closed. It gives the Session that the load goes on in: the target of a transfer of the version 5 rows
  * (`recordSessionTransfer`), or the Session that a partition left for (`endSessionCopy`). That Session is "unavailable"
  * when it has the mark `retained` or `copying`, and the load then has no stored Session. A Session with the mark
- * `left` gives its own next Session at the next call.
+ * `left` gives its own next Session at the next call. `chapterId` is the Chapter of the base of the partition.
  */
 export async function takeStoredSession(database: IDBDatabase, editorSessionId: string, partitionPrefix: string,
-  revisions: ClientRevisions): Promise<string | "unavailable" | undefined> {
+  revisions: ClientRevisions): Promise<{ next?: string | undefined; chapterId: unknown }> {
   const transaction = database.transaction("metadata", "readwrite");
   const metadata = transaction.objectStore("metadata");
-  const [marks, transfer] = await Promise.all([requestResult(metadata.getAll(IDBKeyRange.bound(
+  const [marks, transfer, bases] = await Promise.all([requestResult(metadata.getAll(IDBKeyRange.bound(
     partitionMarkKey(partitionPrefix), `${partitionMarkKey(partitionPrefix)}\uffff`))) as
-    Promise<{ key: string; value: PartitionMark }[]>, sessionTransferTarget(metadata, editorSessionId)]);
+    Promise<{ key: string; value: PartitionMark }[]>, sessionTransferTarget(metadata, editorSessionId),
+    requestResult(metadata.getAll(IDBKeyRange.bound(`active_base:${partitionPrefix}`, `active_base:${partitionPrefix}\uffff`))) as
+      Promise<{ key: string; value?: { chapter_id?: unknown } }[]>]);
   for (const mark of marks) {
     // A partition of other revisions is not the partition that this client opens, so its rows stay.
     if (mark.value.by !== "scanned" || !ownPartition(mark.key.slice(MARK_PREFIX.length), revisions)) continue;
@@ -309,5 +313,5 @@ export async function takeStoredSession(database: IDBDatabase, editorSessionId: 
       ? left.to.editor_session_id : "unavailable";
   }
   await transactionResult(transaction);
-  return next;
+  return { next, chapterId: bases.find(({ key }) => ownPartition(key, revisions))?.value?.chapter_id };
 }

@@ -7,7 +7,8 @@ import { candidateTextsFromJournal, readJournalSnapshot, validateJournalSnapshot
 import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
 import { BLOCK, OWNER, PROJECT, SESSION, createBrowserScenario, deleteJournal, jsonResponse, requireEditorReady } from "./scenario.ts";
 
-it.each(["multi_block", "candidate"] as const)("keeps complete %s recovery visible through Copy, explicit continuation and reload", async (kind) => {
+it.each([["multi_block", "no"], ["candidate", "no"], ["multi_block", "later"], ["candidate", "later"]] as const)(
+  "keeps complete %s recovery with %s input after its save visible through Copy, explicit continuation and reload", async (kind, input) => {
   const scenario = createBrowserScenario();
   const target = { proposal_id: "018f0000-0000-7001-8000-000000000101", operation_id: "018f0000-0000-7001-8000-000000000102",
     revision_id: "018f0000-0000-7001-8000-000000000103", manuscript_block_id: BLOCK };
@@ -53,18 +54,37 @@ it.each(["multi_block", "candidate"] as const)("keeps complete %s recovery visib
     workspace.database.close(); workspace = await open();
     expect(posts).toBe(0);
     const before = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-    const completeText = kind === "candidate" ? "Candidate!" : "Base!\nSecond";
+    let completeText = kind === "candidate" ? "Candidate!" : "Base!\nSecond";
+    const otherTexts: string[] = [];
     expect(before.bodyBySequence.get(before.records.at(-1)!.local_intent_sequence)).toBe(completeText);
     const projection = await submitOnePendingAuthorEdit({ workspace, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto });
     expect(projection.save_state).toBe("needs_attention");
+    if (input === "later") {
+      // Input from before the stop that comes into the Journal after it: of the Chapter and of a candidate (#2566).
+      const chapterText = kind === "candidate" ? ["Base?", 4] as const : ["Base!?\nSecond", 5] as const;
+      const candidateText = kind === "candidate" ? "Candidate!?" : "Candidate?";
+      await appendAuthorEdit(workspace, { manuscript_block_id: BLOCK, from: chapterText[1], to: chapterText[1], text: "?", resultingBody: chapterText[0] });
+      await appendAuthorEdit(workspace, { kind: "candidate_selection", target, expectedProposalHeads: [target.revision_id],
+        priorText: candidateText.slice(0, -1), from: candidateText.length - 1, to: candidateText.length - 1, text: "?", resultingBody: candidateText });
+      completeText = kind === "candidate" ? candidateText : chapterText[0];
+      otherTexts.push(kind === "candidate" ? chapterText[0] : candidateText);
+    }
+    const texts = () => [...host.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent);
     let continued = false;
-    const render = async () => act(async () => root.render(createElement(LocalRecoveryPanel, { workspace, refreshKey: "0", onContinue: async () => { continued = true; } })));
+    // The last input from before the stop can still be on its way to the Journal.
+    let written!: () => void;
+    const inputWritten = new Promise<void>((resolve) => { written = resolve; });
+    const render = async () => act(async () => root.render(createElement(LocalRecoveryPanel, { workspace, refreshKey: "0",
+      inputWritten: () => inputWritten, onContinue: async () => { continued = true; } })));
     await render();
-    await expect.poll(() => host.querySelector("[data-local-recovery-text]")?.textContent).toBe(completeText);
+    await expect.poll(texts).toEqual([completeText, ...otherTexts]);
     expect(host.textContent).toContain("服务器无法恢复原写入请求");
     await act(async () => host.querySelector<HTMLButtonElement>("[data-local-recovery-copy]")!.click());
     expect(clipboard).toHaveBeenCalledWith(completeText); expect(posts).toBe(1);
     await act(async () => host.querySelector<HTMLButtonElement>("[data-local-recovery-continue]")!.click());
+    for (let task = 0; task < 20; task += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect((await readJournalSnapshot(workspace)).localRecovery).toEqual([]);
+    written();
     await expect.poll(() => continued).toBe(true);
     const retained = await readLocalRecovery(workspace);
     expect(retained[0]?.text).toBe(completeText);
@@ -74,9 +94,14 @@ it.each(["multi_block", "candidate"] as const)("keeps complete %s recovery visib
     await act(async () => root.unmount());
     workspace.database.close(); workspace = await open(); root = createRoot(host);
     await render();
-    await expect.poll(() => host.querySelector("[data-local-recovery-text]")?.textContent).toBe(completeText);
+    await expect.poll(texts).toEqual([completeText, ...otherTexts]);
     expect(host.querySelector("[data-local-recovery-continue]")).toBeNull();
     expect(await readLocalRecovery(workspace)).toEqual(retained);
+    const kept = await readJournalSnapshot(workspace);
+    for (const records of [undefined, []]) {
+      await expect(validateJournalSnapshot(workspace, { ...kept, localRecovery: kept.localRecovery!.map((item) => ({ ...item, records })) as never }))
+        .rejects.toThrow("Local recovery record is corrupt");
+    }
     expect(workspace.openedProjection.body).toBe(kind === "candidate" ? "Base+" : "Base+\nSecond");
     expect(posts).toBe(1);
   } finally {

@@ -497,6 +497,8 @@ export async function validatePayloadChains(
   workspace: EditorWorkspace,
   records: JournalIntentRecord[],
   payloadChains: JournalPayloadChain[],
+  /** Tells if local recovery has the text of the record. A later run does not continue such a text. */
+  closed: (record: JournalIntentRecord) => boolean = () => false,
 ) {
   const recordsByChain = new Map<string, JournalIntentRecord[]>();
   for (const record of records) {
@@ -567,7 +569,7 @@ export async function validatePayloadChains(
     } else if (chainRecords[0]!.follows_submission_group !== undefined) {
       // The checkpoint of a run that follows a group is the text before the run.
       const runFirst = chainRecords[0]!.local_intent_sequence;
-      const prior = records.filter((record) => record.local_intent_sequence < runFirst
+      const prior = records.filter((record) => record.local_intent_sequence < runFirst && !closed(record)
         && record.proposal_target === undefined).at(-1);
       const before = prior === undefined ? undefined : blocksBySequence.get(prior.local_intent_sequence);
       if (before !== undefined && !manuscriptBlocksEqual(before, checkpointBlocks)
@@ -794,11 +796,11 @@ export async function validateJournalSnapshot(
     && JSON.stringify(activeBase) !== JSON.stringify(workspace.session.base_snapshot)) {
     throw new Error("Local Edit Journal active base is corrupt");
   }
-  const { bodyBySequence, blocksBySequence } = await validatePayloadChains(
-    workspace, records, payloadChains,
-  );
-  const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary,
-    (record) => closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence));
+  const kept = retainedRecoverySequences(snapshot);
+  const closed = (record: JournalIntentRecord) =>
+    closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence) || kept.has(record.local_intent_sequence);
+  const { bodyBySequence, blocksBySequence } = await validatePayloadChains(workspace, records, payloadChains, closed);
+  const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary, closed);
   const pendingRecords = records.filter((record) => !covered.has(record.local_intent_sequence)
     && record.follows_submission_group === undefined);
   // Each run of records that follow a group is one later group.
@@ -1380,7 +1382,8 @@ async function persistAuthorEditUnit(
     || new TextEncoder().encode(edit.extraUtf8).byteLength > workspace.maxJsonStringUtf8Bytes
     || new TextEncoder().encode(edit.resultingBody).byteLength
       > workspace.maxJsonStringUtf8Bytes
-    || projection.save_state === "needs_attention") {
+    // A decision with no known result. After a save that stopped the editor, a record can still follow its group.
+    || projection.author_edit_unsettled_intent_count !== undefined) {
     throw new Error("Local Edit Journal limit failed");
   }
   const base = workspace.session.base_snapshot;
@@ -1401,8 +1404,10 @@ async function persistAuthorEditUnit(
   const coveredSequences = snapshot.covered;
   const frozenGroup = snapshot.groups.find((group) => group.settlement?.kind === "unsettled");
   const lastRecord = snapshot.records.at(-1);
-  // Input while a group is unsettled, or after records that follow it, follows the latest group.
-  const followsGroup = frozenGroup !== undefined || snapshot.records.some((record) =>
+  // Input while a group is unsettled, or after records that follow it, follows the latest group. Input after a group
+  // that stopped the editor follows it too, so its text goes on from the text of that group (#2567).
+  const stopped = projection.save_state === "needs_attention";
+  const followsGroup = stopped || frozenGroup !== undefined || snapshot.records.some((record) =>
     record.follows_submission_group !== undefined && !coveredSequences.has(record.local_intent_sequence));
   const latestGroup = [...snapshot.groups].sort((left, right) =>
     right.covered_sequence_range.first - left.covered_sequence_range.first)[0];
@@ -1613,10 +1618,11 @@ async function persistAuthorEditUnit(
   return {
     body: edit.candidate === undefined ? expectedBody : projection.body,
     blocks: edit.candidate === undefined ? cloneBlocks(edit.expectedBlocks) : projection.blocks,
-    save_state: "saving",
+    save_state: stopped ? "needs_attention" : "saving",
     unsettled_intent_count: projection.unsettled_intent_count + 1,
     ...(edit.candidate === undefined || projection.chapter_text_unsettled ? { chapter_text_unsettled: true as const } : {}),
     ...(followsGroup || projection.has_follower_records ? { has_follower_records: true as const } : {}),
+    ...(projection.requires_local_reconfirmation ? { requires_local_reconfirmation: true } : {}),
     authoritative_revision_id: projection.authoritative_revision_id,
     ...(projection.author_undo_frontier_sequence
       ? { author_undo_frontier_sequence: projection.author_undo_frontier_sequence }

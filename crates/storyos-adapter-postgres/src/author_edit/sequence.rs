@@ -222,11 +222,17 @@ impl ProjectCommand for AuthorEdit<'_> {
     ) -> Result<Classification<Self>, AuthorEditFailure> {
         let command = self.command;
         let scope = &command.project_scope;
-        // The Admission and the Chapter head, under the head lock.
+        // The Admission, the Chapter head under its lock, and whether the Project has the Chapter.
         let row = client
             .query_opt(
                 "SELECT head.current_revision_id::text,
-                        convert_from(payload.canonical_bytes, 'UTF8')
+                        convert_from(payload.canonical_bytes, 'UTF8'),
+                        EXISTS (
+                          SELECT 1 FROM storyos.chapter_removal_decisions AS removal
+                           WHERE (removal.owner_user_id, removal.project_id, removal.chapter_id) =
+                                 (admission.owner_user_id, admission.project_id,
+                                  admission.chapter_object_id)
+                        )
                    FROM storyos.author_command_admissions AS admission
                    JOIN storyos.authoritative_heads AS head
                      ON (head.owner_user_id, head.project_id, head.manuscript_object_id) =
@@ -270,7 +276,21 @@ impl ProjectCommand for AuthorEdit<'_> {
             successor,
             proposal_context,
             candidate_text,
-        } = classify_author_edit(client, command, &current_revision_id, current_body).await?;
+        } = match storyos_core::removed_chapter_refusal(
+            row.get(/*idx*/ 2),
+            &command.expected_authoritative_revision_id,
+            &current_revision_id,
+        ) {
+            Some(refusal) => ClassifiedAuthorEdit {
+                result: TransitionOutcome::Refused(refusal),
+                successor: None,
+                proposal_context: None,
+                candidate_text: None,
+            },
+            None => {
+                classify_author_edit(client, command, &current_revision_id, current_body).await?
+            }
+        };
         let candidate = proposal_context.as_ref().zip(candidate_text);
         let disposition = match (command.compensated_source_sequence, &successor, &candidate) {
             (Some(named), Some(chapter), _) => {

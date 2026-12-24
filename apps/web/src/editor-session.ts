@@ -13,6 +13,7 @@ import type {
   CreateProjectCommandChallengeResponse,
   GetChapterResponse,
   GetEditorSessionResponse,
+  GetManuscriptTreeResponse,
   GetProjectResponse,
   ProjectScope,
   Release1ProtocolProfile,
@@ -49,7 +50,7 @@ import {
 } from "./editor-session-lock.ts";
 import {
   clientRevisions, endSessionCopy, endTakeOver, partitionDecisionWork, partitionRevisions, partitionHasDecisionWork,
-  takeOverClosedTab, takeStoredSession, type PartitionMark, type TakeOver,
+  scanClosedTabs, takeOverClosedTab, takeStoredSession, type PartitionMark, type TakeOver,
 } from "./closed-tab-work.ts";
 import { closedByRemoval, partitionMarkKey, partitionSeenKey, retainedRecoverySequences, type OpenProposalText }
   from "./local-recovery-record.ts";
@@ -82,7 +83,7 @@ export const journalDatabaseName = (scope: ProjectScope) =>
 /** The `sessionStorage` key of the active Editor Session of one Project in this tab. */
 export const activeSessionKey = (scope: ProjectScope) => `active_session:${scope.owner_user_id}:${scope.project_id}`;
 
-async function openJournalDatabase(
+export async function openJournalDatabase(
   indexedDBImpl: IDBFactory | undefined,
   scope: ProjectScope,
   cryptoImpl: Crypto,
@@ -346,6 +347,10 @@ type EditorWorkspaceOptions = {
   takeOver?: boolean;
   /** The creation of an earlier start of the same load that no request used. */
   creation?: SessionCreation | undefined;
+  /** The text that the page of the reopen shows of its Chapter. */
+  shown?: readonly ManuscriptParagraph[] | undefined;
+  /** The tree read of the same open. */
+  tree?: Promise<GetManuscriptTreeResponse> | undefined;
 };
 
 /** The Chapter of the stored Editor Session that a load or a reopen opens instead of the Current Chapter. */
@@ -411,6 +416,30 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
     indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto, earlyChallenge = true, takeOver = false,
   } = options;
   const scope = project.project_scope;
+  const currentChapterId = project.project.open.kind === "current_chapter" ? project.project.open.current_chapter_id
+    : undefined;
+  const max = profile.max_json_string_utf8_bytes;
+  // One read of the tree for each open. Only the Server tells that a Chapter is deleted (#2606).
+  let tree: Promise<GetManuscriptTreeResponse> | undefined;
+  const readTree = () => tree ??= getManuscriptTree({ baseUrl, projectId: scope.project_id, fetchImpl });
+  /**
+   * Closes the work of the stored Session in its Chapter `chapterId` when the Chapter is deleted (#2606). The Session
+   * cannot save there also when the Chapter came back, because the delete moved the base of the Session. A save or a
+   * decision with no known result stays open. Then its text goes to local recovery, and the value tells the tab to leave
+   * the Session.
+   */
+  const leavesDeletedChapter = async (database: IDBDatabase, value: unknown, chapterId: unknown, moved: boolean) => {
+    const stored = await storedWorkspace(database, value, scope, profile, cryptoImpl);
+    const works = async () => await journalHasOpenWork(stored) || await hasStoredDecision(stored);
+    if (!await works()) return false;
+    const read = () => options.tree ?? readTree();
+    await closeRemovedChapterWork(stored, { own: { shown: options.shown }, readTree: read });
+    if (!await works() || !moved && (await read()).volumes.some((volume) =>
+      volume.chapters.some((chapter) => chapter.chapter_id === chapterId))) return false;
+    await scanClosedTabs(database, cryptoImpl, max, { choose: false, revisions: clientRevisions(profile),
+      own: stored.partition.editor_session_id });
+    return true;
+  };
   const started = (async (): Promise<EditorSessionStart> => {
     let database: IDBDatabase | undefined;
     let claimed: Version5Session | undefined;
@@ -438,8 +467,14 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       // before it stored the later Session.
       const next = (editorSessionId: string) => takeStoredSession(database!, editorSessionId,
         `${scope.owner_user_id}:${scope.project_id}:${editorSessionId}:`, clientRevisions(profile));
-      for (let target = active ? await next(active) : undefined; target !== undefined;
-        target = active ? await next(active) : undefined) {
+      // The Chapter of the stored Session.
+      let chapterId: unknown;
+      const take = async () => {
+        const taking = active ? await next(active) : undefined;
+        chapterId = taking?.chapterId;
+        return taking?.next;
+      };
+      for (let target = await take(); target !== undefined; target = await take()) {
         loaded = target !== "unavailable" && !holdsEditorSessionLock(target);
         active = target !== "unavailable" && await lockStoredEditorSession(target) ? target : null;
         // The target has the text, so its text goes to local recovery when it does not open.
@@ -450,8 +485,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       if (!stored || !active) {
         taken = await takeOverClosedTab(database, cryptoImpl, profile.max_json_string_utf8_bytes,
           { choose: takeOver && !stored && !choice.active, revisions: clientRevisions(profile),
-            chapterId: project.project.open.kind === "current_chapter" ? project.project.open.current_chapter_id
-              : undefined });
+            chapterId: currentChapterId });
         if (taken !== undefined) {
           active = taken.editor_session_id;
           loaded = true;
@@ -462,6 +496,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         ? await getEditorSession({ baseUrl, projectId: scope.project_id,
           editorSessionId: active, fetchImpl })
         : undefined;
+      const moved = chapterId !== (sessionValue as GetEditorSessionResponse | undefined)?.base_snapshot?.chapter_id;
       // At a load, the open asks the outcome of each group that went out with no known result before the Chapter
       // choice and before each command of the Session (#1972). A failed Query keeps the group unknown.
       if (active && loaded) {
@@ -485,6 +520,11 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
           sessionValue = stored.session;
         }
       }
+      if (active && chapterId !== undefined && (moved || chapterId !== currentChapterId)
+        && await leavesDeletedChapter(database, sessionValue, chapterId, moved).catch(() => false)) {
+        active = null;
+        sessionValue = undefined;
+      }
       return { kind: "started", database, active, sessionValue, creation, ...(claimed ? { claimed } : {}),
         ...(taken ? { taken } : {}) };
     } catch (error) {
@@ -494,7 +534,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
   return {
     finish: async (chapter, read = project, shown) => {
       const opened = await finishEditorWorkspace(started, { baseUrl, project: read, chapter, profile, fetchImpl,
-        cryptoImpl, shown });
+        cryptoImpl, shown, readTree });
       const { claimed } = await started;
       if (claimed === undefined || opened.editor.kind === "editor-ready") return opened;
       // The claimed Session of the version 5 rows did not open. Its text goes to local recovery, and the tab opens a
@@ -560,6 +600,29 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       return startEditorWorkspace({ ...options, takeOver: false, creation });
     },
   };
+}
+
+/**
+ * Puts the text of this tab and of each closed tab of a Project with no Chapter into local recovery: no open shows it in
+ * an editor. `editor` and `shown` are of the page of a reopen. When a Chapter comes back, the stored Session of the tab
+ * opens with its open work and takes it out of the list (`takeStoredSession`).
+ */
+export async function keepTextsWithNoChapter({ project, profile, indexedDBImpl, cryptoImpl, tree, editor, shown }: {
+  project: GetProjectResponse; profile: Release1ProtocolProfile; indexedDBImpl: IDBFactory; cryptoImpl: Crypto;
+  tree: GetManuscriptTreeResponse; editor?: EditorState | undefined; shown?: readonly ManuscriptParagraph[] | undefined;
+}): Promise<void> {
+  const scope = project.project_scope;
+  const max = profile.max_json_string_utf8_bytes;
+  const database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl, max);
+  try {
+    if (editor?.kind === "editor-ready") {
+      await closeRemovedChapterWork({ ...editor, database }, { readTree: async () => tree, own: { shown } }).catch(() => false);
+    }
+    await scanClosedTabs(database, cryptoImpl, max, { choose: false, revisions: clientRevisions(profile),
+      own: globalThis.sessionStorage?.getItem(activeSessionKey(scope)) });
+  } finally {
+    database.close();
+  }
 }
 
 /** Opens the editor on `chapter`, the Current Chapter of the Server. A take-over that does not open opens it again. */
@@ -801,7 +864,7 @@ export const hasStoredDecision = async (workspace: EditorWorkspace): Promise<boo
   await partitionDecisionWork(workspace.database, workspace.partition.journal_partition_id) === "open";
 
 async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
-  baseUrl, project, chapter, profile, fetchImpl, cryptoImpl, shown,
+  baseUrl, project, chapter, profile, fetchImpl, cryptoImpl, shown, readTree,
 }: {
   baseUrl: string;
   project: GetProjectResponse;
@@ -810,6 +873,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
   shown?: readonly ManuscriptParagraph[] | undefined;
+  readTree: () => Promise<GetManuscriptTreeResponse>;
 }): Promise<OpenedEditorWorkspace> {
   const scope = project.project_scope;
   let start = await started;
@@ -845,7 +909,8 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     if (journalBound) start = { ...start, sessionValue: stored!.session };
     try {
       if (stored === undefined) throw new Error("The Journal of the stored Editor Session is not readable");
-      if (!await partitionHasOpenWork(stored)) {
+      // A kept row alone does not keep the Session: the list shows it with each Session.
+      if (!await journalHasOpenWork(stored) && !await hasStoredDecision(stored)) {
         start = { ...start, active: null };
       } else {
         text = await earlierBaseText(stored, chapter.chapter.chapter_id, shown);
@@ -977,8 +1042,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     releaseEarlierEditorSessions(session.editor_session.editor_session_id);
     const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
     // Without the tree, the work of a removed Chapter stays open until the next open.
-    const closed = await closeRemovedChapterWork(workspace, () => getManuscriptTree({ baseUrl,
-      projectId: scope.project_id, fetchImpl }), snapshot).catch(() => false);
+    const closed = await closeRemovedChapterWork(workspace, { read: snapshot, readTree }).catch(() => false);
     const pending = await rebuildPendingProjection(workspace, closed ? undefined : snapshot);
     return { editor: { kind: "editor-ready", ...workspace, openedProjection: pending }, chapter,
       ...(atDecision ? { atDecision } : {}) };

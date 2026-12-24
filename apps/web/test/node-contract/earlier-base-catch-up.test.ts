@@ -278,7 +278,7 @@ test("only an open Chapter edit group of the Chapter that an open candidate stop
     group(5, [letterIn(B)], "proposal_head_present", { chapter_id: id("e21") }),
     group(6, [letterIn(B)], "proposal_head_present"), group(7, [letterIn(C)], "proposal_head_present")];
   // The author retained the group 6 for manual re-entry, and the removal of the Chapter closes each group.
-  const snapshot = { groups, localRecovery: [{ group: groups[5]! } as LocalRecoveryMaterial] };
+  const snapshot = { groups, localRecovery: [{ group: groups[5]!, records: [{ local_intent_sequence: 6 }] } as LocalRecoveryMaterial] };
   const open = (removed: Record<string, number>) => candidateConflicts({ ...snapshot, removedChapters: removed }, CHAPTER)
     .map((item) => item.journal_submission_group_id);
   assert.deepEqual({ open: open({}), removed: open({ [CHAPTER]: 7 }), named: namedBlockIds([refused, groups[6]!]),

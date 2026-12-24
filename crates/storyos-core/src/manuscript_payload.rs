@@ -80,6 +80,18 @@ pub fn upgrade_legacy_manuscript(text: &str, manuscript_block_id: &str) -> Manus
     }
 }
 
+/// The refusal of an Author Edit whose Chapter is not in the Project, or no value when the edit goes to
+/// its classification. The deletion of a Chapter keeps its Head, so an edit of an earlier Head keeps
+/// the conflict of an earlier base.
+pub fn removed_chapter_refusal(
+    chapter_removed: bool,
+    expected_revision_id: &str,
+    current_revision_id: &str,
+) -> Option<AuthorEditRefusal> {
+    (chapter_removed && expected_revision_id == current_revision_id)
+        .then_some(AuthorEditRefusal::TargetMismatch)
+}
+
 pub fn apply_versioned_author_edit(
     command: &ApplyVersionedAuthorEdit,
 ) -> ApplyVersionedAuthorEditOutcome {

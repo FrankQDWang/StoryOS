@@ -1463,7 +1463,7 @@ it("retains the text of a taken Session whose base on the Server is on another C
 });
 
 // The fallback of a take-over opens the Project as a load with no take-over does: the last Chapter went in another tab,
-// so the Project read again is empty.
+// so the Project read again is empty. No editor can show the text of the closed tab, so it goes to local recovery (#2606).
 it("opens the empty Project when a take-over does not open and the Project has no Chapter now", async () => {
   const server = fakeServer();
   await closeDuringSave(server, "edit");
@@ -1476,9 +1476,9 @@ it("opens the empty Project when a take-over does not open and the Project has n
   const { databases, openSpy } = trackOpens();
   try {
     const { state } = await load(server);
-    expect({ state: state.kind, marks: await marks(), held: (await navigator.locks.query()).held?.map(
-      (lock) => lock.name), unexpected: server.unexpected }).toEqual({ state: "empty-project-ready", marks: {},
-      held: [], unexpected: [] });
+    expect({ state: state.kind, marks: await marks(), retained: await retained(), held: (await navigator.locks.query()).held?.map(
+      (lock) => lock.name), unexpected: server.unexpected }).toEqual({ state: "empty-project-ready",
+      marks: { [SESSION]: "scanned" }, retained: [RETAINED_TEXT], held: [], unexpected: [] });
   } finally {
     closeTrackedDatabases(databases);
     openSpy.mockRestore();
@@ -1486,12 +1486,14 @@ it("opens the empty Project when a take-over does not open and the Project has n
 });
 
 // #1972 covers only a group with no known result or no Admission. A group with a known conflict keeps the Chapter that
-// the other tab set, as before. A change of ownership and a refused effect have no catch-up (ADR 0135).
+// the other tab set, as before. A change of ownership and a refused effect have no catch-up (ADR 0135). The text of a
+// `target_mismatch` is of a Chapter that was deleted, so it goes to local recovery, and a new Session goes on (#2606).
 it.each([
-  ["a change of ownership", { conflict: "ownership_changed" }],
-  ["a refused effect", { refusal: "target_mismatch" }],
+  ["a change of ownership", { conflict: "ownership_changed" }, { editable: false, save: "needs_attention", stored: SESSION }, [], []],
+  ["a refused effect", { refusal: "target_mismatch" }, { editable: true, save: "saved", stored: NEW_SESSION },
+    ["雨夜。\n渡口。无人"], [CHALLENGE, CREATION, ACTIVITY_READ]],
 ] as const)("opens the Chapter that another tab set current at a load when the group of the tab has %s",
-  async (_, hooks) => {
+  async (_, hooks, opened, kept, creates) => {
     const server = fakeServer();
     Object.assign(server.hooks, hooks);
     const { timers, fire } = manualTimers();
@@ -1506,11 +1508,12 @@ it.each([
     const before = server.requests.length;
 
     await withReload(server, heldTimers, async (root) => {
-      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "乙章。", editable: false,
-        save: "needs_attention", failure: "", stored: SESSION });
+      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "乙章。", failure: "", ...opened });
+      await expect.poll(() => [...root.querySelectorAll("[data-local-recovery-text]")].map((text) => text.textContent))
+        .toEqual(kept);
     });
     expect({ requests: server.requests.slice(before).sort(), switches: server.switches,
-      unexpected: server.unexpected }).toEqual({ requests: ["GET /api/v1/protocol", PROJECT_READ, "GET /api/v1/projects",
+      unexpected: server.unexpected }).toEqual({ requests: [...creates, "GET /api/v1/protocol", PROJECT_READ, "GET /api/v1/projects",
       `${PROJECT_READ}/manuscript/tree`, `${PROJECT_READ}/manuscript/statistics`, `${PROJECT_READ}/assistance`,
       `${PROJECT_READ}/skills`, CHAPTER_B_READ, `${CHAPTER_B_READ}/open-proposals`,
       `${PROJECT_READ}/editor-sessions/${SESSION}`].sort(), switches: [], unexpected: [] });

@@ -328,7 +328,7 @@ it.each([["accept", "no"], ["reject", "no"], ["withdraw", "a"]] as const)(
   "keeps the card in 需要处理, and a click on %s after a reload sends %s command", async (control, sends) => {
   const commands: Command[] = [];
   const workspace = await withCards(cardOf(control),
-    (server) => { answers(server, commands); server.editRefusal = "target_mismatch"; });
+    (server) => { answers(server, commands); server.editRefusal = "invalid_selection"; });
   const before = cards();
   await userEvent.keyboard("x");
   await expect.poll(workspace.saveState).toBe("needs_attention");

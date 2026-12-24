@@ -4,6 +4,7 @@ use crate::PostgresProjectReader;
 use crate::shared_tests::command_sequence_structure::{
     DELETE_CHAPTER, DELETE_VOLUME, delete_chapter, delete_volume, named_call,
 };
+use crate::statement_cache::Client;
 use storyos_application::{
     ChapterId, DeleteChapterInput, DeleteChapterSettlement, DeleteVolumeInput,
     DeleteVolumeSettlement, ProjectScope, VolumeId,
@@ -39,4 +40,24 @@ pub(crate) async fn settle_delete_chapter(
     };
     let call = named_call(store, scope, suffix, &DELETE_CHAPTER, input).await;
     delete_chapter(store, &call).await.unwrap()
+}
+
+/// Deletes `chapter_id` at the tree revision that the Project has now.
+pub(crate) async fn delete_chapter_now(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    scope: &ProjectScope,
+    suffix: &str,
+    chapter_id: &str,
+) {
+    let tree_revision: i64 = admin
+        .query_one(
+            "SELECT tree_revision FROM storyos.projects WHERE project_id = $1::text::uuid",
+            &[&scope.project_id.as_ref()],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    let revision = u64::try_from(tree_revision).unwrap();
+    settle_delete_chapter(store, scope, suffix, chapter_id, revision).await;
 }
