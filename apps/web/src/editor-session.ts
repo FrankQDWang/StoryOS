@@ -82,7 +82,7 @@ export const journalDatabaseName = (scope: ProjectScope) =>
 /** The `sessionStorage` key of the active Editor Session of one Project in this tab. */
 export const activeSessionKey = (scope: ProjectScope) => `active_session:${scope.owner_user_id}:${scope.project_id}`;
 
-async function openJournalDatabase(
+export async function openJournalDatabase(
   indexedDBImpl: IDBFactory | undefined,
   scope: ProjectScope,
   cryptoImpl: Crypto,

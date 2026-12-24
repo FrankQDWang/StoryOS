@@ -123,7 +123,9 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * Editor Session. `deleteElsewhere` is a Delete Chapter of another Editor Session: when the Chapter is current, the
  * next Chapter, or else the previous one, becomes current with a new Snapshot (`successor` of
  * `crates/storyos-core/src/delete_chapter.rs`), and each base on the Chapter moves to the Current Chapter
- * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). `outcomes` is the answer of the outcome
+ * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). A base keeps the last Chapter of the
+ * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
+ * `deleteAsAction` is that removal as an Author Action of `undoEdits`. `outcomes` is the answer of the outcome
  * read of an Author Edit that the network refused: no answer, `still_unknown` with the Challenge, or `rejected` after
  * the Challenge expired unconsumed.
  */
@@ -135,6 +137,8 @@ export function arrivalServer() {
     [CHAPTER_B]: { revision: "018f0000-0000-7001-8000-000000000805", title: "Chapter B", body: "Beta" },
     [CHAPTER_C]: { revision: "018f0000-0000-7001-8000-000000000806", title: "Chapter C", body: "Gamma" },
   };
+  /** The removed Chapters with their last text, the latest one last. */
+  const removed = new Map<string, Text>();
   let current = CHAPTER;
   let treeRevision = 3;
   let snapshot = { id: scenario.session.base_snapshot.snapshot_id, position: "0" };
@@ -260,15 +264,29 @@ export function arrivalServer() {
     deleteElsewhere(chapterId: string) {
       const order = Object.keys(texts);
       const at = order.indexOf(chapterId);
+      removed.delete(chapterId);
+      removed.set(chapterId, texts[chapterId]!);
       Reflect.deleteProperty(texts, chapterId);
       if (current === chapterId) current = order[at + 1] ?? order[at - 1] ?? Object.keys(texts)[0]!;
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
       for (const [id, base] of bases) {
-        if (base.chapter === chapterId) {
+        if (base.chapter === chapterId && order.length > 1) {
           bases.set(id, { ...base, chapter: current, text: { ...texts[current]! }, snapshot: uuidV7(crypto),
             position: snapshot.position });
         }
       }
+    },
+    deleteAsAction(chapterId: string) {
+      const [prior, entries] = [current, Object.entries(texts)];
+      const author_action_sequence = treeAction(() => {
+        order(entries.map(([id, text]) => [id, texts[id] ?? text]));
+        // As the Server does, only in place of the Chapter that the removal opened.
+        if (current === opened) current = prior;
+      });
+      server.deleteElsewhere(chapterId);
+      const opened = current;
+      treeRevision += 1;
+      return author_action_sequence;
     },
     /** The identity of each Editor Session, in the order of creation. */
     sessionIds: () => [...bases.keys()],
@@ -276,9 +294,9 @@ export function arrivalServer() {
     release(name: string) { held.get(name)?.shift()?.(); },
     releaseLast(name: string) { held.get(name)?.pop()?.(); } };
   const session = async () => {
-    const text = texts[current]!;
-    const base = { ...scenario.session.base_snapshot, chapter_id: current, authoritative_head_revision_id: text.revision,
-      target_refs: [`manuscript:${current}`], materialized_revision: revisionOf(text),
+    const [chapterId, text] = texts[current] === undefined ? [...removed].at(-1)! : [current, texts[current]!] as const;
+    const base = { ...scenario.session.base_snapshot, chapter_id: chapterId, authoritative_head_revision_id: text.revision,
+      target_refs: [`manuscript:${chapterId}`], materialized_revision: revisionOf(text),
       materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
         value_hex_lowercase: await sha256(text.body) } };
     // As the Server does, the Author Undo Frontier is the latest Author Action that no Undo compensated
@@ -372,7 +390,8 @@ export function arrivalServer() {
     }
     // The Server does not find a deleted Chapter.
     if (name === READ_C && server.deleteChapter && texts[CHAPTER_C] === undefined
-      || name === `GET ${P}/chapters/${CHAPTER}` && texts[CHAPTER] === undefined) {
+      || name === `GET ${P}/chapters/${CHAPTER}` && texts[CHAPTER] === undefined
+      || [...removed.keys()].some((id) => texts[id] === undefined && name === openProposals(id))) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     const listed = Object.keys(texts).find((id) => name === openProposals(id));
@@ -393,6 +412,7 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `GET ${P}/manuscript/tree`) {
+      if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope, tree_revision: String(treeRevision),
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
@@ -517,14 +537,18 @@ export function arrivalServer() {
             expires_at: "2026-09-12T00:00:00.000Z" } } });
     }
     // With `editRefusal`, the Server refuses each Author Edit with this reason, and the Chapter does not change.
-    if (name === AUTHOR_EDITS && server.editRefusal !== undefined) {
-      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    const edited = name === AUTHOR_EDITS
+      ? JSON.parse(String(init?.body)) as Record<string, unknown> & { chapter_id: string } : undefined;
+    const gone = edited === undefined || texts[edited.chapter_id] !== undefined ? undefined : removed.get(edited.chapter_id);
+    if (edited !== undefined && (server.editRefusal !== undefined || gone !== undefined)) {
+      const request = edited;
       server.editRequests.push(request);
-      const head = texts[current]!.revision;
+      const head = (gone ?? texts[current]!).revision;
+      if (gone !== undefined && request.expected_authoritative_revision_id !== head) return staleHead(request, init, head);
       const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
         idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
       return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
-        editor_session_state: null, effect: { kind: "refused", reason: server.editRefusal },
+        editor_session_state: null, effect: { kind: "refused", reason: server.editRefusal ?? "target_mismatch" },
         receipt: { ...answer.receipt, result: "refused", resulting_heads: [head], authoritative_revision_ids: [],
           authoritative_commit_ids: [], author_action_sequence: null } });
     }
@@ -749,15 +773,7 @@ export function arrivalServer() {
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {
       const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,
         PROJECT)) as typeof deleteChapterFixture;
-      const [prior, entries] = [current, Object.entries(texts)];
-      const author_action_sequence = treeAction(() => {
-        order(entries.map(([id, text]) => [id, texts[id] ?? text]));
-        // As the Server does, only in place of the Chapter that the removal opened.
-        if (current === opened) current = prior;
-      });
-      server.deleteElsewhere(CHAPTER_C);
-      const opened = current;
-      treeRevision += 1;
+      const author_action_sequence = server.deleteAsAction(CHAPTER_C);
       return jsonResponse({ ...reply, project: { ...reply.project, open: open() },
         receipt: { ...reply.receipt, author_action_sequence },
         effect: { ...reply.effect, chapter_id: CHAPTER_C, volume_id: VOLUME, tree_revision: String(treeRevision) } });

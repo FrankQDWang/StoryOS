@@ -1,5 +1,6 @@
 import type { EditLimit } from "./author-edit-limit.ts";
-import { LocalRecoveryPanel } from "./local-recovery-panel.tsx";
+import { LocalRecoveryPanel, StoredRecoveryPanel } from "./local-recovery-panel.tsx";
+import { closeRemovedChapterWork } from "./removed-chapter-work.ts";
 import {
   useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
 } from "react";
@@ -23,7 +24,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { stoppedFetch } from "./decision-request-limit.ts";
+import { DECISION_SEND_LIMIT_MS, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedProjectState, hasStoredDecision } from "./editor-session.ts";
 import {
   CHAPTER_SWITCH_WAITING_SENTENCE,
@@ -658,7 +659,12 @@ function ProjectEditorView({
   const writing = useMemo(() => editorState.kind === "editor-ready"
     ? createEditorSessionWritingController({ workspace: editorState, baseUrl, fetchImpl, cryptoImpl, ...writingTimers,
       onFailure: (error) => { onEditorFailureRef.current(error); },
-      onEarlierBase: () => { onEarlierBaseRef.current(); }, onUndoLeaves: () => {
+      onEarlierBase: () => { onEarlierBaseRef.current(); }, chapterRemoved: async () => {
+        const { volumes } = await getManuscriptTree({ baseUrl, projectId: state.project.project.project_id,
+          fetchImpl: stoppedFetch(fetchImpl, AbortSignal.timeout(DECISION_SEND_LIMIT_MS)) });
+        return !volumes.some((volume) => volume.chapters.some((chapter) =>
+          chapter.chapter_id === editorState.session.base_snapshot.chapter_id));
+      }, onUndoLeaves: () => {
         // No key and no selection reaches this editor from the answer to the end of the reopen.
         undoOpensRef.current = { resumes: !readOnlyRef.current };
         flushSync(() => { setReadOnly(true); });
@@ -770,6 +776,10 @@ function ProjectEditorView({
       const unselected = unselectedPlaceRef.current;
       if (next.kind === "project-ready" && unselected?.chapterId === next.chapter.chapter.chapter_id) {
         placeStore.current = unselected;
+      }
+      // No Editor Session opens in a Project with no Chapter, so this part keeps the text of the removed one (#2606).
+      if (next.kind === "empty-project-ready" && state.editor.kind === "editor-ready") {
+        await closeRemovedChapterWork(state.editor, async () => next.tree, undefined, true).catch(() => false);
       }
       sentenceStore.current = undoSentenceRef.current;
       // The input of this editor part ended, so a new one starts, also when the base did not move (#2562).
@@ -1876,6 +1886,7 @@ function EmptyProjectReadyView({
       editor={<>
         <ManuscriptMore controls={undo.controls} />
         <p className="no-chapter-line">还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。</p>
+        <StoredRecoveryPanel scope={project.project_scope} cryptoImpl={cryptoImpl} />
       </>}
     />
   );

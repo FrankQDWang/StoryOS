@@ -241,6 +241,13 @@ async function hasEarlierBase(workspace: EditorWorkspace): Promise<boolean> {
       && group.settlement.effect.kind === "conflicted" && group.settlement.effect.reason === "stale_authoritative_head");
 }
 
+/** True when the Server refused a group because its target is not there (#2606). */
+async function targetRefused(workspace: EditorWorkspace): Promise<boolean> {
+  return (await readJournalSnapshot(workspace)).groups.some(({ settlement }) =>
+    settlement.kind === "zero_authority_receipt_settled" && settlement.effect.kind === "refused"
+    && settlement.effect.reason === "target_mismatch");
+}
+
 export function createEditorSessionWritingController({
   workspace,
   baseUrl,
@@ -249,6 +256,7 @@ export function createEditorSessionWritingController({
   submitGroup = submitOnePendingAuthorEdit,
   onFailure,
   onEarlierBase,
+  chapterRemoved,
   onUndoLeaves,
   shownWork,
   history,
@@ -267,6 +275,8 @@ export function createEditorSessionWritingController({
    * catches up with the text that the editor shows (ADR 0107). Without it, the save requires attention.
    */
   onEarlierBase?: () => void;
+  /** Reads if the Server removed the Chapter of the Session. A failed read is refused. */
+  chapterRemoved?: () => Promise<boolean>;
   /** An Author Undo leaves the Chapter. The caller takes no input until its reopen ended. */
   onUndoLeaves?: () => void;
   /** Gets each Author Undo as work of the page (#2342). */
@@ -301,6 +311,8 @@ export function createEditorSessionWritingController({
   let attention = false;
   // A save found a later Revision (ADR 0107). The catch-up takes the shown text, so later input stays held.
   let earlierBase = false;
+  // A save found that the Server removed the Chapter: `reads` during the read that tells it (#2606).
+  let removal: "reads" | "removed" | undefined;
   // The tab ended input for a catch-up: no input, no new submission, and no Author Undo.
   let inputEnded = false;
   let composedWaiters: (() => void)[] = [];
@@ -382,11 +394,12 @@ export function createEditorSessionWritingController({
     followers = projection.has_follower_records === true;
     installs += 1;
     const local = unjournaled > 0 || undoAnswer !== undefined;
-    const needsAttention = attention || projection.save_state === "needs_attention";
+    const needsAttention = removal === undefined && (attention || projection.save_state === "needs_attention");
     // Newer captured input stays visible over an older Journal projection. A record after the stop does not hide it.
     publish({
       projection: { ...projection, ...(local ? { body: state.projection.body, blocks: state.projection.blocks } : {}),
-        ...(needsAttention ? { save_state: "needs_attention" } : local ? { save_state: "saving" } : {}) },
+        ...(needsAttention ? { save_state: "needs_attention" }
+          : local || removal !== undefined ? { save_state: "saving" } : {}) },
       local,
       ...(settled ? { settlements: state.settlements + 1 } : {}),
     });
@@ -479,6 +492,33 @@ export function createEditorSessionWritingController({
     if (!failed && !stopped) onFailure(error);
   };
 
+  /**
+   * Stops the editor at a group that the Server refused. When the Chapter of its target left the Project,
+   * the page opens again, as for an earlier base. Input goes on into the Journal during the read.
+   */
+  const stopRefused = async (projection: PendingEditProjection): Promise<void> => {
+    if (chapterRemoved === undefined || !await targetRefused(workspace)) {
+      install(projection);
+      enterAttention();
+      await releaseHeld();
+      return;
+    }
+    removal = "reads";
+    install(projection);
+    void chapterRemoved().catch(() => false).then((removed) => {
+      if (stopped || failed) return;
+      if (removed) {
+        removal = "removed";
+        onEarlierBase?.();
+        return;
+      }
+      removal = undefined;
+      install(journal);
+      enterAttention();
+    });
+    await releaseHeld();
+  };
+
   /** Gives the controller the result of a submission before the next append runs. */
   const completeSubmission = async (projection: PendingEditProjection, submittedCandidate: string | undefined)
     : Promise<void> => {
@@ -496,9 +536,7 @@ export function createEditorSessionWritingController({
       const outcome = await candidateOutcome(workspace, submittedCandidate);
       if (outcome.kind === "revised") revised(submittedCandidate, outcome);
       if (outcome.kind === "other") {
-        install(projection);
-        enterAttention();
-        await releaseHeld();
+        await stopRefused(projection);
         return;
       }
     }
@@ -511,12 +549,11 @@ export function createEditorSessionWritingController({
     }
     if (projection.save_state === "saved") await collectEligibleJournalPayload(workspace);
     // A view reads the Proposal facts again after each settled group.
-    install(projection, projection.save_state === "saved" || groupSettled && projection.save_state === "saving");
     if (projection.save_state === "needs_attention") {
-      enterAttention();
-      await releaseHeld();
+      await stopRefused(projection);
       return;
     }
+    install(projection, projection.save_state === "saved" || groupSettled && projection.save_state === "saving");
     // A still-unknown Outcome Query leaves the group saving. Query the same
     // identity again. Do not obtain a new challenge or send a new command.
     if (projection.save_state === "saving" && pendingIntentCount > 0 && !composing) {
@@ -736,8 +773,8 @@ export function createEditorSessionWritingController({
     lastCompletedAt = completedAt;
     install(projection);
     // After a reload, the first input after a refused save stops the editor again.
-    if (projection.save_state === "needs_attention") enterAttention();
-    if (attention) return true;
+    if (projection.save_state === "needs_attention" && removal === undefined) enterAttention();
+    if (attention || removal !== undefined) return true;
     if (hardBoundary || unsubmitted() >= AUTHOR_EDIT_MAX_UNITS) await submitPending();
     else scheduleIdle();
     return true;
@@ -1122,7 +1159,7 @@ export function createEditorSessionWritingController({
       const capturedBefore = captured;
       if (condition === "settled") await flush();
       await whenIdle();
-      if (earlierBase) return { kind: "refused", reason: "earlier_base" };
+      if (earlierBase || removal === "removed") return { kind: "refused", reason: "earlier_base" };
       // Before the read of the Journal, which would show the open decision as 需要处理.
       if (condition === "settled" && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
       if (hasIncompleteInput()) return incomplete();
@@ -1159,7 +1196,7 @@ export function createEditorSessionWritingController({
     chapterTextWaits: textWaits,
     proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,
     canAcceptInput(hardBoundary, candidate) {
-      if (stopped || failed || attention || hasOpenDecision(journal)) return false;
+      if (stopped || failed || attention || removal === "removed" || hasOpenDecision(journal)) return false;
       const key = candidate === undefined ? undefined : `${candidate.proposalId}:${candidate.operationId}`;
       // A record of a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107).
       if (key !== undefined && textWaits()) return false;

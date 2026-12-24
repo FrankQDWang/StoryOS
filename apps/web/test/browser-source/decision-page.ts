@@ -148,7 +148,7 @@ export function suggest(server: Server, fields: object) {
     });
   };
   const onHead = (input: { expected_target_revisions: string[] }) =>
-    input.expected_target_revisions[0] === server.texts[CHAPTER]!.revision;
+    input.expected_target_revisions[0] === server.texts[CHAPTER]?.revision;
   const settle = async (ids: readonly string[], resolution: "applied" | "rejected") => {
     for (const id of ids) ended.set(id, resolution);
     if ((await proposal()).proposal.operations.every((item) => item.resolution !== "pending")) {
@@ -184,6 +184,10 @@ export function suggest(server: Server, fields: object) {
     const selected = (await proposal()).proposal.operations.filter((item) => ids.includes(item.operation_id));
     if (selected.some((item) => item.resolution !== "pending")) {
       return acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "refused", reason: "operation_not_pending" });
+    }
+    // The Server does not accept a candidate of a deleted Chapter (`accept_proposal_facts.rs`).
+    if (server.texts[CHAPTER] === undefined) {
+      return acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "refused", reason: "missing_target" });
     }
     if (expected !== server.texts[CHAPTER]!.revision) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",

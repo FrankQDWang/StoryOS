@@ -21,6 +21,7 @@ A Proposal that is not a Block edit, for example a Reversal Proposal, is a head 
 
 - `ownership_changed` keeps 需要处理: the present Server does not give it for a Chapter edit, because each Chapter edit expects no Proposal head.
 - The refused effects (`unsupported_intent_shape`, `invalid_selection`, `target_mismatch`) keep 需要处理: they show a defect of the client, and a catch-up cannot correct it.
+- 2026-12-24 (#2606): the Server gives `target_mismatch` also for a save to a Chapter that another tab deleted, and it applies no decision there. The tab then reads the tree one time. With no such Chapter in it, the tab opens the Project again and keeps the text in 本地恢复内容 with 所在章节已被删除, also when no Chapter is left. With the Chapter, or with no answer, 需要处理 stays.
 - A candidate group with a conflict keeps its recovery, as before.
 - After a change of the Blocks, text of the tab that the Server has already stored can also show in a row. No text is lost.
 - A known limit: after the Server stops an edit of a paragraph, while the page does not know the candidate, a cut from that paragraph and a paste into another paragraph before the catch-up, with no new or removed Block, put the part of the cut text that the saved paragraph has on the Server two times. The stopped paragraph gets its saved text, and the other paragraph goes again with the pasted text. A letter that the author typed and then cut is on the Server one time. No text is lost.

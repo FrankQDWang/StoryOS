@@ -354,6 +354,27 @@ test("a Project with no Chapter gives its deleted only Chapter back with its tex
     [{ kind: "current_chapter", current_chapter_id: chapterId }, written]);
 });
 
+test("a late save to the deleted only Chapter is refused, and one Undo gives the Chapter back", async () => {
+  const story = await createStory(server, { title: "Late Save Novel" });
+  const [chapterId = ""] = story.chapterIds;
+  const call = { baseUrl: story.baseUrl, projectId: story.projectId, fetchImpl: story.fetchImpl };
+  const chapter = async () => (await getChapter({ ...call, chapterId })).chapter;
+  const editorSessionId = (await story.openEditorSession()).editor_session.editor_session_id;
+  const written = await chapter();
+  const late = authorEditInput(story, { chapterId, editorSessionId, sequence: 1, head: written.current_revision,
+    from: 0, to: 0, text: "Late text." });
+  const deletion = await deleteChapter(story, chapterId);
+  const refused = await story.send("applyAuthorEdit", late);
+  assert.deepEqual([refused.response.effect, refused.response.receipt.author_action_sequence],
+    [{ kind: "refused", reason: "target_mismatch" }, null]);
+  assert.deepEqual(await refused.command.send(), { response: refused.response, body: refused.body });
+  assert.equal((await getManuscriptTree(call)).author_undo_frontier_sequence, deletion);
+  const undone = await story.send("undoLatestAuthorAction", undoWithNoEditor(story, deletion));
+  assert.equal(undone.response.effect.kind, "compensated");
+  assert.deepEqual([(await openProject(story)).open, await chapter()],
+    [{ kind: "current_chapter", current_chapter_id: chapterId }, written]);
+});
+
 test("a Project that never had a Chapter takes its Volumes back, and then has no action to take back", async () => {
   const story = await createStory(server, { title: "Undo Of Volumes Novel", chapters: [] });
   const call = { baseUrl: story.baseUrl, projectId: story.projectId, fetchImpl: story.fetchImpl };

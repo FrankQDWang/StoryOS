@@ -13,16 +13,17 @@ const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.s
  * not the Chapter of the base asks the Server for the manuscript tree, which lists each Chapter that is not removed.
  * The work existed before the read, so a Chapter that the tree does not list was removed. For each such Chapter, the
  * partition gets one recovery row for each target with the text after its last record, and the rows close the work.
- * A Chapter with a group whose outcome is not known keeps its work. The value tells if the check wrote rows.
+ * A Chapter with a group whose outcome is not known keeps its work. The value tells if the check wrote rows. With `own`,
+ * the check has the Chapter of the base too: the Project has no Chapter left.
  */
 export async function closeRemovedChapterWork(workspace: EditorWorkspace,
-  readTree: () => Promise<GetManuscriptTreeResponse>, read?: ValidatedJournalSnapshot): Promise<boolean> {
+  readTree: () => Promise<GetManuscriptTreeResponse>, read?: ValidatedJournalSnapshot, own = false): Promise<boolean> {
   const snapshot = read ?? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   // A Chapter with no record after its closure has nothing more to close.
   const lastSequence = (chapterId: string) => Math.max(0, ...snapshot.records
     .filter((record) => record.chapter_object_id === chapterId).map((record) => record.local_intent_sequence));
   const open = [...chaptersWithOpenWork(snapshot, workspace.session.base_snapshot)]
-    .filter(([chapterId, unknown]) => !unknown && chapterId !== workspace.session.base_snapshot.chapter_id
+    .filter(([chapterId, unknown]) => !unknown && (own || chapterId !== workspace.session.base_snapshot.chapter_id)
       && !closedByRemoval(snapshot, chapterId, lastSequence(chapterId)));
   if (open.length === 0) return false;
   const listed = new Set((await readTree()).volumes.flatMap((volume) =>

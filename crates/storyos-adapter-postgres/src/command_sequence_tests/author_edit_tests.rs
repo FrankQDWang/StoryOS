@@ -4,7 +4,7 @@ use storyos_application::{
     AuthorEditSettlement, AuthorEditSettlementEffect, EditorSessionId, UndoEditor,
     UndoLatestAuthorActionInput,
 };
-use storyos_core::{AuthorEditConflict, TransitionOutcome};
+use storyos_core::{AuthorEditConflict, AuthorEditRefusal, TransitionOutcome};
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
@@ -28,6 +28,7 @@ use crate::shared_tests::command_sequence_support::{
 use crate::shared_tests::command_sequence_undo::{
     edit_in_chapter_of, issued_undo, latest_forward, session_chapter_head, undo,
 };
+use crate::shared_tests::delete_structure::delete_chapter_now;
 
 /// The Author Edit cases of the contract rows.
 #[derive(Clone, Copy, Debug)]
@@ -1283,5 +1284,51 @@ async fn the_outcome_query_settles_and_replays_with_a_pool_of_one_connection() {
                 ..(*committed).clone()
             }
         ))
+    );
+}
+
+/// Issue 2606: another Editor Session deleted the Chapter, and the late edit changes nothing.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_edit_of_a_deleted_chapter_is_refused_and_writes_no_action() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    for (edit, base) in [
+        (Edit::Prose, 0xf590),
+        (Edit::ProposalCandidate, 0xf5c0),
+        (Edit::StaleHead, 0xf5d0),
+    ] {
+        let command = edit_command(&store, &admin, edit, base).await;
+        let suffix = format!("{:04x}", base + 12);
+        let chapter_id = &command.chapter_id;
+        delete_chapter_now(&store, &admin, &command.project_scope, &suffix, chapter_id).await;
+        let first = store.apply_author_edit(&command).await.unwrap();
+        let replayed = store
+            .apply_author_edit(&exact_retry(&command))
+            .await
+            .unwrap();
+        assert_eq!(replayed, replayed_form(&first), "{edit:?}");
+        let refused = matches!(
+            &first.effect,
+            AuthorEditSettlementEffect::Refused {
+                reason: AuthorEditRefusal::TargetMismatch
+            }
+        );
+        observed.push((
+            result_kind(&admin, &first.ids.receipt_id).await,
+            refused,
+            settlement_rows(&admin, &first.ids.receipt_id).await,
+            disposition(&admin, &first.ids.receipt_id).await,
+        ));
+    }
+    let zero = |kind: &str, refused| (kind.to_owned(), refused, [1, 0, 0, 0, 0], None);
+    assert_eq!(
+        observed,
+        [
+            zero("refused", true),
+            zero("refused", true),
+            zero("conflicted", false)
+        ]
     );
 }

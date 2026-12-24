@@ -1,7 +1,9 @@
 import { earlierJournalKey, openProposalKey, RECOVERY_PAGE_SIZE, removedChapterKey } from "./local-recovery-record.ts";
 import { useEffect, useState } from "react";
+import { openJournalDatabase } from "./editor-session.ts";
 import type { EditorWorkspace } from "./editor-types.ts";
-import { readLocalRecovery, retainLocalRecovery, type EarlierJournalText, type LocalRecoveryMaterial,
+import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
+import { readLocalRecovery, retainLocalRecovery, type StoredRecovery, type EarlierJournalText, type LocalRecoveryMaterial,
   type OpenProposalText, type RemovedChapterText } from "./local-edit-recovery.ts";
 
 const reasons = {
@@ -15,8 +17,25 @@ export const REMOVED_CHAPTER_SENTENCE = "所在章节已被删除";
 /** The reason of the text of a paragraph that an open candidate kept on the Server (ADR 0135). */
 export const OPEN_PROPOSAL_SENTENCE = "这段有待处理的建议，未写入正文";
 
+/** The kept texts of a Project with no Chapter, which has no Editor Session (#2606). */
+export function StoredRecoveryPanel({ scope, cryptoImpl }: { scope: StoredRecovery["project_scope"]; cryptoImpl: Crypto }) {
+  const [stored, setStored] = useState<StoredRecovery>();
+  useEffect(() => {
+    const opened = openJournalDatabase(globalThis.indexedDB, scope, cryptoImpl,
+      RELEASE_1_PROTOCOL_PROFILE.max_json_string_utf8_bytes);
+    let active = true;
+    // A Journal that does not open shows no list, and each later open of a Chapter tells it.
+    void opened.then((database) => { if (active) setStored({ database, project_scope: scope }); }, () => {});
+    return () => {
+      active = false;
+      void opened.then((database) => { database.close(); }, () => {});
+    };
+  }, [scope.owner_user_id, scope.project_id, cryptoImpl]);
+  return stored === undefined ? null : <LocalRecoveryPanel workspace={stored} refreshKey="" onContinue={async () => {}} />;
+}
+
 export function LocalRecoveryPanel({ workspace, refreshKey, onContinue }: {
-  workspace: EditorWorkspace;
+  workspace: EditorWorkspace | StoredRecovery;
   /** The panel reads the Journal again at each new value. */
   refreshKey: unknown;
   onContinue: () => Promise<void>;
@@ -74,7 +93,7 @@ export function LocalRecoveryPanel({ workspace, refreshKey, onContinue }: {
       return <article key={material.group.journal_submission_group_id}>
         <p>{material.group.frozen_request_body.proposal_target ? "候选修改" : "正文修改"} · {reasons[settlement.reconfirmation_reason]}</p>
         {copy}
-        {material.disposition === "awaiting_author_choice" ? <>
+        {material.disposition === "awaiting_author_choice" && "partition" in workspace ? <>
           <p>继续后，编辑区显示当前服务器正文；上方未应用修改仍会保留，不会自动重试。请自行选择位置重新输入。</p>
           <button type="button" data-local-recovery-continue="" disabled={busy} onClick={() => {
             setBusy(true);
