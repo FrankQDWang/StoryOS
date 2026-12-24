@@ -280,7 +280,8 @@ it("has no row while an Author Undo runs, and while a step waits for the candida
   await userEvent.keyboard("{End}y");
   await expect.poll(() => [workspace.saveState(), server.editRequests.at(-1)!.proposal_target != null]).toEqual(["saved", true]);
   await click("[data-proposal-accept]");
-  await expect.poll(() => [cards(), workspace.saveState(), server.isHeld(list)]).toEqual([[], "saved", false]);
+  // The card goes at the click. The editor takes input again after the end of 接受, which closes an open menu.
+  await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
   await click(MORE);
   await follows(true, false);
   server.silent = (name) => name === list;
