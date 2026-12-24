@@ -18,5 +18,5 @@ The undo of the page (#2577) saves its result as an Author Edit, so a letter and
 - Another action between the edit and its undo (a Rejection, a structure change, or an edit of another Chapter) makes the save a Forward edit. A switch of the Chapter does not ([ADR 0152](0152-leave-a-chapter-switch-out-of-the-undo-order.md)). The page then does not offer an Author Undo that puts the text back (#2577).
 - The Server does not check the Chapter Head on its own: each move of a Chapter Head writes an Author Action, so when each open action from the named one on is an edit of the Chapter, the Head came from them.
 - The answer has no new field. The save is the Compensation when its own Author Action Sequence is not the Author Undo Frontier that the answer or the read of the Editor Session after it gives.
-- A candidate edit with this field stays a Forward action: its Proposal Head has its own proof (ADR 0068).
+- A save of a candidate has the same rule for its own text ([ADR 0154](0154-let-a-save-of-a-candidate-take-back-what-it-names.md)).
 - Two commands at the same time can fail one of them with a serialization failure, as before. The outcome Query or the exact retry settles it, with the same rule.

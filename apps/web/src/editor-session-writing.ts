@@ -1,5 +1,5 @@
 import { editorParagraphs } from "./chapter-copies.ts";
-import type { ChapterHistory, InputMark, WaitingPresses } from "./chapter-edit-history.ts";
+import { candidateText, type ChapterHistory, type InputMark, type WaitingPresses } from "./chapter-edit-history.ts";
 import { submitOnePendingAuthorEdit } from "./author-edit-submission.ts";
 import { createChallengeAdmissionWait, type TimerHandle } from "./challenge-admission-wait.ts";
 import { candidateConflicts } from "./earlier-base-catch-up.ts";
@@ -13,7 +13,7 @@ import {
   rebuildPendingProjection,
   serverHasCandidateText,
 } from "./local-edit-journal.ts";
-import type { JournalAuthorEdit } from "./local-edit-journal.ts";
+import type { CandidateSelectionEdit, JournalAuthorEdit } from "./local-edit-journal.ts";
 import type {
   EditorReadyState,
   EditorWorkspace,
@@ -94,13 +94,13 @@ export interface EditorSessionWritingController {
    * Resolves with the Proposal that the Undo changed, or `undefined` when it has no result to show.
    * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026), or `null`
    * when the Project has no Chapter. `onTreeChanged` runs at the answer of the Server, when the Undo reversed a command
-   * of the manuscript tree. Input that abandons the Undo does not stop it. `freeBlockId` is a Block of the Chapter with
-   * no open candidate. `show` starts the reads of the result. The state of the Undo shows, and the page moves no other
+   * of the manuscript tree. Input that abandons the Undo does not stop it. `free` has the places that take input now.
+   * `show` starts the reads of the result. The state of the Undo shows, and the page moves no other
    * step, until their end, or until new input. After the Undo of a command of the tree, only the read of `onTreeChanged`
    * counts. Gives `passed` when the act of the Server that was next is no longer next, because the input before the
    * press is later, or the Server has no way back to it. The same press then goes on to the next step or act.
    */
-  undo(onTreeChanged?: () => Promise<void> | void, freeBlockId?: string,
+  undo(onTreeChanged?: () => Promise<void> | void, free?: FreePlaces,
     show?: (outcome: { proposalId: string | undefined }) => Promise<void> | void):
     Promise<{ proposalId: string | undefined; currentChapterId?: string | null | undefined } | "passed" | undefined>;
   /** The presses of ⌘Z that wait. New input, an Undo with no result, and the close of the editor take each one away. */
@@ -148,6 +148,12 @@ export interface EditorSessionWritingController {
   whenComposed(): Promise<void>;
   fail(error: unknown): void;
   close(): void;
+}
+
+/** The places of a save with no change: a Block of the Chapter with no open candidate, and each candidate that takes input. */
+export interface FreePlaces {
+  readonly blockId: string | undefined;
+  readonly candidates: readonly (Pick<CandidateSelectionEdit, "target" | "expectedProposalHeads"> & { readonly text: string })[];
 }
 
 /** An undo or a redo of the page, or the record with no change that takes a letter and its deletion back (ADR 0150). */
@@ -199,9 +205,13 @@ const STRUCTURAL_INPUT: readonly InputOrigin[] = ["split_block", "join_blocks", 
 const hasOpenDecision = ({ author_edit_unsettled_intent_count: edits, unsettled_intent_count: all }: PendingEditProjection) =>
   (edits ?? all) !== all;
 
+const targetKey = ({ proposal_id: proposal, operation_id: operation }: { proposal_id: string; operation_id: string }) =>
+  `${proposal}:${operation}`;
+const inCandidate = (edit: CapturedEdit | undefined): CandidateSelectionEdit | undefined =>
+  edit !== undefined && "kind" in edit && edit.kind === "candidate_selection" ? edit : undefined;
 function candidateKey(edit: CapturedEdit): string | undefined {
-  return "kind" in edit && edit.kind === "candidate_selection"
-    ? `${edit.target.proposal_id}:${edit.target.operation_id}` : undefined;
+  const candidate = inCandidate(edit);
+  return candidate === undefined ? undefined : targetKey(candidate.target);
 }
 
 /** The settlement of the latest Journal group for one Proposal operation. */
@@ -209,7 +219,7 @@ async function candidateOutcome(workspace: EditorWorkspace, key: string)
   : Promise<{ kind: "revised"; from: string; to: string } | { kind: "unknown" } | { kind: "unchanged" } | { kind: "other" }> {
   const groups = (await readJournalSnapshot(workspace)).groups.filter((group) => {
     const target = group.frozen_request_body.proposal_target;
-    return target != null && `${target.proposal_id}:${target.operation_id}` === key;
+    return target != null && targetKey(target) === key;
   });
   const group = groups.sort((left, right) =>
     left.covered_sequence_range.first - right.covered_sequence_range.first).at(-1);
@@ -272,8 +282,8 @@ export function createEditorSessionWritingController({
   let pendingIntentCount = journal.author_edit_unsettled_intent_count ?? journal.unsettled_intent_count;
   let pendingTarget = pendingIntentCount > 0 ? "recovered" : undefined;
   let submissionClosed = pendingIntentCount > 0;
-  // For each unsettled record of the Journal, the undo or the redo that it is.
-  let marks: (InputMark | undefined)[] = Array.from({ length: pendingIntentCount });
+  // For each unsettled record of the Journal, the input of this controller that made it.
+  let recorded: (Pick<Captured, "edit" | "mark"> | undefined)[] = Array.from({ length: pendingIntentCount });
   // Captured input that is not in the Journal yet.
   let unjournaled = 0;
   // The records that this controller put into the Journal.
@@ -316,6 +326,7 @@ export function createEditorSessionWritingController({
   let capturedCandidate: string | undefined;
   let chapterTextWaits = journal.chapter_text_unsettled === true;
   const held: Captured[] = [];
+  // Each Revision of a Proposal that a save of this controller changed, with the Revision after it.
   const successors = new Map<string, string>();
   const listeners = new Set<() => void>();
   let state: EditorWritingSnapshot = { projection: journal, local: false, candidates: new Map(), settlements: 0,
@@ -465,7 +476,7 @@ export function createEditorSessionWritingController({
     // The frozen group settled, also when records that follow it keep the save state `saving`.
     const groupSettled = count < pendingIntentCount;
     pendingIntentCount = count;
-    marks = marks.slice(Math.max(marks.length - count, 0));
+    recorded = recorded.slice(Math.max(recorded.length - count, 0));
     if (pendingIntentCount === 0) pendingTarget = undefined;
     if (projection.save_state === "saved" && pendingIntentCount === 0) submissionClosed = false;
     // Records that follow the settled group keep their undo group, so later input can continue their run.
@@ -474,7 +485,7 @@ export function createEditorSessionWritingController({
       // Input during the request or an unknown outcome enters the Journal and follows the group.
       const outcome = await candidateOutcome(workspace, submittedCandidate);
       if (outcome.kind === "revised") {
-        successors.set(`${submittedCandidate}:${outcome.from}`, outcome.to);
+        successors.set(outcome.from, outcome.to);
         const shown = state.candidates.get(submittedCandidate);
         if (shown !== undefined) setCandidate(submittedCandidate, [outcome.to], shown.text);
       }
@@ -577,27 +588,36 @@ export function createEditorSessionWritingController({
       workspace, baseUrl, fetchImpl, cryptoImpl, journalTurn,
       onFrozen: (group) => {
         if (inFlight === flight) submittingUnits = group.ordered_coverage.length;
-        for (const mark of marks.slice(0, group.ordered_coverage.length)) {
-          if (mark !== undefined && history !== undefined) mark.after ??= history.acts.known;
+        for (const item of recorded.slice(0, group.ordered_coverage.length)) {
+          if (item?.mark !== undefined && history !== undefined) item.mark.after ??= history.acts.known;
         }
         const target = group.frozen_request_body.proposal_target;
-        submittedCandidate = target == null ? undefined : `${target.proposal_id}:${target.operation_id}`;
+        submittedCandidate = target == null ? undefined : targetKey(target);
         // Input after the boundary of the submission starts a new undo group, unless a later run stays open.
         if (pendingIntentCount === group.ordered_coverage.length) undoGroupId = undefined;
       },
       takesBack: (count, blocks) => {
-        const [taken, base] = [marks.slice(0, count), workspace.session.base_snapshot.materialized_revision.blocks];
-        const saves = history?.saves.at(base, workspace.session.author_undo_frontier_sequence);
-        const cancel = taken.find((mark) => mark?.move === "cancel");
-        return cancel !== undefined ? saves?.cancels(blocks, cancel.above)
-          : taken.some((mark) => mark?.move === "undo") ? saves?.after(blocks) : undefined;
+        if (history === undefined) return undefined;
+        const taken = recorded.slice(0, count);
+        const [first, last] = [inCandidate(taken[0]?.edit), inCandidate(taken.at(-1)?.edit)];
+        const key = first === undefined ? undefined : targetKey(first.target);
+        const next = blocks ?? (key === undefined ? undefined : candidateText(key, last!.resultingBody));
+        // A record from before this controller has no text here.
+        if (next === undefined) return undefined;
+        const saves = key !== undefined ? history.savesIn(key).at(candidateText(key, first!.priorText))
+          : history.saves.at(workspace.session.base_snapshot.materialized_revision.blocks,
+            workspace.session.author_undo_frontier_sequence);
+        const cancel = taken.find((item) => item?.mark?.move === "cancel")?.mark;
+        return cancel !== undefined ? saves.cancels(next, cancel.above)
+          : taken.some((item) => item?.mark?.move === "undo") ? saves.after(next) : undefined;
       },
       onSettled: ({ ordered_coverage: coverage, settlement, frozen_request_body: request }) => {
         if (history === undefined || settlement.kind === "unsettled") return;
         const action = settlement.kind === "applied_receipt_settled" ? settlement.author_action_sequence
           : settlement.kind === "zero_authority_receipt_settled" && settlement.effect.kind === "proposal_revised"
             ? settlement.effect.author_action_sequence : undefined;
-        const marked = marks.slice(0, coverage.length);
+        const settled = recorded.slice(0, coverage.length);
+        const marked = settled.map((item) => item?.mark);
         if (action !== undefined) history.acts.see(BigInt(action));
         // A save that changed nothing has no action. Its place is after each action that the page knows.
         for (const mark of marked) if (mark !== undefined) mark.action = action === undefined ? history.acts.known : BigInt(action);
@@ -605,12 +625,21 @@ export function createEditorSessionWritingController({
         if (request.compensated_source_sequence != null
           || marked.some((mark) => mark?.move !== undefined)) history.noWayBack.set(action, "barrier");
         if (marked.filter((mark) => mark?.move !== undefined).at(-1)?.move === "redo") history.redone.add(action);
-        if (settlement.kind !== "applied_receipt_settled") return;
+        const takenBack = request.compensated_source_sequence ?? undefined;
+        if (settlement.kind !== "applied_receipt_settled") {
+          // The answer does not tell if the save took back what it names. When it did not, an action between stops the
+          // Author Undo of each action before it, and a list of the saves does not help.
+          const last = inCandidate(settled.at(-1)?.edit);
+          if (last === undefined) return;
+          const key = targetKey(last.target);
+          history.savesIn(key).settled(action, candidateText(key, last.resultingBody), takenBack);
+          return;
+        }
         // An ordinary edit is the latest open action. A Compensation is not in the frontier (ADR 0150).
         const frontier = workspace.session.author_undo_frontier_sequence;
         const compensates = frontier == null || BigInt(frontier) < BigInt(action);
         history.saves.settled(action, settlement.installed_base_snapshot.materialized_revision.blocks,
-          compensates ? request.compensated_source_sequence ?? undefined : undefined);
+          compensates ? takenBack : undefined);
       },
     }), () => {
       void enqueue(async () => {
@@ -652,18 +681,15 @@ export function createEditorSessionWritingController({
   };
 
   const rebind = (edit: CapturedEdit): CapturedEdit => {
-    if (!("kind" in edit) || edit.kind !== "candidate_selection") return edit;
-    const key = candidateKey(edit)!;
-    let revision = edit.target.revision_id;
-    let heads = edit.expectedProposalHeads;
-    for (let next = successors.get(`${key}:${revision}`); next !== undefined;
-      next = successors.get(`${key}:${revision}`)) {
-      const earlier = revision;
-      heads = heads.map((head) => head === earlier ? next! : head);
-      revision = next;
-    }
-    return revision === edit.target.revision_id ? edit
-      : { ...edit, target: { ...edit.target, revision_id: revision }, expectedProposalHeads: [...heads].sort() };
+    const candidate = inCandidate(edit);
+    if (candidate === undefined) return edit;
+    const latest = (head: string): string => {
+      let revision = head;
+      for (let next = successors.get(head); next !== undefined; next = successors.get(revision)) revision = next;
+      return revision;
+    };
+    return { ...candidate, target: { ...candidate.target, revision_id: latest(candidate.target.revision_id) },
+      expectedProposalHeads: candidate.expectedProposalHeads.map(latest).sort() };
   };
 
   /** Journals one captured edit. Returns false when the edit must stay held. */
@@ -692,7 +718,7 @@ export function createEditorSessionWritingController({
     }
     unjournaled -= 1;
     appendedTotal += 1;
-    marks.push(mark);
+    recorded.push({ edit, mark });
     // Input can stop during the append. The Journal keeps the record, and the editor stays stopped.
     if (failed || stopped || inputStopped) return true;
     pendingIntentCount = projection.author_edit_unsettled_intent_count ?? projection.unsettled_intent_count;
@@ -792,22 +818,35 @@ export function createEditorSessionWritingController({
 
   /**
    * A letter and its deletion are two open actions, and the page has no step for them. Before an Author Undo, one save
-   * with no change of the text takes each such pair back, so that the Undo reaches the action before them. The Server refuses a
-   * save that names a Block with an open candidate (ADR 0125), so it names `blockId`. Gives false when it has no Block.
-   * A pair from before `act` stays, because ⌘Z takes `act` back first.
+   * with no change takes each such pair of the Chapter and of each candidate back, the latest first, so that the Undo
+   * reaches the action before them. The Server refuses a save that names a Block with an open candidate (ADR 0125), so a
+   * save of the Chapter names a free Block. Gives false when it has none. A pair from before `act` stays, because ⌘Z
+   * takes `act` back first.
    */
-  const cancelEqualSaves = async (blockId: string | undefined, act: bigint | undefined): Promise<boolean> => {
+  const cancelEqualSaves = async (free: FreePlaces | undefined, act: bigint | undefined): Promise<boolean> => {
+    if (history === undefined) return true;
     const { blocks } = workspace.session.base_snapshot.materialized_revision;
-    if (history?.saves.at(blocks).cancels(blocks, act) === undefined) return true;
-    if (blockId === undefined) return false;
-    unjournaled += 1;
-    captured += 1;
-    const edit = { kind: "replace_block_selection" as const, manuscript_block_id: blockId, from: 0, to: 0,
-      text: "", resultingBlocks: blocks, resultingBody: flattenChapterBody(blocks) };
-    void enqueue(async () => {
-      await append({ edit, origin: "deletion", createdAt: new Date(now()).toISOString(), mark: { move: "cancel", above: act } });
-    });
-    await flush();
+    const empty = { from: 0, to: 0, text: "" };
+    const pairs: { action: string | undefined; edit: CapturedEdit | undefined }[] = [{
+      action: history.saves.at(blocks).cancels(blocks, act),
+      edit: free?.blockId === undefined ? undefined : { kind: "replace_block_selection", manuscript_block_id: free.blockId,
+        ...empty, resultingBlocks: blocks, resultingBody: flattenChapterBody(blocks) },
+    }, ...(free?.candidates ?? []).map(({ text, ...candidate }) => {
+      const shown = candidateText(targetKey(candidate.target), text);
+      return { action: history.savesIn(targetKey(candidate.target)).at(shown).cancels(shown, act),
+        edit: { kind: "candidate_selection" as const, ...candidate, ...empty, priorText: text, resultingBody: text } };
+    })];
+    const order = pairs.flatMap(({ action, edit }) => action === undefined ? [] : [{ action: BigInt(action), edit }])
+      .sort((left, right) => left.action > right.action ? -1 : 1);
+    for (const { edit } of order) {
+      if (edit === undefined) return false;
+      unjournaled += 1;
+      captured += 1;
+      void enqueue(async () => {
+        await append({ edit, origin: "deletion", createdAt: new Date(now()).toISOString(), mark: { move: "cancel", above: act } });
+      });
+      if (!await flush()) return true;
+    }
     return true;
   };
 
@@ -898,7 +937,7 @@ export function createEditorSessionWritingController({
       const frontier = saves?.cancels(blocks, undefined) === undefined ? latest : saves.frontier(blocks);
       return frontier != null && undoStop(frontier).reason === undefined;
     },
-    undo(onTreeChanged, freeBlockId, show) {
+    undo(onTreeChanged, free, show) {
       if (abandonUndo !== undefined || stopped || inputEnded) return Promise.resolve(undefined);
       let abandoned = false;
       const isCurrent = () => !abandoned && !stopped;
@@ -941,7 +980,7 @@ export function createEditorSessionWritingController({
       };
       return (async () => {
         await flush();
-        const reaches = !isCurrent() || await cancelEqualSaves(freeBlockId, act);
+        const reaches = !isCurrent() || await cancelEqualSaves(free, act);
         if (!isCurrent()) return undefined;
         // An undo or a redo of the page stays the latest action, and Author Undo does not take it back.
         const stops = (at: bigint | undefined, reason: UndoLatestAuthorActionUnavailableReason) => {

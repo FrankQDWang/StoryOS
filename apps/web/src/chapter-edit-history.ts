@@ -28,6 +28,9 @@ export interface InputMark {
   action?: bigint;
 }
 
+/** The text of the candidate `owner` as one Block. */
+export const candidateText = (owner: string, text: string): ManuscriptParagraph[] => [{ manuscript_block_id: owner, text }];
+
 /** One edit of the author. The text of a candidate is one Block with the identity of the candidate. */
 export interface HistoryEdit {
   readonly mark: InputMark;
@@ -212,8 +215,8 @@ export class ChapterEditHistory {
 }
 
 /**
- * The open saves of one Chapter that the page knows, each with the text after it (ADR 0150). A save that takes earlier
- * saves back takes them off the list. An entry with no action is a text that another command gave.
+ * The open saves of one text that the page knows, each with the text after it (ADR 0150, ADR 0154): the text of a
+ * Chapter, or of a candidate. A save that takes earlier saves back takes them off the list. An entry with no action is a text that another command gave.
  */
 export class OpenSaves {
   #saves: { readonly action?: string; readonly frontier?: string | null | undefined; readonly blocks: Blocks }[] = [];
@@ -268,6 +271,8 @@ export class OpenSaves {
 export interface ChapterHistory {
   readonly edits: ChapterEditHistory;
   readonly saves: OpenSaves;
+  /** The open saves of the candidate `owner` (`proposalId:operationId`). */
+  readonly savesIn: (owner: string) => OpenSaves;
   readonly acts: ServerActs;
   /**
    * The Author Actions of each Chapter that no Author Undo takes back, with the reason: each undo and redo of the page,
@@ -292,7 +297,13 @@ export function createChapterHistories() {
     of(chapterId: string): ChapterHistory {
       let history = histories.get(chapterId);
       if (history === undefined) {
-        history = { edits: new ChapterEditHistory(acts, chapterId), saves: new OpenSaves(), acts, noWayBack, redone,
+        const candidates = new Map<string, OpenSaves>();
+        const savesIn = (owner: string) => {
+          const saves = candidates.get(owner) ?? new OpenSaves();
+          candidates.set(owner, saves);
+          return saves;
+        };
+        history = { edits: new ChapterEditHistory(acts, chapterId), saves: new OpenSaves(), savesIn, acts, noWayBack, redone,
           accepted: new Map() };
         histories.set(chapterId, history);
       }
@@ -402,7 +413,7 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
     state.doc.forEach((node) => {
       if (node.type.name === "blockProposal" && ownerOf(node) === from[0]!.manuscript_block_id
         && node.attrs.buttonsWait !== true) {
-        shown = [{ manuscript_block_id: ownerOf(node), text: node.textContent }];
+        shown = candidateText(ownerOf(node), node.textContent);
       }
     });
     // An open candidate that the page does not show now keeps its steps.

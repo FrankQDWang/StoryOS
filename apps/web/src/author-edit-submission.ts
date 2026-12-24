@@ -145,9 +145,9 @@ async function validateFrozenGroup(
 
 /**
  * Gives the earliest Author Action that the undo steps of a new save take back (ADR 0150). The save has the first `count`
- * unsettled records, and `blocks` is the text after them.
+ * unsettled records. `blocks` is the text of the Chapter after them, and a save of a candidate has none.
  */
-type TakesBack = (count: number, blocks: readonly ManuscriptBlock[]) => string | undefined;
+type TakesBack = (count: number, blocks: readonly ManuscriptBlock[] | undefined) => string | undefined;
 
 export async function freezeOneIntentSubmission(
   workspace: EditorWorkspace,
@@ -201,14 +201,14 @@ export async function freezeOneIntentSubmission(
     }
   }
   const firstRecord = records[0]!;
-  const blocks = workspace.session.base_snapshot.materialized_revision.blocks.map((block) => ({ ...block }));
-  let takenBack: string | undefined;
-  if (takesBack !== undefined && firstRecord.proposal_target === undefined) {
+  const blocks = firstRecord.proposal_target !== undefined ? undefined
+    : workspace.session.base_snapshot.materialized_revision.blocks.map((block) => ({ ...block }));
+  if (takesBack !== undefined && blocks !== undefined) {
     for (const primitive of records.flatMap((record) => record.author_edit_unit!.normalized_primitives)) {
       applyAuthorEditPrimitive(blocks, primitive);
     }
-    takenBack = takesBack(records.length, blocks);
   }
+  const takenBack = takesBack?.(records.length, blocks);
   const request: ApplyAuthorEditRequest = {
     command_schema: RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema,
     client_contract_revision: workspace.partition.client_contract_revision,

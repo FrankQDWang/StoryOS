@@ -71,8 +71,8 @@ pub(super) async fn chapter_disposition(
 }
 
 /// The disposition of a save of the candidate of `context` that names `source_sequence` and gives
-/// `text`. Only an edit, a decision, and an Author Undo give a new Revision to a Proposal that
-/// takes edits, and each of them writes an Author Action. So the Head needs no check of its own.
+/// `text` (ADR 0154). The save changes only the text of one Operation, so the rule compares that
+/// text, and not the Head of the Proposal.
 pub(super) async fn candidate_disposition(
     client: &Client,
     scope: &ProjectScope,

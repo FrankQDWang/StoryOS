@@ -159,8 +159,12 @@ export function arrivalServer() {
     compensates: true,
     /** The Volumes after Volume A. */
     laterVolumes: [] as { id: string; title: string }[],
-    /** Applies an edit of the text of a candidate, and gives its new Proposal Revision and the undo of the edit. */
-    reviseCandidate: undefined as undefined | ((primitives: readonly Primitive[]) => { revision: string; back: () => void }),
+    /**
+     * The text of the candidate of `operationId` before and after `primitives`, with the Revision of its Proposal now.
+     * `revise` puts the text there, and gives the new Revision and its undo.
+     */
+    candidateEdit: undefined as undefined | ((operationId: string, primitives: readonly Primitive[]) => Promise<{
+      before: string; after: string; head: string; revise: () => { revision: string; back: () => void } }>),
     /** The Blocks of Chapter A with an open candidate. */
     candidateBlocks: async (): Promise<string[]> => [],
     /** The state of the Editor Session, as the answer of an applied command has it. */
@@ -280,7 +284,7 @@ export function arrivalServer() {
   const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
   /** The Author Actions of `acceptEdits` that no Undo compensated, with the text of the Chapter before each one. */
   const actions: { sequence: string; prior: Text; act?: "tree" | "acceptance" | "plain" | "barrier"; back?: () => void;
-    chapter?: string }[] = [];
+    chapter?: string; candidate?: { operation: string; before: string } }[] = [];
   // As on the Server, a later Author Action has a higher number, also after a rename, which keeps the base.
   let lastAction = 0;
   const nextAction = () => { lastAction = Math.max(lastAction, Number(snapshot.position)) + 1; return lastAction; };
@@ -560,15 +564,32 @@ export function arrivalServer() {
       if (server.undoEdits && request.expected_authoritative_revision_id !== now) return staleHead(request, init, now);
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
       if (request.proposal_target != null) {
-        if (server.reviseCandidate === undefined) {
+        if (server.candidateEdit === undefined) {
           server.unexpected.push(`${name} of a candidate`);
           throw new Error("unexpected candidate edit");
         }
-        const { revision, back } = server.reviseCandidate(units.flatMap((unit) => unit.normalized_primitives));
-        const author_action_sequence = server.act("plain", back);
+        const { operation_id: operation, revision_id: target } = request.proposal_target as Record<string, string>;
+        const { before, after, head: latest, revise } = await server.candidateEdit(operation!,
+          units.flatMap((unit) => unit.normalized_primitives));
+        // The Server answers an earlier Revision with a conflict, and the page then needs the author.
+        if (target !== latest) server.unexpected.push(`${name} of an earlier Revision of a candidate`);
         const head = texts[current]!.revision;
         const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
           idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
+        // The rule of a save of the Chapter below, for the candidate (`candidate_disposition` of `takes_back.rs`).
+        const named = actions.findIndex(({ sequence }) => sequence === request.compensated_source_sequence);
+        const takesBack = named !== -1 && server.compensates && actions[named]!.candidate?.before === after
+          && actions.slice(named).every(({ candidate }) => candidate?.operation === operation);
+        if (!takesBack && before === after) {
+          return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
+            editor_session_state: null, effect: { kind: "no_effect", reason: "content_unchanged" },
+            receipt: { ...answer.receipt, result: "no_effect", resulting_heads: [head], authoritative_revision_ids: [],
+              authoritative_commit_ids: [], author_action_sequence: null } });
+        }
+        const { revision, back } = revise();
+        const author_action_sequence = server.act("plain", back);
+        if (takesBack) actions.length = named;
+        else actions.at(-1)!.candidate = { operation: operation!, before };
         return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
           editor_session_state: null,
           effect: { kind: "proposal_revised", proposal_revision_id: revision, author_action_sequence },

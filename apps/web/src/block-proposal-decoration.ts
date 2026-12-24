@@ -132,7 +132,11 @@ export function capturedCandidateEdit(previous: ProseMirrorNode, next: ProseMirr
   return { valid: true as const, edit: changed };
 }
 
-export function projectBlockProposals(editor: Editor, proposals: readonly BlockProposalProjection[]): void {
+/**
+ * Gives the editor the cards `proposals`. With `showsChange`, the caret goes to the end of the text that changed in a
+ * card, and it comes into view, as after an undo of the text of the Chapter.
+ */
+export function projectBlockProposals(editor: Editor, proposals: readonly BlockProposalProjection[], showsChange = false): void {
   const schema = editor.state.schema;
   const candidateType = schema.nodes.blockProposal;
   if (candidateType === undefined) return;
@@ -145,6 +149,7 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
     byBlock.set(proposal.blockId, items);
   }
   const next: ProseMirrorNode[] = [];
+  let changed: { key: string; offset: number } | undefined;
   editor.state.doc.forEach((node) => {
     if (node.type.name === "blockProposal") return;
     next.push(node);
@@ -182,7 +187,10 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         // for a paragraph that follows the default of the Project.
         firstLine: node.type.name === "heading" ? "none" : node.attrs.firstLine ?? null,
       };
-      next.push(candidateType.create(attrs, text.length ? schema.text(text) : undefined));
+      const card = candidateType.create(attrs, text.length ? schema.text(text) : undefined);
+      next.push(card);
+      const change = current === undefined ? undefined : contiguousUtf16Replace(current.textContent, text);
+      if (showsChange && change !== undefined) changed = { key: nodeKey(card), offset: change.from + change.text.length };
     }
   });
   const doc = editor.state.doc;
@@ -193,7 +201,7 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
   if (sameShape(doc, wanted)) changeMarkup(transaction, doc, wanted, -1);
   else {
     const { anchor, head } = editor.state.selection;
-    const [from, to] = [blockPlace(doc, anchor), blockPlace(doc, head)];
+    const [from, to] = [changed ?? blockPlace(doc, anchor), changed ?? blockPlace(doc, head)];
     transaction.replaceWith(0, doc.content.size, wanted.content);
     // The caret stays at its offset in its Block or candidate.
     const [mappedFrom, mappedTo] = [placeOf(transaction.doc, from), placeOf(transaction.doc, to)];
@@ -203,7 +211,7 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
   }
   transaction.setMeta("storyos.hydrate", true);
   transaction.setMeta("addToHistory", false);
-  editor.view.dispatch(transaction);
+  editor.view.dispatch(changed === undefined ? transaction : transaction.scrollIntoView());
 }
 
 /** The identity of a top-level node: the ID of a manuscript Block, or the Proposal Operation of a candidate. */
