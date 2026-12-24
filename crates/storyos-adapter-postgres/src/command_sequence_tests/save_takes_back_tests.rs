@@ -314,6 +314,20 @@ impl<'a> Page<'a> {
         issued_undo(self.store, &self.scope, suffix, input).await
     }
 
+    /// Settles one Author Undo that meets a Barrier.
+    pub(super) async fn author_undo_stops(&mut self) {
+        let expected = self.frontier().await.expect("an open Author Action");
+        let call = self.undo_call(expected).await;
+        let settled = undo(self.store, &call).await.unwrap();
+        assert!(
+            matches!(
+                settled.outcome,
+                TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier)
+            ),
+            "got {settled:?}"
+        );
+    }
+
     /// Settles one Author Undo of the latest open action. Returns the action that it took back.
     pub(super) async fn author_undo(&mut self) -> u64 {
         let expected = self.frontier().await.expect("an open Author Action");
@@ -1137,15 +1151,7 @@ async fn an_undo_of_a_rejection_in_another_chapter_is_a_barrier() {
     let chapter_a = page.chapter_id.clone();
     page.switch(&chapter_a, &chapter_b).await;
     page.head = chapter_head(&admin, &chapter_b).await;
-    let call = page.undo_call(rejection).await;
-    let settled = undo(&store, &call).await.unwrap();
-    assert!(
-        matches!(
-            settled.outcome,
-            TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier)
-        ),
-        "got {settled:?}"
-    );
+    page.author_undo_stops().await;
     assert_eq!(page.frontier().await, Some(rejection));
 }
 
