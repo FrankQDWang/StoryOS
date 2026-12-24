@@ -109,6 +109,7 @@ mod statistics_profile;
 mod transition_outcome;
 mod undo_acceptance_link;
 mod undo_latest_author_action;
+mod undo_rejection_link;
 mod update_chapter;
 mod update_memory_entry;
 mod update_plan;
@@ -509,6 +510,7 @@ pub use undo_latest_author_action::{
     UndoLatestAuthorActionApplied, UndoLatestAuthorActionConflict, UndoLatestAuthorActionOutcome,
     UndoLatestAuthorActionUnavailable, undo_latest_author_action,
 };
+pub use undo_rejection_link::{UndoRejectionLink, UndoRejectionLinkFacts, undo_rejection_link};
 pub use unknown_create_successor::{
     LookupUnavailable, SuccessorAllowance, SuccessorConditions, SuccessorEffect, SuccessorLookup,
     SuccessorPauseReason, UnknownCreateScript, UnknownCreateSuccessorDecision,
@@ -841,6 +843,10 @@ mod set_current_chapter_tests;
 #[cfg(test)]
 #[path = "undo_acceptance_link_tests.rs"]
 mod undo_acceptance_link_tests;
+
+#[cfg(test)]
+#[path = "undo_rejection_link_tests.rs"]
+mod undo_rejection_link_tests;
 
 #[cfg(test)]
 #[path = "undo_latest_author_action_tests.rs"]

@@ -30,7 +30,8 @@ mod compensation;
 #[path = "accept_proposal_facts.rs"]
 mod facts;
 pub(crate) use compensation::{
-    AcceptanceCompensation, LoadedAcceptance, persist_reversal, record_unavailable, reversal_blocks,
+    AcceptanceCompensation, LoadedAcceptance, persist_reversal, record_unavailable,
+    reservation_blocked, reversal_blocks,
 };
 use facts::load_proposal;
 

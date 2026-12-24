@@ -17,8 +17,8 @@ pub(super) async fn enrich(
                     acceptance.proposal_revision_id::text,
                     revision.candidate_text,
                     proposal.manuscript_block_id::text,
-                    (head.current_revision_id = acceptance.proposal_revision_id
-                      AND current_revision.closure = 'open'),
+                    CASE WHEN current_revision.closure = 'open'
+                         THEN head.current_revision_id::text END,
                     COALESCE((SELECT array_agg(selected.id::text)
                                 FROM unnest(acceptance.selected_operation_ids) AS selected(id)),
                              ARRAY[]::text[]),
@@ -100,13 +100,31 @@ pub(super) async fn enrich(
     else {
         return Ok(loaded);
     };
+    let proposal_id: String = row.get(/*idx*/ 1);
+    let proposal_revision_id: String = row.get(/*idx*/ 2);
+    let reopening_head_revision_id = match row.get::<_, Option<String>>(/*idx*/ 5) {
+        Some(head)
+            if head == proposal_revision_id
+                || only_rejections_undone(
+                    client,
+                    command,
+                    &proposal_id,
+                    &head,
+                    &proposal_revision_id,
+                )
+                .await? =>
+        {
+            Some(head)
+        }
+        _ => None,
+    };
     let facts = AcceptanceFacts {
         acceptance_receipt_id: row.get(/*idx*/ 0),
-        proposal_id: row.get(/*idx*/ 1),
-        proposal_revision_id: row.get(/*idx*/ 2),
+        proposal_id,
+        proposal_revision_id,
         candidate_text: row.get(/*idx*/ 3),
         manuscript_block_id: row.get(/*idx*/ 4),
-        head_current: row.get(/*idx*/ 5),
+        reopening_head_revision_id,
         source_run_replaced: row.get(/*idx*/ 12),
         selected_operation_ids: row.get(/*idx*/ 6),
         block_ids: row.get(/*idx*/ 7),
@@ -129,6 +147,62 @@ pub(super) async fn enrich(
         prior_members_mismatch(client, command, &loaded, &facts.removed_block_ids).await?;
     loaded.facts = Some(facts);
     Ok(loaded)
+}
+
+/// Whether each Revision from the head back to the accepted Revision is the one that the Undo of a
+/// Rejection appended (ADR 0157).
+async fn only_rejections_undone(
+    client: &crate::statement_cache::Client,
+    command: &UndoRequest,
+    proposal_id: &str,
+    head_revision_id: &str,
+    accepted_revision_id: &str,
+) -> Result<bool, ProjectCommandError> {
+    Ok(client
+        .query_one(
+            "WITH RECURSIVE undone(revision_id) AS (
+               SELECT $4::text::uuid
+               UNION ALL
+               SELECT appended.parent_revision_id
+                 FROM undone
+                 JOIN storyos.proposal_revisions AS appended
+                   ON appended.owner_user_id = $1::text::uuid
+                  AND appended.project_id = $2::text::uuid
+                  AND appended.proposal_id = $3::text::uuid
+                  AND appended.revision_id = undone.revision_id
+                WHERE undone.revision_id <> $5::text::uuid
+                  AND EXISTS (
+                    SELECT 1 FROM storyos.proposal_rejection_receipts AS rejection
+                      JOIN storyos.author_action_entries AS source
+                        ON (source.owner_user_id, source.project_id, source.receipt_id) =
+                           (rejection.owner_user_id, rejection.project_id,
+                            rejection.rejection_receipt_id)
+                      JOIN storyos.author_action_entries AS undo
+                        ON (undo.owner_user_id, undo.project_id,
+                            undo.compensated_source_sequence) =
+                           (source.owner_user_id, source.project_id,
+                            source.author_action_sequence)
+                       AND undo.disposition = 'compensation'
+                      JOIN storyos.domain_receipts AS receipt
+                        ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
+                           (undo.owner_user_id, undo.project_id, undo.receipt_id)
+                     WHERE (rejection.owner_user_id, rejection.project_id, rejection.proposal_id) =
+                           (appended.owner_user_id, appended.project_id, appended.proposal_id)
+                       AND receipt.result_payload->>'proposal_revision_id' =
+                           appended.revision_id::text)
+             )
+             SELECT EXISTS (SELECT 1 FROM undone WHERE revision_id = $5::text::uuid)",
+            &[
+                &command.project_scope.owner_user_id.as_ref(),
+                &command.project_scope.project_id.as_ref(),
+                &proposal_id,
+                &head_revision_id,
+                &accepted_revision_id,
+            ],
+        )
+        .await
+        .map_err(database_error)?
+        .get(/*idx*/ 0))
 }
 
 /// Whether the ordered member Blocks of the prior Revision are not the ordered Blocks of its

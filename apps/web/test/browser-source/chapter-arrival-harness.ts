@@ -201,6 +201,8 @@ export function arrivalServer() {
     runIds: [] as string[],
     /** The Proposals of Chapter A, with their Revisions, that an Undo of an Acceptance made. */
     derived: [] as (readonly [proposalId: string, revisionId: string])[],
+    /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
+    reserved: false,
     listedProposal: PROPOSAL, sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
@@ -242,10 +244,11 @@ export function arrivalServer() {
     /**
      * An Author Action that is no edit of the Chapter, over the text `prior` of the Current Chapter. `back` is its undo.
      * The Undo of an Acceptance has a Revision, and the Undo of a command of the tree has only a commit. A `plain` action
-     * is a switch, a Withdrawal, or an edit of a candidate, and its Undo has none of the two (`UndoRecords` of
-     * `crates/storyos-server/src/undo_latest_author_action.rs`).
+     * is a Withdrawal, a Rejection, or an edit of a candidate, and its Undo has none of the two (`UndoRecords` of
+     * `crates/storyos-server/src/undo_latest_author_action.rs`). It has a Proposal Revision, but the Undo of a
+     * Rejection whose card cannot come back has none: then `back` gives "no_card".
      */
-    act(act: "tree" | "acceptance" | "plain" | "barrier", back?: () => void, prior = texts[current]!): string {
+    act(act: "tree" | "acceptance" | "plain" | "barrier", back?: () => unknown, prior = texts[current]!): string {
       actions.push({ sequence: String(nextAction()), prior, act, ...back === undefined ? {} : { back },
         ...act === "tree" || act === "barrier" ? {} : { chapter: current } });
       return actions.at(-1)!.sequence;
@@ -309,7 +312,7 @@ export function arrivalServer() {
   };
   const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
   /** The Author Actions of `acceptEdits` that no Undo compensated, with the text of the Chapter before each one. */
-  const actions: { sequence: string; prior: Text; act?: "tree" | "acceptance" | "plain" | "barrier"; back?: () => void;
+  const actions: { sequence: string; prior: Text; act?: "tree" | "acceptance" | "plain" | "barrier"; back?: () => unknown;
     chapter?: string; candidate?: { operation: string; before: string } }[] = [];
   // As on the Server, a later Author Action has a higher number, also after a rename, which keeps the base.
   let lastAction = 0;
@@ -477,7 +480,7 @@ export function arrivalServer() {
       }
       actions.pop();
       const shown = current;
-      action.back?.();
+      const back = action.back?.();
       if (current !== shown) server.moveSnapshot();
       const author_undo_frontier_sequence = actions.at(-1)?.sequence ?? null;
       if (action.act === "tree" || action.act === "plain") {
@@ -485,6 +488,7 @@ export function arrivalServer() {
         const tree = action.act === "tree";
         if (tree) treeRevision += 1;
         return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
+          ...tree || back === "no_card" ? {} : { proposal_revision_id: "018f0000-0000-7001-8000-000000256301" },
           receipt: { ...undoFixture.receipt, authoritative_revision_ids: [], ...tree ? {} : { authoritative_commit_ids: [] } },
           effect: { ...effect, ...tree ? { authoritative_commit_id: commit } : {}, author_undo_frontier_sequence, source_sequence: action.sequence } });
       }

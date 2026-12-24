@@ -22,7 +22,8 @@ use crate::undo_compensation::{
 mod acceptance_evidence;
 mod proposal_placement;
 use acceptance_evidence::enrich;
-use proposal_placement::{LinkMode, evidence_usable, place_proposal, reservation_blocked};
+pub(crate) use proposal_placement::reservation_blocked;
+use proposal_placement::{LinkMode, evidence_usable, place_proposal};
 
 /// Compensates one applied Acceptance and links its Proposal again.
 pub(crate) struct AcceptanceCompensation;
@@ -208,8 +209,8 @@ struct AcceptanceFacts {
     proposal_revision_id: String,
     candidate_text: String,
     manuscript_block_id: String,
-    /// The head is the accepted Revision, and it is open.
-    head_current: bool,
+    /// The open head, when it is the accepted Revision or only Undos of a Rejection came after it.
+    reopening_head_revision_id: Option<String>,
     /// A later version of the turn of the source Run is admitted (ADR 0139).
     source_run_replaced: bool,
     selected_operation_ids: Vec<String>,
@@ -231,7 +232,7 @@ async fn link_after_compensation(
     };
     let link = storyos_core::undo_acceptance_link(storyos_core::UndoAcceptanceLinkFacts {
         source_run_replaced: facts.source_run_replaced,
-        head_current: facts.head_current,
+        head_current: facts.reopening_head_revision_id.is_some(),
         reservation_blocked: reservation_blocked(client, command, &facts.block_ids).await?,
     });
     let linked = match link.map(|link| match link {

@@ -1291,7 +1291,7 @@ export function BlockProposalDisplay({
       await onAccepted(true);
       return;
     }
-    // A Rejection is a Barrier: no Author Undo takes an Acceptance before it back.
+    // The Server takes the Rejection back first (ADR 0157), so no Acceptance before it goes back at the key.
     histories?.acceptedEnd(() => true);
     historyOfProposal(response.receipt.proposal_id)?.rejected(response.receipt.proposal_id,
       response.receipt.selected_pending_operation_ids);

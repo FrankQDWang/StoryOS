@@ -22,6 +22,9 @@ use crate::command_sequence::{
 use crate::proposal_decision::{decision_classification, decode_decision};
 use crate::undo_compensation::ForwardCommand;
 
+mod compensation;
+pub(crate) use compensation::{ObservedRejection, RejectionCompensation};
+
 impl PostgresProjectReader {
     /// Settles one author rejection of selected pending Proposal Operations.
     pub async fn reject_proposal_operations(

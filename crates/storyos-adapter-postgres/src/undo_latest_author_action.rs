@@ -266,6 +266,9 @@ async fn undo_admission(
         Some(ObservedFrontier::AuthorWithdrawal(frontier)) => {
             (Some(frontier.chapter_id.as_str()), Some(expected))
         }
+        Some(ObservedFrontier::Rejection(frontier)) => {
+            (Some(frontier.chapter_id.as_str()), Some(expected))
+        }
         Some(ObservedFrontier::Structure(_) | ObservedFrontier::Barrier { .. }) | None => {
             match session_chapter.as_deref() {
                 Some(chapter) if !expected.is_empty() => (Some(chapter), Some(expected)),

@@ -85,7 +85,7 @@ The Core-produced `conflicted` condition on the validation axis of a well-formed
 _Avoid_: Proposal Invalidity, stale warning, automatic merge, silent anchor repair
 
 **Proposal Rejection**:
-An author's non-destructive decision not to apply selected pending Proposal Operations. A rejected Operation stays rejected: StoryOS has no command that reopens it ([ADR 0098](../adr/0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md)).
+An author's non-destructive decision not to apply selected pending Proposal Operations. No command of its own opens a rejected Operation again ([ADR 0098](../adr/0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md)). Author Undo of the Rejection opens it in a new Proposal Revision ([ADR 0157](../adr/0157-take-a-rejection-back-in-a-new-proposal-revision.md)).
 _Avoid_: Withdrawal, deletion
 
 **Proposal Withdrawal**:
@@ -130,7 +130,7 @@ The Revision that the current Head of a Chapter restores. Start at the Head. Whe
 _Avoid_: Text equality, content match, restored Head identity
 
 **Proposal Head Lineage Revision**:
-A Revision that the current head of a Proposal restores, and the head itself. When a recorded Proposal Compensation appended one, the prior Revision of the compensated Forward action is also one. The Undo Receipt payload of the Compensation records the appended Revision and its parent. When the Compensation of an Acceptance reopened the Proposal with one, the Undo Acceptance Receipt records it, and the accepted Revision is also one. Author Undo of a candidate edit or an author withdrawal compensates when its target is one of them ([ADR 0068](../adr/0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md)).
+A Revision that the current head of a Proposal restores, and the head itself. When a recorded Proposal Compensation appended one, the prior Revision of the compensated Forward action is also one. The Undo Receipt payload of the Compensation records the appended Revision and its parent. When the Compensation of an Acceptance reopened the Proposal with one, the Undo Acceptance Receipt records it, and the accepted Revision is also one. When the Compensation of a Rejection appended one, its parent is also one. Author Undo of a candidate edit or an author withdrawal compensates when its target is one of them ([ADR 0068](../adr/0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md)).
 _Avoid_: Candidate text equality, Proposal head identity, Chapter Head Lineage Revision
 
 **Author Undo Disposition**:
