@@ -29,6 +29,10 @@ pub(crate) struct ObservedRejection {
     proposal_id: String,
     operation_ids: Vec<String>,
     current_revision_id: String,
+    /// The head at the Rejection. Each later act is undone, so the Chapter has the text of that
+    /// time, and the base of this Revision is exact. The Undo of an Acceptance moved the one of
+    /// the head.
+    rejected_revision_id: String,
     /// The Revision that opens the Operations again. `None` when they cannot open again.
     reopening_revision_id: Option<String>,
 }
@@ -49,7 +53,7 @@ impl CompensationAdapter for RejectionCompensation {
                 concat!(
                     "SELECT proposal.chapter_id::text, proposal.proposal_id::text,
                             head.current_revision_id::text, rejected.operation_ids,
-                            rejected.block_ids,
+                            rejected.block_ids, rejection.proposal_revision_id::text,
                             revision.closure = 'open', proposal.kind = 'reversal',
                             EXISTS (SELECT 1 FROM ",
                     crate::agent_run_path::turn_versions!(
@@ -107,9 +111,9 @@ impl CompensationAdapter for RejectionCompensation {
         };
         let block_ids: Vec<String> = row.get(/*idx*/ 4);
         let link = undo_rejection_link(UndoRejectionLinkFacts {
-            head_open: row.get(/*idx*/ 5),
-            reversal: row.get(/*idx*/ 6),
-            source_run_replaced: row.get(/*idx*/ 7),
+            head_open: row.get(/*idx*/ 6),
+            reversal: row.get(/*idx*/ 7),
+            source_run_replaced: row.get(/*idx*/ 8),
             reservation_blocked: reservation_blocked(client, command, &block_ids).await?,
         });
         Ok(Some(ObservedRejection {
@@ -117,6 +121,7 @@ impl CompensationAdapter for RejectionCompensation {
             chapter_id: row.get(/*idx*/ 0),
             proposal_id: row.get(/*idx*/ 1),
             current_revision_id: row.get(/*idx*/ 2),
+            rejected_revision_id: row.get(/*idx*/ 5),
             operation_ids: row.get(/*idx*/ 3),
             reopening_revision_id: (link == UndoRejectionLink::Reopen)
                 .then(|| Uuid::now_v7().to_string()),
@@ -193,7 +198,15 @@ async fn reopen(
     let owner = command.project_scope.owner_user_id.as_ref();
     let project = command.project_scope.project_id.as_ref();
     let (proposal_id, head) = (&evidence.proposal_id, &evidence.current_revision_id);
-    append_head_copy(client, command, proposal_id, head, revision_id).await?;
+    append_head_copy(
+        client,
+        command,
+        proposal_id,
+        head,
+        revision_id,
+        &evidence.rejected_revision_id,
+    )
+    .await?;
     let opened = client
         .execute(
             "UPDATE storyos.proposal_operations

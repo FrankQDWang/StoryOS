@@ -22,11 +22,14 @@ use crate::shared_tests::command_sequence_support::{
 use crate::shared_tests::command_sequence_undo::{latest_forward, undo};
 use crate::statement_cache::Client;
 
-const PENDING: &str = "pending unresolved";
+pub(super) const PENDING: &str = "pending unresolved";
 const REJECTED: &str = "rejected resolved";
 
 /// The resolution and the reservation of each Operation, primary first.
-async fn operation_states(admin: &Client, proposal: &TwoOperationProposal) -> [String; 2] {
+pub(super) async fn operation_states(
+    admin: &Client,
+    proposal: &TwoOperationProposal,
+) -> [String; 2] {
     let mut states = [String::new(), String::new()];
     for (state, (operation_id, _)) in states.iter_mut().zip(&proposal.operations) {
         *state = admin

@@ -124,7 +124,7 @@ pub(super) async fn undo_source(
     compensated(&settled).0
 }
 
-async fn chapter_head(admin: &Client, chapter_id: &str) -> String {
+pub(super) async fn chapter_head(admin: &Client, chapter_id: &str) -> String {
     admin
         .query_one(
             "SELECT current_revision_id::text FROM storyos.authoritative_heads
