@@ -17,6 +17,7 @@ use crate::command_sequence::{
     SettlementProfile, SingleRecordSet, unavailable,
 };
 use crate::open_author_action::latest_open_author_action;
+use crate::reject_proposal_operations::{ObservedRejection, RejectionCompensation};
 use crate::set_current_chapter::decode_current_chapter_compensation;
 use crate::structural_authority_settlement::{
     ObservedStructureFrontier, StructureCompensation, StructureTransitionSequences,
@@ -43,6 +44,7 @@ enum UndoFamily {
     Structure(ObservedStructureFrontier),
     ProposalEdit(ObservedProposalFrontier),
     AuthorWithdrawal(ObservedAuthorWithdrawal),
+    Rejection(ObservedRejection),
     /// The Forward Author Action of an Undo Acceptance that requires a Reversal Proposal.
     Reversal {
         loaded: LoadedAcceptance,
@@ -105,7 +107,8 @@ impl UndoPlan {
             | UndoFamily::Acceptance(_)
             | UndoFamily::Structure(_)
             | UndoFamily::ProposalEdit(_)
-            | UndoFamily::AuthorWithdrawal(_) => AppliedVariant::Compensation,
+            | UndoFamily::AuthorWithdrawal(_)
+            | UndoFamily::Rejection(_) => AppliedVariant::Compensation,
         }
     }
 
@@ -122,7 +125,8 @@ impl UndoPlan {
             }
             UndoFamily::Structure(_)
             | UndoFamily::ProposalEdit(_)
-            | UndoFamily::AuthorWithdrawal(_) => expected.to_owned(),
+            | UndoFamily::AuthorWithdrawal(_)
+            | UndoFamily::Rejection(_) => expected.to_owned(),
         };
         ReceiptHeads {
             expected: vec![expected.to_owned()],
@@ -140,6 +144,9 @@ impl UndoPlan {
             UndoFamily::AuthorWithdrawal(evidence) => {
                 AuthorWithdrawalCompensation::receipt_payload(evidence, position)
             }
+            UndoFamily::Rejection(evidence) => {
+                RejectionCompensation::receipt_payload(evidence, position)
+            }
             UndoFamily::Prose(_)
             | UndoFamily::Acceptance(_)
             | UndoFamily::Structure(_)
@@ -156,6 +163,7 @@ impl UndoFamily {
             ObservedFrontier::Structure(frontier) => Self::Structure(frontier),
             ObservedFrontier::Proposal(frontier) => Self::ProposalEdit(frontier),
             ObservedFrontier::AuthorWithdrawal(withdrawal) => Self::AuthorWithdrawal(withdrawal),
+            ObservedFrontier::Rejection(rejection) => Self::Rejection(rejection),
             ObservedFrontier::Barrier { .. } => return Err(ProjectCommandError::BindingConflict),
         })
     }
@@ -177,6 +185,7 @@ impl SelectsRecords<UndoCompensation> for UndoPlan {
             }
             UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_)
+            | UndoFamily::Rejection(_)
             | UndoFamily::Reversal { .. } => {
                 UndoSequences::Action(allocate_compensation_action(client, scope).await?)
             }
@@ -250,6 +259,10 @@ impl SettlementProfile for UndoCompensation {
                 )
                 .await?
             }
+            (UndoFamily::Rejection(evidence), UndoSequences::Action(sequences)) => {
+                RejectionCompensation::compensate(client, request, evidence, sequences, source)
+                    .await?
+            }
             (UndoFamily::Reversal { loaded, blocks }, UndoSequences::Action(sequences)) => {
                 crate::accept_proposal::persist_reversal(
                     client, request, loaded, blocks, sequences, source,
@@ -264,7 +277,8 @@ impl SettlementProfile for UndoCompensation {
             | UndoFamily::Acceptance(_)
             | UndoFamily::Structure(_)
             | UndoFamily::ProposalEdit(_)
-            | UndoFamily::AuthorWithdrawal(_) => {
+            | UndoFamily::AuthorWithdrawal(_)
+            | UndoFamily::Rejection(_) => {
                 latest_open_author_action(client, &envelope.project_scope)
                     .await
                     .map_err(unavailable)?
@@ -331,6 +345,11 @@ impl SettlementProfile for UndoCompensation {
             Some(UndoDisposition::AuthorWithdrawal) => (
                 stored.compensated_source_sequence()?,
                 AuthorWithdrawalCompensation::decode(&compensation)?,
+                frontier_as_of_receipt(replay)?,
+            ),
+            Some(UndoDisposition::Rejection) => (
+                stored.compensated_source_sequence()?,
+                RejectionCompensation::decode(&compensation)?,
                 frontier_as_of_receipt(replay)?,
             ),
             Some(UndoDisposition::Barrier) => return Err(damaged()),

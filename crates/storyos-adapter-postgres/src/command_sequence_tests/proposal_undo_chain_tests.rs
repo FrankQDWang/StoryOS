@@ -2,21 +2,19 @@
 //! takes the current Author Undo Frontier, as the Web Client does.
 
 use crate::statement_cache::Client;
-use storyos_application::{EditorSessionId, RejectProposalOperationsInput, RejectionNote};
 use storyos_core::{TransitionOutcome, UndoLatestAuthorActionUnavailable};
 
+use super::proposal_acceptance_undo_chain::derivable_proposal;
+use super::rejection_undo::replace_source_run;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_proposal_decision::{
-    REJECT_PROPOSAL_OPERATIONS, reject_proposal_operations,
-};
 use crate::shared_tests::command_sequence_proposal_undo_chain::{
-    compensated, edit, head_closure, on, undo_call, undo_latest, withdraw,
+    compensated, edit, head_closure, on, reject, undo_call, undo_latest, withdraw,
 };
 use crate::shared_tests::command_sequence_secondary_operation::{
-    operation_candidates, proposal_head, proposal_head_revision, two_operation_proposal,
+    operation_candidates, proposal_head_revision, two_operation_proposal,
 };
 use crate::shared_tests::command_sequence_support::{
-    issued, run_without_foreign_keys, stores, with_new_request_ids,
+    run_without_foreign_keys, stores, with_new_request_ids,
 };
 use crate::shared_tests::command_sequence_undo::{latest_forward, undo};
 
@@ -176,60 +174,24 @@ async fn author_undo_reverses_a_candidate_edit_after_the_undo_of_a_later_withdra
     );
 }
 
-/// A Barrier between candidate edits stops the chain after the later edits.
+/// A candidate edit whose Operation stays rejected is a Barrier: it stops the chain after the later
+/// edits and after the Rejection, which gives no card back when the answer is replaced.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_barrier_between_candidate_edits_stops_the_chain() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let proposal = two_operation_proposal(&store, &admin, /*base*/ 0x4a80).await;
-    edit(
-        &store,
-        &admin,
-        &proposal,
-        on(
-            /*operation*/ 1, /*suffix*/ 0x4a89, /*local_intent_sequence*/ 3,
-        ),
-    )
-    .await;
-    let after_first = operation_candidates(&admin, &proposal).await;
-    let rejection = issued(
-        &store,
-        &proposal.scope,
-        /*suffix*/ 0x4a8a,
-        &REJECT_PROPOSAL_OPERATIONS,
-        RejectProposalOperationsInput {
-            editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
-            proposal_id: proposal.proposal_id.clone(),
-            proposal_revision_id: proposal_head(&admin, &proposal.proposal_id).await.0,
-            selected_pending_operation_ids: vec![proposal.operations[0].0.clone()],
-            expected_authoritative_revision_id: proposal.chapter_revision_id.clone(),
-            rejection_note: RejectionNote::Omitted,
-        },
-    )
-    .await;
-    reject_proposal_operations(&store, &rejection)
-        .await
-        .unwrap();
-    let barrier = latest_forward(&admin, &proposal.scope).await;
-    let second = edit(
-        &store,
-        &admin,
-        &proposal,
-        on(
-            /*operation*/ 1, /*suffix*/ 0x4a8b, /*local_intent_sequence*/ 4,
-        ),
-    )
-    .await;
-    let third = edit(
-        &store,
-        &admin,
-        &proposal,
-        on(
-            /*operation*/ 1, /*suffix*/ 0x4a8c, /*local_intent_sequence*/ 5,
-        ),
-    )
-    .await;
+    let proposal = derivable_proposal(&store, &admin, /*base*/ 0x4a80).await;
+    let edited = async |operation, suffix, local_intent_sequence| {
+        let change = on(operation, suffix, local_intent_sequence);
+        edit(&store, &admin, &proposal, change).await
+    };
+    edited(/*operation*/ 1, 0x4a88, 3).await;
+    let barrier = edited(/*operation*/ 0, 0x4a89, 4).await;
+    let after_barrier = operation_candidates(&admin, &proposal).await;
+    let rejection = reject(&store, &admin, &proposal, &[0], /*suffix*/ 0x4a8a).await;
+    let second = edited(/*operation*/ 1, 0x4a8b, 5).await;
+    replace_source_run(&admin, &proposal).await;
     let mut steps = Vec::new();
     for suffix in [0x4a8d, 0x4a8e] {
         steps.push(compensated(
@@ -247,9 +209,9 @@ async fn a_barrier_between_candidate_edits_stops_the_chain() {
             operation_candidates(&admin, &proposal).await
         ),
         (
-            vec![(third, Some(second)), (second, Some(barrier))],
+            vec![(second, Some(rejection)), (rejection, Some(barrier))],
             TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier),
-            after_first
+            after_barrier
         )
     );
 }

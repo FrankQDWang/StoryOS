@@ -2,7 +2,7 @@
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::command_sequence_proposal_decision::{
-    WITHDRAW_PROPOSAL, withdraw_proposal,
+    REJECT_PROPOSAL_OPERATIONS, WITHDRAW_PROPOSAL, reject_proposal_operations, withdraw_proposal,
 };
 use crate::shared_tests::command_sequence_secondary_operation::{
     CandidateEdit, TwoOperationProposal, edit_operation_candidate, proposal_head_revision,
@@ -11,8 +11,9 @@ use crate::shared_tests::command_sequence_support::{CommandCall, issued};
 use crate::shared_tests::command_sequence_undo::{issued_undo, latest_forward, undo};
 use crate::statement_cache::Client;
 use storyos_application::{
-    EditorSessionId, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
-    UndoLatestAuthorActionSettlement, WithdrawProposalInput, WithdrawalNote,
+    EditorSessionId, ProjectScope, RejectProposalOperationsInput, RejectionNote, UndoEditor,
+    UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, WithdrawProposalInput,
+    WithdrawalNote,
 };
 use storyos_core::TransitionOutcome;
 
@@ -109,6 +110,36 @@ pub(crate) async fn withdraw(
     };
     let call = issued(store, &proposal.scope, suffix, &WITHDRAW_PROPOSAL, input).await;
     withdraw_proposal(store, &call).await.unwrap();
+    latest_forward(admin, &proposal.scope).await
+}
+
+/// The Rejection of the selected Operations of the current head of the Proposal fixture.
+pub(crate) async fn reject(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    proposal: &TwoOperationProposal,
+    operations: &[usize],
+    suffix: u16,
+) -> u64 {
+    let input = RejectProposalOperationsInput {
+        editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
+        proposal_id: proposal.proposal_id.clone(),
+        proposal_revision_id: proposal_head_revision(admin, &proposal.proposal_id).await,
+        selected_pending_operation_ids: operations
+            .iter()
+            .map(|index| proposal.operations[*index].0.clone())
+            .collect(),
+        expected_authoritative_revision_id: proposal.chapter_revision_id.clone(),
+        rejection_note: RejectionNote::Omitted,
+    };
+    let route = &REJECT_PROPOSAL_OPERATIONS;
+    let call = issued(store, &proposal.scope, suffix, route, input).await;
+    let settled = reject_proposal_operations(store, &call).await.unwrap();
+    assert!(
+        matches!(settled.outcome, TransitionOutcome::Applied(_)),
+        "the Rejection must apply, got {:?}",
+        settled.outcome
+    );
     latest_forward(admin, &proposal.scope).await
 }
 

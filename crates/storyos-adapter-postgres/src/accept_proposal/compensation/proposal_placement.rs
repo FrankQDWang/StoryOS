@@ -73,7 +73,7 @@ pub(super) async fn evidence_usable(
     }))
 }
 
-pub(super) async fn reservation_blocked(
+pub(crate) async fn reservation_blocked(
     client: &crate::statement_cache::Client,
     command: &UndoRequest,
     block_ids: &[String],

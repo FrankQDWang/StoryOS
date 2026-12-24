@@ -1064,7 +1064,7 @@ async fn the_frontier_names_the_chapter_of_a_save_after_a_switch() {
 }
 
 /// The Author Undo Frontier names the Chapter of a change of its text or of a candidate in it. A
-/// Barrier stops the undo in each Chapter, so it names none, and so does a command of the tree.
+/// command of the tree names none.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_frontier_names_the_chapter_of_each_kind_of_action() {
@@ -1128,33 +1128,13 @@ async fn the_frontier_names_the_chapter_of_each_kind_of_action() {
         [
             ("a candidate edit", Some(true)),
             ("a Withdrawal", Some(true)),
-            ("a Rejection", None),
+            ("a Rejection", Some(true)),
             ("an Acceptance", Some(true)),
             ("a rename", None),
             ("a move", None),
             ("a delete", None),
         ]
     );
-}
-
-/// The author rejects a candidate in Chapter A and presses the undo key in Chapter B.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn an_undo_of_a_rejection_in_another_chapter_is_a_barrier() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let base = 0xfd00;
-    let proposal = one_operation_proposal(&store, &admin, base).await;
-    let mut page = Page::beside_candidate(&store, &admin, &proposal, base);
-    let chapter_b = page.add_chapter().await;
-    let suffix = page.next_suffix();
-    page.reject(&proposal, suffix).await;
-    let rejection = page.frontier().await.unwrap();
-    let chapter_a = page.chapter_id.clone();
-    page.switch(&chapter_a, &chapter_b).await;
-    page.head = chapter_head(&admin, &chapter_b).await;
-    page.author_undo_stops().await;
-    assert_eq!(page.frontier().await, Some(rejection));
 }
 
 /// The author looks at a new Chapter and takes its creation back.

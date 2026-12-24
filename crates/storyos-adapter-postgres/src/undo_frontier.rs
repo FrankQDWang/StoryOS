@@ -5,6 +5,7 @@ use crate::accept_proposal::{AcceptanceCompensation, LoadedAcceptance};
 use crate::author_edit::{ObservedProseFrontier, ProseCompensation};
 use crate::author_edit_proposal::{ObservedProposalFrontier, ProposalEditCompensation};
 use crate::open_author_action::open_author_actions;
+use crate::reject_proposal_operations::{ObservedRejection, RejectionCompensation};
 use crate::structural_authority_settlement::{ObservedStructureFrontier, StructureCompensation};
 use crate::undo_compensation::{CompensationAdapter, ForwardCommand, UndoDisposition, UndoRequest};
 use crate::withdraw_proposal::{AuthorWithdrawalCompensation, ObservedAuthorWithdrawal};
@@ -15,6 +16,7 @@ pub(crate) enum ObservedFrontier {
     Structure(ObservedStructureFrontier),
     Proposal(ObservedProposalFrontier),
     AuthorWithdrawal(ObservedAuthorWithdrawal),
+    Rejection(ObservedRejection),
     Barrier { sequence: u64 },
 }
 
@@ -91,6 +93,9 @@ pub(crate) async fn load_observed_frontier(
                 .await?
                 .map(ObservedFrontier::AuthorWithdrawal)
         }
+        UndoDisposition::Rejection => RejectionCompensation::load(client, command, (), sequence)
+            .await?
+            .map(ObservedFrontier::Rejection),
         // The walk of the open actions passes over each switch of the Chapter.
         UndoDisposition::CurrentChapter | UndoDisposition::Barrier => None,
     };
@@ -107,6 +112,7 @@ impl ObservedFrontier {
             Self::Structure(frontier) => frontier.sequence,
             Self::Proposal(frontier) => frontier.sequence,
             Self::AuthorWithdrawal(frontier) => frontier.sequence,
+            Self::Rejection(frontier) => frontier.sequence,
             Self::Barrier { sequence } => *sequence,
         }
     }
@@ -120,6 +126,7 @@ impl ObservedFrontier {
             Self::AuthorWithdrawal(frontier) => {
                 AuthorWithdrawalCompensation::frontier_kind(frontier)
             }
+            Self::Rejection(frontier) => RejectionCompensation::frontier_kind(frontier),
             Self::Barrier { .. } => AuthorUndoFrontierKind::Barrier,
         }
     }
@@ -131,6 +138,7 @@ impl ObservedFrontier {
             Self::Structure(_)
             | Self::Proposal(_)
             | Self::AuthorWithdrawal(_)
+            | Self::Rejection(_)
             | Self::Barrier { .. } => None,
         }
     }
@@ -149,6 +157,7 @@ impl ObservedFrontier {
             Self::Structure(_)
             | Self::Proposal(_)
             | Self::AuthorWithdrawal(_)
+            | Self::Rejection(_)
             | Self::Barrier { .. } => None,
         }
     }
@@ -222,8 +231,9 @@ async fn head_lineage_path(
 /// (ADR 0154) binds its Revision. The walk goes from such a Revision to the prior Revision of the
 /// compensated Forward action, and continues. A save can take back a range of actions, so it is a
 /// step only when the actions from its source to itself made each Revision between: an Author Undo
-/// must not replace a Revision of the Agent. The walk goes from the reopen Revision of an
-/// Acceptance Compensation to the accepted Revision. The walk stops at a Revision that no recorded
+/// must not replace a Revision of the Agent. A Rejection changes no candidate, so its Compensation
+/// goes to its own parent, and not to the rejected Revision, for the same reason (ADR 0157). The
+/// walk goes from the reopen Revision of an Acceptance Compensation to the accepted Revision. It stops at a Revision that no recorded
 /// Compensation explains.
 pub(crate) async fn proposal_head_restores(
     client: &crate::statement_cache::Client,
@@ -240,8 +250,9 @@ pub(crate) async fn proposal_head_restores(
                  SELECT step.prior_revision_id
                    FROM lineage
              CROSS JOIN LATERAL (
-                 SELECT CASE WHEN source_receipt.command_kind = 'withdrawProposal'
-                             THEN withdrawal.proposal_revision_id
+                 SELECT CASE source_receipt.command_kind
+                             WHEN 'withdrawProposal' THEN withdrawal.proposal_revision_id
+                             WHEN 'rejectProposalOperations' THEN appended.parent_revision_id
                              ELSE resulting.parent_revision_id END AS prior_revision_id
                    FROM storyos.proposal_revisions AS appended
                    JOIN storyos.domain_receipts AS receipt
@@ -283,6 +294,7 @@ pub(crate) async fn proposal_head_restores(
                     AND appended.revision_id = lineage.revision_id
                     AND ((source_receipt.command_kind = 'withdrawProposal'
                           AND withdrawal.proposal_revision_id IS NOT NULL)
+                      OR source_receipt.command_kind = 'rejectProposalOperations'
                       OR (source_receipt.command_kind = 'applyAuthorEdit'
                           AND resulting.parent_revision_id IS NOT NULL))
                     AND (receipt.command_kind <> 'applyAuthorEdit' OR NOT EXISTS (

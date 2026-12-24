@@ -87,7 +87,7 @@ impl CompensationAdapter for ProposalEditCompensation {
             command,
             sequences,
             source_sequence,
-            proposal_revision_id,
+            Some(proposal_revision_id),
         )
         .await
     }
@@ -120,14 +120,14 @@ pub(crate) fn proposal_receipt_payload(
     .collect()
 }
 
-/// Records the Compensation Author Action of a Proposal Compensation that appended
-/// `proposal_revision_id`.
+/// Records the Compensation Author Action of a Proposal Compensation. `proposal_revision_id` is the
+/// Revision that it appended.
 pub(crate) async fn settle_proposal_compensation(
     client: &Client,
     command: &UndoRequest,
     sequences: CompensationAction,
     source_sequence: u64,
-    proposal_revision_id: String,
+    proposal_revision_id: Option<String>,
 ) -> Result<UndoRecords, ProjectCommandError> {
     insert_author_action(
         client,
@@ -139,7 +139,7 @@ pub(crate) async fn settle_proposal_compensation(
     )
     .await?;
     Ok(UndoRecords::Proposal {
-        proposal_revision_id: Some(proposal_revision_id),
+        proposal_revision_id,
         project_activity_position: sequences.project_activity_position,
     })
 }

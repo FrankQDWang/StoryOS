@@ -1,0 +1,322 @@
+//! Author Undo of a Rejection (ADR 0157). Each Undo takes the current Author Undo Frontier, as the
+//! Web Client does.
+
+use storyos_application::{UndoLatestAuthorActionSettlement, UndoRecords};
+use storyos_core::{TransitionOutcome, UndoLatestAuthorActionUnavailable};
+use uuid::Uuid;
+
+use super::proposal_acceptance_undo_chain::{accept, derivable_proposal};
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_agent_run::seed_run;
+use crate::shared_tests::command_sequence_producer_withdrawal_undo::producer_withdraw;
+use crate::shared_tests::command_sequence_proposal_undo_chain::{
+    compensated, edit, on, reject, undo_call, undo_latest,
+};
+use crate::shared_tests::command_sequence_secondary_operation::{
+    PRIMARY_TEXT, SECONDARY_TEXT, TwoOperationProposal, chapter_blocks, operation_candidates,
+    proposal_head_revision, two_operation_proposal,
+};
+use crate::shared_tests::command_sequence_support::{
+    run_without_foreign_keys, stores, with_new_request_ids,
+};
+use crate::shared_tests::command_sequence_undo::{latest_forward, undo};
+use crate::statement_cache::Client;
+
+const PENDING: &str = "pending unresolved";
+const REJECTED: &str = "rejected resolved";
+
+/// The resolution and the reservation of each Operation, primary first.
+async fn operation_states(admin: &Client, proposal: &TwoOperationProposal) -> [String; 2] {
+    let mut states = [String::new(), String::new()];
+    for (state, (operation_id, _)) in states.iter_mut().zip(&proposal.operations) {
+        *state = admin
+            .query_one(
+                "SELECT resolution || ' ' || reservation_state FROM storyos.proposal_operations
+                  WHERE proposal_id = $1::text::uuid AND operation_id = $2::text::uuid",
+                &[&proposal.proposal_id, operation_id],
+            )
+            .await
+            .unwrap()
+            .get(/*idx*/ 0);
+    }
+    states
+}
+
+/// The fields of one Proposal Revision and of its Validation Receipt that the Undo copies.
+async fn revision_copy(admin: &Client, revision_id: &str) -> String {
+    admin
+        .query_one(
+            "SELECT jsonb_build_array(revision.generation, revision.validation, revision.closure,
+                      revision.candidate_text, revision.candidate_blocks,
+                      revision.base_authoritative_revision_id, validation.result,
+                      validation.base_authoritative_revision_id, validation.manuscript_block_id,
+                      validation.candidate_text)::text
+               FROM storyos.proposal_revisions AS revision
+               JOIN storyos.validation_receipts AS validation
+                 ON (validation.proposal_id, validation.proposal_revision_id) =
+                    (revision.proposal_id, revision.revision_id)
+              WHERE revision.revision_id = $1::text::uuid",
+            &[&revision_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0)
+}
+
+/// Admits a later version of the turn of the Run that made `proposal`, as 重新生成 does.
+pub(super) async fn replace_source_run(admin: &Client, proposal: &TwoOperationProposal) {
+    let later = Uuid::now_v7().to_string();
+    seed_run(admin, &proposal.scope, &later, "completed").await;
+    run_without_foreign_keys(
+        admin,
+        &format!(
+            "UPDATE storyos.agent_runs AS later SET version_of_run_id = proposal.source_run_id
+               FROM storyos.proposals AS proposal
+              WHERE later.run_id = '{later}' AND proposal.proposal_id = '{}'",
+            proposal.proposal_id
+        ),
+    )
+    .await;
+}
+
+fn records(settlement: &UndoLatestAuthorActionSettlement) -> &UndoRecords {
+    match &settlement.outcome {
+        TransitionOutcome::Applied(applied) => &applied.records,
+        other => panic!("the Undo must compensate, got {other:?}"),
+    }
+}
+
+/// The card comes back on a new Revision that copies the head, an exact retry gives the same
+/// answer, and an Acceptance of the card applies.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_opens_a_rejected_operation_that_an_acceptance_then_applies() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut proposal = two_operation_proposal(&store, &admin, /*base*/ 0x5800).await;
+    let prior = latest_forward(&admin, &proposal.scope).await;
+    let head = proposal_head_revision(&admin, &proposal.proposal_id).await;
+    let rejected = reject(&store, &admin, &proposal, &[0], /*suffix*/ 0x5809).await;
+    let after_rejection = operation_states(&admin, &proposal).await;
+    let call = undo_call(
+        &store,
+        &admin,
+        &proposal.scope,
+        &proposal.editor_session_id,
+        &proposal.chapter_revision_id,
+        /*suffix*/ 0x580a,
+    )
+    .await;
+    let undone = undo(&store, &call).await.unwrap();
+    let retried = undo(&store, &with_new_request_ids(&call)).await.unwrap();
+    let opened = proposal_head_revision(&admin, &proposal.proposal_id).await;
+    let UndoRecords::Proposal {
+        proposal_revision_id: Some(answered),
+        ..
+    } = records(&undone)
+    else {
+        panic!("the answer must name the Revision, got {undone:?}");
+    };
+
+    assert_eq!(
+        (compensated(&undone), &retried, answered, after_rejection),
+        (
+            (rejected, Some(prior)),
+            &undone,
+            &opened,
+            [REJECTED, PENDING].map(str::to_owned)
+        )
+    );
+    assert_ne!(opened, head);
+    assert_eq!(
+        (
+            revision_copy(&admin, &opened).await,
+            operation_states(&admin, &proposal).await
+        ),
+        (
+            revision_copy(&admin, &head).await,
+            [PENDING, PENDING].map(str::to_owned)
+        )
+    );
+
+    accept(
+        &store,
+        &admin,
+        &mut proposal,
+        &[0, 1],
+        /*suffix*/ 0x580b,
+    )
+    .await;
+    let texts = chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
+    assert_eq!(
+        texts.into_iter().map(|(_, text)| text).collect::<Vec<_>>(),
+        [PRIMARY_TEXT, SECONDARY_TEXT]
+    );
+}
+
+/// Each Undo opens the Operations of its one Rejection, the last Rejection first.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_opens_the_operations_of_one_rejection_at_a_time() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let apart = two_operation_proposal(&store, &admin, /*base*/ 0x5820).await;
+    let first = reject(&store, &admin, &apart, &[0], /*suffix*/ 0x5829).await;
+    let second = reject(&store, &admin, &apart, &[1], /*suffix*/ 0x582a).await;
+    let mut steps = Vec::new();
+    for suffix in [0x582b, 0x582c] {
+        let undone = compensated(&undo_latest(&store, &admin, &apart, suffix).await).0;
+        steps.push((undone, operation_states(&admin, &apart).await));
+    }
+    let together = two_operation_proposal(&store, &admin, /*base*/ 0x5840).await;
+    let both = reject(&store, &admin, &together, &[0, 1], /*suffix*/ 0x5849).await;
+    let undone = compensated(&undo_latest(&store, &admin, &together, /*suffix*/ 0x584a).await).0;
+    steps.push((undone, operation_states(&admin, &together).await));
+
+    assert_eq!(
+        steps,
+        [
+            (second, [REJECTED, PENDING].map(str::to_owned)),
+            (first, [PENDING, PENDING].map(str::to_owned)),
+            (both, [PENDING, PENDING].map(str::to_owned)),
+        ]
+    );
+}
+
+/// A letter in the candidate and its Rejection go back one after the other. When the Agent wrote a
+/// Revision after the Rejection, the Undo of the letter must not replace the text of the Agent.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_of_a_letter_below_a_rejection_keeps_a_later_text_of_the_agent() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    for (base, agent_writes) in [(0x5860, false), (0x5880, true)] {
+        let proposal = two_operation_proposal(&store, &admin, base).await;
+        let letter = on(
+            /*operation*/ 0,
+            base + 9,
+            /*local_intent_sequence*/ 3,
+        );
+        edit(&store, &admin, &proposal, letter).await;
+        reject(&store, &admin, &proposal, &[1], base + 10).await;
+        if agent_writes {
+            run_without_foreign_keys(
+                &admin,
+                &format!(
+                    "INSERT INTO storyos.proposal_revisions
+                       (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
+                        closure, candidate_text, base_authoritative_revision_id, parent_revision_id)
+                     SELECT owner_user_id, project_id, proposal_id, '{agent}', generation,
+                            validation, closure, 'Agent text', base_authoritative_revision_id,
+                            revision_id
+                       FROM storyos.proposal_revisions
+                      WHERE revision_id = (SELECT current_revision_id FROM storyos.proposal_heads
+                                            WHERE proposal_id = '{proposal}');
+                     UPDATE storyos.proposal_heads SET current_revision_id = '{agent}'
+                      WHERE proposal_id = '{proposal}';
+                     UPDATE storyos.proposal_operations SET candidate_text = 'Agent text'
+                      WHERE operation_id = '{operation}'",
+                    agent = Uuid::now_v7(),
+                    proposal = proposal.proposal_id,
+                    operation = proposal.operations[0].0,
+                ),
+            )
+            .await;
+        }
+        compensated(&undo_latest(&store, &admin, &proposal, base + 11).await);
+        let below = undo_latest(&store, &admin, &proposal, base + 12).await;
+        observed.push((
+            matches!(
+                below.outcome,
+                TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier)
+            ),
+            operation_candidates(&admin, &proposal).await,
+            operation_states(&admin, &proposal).await,
+        ));
+    }
+
+    let expected = |stopped: bool, primary: &str| {
+        (
+            stopped,
+            vec![primary.to_owned(), SECONDARY_TEXT.to_owned()],
+            [PENDING, PENDING].map(str::to_owned),
+        )
+    };
+    assert_eq!(
+        observed,
+        [expected(false, PRIMARY_TEXT), expected(true, "Agent text")]
+    );
+}
+
+/// When the card cannot come back, the Undo writes only its Author Action. Its answer and the exact
+/// retry name no Revision, and the next Undo takes the act before the Rejection.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_takes_a_rejection_back_with_no_card_when_it_cannot_open() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    for (cause, base) in [
+        ("the answer is replaced", 0x58a0),
+        ("another Proposal reserves a Block", 0x58c0),
+        ("the Proposal is withdrawn", 0x58e0),
+    ] {
+        let proposal = derivable_proposal(&store, &admin, base).await;
+        let before = latest_forward(&admin, &proposal.scope).await;
+        let rejected = reject(&store, &admin, &proposal, &[0, 1], base + 9).await;
+        match cause {
+            "the answer is replaced" => replace_source_run(&admin, &proposal).await,
+            "the Proposal is withdrawn" => {
+                producer_withdraw(&store, &admin, &proposal, base + 10).await;
+            }
+            _ => {
+                run_without_foreign_keys(
+                    &admin,
+                    &format!(
+                        "INSERT INTO storyos.proposal_operations
+                           (owner_user_id, project_id, proposal_id, operation_id,
+                            manuscript_block_id, resolution, reservation_state, candidate_text)
+                         SELECT owner_user_id, project_id, gen_random_uuid(), gen_random_uuid(),
+                                manuscript_block_id, 'pending', 'unresolved', 'Other candidate'
+                           FROM storyos.proposal_operations WHERE operation_id = '{}'",
+                        proposal.operations[1].0
+                    ),
+                )
+                .await;
+            }
+        }
+        let head = proposal_head_revision(&admin, &proposal.proposal_id).await;
+        let call = undo_call(
+            &store,
+            &admin,
+            &proposal.scope,
+            &proposal.editor_session_id,
+            &proposal.chapter_revision_id,
+            base + 11,
+        )
+        .await;
+        let undone = undo(&store, &call).await.unwrap();
+        let retried = undo(&store, &with_new_request_ids(&call)).await.unwrap();
+
+        assert_eq!(
+            (
+                compensated(&undone),
+                records(&undone),
+                &retried,
+                proposal_head_revision(&admin, &proposal.proposal_id).await,
+                operation_states(&admin, &proposal).await,
+            ),
+            (
+                (rejected, Some(before)),
+                &UndoRecords::Proposal {
+                    proposal_revision_id: None,
+                    project_activity_position: 0,
+                },
+                &undone,
+                head,
+                [REJECTED, REJECTED].map(str::to_owned),
+            ),
+            "{cause}"
+        );
+    }
+}

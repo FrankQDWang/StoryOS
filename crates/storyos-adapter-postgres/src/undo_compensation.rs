@@ -188,6 +188,7 @@ pub(crate) enum UndoDisposition {
     Structure(StructureCommand),
     CurrentChapter,
     AuthorWithdrawal,
+    Rejection,
     Barrier,
 }
 
@@ -268,7 +269,8 @@ impl ForwardCommand {
             Self::Structure(command) => UndoDisposition::Structure(command),
             Self::SetCurrentChapter => UndoDisposition::CurrentChapter,
             Self::WithdrawProposal => UndoDisposition::AuthorWithdrawal,
-            Self::RejectProposalOperations | Self::UndoReversalRequired => UndoDisposition::Barrier,
+            Self::RejectProposalOperations => UndoDisposition::Rejection,
+            Self::UndoReversalRequired => UndoDisposition::Barrier,
         }
     }
 }

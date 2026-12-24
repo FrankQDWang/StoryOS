@@ -22,7 +22,8 @@ use crate::undo_compensation::{
 mod acceptance_evidence;
 mod proposal_placement;
 use acceptance_evidence::enrich;
-use proposal_placement::{LinkMode, evidence_usable, place_proposal, reservation_blocked};
+pub(crate) use proposal_placement::reservation_blocked;
+use proposal_placement::{LinkMode, evidence_usable, place_proposal};
 
 /// Compensates one applied Acceptance and links its Proposal again.
 pub(crate) struct AcceptanceCompensation;

@@ -50,9 +50,10 @@ pub(crate) enum Case {
     AcceptProposal,
     /// An Acceptance whose Chapter head moved back to the prior Revision.
     AcceptanceReversal,
+    RejectProposalOperations,
     /// A stale Author Undo Frontier.
     StaleFrontier,
-    /// A Forward action with a Barrier disposition.
+    /// An Author Edit of a candidate whose Operation is rejected.
     Barrier,
     /// An Acceptance Undo that expects a head that is not current.
     AcceptanceWrongHead,
@@ -164,7 +165,7 @@ pub(crate) async fn undo_call(
                 call.input.expected_authoritative_revision_id,
             )
         }
-        Case::Barrier => {
+        Case::RejectProposalOperations => {
             let call = reject_proposal_operations_call(store, admin, base).await;
             reject_proposal_operations(store, &call).await.unwrap();
             let head = session_chapter_head(admin, call.input.editor_session_id.as_ref()).await;
@@ -198,7 +199,7 @@ pub(crate) async fn undo_call(
                     .await;
             (scope, editor_session_id, resulting)
         }
-        Case::EditProposalCandidate => {
+        Case::EditProposalCandidate | Case::Barrier => {
             let (scope, input, _chapter_a_head) = acceptable_proposal(store, admin, base).await;
             let (chapter_b, block_id): (String, String) = admin
                 .query_one(
@@ -237,6 +238,18 @@ pub(crate) async fn undo_call(
                 },
             )
             .await;
+            if matches!(case, Case::Barrier) {
+                run_without_foreign_keys(
+                    admin,
+                    &format!(
+                        "UPDATE storyos.proposal_operations
+                            SET resolution = 'rejected', reservation_state = 'resolved'
+                          WHERE proposal_id = '{}'",
+                        input.proposal_id
+                    ),
+                )
+                .await;
+            }
             (
                 scope,
                 editor_session_id,

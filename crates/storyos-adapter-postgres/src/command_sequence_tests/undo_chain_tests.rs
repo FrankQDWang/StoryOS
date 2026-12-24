@@ -6,9 +6,7 @@ use storyos_application::{
     AcceptProposalInput, EditorSessionId, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
     UndoLatestAuthorActionSettlement, UndoRecords,
 };
-use storyos_core::{
-    AcceptanceTargetResolution, TransitionOutcome, UndoLatestAuthorActionUnavailable,
-};
+use storyos_core::{AcceptanceTargetResolution, TransitionOutcome};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::create_volume_authority::{NamedEdit, apply_named_edit};
@@ -213,19 +211,19 @@ async fn author_undo_continues_after_a_later_edit_is_also_undone() {
     );
 }
 
-/// A Barrier between two prose edits stops the chain after the later edit.
+/// A Rejection between two prose edits goes back in its turn, and the earlier edit after it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_barrier_between_two_prose_edits_stops_the_chain() {
+async fn author_undo_takes_a_rejection_between_two_prose_edits_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, input) = pending_proposal(&store, &admin, /*base*/ 0xa740).await;
     let session = input.editor_session_id.as_ref().to_owned();
-    edit(
+    let before = chapter_content(&admin, &session).await;
+    let first = edit(
         &store, &admin, &scope, &session, /*suffix*/ 0xa74a, "one ",
     )
     .await;
-    let after_first = chapter_content(&admin, &session).await;
     let rejection = issued(
         &store,
         &scope,
@@ -237,28 +235,19 @@ async fn a_barrier_between_two_prose_edits_stops_the_chain() {
     reject_proposal_operations(&store, &rejection)
         .await
         .unwrap();
-    let barrier = latest_forward(&admin, &scope).await;
+    let rejected = latest_forward(&admin, &scope).await;
     let second = edit(
         &store, &admin, &scope, &session, /*suffix*/ 0xa74c, "two ",
     )
     .await;
-    let undo_second =
-        compensated(undo_latest(&store, &admin, &scope, &session, /*suffix*/ 0xa74d).await);
-    let stopped = undo_latest(&store, &admin, &scope, &session, /*suffix*/ 0xa74e)
-        .await
-        .outcome;
+    let mut undone = Vec::new();
+    for suffix in [0xa74d, 0xa74e, 0xa74f] {
+        undone.push(compensated(undo_latest(&store, &admin, &scope, &session, suffix).await).0);
+    }
 
     assert_eq!(
-        (
-            undo_second,
-            stopped,
-            chapter_content(&admin, &session).await
-        ),
-        (
-            (second, Some(barrier)),
-            TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier),
-            after_first
-        )
+        (undone, chapter_content(&admin, &session).await),
+        (vec![second, rejected, first], before)
     );
 }
 

@@ -73,6 +73,9 @@ mod proposal_undo_chain;
 #[path = "command_sequence_tests/proposal_acceptance_undo_chain_tests.rs"]
 mod proposal_acceptance_undo_chain;
 
+#[path = "command_sequence_tests/rejection_undo_tests.rs"]
+mod rejection_undo;
+
 #[path = "command_sequence_tests/producer_withdrawal_undo_tests.rs"]
 mod producer_withdrawal_undo;
 
