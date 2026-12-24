@@ -196,12 +196,7 @@ pub(crate) async fn insert_author_action(
     authoritative_commit_id: Option<&str>,
     receipt_id: &str,
 ) -> Result<(), ProjectCommandError> {
-    let (disposition, source_sequence) = match disposition {
-        ActionDisposition::Forward => ("forward", None),
-        ActionDisposition::Compensation { source_sequence } => {
-            ("compensation", Some(source_sequence.to_string()))
-        }
-    };
+    let (disposition, source_sequence) = disposition.columns();
     client
         .execute(
             "INSERT INTO storyos.author_action_entries

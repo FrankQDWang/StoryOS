@@ -31,6 +31,8 @@ pub(crate) struct ClassifiedAuthorEdit {
     pub result: ApplyAuthorEditOutcome,
     pub successor: Option<StoredChapter>,
     pub proposal_context: Option<super::author_edit_proposal::ProposalEditContext>,
+    /// The candidate after an edit of a candidate that applies or changes nothing.
+    pub candidate_text: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -231,27 +233,36 @@ async fn classify_author_edit(
             result,
             successor: None,
             proposal_context: None,
+            candidate_text: None,
         });
     }
     if !uses_versioned_payload {
+        let edit = ApplyAuthorEdit {
+            chapter_id: command.chapter_id.clone(),
+            current_authoritative_revision_id: current_revision_id.to_owned(),
+            current_body: loaded.candidate_body.unwrap_or(current_body),
+            expected_authoritative_revision_id: command.expected_authoritative_revision_id.clone(),
+            expected_proposal_head_revision_ids: command
+                .expected_proposal_head_revision_ids
+                .clone(),
+            current_ownership,
+            target_refs: command.target_refs.clone(),
+            observed_ownership_partition: command.observed_ownership_partition.clone(),
+            author_edit_units: command.author_edit_units.clone(),
+        };
+        let result = apply_core_author_edit(&edit);
+        let candidate_text = match &result {
+            TransitionOutcome::Applied(AuthorEditApplied::ProposalRevised { candidate_text }) => {
+                Some(candidate_text.clone())
+            }
+            TransitionOutcome::NoEffect(_) => Some(edit.current_body),
+            _ => None,
+        };
         return Ok(ClassifiedAuthorEdit {
-            result: apply_core_author_edit(&ApplyAuthorEdit {
-                chapter_id: command.chapter_id.clone(),
-                current_authoritative_revision_id: current_revision_id.to_owned(),
-                current_body: loaded.candidate_body.unwrap_or(current_body),
-                expected_authoritative_revision_id: command
-                    .expected_authoritative_revision_id
-                    .clone(),
-                expected_proposal_head_revision_ids: command
-                    .expected_proposal_head_revision_ids
-                    .clone(),
-                current_ownership,
-                target_refs: command.target_refs.clone(),
-                observed_ownership_partition: command.observed_ownership_partition.clone(),
-                author_edit_units: command.author_edit_units.clone(),
-            }),
+            result,
             successor: None,
             proposal_context: loaded.context,
+            candidate_text,
         });
     }
     let blocks = crate::manuscript_block::load_or_upgrade_blocks(
@@ -287,21 +298,25 @@ async fn classify_author_edit(
             }),
             successor: Some(stored),
             proposal_context: None,
+            candidate_text: None,
         },
         TransitionOutcome::Conflicted(reason) => ClassifiedAuthorEdit {
             result: TransitionOutcome::Conflicted(reason),
             successor: None,
             proposal_context: None,
+            candidate_text: None,
         },
         TransitionOutcome::NoEffect(reason) => ClassifiedAuthorEdit {
             result: TransitionOutcome::NoEffect(reason),
             successor: stored_chapter(edit.current_payload.blocks),
             proposal_context: None,
+            candidate_text: None,
         },
         TransitionOutcome::Refused(reason) => ClassifiedAuthorEdit {
             result: TransitionOutcome::Refused(reason),
             successor: None,
             proposal_context: None,
+            candidate_text: None,
         },
     })
 }

@@ -47,9 +47,11 @@ enum Edit {
     TakesBack,
     /// The undo of a letter and its deletion, so the body stays unchanged (ADR 0150).
     TakesBackUnchanged,
+    /// The undo of a letter in a candidate, which names the edit of the letter (ADR 0154).
+    CandidateTakesBack,
 }
 
-const EDITS: [Edit; 8] = [
+const EDITS: [Edit; 9] = [
     Edit::Prose,
     Edit::ProposalCandidate,
     Edit::Unchanged,
@@ -58,19 +60,29 @@ const EDITS: [Edit; 8] = [
     Edit::ChapterTooLarge,
     Edit::TakesBack,
     Edit::TakesBackUnchanged,
+    Edit::CandidateTakesBack,
 ];
 
-/// The Receipt result kind and the Receipt, Author Action, Activity, Commit, and Snapshot rows of
-/// each case, in the order of `EDITS`.
-const RECORDS: [(&str, [i64; 5]); 8] = [
-    ("authoritative_applied", [1, 1, 1, 1, 1]),
-    ("proposal_revised", [1, 1, 0, 0, 0]),
-    ("no_effect", [1, 0, 0, 0, 0]),
-    ("conflicted", [1, 0, 0, 0, 0]),
-    ("refused", [1, 0, 0, 0, 0]),
-    ("refused", [1, 0, 0, 0, 0]),
-    ("authoritative_applied", [1, 1, 1, 1, 1]),
-    ("authoritative_applied", [1, 1, 1, 1, 1]),
+/// The Receipt result kind, the Receipt, Author Action, Activity, Commit, and Snapshot rows, and
+/// the disposition of the Author Action of each case, in the order of `EDITS`.
+const RECORDS: [(&str, [i64; 5], Option<&str>); 9] = [
+    ("authoritative_applied", [1, 1, 1, 1, 1], Some("forward")),
+    ("proposal_revised", [1, 1, 0, 0, 0], Some("forward")),
+    ("no_effect", [1, 0, 0, 0, 0], None),
+    ("conflicted", [1, 0, 0, 0, 0], None),
+    ("refused", [1, 0, 0, 0, 0], None),
+    ("refused", [1, 0, 0, 0, 0], None),
+    (
+        "authoritative_applied",
+        [1, 1, 1, 1, 1],
+        Some("compensation"),
+    ),
+    (
+        "authoritative_applied",
+        [1, 1, 1, 1, 1],
+        Some("compensation"),
+    ),
+    ("proposal_revised", [1, 1, 0, 0, 0], Some("compensation")),
 ];
 
 /// The Author Edit of `edit` in a new Project, with its issued Command Challenge.
@@ -81,7 +93,7 @@ async fn edit_command(
     base: u16,
 ) -> ApplyAuthorEditCommand {
     let suffix = format!("{:04x}", base + 9);
-    if let Edit::ProposalCandidate = edit {
+    if let Edit::ProposalCandidate | Edit::CandidateTakesBack = edit {
         let (scope, input, _chapter_a_head) = acceptable_proposal(store, admin, base).await;
         let run_id: String = admin
             .query_one(
@@ -109,22 +121,51 @@ async fn edit_command(
             &input.expected_authoritative_revision_id,
         )
         .await;
-        return named_edit_command(
+        let named = |suffix, local_intent_sequence, text, revision_id: String| NamedEdit {
+            editor_session_id: &editor_session_id,
+            chapter_id: &chapter_b,
+            expected_revision_id: &input.expected_authoritative_revision_id,
+            suffix,
+            local_intent_sequence,
+            text,
+            proposal_target: Some(AuthorEditProposalTarget {
+                proposal_id: input.proposal_id.clone(),
+                operation_id: input.selected_operation_ids[0].clone(),
+                revision_id,
+                manuscript_block_id: block_id.clone(),
+            }),
+        };
+        let letter = named_edit_command(
             store,
             &scope,
-            NamedEdit {
-                editor_session_id: &editor_session_id,
-                chapter_id: &chapter_b,
-                expected_revision_id: &input.expected_authoritative_revision_id,
-                suffix: &suffix,
-                local_intent_sequence: 1,
-                text: "x",
-                proposal_target: Some(AuthorEditProposalTarget {
-                    proposal_id: input.proposal_id.clone(),
-                    operation_id: input.selected_operation_ids[0].clone(),
-                    revision_id: input.proposal_revision_id.clone(),
-                    manuscript_block_id: block_id,
-                }),
+            named(
+                &suffix,
+                /*local_intent_sequence*/ 1,
+                "x",
+                input.proposal_revision_id.clone(),
+            ),
+        )
+        .await;
+        if let Edit::ProposalCandidate = edit {
+            return letter;
+        }
+        let settled = store.apply_author_edit(&letter).await.unwrap();
+        let AuthorEditSettlementEffect::ProposalRevised {
+            author_action_sequence,
+            ..
+        } = settled.effect
+        else {
+            panic!("the letter must change the candidate, got {settled:?}");
+        };
+        let head = proposal_head_revision(admin, &input.proposal_id).await;
+        let later = format!("{:04x}", base + 10);
+        return adjusted_edit_command(
+            store,
+            &scope,
+            named(&later, /*local_intent_sequence*/ 2, "", head),
+            |command| {
+                select(command, 0, 1);
+                command.compensated_source_sequence = Some(author_action_sequence);
             },
         )
         .await;
@@ -142,7 +183,7 @@ async fn edit_command(
         proposal_target: None,
     };
     match edit {
-        Edit::Prose | Edit::ProposalCandidate => {
+        Edit::Prose | Edit::ProposalCandidate | Edit::CandidateTakesBack => {
             named_edit_command(
                 store,
                 &scope,
@@ -232,7 +273,8 @@ async fn edit_command(
 fn select(command: &mut ApplyAuthorEditCommand, start: u32, end: u32) {
     let unit = &mut command.author_edit_units[0];
     (unit.selection_snapshot.from, unit.selection_snapshot.to) = (start, end);
-    if let storyos_core::AuthorEditPrimitive::ReplaceBlockSelection { from, to, .. } =
+    if let storyos_core::AuthorEditPrimitive::ReplaceBlockSelection { from, to, .. }
+    | storyos_core::AuthorEditPrimitive::ReplaceSelection { from, to, .. } =
         &mut unit.normalized_primitives[0]
     {
         (*from, *to) = (start, end);
@@ -283,6 +325,19 @@ async fn result_kind(admin: &Client, receipt_id: &str) -> String {
         .get(/*idx*/ 0)
 }
 
+/// The disposition of the Author Action of one Receipt.
+async fn disposition(admin: &Client, receipt_id: &str) -> Option<String> {
+    admin
+        .query_opt(
+            "SELECT disposition FROM storyos.author_action_entries
+              WHERE receipt_id = $1::text::uuid",
+            &[&receipt_id],
+        )
+        .await
+        .unwrap()
+        .map(|row| row.get(/*idx*/ 0))
+}
+
 /// Counts the Admission and settlement rows and reads the fence state of one command.
 async fn admission_state(admin: &Client, command: &ApplyAuthorEditCommand) -> (i64, i64, String) {
     let row = admin
@@ -311,7 +366,7 @@ async fn every_author_edit_outcome_replays_its_first_settlement_and_writes_only_
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     let bases: [u16; EDITS.len()] = [
-        0x3800, 0x3810, 0x3820, 0x3830, 0x3840, 0x3850, 0xff20, 0xff30,
+        0x3800, 0x3810, 0x3820, 0x3830, 0x3840, 0x3850, 0xff20, 0xff30, 0xfa00,
     ];
     for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
@@ -324,12 +379,13 @@ async fn every_author_edit_outcome_replays_its_first_settlement_and_writes_only_
         observed.push((
             result_kind(&admin, &first.ids.receipt_id).await,
             settlement_rows(&admin, &first.ids.receipt_id).await,
+            disposition(&admin, &first.ids.receipt_id).await,
         ));
     }
     assert_eq!(
         observed
             .iter()
-            .map(|(kind, rows)| (kind.as_str(), *rows))
+            .map(|(kind, rows, disposition)| (kind.as_str(), *rows, disposition.as_deref()))
             .collect::<Vec<_>>(),
         RECORDS
     );
@@ -342,7 +398,7 @@ async fn a_failing_settle_step_rolls_back_every_row_and_a_later_settle_step_comp
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     let bases: [u16; EDITS.len()] = [
-        0x3860, 0x3870, 0x3880, 0x3890, 0x38a0, 0x38b0, 0xff40, 0xff50,
+        0x3860, 0x3870, 0x3880, 0x3890, 0x38a0, 0x38b0, 0xff40, 0xff50, 0xfa20,
     ];
     for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
@@ -369,7 +425,7 @@ async fn a_failing_settle_step_rolls_back_every_row_and_a_later_settle_step_comp
         ));
     }
     // The settlement of the outcome Query reads no Editor Session (ADR 0106).
-    let expected = RECORDS.map(|(kind, _rows)| {
+    let expected = RECORDS.map(|(kind, _rows, _disposition)| {
         (
             ([0; 5], (1, 0, "in_progress".to_owned())),
             kind.to_owned(),
@@ -386,7 +442,7 @@ async fn a_cut_after_the_admit_step_leaves_one_admission_and_an_exact_retry_conf
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     let bases: [u16; EDITS.len()] = [
-        0x38c0, 0x38d0, 0x38e0, 0x38f0, 0x3900, 0x3910, 0xff60, 0xff70,
+        0x38c0, 0x38d0, 0x38e0, 0x38f0, 0x3900, 0x3910, 0xff60, 0xff70, 0xfa30,
     ];
     for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
@@ -769,10 +825,10 @@ async fn the_outcome_query_settles_a_cut_admission_with_the_receipt_of_an_uninte
     let mut recovered = Vec::new();
     let mut uninterrupted = Vec::new();
     let cut_bases: [u16; EDITS.len()] = [
-        0x3a00, 0x3a10, 0x3a20, 0x3a30, 0x3a40, 0x3a50, 0xff80, 0xff90,
+        0x3a00, 0x3a10, 0x3a20, 0x3a30, 0x3a40, 0x3a50, 0xff80, 0xff90, 0xf860,
     ];
     let direct_bases: [u16; EDITS.len()] = [
-        0x3b00, 0x3b10, 0x3b20, 0x3b30, 0x3b40, 0x3b50, 0xffa0, 0xffb0,
+        0x3b00, 0x3b10, 0x3b20, 0x3b30, 0x3b40, 0x3b50, 0xffa0, 0xffb0, 0xf870,
     ];
     for ((edit, cut_base), direct_base) in EDITS.into_iter().zip(cut_bases).zip(direct_bases) {
         let command = edit_command(&store, &admin, edit, cut_base).await;

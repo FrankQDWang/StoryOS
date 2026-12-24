@@ -58,6 +58,9 @@ mod declared_error;
 #[path = "command_sequence_tests/save_takes_back_tests.rs"]
 mod save_takes_back;
 
+#[path = "command_sequence_tests/candidate_takes_back_tests.rs"]
+mod candidate_takes_back;
+
 #[path = "command_sequence_tests/undo_tests.rs"]
 mod undo;
 

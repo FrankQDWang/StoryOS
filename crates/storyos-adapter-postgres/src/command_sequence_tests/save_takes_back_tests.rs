@@ -2,9 +2,9 @@
 
 use storyos_application::{
     ApplyAuthorEditCommand, ApplyAuthorEditOutcome, AuthorCommandAdmissionIds,
-    AuthorEditSettlement, AuthorEditSettlementEffect, AuthorUndoFrontierPlace, ChapterId,
-    CreateVolumeInput, DeleteChapterInput, EditorSessionId, ProjectScope,
-    RejectProposalOperationsInput, RejectionNote, SetCurrentChapterInput,
+    AuthorEditProposalTarget, AuthorEditSettlement, AuthorEditSettlementEffect,
+    AuthorUndoFrontierPlace, ChapterId, CreateVolumeInput, DeleteChapterInput, EditorSessionId,
+    ProjectScope, RejectProposalOperationsInput, RejectionNote, SetCurrentChapterInput,
     UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, UpdateChapterInput, VolumeId,
 };
 use storyos_core::{
@@ -44,15 +44,15 @@ use crate::shared_tests::test_leads::block_suffix;
 use crate::statement_cache::Client;
 
 /// One page of the author: a writer Editor Session on one Chapter, with its latest Revision.
-struct Page<'a> {
+pub(super) struct Page<'a> {
     store: &'a PostgresProjectReader,
     admin: &'a Client,
-    scope: ProjectScope,
+    pub(super) scope: ProjectScope,
     chapter_id: String,
     /// The Block of the saves, or `None` for the first Block of the Chapter.
     block_id: Option<String>,
     editor_session_id: String,
-    head: String,
+    pub(super) head: String,
     saves: u64,
     base: u16,
     /// The last offset from `base` that a command has as its suffix.
@@ -101,7 +101,7 @@ impl<'a> Page<'a> {
     }
 
     /// The page of a Project with one open candidate. Its saves go to the Block with no candidate.
-    fn beside_candidate(
+    pub(super) fn beside_candidate(
         store: &'a PostgresProjectReader,
         admin: &'a Client,
         proposal: &TwoOperationProposal,
@@ -118,7 +118,12 @@ impl<'a> Page<'a> {
         }
     }
 
-    fn next_suffix(&mut self) -> u16 {
+    /// The next saves of the Chapter go to `block_id`.
+    pub(super) fn edits_block(&mut self, block_id: &str) {
+        self.block_id = Some(block_id.to_owned());
+    }
+
+    pub(super) fn next_suffix(&mut self) -> u16 {
         self.last_offset += 1;
         block_suffix(self.base, self.last_offset.into())
     }
@@ -126,31 +131,49 @@ impl<'a> Page<'a> {
     /// The save that puts `text` at the UTF-16 range `from..to` of the first Block.
     async fn save_command(
         &mut self,
+        change: (u32, u32, &str),
+        named: Option<u64>,
+    ) -> ApplyAuthorEditCommand {
+        self.command_on(None, change, named).await
+    }
+
+    /// The same save of a candidate, when it is given with the Head of each open Proposal of the
+    /// Chapter.
+    pub(super) async fn command_on(
+        &mut self,
+        candidate: Option<(AuthorEditProposalTarget, Vec<String>)>,
         (from, to, text): (u32, u32, &str),
         named: Option<u64>,
     ) -> ApplyAuthorEditCommand {
-        self.command_of(text, named, |unit| {
+        self.command_of(candidate, text, named, |unit| {
             let selection = &mut unit.selection_snapshot;
             (selection.from, selection.to) = (from, to);
-            if let AuthorEditPrimitive::ReplaceBlockSelection {
-                from: start,
-                to: end,
-                ..
-            } = &mut unit.normalized_primitives[0]
-            {
-                (*start, *end) = (from, to);
+            match &mut unit.normalized_primitives[0] {
+                AuthorEditPrimitive::ReplaceBlockSelection {
+                    from: start,
+                    to: end,
+                    ..
+                }
+                | AuthorEditPrimitive::ReplaceSelection {
+                    from: start,
+                    to: end,
+                    ..
+                } => (*start, *end) = (from, to),
+                other => panic!("the save must replace a range, got {other:?}"),
             }
         })
         .await
     }
 
-    /// The save of `text` at the start of the Block of the page, after `adjust`.
+    /// The save of `text` at the start of the Block of the page or of the candidate, after `adjust`.
     async fn command_of(
         &mut self,
+        candidate: Option<(AuthorEditProposalTarget, Vec<String>)>,
         text: &str,
         named: Option<u64>,
         adjust: impl FnOnce(&mut AuthorEditUnit),
     ) -> ApplyAuthorEditCommand {
+        let (proposal_target, heads) = candidate.unzip();
         self.saves += 1;
         let id = || Uuid::now_v7().to_string();
         let suffix = format!("{:04x}", block_suffix(self.base, self.last_offset.into()));
@@ -161,7 +184,7 @@ impl<'a> Page<'a> {
             suffix: &suffix,
             local_intent_sequence: self.saves,
             text,
-            proposal_target: None,
+            proposal_target,
         };
         adjusted_edit_command(self.store, &self.scope, edit, |command| {
             command.ids = AuthorCommandAdmissionIds {
@@ -175,6 +198,9 @@ impl<'a> Page<'a> {
             command.undo_group_id = id();
             command.completed_intent_record_id = id();
             command.compensated_source_sequence = named;
+            if let Some(heads) = heads {
+                command.expected_proposal_head_revision_ids = heads;
+            }
             let unit = &mut command.author_edit_units[0];
             if let (
                 Some(block_id),
@@ -193,7 +219,11 @@ impl<'a> Page<'a> {
 
     /// Settles one save. Returns its Author Action, and the Author Undo Frontier that its answer
     /// gives to the page.
-    async fn save(&mut self, change: (u32, u32, &str), named: Option<u64>) -> (u64, Option<u64>) {
+    pub(super) async fn save(
+        &mut self,
+        change: (u32, u32, &str),
+        named: Option<u64>,
+    ) -> (u64, Option<u64>) {
         let command = self.save_command(change, named).await;
         let settled = self.store.apply_author_edit(&command).await.unwrap();
         self.saved(&settled)
@@ -206,7 +236,7 @@ impl<'a> Page<'a> {
         named: Option<u64>,
     ) -> (u64, Option<u64>) {
         let command = self
-            .command_of("", named, |unit| {
+            .command_of(None, "", named, |unit| {
                 let primitive = &mut unit.normalized_primitives[0];
                 let AuthorEditPrimitive::ReplaceBlockSelection {
                     manuscript_block_id,
@@ -245,7 +275,7 @@ impl<'a> Page<'a> {
         )
     }
 
-    async fn frontier(&self) -> Option<u64> {
+    pub(super) async fn frontier(&self) -> Option<u64> {
         self.frontier_place()
             .await
             .map(|frontier| frontier.sequence)
@@ -258,7 +288,7 @@ impl<'a> Page<'a> {
     }
 
     /// The Current Chapter of the Project, and the Chapter and the Revision of the page.
-    async fn shown(&self) -> [String; 3] {
+    pub(super) async fn shown(&self) -> [String; 3] {
         let row = self
             .admin
             .query_one(
@@ -284,8 +314,22 @@ impl<'a> Page<'a> {
         issued_undo(self.store, &self.scope, suffix, input).await
     }
 
+    /// Settles one Author Undo that meets a Barrier.
+    pub(super) async fn author_undo_stops(&mut self) {
+        let expected = self.frontier().await.expect("an open Author Action");
+        let call = self.undo_call(expected).await;
+        let settled = undo(self.store, &call).await.unwrap();
+        assert!(
+            matches!(
+                settled.outcome,
+                TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier)
+            ),
+            "got {settled:?}"
+        );
+    }
+
     /// Settles one Author Undo of the latest open action. Returns the action that it took back.
-    async fn author_undo(&mut self) -> u64 {
+    pub(super) async fn author_undo(&mut self) -> u64 {
         let expected = self.frontier().await.expect("an open Author Action");
         let call = self.undo_call(expected).await;
         source_of(&undo(self.store, &call).await.unwrap())
@@ -298,7 +342,7 @@ impl<'a> Page<'a> {
     }
 
     /// The disposition and the source of one Author Action.
-    async fn action(&self, sequence: u64) -> (String, Option<u64>) {
+    pub(super) async fn action(&self, sequence: u64) -> (String, Option<u64>) {
         let row = self
             .admin
             .query_one(
@@ -346,7 +390,7 @@ impl<'a> Page<'a> {
     }
 
     /// Rejects the first Operation of `proposal`.
-    async fn reject(&self, proposal: &TwoOperationProposal, suffix: u16) {
+    pub(super) async fn reject(&self, proposal: &TwoOperationProposal, suffix: u16) {
         let input = RejectProposalOperationsInput {
             editor_session_id: EditorSessionId::new(self.editor_session_id.clone()),
             proposal_id: proposal.proposal_id.clone(),
@@ -394,7 +438,7 @@ impl<'a> Page<'a> {
             .to_owned()
     }
 
-    async fn create_volume(&mut self) -> u64 {
+    pub(super) async fn create_volume(&mut self) -> u64 {
         let input = CreateVolumeInput {
             title: "Volume".to_owned(),
             expected_tree_revision: self.tree_revision().await,
@@ -427,11 +471,11 @@ fn source_of(settled: &UndoLatestAuthorActionSettlement) -> u64 {
     }
 }
 
-fn compensation(source: u64) -> (String, Option<u64>) {
+pub(super) fn compensation(source: u64) -> (String, Option<u64>) {
     ("compensation".to_owned(), Some(source))
 }
 
-fn forward() -> (String, Option<u64>) {
+pub(super) fn forward() -> (String, Option<u64>) {
     ("forward".to_owned(), None)
 }
 
@@ -1107,15 +1151,7 @@ async fn an_undo_of_a_rejection_in_another_chapter_is_a_barrier() {
     let chapter_a = page.chapter_id.clone();
     page.switch(&chapter_a, &chapter_b).await;
     page.head = chapter_head(&admin, &chapter_b).await;
-    let call = page.undo_call(rejection).await;
-    let settled = undo(&store, &call).await.unwrap();
-    assert!(
-        matches!(
-            settled.outcome,
-            TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier)
-        ),
-        "got {settled:?}"
-    );
+    page.author_undo_stops().await;
     assert_eq!(page.frontier().await, Some(rejection));
 }
 

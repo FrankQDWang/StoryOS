@@ -14,7 +14,7 @@ use super::profile::{
     AuthorEditProfile, AuthorEditProfileApplied, AuthorEditSelector, AuthorEditWrite, project_error,
 };
 use super::replay::{AUTHOR_EDIT_REPLAY_EFFECT, check_replay_records, replayed_record};
-use super::takes_back::save_disposition;
+use super::takes_back::{candidate_disposition, chapter_disposition};
 use super::{AuthorEditFault, ClassifiedAuthorEdit, classify_author_edit, fault_error};
 use crate::author_edit_proposal::{ProposalEditContext, append_proposal_revision_as};
 use crate::command_replay::{CommandReplay, ReplayFault};
@@ -196,6 +196,7 @@ impl ProjectCommand for AuthorEdit<'_> {
             )),
             // A save that takes back what it names (ADR 0150).
             AppliedVariant::Compensation,
+            AppliedVariant::CandidateCompensation,
         ],
         // The `AuthoritativeRevision` profile writes the Activity record.
         activity_kind: "",
@@ -268,25 +269,39 @@ impl ProjectCommand for AuthorEdit<'_> {
             result,
             successor,
             proposal_context,
+            candidate_text,
         } = classify_author_edit(client, command, &current_revision_id, current_body).await?;
-        let disposition = match (&successor, command.compensated_source_sequence) {
-            (Some(chapter), Some(named)) => {
-                save_disposition(client, scope, &command.chapter_id, &chapter.blocks, named).await?
+        let candidate = proposal_context.as_ref().zip(candidate_text);
+        let disposition = match (command.compensated_source_sequence, &successor, &candidate) {
+            (Some(named), Some(chapter), _) => {
+                chapter_disposition(client, scope, &command.chapter_id, &chapter.blocks, named)
+                    .await?
+            }
+            (Some(named), None, Some((context, text))) => {
+                candidate_disposition(client, scope, context, text, named).await?
             }
             _ => ActionDisposition::Forward,
         };
         // An edit and its deletion are two open actions, and the text after them is the text before
         // them. The Compensation writes its Revision also then, as an Author Undo does, so the
-        // lineage of the Head (ADR 0067) goes to the text before the edit.
-        let result = match (result, &successor, disposition) {
-            (
-                TransitionOutcome::NoEffect(_),
-                Some(chapter),
-                ActionDisposition::Compensation { .. },
-            ) => TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
-                body: chapter_display_body(&chapter.blocks),
-            }),
-            (result, ..) => result,
+        // lineage of the Head (ADR 0067, ADR 0068) goes to the text before the edit.
+        let result = match (result, disposition) {
+            (TransitionOutcome::NoEffect(reason), ActionDisposition::Compensation { .. }) => {
+                match (&successor, candidate) {
+                    (Some(chapter), _) => {
+                        TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
+                            body: chapter_display_body(&chapter.blocks),
+                        })
+                    }
+                    (None, Some((_, candidate_text))) => {
+                        TransitionOutcome::Applied(AuthorEditApplied::ProposalRevised {
+                            candidate_text,
+                        })
+                    }
+                    (None, None) => TransitionOutcome::NoEffect(reason),
+                }
+            }
+            (result, _) => result,
         };
         let heads = ReceiptHeads {
             expected: vec![command.expected_authoritative_revision_id.clone()],
@@ -365,9 +380,14 @@ impl ProjectCommand for AuthorEdit<'_> {
                     AuthorEditVariant::AuthoritativeApplied,
                 ))
             }
-            (AuthorEditApplied::ProposalRevised { .. }, _) => AppliedVariant::Forward(
-                ForwardCommand::AuthorEdit(AuthorEditVariant::ProposalRevised),
-            ),
+            (AuthorEditApplied::ProposalRevised { .. }, ActionDisposition::Compensation { .. }) => {
+                AppliedVariant::CandidateCompensation
+            }
+            (AuthorEditApplied::ProposalRevised { .. }, ActionDisposition::Forward) => {
+                AppliedVariant::Forward(ForwardCommand::AuthorEdit(
+                    AuthorEditVariant::ProposalRevised,
+                ))
+            }
         };
         let mut refs = ReceiptRefs::default();
         if let AuthorEditSelector::Proposal = plan.kind {
@@ -432,6 +452,7 @@ impl ProjectCommand for AuthorEdit<'_> {
                         record,
                         proposal_revision_id: Some(proposal_revision_id),
                     },
+                    disposition: plan.disposition,
                 }
             }
         };

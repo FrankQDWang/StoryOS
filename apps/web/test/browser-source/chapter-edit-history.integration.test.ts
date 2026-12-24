@@ -3,8 +3,8 @@ import { userEvent } from "vitest/browser";
 
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { withCards, type View } from "./card-button-harness.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, RECOVERY, ROUTES, SECOND, THIRD, cards, click, lostAnswer, reroute, suggest, useDecisionPage, type Workspace }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, SESSION_READ, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
+import { FIRST_PART, ONE, RECOVERY, ROUTES, SECOND, THIRD, TWO, cards, click, lostAnswer, reroute, suggest, useDecisionPage, type Workspace }
   from "./decision-page.ts";
 import { BLOCK, CHAPTER, projectUpdatedEvent } from "./scenario.ts";
 
@@ -1191,18 +1191,168 @@ it.each([
   expect(body(workspace)).toBe(after);
 });
 
-it("goes past a rename that the text of a candidate from after it hides, with no Author Undo", async () => {
+/** The text of each candidate of the page. */
+const texts = () => [...document.querySelectorAll(".block-proposal-text")].map((item) => item.textContent);
+const typeInPart = async (workspace: Workspace, part: number, text: string) => {
+  await userEvent.click(document.querySelectorAll(".block-proposal-text")[part]!);
+  await userEvent.keyboard(`{End}${text}`);
+  await expect.poll(() => [workspace.saveState(), workspace.server.editRequests.at(-1)!.proposal_target != null])
+    .toEqual(["saved", true]);
+};
+const pairInPart = async (workspace: Workspace, part: number) => {
+  const before = texts();
+  await typeInPart(workspace, part, "y");
+  await userEvent.keyboard("{Backspace}");
+  await expect.poll(() => [texts(), workspace.saveState()]).toEqual([before, "saved"]);
+};
+
+// The state rows of issue 2586. The act before each row is a rename, and the candidate opened before it.
+it.each<[string, (workspace: Workspace) => Promise<unknown>, string[], (string | undefined)[]]>([
+  ["a letter", (workspace) => typeInPart(workspace, 0, "y"), ["First new.", "Chapter B"], ["3"]],
+  ["a run that two saves have", async (workspace) => {
+    await typeInPart(workspace, 0, "y");
+    await userEvent.keyboard("z");
+    await expect.poll(() => [workspace.server.editRequests.length, workspace.saveState()]).toEqual([3, "saved"]);
+  }, ["First new.", "Chapter B"], ["3"]],
+  ["two steps in one save", async (workspace) => {
+    await userEvent.click(document.querySelector(".block-proposal-text")!);
+    await userEvent.keyboard("{End}y{Enter}");
+    await expect.poll(() => [workspace.server.editRequests.length, workspace.saveState()]).toEqual([2, "saved"]);
+  }, ["First new.y", "First new.", "Chapter B"], [undefined, "3"]],
+  ["a redo", async (workspace) => {
+    await typeInPart(workspace, 0, "y");
+    await undo();
+    await expect.poll(() => [texts(), workspace.saveState()]).toEqual([["First new.", "Second new."], "saved"]);
+    await redo();
+    await expect.poll(() => [texts(), workspace.saveState()]).toEqual([["First new.y", "Second new."], "saved"]);
+  }, ["First new.", "Chapter B"], ["5"]],
+  ["a letter and its deletion", (workspace) => pairInPart(workspace, 0), ["Chapter B"], ["3"]],
+  ["a letter and its deletion in each part", async (workspace) => {
+    await pairInPart(workspace, 0);
+    await pairInPart(workspace, 1);
+  }, ["Chapter B"], ["5", "3"]],
+  ["a letter and its deletion in the Chapter and then in a candidate", async (workspace) => {
+    await typed(workspace, 2, "a");
+    await userEvent.keyboard("{Backspace}");
+    await saved(workspace, "Base\nSecond\nThirdv");
+    await pairInPart(workspace, 0);
+  }, ["Chapter B"], ["5", "3"]],
+  ["a letter in each part", async (workspace) => {
+    await typeInPart(workspace, 0, "y");
+    await typeInPart(workspace, 1, "z");
+  }, ["Second new.", "First new.", "Chapter B"], ["4", "3"]],
+  ["a letter and its 接受", async (workspace) => {
+    await typeInPart(workspace, 0, "y");
+    await click("[data-proposal-accept]");
+    await expect.poll(() => [texts().length, workspace.saveState(), workspace.shown().editable]).toEqual([1, "saved", true]);
+  }, ["First new.y", "First new.", "Chapter B"], ["3"]],
+  ["a letter and its deletion in the Chapter and then in a part, after the 接受 of the other part", async (workspace) => {
+    await click("[data-proposal-accept]");
+    await expect.poll(() => [texts(), workspace.saveState(), workspace.shown().editable])
+      .toEqual([["Second new."], "saved", true]);
+    await typed(workspace, 2, "a");
+    await userEvent.keyboard("{Backspace}");
+    await expect.poll(() => [workspace.server.editRequests.length, workspace.saveState()]).toEqual([3, "saved"]);
+    await pairInPart(workspace, 0);
+  }, ["First new.", "Chapter B"], ["6", "4"]],
+  // The Server makes the undo of the letter an ordinary edit, because another tab changed the second part after it.
+  ["a letter with an edit of the other part in another tab after it", async (workspace) => {
+    await typeInPart(workspace, 0, "y");
+    workspace.server.act("plain", () => {});
+  }, ["First new.", "Base\nSecond\nThird"], ["3", "1"]],
+])("changes something or shows a sentence at each press when the latest act in a candidate is %s", async (
+  _name, act, expected, taken) => {
   const workspace = await start();
-  await typed(workspace, 2, "x");
+  suggest(workspace.server, TWO);
+  await typed(workspace, 2, "v");
+  await expect.poll(texts).toEqual(["First new.", "Second new."]);
+  await renameB(workspace);
+  await act(workspace);
+  const sent = workspace.server.editRequests.length;
+  const seen = () => [...texts(), titleB(workspace), body(workspace), workspace.shown().alert];
+  const presses: unknown[] = [];
+  for (const _press of expected) {
+    const before = seen();
+    await undo();
+    await expect.poll(seen).not.toEqual(before);
+    presses.push(seen().find((item) => !before.includes(item)));
+    await expect.poll(() => [workspace.saveState(), workspace.footer()]).toEqual(["saved", ""]);
+  }
+  expect([presses, names(workspace, sent)]).toEqual([expected, taken]);
+});
+
+it("keeps the undone letter of a candidate away after a reload, and ⌘Z then takes the rename before it back", async () => {
+  const workspace = await start();
   await withCandidate(workspace);
   await renameB(workspace);
   await typeInCandidate(workspace, "y");
   await undo();
   await expect.poll(() => [candidate(), workspace.saveState()]).toEqual(["First new.", "saved"]);
-  // The undo of a candidate text stays an open action (#2586), so no way goes back to the rename.
+  await workspace.reload();
+  await expect.poll(candidate).toBe("First new.");
+  await end(2);
+  await reachesRename(workspace);
+  await expect.poll(() => [candidate(), workspace.saveState(), workspace.footer()]).toEqual(["First new.", "saved", ""]);
+});
+
+it.each(["with a click in the text below", "from the page body"])(
+  "puts the caret at the end of the change after the Author Undo of a letter in a candidate, and shows it: %s", async (from) => {
+  const workspace = await start((server) => {
+    const long = Array.from({ length: 60 }, (_line, at) => ({
+      manuscript_block_id: `018f0000-0000-7001-8000-0000002586${String(at).padStart(2, "0")}`, text: `Line ${at}` }));
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: [...THREE, ...long],
+      body: [...THREE, ...long].map(({ text }) => text).join("\n") };
+  });
+  suggest(workspace.server, TWO);
+  await typed(workspace, 2, "v");
+  await expect.poll(texts).toEqual(["First new.", "Second new."]);
+  await userEvent.click(document.querySelector(".block-proposal-text")!);
+  await userEvent.keyboard("{Home}{ArrowRight}q");
+  await expect.poll(() => [texts(), workspace.saveState()]).toEqual([["Fqirst new.", "Second new."], "saved"]);
+  await workspace.reload();
+  await expect.poll(texts).toEqual(["Fqirst new.", "Second new."]);
+  if (from === "from the page body") {
+    workspace.editor().querySelectorAll(":scope > p")[62]!.scrollIntoView();
+    expect(document.activeElement).toBe(document.body);
+  } else await end(62);
+  const inView = () => {
+    const box = document.querySelector(".block-proposal-text")!.getBoundingClientRect();
+    const middle = (box.top + box.bottom) / 2;
+    return middle > 0 && middle < window.innerHeight;
+  };
+  expect(inView()).toBe(false);
   await undo();
-  await expect.poll(() => workspace.server.texts[CHAPTER]!.body).toBe("Base\nSecond\nThirdx");
-  expect([titleB(workspace), count(workspace, UNDO)]).toEqual(["Chapter B!", 0]);
+  await expect.poll(() => [texts(), inView(), workspace.footer()]).toEqual([["First new.", "Second new."], true, ""]);
+  await userEvent.keyboard("x");
+  // The letter goes to the candidate that changed, on the page and at the Server.
+  await expect.poll(() => [texts(), workspace.saveState()]).toEqual([["Fxirst new.", "Second new."], "saved"]);
+  expect(workspace.server.editRequests.at(-1)!.proposal_target).toMatchObject({ operation_id: FIRST_PART.operation_id });
+});
+
+it("takes a letter in the first part while its undo is on its way and the undo of the second part settled", async () => {
+  const workspace = await start();
+  suggest(workspace.server, TWO);
+  await typed(workspace, 2, "v");
+  await expect.poll(texts).toEqual(["First new.", "Second new."]);
+  await typeInPart(workspace, 0, "x");
+  await typeInPart(workspace, 1, "y");
+  const reads = () => workspace.server.answered.filter((name) => name === `GET ${P}/proposals/${PROPOSAL}`).length;
+  const before = reads();
+  workspace.server.hold(AUTHOR_EDITS);
+  await undo();
+  await undo();
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  workspace.server.release(AUTHOR_EDITS);
+  workspace.server.hold(AUTHOR_EDITS);
+  await expect.poll(() => [workspace.server.editRequests.length, workspace.server.isHeld(AUTHOR_EDITS)]).toEqual([4, true]);
+  await expect.poll(reads).toBeGreaterThan(before);
+  for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+  expect(texts()).toEqual(["First new.", "Second new."]);
+  await userEvent.click(document.querySelector(".block-proposal-text")!);
+  await userEvent.keyboard("{End}z");
+  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(() => [texts(), workspace.saveState(), workspace.shown().alert])
+    .toEqual([["First new.z", "Second new."], "saved", undefined]);
 });
 
 it.each([["接受", "accept", ONE], ["撤回", "withdraw", { ...ONE, ...RECOVERY }]] as const)(

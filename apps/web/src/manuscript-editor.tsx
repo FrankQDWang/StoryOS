@@ -46,7 +46,7 @@ import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard } from "./selection-card.tsx";
 import type { HistoryControls } from "./manuscript-more.tsx";
-import { HISTORY_MOVE, changedEnd, moveHistory, nextMove, selectedPlaces, type ChapterEditHistory, type HistoryEdit,
+import { HISTORY_MOVE, candidateText, changedEnd, moveHistory, nextMove, selectedPlaces, type ChapterEditHistory, type HistoryEdit,
   type HistoryMove, type InputMark, type Selected } from "./chapter-edit-history.ts";
 import { focusIsFree } from "./tree-change.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
@@ -146,8 +146,8 @@ const blockForm = (block: ManuscriptParagraph) =>
 /** The text of a candidate before and after an edit, as the history has it. */
 const candidateTexts = ({ proposal, priorText, resultingBody }:
   NonNullable<ReturnType<typeof capturedCandidateEdit>["edit"]>) => {
-  const block = { manuscript_block_id: `${proposal.proposalId}:${proposal.operationId}` };
-  return { candidate: true, before: [{ ...block, text: priorText }], after: [{ ...block, text: resultingBody }] };
+  const owner = `${proposal.proposalId}:${proposal.operationId}`;
+  return { candidate: true, before: candidateText(owner, priorText), after: candidateText(owner, resultingBody) };
 };
 
 const ignoreChanges = () => () => {};
@@ -492,7 +492,11 @@ export function ManuscriptEditor({
     // An Undo that leaves this Chapter has no result here.
     const show = (outcome: { proposalId: string | undefined }) => undoOpens?.() === true ? undefined
       : onCandidateSettledRef.current?.(outcome.proposalId);
-    void current.undo(() => onUndoTreeRef.current?.(), free?.manuscript_block_id, show).then((outcome) => {
+    const candidates = candidateNodes(editor.state.doc).filter(({ attrs }) => attrs.candidateEditable === true)
+      .map(({ attrs, textContent }) => ({ text: textContent, expectedProposalHeads: attrs.expectedHeads as string[],
+        target: { proposal_id: attrs.proposalId as string, operation_id: attrs.operationId as string,
+          revision_id: attrs.revisionId as string, manuscript_block_id: attrs.blockId as string } }));
+    void current.undo(() => onUndoTreeRef.current?.(), { blockId: free?.manuscript_block_id, candidates }, show).then((outcome) => {
       if (outcome === "passed") {
         if (writingRef.current !== current) return;
         current.waiting.presses += 1;
@@ -638,7 +642,7 @@ export function ManuscriptEditor({
       proposalJumpRef.current = { focus: focusProposal, shown: showsJump(focusProposal) };
     }
     const shown = jumpShown();
-    projectBlockProposals(editor, cardsOf(proposals));
+    projectBlockProposals(editor, cardsOf(proposals), writing?.snapshot().undoing);
     if (!editable) { focusedProposalRef.current = undefined; return; }
     const caret = acceptedCaretRef.current;
     acceptedCaretRef.current = undefined;

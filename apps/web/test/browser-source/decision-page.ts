@@ -75,18 +75,20 @@ export function suggest(server: Server, fields: object) {
   let revisions = 0;
   // The Undo of an Acceptance puts the Proposal on the Revision that it makes: `none` until the first read after it.
   let base: string | undefined | "none";
-  server.reviseCandidate = (primitives) => {
-    const prior = edited;
-    const { operation_id: id, candidate_text: first } = ONE.operations[0]!;
-    const text = primitives.reduce((now, { from, to, text: put }) => now.slice(0, from) + put + now.slice(to),
-      edited?.texts[id] ?? first);
-    edited = { revision: `018f0000-0000-7001-8000-0000002577${String(revisions += 1).padStart(2, "0")}`,
-      texts: { ...edited?.texts, [id]: text } };
-    list = server.lists[CHAPTER] = edited.revision;
-    return { revision: edited.revision, back: () => {
-      const { revision } = edited!;
-      edited = { revision: `${revision.slice(0, -4)}8${revision.slice(-3)}`, texts: prior?.texts ?? {} };
+  server.candidateEdit = async (id, primitives) => {
+    const { revision_id: head, operations } = (await proposal()).proposal;
+    const before = operations.find((item) => item.operation_id === id)!.candidate_text;
+    const after = primitives.reduce((now, { from, to, text: put }) => now.slice(0, from) + put + now.slice(to), before);
+    return { before, after, head, revise: () => {
+      const prior = edited;
+      edited = { revision: `018f0000-0000-7001-8000-0000002577${String(revisions += 1).padStart(2, "0")}`,
+        texts: { ...edited?.texts, [id]: after } };
       list = server.lists[CHAPTER] = edited.revision;
+      return { revision: edited.revision, back: () => {
+        const { revision } = edited!;
+        edited = { revision: `${revision.slice(0, -4)}8${revision.slice(-3)}`, texts: prior?.texts ?? {} };
+        list = server.lists[CHAPTER] = edited.revision;
+      } };
     } };
   };
   let list = server.lists[CHAPTER]!;

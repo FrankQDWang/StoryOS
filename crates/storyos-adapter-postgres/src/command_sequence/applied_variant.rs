@@ -16,12 +16,16 @@ pub(crate) enum AppliedVariant {
     /// The applied outcome writes a Compensation Author Action. Its Receipt records
     /// `authoritative_applied`.
     Compensation,
+    /// The save of a candidate that takes back what it names writes a Compensation Author Action.
+    /// Its Receipt records `proposal_revised`.
+    CandidateCompensation,
 }
 
 impl AppliedVariant {
     pub(crate) const fn result_kind(self) -> &'static str {
         match self {
             Self::NoAuthorAction | Self::Compensation => "authoritative_applied",
+            Self::CandidateCompensation => "proposal_revised",
             Self::Forward(forward) => forward.result_kind(),
         }
     }
@@ -41,7 +45,7 @@ impl AppliedVariant {
 
     const fn names_kind(self, kind: CommandKind) -> bool {
         match self {
-            Self::NoAuthorAction | Self::Compensation => true,
+            Self::NoAuthorAction | Self::Compensation | Self::CandidateCompensation => true,
             // A const fn cannot call `PartialEq`, so it compares the variant discriminants.
             Self::Forward(forward) => forward.command_kind() as u8 == kind as u8,
         }

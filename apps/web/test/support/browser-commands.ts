@@ -29,7 +29,8 @@ import { verifyProductionComposerControls } from "./production-composer-controls
 
 import { verifyProductionMultiProposal } from "./production-multi-proposal-command.ts";
 import { verifyProductionRemovalProposal } from "./production-removal-proposal-command.ts";
-import { verifyProductionCandidateConflict, verifyProductionCandidateInput, verifyProductionParagraphMenu }
+import { verifyProductionCandidateConflict, verifyProductionCandidateInput, verifyProductionCandidateUndo,
+  verifyProductionParagraphMenu }
   from "./production-paragraph-menu-command.ts";
 import { verifyProductionSelectionReference } from "./production-selection-reference-command.ts";
 import { verifyProductionResearchJourney } from "./production-research-journey-command.ts";
@@ -236,6 +237,9 @@ export const storyOSBrowserCommands = {
       } else if (request.scenario === "candidate_input") {
         if (process.env.STORYOS_DEV_SERVER === undefined) throw new Error("Packaged Server required");
         await verifyProductionCandidateInput(context.context, process.env.STORYOS_DEV_SERVER);
+      } else if (request.scenario === "candidate_undo") {
+        if (process.env.STORYOS_DEV_SERVER === undefined) throw new Error("Packaged Server required");
+        await verifyProductionCandidateUndo(context.context, process.env.STORYOS_DEV_SERVER);
       } else if (request.scenario === "candidate_conflict") {
         if (process.env.STORYOS_DEV_SERVER === undefined) throw new Error("Packaged Server required");
         await verifyProductionCandidateConflict(context.context, process.env.STORYOS_DEV_SERVER);
