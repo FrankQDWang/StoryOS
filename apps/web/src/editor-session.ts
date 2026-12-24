@@ -777,8 +777,6 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
   if (decisions === "open") return undefined;
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const refused = candidateConflicts(snapshot, base.chapter_id);
-  // A row of a recovery that ended is not open work for the catch-up of an open candidate (ADR 0135).
-  if (decisions === "recovery" && refused.length === 0) return undefined;
   const savedCandidate = new Set(snapshot.groups.flatMap((group) => serverHasCandidateText(group)
     ? group.ordered_coverage.map((item) => item.local_intent_sequence) : []));
   // The work that the author retained for manual re-entry, or that the removal of its Chapter closed, is not open.
@@ -910,7 +908,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     try {
       if (stored === undefined) throw new Error("The Journal of the stored Editor Session is not readable");
       // A kept row alone does not keep the Session: the list shows it with each Session.
-      if (!await journalHasOpenWork(stored) && !await hasStoredDecision(stored)) {
+      if (!await journalHasOpenWork(stored, true) && !await hasStoredDecision(stored)) {
         start = { ...start, active: null };
       } else {
         text = await earlierBaseText(stored, chapter.chapter.chapter_id, shown);

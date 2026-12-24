@@ -1080,11 +1080,14 @@ function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBase
 /**
  * Tells if the partition of `workspace` has Author Edit work that the Server does not have, by the rule of the working
  * set (ADR 0036): a group that has no payload collection and is not closed, or a record that no other group covers. A
- * load keeps the stored Editor Session when its partition has such work (ADR 0107).
+ * load keeps the stored Editor Session when its partition has such work (ADR 0107). With `exceptKept`, a group that the
+ * author kept for manual re-entry is not such work: the list shows its text with each Session.
  */
-export async function journalHasOpenWork(workspace: EditorWorkspace): Promise<boolean> {
+export async function journalHasOpenWork(workspace: EditorWorkspace, exceptKept = false): Promise<boolean> {
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-  return chaptersWithOpenWork(snapshot, workspace.session.base_snapshot).size > 0;
+  const kept = exceptKept ? retainedRecoverySequences(snapshot) : new Set<number>();
+  const { groups, records } = openJournalWork(snapshot, workspace.session.base_snapshot);
+  return records.length > 0 || groups.some((group) => !kept.has(group.covered_sequence_range.first));
 }
 
 /**

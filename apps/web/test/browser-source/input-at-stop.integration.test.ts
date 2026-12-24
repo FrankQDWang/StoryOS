@@ -183,3 +183,33 @@ it("takes input in the Chapter after the author kept its text, during the save o
   server.release(AUTHOR_EDITS);
   await shows("Thirdc", "First new.b");
 });
+
+// The kept text changes nothing in the page: each result is that of a page with no kept text (ADR 0107).
+it.each([
+  ["a save of another tab", "a load", "Basex~", "Basex~y"],
+  ["a save of another tab", "no load", "Basex", "Basexy"],
+  ["no save of another tab", "a load", "Basex", "Basexy"],
+  ["no save of another tab", "no load", "Basex", "Basexy"],
+].flatMap((row) => [["a kept text", ...row], ["no kept text", ...row]]))("goes on with %s after %s and %s", async (text, save, load, shows, then) => {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
+  const { server } = workspace;
+  const list = text === "a kept text" ? ["Base1"] : [];
+  if (text === "a kept text") {
+    server.reconfirmEdits = true;
+    await workspace.typeAtEnd("1");
+    await expect.poll(kept, WRITES).toEqual(list);
+    server.reconfirmEdits = false;
+    await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+    await expect.poll(() => [workspace.shown().body, workspace.shown().editable]).toEqual(["Base", true]);
+  }
+  const page = () => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept(), server.texts[CHAPTER]!.body];
+  await workspace.typeAtEnd("x");
+  await expect.poll(page).toEqual(["Basex", true, "saved", list, "Basex"]);
+  if (save === "a save of another tab") server.editElsewhere(CHAPTER);
+  if (load === "a load") await workspace.reload(true);
+  await expect.poll(() => page().slice(0, 4)).toEqual([shows, true, "saved", list]);
+  await workspace.typeAtEnd("y");
+  await expect.poll(page).toEqual([then, true, "saved", list, then]);
+  await workspace.reload(true);
+  await expect.poll(page).toEqual([then, true, "saved", list, then]);
+});
