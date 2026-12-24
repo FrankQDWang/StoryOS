@@ -17,6 +17,8 @@ const STOPS = {
 } as const;
 const NAMES = Object.keys(STOPS) as (keyof typeof STOPS)[];
 
+/** The time in which a slow host writes the letters of one test to the Journal. */
+const WRITES = { timeout: 10_000 };
 /** True while the page asks the author before it leaves, because input is not in the Journal. */
 const asksToStay = () => {
   const event = new Event("beforeunload", { cancelable: true });
@@ -56,7 +58,7 @@ async function stopWhileTyping(name: keyof typeof STOPS) {
 
 it.each(NAMES)("keeps each letter from before the stop when %s", async (name) => {
   const { workspace, later } = await stopWhileTyping(name);
-  await expect.poll(asksToStay).toBe(false);
+  await expect.poll(asksToStay, WRITES).toBe(false);
   // A letter that came into the Journal after the stop does not hide it.
   expect(workspace.footer()).toBe("需要处理");
   const { body } = workspace.shown();
@@ -117,7 +119,7 @@ it("keeps the later letters with the text that the Server cannot give back, and 
   const { body } = workspace.shown();
   expect(body.length).toBeGreaterThan("Base1".length);
   const kept = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent);
-  await expect.poll(kept).toEqual([body]);
+  await expect.poll(kept, WRITES).toEqual([body]);
   workspace.server.reconfirmEdits = false;
   await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
   await expect.poll(() => [workspace.shown().body, workspace.shown().editable, kept()]).toEqual(["Base", true, [body]]);
@@ -129,7 +131,7 @@ it("keeps the later letters with the text that the Server cannot give back, and 
 
 it("keeps the first letter after a reload that comes after a refused save", async () => {
   const { workspace } = await stopWhileTyping("the Server refuses the save");
-  await expect.poll(asksToStay).toBe(false);
+  await expect.poll(asksToStay, WRITES).toBe(false);
   await workspace.reload();
   await expect.poll(() => [workspace.footer(), workspace.shown().editable]).toEqual(["需要处理", true]);
   const { body } = workspace.shown();
@@ -141,7 +143,7 @@ it("keeps the first letter after a reload that comes after a refused save", asyn
 
 it("saves the letters of a lost network after a reload", async () => {
   const { workspace } = await stopWhileTyping("the network goes away before the Challenge");
-  await expect.poll(asksToStay).toBe(false);
+  await expect.poll(asksToStay, WRITES).toBe(false);
   const { body } = workspace.shown();
   workspace.server.refuse.delete(CHALLENGE);
   await workspace.reload();

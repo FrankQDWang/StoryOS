@@ -905,9 +905,12 @@ export function createEditorSessionWritingController({
   };
 
   const hasIncompleteInput = () => composing || held.length > 0;
-  /** The refusal for input that is not in the Journal. After a failed write, a wait for its end has no end (#2591). */
+  /**
+   * The refusal for input that is not in the Journal. After a failed write or the close of the part, the queue writes no
+   * input, so a caller that waits for its end waits for ever (#2591).
+   */
   const incomplete = (): { kind: "refused"; reason: QuietRefusal } => ({ kind: "refused",
-    reason: failed ? "journal_unavailable" : "incomplete_semantic_intent" });
+    reason: failed || stopped ? "journal_unavailable" : "incomplete_semantic_intent" });
   const decisions = new Set<symbol>();
   // The Undo has its answer, and the page reads the result.
   let undoShows = false;
@@ -1155,7 +1158,8 @@ export function createEditorSessionWritingController({
       });
     },
     async runAfterQuiesce(condition, command) {
-      if (hasIncompleteInput()) return incomplete();
+      // The flush of a settled step also writes the input that waits in memory for an earlier group.
+      if (composing || condition === "journaled" && held.length > 0) return incomplete();
       const capturedBefore = captured;
       if (condition === "settled") await flush();
       await whenIdle();

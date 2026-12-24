@@ -527,21 +527,37 @@ it("runs a journaled command after captured input enters the Journal, without a 
   }
 });
 
-it("refuses the quiet step as an unavailable Journal when a failure keeps input in memory (#2591)", async () => {
+/** A letter in the Journal, and a paste that waits in memory for the group of the letter: no submission starts in a composition. */
+async function openWithHeldPaste() {
   const session = await openWriting();
-  try {
-    // With an open composition no submission starts, so the paste waits in memory for the group before it.
-    session.writing.setComposing(true);
-    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
-    session.writing.capture(SECOND_APPEND_EDIT, "paste", [{ manuscript_block_id: BLOCK, text: "Base!?" }]);
-    await session.writing.whenIdle();
-    session.writing.fail(new Error("The Journal took no write"));
-    session.writing.setComposing(false);
-    expect({ held: session.writing.hasIncompleteInput(), quiet: await session.writing.runAfterQuiesce("settled", async () => "ran") })
-      .toEqual({ held: true, quiet: { kind: "refused", reason: "journal_unavailable" } });
-  } finally {
-    await session.close();
-  }
+  session.writing.setComposing(true);
+  session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
+  session.writing.capture(SECOND_APPEND_EDIT, "paste", [{ manuscript_block_id: BLOCK, text: "Base!?" }]);
+  await session.writing.whenIdle();
+  session.writing.setComposing(false);
+  expect(session.writing.hasIncompleteInput()).toBe(true);
+  return session;
+}
+
+it("writes the input that waits in memory to the Journal at a settled step (#2591)", async () => {
+  const session = await openWithHeldPaste();
+  const quiet = session.writing.runAfterQuiesce("settled", async () => "ran");
+  // No idle timer fires.
+  await session.sentCount(1);
+  session.writing.close();
+  await session.reply(async () => { throw new TypeError("Failed to fetch"); });
+  expect([await quiet, session.writing.hasIncompleteInput()])
+    .toEqual([{ kind: "refused", reason: "unsettled_input" }, false]);
+  await session.close();
+});
+
+it.each(["fails", "closes"])("ends a settled step when the editor %s with input in memory (#2591)", async (then) => {
+  const session = await openWithHeldPaste();
+  if (then === "fails") session.writing.fail(new Error("The Journal took no write"));
+  else session.writing.close();
+  expect(await session.writing.runAfterQuiesce("settled", async () => "ran"))
+    .toEqual({ kind: "refused", reason: "journal_unavailable" });
+  await session.close();
 });
 
 it("ends input for a catch-up only after an open IME composition ends, and its confirmed text enters the Journal",
