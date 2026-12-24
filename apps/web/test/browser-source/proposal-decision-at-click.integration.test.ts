@@ -359,9 +359,9 @@ it.each([
       fake.release();
       await ended(fake, "rejections");
       await expect.poll(view.operations).toEqual([SECOND_OPERATION]);
-      // The controls of the other Operation show after the checks that follow the resolved reject (issue 2313).
-      await expect.poll(() => view.card(SECOND_OPERATION)?.querySelector(`button[data-proposal-${control}]`) ?? null)
-        .not.toBeNull();
+      // The controls of the other Operation wait, disabled, until the end of the checks that follow the resolved reject
+      // (#2604, issue 2313).
+      await decisionControlsReady(() => view.card(SECOND_OPERATION));
       await view.click(control, SECOND_OPERATION);
       await expect.poll(fake.held).toBe(1);
       fake.release();
