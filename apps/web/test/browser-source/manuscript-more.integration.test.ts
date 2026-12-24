@@ -377,8 +377,14 @@ it("starts the card of the paragraph rail at the current paragraph of another Ch
   element("[data-paragraph-rail-card]")!.scrollTop = 200;
   await new Promise(requestAnimationFrame);
   workspace.server.release(read);
-  await expect.poll(() => [workspace.editor() !== editor, workspace.shown().title, workspace.shown().editable])
-    .toEqual([true, "Chapter B", true]);
+  // The pointer stays at the rail, so the browser can open the card of the new Chapter again.
+  const places = new Set<number | undefined>();
+  for (let after = 0; after < 10; after += workspace.editor() === editor ? 0 : 1) {
+    if (workspace.editor() !== editor) places.add(top());
+    await new Promise(requestAnimationFrame);
+  }
+  expect([...places].filter((place) => place !== undefined && place !== 0)).toEqual([]);
+  await expect.poll(() => [workspace.shown().title, workspace.shown().editable]).toEqual(["Chapter B", true]);
   await userEvent.hover(element(".editor-panel h2")!);
   await userEvent.hover(element(".paragraph-rail-place")!);
   await expect.poll(top).toBe(0);
