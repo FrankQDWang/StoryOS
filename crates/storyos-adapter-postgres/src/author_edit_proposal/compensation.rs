@@ -121,13 +121,15 @@ pub(crate) fn proposal_receipt_payload(
 }
 
 /// Appends `revision_id`, an open copy of the head `head_revision_id` with its Validation Receipt,
-/// so that an Acceptance applies to it as to the head. It changes no candidate.
+/// so that an Acceptance applies to it as to the head. It changes no candidate, and its base is the
+/// one of `base_of_revision_id`.
 pub(crate) async fn append_head_copy(
     client: &Client,
     command: &UndoRequest,
     proposal_id: &str,
     head_revision_id: &str,
     revision_id: &str,
+    base_of_revision_id: &str,
 ) -> Result<(), ProjectCommandError> {
     let owner = command.project_scope.owner_user_id.as_ref();
     let project = command.project_scope.project_id.as_ref();
@@ -137,18 +139,23 @@ pub(crate) async fn append_head_copy(
                (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
                 closure, candidate_text, base_authoritative_revision_id, parent_revision_id,
                 candidate_blocks)
-             SELECT owner_user_id, project_id, proposal_id, $5::text::uuid, generation, validation,
-                    'open', candidate_text, base_authoritative_revision_id, revision_id,
-                    candidate_blocks
-               FROM storyos.proposal_revisions
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid AND revision_id = $4::text::uuid",
+             SELECT head.owner_user_id, head.project_id, head.proposal_id, $5::text::uuid,
+                    head.generation, head.validation, 'open', head.candidate_text,
+                    base.base_authoritative_revision_id, head.revision_id, head.candidate_blocks
+               FROM storyos.proposal_revisions AS head
+               JOIN storyos.proposal_revisions AS base
+                 ON (base.owner_user_id, base.project_id, base.proposal_id) =
+                    (head.owner_user_id, head.project_id, head.proposal_id)
+                AND base.revision_id = $6::text::uuid
+              WHERE head.owner_user_id = $1::text::uuid AND head.project_id = $2::text::uuid
+                AND head.proposal_id = $3::text::uuid AND head.revision_id = $4::text::uuid",
             &[
                 &owner,
                 &project,
                 &proposal_id,
                 &head_revision_id,
                 &revision_id,
+                &base_of_revision_id,
             ],
         )
         .await
@@ -159,12 +166,19 @@ pub(crate) async fn append_head_copy(
                (owner_user_id, project_id, validation_receipt_id, proposal_id,
                 proposal_revision_id, result, base_authoritative_revision_id,
                 manuscript_block_id, candidate_text, reservation_state)
-             SELECT owner_user_id, project_id, $6::text::uuid, proposal_id, $5::text::uuid, result,
-                    base_authoritative_revision_id, manuscript_block_id, candidate_text,
-                    'unresolved'
-               FROM storyos.validation_receipts
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid AND proposal_revision_id = $4::text::uuid",
+             SELECT receipt.owner_user_id, receipt.project_id, $6::text::uuid, receipt.proposal_id,
+                    copy.revision_id, receipt.result, copy.base_authoritative_revision_id,
+                    receipt.manuscript_block_id, receipt.candidate_text, 'unresolved'
+               FROM storyos.validation_receipts AS receipt
+               JOIN storyos.proposal_revisions AS copy
+                 ON (copy.owner_user_id, copy.project_id, copy.proposal_id,
+                     copy.parent_revision_id) =
+                    (receipt.owner_user_id, receipt.project_id, receipt.proposal_id,
+                     receipt.proposal_revision_id)
+                AND copy.revision_id = $5::text::uuid
+              WHERE receipt.owner_user_id = $1::text::uuid AND receipt.project_id = $2::text::uuid
+                AND receipt.proposal_id = $3::text::uuid
+                AND receipt.proposal_revision_id = $4::text::uuid",
             &[
                 &owner,
                 &project,

@@ -71,6 +71,7 @@ impl CompensationAdapter for AuthorWithdrawalCompensation {
             &evidence.proposal_id,
             &evidence.current_revision_id,
             revision_id,
+            &evidence.current_revision_id,
         )
         .await?;
         settle_proposal_compensation(

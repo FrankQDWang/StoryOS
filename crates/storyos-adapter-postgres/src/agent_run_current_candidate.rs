@@ -96,9 +96,8 @@ pub(crate) async fn follow_added(
 
 /// Whether no revision after the revision of `target` changed the text of its Operation. The
 /// revision row holds the text of the Operation of the Proposal block, and an Author Edit records
-/// the Operation that it changed. The Undo of a decision appends a copy of the head, which changes
-/// no text. Another revision with the same Proposal block text can have changed another Operation,
-/// so it counts as a change.
+/// the Operation that it changed. Another revision with the same Proposal block text can have
+/// changed another Operation, so it counts as a change.
 async fn unchanged_since(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -134,21 +133,7 @@ async fn unchanged_since(
                              JOIN chain AS parent ON parent.revision_id = child.parent_revision_id
                             WHERE child.edited_operation_id = operation.operation_id
                                OR (child.edited_operation_id IS NULL
-                                   AND child.candidate_text = parent.candidate_text
-                                   AND NOT EXISTS (
-                                     SELECT 1 FROM storyos.author_action_entries AS undo
-                                       JOIN storyos.domain_receipts AS receipt
-                                         USING (owner_user_id, project_id, receipt_id)
-                                       LEFT JOIN storyos.undo_acceptance_receipts AS undone
-                                         ON (undone.owner_user_id, undone.project_id,
-                                             undone.author_undo_receipt_id) =
-                                            (undo.owner_user_id, undo.project_id, undo.receipt_id)
-                                      WHERE undo.owner_user_id = $1::text::uuid
-                                        AND undo.project_id = $2::text::uuid
-                                        AND undo.disposition = 'compensation'
-                                        AND child.revision_id::text IN (
-                                          receipt.result_payload->>'proposal_revision_id',
-                                          undone.proposal_revision_id::text))))
+                                   AND child.candidate_text = parent.candidate_text))
                     END
                FROM storyos.proposals AS proposal
                JOIN storyos.proposal_operations AS operation
