@@ -76,7 +76,7 @@ export interface EditorSessionWritingController {
    * Abandons an Author Undo in progress. The editor calls it at new input and when it closes. An Author Undo that the page
    * already shows goes on.
    */
-  abandonUndo(): void;
+  abandonUndo(mark?: InputMark): void;
   /** Shows input that is not captured yet, for example an IME composition, as `saving`. */
   showSaving(blocks?: readonly ManuscriptParagraph[]): void;
   snapshot(): EditorWritingSnapshot;
@@ -899,15 +899,16 @@ export function createEditorSessionWritingController({
   };
   // The Undo of a decision gives its Proposal a new Revision, which a candidate has at the end of the reads.
   const textWaits = () => chapterTextWaits || state.undone !== undefined;
-  const abandonHidden = () => {
+  const abandonHidden = (mark?: InputMark) => {
     if (state.undone === undefined) abandonUndo?.();
-    else waiting.presses = 0;
+    // A step of ⌘Z keeps the presses after it.
+    else if (mark?.move === undefined) waiting.presses = 0;
   };
   return {
     capture(edit, origin, blocks, mark) {
       // New input changes the Author Undo Frontier, so an Undo in progress can only conflict. An Undo that already shows
       // goes on, and the input goes to the Server after it.
-      abandonHidden();
+      abandonHidden(mark);
       if (inputStopped) return;
       captured += 1;
       unjournaled += 1;

@@ -370,7 +370,7 @@ export function ManuscriptEditor({
         return;
       }
       // New input changes the Author Undo Frontier, so an Undo in progress can only conflict.
-      writingRef.current?.abandonUndo();
+      writingRef.current?.abandonUndo(mark);
       const candidate = capturedCandidateEditFromTransaction(transaction);
       if (candidate !== undefined) {
         const { proposal, priorText, from, to, text, resultingBody } = candidate;
@@ -466,14 +466,22 @@ export function ManuscriptEditor({
       && (nextMove(editor.state, history, move, rests) !== "step" || history.next(move)?.candidate === true);
   };
   /** Does each waiting press that has its result. A press that must wait again stays, with the ones after it. */
+  const doingRef = useRef(false);
   const doWaiting = () => {
+    // The input of a step renders the editor at once, and the effect of that render must not start the next press in it.
+    if (doingRef.current) return;
+    doingRef.current = true;
     const current = writingRef.current;
     const pressed = current?.waiting.pressed ?? null;
-    while (current !== undefined && current.waiting.presses > 0 && !historyWaits() && !needsResult("undo", current)) {
-      const { after } = current.waiting;
-      current.waiting.presses -= 1;
-      current.waiting.after = undefined;
-      moveOnce(current, "undo", false, pressed, after);
+    try {
+      while (current !== undefined && current.waiting.presses > 0 && !historyWaits() && !needsResult("undo", current)) {
+        const { after } = current.waiting;
+        current.waiting.presses -= 1;
+        current.waiting.after = undefined;
+        moveOnce(current, "undo", false, pressed, after);
+      }
+    } finally {
+      doingRef.current = false;
     }
   };
   onHistoryKeyRef.current = (move, repeat, pressed = document.activeElement) => {

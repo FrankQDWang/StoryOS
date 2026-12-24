@@ -261,6 +261,20 @@ it("does each press of ⌘Z ⌘Z when the first one goes on below a card that ca
   expect(count(workspace, UNDO)).toBe(3);
 });
 
+it("saves each letter of ⌘Z ⌘Z ⌘Z in its order when the presses waited for the Undo of a 拒绝", async () => {
+  const workspace = await start();
+  await typed(workspace, 1, "p", "Base\nSecondp\nThird");
+  await typed(workspace, 2, "q", "Base\nSecondp\nThirdq");
+  await rejected(workspace);
+  workspace.server.hold(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  await undo();
+  await undo();
+  workspace.server.release(UNDO);
+  await expect.poll(() => [cards(), ...rests(workspace)]).toEqual([PART, ...RESTS(OLD)]);
+});
+
 it("keeps the frontier of the first answer for the press that goes on, with a second press and no record", async () => {
   const { earlier, prepare } = withEarlier();
   const workspace = await start(ONE, prepare);
