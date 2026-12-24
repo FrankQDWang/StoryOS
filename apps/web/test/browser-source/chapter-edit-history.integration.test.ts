@@ -840,19 +840,6 @@ it("keeps a step of the text when a letter comes before the result of an Author 
     .toEqual([[FIRST_PART.operation_id], "Basex\nSecond\nThirdw", "Basex\nSecond\nThirdw"]);
 });
 
-it("goes past the text of a rejected candidate at the key, before the page read the candidates again", async () => {
-  const workspace = await start();
-  await withCandidate(workspace);
-  await typeInCandidate(workspace, "y");
-  workspace.server.silent = (name) => name === openProposals(CHAPTER);
-  await click("[data-proposal-reject]");
-  await expect.poll(() => [cards(), workspace.shown().editable]).toEqual([[], true]);
-  await undo();
-  expect(body(workspace)).toBe("Base\nSecond\nThird");
-  workspace.server.silent = () => false;
-  await saved(workspace, "Base\nSecond\nThird");
-});
-
 it.each(["waits", "takes a letter"])("keeps a step in a candidate until its card is back, when the author %s", async (does) => {
   const workspace = await start();
   await typed(workspace, 2, "x");
@@ -1683,11 +1670,12 @@ it("keeps the step for a paragraph with an open candidate, and changes no text t
   await undo();
   expect(body(workspace)).toContain("Basex\n");
   await expect.poll(() => document.querySelector(".block-proposal")?.textContent).toContain("请先接受或拒绝。");
+  // The 拒绝 goes back first, and the step still waits for its paragraph.
   await click("[data-proposal-reject]");
   await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
   await undo();
-  await saved(workspace, "Base\nSecond\nThird");
-  expect(count(workspace, UNDO)).toBe(0);
+  await expect.poll(() => [cards(), workspace.saveState(), count(workspace, UNDO)]).toEqual([[FIRST_PART.operation_id], "saved", 1]);
+  expect(body(workspace)).toContain("Basex\n");
 });
 
 it("goes past a step whose text another tab changed to the step before it, and keeps the text of the other tab", async () => {

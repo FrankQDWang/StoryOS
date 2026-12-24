@@ -370,7 +370,7 @@ export function ManuscriptEditor({
         return;
       }
       // New input changes the Author Undo Frontier, so an Undo in progress can only conflict.
-      writingRef.current?.abandonUndo();
+      writingRef.current?.abandonUndo(mark);
       const candidate = capturedCandidateEditFromTransaction(transaction);
       if (candidate !== undefined) {
         const { proposal, priorText, from, to, text, resultingBody } = candidate;
@@ -454,23 +454,34 @@ export function ManuscriptEditor({
     focus: () => { editor?.view.focus(); },
   }));
   /**
-   * True when a press must wait for a result that the page does not have (ADR 0152): during an Acceptance, and from an
-   * Author Undo to its answer. After the answer of an Undo that already shows, only a step in a candidate and an act of
+   * True when a press must wait for a result that the page does not have (ADR 0152): during 接受 or 拒绝, and from an
+   * Author Undo to its outcome. After the answer of an Undo that already shows, only a step in a candidate and an act of
    * the Server wait for the reads.
    */
-  const needsResult = (move: HistoryMove, { snapshot, waiting }: EditorSessionWritingController): boolean => {
-    const { undoing, undone } = snapshot();
-    if (editor === null || waiting.acceptance || undoing || undone?.answered === false) return true;
+  const needsResult = (move: HistoryMove, current: EditorSessionWritingController): boolean => {
+    const { waiting } = current;
+    const { undoing, undone } = current.snapshot();
+    if (editor === null || waiting.decision || waiting.runs?.by === current || undoing || undone?.answered === false) return true;
     return undone !== undefined && history !== undefined
       && (nextMove(editor.state, history, move, rests) !== "step" || history.next(move)?.candidate === true);
   };
   /** Does each waiting press that has its result. A press that must wait again stays, with the ones after it. */
+  const doingRef = useRef(false);
   const doWaiting = () => {
+    // The input of a step renders the editor at once, and the effect of that render must not start the next press in it.
+    if (doingRef.current) return;
+    doingRef.current = true;
     const current = writingRef.current;
     const pressed = current?.waiting.pressed ?? null;
-    while (current !== undefined && current.waiting.presses > 0 && !historyWaits() && !needsResult("undo", current)) {
-      current.waiting.presses -= 1;
-      moveOnce(current, "undo", false, pressed);
+    try {
+      while (current !== undefined && current.waiting.presses > 0 && !historyWaits() && !needsResult("undo", current)) {
+        const { after } = current.waiting;
+        current.waiting.presses -= 1;
+        current.waiting.after = undefined;
+        moveOnce(current, "undo", false, pressed, after);
+      }
+    } finally {
+      doingRef.current = false;
     }
   };
   onHistoryKeyRef.current = (move, repeat, pressed = document.activeElement) => {
@@ -479,6 +490,7 @@ export function ManuscriptEditor({
     if (current !== undefined && arrivalRef.current === undefined
       && (current.waiting.presses > 0 || needsResult(move, current))) {
       if (repeat) return;
+      if (current.waiting.presses === 0) current.waiting.after = undefined;
       current.waiting.presses = Math.max(0, current.waiting.presses + (move === "undo" ? 1 : -1));
       current.waiting.pressed = pressed;
       doWaiting();
@@ -487,7 +499,7 @@ export function ManuscriptEditor({
     if (!historyWaits()) moveOnce(current, move, repeat, pressed);
   };
   const moveOnce = (current: EditorSessionWritingController | undefined, move: HistoryMove, repeat: boolean,
-    pressed: Element | null) => {
+    pressed: Element | null, after?: string | null) => {
     if (editor === null || history !== undefined && moveHistory(editor, history, move, rests)) return;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105). A held key stops here: each
     // Author Undo takes an earlier action of the Project back, which can be outside this text.
@@ -502,16 +514,18 @@ export function ManuscriptEditor({
       .map(({ attrs, textContent }) => ({ text: textContent, expectedProposalHeads: attrs.expectedHeads as string[],
         target: { proposal_id: attrs.proposalId as string, operation_id: attrs.operationId as string,
           revision_id: attrs.revisionId as string, manuscript_block_id: attrs.blockId as string } }));
-    void current.undo(() => onUndoTreeRef.current?.(), { blockId: free?.manuscript_block_id, candidates }, show).then((outcome) => {
-      if (outcome === "passed") {
+    const press = { by: current };
+    current.waiting.runs = press;
+    const ends = () => { if (current.waiting.runs === press) current.waiting.runs = undefined; };
+    void current.undo(() => onUndoTreeRef.current?.(), { blockId: free?.manuscript_block_id, candidates }, show, after).finally(ends).then((outcome) => {
+      if (outcome === "passed" || outcome !== undefined && "after" in outcome) {
         if (writingRef.current !== current) return;
         // A later press that waits keeps its own element.
         if (current.waiting.presses === 0) current.waiting.pressed = pressed;
         current.waiting.presses += 1;
-        doWaiting();
-        return;
-      }
-      onUndoCurrentChapterRef.current?.(outcome?.currentChapterId, pressed);
+        current.waiting.after = outcome === "passed" ? undefined : outcome.after;
+      } else onUndoCurrentChapterRef.current?.(outcome?.currentChapterId, pressed);
+      doWaiting();
     });
   };
 
@@ -970,7 +984,7 @@ export function ManuscriptEditor({
     // As after a step of the text, the author types on at the change.
     if (caretWaitsRef.current && focusIsFree()) editor.view.focus();
     caretWaitsRef.current = false;
-    writing.waiting.acceptance = false;
+    writing.waiting.decision = false;
     doWaiting();
   });
 

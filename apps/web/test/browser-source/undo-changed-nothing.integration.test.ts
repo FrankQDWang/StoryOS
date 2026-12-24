@@ -8,6 +8,7 @@ import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { ACTIVITY, AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, journalFaults, openWorkspace,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { frames } from "./frames.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
@@ -40,11 +41,11 @@ const proxy = (status: number, body: string) => () => new Response(body, { statu
 /** The Undo of a text, while the Current Chapter of the Project is `current`. */
 const inProject = (current: string) => ({ ...undoFixture.project,
   open: { kind: "current_chapter", current_chapter_id: current } });
-/** As the Server gives it, the Undo of a Chapter switch or of a tree command has no Revision, and a switch no commit. */
-const withNoRevision = (current: string) => {
-  const { authoritative_revision: _none, authoritative_commit_id: _commit, ...effect } = undoFixture.effect;
+/** As the Server gives it, the Undo of a command of the tree has a commit and no Revision. */
+const ofTree = (current: string) => {
+  const { authoritative_revision: _none, ...effect } = undoFixture.effect;
   return { ...undoFixture, effect, project: inProject(current),
-    receipt: { ...undoFixture.receipt, authoritative_revision_ids: [], authoritative_commit_ids: [] } };
+    receipt: { ...undoFixture.receipt, authoritative_revision_ids: [] } };
 };
 /** The Server gives these answers to the Undo requests, the last one also to each later request. */
 const answers = (...list: (() => Response)[]) => (server: Server) => {
@@ -311,7 +312,7 @@ it.each(["the manuscript", "the page body"])("takes back no earlier action for â
   expect([sent(workspace, UNDO), workspace.shown().body, server.texts[CHAPTER]!.body]).toEqual([1, "Basex", "Basex"]);
 });
 
-// Row 10: the Undo of a Chapter switch opens the earlier Chapter.
+// Row 10: the Undo of a new Chapter opens the earlier Chapter (ADR 0152).
 /** Chapter B, which the author opened from Chapter A. An Undo gives Chapter A, and the reopen after it waits. */
 async function afterSwitch(prepare: (server: Server) => void = () => {}) {
   const workspace = await openWorkspace((server) => {
@@ -323,13 +324,13 @@ async function afterSwitch(prepare: (server: Server) => void = () => {}) {
   await expect.poll(() => [workspace.ready().title, workspace.ready().editable, "arriving" in workspace.ready()])
     .toEqual(["Chapter B", true, false]);
   await caretAtEnd();
-  server.undoAnswer = () => { server.moveTo(CHAPTER); server.moveSnapshot(); return withNoRevision(CHAPTER); };
+  server.undoAnswer = () => { server.moveTo(CHAPTER); server.moveSnapshot(); return ofTree(CHAPTER); };
   server.hold(`GET ${P}`);
   return workspace;
 }
 const chapter = (workspace: Workspace) => { const { title, body, editable } = workspace.shown(); return { title, body, editable }; };
 
-it("keeps the Chapter on the page and takes no input from the answer of the Undo of a switch until the reopen", async () => {
+it("keeps the Chapter on the page and takes no input from the answer of the Undo of a new Chapter until the reopen", async () => {
   const workspace = await afterSwitch();
   const { server } = workspace;
   await press();
@@ -347,7 +348,7 @@ it("keeps the Chapter on the page and takes no input from the answer of the Undo
 it.each([
   { clicked: "the earlier Chapter", id: CHAPTER, switches: 1, end: { title: "Chapter A", body: "Base", editable: true } },
   { clicked: "a third Chapter", id: CHAPTER_C, switches: 2, end: { title: "Chapter C", body: "Gamma", editable: true } },
-])("waits with a click on $clicked until the reopen after the Undo of a switch ended", async ({ id, switches, end }) => {
+])("waits with a click on $clicked until the reopen after the Undo of a new Chapter ended", async ({ id, switches, end }) => {
   const workspace = await afterSwitch();
   const { server } = workspace;
   await press();
@@ -368,7 +369,7 @@ it.each([
   expect(workspace.failure()).toBe("");
 });
 
-it("sends nothing for a click that waited when the reopen after the Undo of a switch fails", async () => {
+it("sends nothing for a click that waited when the reopen after the Undo of a new Chapter fails", async () => {
   const workspace = await afterSwitch();
   const { server } = workspace;
   await press();
@@ -401,7 +402,7 @@ it("opens the earlier Chapter also when the page cannot read its Journal at the 
 it("takes input again when the reopen after the Undo keeps the editor", async () => {
   const workspace = await afterSwitch();
   const { server } = workspace;
-  server.undoAnswer = () => withNoRevision(CHAPTER);
+  server.undoAnswer = () => ofTree(CHAPTER);
   const editor = workspace.editor();
   await press();
   await expect.poll(() => server.isHeld(`GET ${P}`)).toBe(true);
@@ -420,7 +421,7 @@ it("takes input again when the reopen after the Undo keeps the editor", async ()
 it("runs a click that waited when the reopen after the Undo keeps the editor", async () => {
   const workspace = await afterSwitch();
   const { server } = workspace;
-  server.undoAnswer = () => withNoRevision(CHAPTER);
+  server.undoAnswer = () => ofTree(CHAPTER);
   await press();
   await expect.poll(() => server.isHeld(`GET ${P}`)).toBe(true);
   await userEvent.click(workspace.button(CHAPTER_C));
@@ -442,7 +443,9 @@ it("takes input and a click again when the Undo gives the Chapter of the page", 
   const undone = () => [server.answered.filter((name) => name === UNDO).length, workspace.footer()];
   await press();
   await expect.poll(undone).toEqual([1, ""]);
-  server.undoAnswer = () => withNoRevision(CHAPTER_B);
+  // The Undo of a Withdrawal or of an edit of a candidate.
+  const { authoritative_commit_id: _commit, ...effect } = ofTree(CHAPTER_B).effect;
+  server.undoAnswer = () => ({ ...ofTree(CHAPTER_B), effect, proposal_revision_id: "018f0000-0000-7001-8000-000000256301" });
   await press();
   await expect.poll(undone).toEqual([2, ""]);
   await expect.poll(() => [workspace.shown().title, workspace.shown().editable]).toEqual(["Chapter B", true]);
@@ -450,8 +453,8 @@ it("takes input and a click again when the Undo gives the Chapter of the page", 
   await expect.poll(() => sent(workspace, SWITCH)).toBe(2);
 });
 
-// Another tab set Chapter A current after the letter. The Undo of the letter shows, and then the page opens Chapter A.
-it("shows the Undo of a letter before it opens the Chapter of another tab", async () => {
+// Another tab set Chapter A current after the letter. Only the Undo of a command of the tree opens another Chapter.
+it("keeps its Chapter after the Undo of a letter while another tab has another Chapter open", async () => {
   const workspace = await afterSwitch();
   const { server } = workspace;
   await userEvent.keyboard("x");
@@ -469,11 +472,9 @@ it("shows the Undo of a letter before it opens the Chapter of another tab", asyn
     return { ...undoFixture, project: inProject(CHAPTER) };
   };
   await press();
-  await expect.poll(() => server.isHeld(`GET ${P}`)).toBe(true);
-  expect(chapter(workspace)).toEqual({ title: "Chapter B", body: "Beta", editable: true });
-  server.moveTo(CHAPTER);
-  server.release(`GET ${P}`);
-  await expect.poll(() => workspace.shown().title).toBe("Chapter A");
+  await expect.poll(() => chapter(workspace)).toEqual({ title: "Chapter B", body: "Beta", editable: true });
+  await frames(5);
+  expect([server.isHeld(`GET ${P}`), chapter(workspace).title]).toEqual([false, "Chapter B"]);
 });
 
 it("does nothing and reads nothing at âŒ˜Z in a Project that the author did not touch", async () => {

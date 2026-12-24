@@ -509,7 +509,10 @@ pub use undo_latest_author_action::{
     UndoLatestAuthorActionApplied, UndoLatestAuthorActionConflict, UndoLatestAuthorActionOutcome,
     UndoLatestAuthorActionUnavailable, undo_latest_author_action,
 };
-pub use undo_rejection_link::{UndoRejectionLink, UndoRejectionLinkFacts, undo_rejection_link};
+pub use undo_rejection_link::{
+    UndoCandidateEditLink, UndoRejectionLink, UndoRejectionLinkFacts, undo_candidate_edit_link,
+    undo_rejection_link,
+};
 pub use unknown_create_successor::{
     LookupUnavailable, SuccessorAllowance, SuccessorConditions, SuccessorEffect, SuccessorLookup,
     SuccessorPauseReason, UnknownCreateScript, UnknownCreateSuccessorDecision,

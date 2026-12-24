@@ -142,7 +142,8 @@ export async function verifyProductionParagraphMenu(context: BrowserContext, ori
 
 /**
  * A letter in a paragraph with an open candidate, with the real Server (ADR 0125): the editor sends no Author Edit, the
- * save state stays 已保存 (not 需要处理), and the card shows the reason. After 拒绝 a letter in that paragraph is stored.
+ * save state stays 已保存 (not 需要处理), and the card shows the reason. ⌘Z after 拒绝 gives the card back. After the next
+ * 拒绝 a letter in that paragraph is stored.
  */
 export async function verifyProductionCandidateInput(context: BrowserContext, origin: string) {
   const { page, projectId, edits, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Candidate input");
@@ -173,13 +174,26 @@ export async function verifyProductionCandidateInput(context: BrowserContext, or
     cards: await card.count(), attention: await page.getByText("需要处理").count() })
     .toEqual({ during: saved, effects: ["authoritative_applied"], shown: saved, stored: saved, cards: 1, attention: 0 });
 
-  const rejected = page.waitForResponse((response) => response.request().method() === "POST"
-    && response.url().endsWith("/rejections"));
-  await card.locator("button[data-proposal-reject]").click();
-  assert.equal((await rejected).status(), 200);
-  await expect(card).toHaveCount(0);
+  // The card goes at the click, and the editor takes input after the answer.
+  const reject = async () => {
+    const rejected = page.waitForResponse((response) => response.request().method() === "POST"
+      && response.url().endsWith("/rejections"));
+    await card.locator("button[data-proposal-reject]").click();
+    assert.equal((await rejected).status(), 200);
+    await expect(card).toHaveCount(0);
+    await expect(page.locator(EDITABLE)).toBeVisible();
+  };
+  await reject();
   await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
     WHERE project_id='${projectId}'::uuid`);
+  // ⌘Z gives the card back, and 拒绝 works on its new Revision (#2563).
+  const undone = page.waitForResponse((response) => response.request().method() === "POST"
+    && response.url().endsWith("/author-actions/undo"));
+  await page.keyboard.press("ControlOrMeta+z");
+  assert.equal((await undone).status(), 200);
+  await expect(card.locator("button:enabled")).toHaveText(["接受", "拒绝"]);
+  expect(await blocks.allTextContents()).toEqual(saved);
+  await reject();
   edits.length = 0;
   await blocks.nth(2).click();
   await page.keyboard.press("End");

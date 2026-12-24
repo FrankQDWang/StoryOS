@@ -4,11 +4,9 @@
 use crate::statement_cache::Client;
 use storyos_core::{TransitionOutcome, UndoLatestAuthorActionUnavailable};
 
-use super::proposal_acceptance_undo_chain::derivable_proposal;
-use super::rejection_undo::replace_source_run;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_proposal_undo_chain::{
-    compensated, edit, head_closure, on, reject, undo_call, undo_latest, withdraw,
+    compensated, edit, head_closure, on, undo_call, undo_latest, withdraw,
 };
 use crate::shared_tests::command_sequence_secondary_operation::{
     operation_candidates, proposal_head_revision, two_operation_proposal,
@@ -170,48 +168,6 @@ async fn author_undo_reverses_a_candidate_edit_after_the_undo_of_a_later_withdra
             vec![(withdrawn, Some(edited)), (edited, Some(prior))],
             before,
             "open".to_owned()
-        )
-    );
-}
-
-/// A candidate edit whose Operation stays rejected is a Barrier: it stops the chain after the later
-/// edits and after the Rejection, which gives no card back when the answer is replaced.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_barrier_between_candidate_edits_stops_the_chain() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let proposal = derivable_proposal(&store, &admin, /*base*/ 0x4a80).await;
-    let edited = async |operation, suffix, local_intent_sequence| {
-        let change = on(operation, suffix, local_intent_sequence);
-        edit(&store, &admin, &proposal, change).await
-    };
-    edited(/*operation*/ 1, 0x4a88, 3).await;
-    let barrier = edited(/*operation*/ 0, 0x4a89, 4).await;
-    let after_barrier = operation_candidates(&admin, &proposal).await;
-    let rejection = reject(&store, &admin, &proposal, &[0], /*suffix*/ 0x4a8a).await;
-    let second = edited(/*operation*/ 1, 0x4a8b, 5).await;
-    replace_source_run(&admin, &proposal).await;
-    let mut steps = Vec::new();
-    for suffix in [0x4a8d, 0x4a8e] {
-        steps.push(compensated(
-            &undo_latest(&store, &admin, &proposal, suffix).await,
-        ));
-    }
-    let stopped = undo_latest(&store, &admin, &proposal, /*suffix*/ 0x4a8f)
-        .await
-        .outcome;
-
-    assert_eq!(
-        (
-            steps,
-            stopped,
-            operation_candidates(&admin, &proposal).await
-        ),
-        (
-            vec![(second, Some(rejection)), (rejection, Some(barrier))],
-            TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier),
-            after_barrier
         )
     );
 }

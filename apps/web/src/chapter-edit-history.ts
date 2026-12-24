@@ -7,7 +7,7 @@ import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type
   from "./manuscript-doc.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { AcceptedChange } from "./undone-acceptance.ts";
+import type { DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
@@ -52,20 +52,23 @@ export interface HistoryStep extends HistoryEdit { readonly anchor: string | und
 
 /**
  * The Author Actions that only Author Undo takes back, by their Author Action Sequence (ADR 0151): a command of the
- * tree, an Acceptance, or a Withdrawal. One list for the page, and it has an action until the Frontier is below it.
+ * tree, an Acceptance, a Rejection, or a Withdrawal. One list for the page, and it has an action until the Frontier is below it.
  */
 export class ServerActs {
-  #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly at: number }[] = [];
+  #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly at: number; readonly letter: boolean }[] = [];
   #count = 0;
   #known = 0n;
   /** The act that the page shows as taken back while its Author Undo runs. It is no next act then. */
   shownBack: bigint | undefined;
 
-  /** An act with no `chapterId` belongs to each Chapter. */
-  add(action: bigint, chapterId?: string): void {
+  /** An act with no `chapterId` belongs to each Chapter. A `letter` is the save of a letter in a candidate that has no card. */
+  add(action: bigint, chapterId?: string, letter = false): void {
     this.see(action);
-    if (!this.#acts.some((act) => act.action === action)) this.#acts.push({ action, chapterId, at: this.#count++ });
+    if (!this.#acts.some((act) => act.action === action)) this.#acts.push({ action, chapterId, at: this.#count++, letter });
   }
+
+  isLetter(action: bigint | undefined): boolean { return this.#acts.some((act) => act.letter && act.action === action); }
+  dropLetters(): void { this.#acts = this.#acts.filter((act) => !act.letter); }
 
   /** The latest action that the page knows. */
   get known(): bigint { return this.#known; }
@@ -132,16 +135,20 @@ export function replaced(blocks: Blocks, at: number, from: Blocks, to: Blocks): 
 }
 
 /**
- * The presses of ⌘Z that wait for a result, in the order of the author (ADR 0152). `acceptance` is true from the click on
- * 接受 until the editor part that shows its result takes input, so the presses stay when that part opens.
+ * The presses of ⌘Z that wait for a result, in the order of the author (ADR 0152). `decision` is true from the click on
+ * 接受 or 拒绝 until the editor part that shows its result takes input, so the presses stay when that part opens.
  */
-export interface WaitingPresses { presses: number; acceptance: boolean;
+export interface WaitingPresses { presses: number; decision: boolean;
+  /** The Server runs a press of the editor part `by`. The next press starts when the page has the outcome of this one. */
+  runs?: { readonly by: object } | undefined;
+  /** The Author Undo Frontier that the first waiting press goes on with. */
+  after?: string | null | undefined;
   /** The element that had the focus at the latest press. */
   pressed?: Element | null }
 
 /** The undo and redo steps of one Chapter. They live in the memory of the page. */
 export class ChapterEditHistory {
-  readonly waiting: WaitingPresses = { presses: 0, acceptance: false };
+  readonly waiting: WaitingPresses = { presses: 0, decision: false };
   #undo: HistoryStep[] = [];
   #redo: HistoryStep[] = [];
   #runs = false;
@@ -149,10 +156,21 @@ export class ChapterEditHistory {
   #endedAt = 0;
   readonly #acts: ServerActs;
   readonly #chapterId: string | undefined;
+  readonly #savesIn: ChapterHistory["savesIn"];
 
-  constructor(acts = new ServerActs(), chapterId?: string) {
+  constructor(acts = new ServerActs(), chapterId?: string, savesIn: ChapterHistory["savesIn"] = () => new OpenSaves()) {
     this.#acts = acts;
     this.#chapterId = chapterId;
+    this.#savesIn = savesIn;
+  }
+
+  /** The saves of the candidate of `step`. */
+  savesOf({ candidate, after }: HistoryStep): OpenSaves | undefined {
+    return candidate ? this.#savesIn(after[0]!.manuscript_block_id) : undefined;
+  }
+  /** Only the Server takes the letters of a candidate with no card back, as after a reload (ADR 0157). */
+  toServer(step: HistoryStep): void {
+    for (const action of this.savesOf(step)?.take() ?? []) this.#acts.add(BigInt(action), this.#chapterId, true);
   }
 
   /** The answer of the Server gave `action` to a decision of this Chapter, or no action when nothing changed. */
@@ -160,14 +178,6 @@ export class ChapterEditHistory {
     if (action == null) return;
     this.#acts.add(BigInt(action), this.#chapterId);
     this.endRedo();
-  }
-
-  /** A Rejection has no way back, so the steps in the text of its candidates leave. */
-  rejected(proposalId: string, operationIds: readonly string[]): void {
-    const owners = operationIds.map((operationId) => `${proposalId}:${operationId}`);
-    const stays = (step: HistoryStep) => !step.candidate || !owners.includes(step.before[0]!.manuscript_block_id);
-    this.#undo = this.#undo.filter(stays);
-    this.#redo = this.#redo.filter(stays);
   }
 
   /**
@@ -274,6 +284,13 @@ export class OpenSaves {
     return at === -1 ? undefined : this.#saves[at + 1]!.action;
   }
 
+  get actions(): string[] { return this.#saves.flatMap(({ action }) => action ?? []); }
+  take(): string[] {
+    const { actions } = this;
+    this.#saves = [];
+    return actions;
+  }
+
   settled(action: string, blocks: Blocks, takenBack: string | undefined): void {
     const from = takenBack === undefined ? -1 : this.#saves.findIndex((save) => save.action === takenBack);
     if (from === -1) this.#saves.push({ action, blocks });
@@ -294,8 +311,8 @@ export interface ChapterHistory {
   readonly noWayBack: Map<string, UndoLatestAuthorActionUnavailableReason>;
   /** The ones of `noWayBack` that a redo of the page made. In their Chapter, the page has the step to take them back. */
   readonly redone: Set<string>;
-  /** The Acceptances of this page, by their Author Action. */
-  readonly accepted: Map<string, AcceptedChange>;
+  /** The Acceptances and the Rejections of this page, by their Author Action. */
+  readonly decisions: Map<string, DecidedChange>;
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
@@ -308,7 +325,7 @@ export function createChapterHistories() {
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
     proposalChapters: new Map<string, string>(),
     /** The cards that a decision leaves, for the next display only. It takes them when it shows this Chapter (ADR 0153). */
-    openCards: undefined as { readonly chapterId: string; readonly cards: AcceptedChange["cards"] } | undefined,
+    openCards: undefined as { readonly chapterId: string; readonly cards: DecidedChange["cards"] } | undefined,
     of(chapterId: string): ChapterHistory {
       let history = histories.get(chapterId);
       if (history === undefined) {
@@ -318,27 +335,27 @@ export function createChapterHistories() {
           candidates.set(owner, saves);
           return saves;
         };
-        history = { edits: new ChapterEditHistory(acts, chapterId), saves: new OpenSaves(), savesIn, acts, noWayBack, redone,
-          accepted: new Map() };
+        history = { edits: new ChapterEditHistory(acts, chapterId, savesIn), saves: new OpenSaves(), savesIn, acts, noWayBack, redone,
+          decisions: new Map() };
         histories.set(chapterId, history);
       }
       return history;
     },
     /**
-     * Ends the record of each Acceptance with a card of `ends`: the page does not know the result of its Author Undo.
+     * Ends the record of each decision with a card of `ends`: the page does not know the result of its Author Undo.
      * A new version of an answer closes the cards of the version before it.
      */
-    acceptedEnd(ends: (card: AcceptedChange["cards"][number]) => boolean): void {
-      for (const { accepted } of histories.values()) {
-        for (const [action, { cards }] of accepted) {
-          if (cards.some(ends)) accepted.delete(action);
+    decisionsEnd(ends: (card: DecidedChange["cards"][number]) => boolean): void {
+      for (const { decisions } of histories.values()) {
+        for (const [action, { cards }] of decisions) {
+          if (cards.some(ends)) decisions.delete(action);
         }
       }
     },
     /** The page shows an editor of `chapterId`. A change of the shown Chapter ends each press that waits in another one. */
     shows(chapterId: string): void {
       for (const [id, { edits }] of histories) {
-        if (id !== chapterId) Object.assign(edits.waiting, { presses: 0, acceptance: false });
+        if (id !== chapterId) Object.assign(edits.waiting, { presses: 0, decision: false });
       }
     },
     /**
@@ -391,14 +408,16 @@ export const HISTORY_MOVE = "storyos.historyMove";
  * Gives the next step to the editor as an input of the author, so the rules of an input apply to it. A refused input
  * keeps the step. A step applies only to the text that it was made on. Another tab, the Server, or a decision of its
  * candidate can change that text: then the step leaves, and the step before it is next. It leaves only when `rests` says
- * that the page shows the latest text, or the latest candidates, that it can have. Else the press ends there. Gives false
- * with no step left, and when an act of the Server is before the next step.
+ * that the page shows the latest text, or the latest candidates, that it can have. Else the press ends there. A step in a
+ * candidate with no card leaves too, and its saves are acts of the Server then. Gives false with no step left, and when an
+ * act of the Server is before the next step.
  */
 export function moveHistory(editor: Editor, history: ChapterEditHistory, move: HistoryMove,
   rests: (step: HistoryStep) => boolean): boolean {
   for (let step = history.next(move); step !== undefined; step = history.next(move)) {
     if (move === "undo" && history.act() !== undefined) return false;
     if (applyStep(editor, history, move, step) || !rests(step)) return true;
+    if (move === "undo" && !hasCard(editor.state, step)) history.toServer(step);
     history.drop(move);
   }
   return false;
@@ -415,9 +434,14 @@ export function nextMove(state: EditorState, history: ChapterEditHistory, move: 
     const place = placeOf(state, move, step);
     if (place !== undefined) return place === "hidden" ? "waits" : "step";
     if (!rests(step)) return "waits";
+    if (move === "undo" && !hasCard(state, step) && history.savesOf(step)?.actions.length) return "act";
   }
   return move === "undo" && history.actBefore(undefined) !== undefined ? "act" : undefined;
 }
+
+const isOpen = (state: EditorState, owner: string) => (openCandidatesKey.getState(state) ?? [])
+  .some((candidate) => `${candidate.proposalId}:${candidate.operationId}` === owner);
+const hasCard = (state: EditorState, { after }: HistoryStep) => isOpen(state, after[0]?.manuscript_block_id ?? "");
 
 /** The place of the step in the text, `undefined` when its text is not there, or `hidden` in a candidate that does not show. */
 function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
@@ -432,8 +456,7 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
       }
     });
     // An open candidate that the page does not show now keeps its steps.
-    if (shown.length === 0 && (openCandidatesKey.getState(state) ?? []).some((candidate) =>
-      `${candidate.proposalId}:${candidate.operationId}` === from[0]!.manuscript_block_id)) return "hidden";
+    if (shown.length === 0 && isOpen(state, from[0]!.manuscript_block_id)) return "hidden";
   } else shown = readManuscriptParagraphs(state.doc) ?? [];
   const next = replaced(shown, indexIn(shown, step.anchor, from), from, to);
   return next === undefined ? undefined : { from, to, selected, next };

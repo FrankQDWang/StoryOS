@@ -324,6 +324,64 @@ async fn author_undo_takes_a_rejection_back_with_no_card_when_it_cannot_open() {
     }
 }
 
+/// The Undo of a letter in a candidate that stays rejected changes nothing, and the letters of the other
+/// part around it still go back.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_passes_the_letters_in_a_candidate_that_stays_rejected() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let proposal = derivable_proposal(&store, &admin, /*base*/ 0x0420).await;
+    for (operation, suffix, sequence) in [(1, 0x0429, 3), (0, 0x042a, 4)] {
+        edit(&store, &admin, &proposal, on(operation, suffix, sequence)).await;
+    }
+    let edited = operation_candidates(&admin, &proposal).await;
+    reject(&store, &admin, &proposal, &[0], /*suffix*/ 0x042c).await;
+    let later = on(
+        /*operation*/ 1, 0x042b, /*local_intent_sequence*/ 5,
+    );
+    edit(&store, &admin, &proposal, later).await;
+    replace_source_run(&admin, &proposal).await;
+    compensated(&undo_latest(&store, &admin, &proposal, /*suffix*/ 0x042f).await);
+    let head = proposal_head_revision(&admin, &proposal.proposal_id).await;
+    let no_card = UndoRecords::Proposal {
+        proposal_revision_id: None,
+        project_activity_position: 0,
+    };
+    for suffix in [0x042d, 0x042e] {
+        let call = undo_call(
+            &store,
+            &admin,
+            &proposal.scope,
+            &proposal.editor_session_id,
+            &proposal.chapter_revision_id,
+            suffix,
+        )
+        .await;
+        let undone = undo(&store, &call).await.unwrap();
+        let retried = undo(&store, &with_new_request_ids(&call)).await.unwrap();
+        assert_eq!(
+            (records(&undone), &retried),
+            (&no_card, &undone),
+            "{suffix:x}"
+        );
+    }
+    assert_eq!(
+        (
+            proposal_head_revision(&admin, &proposal.proposal_id).await,
+            operation_candidates(&admin, &proposal).await,
+            operation_states(&admin, &proposal).await,
+        ),
+        (head, edited.clone(), [REJECTED, PENDING].map(str::to_owned))
+    );
+
+    compensated(&undo_latest(&store, &admin, &proposal, /*suffix*/ 0x0430).await);
+    assert_eq!(
+        operation_candidates(&admin, &proposal).await,
+        [edited[0].clone(), SECONDARY_TEXT.to_owned()]
+    );
+}
+
 /// A letter in one part, its Acceptance, and the Rejection of the other part go back one after the
 /// other.
 #[tokio::test]
