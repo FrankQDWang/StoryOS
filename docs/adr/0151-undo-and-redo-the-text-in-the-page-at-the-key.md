@@ -4,7 +4,7 @@ On 2026-12-23 the author decided that an undo shows at the press and that a redo
 
 ## Rules
 
-1. A run of typing is one step: letters, deletions, compositions, and the replacement of a selection. No time ends it. A caret move, a paste, a cut, a drop, Enter, and each paragraph command end it, and each of the last five is a step of its own. A letter and its deletion leave no step, and they end the run too.
+1. A run of typing is one step: letters, deletions, compositions, and the replacement of a selection. A pause of more than 500 ms between two inputs ends it, as in `prosemirror-history` (#2595). The pause goes from the end of one input to the start of the next one, and a composition is one input, so a slow choice in the list of an input method cuts no word. A caret move, a paste, a cut, a drop, Enter, and each paragraph command end it, and each of the last five is a step of its own. A letter and its deletion in one run leave no step, and they end the run too.
 2. A step has the changed Blocks from before and after it, with identity, kind, text, and first line, and the two selections. It applies only when its Blocks are the same as the step left them. Else another tab, the Server, or a decision of its candidate changed that text: the step leaves the list with no change, and the same press goes on to the step before it. It leaves only when the page has the latest text and the latest candidates, or when the candidate had a Rejection. Until then the press changes nothing. A step that the editor refuses (an open candidate, a limit, an open save of a candidate) stays.
 3. The save of an undo names the first open save after the latest earlier state with its text. A letter and its deletion are open saves with no step, so before an Author Undo one save with no change takes back all of them that are later than the act that goes back. It names a Block with no open candidate.
 4. Author Undo never takes back an action that the page made with an undo or a redo. Else it puts text back that the author took away, when the Server could not make the save a Compensation. When such an action stays the latest one, the page shows that no earlier action can go back.
@@ -16,6 +16,7 @@ On 2026-12-23 the author decided that an undo shows at the press and that a redo
 
 ## Considered Options
 
+- No pause in the rule, so that a full run of typing is one step. This was the first rule, and #2595 replaced it: one ⌘Z took a full paragraph back, and an ordinary editor does not do this.
 - The history of ProseMirror. Rejected: it keeps positions in one document, so it ends with each hydrate of the editor and with each switch, and it takes text of the Agent back as text of the author.
 - Undo of the page only, with no name in the save. Rejected: see ADR 0150.
 - A durable redo at the Server. Rejected: the redo of an ordinary editor also ends with the page, and an Author Action that opens again needs a new kind of Author Action.
