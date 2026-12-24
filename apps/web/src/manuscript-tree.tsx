@@ -79,7 +79,7 @@ function CreateVolumeForm({
   const later = useSubmitThatWaits((title) => ({ kind: "create-volume", key, title }), changes, send,
     onPendingChanged);
   const submit = (value: string) => {
-    if (!value.trim() || pending.current || closed.current) return;
+    if (!value.trim() || pending.current || closed.current || changes.refuses()) return;
     if (!changes.waits()) { send(value); return; }
     pending.current = true; later.wait(value);
   };
@@ -152,7 +152,7 @@ export function ManuscriptTree({
   // A create form opens while a change of the tree waits (#2308), but not while the read can change the view between
   // the Project with no Chapter and the workspace: that view has another tree, so the form would go away.
   const hasChapter = (read: typeof tree | undefined) => read?.volumes.some((volume) => volume.chapters.length > 0);
-  const blocked = () => pendingCreation.current
+  const blocked = () => pendingCreation.current || changes.refuses()
     || (changes.waits() && hasChapter(tree) !== hasChapter(changes.tree));
   const begin = (volumeId: string, placement?: CreateChapterPlacement) => {
     if (blocked()) return;

@@ -13,9 +13,12 @@ The author deleted the only Chapter of a Project, and ⌘Z could not bring it ba
 ## The Page
 
 - The ⋯ of the manuscript and ⌘Z work in a Project with no Chapter. The page sends the frontier of its last tree read, and after each answer it reads the Project again.
-- A command of the tree and an Undo wait for each other, and each press of ⌘Z counts, as in ADR 0152. When a Chapter opens, the presses that wait go away.
-- After an Undo with no answer, the page reads the Project. Another frontier shows that the Server did the Undo, so there is no sentence. With the same frontier, the sentence of an Undo that changed nothing shows, and the next press sends the same command with the same idempotency key.
+- During an Undo each press of ⌘Z counts, as in ADR 0152. When a Chapter opens, or when a sentence shows, the presses that wait go away. A press during a command of the tree does nothing, as in the workspace. Issue #2562 owns a better behaviour for the two.
+- During an Undo the page takes no command of the tree, held or sent, and opens no create form, because the Undo can end this view. A form that was open before keeps its text while the view stays. When the Undo opens a Chapter, the form goes away with the view.
+- After an Undo with no answer, the page reads the Project, and no waiting press goes on. With the same frontier, the sentence of an Undo that changed nothing shows, and the next press sends the same command with the same idempotency key. With another frontier there is no sentence. The Server did the Undo, or another tab did a command. The page cannot tell the two apart, and it shows the tree of the read.
+- The page keeps the command of an Undo with no answer until an answer comes. When the read showed the Undo, no press sends that command again, and it stays in memory until a reload.
 - For `wrong_target_head` the page shows the sentence of an action with no way back, because each later press has the same answer.
+- The page keeps no record of a frontier with no way back: each press asks the Server again. ADR 0151 keeps such a record in the editor. Here the default is sufficient, because the view has no text step below that action.
 
 ## What the Two Fields Protect
 

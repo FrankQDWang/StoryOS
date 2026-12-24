@@ -46,7 +46,7 @@ export function InlineCreateChapter(props: {
   const later = useSubmitThatWaits((title) => ({ kind: "create-chapter", key,
     volumeId: props.volumeId, placement: props.placement, title: title.trim() }), props.changes, send, props.onPendingChanged);
   const submit = (title: string) => {
-    if (!title.trim() || pending.current || closed.current) return;
+    if (!title.trim() || pending.current || closed.current || props.changes.refuses()) return;
     if (!props.changes.waits()) { send(title); return; }
     pending.current = true; later.wait(title);
   };

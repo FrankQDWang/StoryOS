@@ -18,9 +18,10 @@ export interface ProjectOpen {
 }
 
 /**
- * The Author Undo of a Project with no Chapter: the key, the ⋯, and the sentence of an Undo that changed nothing. It
- * takes back only commands of the tree, and these have no redo. As in the editor, each press counts, so a press waits
- * for the command before it (ADR 0152). When a Chapter opens, this view ends with its waiting presses.
+ * The Author Undo of a Project with no Chapter: the key, the ⋯, and the sentence of the view. It takes back only
+ * commands of the tree, and these have no redo. Each press during an Undo counts, as in the editor (ADR 0152). A press
+ * during a command of the tree does nothing, and during an Undo the view takes no command of the tree. When a Chapter
+ * opens, this view ends with its waiting presses.
  */
 export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl, fetchImpl, cryptoImpl }: {
   projectId: string;
@@ -33,18 +34,23 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
   cryptoImpl: Crypto;
 }) {
   const [sentence, setSentence] = useState<string>();
+  // The tree reads the ref at each render, and the state gives it that render.
   const [, setRuns] = useState(false);
   const runs = useRef(false);
   const presses = useRef(0);
   const live = useRef(false);
-  const run = (now: boolean) => { runs.current = now; setRuns(now); };
-  const undo = async (frontier: string) => {
-    run(true);
-    setSentence(undefined);
+  const frontier = useRef<string | null | undefined>(undefined);
+  useLayoutEffect(() => { frontier.current = opened.author_undo_frontier_sequence; });
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  /** One Undo and the read after it. Gives the sentence of an Undo that changed nothing. */
+  const undoOne = async (source: string): Promise<string | undefined> => {
     let told: string | undefined;
     let answered = true;
     try {
-      const { effect } = await undoOwnedTreeAction({ baseUrl, fetchImpl, cryptoImpl, projectId, frontier });
+      const { effect } = await undoOwnedTreeAction({ baseUrl, fetchImpl, cryptoImpl, projectId, frontier: source });
       // The latest action can be no command of the tree, for example a late save of another tab (#2606). Each later
       // press has the same answer, so the sentence is the one of an action with no way back.
       if (effect.kind === "conflicted" && effect.reason === "wrong_target_head") {
@@ -58,46 +64,40 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
       told = historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
         : AUTHOR_UNDO_UNCHANGED_MESSAGE;
     }
-    if (!live.current) return;
+    if (!live.current) return undefined;
     const next = await open.read();
-    if (!live.current) return;
+    if (!live.current) return undefined;
     // With no answer and no read, the network is away, and the page keeps its tree.
     const read = answered || fieldsOf(next) !== undefined;
     if (read) flushSync(() => { open.show(next); });
-    if (!live.current) return;
-    // A lost answer can be of an Undo that the Server did. The read then has another frontier.
-    if (told !== undefined && (answered || !read || latestFrontier.current === frontier)) {
-      presses.current = 0;
-      setSentence(told);
-    }
-    run(false);
+    // Another frontier after a lost answer can be this Undo or a command of another tab, so no waiting press goes on.
+    if (!answered) presses.current = 0;
+    return answered || !read || frontier.current === source ? told : undefined;
   };
-  const latestFrontier = useRef<string | null | undefined>(undefined);
-  const frontier = opened.author_undo_frontier_sequence;
-  const waits = () => runs.current || changes.waits();
-  // Each end of a command shows the view again, so a waiting press goes then.
-  useLayoutEffect(() => {
-    latestFrontier.current = frontier;
-    if (presses.current === 0 || waits()) return;
-    presses.current -= 1;
-    if (frontier != null) void undo(frontier);
-    else presses.current = 0;
-  });
-  useEffect(() => {
-    live.current = true;
-    return () => { live.current = false; };
-  }, []);
-  const [, showPress] = useState(0);
+  const undo = async (first: string) => {
+    runs.current = true;
+    setRuns(true);
+    setSentence(undefined);
+    for (let source: string | null | undefined = first; source != null; source = frontier.current) {
+      const told = await undoOne(source);
+      if (!live.current) return;
+      if (told !== undefined) setSentence(told);
+      if (told !== undefined || presses.current === 0) break;
+      presses.current -= 1;
+    }
+    presses.current = 0;
+    runs.current = false;
+    setRuns(false);
+  };
+  // A new row that waits for its command goes before a press, also when that command ended and the row is not sent yet.
+  const ready = () => !runs.current && !changes.waits() && changes.newRows.length === 0
+    && opened.author_undo_frontier_sequence != null;
   const press = (move: "undo" | "redo") => {
-    if (move === "undo") presses.current += 1;
-    else presses.current = Math.max(0, presses.current - 1);
-    showPress((count) => count + 1);
+    if (runs.current) presses.current = Math.max(0, presses.current + (move === "undo" ? 1 : -1));
+    else if (move === "undo" && ready()) void undo(opened.author_undo_frontier_sequence!);
   };
   const controls = useRef<HistoryControls>(null);
-  useImperativeHandle(controls, () => ({
-    can: (move) => move === "undo" && !waits() && presses.current === 0 && frontier != null,
-    run: press,
-  }));
+  useImperativeHandle(controls, () => ({ can: (move) => move === "undo" && ready(), run: press }));
   const pressed = useEffectEvent((event: KeyboardEvent) => {
     const key = pageUndoKey(event);
     if (key === undefined) return;
@@ -110,13 +110,16 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     document.addEventListener("keydown", listener);
     return () => { document.removeEventListener("keydown", listener); };
   }, []);
+  const refuses = () => runs.current;
   return {
+    /** The sentence of the last Undo or of the last command of the tree. The next one of the two ends it. */
     sentence,
+    tell: setSentence,
     controls,
-    /** The changes of the tree. During an Undo they wait, as during another change of the tree (ADR 0123). */
-    changes: { ...changes, waits,
+    /** The changes of the tree. During an Undo the view takes none, held or sent. */
+    changes: { ...changes, refuses, waits: () => refuses() || changes.waits(),
       begin: (change: TreeChange) => {
-        if (runs.current) return undefined;
+        if (refuses()) return undefined;
         setSentence(undefined);
         return changes.begin(change);
       } },

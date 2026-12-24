@@ -176,6 +176,11 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   newItem: NewTreeItem | undefined;
   /** While a change waits, each other tree command sends nothing (ADR 0123). */
   waits: () => boolean;
+  /**
+   * True while the view takes no change of the tree, also none that waits: the Undo of a Project with no Chapter can
+   * end the view (ADR 0155). No create form opens then, and an open form keeps its text.
+   */
+  refuses: () => boolean;
   /** Reports a row that waits for its change as work of the page. */
   shows: (item: NewTreeItem) => WaitingRow;
   /** The new rows that the page shows and `shown` does not have yet: each waiting row, and a create with no identity. */
@@ -246,6 +251,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
     shown,
     newItem,
     waits: () => current.current.record !== undefined,
+    refuses: () => false,
     shows: (item) => {
       const row = { ...item };
       work?.begins();

@@ -246,6 +246,8 @@ export function arrivalServer() {
         ...act === "tree" || act === "barrier" ? {} : { chapter: current } });
       return actions.at(-1)!.sequence;
     },
+    /** Another tab does a command of the tree that the tree of this fake does not show. */
+    treeElsewhere() { treeRevision += 1; server.act("tree"); },
     /** Another tab takes the latest action of the tree back. */
     undoElsewhere() { actions.pop()!.back!(); },
     /** The base of the Editor Session `id` moves to its Chapter now, as at a command of that Session. */
@@ -437,23 +439,21 @@ export function arrivalServer() {
         undo_latest_author_action_input: { expected_author_undo_frontier_sequence: string } };
       const action = actions.at(-1)!;
       const latest = actions.at(-1)?.sequence ?? null;
+      // An Undo that changes nothing has no Revision, no commit, and no Author Action.
+      const unchanged = (result: "refused" | "conflicted", effect: object) => jsonResponse({ ...undoFixture,
+        project: { ...undoFixture.project, open: open() }, effect,
+        receipt: { ...undoFixture.receipt, result, author_action_sequence: null, authoritative_revision_ids: [],
+          authoritative_commit_ids: [] } });
       if (open().kind !== "empty" && !("editor_session_id" in request.undo_latest_author_action_input)) {
-        return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() }, receipt: {
-          ...undoFixture.receipt, result: "refused" }, effect: { kind: "unavailable", reason: "editor_session_required" } });
+        return unchanged("refused", { kind: "unavailable", reason: "editor_session_required" });
       }
       if (request.undo_latest_author_action_input.expected_author_undo_frontier_sequence !== latest) {
-        return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
-          receipt: { ...undoFixture.receipt, result: "conflicted", authoritative_revision_ids: [], authoritative_commit_ids: [] },
-          effect: { kind: "conflicted", reason: "frontier_mismatch", current_author_undo_frontier_sequence: latest } });
+        return unchanged("conflicted",
+          { kind: "conflicted", reason: "frontier_mismatch", current_author_undo_frontier_sequence: latest });
       }
-      if (open().kind === "empty" && action.act !== "tree" && action.act !== "barrier") {
-        return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() }, receipt: {
-          ...undoFixture.receipt, result: "conflicted" }, effect: { kind: "conflicted", reason: "wrong_target_head",
-          current_author_undo_frontier_sequence: latest } });
-      }
-      if (action.act === "barrier") {
-        return jsonResponse({ ...undoFixture, project: { ...undoFixture.project, open: open() },
-          receipt: { ...undoFixture.receipt, result: "unavailable" }, effect: { kind: "unavailable", reason: "barrier" } });
+      if (action.act === "barrier") return unchanged("refused", { kind: "unavailable", reason: "barrier" });
+      if (open().kind === "empty" && action.act !== "tree") {
+        return unchanged("conflicted", { kind: "conflicted", reason: "wrong_target_head" });
       }
       actions.pop();
       const shown = current;
@@ -735,7 +735,9 @@ export function arrivalServer() {
         order: String(Object.keys(texts).length), current_chapter_id: current, tree_revision: String(treeRevision) } });
     }
     if (name === `POST ${P}/volumes` && server.undoEdits) {
-      const { title } = (JSON.parse(String(init?.body)) as { create_volume_input: { title: string } }).create_volume_input;
+      const { title, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
+        create_volume_input: { title: string; expected_tree_revision: string } }).create_volume_input;
+      if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
       const created = { id: uuidV7(crypto), title };
       const author_action_sequence = treeAction(() => { server.laterVolumes.splice(server.laterVolumes.indexOf(created), 1); });
       server.laterVolumes.push(created);

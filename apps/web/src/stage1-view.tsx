@@ -1763,7 +1763,6 @@ function EmptyProjectReadyView({
   // A Project with no Chapter has no match, and the search says so.
   const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl,
     chapterTitles: new Map(), currentChapterId: undefined, timers: searchTimers });
-  const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view.
   const opens = useRef(0);
@@ -1774,7 +1773,7 @@ function EmptyProjectReadyView({
   const { changes } = undo;
   const { tree } = changes;
   const reopen = (openAgain: () => void) => { opens.current += 1; openAgain(); };
-  const failure = undo.sentence ?? volumeRemoval ?? addressNotice;
+  const failure = undo.sentence ?? addressNotice;
   // A Project with no Chapter has no Chapter to open from the address.
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId: undefined, canChangeCurrentChapter: false,
     open: async () => false, onNotFound: () => setAddressNotice(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
@@ -1823,14 +1822,14 @@ function EmptyProjectReadyView({
                   && removed.effect.kind !== "no_effect"
                 ) {
                   change.end();
-                  setVolumeRemoval("无法删除章节。");
+                  undo.tell("无法删除章节。");
                   return;
                 }
                 change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onChapterCreated);
               }).catch((error: unknown) => {
                 change.end();
-                setVolumeRemoval(historicalAcknowledgementUnavailable(error)
+                undo.tell(historicalAcknowledgementUnavailable(error)
                   ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : "无法删除章节。");
               });
             }}
@@ -1850,18 +1849,15 @@ function EmptyProjectReadyView({
                   && removed.effect.kind !== "no_effect"
                 ) {
                   change.end();
-                  setVolumeRemoval("无法删除卷。");
+                  undo.tell("无法删除卷。");
                   return;
                 }
                 change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onVolumeCreated);
               }).catch((error: unknown) => {
                 change.end();
-                setVolumeRemoval(
-                  historicalAcknowledgementUnavailable(error)
-                    ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-                    : "无法删除卷。",
-                );
+                undo.tell(historicalAcknowledgementUnavailable(error)
+                  ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : "无法删除卷。");
               });
             }}
           />
