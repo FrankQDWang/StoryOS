@@ -191,6 +191,7 @@ mod create_chapter;
 mod create_project;
 mod create_project_challenge;
 mod create_volume;
+mod created_project_opening;
 mod current_producer_withdrawal;
 mod database_url;
 mod delete_chapter;

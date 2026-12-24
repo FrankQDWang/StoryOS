@@ -49,11 +49,11 @@ Deferred on 2026-11-16 by [ADR 0094](../adr/0094-deliver-stage-7-with-one-projec
 _Avoid_: Belief owner only, narrator truth, automatic knowledge propagation
 
 **Authoritative Revision**:
-An immutable version of one object in Authoritative State other than manuscript structure, appended only by StoryOS Core through a Direct Author Action, Acceptance, or safe compensation and guarded by an expected prior revision.
+An immutable version of one object in Authoritative State other than manuscript structure, appended only by StoryOS Core through a Direct Author Action, Acceptance, or safe compensation and guarded by an expected prior revision. The empty first revision of a new Chapter comes with its Chapter, also with the first Chapter of a new Project ([ADR 0156](../adr/0156-make-the-first-chapter-of-a-new-project-with-the-project.md)).
 _Avoid_: Artifact Revision, mutable row, Manuscript Tree Revision
 
 **Authoritative Commit**:
-The Project Scope-ordered atomic record of one author-authorized domain transaction, identifying its Project Scope, actor, cause, every prior and resulting Authoritative Revision, which may be empty, and any Manuscript Structure Transition by its prior and resulting Manuscript Tree Revision plus the affected Volume or Chapter identities. Its scope-local sequence begins at one and advances without gaps only when Authoritative State changes; a Current Chapter change, and refused, failed, or no-change attempts, allocate none.
+The Project Scope-ordered atomic record of one author-authorized domain transaction, identifying its Project Scope, actor, cause, every prior and resulting Authoritative Revision, which may be empty, and any Manuscript Structure Transition by its prior and resulting Manuscript Tree Revision plus the affected Volume or Chapter identities. The first Volume and the first Chapter of a new Project are part of the Project and have no commit ([ADR 0156](../adr/0156-make-the-first-chapter-of-a-new-project-with-the-project.md)). Its scope-local sequence begins at one and advances without gaps only when Authoritative State changes; a Current Chapter change, and refused, failed, or no-change attempts, allocate none.
 _Avoid_: Project snapshot, Run Event, attempted-command sequence, wall-clock order, fake prose Revision, full tree image in the Commit
 
 **Durable Identity**:

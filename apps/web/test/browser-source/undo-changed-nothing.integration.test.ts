@@ -475,3 +475,26 @@ it("shows the Undo of a letter before it opens the Chapter of another tab", asyn
   server.release(`GET ${P}`);
   await expect.poll(() => workspace.shown().title).toBe("Chapter A");
 });
+
+it("does nothing and reads nothing at ⌘Z in a Project that the author did not touch", async () => {
+  const workspace = await openWorkspace((server) => {
+    Object.assign(server, { acceptEdits: true, undoEdits: true });
+    server.refuse.add(SESSION_READ);
+  });
+  await caretAtEnd();
+  const before = [...workspace.server.requests];
+  const footers = new Set<string>();
+  const watch = new MutationObserver(() => { footers.add(workspace.footer() ?? ""); });
+  watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+  await press();
+  await press();
+  await userEvent.keyboard("x");
+  await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
+  watch.disconnect();
+  expect([page(workspace).body, page(workspace).alert, sent(workspace, SESSION_READ), sent(workspace, UNDO)])
+    .toEqual(["Basex", undefined, before.filter((item) => item === SESSION_READ).length, 0]);
+  expect([...footers].filter((text) => text.includes("撤销"))).toEqual([]);
+  // The first act of the author goes back as before.
+  await press();
+  await expect.poll(() => workspace.shown().body).toBe("Base");
+});

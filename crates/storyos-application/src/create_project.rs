@@ -3,7 +3,8 @@ use std::future::Future;
 use storyos_contracts::CommandKind;
 
 use crate::{
-    AuthorCommandAdmissionIds, CreateProjectChallengeBinding, EditorClientBinding, ProjectScope,
+    AuthorCommandAdmissionIds, ChapterId, CreateProjectChallengeBinding, EditorClientBinding,
+    ProjectScope,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -15,13 +16,23 @@ pub struct CreateProjectCommand {
     pub canonical_command_bytes: Vec<u8>,
     pub correlation_id: String,
     pub title: String,
+    pub first_chapter: Option<FirstChapterTitles>,
     pub ids: AuthorCommandAdmissionIds,
+}
+
+/// The titles of the first Volume of a new Project and of its one Chapter (ADR 0156).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FirstChapterTitles {
+    pub volume: String,
+    pub chapter: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CreateProjectSettlement {
     pub ids: AuthorCommandAdmissionIds,
     pub title: String,
+    /// The first Chapter, also after the author deleted it. `None` for an empty Project.
+    pub first_chapter_id: Option<ChapterId>,
     pub receipt_created_at: String,
     pub project_activity_position: u64,
     pub project_activity_event_id: String,
@@ -70,6 +81,9 @@ pub async fn create_project(
     command: &CreateProjectCommand,
 ) -> Result<CreateProjectSettlement, CreateProjectError> {
     let challenge = &command.challenge_binding;
+    let first_titles = command.first_chapter.iter();
+    let mut titles = std::iter::once(&command.title)
+        .chain(first_titles.flat_map(|first| [&first.volume, &first.chapter]));
     if challenge.owner_user_id != command.project_scope.owner_user_id
         || challenge.prospective_project_id != command.project_scope.project_id
         || challenge.client_session_binding_digest != command.client_binding.binding_ref
@@ -80,8 +94,7 @@ pub async fn create_project(
         || challenge.method != "POST"
         || challenge.route_template != "/api/v1/projects"
         || challenge.command_schema != "storyos.command.create-project.request.v1"
-        || command.title.is_empty()
-        || command.title.len() > 1024
+        || !titles.all(|title| (1..=1024).contains(&title.len()))
     {
         return Err(CreateProjectError::BindingConflict);
     }

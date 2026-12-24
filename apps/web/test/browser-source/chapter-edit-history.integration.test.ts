@@ -1120,12 +1120,12 @@ it("ends the sentence of an Author Undo at a decision", async () => {
 });
 
 it("names no Chapter that the page does not know", async () => {
-  const workspace = await start();
-  const { server } = workspace;
-  const other = "018f0000-0000-7001-8000-000000230877";
-  server.moveTo(other);
-  server.act("plain", () => {}, server.texts[CHAPTER]!);
-  server.moveTo(CHAPTER);
+  // The action is there when the page loads. With no action at the load, the key does nothing (#2603).
+  const workspace = await start((server) => {
+    server.moveTo("018f0000-0000-7001-8000-000000230877");
+    server.act("plain", () => {}, server.texts[CHAPTER]!);
+    server.moveTo(CHAPTER);
+  });
   await undo();
   await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在其他章节里，请先到那里撤销。");
 });

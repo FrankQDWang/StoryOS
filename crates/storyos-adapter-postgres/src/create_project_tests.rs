@@ -1,7 +1,12 @@
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_support::{create_project_command, create_project_issue};
-use storyos_application::{CreateProjectError, create_project, issue_create_project_challenge};
+use crate::shared_tests::command_sequence_support::{
+    create_project_command, create_project_issue, stores,
+};
+use storyos_application::{
+    CreateProjectCommand, CreateProjectError, FirstChapterTitles, create_project,
+    issue_create_project_challenge,
+};
 use tokio_postgres::NoTls;
 
 const USER_A: &str = "018f0000-0000-7001-8000-000000000001";
@@ -185,4 +190,96 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
     ));
     let removed = admin.query_one(payloads, &[&project_id]).await.unwrap();
     assert_eq!(removed.get::<_, i64>(0), 0);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_first_chapter_is_a_record_of_the_project_and_no_act_of_the_author() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let issue = create_project_issue(USER_A, "018f0000-0000-7001-8000-00000000f600", "f600");
+    let issued = issue_create_project_challenge(&store, &issue)
+        .await
+        .unwrap();
+    let mut binding = issue.binding.clone();
+    binding.prospective_project_id = issued.prospective_project_id.clone();
+    binding.canonical_command_digest = issued.canonical_command_digest.clone();
+    let command = |ids_suffix: &str| CreateProjectCommand {
+        first_chapter: Some(FirstChapterTitles {
+            volume: "Volume One".to_owned(),
+            chapter: "Chapter One".to_owned(),
+        }),
+        ..create_project_command(binding.clone(), &issue.nonce_digest, ids_suffix)
+    };
+    let first = create_project(&store, &command("f601")).await.unwrap();
+    assert_eq!(
+        create_project(&store, &command("f602")).await.unwrap(),
+        first
+    );
+
+    let project_id = binding.prospective_project_id.as_ref();
+    let records = admin
+        .query_one(
+            "SELECT jsonb_build_object(
+               'objects', (SELECT jsonb_agg(jsonb_build_array(object_kind, title, tree_order) ORDER BY object_kind)
+                             FROM storyos.manuscript_objects WHERE project_id = $1::text::uuid),
+               'current', (SELECT current_chapter_id FROM storyos.projects WHERE project_id = $1::text::uuid),
+               'revisions', (SELECT count(*) FROM storyos.authoritative_revisions WHERE project_id = $1::text::uuid),
+               'blocks', (SELECT count(*) FROM storyos.manuscript_blocks WHERE project_id = $1::text::uuid),
+               'receipts', (SELECT count(*) FROM storyos.domain_receipts WHERE project_id = $1::text::uuid),
+               'events', (SELECT count(*) FROM storyos.project_activity_event_payloads WHERE project_id = $1::text::uuid),
+               'actions', (SELECT count(*) FROM storyos.author_action_entries WHERE project_id = $1::text::uuid),
+               'commits', (SELECT count(*) FROM storyos.authoritative_commits WHERE project_id = $1::text::uuid),
+               'envelopes', (SELECT count(*) FROM storyos.authoritative_revision_envelopes
+                              WHERE project_id = $1::text::uuid))::text",
+            &[&project_id],
+        )
+        .await
+        .unwrap()
+        .get::<_, String>(0);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&records).unwrap(),
+        serde_json::json!({
+            "objects": [["chapter", "Chapter One", 1], ["volume", "Volume One", 1]],
+            "current": first.first_chapter_id.as_ref().unwrap().as_ref(),
+            "revisions": 1, "blocks": 1, "receipts": 1, "events": 1,
+            "actions": 0, "commits": 0, "envelopes": 0,
+        })
+    );
+
+    for wrong in [
+        "payload - 'chapter_id'",
+        "payload || '{\"open_kind\": \"empty\"}'",
+        "payload || '{\"other\": 1}'",
+    ] {
+        let refused = admin
+            .execute(
+                &format!(
+                    "UPDATE storyos.project_activity_event_payloads SET payload = {wrong}
+                      WHERE project_id = $1::text::uuid"
+                ),
+                &[&project_id],
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refused.as_db_error().unwrap().constraint(),
+            Some("project_activity_event_payloads_shape"),
+            "{wrong}"
+        );
+    }
+
+    admin
+        .execute(
+            "UPDATE storyos.project_activity_event_payloads
+                SET payload = payload || '{\"chapter_id\": \"damaged\"}'
+              WHERE project_id = $1::text::uuid",
+            &[&project_id],
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        create_project(&store, &command("f603")).await,
+        Err(CreateProjectError::Unavailable(_))
+    ));
 }

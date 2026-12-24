@@ -179,8 +179,11 @@ the superuser validates the key when the GUC values are unset.
 
 `createProject` is `explicit_project_command`. One transaction inserts the
 Project with `current_chapter_id` SQL NULL, one Author Command Admission, one
-DomainReceipt, and one `project_created` Activity payload. It creates no
-Volume, Chapter, or manuscript payload. The current-chapter foreign key uses
+DomainReceipt, and one `project_created` Activity payload. A request with no
+first titles creates no Volume, Chapter, or manuscript payload. A request with
+them also inserts one Volume and one Chapter with its empty first Revision, and
+selects the Chapter ([ADR 0156](../adr/0156-make-the-first-chapter-of-a-new-project-with-the-project.md)).
+The current-chapter foreign key uses
 `MATCH SIMPLE` and stays DEFERRABLE. The User-level
 `create_project_challenges` row is the Admission proof. After insert, every
 project-bearing read and write uses exact Project Scope. Recovery Visibility

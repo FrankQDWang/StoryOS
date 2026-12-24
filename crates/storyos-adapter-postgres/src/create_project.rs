@@ -2,9 +2,13 @@ use storyos_application::{
     AuthorCommandAdmissionIds, CreateProjectCommand, CreateProjectError, CreateProjectSettlement,
     CreateProjectStore, ProjectCommandChallengeError,
 };
+use storyos_core::CreateProjectResult;
 use uuid::Uuid;
 
 use super::*;
+use crate::created_project_opening::{
+    insert_first_chapter, project_created_payload, read_project_created_payload,
+};
 
 impl CreateProjectStore for PostgresProjectReader {
     async fn create_project(
@@ -164,10 +168,14 @@ async fn persist_create_project(
     } else {
         storyos_core::ProjectPresence::Absent
     };
-    if storyos_core::create_project(presence) == storyos_core::CreateProjectResult::ExistingProject
+    let first_titles = match storyos_core::create_project(presence, command.first_chapter.as_ref())
     {
-        return Err(CreateProjectError::ExistingProject);
-    }
+        CreateProjectResult::ExistingProject => {
+            return Err(CreateProjectError::ExistingProject);
+        }
+        CreateProjectResult::Empty => None,
+        CreateProjectResult::FirstChapter(titles) => Some(titles),
+    };
     let client_session_generation = command.client_binding.session_generation.to_string();
     client
         .execute(
@@ -181,6 +189,14 @@ async fn persist_create_project(
         )
         .await
         .map_err(create_project_database_error)?;
+    let first_chapter_id = match first_titles {
+        Some(titles) => Some(
+            insert_first_chapter(client, &command.project_scope, titles)
+                .await
+                .map_err(create_project_database_error)?,
+        ),
+        None => None,
+    };
     client
         .execute(
             "INSERT INTO storyos.command_idempotency
@@ -295,12 +311,7 @@ async fn persist_create_project(
         .parse::<u64>()
         .map_err(|error| CreateProjectError::Unavailable(Box::new(error)))?;
     let activity_event_id = Uuid::now_v7().to_string();
-    let payload = serde_json::json!({
-        "kind": "project_created",
-        "open_kind": "empty",
-        "title": command.title,
-    })
-    .to_string();
+    let payload = project_created_payload(&command.title, first_chapter_id.as_ref()).to_string();
     client
         .execute(
             "INSERT INTO storyos.project_activity_event_payloads
@@ -358,6 +369,7 @@ async fn persist_create_project(
     Ok(CreateProjectSettlement {
         ids: command.ids.clone(),
         title: command.title.clone(),
+        first_chapter_id,
         receipt_created_at,
         project_activity_position: activity_position,
         project_activity_event_id: activity_event_id,
@@ -424,24 +436,7 @@ async fn read_create_project_settlement(
             .await
             .map_err(create_project_database_error)?
             .ok_or(CreateProjectError::BindingConflict)?;
-        let creation: serde_json::Value = serde_json::from_str(&row.get::<_, String>(4))
-            .map_err(|error| CreateProjectError::Unavailable(Box::new(error)))?;
-        let title = creation
-            .as_object()
-            .filter(|payload| {
-                payload.len() == 3
-                    && payload.get("kind").and_then(serde_json::Value::as_str)
-                        == Some("project_created")
-                    && payload.get("open_kind").and_then(serde_json::Value::as_str) == Some("empty")
-            })
-            .and_then(|payload| payload.get("title"))
-            .and_then(serde_json::Value::as_str)
-            .filter(|title| *title == command.title)
-            .ok_or_else(|| {
-                CreateProjectError::Unavailable(Box::new(std::io::Error::other(
-                    "The original Create Project evidence is invalid",
-                )))
-            })?;
+        let first_chapter_id = read_project_created_payload(&row.get::<_, String>(4), command)?;
         Ok(CreateProjectSettlement {
             ids: AuthorCommandAdmissionIds {
                 command_id: row.get(0),
@@ -449,7 +444,8 @@ async fn read_create_project_settlement(
                 receipt_id: row.get(2),
             },
             receipt_created_at: row.get(3),
-            title: title.to_owned(),
+            title: command.title.clone(),
+            first_chapter_id,
             project_activity_position: row
                 .get::<_, String>(5)
                 .parse::<u64>()

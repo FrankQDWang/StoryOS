@@ -80,7 +80,7 @@ paths:
   /api/v1/projects:
     post:
       operationId: createProject
-      summary: Create one empty Project
+      summary: Create one Project, with its first Chapter when the request names it
       parameters:
         - name: Origin
           in: header
@@ -108,7 +108,7 @@ paths:
               $ref: '../json-schema/storyos-public-release-1/create-project-request.schema.json'
       responses:
         '200':
-          description: Empty Project created
+          description: Project created
           content:
             application/json:
               schema:

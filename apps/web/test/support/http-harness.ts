@@ -487,6 +487,39 @@ export function deleteChapterInput(project: TestProject, chapterId: string,
   }, path: { chapterId } };
 }
 
+/** The input of `undoLatestAuthorAction` with an Editor Session. */
+export function authorUndoInput(project: TestProject, options: {
+  expectedFrontier: string; expectedRevisionId: string; editorSessionId: string;
+}): CommandInput<"undoLatestAuthorAction"> {
+  return { request: {
+    command_schema: "storyos.command.undo-latest-author-action.request.v1",
+    undo_latest_author_action_input: {
+      expected_author_undo_frontier_sequence: options.expectedFrontier,
+      expected_authoritative_revision_id: options.expectedRevisionId,
+      editor_session_id: options.editorSessionId,
+      ...project.binding(),
+    },
+  } };
+}
+
+/** The save `sequence` of an Editor Session: `text` in place of `from` to `to` of the first Block of a Chapter. */
+export function authorEditInput(story: TestStory, options: { chapterId: string; editorSessionId: string; sequence: number;
+  head: { revision_id: string; blocks: { manuscript_block_id: string }[] }; from: number; to: number; text: string;
+  named?: string | undefined }): CommandInput<"applyAuthorEdit"> {
+  const { chapterId, head, from, to, text, named } = options;
+  return { request: {
+    command_schema: "storyos.command.apply-author-edit.request.v2", ...story.binding(), editor_session_id: options.editorSessionId,
+    chapter_id: chapterId, expected_authoritative_revision_id: head.revision_id, expected_proposal_head_revision_ids: [],
+    target_refs: [`manuscript:${chapterId}`], observed_ownership_partition: "authoritative",
+    editor_contract_revision: "storyos.editor-contract.release-1.v3", undo_group_id: story.key(),
+    ...named === undefined ? {} : { compensated_source_sequence: named },
+    completed_intent_record_id: story.key(), local_intent_sequence: String(options.sequence),
+    author_edit_units: [{ normalized_primitives: [{ kind: "replace_block_selection",
+      manuscript_block_id: head.blocks[0]?.manuscript_block_id ?? "", from, to, text }],
+    selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from, to } }],
+  } };
+}
+
 /** The input of `deleteMemoryEntry`. */
 export function deleteMemoryEntryInput(project: TestProject, memoryEntryId: string,
   expectedVersion: string): CommandInput<"deleteMemoryEntry"> {

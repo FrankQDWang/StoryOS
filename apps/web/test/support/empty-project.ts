@@ -6,7 +6,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
 
 /**
- * Creates a Project with no Volume through the Server and returns its identity. The home form also creates the first
+ * Creates a Project with no Volume through the Server and returns its identity. The home form also asks for the first
  * Volume and Chapter, so a journey that makes its own Volumes and Chapters uses this.
  */
 export async function createEmptyProject(options: { baseUrl: string; fetchImpl: typeof fetch }, title: string):

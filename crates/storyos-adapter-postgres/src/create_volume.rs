@@ -3,7 +3,7 @@ use storyos_contracts::CommandKind;
 use crate::statement_cache::Client;
 use storyos_application::{
     CreateVolumeInput, CreateVolumePublicOrder, CreateVolumeSettlement, ProjectCommandEnvelope,
-    ProjectCommandError, VolumeCreated,
+    ProjectCommandError, ProjectScope, VolumeCreated,
 };
 use storyos_core::{
     CreateVolume as CoreCreateVolume, CreateVolumeApplied, TransitionOutcome,
@@ -120,22 +120,7 @@ impl ProjectCommand for CreateVolumeInput {
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let volume_id = Uuid::now_v7().to_string();
-        client
-            .execute(
-                "INSERT INTO storyos.manuscript_objects
-                   (owner_user_id, project_id, manuscript_object_id, object_kind, title, tree_order)
-                 SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, 'volume', $4,
-                        COALESCE(MAX(tree_order), 0) + 1
-                   FROM storyos.manuscript_objects
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND object_kind = 'volume'",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &volume_id,
-                    &self.title,
-                ],
-            )
+        insert_volume(client, scope, &volume_id, &self.title)
             .await
             .map_err(unavailable)?;
         Ok(CommandWrite {
@@ -177,4 +162,31 @@ impl ProjectCommand for CreateVolumeInput {
             order,
         })
     }
+}
+
+/// Inserts a Volume after the last one.
+pub(crate) async fn insert_volume(
+    client: &Client,
+    scope: &ProjectScope,
+    volume_id: &str,
+    title: &str,
+) -> Result<(), tokio_postgres::Error> {
+    client
+        .execute(
+            "INSERT INTO storyos.manuscript_objects
+               (owner_user_id, project_id, manuscript_object_id, object_kind, title, tree_order)
+             SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, 'volume', $4,
+                    COALESCE(MAX(tree_order), 0) + 1
+               FROM storyos.manuscript_objects
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND object_kind = 'volume'",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &volume_id,
+                &title,
+            ],
+        )
+        .await?;
+    Ok(())
 }

@@ -3,7 +3,7 @@ use storyos_contracts::CommandKind;
 use crate::statement_cache::Client;
 use storyos_application::{
     ChapterCreated, CreateChapterInput, CreateChapterPublicOrder, CreateChapterSettlement,
-    ProjectCommandEnvelope, ProjectCommandError,
+    ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
 };
 use storyos_core::{
     CreateChapter as CoreCreateChapter, CreateChapterApplied, CreateChapterCurrent,
@@ -148,29 +148,11 @@ impl ProjectCommand for CreateChapterInput {
         applied: CreateChapterApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
-        let owner = scope.owner_user_id.as_ref();
-        let project_id = scope.project_id.as_ref();
         let chapter_id = Uuid::now_v7().to_string();
-        client
-            .execute(
-                "INSERT INTO storyos.manuscript_objects
-                   (owner_user_id, project_id, manuscript_object_id, object_kind, title, tree_order,
-                    parent_volume_id)
-                 SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, 'chapter', $4,
-                        COALESCE(MAX(tree_order), 0) + 1, $5::text::uuid
-                   FROM storyos.manuscript_objects
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND object_kind = 'chapter' AND parent_volume_id = $5::text::uuid",
-                &[
-                    &owner,
-                    &project_id,
-                    &chapter_id,
-                    &self.title,
-                    &self.volume_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
+        let revision_id =
+            insert_last_chapter(client, scope, &self.volume_id, &chapter_id, &self.title)
+                .await
+                .map_err(unavailable)?;
         if self.placement != CreateChapterPlacement::Append {
             ordered_chapter_ids.insert((applied.order - 1) as usize, chapter_id.clone());
             crate::update_chapter::sibling_order::write_chapter_order(
@@ -182,47 +164,6 @@ impl ProjectCommand for CreateChapterInput {
             .await
             .map_err(unavailable)?;
         }
-        let payload_id = Uuid::now_v7().to_string();
-        let revision_id = Uuid::now_v7().to_string();
-        let empty: &[u8] = &[];
-        client
-            .execute(
-                "INSERT INTO storyos.authoritative_payloads
-                   (owner_user_id, project_id, payload_id, canonical_bytes)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4)",
-                &[&owner, &project_id, &payload_id, &empty],
-            )
-            .await
-            .map_err(unavailable)?;
-        client
-            .execute(
-                "INSERT INTO storyos.authoritative_revisions
-                   (owner_user_id, project_id, manuscript_object_id, revision_id, payload_id)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                         $5::text::uuid)",
-                &[&owner, &project_id, &chapter_id, &revision_id, &payload_id],
-            )
-            .await
-            .map_err(unavailable)?;
-        client
-            .execute(
-                "INSERT INTO storyos.authoritative_heads
-                   (owner_user_id, project_id, manuscript_object_id, current_revision_id)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid)",
-                &[&owner, &project_id, &chapter_id, &revision_id],
-            )
-            .await
-            .map_err(unavailable)?;
-        crate::manuscript_block::insert_paragraph_block(
-            client,
-            owner,
-            project_id,
-            &chapter_id,
-            &revision_id,
-            &Uuid::now_v7().to_string(),
-        )
-        .await
-        .map_err(unavailable)?;
         let (current_chapter, resulting_current) = match applied.current {
             CreateChapterCurrent::SelectCreated => (
                 CurrentChapterChange::Select(chapter_id.clone()),
@@ -285,4 +226,68 @@ impl ProjectCommand for CreateChapterInput {
             order,
         })
     }
+}
+
+/// Inserts a Chapter after the last one of its Volume, with its empty first Revision. Gives the id of
+/// that Revision.
+pub(crate) async fn insert_last_chapter(
+    client: &Client,
+    scope: &ProjectScope,
+    volume_id: &str,
+    chapter_id: &str,
+    title: &str,
+) -> Result<String, tokio_postgres::Error> {
+    let owner = scope.owner_user_id.as_ref();
+    let project_id = scope.project_id.as_ref();
+    client
+        .execute(
+            "INSERT INTO storyos.manuscript_objects
+               (owner_user_id, project_id, manuscript_object_id, object_kind, title, tree_order,
+                parent_volume_id)
+             SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, 'chapter', $4,
+                    COALESCE(MAX(tree_order), 0) + 1, $5::text::uuid
+               FROM storyos.manuscript_objects
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND object_kind = 'chapter' AND parent_volume_id = $5::text::uuid",
+            &[&owner, &project_id, &chapter_id, &title, &volume_id],
+        )
+        .await?;
+    let payload_id = Uuid::now_v7().to_string();
+    let revision_id = Uuid::now_v7().to_string();
+    let empty: &[u8] = &[];
+    client
+        .execute(
+            "INSERT INTO storyos.authoritative_payloads
+               (owner_user_id, project_id, payload_id, canonical_bytes)
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4)",
+            &[&owner, &project_id, &payload_id, &empty],
+        )
+        .await?;
+    client
+        .execute(
+            "INSERT INTO storyos.authoritative_revisions
+               (owner_user_id, project_id, manuscript_object_id, revision_id, payload_id)
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
+                     $5::text::uuid)",
+            &[&owner, &project_id, &chapter_id, &revision_id, &payload_id],
+        )
+        .await?;
+    client
+        .execute(
+            "INSERT INTO storyos.authoritative_heads
+               (owner_user_id, project_id, manuscript_object_id, current_revision_id)
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid)",
+            &[&owner, &project_id, &chapter_id, &revision_id],
+        )
+        .await?;
+    crate::manuscript_block::insert_paragraph_block(
+        client,
+        owner,
+        project_id,
+        chapter_id,
+        &revision_id,
+        &Uuid::now_v7().to_string(),
+    )
+    .await?;
+    Ok(revision_id)
 }

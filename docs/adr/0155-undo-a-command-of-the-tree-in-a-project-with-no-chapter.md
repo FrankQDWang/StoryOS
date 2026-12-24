@@ -14,7 +14,7 @@ The author deleted the only Chapter of a Project, and ⌘Z could not bring it ba
 
 - The ⋯ of the manuscript and ⌘Z work in a Project with no Chapter. The page sends the frontier of its last tree read, and after each answer it reads the Project again.
 - During an Undo each press of ⌘Z counts, as in ADR 0152. When a Chapter opens, or when a sentence shows, the presses that wait go away. A press during a command of the tree does nothing, as in the workspace. Issue #2562 owns a better behaviour for the two.
-- During an Undo the page takes no command of the tree, held or sent, and opens no create form, because the Undo can end this view. A form that was open before keeps its text while the view stays. When the Undo opens a Chapter, the form goes away with the view.
+- During an Undo the page takes no command of the tree, held or sent, and opens no create form, because the Undo can end this view. A form that was open before keeps its text while the view stays. The form goes away, with its text, when the Undo opens a Chapter or takes the Volume of the form back.
 - After an Undo with no answer, the page reads the Project, and no waiting press goes on. With the same frontier, the sentence of an Undo that changed nothing shows, and the next press sends the same command with the same idempotency key. With another frontier there is no sentence. The Server did the Undo, or another tab did a command. The page cannot tell the two apart, and it shows the tree of the read.
 - The page keeps the command of an Undo with no answer until an answer comes. When the read showed the Undo, no press sends that command again, and it stays in memory until a reload.
 - For `wrong_target_head` the page shows the sentence of an action with no way back, because each later press has the same answer.
@@ -42,4 +42,4 @@ No order of a record changes, and an Author Undo has no record in the Local Edit
 
 - Migration 0020 adds one alternative to three stored rules. It changes no stored row and no earlier alternative.
 - A deletion of an earlier package can have no prior Current Chapter in its record. Its Undo in a Project with no Current Chapter now opens the restored Chapter. Before, the Project stayed with no Chapter to open.
-- The first Volume and the first Chapter of a new Project come from the normal commands, so an Undo can take them back too. Issue #2603 owns that.
+- The first Volume and the first Chapter of a new Project came from the normal commands, so an Undo could take them back too. Since [ADR 0156](0156-make-the-first-chapter-of-a-new-project-with-the-project.md) they come with the Project.

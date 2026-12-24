@@ -149,7 +149,7 @@ pub use release1_create_project::{
     CREATE_PROJECT_METHOD, CREATE_PROJECT_PATH, CREATE_PROJECT_REQUEST_SCHEMA_ID,
     CREATE_PROJECT_RESPONSE_SCHEMA_ID, CreateProjectChallengeRequest,
     CreateProjectChallengeResponse, CreateProjectInput, CreateProjectRequest,
-    CreateProjectResponse,
+    CreateProjectResponse, FirstChapterInput,
 };
 pub use release1_create_volume::{
     CREATE_VOLUME_DIGEST_PROFILE, CREATE_VOLUME_METHOD, CREATE_VOLUME_PATH,

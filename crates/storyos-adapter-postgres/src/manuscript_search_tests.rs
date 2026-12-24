@@ -41,6 +41,7 @@ async fn search_rebuilds_from_canonical_facts_without_a_write_and_separates_not_
         &CreateProjectCommand {
             canonical_command_bytes: br#"{"title":"Search Novel"}"#.to_vec(),
             title: "Search Novel".to_owned(),
+            first_chapter: None,
             ..create_project_command(binding.clone(), &issue.nonce_digest, "0d91")
         },
     )
