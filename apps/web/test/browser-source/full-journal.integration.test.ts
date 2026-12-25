@@ -255,6 +255,19 @@ it("puts a letter that comes after the stop, and that the page does not show, in
   }
 });
 
+it("puts a letter that comes after a failed write of the Journal into the list", async () => {
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false });
+  try {
+    editor.writing.fail(new Error("The Journal does not write"));
+    await editor.writing.whenIdle();
+    editor.writing.capture(typed("Base", "Z"), "typing", [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "BaseZ" }]);
+    await editor.writing.whenIdle();
+    expect([(await readLocalRecovery(editor.workspace)).map((item) => item.text), editor.writing.hasInputOnlyOnPage()]).toEqual([["BaseZ"], false]);
+  } finally {
+    await editor.close();
+  }
+});
+
 it("puts the letters of a candidate that are only in memory into the list when the Server refuses the Challenge", async () => {
   const workspace = await openPage(ONE, (server) => { Object.assign(server, { sessionBases: true, keepsOutcomes: true }); });
   workspace.server.refuse.add(CHALLENGE);
@@ -658,8 +671,8 @@ it("tries the list again at the return to the tab after a refusal, with no open 
   await expect.poll(() => [workspace.shown().editable, rows(), asksToStay()]).toEqual([false, [[TEXT, `${inTheJournal}xy`]], false]);
 }, 60_000);
 
-it.each(["accept", "reject"])("keeps the page and its input when a click of %s comes during a write that the Journal does not take, and the list does not take it either", async (control) => {
-  const workspace = await openPage(ONE, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, keepsOutcomes: true }); });
+it.each(["accept", "reject", "withdraw"])("keeps the page and its input when a click of %s comes during a write that the Journal does not take, and the list does not take it either", async (control) => {
+  const workspace = await openPage(control === "withdraw" ? { ...ONE, ...RECOVERY } : ONE, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, keepsOutcomes: true }); });
   const writes = rowsFail(inMemoryRow);
   const { add } = IDBObjectStore.prototype;
   let pressed = false;
@@ -682,7 +695,7 @@ it.each(["accept", "reject"])("keeps the page and its input when a click of %s c
   expect([workspace.shown().body, asksToStay(), rows(), sent().includes(`GET ${P}`), sent().some((item) => item.startsWith("POST"))])
     .toEqual([expect.stringContaining("Third!"), true, [], false, false]);
   // After the stop, the card has no button for a second click.
-  expect(document.querySelector("[data-proposal-accept], [data-proposal-reject]")).toBeNull();
+  expect(document.querySelector("[data-proposal-accept], [data-proposal-reject], [data-proposal-withdraw]")).toBeNull();
   spy.mockRestore();
   writes();
   document.dispatchEvent(new Event("visibilitychange"));

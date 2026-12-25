@@ -1013,8 +1013,8 @@ export function BlockProposalDisplay({
     const now = editorProps.writing?.snapshot();
     const saved = now?.projection.save_state === "saved" && now.projection.unsettled_intent_count === 0;
     const headRevisionId = now?.projection.authoritative_revision_id ?? authoritativeRevisionId;
-    // The click can come before the Journal answers that the last input must wait, so the page asks again here.
-    if (!saved && editorProps.writing?.stopsDecision()) return "请先完成当前输入。";
+    // The click can come before the Journal answers for the last input, so the page asks again here.
+    if (!saved && await editorProps.writing?.allowsDecision() === false) return "请先完成当前输入。";
     // A Withdrawal takes the candidate away, so it does not need the saved text.
     if (!saved && control !== "withdrawEligible") {
       if (editorProps.writing?.chapterTextWaits()) return CHAPTER_NOT_SAVED_SENTENCE;

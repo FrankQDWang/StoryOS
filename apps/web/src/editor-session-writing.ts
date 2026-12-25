@@ -148,9 +148,11 @@ export interface EditorSessionWritingController {
   candidatesInMemory(): ShownText["candidates"];
   /**
    * True while a decision must not start, because it can open the page again and the page is the one place of its input:
-   * a composition, input that waits for the Journal, or input that the recovery list did not take.
+   * a composition, or input that waits for the Journal.
    */
   stopsDecision(): boolean;
+  /** Asks the same after the flush, before the command goes. A stopped editor first gives its input a place. */
+  allowsDecision(): Promise<boolean>;
   /**
    * Gives each input a place before the page goes, also after the close: the Journal, else the recovery list. An append
    * in progress ends first. False when no place took it: the page then still has the only copy.
@@ -351,7 +353,6 @@ export function createEditorSessionWritingController({
   let chapterTextWaits = journal.chapter_text_unsettled === true;
   // The count of captured inputs at the last write into the recovery list.
   let listed = 0;
-  let listRefused = false;
   const editorPartId = uuidV7(cryptoImpl);
   // Each Revision of a Proposal that a save of this controller changed, with the Revision after it.
   const successors = new Map<string, string>();
@@ -490,10 +491,8 @@ export function createEditorSessionWritingController({
       await writeRowsOfUnwrittenInput(workspace, editorPartId, { candidates: candidatesInMemory(),
         blocks: inChapter ? typedBlocks ?? state.projection.blocks : undefined });
     } catch {
-      listRefused = true;
       return false;
     }
-    listRefused = false;
     listed = through;
     publish({ listWrites: state.listWrites + 1 });
     return true;
@@ -986,7 +985,9 @@ export function createEditorSessionWritingController({
 
   const hasIncompleteInput = () => composing || waits;
   const stopsDecision = () => composing && state.projection.save_state !== "needs_attention"
-    || hasInputOnlyOnPage() && (waits || listRefused);
+    || hasInputOnlyOnPage() && waits;
+  const allowsDecision = async () => !stopsDecision()
+    && (!(failed || attention) || opensAgainWithInput() || await placeInput());
   /**
    * The refusal for input that is not in the Journal. A caller waits for the end of that input and comes back, so an
    * editor that stopped or closed gives another reason (#2591).
@@ -1287,6 +1288,7 @@ export function createEditorSessionWritingController({
     waitsForAnswer: () => nextRetryPause !== undefined,
     candidatesInMemory,
     stopsDecision,
+    allowsDecision,
     placeInput,
     listAgain() { if (failed || attention) listAfterQueue(); },
     undoAnswer: () => undoAnswer?.wait,
