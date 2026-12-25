@@ -3,6 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
+import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, SWITCH, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
@@ -38,12 +39,23 @@ async function paste(workspace: Workspace, text: string) {
   workspace.editor().dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
 }
 
+/** Types at the end of the Chapter. After a new card, the editor library puts back a caret that a script moved. */
+async function typeLast(workspace: Workspace, text: string) {
+  await expect.poll(async () => {
+    focusManuscriptEnd(workspace.editor(), window);
+    await frames(2);
+    const { anchorNode, anchorOffset } = getSelection()!;
+    return workspace.editor().lastElementChild!.contains(anchorNode) && anchorOffset === anchorNode!.textContent!.length;
+  }).toBe(true);
+  await applyTrustedInput({ operation: "insert_text", text });
+}
+
 /** The page takes input at `body`, with `rows` in the list, and it saves the next letter, also after one more load. */
 async function goesOn(workspace: Workspace, body: string, card: string | undefined, rows: (readonly [string, string])[]) {
   const page = (text: string) => expect.poll(() => [workspace.shown().body, candidate(), workspace.shown().editable,
     workspace.saveState(), workspace.failure(), kept()], { timeout: 5000 }).toEqual([text, card, true, "saved", "", rows]);
   await page(body);
-  await workspace.typeAtEnd("n");
+  await typeLast(workspace, "n");
   await page(`${body}n`);
   await workspace.reload(true);
   await page(`${body}n`);
@@ -371,7 +383,7 @@ it.each((Object.keys(TREES) as (keyof typeof TREES)[]).flatMap((tree) => ["no lo
       .toEqual([body, true, "saved", all, body === BASE ? "First new." : undefined]);
     server.refuse.delete(TREE);
     server.editRefusal = undefined;
-    await workspace.typeAtEnd("n");
+    await typeLast(workspace, "n");
     await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual([`${body}n`, "saved"]);
     await workspace.reload(true);
     await expect.poll(() => [workspace.shown().body, workspace.saveState(), rows()]).toEqual([`${body}n`, "saved", all]);
