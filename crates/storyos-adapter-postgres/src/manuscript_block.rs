@@ -1,4 +1,4 @@
-use crate::statement_cache::GenericClient;
+use crate::statement_cache::{Client, GenericClient};
 use storyos_core::{ManuscriptBlock, chapter_display_body, upgrade_legacy_manuscript};
 use tokio_postgres::types::ToSql;
 use uuid::Uuid;
@@ -252,8 +252,9 @@ async fn execute_membership_sql(
     client.execute(sql, params).await
 }
 
+/// The `Client` sends the two inserts in the order of the calls. A `Transaction` does not.
 pub(crate) async fn persist_revision_members_from_blocks(
-    client: &impl GenericClient,
+    client: &Client,
     owner_user_id: &str,
     project_id: &str,
     chapter_id: &str,
