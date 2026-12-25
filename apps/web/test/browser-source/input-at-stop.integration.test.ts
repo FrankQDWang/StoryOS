@@ -121,7 +121,9 @@ it("ends its check at the return to the tab after the Journal took no write", as
   } finally {
     IDBObjectStore.prototype.add = add;
   }
-  expect([await endsAtReturn(), workspace.shown().body, asksToStay()]).toEqual([{ looks: true, ends: true }, "Base12", true]);
+  expect([await endsAtReturn(), workspace.shown().body, asksToStay()]).toEqual([{ looks: true, ends: true }, "Base12", false]);
+  // The letters are in the list, so the browser has nothing to ask.
+  expect(kept()).toEqual(["Base12"]);
 });
 
 const kept = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent);

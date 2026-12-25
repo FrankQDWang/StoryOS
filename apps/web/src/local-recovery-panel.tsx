@@ -37,10 +37,12 @@ export function StoredRecoveryPanel({ scope, cryptoImpl }: { scope: StoredRecove
   return stored === undefined ? null : <LocalRecoveryPanel workspace={stored} />;
 }
 
-export function LocalRecoveryPanel({ workspace, refreshKey, inputWritten, onContinue }: {
+export function LocalRecoveryPanel({ workspace, refreshKey, memoryKept, inputWritten, onContinue }: {
   workspace: EditorWorkspace | StoredRecovery;
   /** The panel reads the Journal again at each new value. */
   refreshKey?: unknown;
+  /** Changes when the open editor puts input that is only in memory into the list. */
+  memoryKept?: number | undefined;
   /** Resolves when the input from before the stop is in the Journal. */
   inputWritten?: () => Promise<void>;
   /** The Project of a stored Journal has no row that waits for a choice of the author. */
@@ -52,10 +54,16 @@ export function LocalRecoveryPanel({ workspace, refreshKey, inputWritten, onCont
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
-    void readLocalRecovery(workspace).then((next) => { if (active) setMaterials(next); })
+    // The kept texts are not in the Journal of the editor, so they also show when that Journal does not read.
+    void readLocalRecovery(workspace).catch(async (error: unknown) => {
+      if (!("partition" in workspace)) throw error;
+      const kept = await readLocalRecovery({ database: workspace.database, project_scope: workspace.partition.project_scope });
+      if (kept.length === 0) throw error;
+      return kept;
+    }).then((next) => { if (active) setMaterials(next); })
       .catch(() => { if (active) setFailure("无法读取本地恢复内容"); });
     return () => { active = false; };
-  }, [workspace, refreshKey]);
+  }, [workspace, refreshKey, memoryKept]);
   if (materials.length === 0 && !failure) return null;
   return <section className="editor-recovery" aria-label="本地恢复内容" data-local-recovery="">
     <header className="editor-recovery-heading">

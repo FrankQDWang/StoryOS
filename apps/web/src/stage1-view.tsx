@@ -777,6 +777,8 @@ function ProjectEditorView({
         placeStore.current = unselected;
       }
       sentenceStore.current = undoSentenceRef.current;
+      // The Journal keeps the other text of a page that did not open.
+      if (next.kind !== "project-ready" || next.editor.kind !== "editor-ready") await writing?.keepMemory();
       // The input of this editor part ended, so a new one starts, also when the base did not move (#2562).
       onReopenedAnew(next);
     }
@@ -1499,6 +1501,7 @@ function ProjectEditorView({
   // The sentence of an Author Undo shows from its start to its end (ADR 0123).
   // The stop of the input bound is only this value, so its end changes no other stop of the editor.
   const inputStopped = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().inputStopped === true);
+  const memoryKept = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().memoryKept);
   const alert = inputStopped ? INPUT_BOUND_STOP_MESSAGE : switchRecovery ?? proposalNotice;
   const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
@@ -1720,6 +1723,7 @@ function ProjectEditorView({
         workspace={state.editor}
         // The input from before the stop comes into the Journal after it, each with its projection (#2566).
         refreshKey={pending?.requires_local_reconfirmation === true ? pending : null}
+        memoryKept={memoryKept}
         inputWritten={async () => { await writing?.whenIdle(); }}
         onContinue={async () => {
           const next = await openControlledProject({ baseUrl,

@@ -24,6 +24,7 @@ import type {
   ShownText,
 } from "./editor-types.ts";
 import { flattenChapterBody, type ManuscriptParagraph } from "./manuscript-doc.ts";
+import { keepMemory } from "./memory-recovery.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -55,6 +56,8 @@ interface EditorWritingSnapshot {
    * itself when the Journal has all input (ADR 0159).
    */
   readonly inputStopped: boolean;
+  /** The count of captured inputs at the last write of the input in memory into the recovery list. */
+  readonly memoryKept: number;
   /**
    * The cards of the Acceptance or the Rejection that the page shows as taken back, until its Author Undo and the reads
    * of its result end. Until it is `answered`, the editor takes no input. Only an Acceptance changed the text (`text`).
@@ -135,12 +138,14 @@ export interface EditorSessionWritingController {
   decisionUnconfirmed(): void;
   /** True during an IME composition, and while captured input waits outside the Journal. */
   hasIncompleteInput(): boolean;
-  /** True while the Journal append of a captured input did not end. */
+  /** True while a captured input is only in memory: not in the Journal, and not in the recovery list. */
   hasUnjournaledInput(): boolean;
   /** True from the first try of a save that gets no answer to its answer. An action of the author tries again at once (ADR 0159). */
   waitsForAnswer(): boolean;
   /** The text of each candidate with input that waits in memory, by `proposal:operation`. */
   candidatesInMemory(): ShownText["candidates"];
+  /** Puts the input in memory into the recovery list, also after the close. A write that fails changes nothing. */
+  keepMemory(): Promise<void>;
   /** The wait for the answer of an Author Undo that the page already shows. `undefined` with none. */
   undoAnswer(): Promise<void> | undefined;
   /** True from the start of an Author Undo to its end. A closed editor abandons it. */
@@ -173,7 +178,9 @@ export interface FreePlaces {
 }
 
 /** An undo or a redo of the page, or the record with no change that takes a letter and its deletion back (ADR 0150). */
-type Captured = { edit: CapturedEdit; origin: InputOrigin; createdAt: string; mark?: InputMark | undefined };
+type Captured = { edit: CapturedEdit; origin: InputOrigin; createdAt: string; mark?: InputMark | undefined;
+  /** The text of the Chapter with this input. */
+  blocks?: readonly ManuscriptParagraph[] | undefined };
 
 /** The Server reports that Author Undo is unavailable and changed nothing. The editor stays writable. */
 export class AuthorUndoUnavailableError extends Error {
@@ -328,11 +335,14 @@ export function createEditorSessionWritingController({
   let candidateCaptured = false;
   let chapterTextWaits = journal.chapter_text_unsettled === true;
   const held: Captured[] = [];
+  // Each captured input that is not in the Journal, also when the controller failed before its append.
+  const memory = new Set<Captured>();
+  const editorPartId = uuidV7(cryptoImpl);
   // Each Revision of a Proposal that a save of this controller changed, with the Revision after it.
   const successors = new Map<string, string>();
   const listeners = new Set<() => void>();
   let state: EditorWritingSnapshot = { projection: journal, local: false, candidates: new Map(), settlements: 0,
-    undoing: false, inputStopped: false, textsGiven: 0 };
+    undoing: false, inputStopped: false, memoryKept: 0, textsGiven: 0 };
   // The Undo whose state shows. The late end of an abandoned Undo does not end the state of a later Undo.
   let undoingOwner: (() => void) | undefined;
   // While it waits, the page shows the text from after an Author Undo that the Server did not answer yet, and the editor
@@ -424,6 +434,7 @@ export function createEditorSessionWritingController({
     if (!failed && !stopped) onFailure(error);
     failed = true;
     submissionClosed = true;
+    void keepLater();
   };
 
   const cancelWait = (): void => {
@@ -441,6 +452,22 @@ export function createEditorSessionWritingController({
   const endInputStop = (): void => {
     if (state.inputStopped) publish({ inputStopped: false });
   };
+
+  /** The text of each candidate with input in memory. */
+  const candidatesInMemory = (): ShownText["candidates"] => new Map([...memory].flatMap(({ edit }) => {
+    const candidate = inCandidate(edit);
+    return candidate === undefined ? [] : [[targetKey(candidate.target), candidate.resultingBody]];
+  }));
+
+  /** When no save goes again, the Journal can have no room for the input in memory, so it goes into the recovery list (ADR 0159). */
+  const keepInMemory = async (): Promise<void> => {
+    if (unjournaled === 0 || state.memoryKept === captured) return;
+    const kept = captured;
+    const last = [...memory].filter(({ edit }) => candidateKey(edit) === undefined).at(-1);
+    await keepMemory(workspace, editorPartId, { candidates: candidatesInMemory(),
+      blocks: last && (last.blocks ?? state.projection.blocks) }).then(() => publish({ memoryKept: kept }), () => {});
+  };
+  const keepLater = () => queue = queue.then(keepInMemory);
 
   const enqueue = (operation: () => Promise<void>): Promise<void> => {
     queue = queue.then(async () => {
@@ -708,7 +735,8 @@ export function createEditorSessionWritingController({
   };
 
   /** Journals one captured edit. Returns false when the edit must stay held. */
-  const append = async ({ edit: capturedEdit, origin, createdAt, mark }: Captured): Promise<boolean> => {
+  const append = async (item: Captured): Promise<boolean> => {
+    const { edit: capturedEdit, origin, createdAt, mark } = item;
     const hardBoundary = HARD_INPUT.includes(origin) || STRUCTURAL_INPUT.includes(origin);
     const completedAt = Date.parse(createdAt);
     // A new Revision of the same Proposal operation continues the run. The Journal binds it.
@@ -737,6 +765,7 @@ export function createEditorSessionWritingController({
     } catch (error) {
       if (error instanceof JournalFullError && mustWait()) {
         full = true;
+        if (journal.save_state === "needs_attention") enterAttention();
         return false;
       }
       // An edit that cannot continue the pending records waits in memory for the earlier group (ADR 0046).
@@ -744,6 +773,7 @@ export function createEditorSessionWritingController({
       throw error;
     }
     unjournaled -= 1;
+    memory.delete(item);
     appendedTotal += 1;
     recorded.push({ edit, mark });
     if (failed || stopped) return true;
@@ -770,10 +800,9 @@ export function createEditorSessionWritingController({
   };
 
   const releaseHeld = async (): Promise<void> => {
-    while (held.length > 0 && !full && !stopped && !failed) {
-      if (!await append(held[0]!)) return;
-      held.shift();
-    }
+    while (held.length > 0 && !full && !stopped && !failed && await append(held[0]!)) held.shift();
+    // The open of the page gives the input a place after an earlier base. Later input in the queue waits for its turn.
+    if (attention && !earlierBase && held.length === unjournaled) await keepInMemory();
   };
 
   const settle = async (): Promise<void> => {
@@ -964,13 +993,15 @@ export function createEditorSessionWritingController({
         setCandidate(key, [edit.target.revision_id], edit.resultingBody);
       }
       showLocal(blocks, blocks === undefined ? 1 : 0);
-      const item = { edit, origin, createdAt: new Date(now()).toISOString(), mark };
+      const item = { edit, origin, createdAt: new Date(now()).toISOString(), mark, blocks };
+      memory.add(item);
       void enqueue(async () => {
         if (held.length === 0 && await append(item)) return;
         held.push(item);
         await releaseHeld();
       });
       if (unjournaled > AUTHOR_EDIT_MAX_UNITS) stopInput();
+      if (failed) void keepLater();
     },
     abandonUndo: abandonHidden,
     waiting,
@@ -1205,12 +1236,10 @@ export function createEditorSessionWritingController({
     },
     decisionUnconfirmed: readJournal,
     hasIncompleteInput,
-    hasUnjournaledInput: () => unjournaled > 0,
+    hasUnjournaledInput: () => unjournaled > 0 && state.memoryKept !== captured,
     waitsForAnswer: () => nextRetryPause !== undefined,
-    candidatesInMemory: () => new Map(held.flatMap(({ edit }) => {
-      const candidate = inCandidate(edit);
-      return candidate === undefined ? [] : [[targetKey(candidate.target), candidate.resultingBody]];
-    })),
+    candidatesInMemory,
+    keepMemory: keepInMemory,
     undoAnswer: () => undoAnswer?.wait,
     undoInProgress: () => abandonUndo !== undefined && !undoShows,
     textRests: () => textRests,
