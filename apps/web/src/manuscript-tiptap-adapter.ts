@@ -383,7 +383,7 @@ export function retypeCurrentBlock(view: EditorView, refuse?: (blockIds: string[
 export function storyosManuscriptExtensions(
   blockId: string,
   onHistoryKey?: (move: "undo" | "redo", repeat: boolean) => void,
-  canAcceptCandidateInput?: (hardBoundary: boolean, candidate?: { proposalId: string; operationId: string }) => boolean,
+  canAcceptCandidateInput?: (candidate: { proposalId: string; operationId: string }) => boolean,
   /** True while a composition is open whose end the editor settles: a crossing one, or a refused one (ADR 0125). */
   holdsComposition?: () => boolean,
   /** False for an input that the editor does not accept, from the origin of its transaction (ADR 0105). */
@@ -510,10 +510,7 @@ export function storyosManuscriptExtensions(
               if (!candidate.valid) return false;
               if (candidate.edit !== undefined) {
                 if (!paragraphsEqual(previous, next)) return false;
-                const origin = transaction.getMeta(STORYOS_ORIGIN);
-                const hardBoundary = origin === "paste" || origin === "cut"
-                  || origin === "drop";
-                if (canAcceptCandidateInput?.(hardBoundary, candidate.edit.proposal) !== true) return false;
+                if (canAcceptCandidateInput?.(candidate.edit.proposal) !== true) return false;
                 // The Acceptance measures the Chapter of the candidate, so an input here passes the request limit and
                 // the limit of the candidate text.
                 const { from, to, text, resultingBody, proposal } = candidate.edit;

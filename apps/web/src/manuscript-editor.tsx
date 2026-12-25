@@ -297,10 +297,10 @@ export function ManuscriptEditor({
     extensions: [
       ...storyosManuscriptExtensions(firstBlockId,
         (move, repeat) => { onHistoryKeyRef.current(move, repeat); },
-        (hardBoundary, candidate) => {
+        (candidate) => {
           if (candidateCompositionBlockedRef.current) return false;
-          const taken = writingRef.current?.canAcceptInput(hardBoundary, candidate) === true;
-          if (candidate !== undefined && (taken || writingRef.current?.chapterTextWaits() === true)) {
+          const taken = writingRef.current?.canAcceptInput() === true;
+          if (taken || writingRef.current?.chapterTextWaits() === true) {
             showRefusal([candidateKey(candidate)], taken ? undefined : CANDIDATE_WAITS_FOR_CHAPTER);
           }
           return taken;
@@ -836,7 +836,7 @@ export function ManuscriptEditor({
       sink.setComposing(true);
       const { parent } = made.$from;
       const candidate = { proposalId: String(parent.attrs.proposalId), operationId: String(parent.attrs.operationId) };
-      const waits = parent.type.name === "blockProposal" && !sink.canAcceptInput(true, candidate)
+      const waits = parent.type.name === "blockProposal" && !sink.canAcceptInput()
         && writing?.chapterTextWaits() === true ? candidate : undefined;
       const refused = refusedBlocks(editor.state, { from, to });
       // A refused composition is open input until its end, which draws the start document again (ADR 0125).
@@ -848,7 +848,7 @@ export function ManuscriptEditor({
       crossingCompositionStartRef.current = crossing ? doc : null;
       const candidateSelected = refusedCompositionRef.current === undefined && !crossing
         && parent.type.name === "blockProposal";
-      candidateCompositionBlockedRef.current = candidateSelected && !sink.canAcceptInput(true, candidate);
+      candidateCompositionBlockedRef.current = candidateSelected && !sink.canAcceptInput();
       candidateCompositionStartRef.current = candidateSelected
         && !candidateCompositionBlockedRef.current ? doc : null;
       candidateCompositionDirtyRef.current = false;

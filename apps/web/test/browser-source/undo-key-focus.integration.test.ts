@@ -114,8 +114,9 @@ function suggestion(server: Server, fields: object = {}) {
   answers(WITHDRAW, (body, key) => withdrawalAnswer(body, key, SESSION,
     { ...proposalFixture.proposal, proposal_id: PROPOSAL }, "valid"));
   answers(ACCEPT, (body, key) => {
+    const { blocks } = server.texts[CHAPTER]!;
     server.editElsewhere(CHAPTER);
-    const { revision, blocks } = server.texts[CHAPTER]!;
+    const { revision } = server.texts[CHAPTER]!;
     const next = blocks!.map((block) => block.manuscript_block_id === BLOCK ? { ...block, text: "Accepted" } : block);
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks: next, body: next.map(({ text }) => text).join("\n") };
     return acceptanceAnswer(body, key, SESSION, PROPOSAL, { kind: "applied",

@@ -49,7 +49,7 @@ import {
   holdsEditorSessionLock, lockEditorSession, lockStoredEditorSession, releaseEarlierEditorSessions, releaseEditorSession,
 } from "./editor-session-lock.ts";
 import {
-  clientRevisions, endSessionCopy, endTakeOver, partitionDecisionWork, partitionRevisions, partitionHasDecisionWork,
+  clientRevisions, endSessionCopy, endTakeOver, partitionHasOpenDecision, partitionRevisions,
   scanClosedTabs, takeOverClosedTab, takeStoredSession, type PartitionMark, type TakeOver,
 } from "./closed-tab-work.ts";
 import { closedByRemoval, partitionMarkKey, partitionSeenKey, retainedRecoverySequences, type OpenProposalText }
@@ -751,16 +751,6 @@ async function storedWorkspace(database: IDBDatabase, value: unknown, scope: Pro
 }
 
 /**
- * Tells if the Journal partition of the stored Editor Session has work that the Server does not have: Author Edit work
- * that the rule of the working set keeps open (`journalHasOpenWork`), a decision flight, an unresolved Withdrawal, or
- * a retained recovery row. Work that this check counts as open keeps the stored Editor Session.
- */
-async function partitionHasOpenWork(workspace: EditorWorkspace): Promise<boolean> {
-  return await journalHasOpenWork(workspace)
-    || partitionHasDecisionWork(workspace.database, workspace.partition.journal_partition_id);
-}
-
-/**
  * The text of the stored Editor Session that a catch-up can put on the current Chapter (ADR 0107), or
  * `undefined` when its open work is not only Author Edit text of the Chapter. A group that went out with no known
  * result, input in a Proposal candidate, and decision work keep the stored Session, because the catch-up cannot know
@@ -773,8 +763,7 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
   | undefined> {
   const base = workspace.session.base_snapshot;
   if (base.chapter_id !== chapterId) return undefined;
-  const decisions = await partitionDecisionWork(workspace.database, workspace.partition.journal_partition_id);
-  if (decisions === "open") return undefined;
+  if (await hasStoredDecision(workspace)) return undefined;
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const refused = candidateConflicts(snapshot, base.chapter_id);
   const savedCandidate = new Set(snapshot.groups.flatMap((group) => serverHasCandidateText(group)
@@ -858,8 +847,8 @@ async function lostGroupResult(workspace: EditorWorkspace): Promise<"unknown" | 
  * True when the Journal of the Editor Session has a decision with no known result, also a Withdrawal: only its retry
  * settles it (#2562).
  */
-export const hasStoredDecision = async (workspace: EditorWorkspace): Promise<boolean> =>
-  await partitionDecisionWork(workspace.database, workspace.partition.journal_partition_id) === "open";
+export const hasStoredDecision = (workspace: EditorWorkspace): Promise<boolean> =>
+  partitionHasOpenDecision(workspace.database, workspace.partition.journal_partition_id);
 
 async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   baseUrl, project, chapter, profile, fetchImpl, cryptoImpl, shown, readTree,
@@ -896,7 +885,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     : undefined;
   const journal = stored?.session.base_snapshot;
   const journalBound = stored !== undefined && journal!.snapshot_id !== server?.snapshot_id
-    && journal!.chapter_id === server?.chapter_id && await partitionHasOpenWork(stored).catch(() => false)
+    && journal!.chapter_id === server?.chapter_id && await journalHasOpenWork(stored).catch(() => false)
     && await earlierBaseText(stored, journal!.chapter_id, shown).catch(() => undefined) !== undefined;
   // Such a conflict starts the catch-up also at the same Revision (ADR 0135).
   if (start.kind === "started" && start.active

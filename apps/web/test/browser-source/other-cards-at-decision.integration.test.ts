@@ -372,9 +372,10 @@ it.each(["another tab saved before 接受", "the network lost the answer of an a
   await click("[data-proposal-accept]");
   await held(workspace, ROUTES.accept);
   if (!applied) {
+    const { blocks } = workspace.server.texts[CHAPTER]!;
     workspace.server.editElsewhere(CHAPTER);
     const later = workspace.server.texts[CHAPTER]!;
-    later.blocks = later.blocks!.map((block) => block.manuscript_block_id === SECOND ? { ...block, text: "Second~" } : block);
+    later.blocks = blocks!.map((block) => block.manuscript_block_id === SECOND ? { ...block, text: "Second~" } : block);
     later.body = "Base\nSecond~\nThird";
   }
   workspace.server.hold(P2_READ);

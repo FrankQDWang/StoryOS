@@ -136,7 +136,8 @@ export interface EditorSessionWritingController {
   undoInProgress(): boolean;
   /** False while an Author Undo can have changed the text at the Server, and the page does not have that text. */
   textRests(): boolean;
-  canAcceptInput(hardBoundary: boolean, candidate?: { proposalId: string; operationId: string }): boolean;
+  /** Tells if a candidate takes input. */
+  canAcceptInput(): boolean;
   /** True while the author's text of the Chapter is not settled. The text itself can be the saved one again (#2561). */
   chapterTextWaits(): boolean;
   /** The heads of open Proposals that the next Author Edit of the Chapter names, for the size of an input. */
@@ -340,8 +341,7 @@ export function createEditorSessionWritingController({
   let inputStopped = false;
   let queuedOperations = 0;
   let queue: Promise<void> = Promise.resolve();
-  // The candidate of the latest captured input. It continues before its Journal append completes.
-  let capturedCandidate: string | undefined;
+  let candidateCaptured = false;
   let chapterTextWaits = journal.chapter_text_unsettled === true;
   const held: Captured[] = [];
   // Each Revision of a Proposal that a save of this controller changed, with the Revision after it.
@@ -952,7 +952,7 @@ export function createEditorSessionWritingController({
     const { blocks: base } = workspace.session.base_snapshot.materialized_revision;
     const rests = journal.save_state === "saved" && unjournaled === 0 && pendingIntentCount === 0;
     if (rests ? latest !== String(act) && history!.saves.at(base, latest).cancels(base, act) === undefined
-      : capturedCandidate !== undefined) return undefined;
+      : candidateCaptured) return undefined;
     const blocks = beforeChange(editorParagraphs(state.projection.blocks), change);
     return blocks === undefined ? undefined : { change, blocks };
   };
@@ -978,7 +978,7 @@ export function createEditorSessionWritingController({
       }
       if (HARD_INPUT.includes(origin)) submissionClosed = true;
       const key = candidateKey(edit);
-      capturedCandidate = key;
+      candidateCaptured = key !== undefined;
       if (key === undefined) chapterTextWaits = true;
       if (key !== undefined && "kind" in edit && edit.kind === "candidate_selection") {
         setCandidate(key, [edit.target.revision_id], edit.resultingBody);
@@ -1230,15 +1230,10 @@ export function createEditorSessionWritingController({
     textRests: () => textRests,
     chapterTextWaits: textWaits,
     proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,
-    canAcceptInput(hardBoundary, candidate) {
-      if (stopped || failed || attention || removal === "removed" || hasOpenDecision(journal)) return false;
-      const key = candidate === undefined ? undefined : `${candidate.proposalId}:${candidate.operationId}`;
-      // A record of a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107).
-      if (key !== undefined && textWaits()) return false;
-      // Input in a candidate continues its open group, or it follows the group of another candidate (#2597).
-      if (key !== undefined) return !inputEnded;
-      return !submissionClosed && (!hardBoundary || pendingIntentCount === 0 && unjournaled === 0);
-    },
+    // Input in a candidate continues its open group, or it follows the group of another candidate (#2597). A record of
+    // a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107).
+    canAcceptInput: () => !(stopped || failed || attention || inputEnded || inputStopped || removal === "removed"
+      || hasOpenDecision(journal) || textWaits()),
     endInput() {
       inputEnded = true;
       submissionClosed = true;

@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { focusManuscriptEnd, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { AUTHOR_EDITS, CHALLENGE, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
@@ -227,12 +228,35 @@ it.each([["a load", "Third~"], ["no load", "Third"]])("goes on in the Chapter wi
   await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
   await page("Third");
   server.editElsewhere(CHAPTER);
-  const blocks = server.texts[CHAPTER]!.blocks!.map((block, index) => index === 2 ? { ...block, text: "Third~" } : block);
-  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond\nThird~" };
   if (load === "a load") await workspace.reload(true);
   await page(shows);
   await applyTrustedInput({ operation: "click_block_end", block: 2 });
   await userEvent.keyboard("c");
   await page(`${shows}c`);
   expect(server.texts[CHAPTER]!.body).toBe(`Base\nSecond\n${shows}c`);
+});
+
+// A letter waits for its answer, and the letters after the pause are another group. The author keeps the text of both.
+it("goes on in the Chapter after the author kept two later groups of letters", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  const { server } = workspace;
+  server.holdAnswer(AUTHOR_EDITS);
+  await workspace.typeAtEnd("a");
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await workspace.typeAtEnd("b");
+  // Input after the pause of one Author Edit starts another one.
+  await new Promise((resolve) => { setTimeout(resolve, AUTHOR_EDIT_BATCH_IDLE_MS + 50); });
+  await workspace.typeAtEnd("d");
+  server.reconfirmEdits = true;
+  server.release(AUTHOR_EDITS);
+  await expect.poll(kept, WRITES).toEqual(["Baseabd"]);
+  server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+  const page = (body: string) => expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept()])
+    .toEqual([body, true, "saved", ["Baseabd"]]);
+  await page("Basea");
+  await workspace.typeAtEnd("e");
+  await page("Baseae");
+  await workspace.reload();
+  await page("Baseae");
 });

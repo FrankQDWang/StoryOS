@@ -221,6 +221,22 @@ it("counts the records that follow a group in flight in the input bound, and not
   }
 }, 60_000);
 
+// Issue 2597: an accepted letter shows, and after the input bound the Journal does not take it.
+it("accepts no letter in a candidate after the input bound", async () => {
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false });
+  try {
+    const accepts: boolean[] = [];
+    for (let index = 0, body = "Candidate"; index <= 240; index += 1, body = `${body}x`) {
+      editor.writing.capture(candidateTyped(body, "x"), "typing");
+      accepts.push(editor.writing.canAcceptInput());
+    }
+    expect({ failures: editor.failures.map(String), refused: accepts.indexOf(false) })
+      .toEqual({ failures: ["Error: Manual input queue limit failed"], refused: 240 });
+  } finally {
+    await editor.close();
+  }
+}, 60_000);
+
 /** Types `count` characters at the end of `body` with no pause, and gives the new body. */
 function typeRun(editor: WaitEditor, body: string, count: number, text = "x"): string {
   let current = body;
@@ -418,12 +434,8 @@ it("accepts the first input in a candidate only while no text of the Chapter wai
     new Promise<void>((resolve) => { release.push(resolve); })) as [Promise<void>, Promise<void>];
   const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate,
     secondAuthorEditGate });
-  /** Whether text of the Chapter waits, and what the gate accepts: a letter and a paste in a candidate, a letter in another. */
-  const gate = (writing = editor.writing) => {
-    const first = { proposalId: PROPOSAL, operationId: OPERATION };
-    return [writing.chapterTextWaits(), writing.canAcceptInput(false, first), writing.canAcceptInput(true, first),
-      writing.canAcceptInput(false, { proposalId: OTHER_CHAPTER, operationId: OTHER_CHAPTER })];
-  };
+  /** Whether text of the Chapter waits, and whether a candidate takes input. */
+  const gate = (writing = editor.writing) => [writing.chapterTextWaits(), writing.canAcceptInput()];
   try {
     const gates: Record<string, boolean[]> = { opened: gate() };
     editor.writing.capture(FIRST_APPEND_EDIT, "typing");
@@ -448,9 +460,9 @@ it("accepts the first input in a candidate only while no text of the Chapter wai
     void editor.writing.flush();
     await expect.poll(() => editor.authorEdits.length).toBe(2);
     gates.candidateSent = gate();
-    const none = [true, false, false, false];
-    expect(gates).toEqual({ opened: [false, true, true, true], captured: none, journaled: none, reloaded: none, sent: none,
-      saved: [false, true, true, true], candidate: [false, true, true, true], after: none, candidateSent: none });
+    const none = [true, false];
+    expect(gates).toEqual({ opened: [false, true], captured: none, journaled: none, reloaded: none, sent: none,
+      saved: [false, true], candidate: [false, true], after: none, candidateSent: none });
   } finally {
     for (const end of release) end();
     await editor.close();

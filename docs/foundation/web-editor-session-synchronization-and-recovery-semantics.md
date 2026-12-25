@@ -90,9 +90,10 @@ Chapter that the Server reads now, because another Editor Session wrote. When
 the Journal partition of the stored Session has no open work, the load opens a
 new Editor Session, as a new tab does. The check uses the rule of the working
 set (ADR 0036, ADR 0118). Open work is a record that no closed group covers, a group that
-has no payload collection and is not closed, a decision flight, an unresolved
-Withdrawal, or a retained recovery row. A closed group has no outcome query and
-no reconciliation, and it is one of these:
+has no payload collection and is not closed, a decision flight, or an unresolved
+Withdrawal. A text that the author kept for manual re-entry stops no catch-up,
+and the recovery list shows it with each Session. A closed group has no outcome
+query and no reconciliation, and it is one of these:
 
 - an applied Author Edit;
 - a zero-authority Author Edit with no effect, when the Journal proves that its
@@ -229,9 +230,8 @@ base as before.
 The catch-up does not run when the stored partition has a group that went out
 with no known result, a refused Author Edit, an Author Edit that conflicted for
 another reason, a record in a Proposal candidate that no group revised, a
-decision flight, an unresolved Withdrawal, or a retained recovery row: the
-catch-up cannot know if that work applied, or the work needs its recovery. It
-also does not run when the edits have no Author Edit form, or are more than one
+decision flight, or an unresolved Withdrawal: the catch-up cannot know if that
+work applied, or the work needs its recovery. It also does not run when the edits have no Author Edit form, or are more than one
 Author Edit can have (240 units, or 2,000 normalized primitives in all its
 units, ADR 0136). Such work keeps the stored Editor Session and its recovery
 state.

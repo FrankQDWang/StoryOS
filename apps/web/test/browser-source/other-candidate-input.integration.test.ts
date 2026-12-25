@@ -2,111 +2,153 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
-import { ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, TWO, suggest, useDecisionPage, type Inspect, type Server } from "./decision-page.ts";
-import { receiptOf } from "./decision-page-fake.ts";
-import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
+import { AUTHOR_EDITS, CHALLENGE, asksToStay } from "./chapter-arrival-harness.ts";
+import { FIRST_PART, OTHER_PART, THIRD_PART, TWO, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { CHAPTER } from "./scenario.ts";
 
 // Issue 2597: the save of one candidate does not stop the input in another open candidate.
 useDecisionPage();
 
-const P2 = "018f0000-0000-7001-8000-000000259701";
 const parts = () => [...document.querySelectorAll<HTMLElement>(".block-proposal-text")];
 const texts = () => parts().map((part) => part.textContent);
-
-/** Another open Proposal of the Chapter for the third paragraph, whose candidate the author can edit. */
-function otherProposal(server: Server) {
-  const operation = "018f0000-0000-7001-8000-000000259702";
-  let [text, count] = ["Third new.", 0];
-  const revision = () => `018f0000-0000-7001-8000-00000025978${count}`;
-  const read = server.routes.get(PROPOSAL_READ)!;
-  const listed = [P2, revision()] as [string, string];
-  server.derived.push(listed);
-  server.routes.set(`GET ${P}/proposals/${P2}`, async () => {
-    const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
-    return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, revision_id: revision(), candidate_text: text,
-      operation_id: operation, manuscript_block_id: THIRD,
-      validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(revision()) },
-      operations: [{ ...OTHER_PART, operation_id: operation, manuscript_block_id: THIRD, base_text: "Third", candidate_text: text }] } });
+/** Two parts of one Proposal, and one part of another Proposal. */
+async function open() {
+  const workspace = await openPage({ ...TWO, bundle_policy: "none" }, (server) => {
+    Object.assign(server, { undoEdits: true, keepsOutcomes: true });
+    suggestOther(server);
   });
-  const own = server.candidateEdit!;
-  server.candidateEdit = async (id, primitives) => {
-    if (id !== operation) return own(id, primitives);
-    const before = text;
-    const after = primitives.reduce((now, { from, to, text: put }) => now.slice(0, from) + put + now.slice(to), before);
-    return { before, after, head: revision(), revise: () => {
-      [text, count] = [after, count + 1];
-      listed[1] = revision();
-      return { revision: revision(), back: () => {} };
-    } };
-  };
-}
-type Kind = "another part" | "another Proposal";
-const SECOND_TEXT = { "another part": "Second new.", "another Proposal": "Third new." };
-async function open(kind: Kind) {
-  const workspace = await openWorkspace((server) => {
-    Object.assign(server, { acceptEdits: true, undoEdits: true });
-    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Base\nSecond\nThird", blocks: [[BLOCK, "Base"],
-      [SECOND, "Second"], [THIRD, "Third"]].map(([id, text]) => ({ manuscript_block_id: id!, text: text! })) };
-    suggest(server, kind === "another part" ? { ...TWO, bundle_policy: "none" } : ONE);
-    if (kind === "another Proposal") otherProposal(server);
-  });
-  await expect.poll(texts).toEqual(["First new.", SECOND_TEXT[kind]]);
+  await saves(workspace, ["First new.", "Second new.", "Third new."]);
   return workspace;
 }
-/** The page and the Server have `expected`, also after a reload. */
-async function saves(workspace: Awaited<ReturnType<typeof open>>, expected: string[]) {
-  workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => [texts(), workspace.saveState()]).toEqual([expected, "saved"]);
-  await workspace.reload();
-  await expect.poll(texts).toEqual(expected);
-}
 const typeIn = async (part: number, text: string) => {
+  await expect.poll(() => parts().length).toBe(3);
   await userEvent.click(parts()[part]!);
   await userEvent.keyboard(`{End}${text}`);
 };
+const isHeld = ({ server }: Workspace, name = AUTHOR_EDITS) => expect.poll(() => server.isHeld(name)).toBe(true);
+/** The page gets to the texts `expected`, with each of them saved. */
+const saves = (workspace: Workspace, expected: string[]) => expect.poll(() => [texts(), workspace.saveState(),
+  workspace.shown().editable, workspace.failure()]).toEqual([expected, "saved", true, ""]);
+/** The Server does not give the result of the save back, and the author keeps the text. */
+async function keeps({ server }: Workspace) {
+  await expect.poll(() => document.querySelector("[data-local-recovery-continue]")).not.toBeNull();
+  server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+}
 
-it.each(["another part", "another Proposal"] as const)("shows and saves the letters in %s from the time of the save of the first candidate", async (kind) => {
-  const workspace = await open(kind);
-  workspace.server.hold(AUTHOR_EDITS);
-  await typeIn(0, "a");
-  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
-  await typeIn(1, "bc");
-  expect(texts()).toEqual(["First new.a", `${SECOND_TEXT[kind]}bc`]);
-  await typeIn(0, "d");
-  const all = ["First new.ad", `${SECOND_TEXT[kind]}bc`];
-  expect([texts(), workspace.server.editRequests.length]).toEqual([all, 0]);
-  await saves(workspace, all);
-});
+it.each([["another part", 1, OTHER_PART], ["another Proposal", 2, THIRD_PART]] as const)(
+  "shows and saves the letters in %s from the time of the save of the first candidate", async (_name, part, { operation_id: other }) => {
+    const workspace = await open();
+    const { server } = workspace;
+    const heads = () => [server.lists[CHAPTER], server.derived[0]![1]];
+    const [first, second] = [FIRST_PART.operation_id, other];
+    const before = heads();
+    server.hold(AUTHOR_EDITS);
+    await typeIn(0, "a");
+    await isHeld(workspace);
+    await typeIn(part, "bc");
+    await typeIn(0, "d");
+    const all = ["First new.ad", "Second new.", "Third new."];
+    all[part] += "bc";
+    expect([texts(), server.editRequests.length]).toEqual([all, 0]);
+    server.release(AUTHOR_EDITS);
+    await saves(workspace, all);
+    // Each save names the Revision that the save before it made, in the order of the input.
+    const targets = server.editRequests.map((request) => request.proposal_target as { operation_id: string; revision_id: string });
+    expect(targets.map((target) => target.operation_id)).toEqual([first, second, first]);
+    const own = part === 1 ? targets : [targets[0]!, targets[2]!];
+    expect([own[0]!.revision_id, new Set([...own.map((target) => target.revision_id), heads()[0]]).size]).toEqual([before[0], own.length + 1]);
+    expect(heads()[1] === before[1]).toBe(part === 1);
+    await workspace.reload();
+    await saves(workspace, all);
+  });
 
 it("keeps the letters in the second part over a reload when the save of the first one stops the editor", async () => {
-  const workspace = await open("another part");
+  const workspace = await open();
   workspace.server.hold(CHALLENGE);
   await typeIn(0, "a");
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await isHeld(workspace, CHALLENGE);
   await typeIn(1, "bc");
   workspace.server.refuse.add(CHALLENGE);
   workspace.server.release(CHALLENGE);
   await expect.poll(workspace.footer).toBe("需要处理");
-  expect(texts()).toEqual(["First new.a", "Second new.bc"]);
+  expect(texts()).toEqual(["First new.a", "Second new.bc", "Third new."]);
   await expect.poll(asksToStay).toBe(false);
   workspace.server.refuse.delete(CHALLENGE);
   await workspace.reload();
-  await saves(workspace, ["First new.a", "Second new.bc"]);
+  await saves(workspace, ["First new.a", "Second new.bc", "Third new."]);
 });
 
-it("takes input in a candidate whose earlier text the author kept, after a save of the other candidate", async () => {
-  const workspace = await open("another part");
-  workspace.server.reconfirmEdits = true;
+/** The author kept the text `First new.k`, and then saved the letter `a`. */
+async function savedBesideKeptText(workspace: Workspace) {
+  await keptBefore(workspace);
+  await saves(workspace, ["First new.", "Second new.", "Third new."]);
   await typeIn(0, "a");
-  await expect.poll(() => document.querySelector("[data-local-recovery-continue]")).not.toBeNull();
-  workspace.server.reconfirmEdits = false;
-  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
-  await expect.poll(() => [texts(), workspace.saveState()]).toEqual([["First new.", "Second new."], "saved"]);
-  workspace.server.hold(AUTHOR_EDITS);
-  await typeIn(1, "b");
-  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
-  await typeIn(0, "c");
-  expect(texts()).toEqual(["First new.c", "Second new.b"]);
-  await saves(workspace, ["First new.c", "Second new.b"]);
+  await saves(workspace, ["First new.a", "Second new.", "Third new."]);
+  await workspace.reload();
+  await saves(workspace, ["First new.a", "Second new.", "Third new."]);
+}
+async function keptBefore(workspace: Workspace) {
+  workspace.server.reconfirmEdits = true;
+  await typeIn(0, "k");
+  await keeps(workspace);
+}
+// What came before the letter `n` in the first candidate, with the texts of the page after it. The Journal still has an
+// earlier record of that candidate, and its text is not always the text before the letter.
+const EARLIER: Record<string, readonly [(workspace: Workspace) => Promise<void>, string, string]> = {
+  "the author kept an earlier letter": [keptBefore, "First new.", "Second new."],
+  "another tab changed the candidate": [async (workspace) => {
+    await savedBesideKeptText(workspace);
+    await workspace.server.editCandidateElsewhere(FIRST_PART.operation_id, "X");
+    await workspace.reload();
+  }, "XFirst new.a", "Second new."],
+  "⌘Z after a load took a saved letter back": [async (workspace) => {
+    await savedBesideKeptText(workspace);
+    document.querySelector<HTMLElement>("[data-manuscript-editor]")!.focus();
+    await userEvent.keyboard("{Meta>}z{/Meta}");
+  }, "First new.", "Second new."],
+  "the author kept letters from before and after a letter in another part": [async (workspace) => {
+    const { server } = workspace;
+    server.holdAnswer(AUTHOR_EDITS);
+    await typeIn(0, "a");
+    await isHeld(workspace);
+    for (const [part, letter] of [[0, "b"], [1, "c"], [0, "d"]] as const) await typeIn(part, letter);
+    server.reconfirmEdits = true;
+    server.release(AUTHOR_EDITS);
+    await keeps(workspace);
+  }, "First new.a", "Second new."],
+  "a load came between the save of another part and that of an earlier letter": [async (workspace) => {
+    const { server } = workspace;
+    server.hold(AUTHOR_EDITS);
+    await typeIn(1, "p");
+    await isHeld(workspace);
+    await typeIn(0, "a");
+    server.hold(CHALLENGE);
+    server.release(AUTHOR_EDITS);
+    await isHeld(workspace, CHALLENGE);
+    await workspace.reload();
+    server.holdAnswer(AUTHOR_EDITS);
+    server.release(CHALLENGE);
+    await isHeld(workspace);
+  }, "First new.a", "Second new.p"],
+};
+it.each(Object.keys(EARLIER))("takes and saves a letter in a candidate during a save after %s", async (name) => {
+  const workspace = await open();
+  const { server } = workspace;
+  const [earlier, first, second] = EARLIER[name]!;
+  await earlier(workspace);
+  await expect.poll(texts).toEqual([first, second, "Third new."]);
+  if (!server.isHeld(AUTHOR_EDITS)) {
+    await saves(workspace, [first, second, "Third new."]);
+    server.hold(AUTHOR_EDITS);
+    await typeIn(2, "f");
+    await isHeld(workspace);
+  }
+  const all = [`${first}n`, second, texts()[2]!];
+  await typeIn(0, "n");
+  expect(texts()).toEqual(all);
+  server.release(AUTHOR_EDITS);
+  await saves(workspace, all);
+  await workspace.reload();
+  await saves(workspace, all);
 });

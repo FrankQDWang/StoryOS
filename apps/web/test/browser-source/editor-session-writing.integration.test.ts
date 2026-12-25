@@ -132,7 +132,7 @@ it("journals candidate input typed during its own edit and a Challenge wait agai
     await session.waitTimer(250);
     session.fire(250);
     await session.waitTimer(7_000);
-    expect(session.writing.canAcceptInput(false, { proposalId: PROPOSAL, operationId: OPERATION })).toBe(true);
+    expect(session.writing.canAcceptInput()).toBe(true);
     session.tick(10);
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", " More"), "typing");
     session.fire(7_000);
@@ -320,7 +320,7 @@ it("accepts typing in a candidate right after a paste in it, before the Journal 
   try {
     const candidate = { proposalId: PROPOSAL, operationId: OPERATION };
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", " pasted"), "paste");
-    expect(session.writing.canAcceptInput(false, candidate)).toBe(true);
+    expect(session.writing.canAcceptInput()).toBe(true);
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate pasted", "!"), "typing");
     await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
     await session.waitTimer(250);
@@ -354,7 +354,7 @@ it("keeps candidate input of the request in the Journal and does not send it aft
       saveState: session.writing.snapshot().projection.save_state, held: session.writing.hasIncompleteInput(),
       records: records.length, unsent: records.filter((record) => !groups.some((group) =>
         (group.ordered_coverage ?? []).some((item) => item.local_intent_sequence === record.local_intent_sequence))).length, candidate: session.candidate()?.text,
-      accepts: session.writing.canAcceptInput(false, { proposalId: PROPOSAL, operationId: OPERATION }) })
+      accepts: session.writing.canAcceptInput() })
       .toEqual({ requests: 1, failures: ["Error: Author Edit requires attention"], saveState: "needs_attention",
         held: false, records: 2, unsent: 1, candidate: "Candidate!?", accepts: false });
   } finally {
