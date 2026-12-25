@@ -59,13 +59,15 @@ type Options = {
   create?: "admitted" | "refused";
   /** The read of the Run fails after it settled. */
   runReadFails?: boolean;
+  /** The first read of the Run after it settled waits for this promise, and fails when it gives false. */
+  runReadHeld?: Promise<boolean>;
   /** The draft of an earlier page stays, as at a reload. */
   keepDraft?: boolean;
   context?: Partial<AssistantContext>;
 };
 
 async function openPanel({ active = false, steer: firstSteer = "retained", later = [], create = "admitted", context = {},
-  steerHeld, runReadFails = false, keepDraft = false }: Options = {}) {
+  steerHeld, runReadFails = false, runReadHeld, keepDraft = false }: Options = {}) {
   // The draft of an earlier test stays in the memory of the module.
   if (!keepDraft) clearDraftReferences(scope, draftEntries(scope).map((item) => item.key));
   if (active) {
@@ -75,6 +77,7 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
   }
   let settled = false;
   let held = steerHeld;
+  let heldRead = runReadHeld;
   let assistance: Promise<void> | undefined;
   const commands: { route: string; body: Record<string, unknown> }[] = [];
   const watch = runWatchFake();
@@ -103,6 +106,11 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
     const run = [RUN, NEXT_RUN, OTHER_RUN].find((id) => request === `GET ${PREFIX}/agent-runs/${id}/research-sources`);
     if (run !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: run, snapshots: [],
       gaps: [], unknown_calls: [] });
+    if (request === `GET ${PREFIX}/agent-runs/${RUN}` && heldRead !== undefined && settled) {
+      const first = heldRead;
+      heldRead = undefined;
+      if (!await first) return jsonResponse({ code: "internal_error" }, 500);
+    }
     if (request === `GET ${PREFIX}/agent-runs/${RUN}` && runReadFails && settled) {
       return jsonResponse({ code: "internal_error" }, 500);
     }
@@ -640,3 +648,27 @@ it.each([
     await panel.close();
   }
 });
+
+// The answer is stored, and the read of the Run after it is open. The first view keeps the message until its last step.
+it.each([["the card", true], ["the card", false], ["the composer", true], ["the composer", false]] as const)(
+  "has a conflicted steering input of %s one time in the next view when the view changes during the read of the Run, "
+  + "and that read passes: %s", async (source, passes) => {
+    let answerRead = (_passes: boolean) => {};
+    const panel = await openPanel({ active: true, steer: "conflicted",
+      runReadHeld: new Promise<boolean>((resolve) => { answerRead = resolve; }) });
+    try {
+      await panel.type(source === "the card" ? DRAFT : STEERING);
+      if (source === "the card") await panel.send(CARD);
+      else await act(async () => { panel.host.querySelector("form")!.requestSubmit(); });
+      await panel.settle();
+      await panel.nextView();
+      const composer = source === "the card" ? ENDED : STEERING;
+      const next = { composer: panel.field().value, status: panel.status() };
+      answerRead(passes);
+      await panel.settle();
+      expect({ next, composer: panel.field().value, status: panel.status(), sent: panel.sent().map((item) => item.route) })
+        .toEqual({ next: { composer, status: UNSENT }, composer, status: UNSENT, sent: ["steering-inputs"] });
+    } finally {
+      await panel.close();
+    }
+  });
