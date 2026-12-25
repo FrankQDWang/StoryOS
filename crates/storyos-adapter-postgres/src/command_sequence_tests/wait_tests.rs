@@ -15,7 +15,7 @@ use crate::statement_cache::waits::counted;
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_set_current_chapter_on_a_warm_connection_waits_15_times() {
+async fn a_set_current_chapter_on_a_warm_connection_waits_13_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, _admin) = stores().await;
     // The first command prepares each statement on the connection.
@@ -29,7 +29,7 @@ async fn a_set_current_chapter_on_a_warm_connection_waits_15_times() {
     let (settled, waits) = counted(store.set_current_chapter(&call.envelope, &call.input)).await;
 
     settled.unwrap();
-    assert_eq!(waits, 15);
+    assert_eq!(waits, 13);
 }
 
 /// The fence state, the use of the Command Challenge, and the Project row of `call`.
