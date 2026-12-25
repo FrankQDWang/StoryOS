@@ -22,9 +22,15 @@ async function open() {
   return workspace;
 }
 const typeIn = async (part: number, text: string) => {
-  await expect.poll(() => parts().length).toBe(3);
-  await userEvent.click(parts()[part]!);
-  await userEvent.keyboard(`{End}${text}`);
+  const editor = () => document.querySelector<HTMLElement>("[data-manuscript-editor]");
+  await expect.poll(() => [parts().length, editor()?.isContentEditable]).toEqual([3, true]);
+  // The caret goes there with no click: the editor takes fast clicks at one place as a double click, which selects text.
+  editor()!.focus();
+  getSelection()!.selectAllChildren(parts()[part]!);
+  getSelection()!.collapseToEnd();
+  // The editor gets the event of the new selection before the next frame, and a key goes to the selection that it has.
+  await frames(2);
+  await userEvent.keyboard(text);
 };
 const isHeld = ({ server }: Workspace, name = AUTHOR_EDITS) => expect.poll(() => server.isHeld(name)).toBe(true);
 /** The page gets to the texts `expected`, with each of them saved. */
