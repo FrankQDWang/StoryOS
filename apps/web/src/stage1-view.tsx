@@ -757,28 +757,32 @@ function ProjectEditorView({
   // read-only. It lets the captured input enter the Journal and the submission in flight settle, and closes the
   // controller before the reopen. The close abandons an Author Undo, so the Undo is not sent after the reopen. The
   // reopen uses `chapter`, or else the read of a front check in flight. When the reopen keeps the Chapter and opens
-  // nothing, the editor stays read-only with its text, and the next return to the front reads the Chapter and opens
+  // nothing, or no place takes its input, the editor stays read-only with its text, and the next return to the front reads the Chapter and opens
   // again (`keptRef`).
   const catchingUpRef = useRef(false);
   const [catchingUp, setCatchingUp] = useState(false);
   const frontReadRef = useRef<Promise<GetChapterResponse | undefined>>(undefined);
   const keptRef = useRef<ShownText>(undefined);
+  const shownPlacedRef = useRef(false);
   const undoSentenceRef = useRef<string>(undefined);
   undoSentenceRef.current = switchRecovery === AUTHOR_UNDO_UNCHANGED_MESSAGE ? switchRecovery : undefined;
   const reopenWith = async (shown: ShownText, read: GetChapterResponse | undefined,
     keepChapter?: true) => {
     const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, shown, chapter: read,
       keepChapter });
-    if (next.kind === "chapter-kept") keptRef.current = shown;
-    else {
+    // An open that did not take the text of the page leaves the input that is in no Journal to the recovery list. When
+    // the list does not take it either, the page is its only place, so the page stays.
+    const placed = shownPlacedRef.current || next.kind === "chapter-kept" || writing === undefined || await writing.writeInputToList();
+    if (next.kind === "chapter-kept" || !placed) {
+      keptRef.current = shown;
+      if (!placed) setSaveState("needs_attention");
+    } else {
       // The new editor of the same Chapter selects a place that this editor did not select, on the later Revision.
       const unselected = unselectedPlaceRef.current;
       if (next.kind === "project-ready" && unselected?.chapterId === next.chapter.chapter.chapter_id) {
         placeStore.current = unselected;
       }
       sentenceStore.current = undoSentenceRef.current;
-      // The Journal keeps the other text of a page that did not open.
-      if (next.kind !== "project-ready" || next.editor.kind !== "editor-ready") await writing?.keepMemory();
       // The input of this editor part ended, so a new one starts, also when the base did not move (#2562).
       onReopenedAnew(next);
     }
@@ -794,7 +798,8 @@ function ProjectEditorView({
       flushSync(() => { setCatchingUp(true); });
       await writing.whenIdle();
       const read = chapter ?? await front;
-      const shown = { blocks: writing.snapshot().projection.blocks, candidates: writing.candidatesInMemory() };
+      const shown = { blocks: writing.snapshot().projection.blocks, candidates: writing.candidatesInMemory(),
+        onPlaced: () => { shownPlacedRef.current = true; } };
       writing.close();
       await reopenWith(shown, read, keepChapter);
     })();
@@ -1501,14 +1506,14 @@ function ProjectEditorView({
   // The sentence of an Author Undo shows from its start to its end (ADR 0123).
   // The stop of the input bound is only this value, so its end changes no other stop of the editor.
   const inputStopped = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().inputStopped === true);
-  const memoryKept = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().memoryKept);
+  const listWrites = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().listWrites);
   const alert = inputStopped ? INPUT_BOUND_STOP_MESSAGE : switchRecovery ?? proposalNotice;
   const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
     if (!hasArrivalInput && writing === undefined) return;
     const prompt = (event: BeforeUnloadEvent) => {
       // An append ends without a render, so the listener reads the controller at the event.
-      if (!hasArrivalInput && writing?.hasUnjournaledInput() !== true) return;
+      if (!hasArrivalInput && writing?.hasInputOnlyOnPage() !== true) return;
       event.preventDefault();
       event.returnValue = "";
     };
@@ -1723,14 +1728,17 @@ function ProjectEditorView({
         workspace={state.editor}
         // The input from before the stop comes into the Journal after it, each with its projection (#2566).
         refreshKey={pending?.requires_local_reconfirmation === true ? pending : null}
-        memoryKept={memoryKept}
-        inputWritten={async () => { await writing?.whenIdle(); }}
+        listWrites={listWrites}
+        inputWritten={async () => {
+          await writing?.whenIdle();
+          if (await writing?.writeInputToList() === false) throw new Error("The input is only on the page");
+        }}
         onContinue={async () => {
           const next = await openControlledProject({ baseUrl,
             projectId: state.project.project.project_id, fetchImpl, cryptoImpl });
           onReopenedAnew(next);
         }}
-      /> : null}
+      /> : <StoredRecoveryPanel scope={state.project.project_scope} cryptoImpl={cryptoImpl} />}
     </>
   );
 }

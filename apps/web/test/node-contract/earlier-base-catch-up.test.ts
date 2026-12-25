@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { blocksOnCurrent, candidateConflicts, keepCandidateText, namedBlockIds, stepsOnCurrent }
+import { blocksOnCurrent, candidateConflicts, changedRuns, keepCandidateText, namedBlockIds, stepsOnCurrent }
   from "../../src/earlier-base-catch-up.ts";
 import { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, CHAPTER_STORED_MAX_BYTES, authorEditUnitOf, catchUpLimit, chapterBound }
   from "../../src/author-edit-limit.ts";
@@ -284,4 +284,14 @@ test("only an open Chapter edit group of the Chapter that an open candidate stop
   assert.deepEqual({ open: open({}), removed: open({ [CHAPTER]: 7 }), named: namedBlockIds([refused, groups[6]!]),
     collected: namedBlockIds([{ ...refused, payload_collection: { kind: "collected", collection_fence_id: id("e12") } }]),
   }, { open: ["group-1", "group-7"], removed: [], named: new Set([A, C]), collected: undefined });
+});
+
+test("a run has the adjacent paragraphs with other text, and a run with no text is no run", () => {
+  const base = [block(A, "雨夜。"), block(B, "渡口。"), block(C, "灯。")];
+  const runs = (...shown: ManuscriptParagraph[]) => changedRuns(base, shown).map(({ text }) => text);
+  assert.deepEqual(runs(block(A, "雨夜，风起。"), block(B, "渡口无人。"), block(C, "灯。")), ["雨夜，风起。\n渡口无人。"]);
+  assert.deepEqual(runs(block(A, "雨。"), block(B, "渡口。"), block(C, "灯灭了。")), ["雨。", "灯灭了。"]);
+  assert.deepEqual(runs(...base, block(ADDED, "")), []);
+  assert.deepEqual(runs(block(A, "雨夜。"), block(B, ""), block(C, "灯。")), []);
+  assert.deepEqual(runs(block(A, "雨夜。"), block(C, "灯。")), []);
 });

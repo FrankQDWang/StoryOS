@@ -871,6 +871,8 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   let text: LeavingText | undefined;
   // The text that the copy to the new Editor Session does not send (ADR 0135, ADR 0158).
   let kept: LeavingText["kept"] = [];
+  // `text` or `kept` has the text of `shown`.
+  let usesShown = false;
   let atDecision = false;
   const mintId = () => uuidV7(cryptoImpl);
   // ADR 0107: another Editor Session can write, so the stored Session can have an earlier base than the Chapter read.
@@ -905,6 +907,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
         text = await earlierBaseText(stored, chapter.chapter.chapter_id, shown);
         if (text !== undefined) {
           start = { ...start, active: null };
+          usesShown = true;
           kept = text.kept;
         } else if (stored.session.base_snapshot.chapter_id === chapter.chapter.chapter_id
           && ((atDecision = await hasStoredDecision(stored)) || await lostGroupResult(stored) !== undefined)) {
@@ -920,6 +923,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
           const own = await earlierBaseText(stored, stored.session.base_snapshot.chapter_id, shown);
           if (own !== undefined && paragraphsEqual(own.shown, own.base) && (leaves || !own.unsent)) {
             start = { ...start, active: null };
+            usesShown = true;
             kept = own.kept;
           }
         }
@@ -1031,6 +1035,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     if (replaced) {
       const to = { editor_session_id: sessionId, journal_partition_id: partition.journal_partition_id };
       await endSessionCopy(database, stored!.partition.journal_partition_id, to, kept);
+      if (usesShown) shown?.onPlaced?.();
       await recordSessionTransfer(database, stored!.partition.editor_session_id, to);
     }
     if (!isProjectDeleted(scope.project_id)) {

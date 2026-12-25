@@ -1,8 +1,9 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
+import { earlierJournalKey, unsavedText } from "../../src/local-recovery-record.ts";
 import { INPUT_BOUND_STOP_MESSAGE } from "../../src/stage1-view.tsx";
 import { applyImeComposition } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
@@ -104,9 +105,9 @@ it.each([["the Server refuses the save", "StoryOS command failed with HTTP 422"]
     if (end.startsWith("the Server")) workspace.server.challengeAnswer = refusedChallenge;
     else journalFaults.snapshotRead = true;
     workspace.server.refuse.delete(CHALLENGE);
-    await expect.poll(() => page(workspace), { timeout: 10_000 })
-      .toEqual([`Base${letters(0, LIMIT + 241)}`, false, "needs_attention", undefined, false, failure]);
-    expect(rows()).toEqual([[TEXT, `Base${letters(0, LIMIT + 241)}`]]);
+    const body = `Base${letters(0, LIMIT + 241)}`;
+    await expect.poll(() => [...page(workspace), rows()], { timeout: 10_000 })
+      .toEqual([body, false, "needs_attention", undefined, false, failure, [[TEXT, body]]]);
   }, 60_000);
 
 it("stays stopped after the end of the input bound when a refused Activity read also stopped the editor", async () => {
@@ -241,13 +242,13 @@ it("puts a letter that comes after the stop, and that the page does not show, in
     void editor.writing.flush();
     for (const letter of letters(0, LIMIT)) type(letter);
     release();
-    await expect.poll(() => [editor.failures.length, editor.writing.hasUnjournaledInput()]).toEqual([1, false]);
+    await expect.poll(() => [editor.failures.length, editor.writing.hasInputOnlyOnPage()]).toEqual([1, false]);
     expect(await list()).toEqual([body]);
     const shown = body;
     type("Z");
-    expect([editor.writing.snapshot().projection.body, editor.writing.hasUnjournaledInput()]).toEqual([shown, true]);
+    expect([editor.writing.snapshot().projection.body, editor.writing.hasInputOnlyOnPage()]).toEqual([shown, true]);
     await editor.writing.whenIdle();
-    expect([await list(), editor.writing.hasUnjournaledInput()]).toEqual([[`${shown}Z`], false]);
+    expect([await list(), editor.writing.hasInputOnlyOnPage()]).toEqual([[`${shown}Z`], false]);
   } finally {
     release();
     await editor.close();
@@ -322,3 +323,153 @@ it.each([["takes the rows", false], ["does not commit", true]])("tells the autho
     Object.assign(IDBObjectStore.prototype, { add, put });
   }
 });
+
+const REMOVED = "正文修改 · 所在章节已被删除";
+/** While the function gives true for its key, each write of a metadata row does not commit. */
+function rowsFail(matches: (key: string) => boolean) {
+  const { put } = IDBObjectStore.prototype;
+  const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, value: unknown, ...key) {
+    const request = put.call(this, value, ...key);
+    if (this.name === "metadata" && matches((value as { key: string }).key)) this.transaction.abort();
+    return request;
+  });
+  onTestFinished(() => { spy.mockRestore(); });
+  return () => { spy.mockRestore(); };
+}
+const inMemoryRow = (key: string) => key.startsWith("local_retained_recovery:memory:");
+
+it.each(["fails", "leaves the text"])("keeps the page and its question when no place takes the input in memory, and the open of the page %s", async (end) => {
+  const workspace = await openFull();
+  await type(workspace, "xy");
+  const { server } = workspace;
+  const writes = rowsFail(inMemoryRow);
+  const whole = `${inTheJournal}xy`;
+  server.editConflict = "proposal_head_present";
+  if (end === "fails") server.refuse.add(`GET ${P}`);
+  // The Journal does not read during the open, so the open cannot take the text.
+  else server.holdAnswer(AUTHOR_EDITS);
+  server.refuse.delete(CHALLENGE);
+  if (end !== "fails") {
+    await expect.poll(() => server.isHeld(AUTHOR_EDITS), { timeout: 5_000 }).toBe(true);
+    server.hold(`GET ${P}`);
+    server.release(AUTHOR_EDITS);
+    await expect.poll(() => server.isHeld(`GET ${P}`), { timeout: 5_000 }).toBe(true);
+    journalFaults.snapshotRead = true;
+    server.release(`GET ${P}`);
+  }
+  await expect.poll(() => page(workspace).slice(0, 5), { timeout: 10_000 }).toEqual([whole, false, "needs_attention", undefined, true]);
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  expect([...page(workspace).slice(0, 5), rows()]).toEqual([whole, false, "needs_attention", undefined, true, []]);
+  // The next return to the tab opens the page again.
+  writes();
+  journalFaults.snapshotRead = false;
+  server.refuse.delete(`GET ${P}`);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => [workspace.shown().editable, asksToStay(), rows().map(([, text]) => text)], { timeout: 10_000 })
+    .toEqual([true, false, [whole]]);
+}, 60_000);
+
+it.each(["before", "after"])("puts the input in memory into one row when the editor of the new page does not open: the Journal does not read %s the copy", async (when) => {
+  const workspace = await openFull();
+  await type(workspace, "xy");
+  const { server } = workspace;
+  server.editConflict = "proposal_head_present";
+  server.holdAnswer(AUTHOR_EDITS);
+  server.refuse.delete(CHALLENGE);
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS), { timeout: 5_000 }).toBe(true);
+  server.hold(`GET ${P}`);
+  server.release(AUTHOR_EDITS);
+  await expect.poll(() => server.isHeld(`GET ${P}`), { timeout: 5_000 }).toBe(true);
+  if (when === "before") journalFaults.snapshotRead = true;
+  else {
+    const { put } = IDBObjectStore.prototype;
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, value: unknown, ...key) {
+      if ((value as { value?: { by?: string } }).value?.by === "left") journalFaults.snapshotRead = true;
+      return put.call(this, value, ...key);
+    });
+    onTestFinished(() => { spy.mockRestore(); });
+  }
+  server.release(`GET ${P}`);
+  await expect.poll(() => [workspace.shown().editable, asksToStay(), rows().map(([, text]) => text)], { timeout: 10_000 })
+    .toEqual([false, false, [`${inTheJournal}xy`]]);
+}, 60_000);
+
+it("does not go on after a save that needs a reconfirmation while no place takes the input in memory", async () => {
+  const workspace = await openFull();
+  await type(workspace, "xy");
+  const writes = rowsFail(inMemoryRow);
+  workspace.server.reconfirmEdits = true;
+  workspace.server.refuse.delete(CHALLENGE);
+  const goOn = () => document.querySelector<HTMLButtonElement>("[data-local-recovery-continue]");
+  await expect.poll(() => goOn() !== null, { timeout: 10_000 }).toBe(true);
+  await userEvent.click(goOn()!);
+  await expect.poll(() => document.querySelector("[data-local-recovery]")?.textContent).toContain("无法继续编辑，恢复内容仍保留");
+  expect([...page(workspace).slice(0, 3), asksToStay()]).toEqual([`${inTheJournal}xy`, false, "needs_attention", true]);
+  writes();
+  await userEvent.click(goOn()!);
+  await expect.poll(() => [workspace.shown().editable, asksToStay(), rows().map(([, text]) => text)])
+    .toEqual([true, false, expect.arrayContaining([`${inTheJournal}xy`])]);
+}, 60_000);
+
+it.each([["works", [[REMOVED, `${inTheJournal}xy`]]], ["fails", [[TEXT, inTheJournal], [TEXT, `${inTheJournal}xy`]]]])("puts the input in memory into one row when another tab deleted the only Chapter, and the closure of its work %s", async (closure, list) => {
+  const workspace = await openFull();
+  await type(workspace, "xy");
+  const { server } = workspace;
+  if (closure === "fails") rowsFail((key) => key.includes(":removed_chapter:"));
+  for (const id of Object.keys(server.texts).sort((id) => id === CHAPTER ? 1 : -1)) server.deleteElsewhere(id);
+  server.refuse.delete(CHALLENGE);
+  await expect.poll(() => [document.querySelector(".no-chapter-line") !== null, asksToStay(), rows()], { timeout: 10_000 })
+    .toEqual([true, false, list]);
+}, 60_000);
+
+it("shows the rows of the input in memory after a load at which the Journal does not read", async () => {
+  const workspace = await openFull();
+  await type(workspace, "xy");
+  journalFaults.snapshotRead = true;
+  workspace.server.refuse.delete(CHALLENGE);
+  const list = [[TEXT, `${inTheJournal}xy`]];
+  await expect.poll(rows, { timeout: 10_000 }).toEqual(list);
+  await workspace.reload();
+  journalFaults.snapshotRead = true;
+  await expect.poll(() => [document.querySelector(".manuscript-editor") === null || !workspace.shown().editable, rows()]).toEqual([true, list]);
+}, 60_000);
+
+it("shows the rows after the first page when the Journal does not read", async () => {
+  const workspace = await openFull();
+  const { database, partition } = workspace.workspace();
+  const metadata = database.transaction("metadata", "readwrite").objectStore("metadata");
+  for (let index = 0; index < 20; index += 1) {
+    // The rows of a closed tab.
+    const value = { ...unsavedText({ ...partition, journal_partition_id: "0-closed-tab" }, `old ${index}`), journal_submission_group_id: `group-${10 + index}` };
+    metadata.put({ key: earlierJournalKey(value), value });
+  }
+  await type(workspace, "xy");
+  journalFaults.snapshotRead = true;
+  workspace.server.refuse.delete(CHALLENGE);
+  const list = document.querySelector.bind(document);
+  const press = (name: string) => userEvent.click([...list("[data-local-recovery]")!.querySelectorAll("button")].find((item) => item.textContent === name)!);
+  await expect.poll(() => rows().length, { timeout: 10_000 }).toBe(20);
+  await press("更多恢复内容");
+  await expect.poll(rows).toEqual([[TEXT, `${inTheJournal}xy`]]);
+  await press("返回恢复内容首页");
+  await expect.poll(() => rows().length).toBe(20);
+  expect(list("[data-local-recovery] [role=alert]")).toBeNull();
+}, 60_000);
+
+it("puts two adjacent changed paragraphs into one row", async () => {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
+  workspace.server.refuse.add(CHALLENGE);
+  await type(workspace, "a");
+  await userEvent.keyboard("{Enter}");
+  await type(workspace, letters(0, LIMIT - 2));
+  await expect.poll(() => records(workspace)).toBe(LIMIT);
+  // In memory: letters in the two paragraphs.
+  await type(workspace, "Z");
+  await userEvent.keyboard("{ArrowUp}{End}Y");
+  await expect.poll(asksToStay).toBe(true);
+  workspace.server.challengeAnswer = refusedChallenge;
+  workspace.server.refuse.delete(CHALLENGE);
+  await expect.poll(() => [rows().length, asksToStay()], { timeout: 10_000 }).toEqual([1, false]);
+  expect(rows()[0]![1]).toContain(`${letters(0, LIMIT - 2)}Z`);
+  expect(rows()[0]![1]!.split("\n")[0]).toContain("Y");
+}, 60_000);

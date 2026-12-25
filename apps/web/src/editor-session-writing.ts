@@ -24,8 +24,8 @@ import type {
   ShownText,
 } from "./editor-types.ts";
 import { flattenChapterBody, type ManuscriptParagraph } from "./manuscript-doc.ts";
-import { keepMemory } from "./memory-recovery.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
+import { writeRowsOfUnwrittenInput } from "./unwritten-input-rows.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { beforeChange, type DecidedChange } from "./undone-decision.ts";
@@ -56,8 +56,8 @@ interface EditorWritingSnapshot {
    * itself when the Journal has all input (ADR 0159).
    */
   readonly inputStopped: boolean;
-  /** The count of captured inputs at the last write of the input in memory into the recovery list. */
-  readonly memoryKept: number;
+  /** Counts the writes of input that is not in the Journal into the recovery list, so a view can read the list again. */
+  readonly listWrites: number;
   /**
    * The cards of the Acceptance or the Rejection that the page shows as taken back, until its Author Undo and the reads
    * of its result end. Until it is `answered`, the editor takes no input. Only an Acceptance changed the text (`text`).
@@ -138,14 +138,19 @@ export interface EditorSessionWritingController {
   decisionUnconfirmed(): void;
   /** True during an IME composition, and while captured input waits outside the Journal. */
   hasIncompleteInput(): boolean;
-  /** True while a captured input is only in memory: not in the Journal, and not in the recovery list. */
+  /** True while a captured input is not in the Journal. */
   hasUnjournaledInput(): boolean;
+  /** True while a captured input is only on the page: not in the Journal, and not in the recovery list. */
+  hasInputOnlyOnPage(): boolean;
   /** True from the first try of a save that gets no answer to its answer. An action of the author tries again at once (ADR 0159). */
   waitsForAnswer(): boolean;
   /** The text of each candidate with input that waits in memory, by `proposal:operation`. */
   candidatesInMemory(): ShownText["candidates"];
-  /** Puts the input in memory into the recovery list, also after the close. A write that fails changes nothing. */
-  keepMemory(): Promise<void>;
+  /**
+   * Writes the input that is only on the page into the recovery list, also after the close. False when the write failed:
+   * the page then still has the only copy.
+   */
+  writeInputToList(): Promise<boolean>;
   /** The wait for the answer of an Author Undo that the page already shows. `undefined` with none. */
   undoAnswer(): Promise<void> | undefined;
   /** True from the start of an Author Undo to its end. A closed editor abandons it. */
@@ -178,9 +183,7 @@ export interface FreePlaces {
 }
 
 /** An undo or a redo of the page, or the record with no change that takes a letter and its deletion back (ADR 0150). */
-type Captured = { edit: CapturedEdit; origin: InputOrigin; createdAt: string; mark?: InputMark | undefined;
-  /** The text of the Chapter with this input. */
-  blocks?: readonly ManuscriptParagraph[] | undefined };
+type Captured = { edit: CapturedEdit; origin: InputOrigin; createdAt: string; mark?: InputMark | undefined };
 
 /** The Server reports that Author Undo is unavailable and changed nothing. The editor stays writable. */
 export class AuthorUndoUnavailableError extends Error {
@@ -293,8 +296,11 @@ export function createEditorSessionWritingController({
   let submissionClosed = pendingIntentCount > 0;
   // For each unsettled record of the Journal, the input of this controller that made it.
   let recorded: (Pick<Captured, "edit" | "mark"> | undefined)[] = Array.from({ length: pendingIntentCount });
-  // Captured input that is not in the Journal yet.
-  let unjournaled = 0;
+  // Captured input that is not in the Journal yet, in its order. The turn of the first `due` ones came, and they wait.
+  const unwritten: Captured[] = [];
+  let due = 0;
+  // The text of the Chapter with its last input, which the page does not show when the input comes after a stop.
+  let typedBlocks: readonly ManuscriptParagraph[] | undefined;
   // The records that this controller put into the Journal.
   let appendedTotal = 0;
   let captured = 0;
@@ -334,15 +340,14 @@ export function createEditorSessionWritingController({
   let queue: Promise<void> = Promise.resolve();
   let candidateCaptured = false;
   let chapterTextWaits = journal.chapter_text_unsettled === true;
-  const held: Captured[] = [];
-  // Each captured input that is not in the Journal, also when the controller failed before its append.
-  const memory = new Set<Captured>();
+  // The count of captured inputs at the last write into the recovery list.
+  let listed = 0;
   const editorPartId = uuidV7(cryptoImpl);
   // Each Revision of a Proposal that a save of this controller changed, with the Revision after it.
   const successors = new Map<string, string>();
   const listeners = new Set<() => void>();
   let state: EditorWritingSnapshot = { projection: journal, local: false, candidates: new Map(), settlements: 0,
-    undoing: false, inputStopped: false, memoryKept: 0, textsGiven: 0 };
+    undoing: false, inputStopped: false, listWrites: 0, textsGiven: 0 };
   // The Undo whose state shows. The late end of an abandoned Undo does not end the state of a later Undo.
   let undoingOwner: (() => void) | undefined;
   // While it waits, the page shows the text from after an Author Undo that the Server did not answer yet, and the editor
@@ -391,9 +396,9 @@ export function createEditorSessionWritingController({
 
   const install = (projection: PendingEditProjection, settled = false): void => {
     journal = projection;
-    if (unjournaled === 0) chapterTextWaits = projection.chapter_text_unsettled === true;
+    if (unwritten.length === 0) chapterTextWaits = projection.chapter_text_unsettled === true;
     installs += 1;
-    const local = unjournaled > 0 || undoAnswer !== undefined;
+    const local = unwritten.length > 0 || undoAnswer !== undefined;
     const needsAttention = !earlierBase && (attention || state.inputStopped || projection.save_state === "needs_attention");
     // Newer captured input stays visible over an older Journal projection. A record after the stop does not hide it.
     publish({
@@ -434,7 +439,7 @@ export function createEditorSessionWritingController({
     if (!failed && !stopped) onFailure(error);
     failed = true;
     submissionClosed = true;
-    void keepLater();
+    void listAfterQueue();
   };
 
   const cancelWait = (): void => {
@@ -453,21 +458,29 @@ export function createEditorSessionWritingController({
     if (state.inputStopped) publish({ inputStopped: false });
   };
 
-  /** The text of each candidate with input in memory. */
-  const candidatesInMemory = (): ShownText["candidates"] => new Map([...memory].flatMap(({ edit }) => {
+  /** The text of each candidate with input that is not in the Journal. */
+  const candidatesInMemory = (): ShownText["candidates"] => new Map(unwritten.flatMap(({ edit }) => {
     const candidate = inCandidate(edit);
     return candidate === undefined ? [] : [[targetKey(candidate.target), candidate.resultingBody]];
   }));
 
-  /** When no save goes again, the Journal can have no room for the input in memory, so it goes into the recovery list (ADR 0159). */
-  const keepInMemory = async (): Promise<void> => {
-    if (unjournaled === 0 || state.memoryKept === captured) return;
-    const kept = captured;
-    const last = [...memory].filter(({ edit }) => candidateKey(edit) === undefined).at(-1);
-    await keepMemory(workspace, editorPartId, { candidates: candidatesInMemory(),
-      blocks: last && (last.blocks ?? state.projection.blocks) }).then(() => publish({ memoryKept: kept }), () => {});
+  const hasInputOnlyOnPage = () => unwritten.length > 0 && listed !== captured;
+  /** When no save goes again, the Journal can have no room for more input, so the input goes into the recovery list (ADR 0159). */
+  const writeInputToList = async (): Promise<boolean> => {
+    if (!hasInputOnlyOnPage()) return true;
+    const through = captured;
+    const inChapter = unwritten.some(({ edit }) => candidateKey(edit) === undefined);
+    try {
+      await writeRowsOfUnwrittenInput(workspace, editorPartId, { candidates: candidatesInMemory(),
+        blocks: inChapter ? typedBlocks ?? state.projection.blocks : undefined });
+    } catch {
+      return false;
+    }
+    listed = through;
+    publish({ listWrites: state.listWrites + 1 });
+    return true;
   };
-  const keepLater = () => queue = queue.then(keepInMemory);
+  const listAfterQueue = () => queue = queue.then(async () => { await writeInputToList(); });
 
   const enqueue = (operation: () => Promise<void>): Promise<void> => {
     queue = queue.then(async () => {
@@ -485,7 +498,7 @@ export function createEditorSessionWritingController({
   };
 
   /** The unsettled records outside the group of the current submission. */
-  const allSaved = () => journal.save_state === "saved" && unjournaled === 0 && pendingIntentCount === 0;
+  const allSaved = () => journal.save_state === "saved" && unwritten.length === 0 && pendingIntentCount === 0;
   const unsubmitted = (): number => pendingIntentCount - (submittingUnits ?? 0);
 
   const clearIdle = (): void => {
@@ -528,13 +541,13 @@ export function createEditorSessionWritingController({
       submissionClosed = true;
       onEarlierBase();
       // The open can fail, so the Journal has the input that comes until its start.
-      await releaseHeld();
+      await releaseDue();
       return;
     }
     if (refused) {
       install(projection);
       enterAttention();
-      await releaseHeld();
+      await releaseDue();
       return;
     }
     if (projection.save_state === "saved") await collectEligibleJournalPayload(workspace);
@@ -555,7 +568,7 @@ export function createEditorSessionWritingController({
         else scheduleIdle();
       }
     }
-    await releaseHeld();
+    await releaseDue();
   };
 
   /** Starts one submission and returns after its freeze, so input during the request enters the Journal at once. */
@@ -715,7 +728,7 @@ export function createEditorSessionWritingController({
       // The group is in the Journal, so the input after it can follow it.
       enterAttention(error);
       endSubmission();
-      void enqueue(releaseHeld);
+      void enqueue(releaseDue);
     });
     await frozen;
     // A failed freeze fails the queue operation that started the submission.
@@ -734,9 +747,9 @@ export function createEditorSessionWritingController({
       expectedProposalHeads: candidate.expectedProposalHeads.map(latest).sort() };
   };
 
-  /** Journals one captured edit. Returns false when the edit must stay held. */
-  const append = async (item: Captured): Promise<boolean> => {
-    const { edit: capturedEdit, origin, createdAt, mark } = item;
+  /** Journals the first captured edit that waits. Returns false when it must wait longer. */
+  const append = async (): Promise<boolean> => {
+    const { edit: capturedEdit, origin, createdAt, mark } = unwritten[0]!;
     const hardBoundary = HARD_INPUT.includes(origin) || STRUCTURAL_INPUT.includes(origin);
     const completedAt = Date.parse(createdAt);
     // A new Revision of the same Proposal operation continues the run. The Journal binds it.
@@ -772,13 +785,13 @@ export function createEditorSessionWritingController({
       if (error instanceof Error && error.message === "Local Edit Journal requires prior group settlement") return false;
       throw error;
     }
-    unjournaled -= 1;
-    memory.delete(item);
+    unwritten.shift();
+    due -= 1;
     appendedTotal += 1;
     recorded.push({ edit, mark });
     if (failed || stopped) return true;
     current.moves ||= move;
-    if (state.inputStopped && unjournaled === 0) state = { ...state, inputStopped: false };
+    if (state.inputStopped && unwritten.length === 0) state = { ...state, inputStopped: false };
     pendingIntentCount = projection.author_edit_unsettled_intent_count ?? projection.unsettled_intent_count;
     pendingTarget = target;
     lastCompletedAt = completedAt;
@@ -799,15 +812,26 @@ export function createEditorSessionWritingController({
     if (!waitsForTry()) await submitPending();
   };
 
-  const releaseHeld = async (): Promise<void> => {
-    while (held.length > 0 && !full && !stopped && !failed && await append(held[0]!)) held.shift();
+  const releaseDue = async (): Promise<void> => {
+    while (due > 0 && !full && !stopped && !failed && await append());
     // The open of the page gives the input a place after an earlier base. Later input in the queue waits for its turn.
-    if (attention && !earlierBase && held.length === unjournaled) await keepInMemory();
+    if (attention && !earlierBase && due === unwritten.length) await writeInputToList();
+  };
+
+  /** Each captured input waits for its turn in the queue, and then for the inputs before it. */
+  const take = (item: Captured, blocks?: readonly ManuscriptParagraph[]): void => {
+    if (candidateKey(item.edit) === undefined) typedBlocks = blocks;
+    captured += 1;
+    unwritten.push(item);
+    void enqueue(async () => {
+      due += 1;
+      await releaseDue();
+    });
   };
 
   const settle = async (): Promise<void> => {
     await submitPending();
-    await releaseHeld();
+    await releaseDue();
   };
 
   const scheduleIdle = (pause = AUTHOR_EDIT_BATCH_IDLE_MS): void => {
@@ -851,7 +875,7 @@ export function createEditorSessionWritingController({
     // A read that started before the end of a decision can still have the open decision.
     if (!stopped && decisionEnds !== endsBefore) return refresh();
     // A read that started before newer input or a newer install is stale (ADR 0046).
-    if (!stopped && captured === capturedBefore && installs === installsBefore && unjournaled === 0) install(projection);
+    if (!stopped && captured === capturedBefore && installs === installsBefore && unwritten.length === 0) install(projection);
     return state.projection;
   };
 
@@ -862,10 +886,10 @@ export function createEditorSessionWritingController({
   const settleRecords = async (): Promise<boolean> => {
     clearIdle();
     // Records enter the Journal in the order of capture, and groups settle in that order.
-    const through = appendedTotal + unjournaled;
+    const through = appendedTotal + unwritten.length;
     const unsettledBefore = () => pendingIntentCount - Math.max(0, appendedTotal - through);
     for (;;) {
-      if (pendingIntentCount > 0 || unjournaled > 0) submissionClosed = true;
+      if (pendingIntentCount > 0 || unwritten.length > 0) submissionClosed = true;
       const settlementsBefore = state.settlements;
       // During a request, the settle of the flush is a boundary, so the records that follow the group go after it.
       await enqueue(settle);
@@ -920,18 +944,14 @@ export function createEditorSessionWritingController({
       .sort((left, right) => left.action > right.action ? -1 : 1);
     for (const { edit } of order) {
       if (edit === undefined) return false;
-      unjournaled += 1;
-      captured += 1;
-      void enqueue(async () => {
-        await append({ edit, origin: "deletion", createdAt: new Date(now()).toISOString(), mark: { move: "cancel", above: act } });
-      });
+      take({ edit, origin: "deletion", createdAt: new Date(now()).toISOString(), mark: { move: "cancel", above: act } });
       // The page shows the undo of a decision as 保存中, so its save state does not count here.
       if (!await settleRecords() || attention) return true;
     }
     return true;
   };
 
-  const hasIncompleteInput = () => composing || held.length > 0;
+  const hasIncompleteInput = () => composing || due > 0;
   /**
    * The refusal for input that is not in the Journal. A caller waits for the end of that input and comes back, so an
    * editor that stopped or closed gives another reason (#2591).
@@ -965,7 +985,7 @@ export function createEditorSessionWritingController({
     const latest = read != null && BigInt(read) > act! ? read : String(act);
     if (history!.noWayBack.has(latest) || latest === read && undoStop(latest).later !== undefined) return undefined;
     const { blocks: base } = workspace.session.base_snapshot.materialized_revision;
-    const rests = journal.save_state === "saved" && unjournaled === 0 && pendingIntentCount === 0;
+    const rests = journal.save_state === "saved" && unwritten.length === 0 && pendingIntentCount === 0;
     if (rests ? latest !== String(act) && history!.saves.at(base, latest).cancels(base, act) === undefined
       : candidateCaptured) return undefined;
     const blocks = beforeChange(editorParagraphs(state.projection.blocks), change);
@@ -983,8 +1003,7 @@ export function createEditorSessionWritingController({
       // New input changes the Author Undo Frontier, so an Undo in progress can only conflict. An Undo that already shows
       // goes on, and the input goes to the Server after it.
       abandonHidden(mark);
-      captured += 1;
-      unjournaled += 1;
+      take({ edit, origin, createdAt: new Date(now()).toISOString(), mark }, blocks);
       if (HARD_INPUT.includes(origin)) submissionClosed = true;
       const key = candidateKey(edit);
       candidateCaptured = key !== undefined;
@@ -993,15 +1012,8 @@ export function createEditorSessionWritingController({
         setCandidate(key, [edit.target.revision_id], edit.resultingBody);
       }
       showLocal(blocks, blocks === undefined ? 1 : 0);
-      const item = { edit, origin, createdAt: new Date(now()).toISOString(), mark, blocks };
-      memory.add(item);
-      void enqueue(async () => {
-        if (held.length === 0 && await append(item)) return;
-        held.push(item);
-        await releaseHeld();
-      });
-      if (unjournaled > AUTHOR_EDIT_MAX_UNITS) stopInput();
-      if (failed) void keepLater();
+      if (unwritten.length > AUTHOR_EDIT_MAX_UNITS) stopInput();
+      if (failed) void listAfterQueue();
     },
     abandonUndo: abandonHidden,
     waiting,
@@ -1201,7 +1213,7 @@ export function createEditorSessionWritingController({
     },
     async runAfterQuiesce(condition, command) {
       // The flush of a settled step also writes the input that waits in memory for an earlier group.
-      if (composing || condition === "journaled" && held.length > 0) return incomplete();
+      if (composing || condition === "journaled" && due > 0) return incomplete();
       const capturedBefore = captured;
       if (condition === "settled") await flush();
       await whenIdle();
@@ -1217,7 +1229,7 @@ export function createEditorSessionWritingController({
       }
       if (earlierBase) return { kind: "refused", reason: "earlier_base" };
       // Input during the wait or the read is newer than the projection, so the editor is not quiet.
-      if (hasIncompleteInput() || captured !== capturedBefore || unjournaled > 0) return incomplete();
+      if (hasIncompleteInput() || captured !== capturedBefore || unwritten.length > 0) return incomplete();
       if (condition === "settled" && decisions.size > 0) return { kind: "refused", reason: "decision_runs" };
       if (condition === "settled" && hasOpenDecision(projection)) return { kind: "refused", reason: "decision_unconfirmed" };
       if (condition === "settled" && projection.unsettled_intent_count > 0) {
@@ -1236,10 +1248,11 @@ export function createEditorSessionWritingController({
     },
     decisionUnconfirmed: readJournal,
     hasIncompleteInput,
-    hasUnjournaledInput: () => unjournaled > 0 && state.memoryKept !== captured,
+    hasUnjournaledInput: () => unwritten.length > 0,
+    hasInputOnlyOnPage,
     waitsForAnswer: () => nextRetryPause !== undefined,
     candidatesInMemory,
-    keepMemory: keepInMemory,
+    writeInputToList,
     undoAnswer: () => undoAnswer?.wait,
     undoInProgress: () => abandonUndo !== undefined && !undoShows,
     textRests: () => textRests,
