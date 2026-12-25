@@ -180,7 +180,7 @@ const WRITES: [(&str, &str); 16] = [
 /// case uses the same command, and the last one settles it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn each_failed_write_of_a_save_or_an_undo_gives_its_own_sqlstate_and_changes_no_row() {
+async fn each_failed_write_of_a_save_or_an_undo_gives_its_own_sqlstate_and_the_same_command_settles_later() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let writer = Writer::with_two_chapters(/*base*/ 0x18b0).await;
     let own = WRITES.map(|(table, _event)| (table, Some(FAILED_WRITE)));
