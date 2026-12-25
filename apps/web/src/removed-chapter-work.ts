@@ -32,7 +32,8 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace, { read
     .filter((record) => record.chapter_object_id === chapterId).map((record) => record.local_intent_sequence));
   const refused = new Set(snapshot.groups.filter(({ settlement }) =>
     settlement.kind === "zero_authority_receipt_settled" && settlement.effect.kind === "refused"
-      && settlement.effect.reason === "target_mismatch").map((group) => group.frozen_request_body.chapter_id));
+      && settlement.effect.reason === "target_mismatch").filter((group) => !closedByRemoval(snapshot,
+    group.frozen_request_body.chapter_id, group.covered_sequence_range.last)).map((group) => group.frozen_request_body.chapter_id));
   const open = [...chaptersWithOpenWork(snapshot, base)]
     .filter(([chapterId, unknown]) => !unknown
       && (own !== undefined || chapterId !== base.chapter_id || refused.has(chapterId))

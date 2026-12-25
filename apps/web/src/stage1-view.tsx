@@ -73,7 +73,7 @@ import { type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { createShownWork, type ShownWork } from "./shown-work.ts";
 import { lastTreeRead, startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
 import { relabelDraftReferences } from "./selection-reference-draft.ts";
-import type { ManuscriptParagraph } from "./manuscript-doc.ts";
+import type { ShownText } from "./earlier-base-catch-up.ts";
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
   historicalAcknowledgementUnavailable,
@@ -658,12 +658,7 @@ function ProjectEditorView({
   const writing = useMemo(() => editorState.kind === "editor-ready"
     ? createEditorSessionWritingController({ workspace: editorState, baseUrl, fetchImpl, cryptoImpl, ...writingTimers,
       onFailure: (error) => { onEditorFailureRef.current(error); },
-      onEarlierBase: () => { onEarlierBaseRef.current(); }, chapterRemoved: async () => {
-        const { volumes } = await getManuscriptTree({ baseUrl, projectId: state.project.project.project_id,
-          fetchImpl: stoppedFetch(fetchImpl, AbortSignal.timeout(DECISION_SEND_LIMIT_MS)) });
-        return !volumes.some((volume) => volume.chapters.some((chapter) =>
-          chapter.chapter_id === editorState.session.base_snapshot.chapter_id));
-      }, onUndoLeaves: () => {
+      onEarlierBase: () => { onEarlierBaseRef.current(); }, onUndoLeaves: () => {
         // No key and no selection reaches this editor from the answer to the end of the reopen.
         undoOpensRef.current = { resumes: !readOnlyRef.current };
         flushSync(() => { setReadOnly(true); });
@@ -762,10 +757,10 @@ function ProjectEditorView({
   const catchingUpRef = useRef(false);
   const [catchingUp, setCatchingUp] = useState(false);
   const frontReadRef = useRef<Promise<GetChapterResponse | undefined>>(undefined);
-  const keptRef = useRef<readonly ManuscriptParagraph[]>(undefined);
+  const keptRef = useRef<ShownText>(undefined);
   const undoSentenceRef = useRef<string>(undefined);
   undoSentenceRef.current = switchRecovery === AUTHOR_UNDO_UNCHANGED_MESSAGE ? switchRecovery : undefined;
-  const reopenWith = async (shown: readonly ManuscriptParagraph[], read: GetChapterResponse | undefined,
+  const reopenWith = async (shown: ShownText, read: GetChapterResponse | undefined,
     keepChapter?: true) => {
     const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, shown, chapter: read,
       keepChapter });
@@ -792,7 +787,7 @@ function ProjectEditorView({
       flushSync(() => { setCatchingUp(true); });
       await writing.whenIdle();
       const read = chapter ?? await front;
-      const shown = writing.snapshot().projection.blocks;
+      const shown = writing.shownText();
       writing.close();
       await reopenWith(shown, read, keepChapter);
     })();

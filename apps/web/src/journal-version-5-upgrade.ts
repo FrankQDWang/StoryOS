@@ -8,7 +8,7 @@ import {
   candidateTextsFromJournal, chaptersWithOpenWork, hasCurrentSubmissionShape, openCandidateTargets,
   readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot, validatePayloadChains,
 } from "./local-edit-journal.ts";
-import { earlierJournalKey, partitionMarkKey, type EarlierJournalText } from "./local-recovery-record.ts";
+import { earlierJournalKey, partitionMarkKey, unsavedText, type EarlierJournalText } from "./local-recovery-record.ts";
 import { hasVersion5Request, positiveU64 } from "./journal-version.ts";
 
 /**
@@ -353,9 +353,7 @@ export async function examinePartition(
   if (partition === undefined) return undefined;
   const workspace: EditorWorkspace = { database, partition, cryptoImpl, maxJsonStringUtf8Bytes,
     session: { base_snapshot: base?.value } as GetEditorSessionResponse };
-  const text = (value: string, target?: EarlierJournalText["proposal_target"]): EarlierJournalText => ({
-    format_version: 1, disposition: "retained_from_earlier_journal", project_scope: partition.project_scope,
-    journal_partition_id: partitionId, ...(target ? { proposal_target: target } : {}), text: value });
+  const text = (value: string, target?: EarlierJournalText["proposal_target"]) => unsavedText(partition, value, target);
   try {
     const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
     const open = chaptersWithOpenWork(snapshot, workspace.session.base_snapshot);

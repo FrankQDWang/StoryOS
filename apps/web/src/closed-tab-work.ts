@@ -258,10 +258,12 @@ export async function partitionHasOpenDecision(database: IDBDatabase, partitionI
  * stop before it keeps the stored Session with no mark.
  */
 export async function endSessionCopy(database: IDBDatabase, storedPartitionId: string,
-  to: { editor_session_id: string; journal_partition_id: string }, kept: readonly OpenProposalText[] = []): Promise<void> {
+  to: { editor_session_id: string; journal_partition_id: string }, kept: readonly (OpenProposalText | EarlierJournalText)[] = []): Promise<void> {
   const transaction = database.transaction("metadata", "readwrite");
   const metadata = transaction.objectStore("metadata");
-  for (const text of kept) metadata.put({ key: openProposalKey(text), value: text });
+  for (const text of kept) {
+    metadata.put({ key: text.disposition === "retained_from_open_proposal" ? openProposalKey(text) : earlierJournalKey(text), value: text });
+  }
   metadata.put({ key: partitionMarkKey(storedPartitionId), value: { by: "left", to } satisfies PartitionMark });
   metadata.delete(partitionMarkKey(to.journal_partition_id));
   await transactionResult(transaction);

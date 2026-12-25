@@ -1016,7 +1016,10 @@ function pendingProjectionFromSnapshot(
   const successors = proposalSuccessors(snapshot.groups);
   const proposals: Record<string, string[]> = {};
   for (const { proposal_target: target } of activeRecords) {
-    if (target !== undefined) (proposals[target.proposal_id] ??= []).push(...revisionsFrom(successors, target.revision_id));
+    if (target !== undefined) {
+      proposals[target.proposal_id] = [...new Set([...proposals[target.proposal_id] ?? [],
+        ...revisionsFrom(successors, target.revision_id)])];
+    }
   }
   const authoritativeRecords = activeRecords.filter((record) => record.proposal_target === undefined);
   const blocks = (authoritativeRecords.length === 0
@@ -1027,9 +1030,7 @@ function pendingProjectionFromSnapshot(
     : snapshot.bodyBySequence.get(authoritativeRecords.at(-1)!.local_intent_sequence))!;
   return {
     body,
-    // A version 5 group that the Server rejected has its text in local recovery too (#1947).
-    ...(snapshot.groups.some((group) => (group.settlement.kind === "outcome_query_requires_reconfirmation"
-      || (group.settlement.kind === "outcome_query_rejected_no_admission" && hasVersion5Request(group)))
+    ...(snapshot.groups.some((group) => group.settlement.kind === "outcome_query_requires_reconfirmation"
       && !group.ordered_coverage.every((item) => resolvedSequences.has(item.local_intent_sequence)))
       ? { requires_local_reconfirmation: true } : {}),
     blocks: cloneBlocks(blocks),
@@ -1140,11 +1141,14 @@ export function chaptersWithOpenWork(snapshot: ValidatedJournalSnapshot, base: E
  */
 export function openCandidateTargets(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot): Set<string> {
   const work = openJournalWork(snapshot, base);
+  // The recovery list has the text that the author kept.
+  const kept = retainedRecoverySequences(snapshot);
   const serverHas = ({ settlement }: JournalSubmissionGroup) => settlement.kind === "applied_receipt_settled"
     || (settlement.kind === "zero_authority_receipt_settled"
       && (settlement.effect.kind === "proposal_revised" || settlement.effect.kind === "no_effect"));
-  const targets = [...work.groups.filter((group) => !serverHas(group))
-    .map((group) => group.frozen_request_body.proposal_target), ...work.records.map((record) => record.proposal_target)];
+  const targets = [...work.groups.filter((group) => !serverHas(group) && !kept.has(group.covered_sequence_range.last))
+    .map((group) => group.frozen_request_body.proposal_target), ...work.records.filter((record) =>
+    !kept.has(record.local_intent_sequence)).map((record) => record.proposal_target)];
   return new Set(targets.flatMap((target) => target ? [`${target.proposal_id}:${target.operation_id}`] : []));
 }
 
@@ -1648,8 +1652,8 @@ async function persistAuthorEditUnit(
   await transactionResult(transaction);
   const target = edit.candidate?.target;
   const proposals = target === undefined ? projection.unsettled_proposals : { ...projection.unsettled_proposals,
-    [target.proposal_id]: [...projection.unsettled_proposals?.[target.proposal_id] ?? [],
-      ...revisionsFrom(proposalSuccessors(snapshot.groups), target.revision_id)] };
+    [target.proposal_id]: [...new Set([...projection.unsettled_proposals?.[target.proposal_id] ?? [],
+      ...revisionsFrom(proposalSuccessors(snapshot.groups), target.revision_id)])] };
   return {
     body: edit.candidate === undefined ? expectedBody : projection.body,
     blocks: edit.candidate === undefined ? cloneBlocks(edit.expectedBlocks) : projection.blocks,

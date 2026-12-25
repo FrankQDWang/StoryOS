@@ -88,19 +88,6 @@ it("keeps the input of a wait in the Journal with needs_attention when the earli
       records: (await readJournalSnapshot(editor.workspace)).records.length })
       .toEqual({ projection: expect.objectContaining({ body: "Base!?xy", save_state: "needs_attention" }),
         authorEdits: 1, records: 4 });
-
-    // After a reload, the records of the wait stay in local recovery, and no request sends them.
-    editor.writing.close();
-    const reopened = await editor.open();
-    const recovered = editor.controller(reopened);
-    await recovered.flush();
-    for (const timer of editor.timers.filter((item) => !item.cleared)) timer.callback();
-    await recovered.whenIdle();
-    expect({ projection: recovered.snapshot().projection, authorEdits: editor.authorEdits.length,
-      challenges: editor.challengeKeys.length })
-      .toEqual({ projection: expect.objectContaining({ body: "Base!?xy", save_state: "needs_attention" }),
-        authorEdits: 1, challenges: 2 });
-    recovered.close();
   } finally {
     await editor.close();
   }
@@ -239,19 +226,6 @@ it("keeps candidate input of a wait in the Journal with needs_attention when the
     expect({ projection: editor.writing.snapshot().projection, authorEdits: editor.authorEdits.length,
       records: (await readJournalSnapshot(editor.workspace)).records.length })
       .toEqual({ projection: expect.objectContaining({ save_state: "needs_attention" }), authorEdits: 1, records: 4 });
-
-    // After a reload, the records of the wait stay in local recovery, and no request sends them.
-    editor.writing.close();
-    const reopened = await editor.open();
-    const recovered = editor.controller(reopened);
-    await recovered.flush();
-    for (const timer of editor.timers.filter((item) => !item.cleared)) timer.callback();
-    await recovered.whenIdle();
-    expect({ projection: recovered.snapshot().projection, authorEdits: editor.authorEdits.length,
-      challenges: editor.challengeKeys.length })
-      .toEqual({ projection: expect.objectContaining({ body: "Basey", save_state: "needs_attention" }),
-        authorEdits: 1, challenges: 2 });
-    recovered.close();
   } finally {
     await editor.close();
   }

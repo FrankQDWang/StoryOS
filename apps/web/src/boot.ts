@@ -24,7 +24,7 @@ import type {
 } from "./editor-types.ts";
 import { keepTextsWithNoChapter, startEditorWorkspace, type EditorWorkspaceOpening, type OtherChapter } from "./editor-session.ts";
 import { setOwnedCurrentChapter } from "./set-current-chapter.ts";
-import type { ManuscriptParagraph } from "./manuscript-doc.ts";
+import type { ShownText } from "./earlier-base-catch-up.ts";
 import { startProjectReads, type ProjectReads } from "./project-reads.ts";
 
 const { release_identity: expectedIdentity, required_capabilities: expectedCapabilities, ...expectedProtocol } = RELEASE_1_PROTOCOL_PROFILE;
@@ -166,7 +166,7 @@ type ReopenOptions = Omit<ProjectOpenOptions, "projectId"> & {
   /** `editor` is the editor of the page, whose text no editor shows when the Project has no Chapter now. */
   opened: Pick<ProjectReadyState, "profile" | "project"> & Partial<Pick<ProjectReadyState, "editor">>;
   chapterId?: string | undefined;
-  shown?: readonly ManuscriptParagraph[] | undefined;
+  shown?: ShownText | undefined;
   chapter?: GetChapterResponse | undefined;
   keepChapter?: boolean | undefined;
 };
@@ -236,7 +236,7 @@ async function openProjectWorkspace(options: ProjectOpenOptions & { reads?: Proj
 async function openProjectWorkspace(options: ProjectOpenOptions & { reads?: undefined; again?: boolean },
   profile: Release1ProtocolProfile,
   project: GetProjectResponse, revision: string, early: EarlyChapterOpen | undefined,
-  shown: readonly ManuscriptParagraph[] | undefined, keepChapter: boolean, editor: EditorState | undefined):
+  shown: ShownText | undefined, keepChapter: boolean, editor: EditorState | undefined):
   Promise<ControlledProjectState | ChapterKeptState>;
 async function openProjectWorkspace(
   options: ProjectOpenOptions & { reads?: ProjectReads | undefined; takeOver?: boolean; again?: boolean },
@@ -244,7 +244,7 @@ async function openProjectWorkspace(
   project: GetProjectResponse,
   revision: string,
   early?: EarlyChapterOpen,
-  shown?: readonly ManuscriptParagraph[],
+  shown?: ShownText,
   keepChapter = false,
   editor?: EditorState,
 ): Promise<ControlledProjectState | ChapterKeptState> {
@@ -332,18 +332,19 @@ async function openProjectWorkspace(
     }
     const back = other === undefined || other.withoutCommand ? undefined : await setChapterBack(options, project,
       other, discarded?.kind === "read" ? discarded.value : undefined).catch(() => undefined);
+    const later = other?.leavesLater ? undefined : back?.later;
     if (back !== undefined && back.later === undefined) {
       ({ project, revision } = back.read);
       reading = Promise.resolve({ kind: "read", value: back.chapter });
-    } else if (other?.withoutCommand || back?.later !== undefined) {
+    } else if (other?.withoutCommand || later !== undefined) {
       // The result of a group of the stored Session is not known, so the Session sends no command (#1972). Or another
-      // tab wrote a later Revision of the Chapter of a group with no Admission, and the command would move the base of
+      // tab wrote a later Revision of the Chapter of a group that needs a reconfirmation, and the command would move the base of
       // the Session past the group. The tab opens the Chapter of the group as its Current Chapter, as a tab that did
       // not see the Set Current Chapter of the other tab does (ADR 0107). The Project on the Server keeps
       // the Current Chapter of the other tab.
       project = { ...project, project: { ...project.project,
         open: { kind: "current_chapter", current_chapter_id: other!.chapterId } } };
-      reading = back?.later !== undefined ? Promise.resolve({ kind: "read", value: back.later })
+      reading = later !== undefined ? Promise.resolve({ kind: "read", value: later })
         : settle(readCurrentChapter(queryOptions, projectId, other!.chapterId, ownerUserId));
     } else if (keepChapter && other !== undefined) {
       // The tab keeps its Chapter, so it does not open the Chapter that another tab set current.

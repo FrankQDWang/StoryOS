@@ -24,8 +24,9 @@ export interface LocalRecoveryMaterial {
 
 /**
  * A text of an earlier Journal partition: the last text of a version 5 partition that the upgrade did not change, the
- * text of a version 5 group that the Server rejected (`journal_submission_group_id`), or the text of a partition of a
- * closed tab (ADR 0122). It is the Chapter text, or the text of one candidate when it has `proposal_target`.
+ * text of a partition of a closed tab (ADR 0122), or the text of a tab that it cannot save (ADR 0158). It is the Chapter
+ * text, or the text of one candidate when it has `proposal_target`. A text of `LocalRecoveryMaterial.others` has
+ * `journal_submission_group_id`.
  */
 export interface EarlierJournalText {
   disposition: "retained_from_earlier_journal";
@@ -36,6 +37,12 @@ export interface EarlierJournalText {
   proposal_target?: { proposal_id: string; operation_id: string };
   text: string;
 }
+
+/** The row of a text of a partition that the Server does not have: of the Chapter, or of the candidate `target`. */
+export const unsavedText = (partition: Pick<EditorWorkspace["partition"], "project_scope" | "journal_partition_id">,
+  text: string, target?: EarlierJournalText["proposal_target"]): EarlierJournalText => ({ format_version: 1,
+  disposition: "retained_from_earlier_journal", project_scope: partition.project_scope,
+  journal_partition_id: partition.journal_partition_id, ...(target ? { proposal_target: target } : {}), text });
 
 /**
  * The text of the open Author Edit work of a Chapter that the Server removed (issue 2211): the text after the last record

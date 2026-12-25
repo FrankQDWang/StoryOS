@@ -53,20 +53,13 @@ const EMPTY = { title: undefined, editable: false, attention: false };
 const NEXT = { title: "Chapter B", editable: true, attention: false };
 
 it.each([["the only Chapter", "Gamma", EMPTY], ["one of three", "Base", NEXT]] as const)(
-  "keeps the text of a late save, with the letters during the read of the tree: %s", async (chapters, base, shows) => {
-    const workspace = await lateSave(chapters, (server) => { server.hold(TREE); });
+  "keeps the text of a late save: %s", async (chapters, base, shows) => {
+    const workspace = await lateSave(chapters);
     workspace.server.release(AUTHOR_EDITS);
-    await expect.poll(() => workspace.server.isHeld(TREE)).toBe(true);
-    for (const letter of "xy") {
-      await workspace.typeAtEnd(letter);
-      await expect.poll(asksToStay).toBe(false);
-    }
-    expect([workspace.shown().body, workspace.shown().editable, workspace.saveState()]).toEqual([`${base}!xy`, true, "saving"]);
-    workspace.server.release(TREE);
-    await expect.poll(() => page(workspace)).toEqual({ ...shows, kept: [`${base}!xy`], reason: true });
+    await expect.poll(() => page(workspace)).toEqual({ ...shows, kept: [`${base}!`], reason: true });
     expect([workspace.server.editRequests.length, asksToStay()]).toEqual([1, false]);
     await workspace.reload();
-    await expect.poll(() => page(workspace)).toEqual({ ...shows, kept: [`${base}!xy`], reason: true });
+    await expect.poll(() => page(workspace)).toEqual({ ...shows, kept: [`${base}!`], reason: true });
   });
 
 it("gives the deleted only Chapter back with one ⌘Z after a late save, and keeps the text in the list", async () => {
@@ -84,16 +77,15 @@ it("gives the deleted only Chapter back with one ⌘Z after a late save, and kee
   await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Gammaz", "saved"]);
 });
 
-it.each(["has no answer", "has the Chapter"])("shows 需要处理 when the read of the tree %s", async (name) => {
+it.each([["has no answer", "Chapter B"], ["has the Chapter", "Chapter A"]])("goes on when the read of the tree %s", async (name, title) => {
   const workspace = await lateSave("one of three", (server) => {
     if (name === "has no answer") server.refuse.add(TREE);
     else Object.assign(server, { editRefusal: "target_mismatch" }).undoElsewhere();
-  });
-  const reads = () => workspace.server.requests.filter((request) => request === TREE).length;
-  const before = reads();
+  }, undefined, { sessionBases: true });
   workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => page(workspace)).toMatchObject({ title: "Chapter A", editable: false, attention: true });
-  expect([reads() - before, workspace.shown().body, asksToStay()]).toEqual([1, "Base!", false]);
+  await expect.poll(() => page(workspace)).toEqual({ ...NEXT, title, kept: ["Base!"], reason: true });
+  Object.assign(workspace.server, { editRefusal: undefined }).refuse.delete(TREE);
+  await goesOn(workspace, title, title === "Chapter A" ? "Base" : "Beta", ["Base!"]);
 });
 
 it("keeps the letters of the time of the conflict when a save of another tab came before the delete", async () => {
@@ -148,16 +140,16 @@ it.each(["edits the next Chapter", "goes to another Chapter"])("opens the Projec
   await goesOn(workspace, title, act === "edits the next Chapter" ? "Beta~" : "Gamma", ["Base!"]);
 });
 
-// The answer of the read decides, also for an act of the author that waits for the save.
-it.each(["a click on Chapter C", "a delete of Chapter C"])("opens the Project after %s during the read of the tree", async (act) => {
-  const workspace = await lateSave("one of three", (server) => { server.hold(TREE); });
+// An act of the author waits for the open after the refusal.
+it.each(["a click on Chapter C", "a delete of Chapter C"])("opens the Project after %s during the open", async (act) => {
+  const workspace = await lateSave("one of three", (server) => { server.hold(`GET ${P}`); });
   workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => workspace.server.isHeld(TREE)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(`GET ${P}`)).toBe(true);
   if (act === "a click on Chapter C") workspace.button(CHAPTER_C).click();
   else for (const name of ["chapter-menu", "delete-chapter", "confirm-delete-chapter"]) await click(`[data-${name}="${CHAPTER_C}"]`);
   for (let task = 0; task < 20; task += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });
   expect(document.querySelector('.editor-panel [role="alert"]')).toBeNull();
-  workspace.server.release(TREE);
+  workspace.server.release(`GET ${P}`);
   // The catch-up runs the click again. The author deletes again on the later Revision (ADR 0107).
   await expect.poll(() => page(workspace)).toEqual({ ...NEXT, kept: ["Base!"], reason: true,
     title: act === "a click on Chapter C" ? "Chapter C" : "Chapter B" });
@@ -230,11 +222,6 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
     if (shows.endsWith("as current")) server.moveTo(CHAPTER_B);
     if (work === WORKS[3]) server.release(TREE);
     await workspace.reload(real);
-    // A refusal after the Chapter came back stops the editor, as each refusal in a Chapter of the Project. The load ends it.
-    if (work === WORKS[2] && shows === "the Chapter that came back" && !real) {
-      await expect.poll(() => page(workspace).attention).toBe(true);
-      await workspace.reload(true);
-    }
     const kept = next ? "Base!" : "Gamma!";
     if (shows === "no Chapter") {
       await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: [kept] });

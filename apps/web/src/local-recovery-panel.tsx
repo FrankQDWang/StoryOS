@@ -17,6 +17,9 @@ export const REMOVED_CHAPTER_SENTENCE = "所在章节已被删除";
 /** The reason of the text of a paragraph that an open candidate kept on the Server (ADR 0135). */
 export const OPEN_PROPOSAL_SENTENCE = "这段有待处理的建议，未写入正文";
 
+/** The reason of a text that the tab could not save (ADR 0158). */
+export const UNSAVED_SENTENCE = "未能保存";
+
 /** The kept texts of a Project with no Chapter, which has no Editor Session (#2606). */
 export function StoredRecoveryPanel({ scope, cryptoImpl }: { scope: StoredRecovery["project_scope"]; cryptoImpl: Crypto }) {
   const [stored, setStored] = useState<StoredRecovery>();
@@ -69,10 +72,9 @@ export function LocalRecoveryPanel({ workspace, refreshKey, inputWritten, onCont
           void navigator.clipboard.writeText(material.text ?? "").catch(() => setFailure("复制失败，请选择上方完整内容复制"));
         }}>复制完整内容</button>
       </>;
-      // The text of a partition that the upgrade of a version 5 Journal did not change (ADR 0107).
       if (material.disposition === "retained_from_earlier_journal") {
         return <article key={earlierJournalKey(material)}>
-          <p>{material.proposal_target ? "候选修改" : "正文修改"}</p>
+          <p>{material.proposal_target ? "候选修改" : "正文修改"} · {UNSAVED_SENTENCE}</p>
           {copy}
           <p>已保留供手动重新输入；原修改未标记为已保存。</p>
         </article>;
@@ -108,9 +110,7 @@ export function LocalRecoveryPanel({ workspace, refreshKey, inputWritten, onCont
         </> : <p>已保留供手动重新输入；原修改未标记为已保存。</p>}
       </article>;
     })}
-    {materials.filter((item) => item.disposition !== "awaiting_author_choice"
-      && !(item.disposition === "retained_from_earlier_journal" && item.journal_submission_group_id)).length
-      === RECOVERY_PAGE_SIZE
+    {materials.filter((item) => item.disposition !== "awaiting_author_choice").length === RECOVERY_PAGE_SIZE
       ? <button type="button" onClick={() => { void readLocalRecovery(workspace, materials.at(-1)).then(setMaterials).catch(() => setFailure("无法读取更多恢复内容")); }}>更多恢复内容</button> : null}
     <button type="button" onClick={() => { void readLocalRecovery(workspace).then(setMaterials).catch(() => setFailure("无法读取恢复内容")); }}>返回恢复内容首页</button>
     {failure ? <p role="alert">{failure}</p> : null}

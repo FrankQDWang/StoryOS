@@ -193,13 +193,13 @@ it.each([["the same part", 0], ["another part", 1]] as const)(
     await saves(workspace, all);
   });
 
-it("takes no letter in a candidate after a load at a refused save", async () => {
+it("takes no letter in a candidate after a load at a save that needs a reconfirmation", async () => {
   const workspace = await open();
   const { server } = workspace;
-  server.editRefusal = "invalid_selection";
+  server.reconfirmEdits = true;
   await workspace.typeAtEnd("x");
   await expect.poll(workspace.footer).toBe("需要处理");
-  server.editRefusal = undefined;
+  server.reconfirmEdits = false;
   await workspace.reload();
   const page = () => [texts(), workspace.footer(), workspace.shown().editable, workspace.failure()];
   const stopped = [["First new.", "Second new.", "Third new.x"], "需要处理", true, ""];
@@ -207,7 +207,7 @@ it("takes no letter in a candidate after a load at a refused save", async () => 
   await typeIn(0, "a");
   await typeIn(2, "n");
   await expect.poll(asksToStay).toBe(false);
-  expect([page(), server.editRequests.length]).toEqual([stopped, 1]);
+  expect([page(), server.requests.filter((name) => name === AUTHOR_EDITS).length]).toEqual([stopped, 1]);
 });
 
 // The end of a save reads the Proposal again. This read is slow, so it comes with the next save in it, before the answer of

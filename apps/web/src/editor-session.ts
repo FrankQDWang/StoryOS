@@ -34,15 +34,13 @@ import {
   readJournalSnapshot,
   rebuildPendingProjection,
   validateJournalSnapshot,
-  serverHasCandidateText,
 } from "./local-edit-journal.ts";
 import { stoppedFetch } from "./decision-request-limit.ts";
-import { blocksOnCurrent, candidateConflict, candidateConflicts, keepCandidateText, namedBlockIds, stepsOnCurrent,
-  type EarlierBaseText } from "./earlier-base-catch-up.ts";
+import { blocksOnCurrent, candidateConflicts, hasStoppedSave, keepCandidateText, namedBlockIds, notApplied, stepsOnCurrent,
+  type EarlierBaseText, type ShownText } from "./earlier-base-catch-up.ts";
 import { catchUpLimit } from "./author-edit-limit.ts";
-import { paragraphsEqual } from "./manuscript-doc.ts";
+import { flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
 import { closeRemovedChapterWork } from "./removed-chapter-work.ts";
-import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import {
@@ -52,11 +50,11 @@ import {
   clientRevisions, endSessionCopy, endTakeOver, partitionHasOpenDecision, partitionRevisions,
   scanClosedTabs, takeOverClosedTab, takeStoredSession, type PartitionMark, type TakeOver,
 } from "./closed-tab-work.ts";
-import { closedByRemoval, partitionMarkKey, partitionSeenKey, retainedRecoverySequences, type OpenProposalText }
-  from "./local-recovery-record.ts";
+import { closedByRemoval, partitionMarkKey, partitionSeenKey, retainedRecoverySequences, unsavedText,
+  type EarlierJournalText, type OpenProposalText } from "./local-recovery-record.ts";
 import { groupNeverSent } from "./protected-transport-capsule.ts";
 import {
-  claimVersion5Session, freezeUnsentVersion5Groups, listedVersion5Session, recordSessionTransfer,
+  claimVersion5Session, examinePartition, freezeUnsentVersion5Groups, listedVersion5Session, recordSessionTransfer,
   releaseVersion5Session, retainVersion5PartitionText, upgradeVersion5Journal,
   type Version5Session,
 } from "./journal-version-5-upgrade.ts";
@@ -348,7 +346,7 @@ type EditorWorkspaceOptions = {
   /** The creation of an earlier start of the same load that no request used. */
   creation?: SessionCreation | undefined;
   /** The text that the page of the reopen shows of its Chapter. */
-  shown?: readonly ManuscriptParagraph[] | undefined;
+  shown?: ShownText | undefined;
   /** The tree read of the same open. */
   tree?: Promise<GetManuscriptTreeResponse> | undefined;
 };
@@ -358,6 +356,8 @@ export interface OtherChapter {
   chapterId: string;
   editorSessionId: string;
   revisionId?: string;
+  /** At a later Revision, the open goes to the Current Chapter of the other tab. */
+  leavesLater?: true;
   withoutCommand?: true;
   /** The Session has a decision with no known result (#2562). */
   atDecision?: true;
@@ -369,17 +369,18 @@ export interface OtherChapter {
  * the start.
  */
 export interface EditorWorkspaceOpening {
-  finish(chapter: GetChapterResponse, project?: GetProjectResponse, shown?: readonly ManuscriptParagraph[])
+  finish(chapter: GetChapterResponse, project?: GetProjectResponse, shown?: ShownText)
     : Promise<OpenedEditorWorkspace>;
   /**
    * The stored Editor Session and the Chapter of its base, when that Chapter is not `currentChapterId` and the Session
    * has text that can catch up on it, or `keep` tells that the tab keeps its Chapter: another tab set another Chapter
-   * current (ADR 0107). For an Author Edit group that the Server did not apply, `revisionId` is the Revision
+   * current (ADR 0107). For an Author Edit group that needs a reconfirmation, `revisionId` is the Revision
    * of the Server base of the Session: the Chapter goes back only at that Revision, so Set Current Chapter does not
-   * move the base past the group. For a group with an unknown result, `withoutCommand` tells that the tab opens the
+   * move the base past the group. Input in a candidate that did not go has the same rule, and `leavesLater`: the Server
+   * takes it only at that Revision. For a group with an unknown result, `withoutCommand` tells that the tab opens the
    * Chapter with no Set Current Chapter (#1972). A decision with no known result does the same (#2562).
    */
-  otherChapter(currentChapterId: string, shown?: readonly ManuscriptParagraph[], keep?: boolean)
+  otherChapter(currentChapterId: string, shown?: ShownText, keep?: boolean)
     : Promise<OtherChapter | undefined>;
   /**
    * Closes the Journal when the open stops before `finish`, and ends the lock of a taken Session. The promise ends after
@@ -433,7 +434,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
     const works = async () => await journalHasOpenWork(stored) || await hasStoredDecision(stored);
     if (!await works()) return false;
     const read = () => options.tree ?? readTree();
-    await closeRemovedChapterWork(stored, { own: { shown: options.shown }, readTree: read });
+    await closeRemovedChapterWork(stored, { own: { shown: options.shown?.blocks }, readTree: read });
     if (!await works() || !moved && (await read()).volumes.some((volume) =>
       volume.chapters.some((chapter) => chapter.chapter_id === chapterId))) return false;
     await scanClosedTabs(database, cryptoImpl, max, { choose: false, revisions: clientRevisions(profile),
@@ -567,8 +568,10 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         // A tab with no text to send opens the Current Chapter that the other tab set.
         const back = { chapterId: base.chapter_id, editorSessionId: start.active };
         const text = await earlierBaseText(stored, base.chapter_id, shown);
-        if (text !== undefined) return paragraphsEqual(text.shown, text.base) ? undefined : back;
-        // The text of a group that the Server did not apply goes back to its Chapter, with its recovery state. While
+        if (text !== undefined && !paragraphsEqual(text.shown, text.base)) return back;
+        if (text !== undefined) return text.unsent ? { ...back, leavesLater: true,
+          revisionId: base.materialized_revision.revision_id } : undefined;
+        // The text of a group that needs a reconfirmation goes back to its Chapter, with its recovery state. While
         // the result of a group is not known, the Session sends no command, so the tab opens that Chapter with no Set
         // Current Chapter (#1972). Other open work keeps the Chapter that the other tab set.
         const result = await lostGroupResult(stored);
@@ -609,14 +612,14 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
  */
 export async function keepTextsWithNoChapter({ project, profile, indexedDBImpl, cryptoImpl, tree, editor, shown }: {
   project: GetProjectResponse; profile: Release1ProtocolProfile; indexedDBImpl: IDBFactory; cryptoImpl: Crypto;
-  tree: GetManuscriptTreeResponse; editor?: EditorState | undefined; shown?: readonly ManuscriptParagraph[] | undefined;
+  tree: GetManuscriptTreeResponse; editor?: EditorState | undefined; shown?: ShownText | undefined;
 }): Promise<void> {
   const scope = project.project_scope;
   const max = profile.max_json_string_utf8_bytes;
   const database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl, max);
   try {
     if (editor?.kind === "editor-ready") {
-      await closeRemovedChapterWork({ ...editor, database }, { readTree: async () => tree, own: { shown } }).catch(() => false);
+      await closeRemovedChapterWork({ ...editor, database }, { readTree: async () => tree, own: { shown: shown?.blocks } }).catch(() => false);
     }
     await scanClosedTabs(database, cryptoImpl, max, { choose: false, revisions: clientRevisions(profile),
       own: globalThis.sessionStorage?.getItem(activeSessionKey(scope)) });
@@ -750,69 +753,78 @@ async function storedWorkspace(database: IDBDatabase, value: unknown, scope: Pro
     ...groups === undefined ? {} : { groups } };
 }
 
-/**
- * The text of the stored Editor Session that a catch-up can put on the current Chapter (ADR 0107), or
- * `undefined` when its open work is not only Author Edit text of the Chapter. A group that went out with no known
- * result, input in a Proposal candidate, and decision work keep the stored Session, because the catch-up cannot know
- * if they applied. A group that never went to the Server has no result, so its text can catch up (#1964). `shown` is
- * the text that a live tab shows, with its input that is not in the Journal. When an open candidate stopped a group,
- * the text comes from `keepCandidateText`, and `kept` has its runs (ADR 0135).
- */
-async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
-  shown: readonly ManuscriptParagraph[] | undefined): Promise<EarlierBaseText & { kept: OpenProposalText[] }
-  | undefined> {
-  const base = workspace.session.base_snapshot;
-  if (base.chapter_id !== chapterId) return undefined;
-  if (await hasStoredDecision(workspace)) return undefined;
-  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-  const refused = candidateConflicts(snapshot, base.chapter_id);
-  const savedCandidate = new Set(snapshot.groups.flatMap((group) => serverHasCandidateText(group)
-    ? group.ordered_coverage.map((item) => item.local_intent_sequence) : []));
-  // The work that the author retained for manual re-entry, or that the removal of its Chapter closed, is not open.
-  const closed = retainedRecoverySequences(snapshot);
-  for (const record of snapshot.records) {
-    if (closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence)) {
-      closed.add(record.local_intent_sequence);
-    }
-  }
-  const unsent = new Set<string>();
-  for (const group of snapshot.groups) {
-    if (await groupNeverSent(workspace, group)) unsent.add(group.journal_submission_group_id);
-  }
-  // A conflict stopped the text. A refused edit needs its recovery.
-  const known = (group: (typeof snapshot.groups)[number]) => {
-    const { settlement } = group;
-    return unsent.has(group.journal_submission_group_id) || settlement.kind === "applied_receipt_settled"
-      || group.ordered_coverage.every((item) => closed.has(item.local_intent_sequence)) || refused.includes(group)
-      || settlement.kind === "zero_authority_receipt_settled" && (settlement.effect.kind === "proposal_revised"
-        || settlement.effect.kind === "no_effect" || settlement.effect.kind === "conflicted"
-        && settlement.effect.reason === "stale_authoritative_head");
-  };
-  if (!snapshot.groups.every(known) || snapshot.records.some((record) => record.proposal_target !== undefined
-    && !savedCandidate.has(record.local_intent_sequence) && !closed.has(record.local_intent_sequence))) {
-    return undefined;
-  }
-  const text = { base: base.materialized_revision.blocks,
-    shown: shown ?? (await rebuildPendingProjection(workspace)).blocks };
-  if (refused.length === 0) return { ...text, kept: [] };
-  const named = namedBlockIds(refused);
-  if (named === undefined) return undefined;
-  const { text: rest, runs } = keepCandidateText(text, named);
-  return { ...rest, kept: runs.map((run): OpenProposalText => ({ format_version: 1,
-    disposition: "retained_from_open_proposal", project_scope: workspace.partition.project_scope,
-    journal_partition_id: workspace.partition.journal_partition_id,
-    journal_submission_group_id: refused[0]!.journal_submission_group_id, ...run })) };
+/** The open work of a stored Editor Session that an open leaves. */
+interface LeavingText extends EarlierBaseText {
+  readonly kept: readonly (OpenProposalText | EarlierJournalText)[];
+  /** `kept` has input in a candidate, and the Session can still save all of it at its base. */
+  readonly unsent: boolean;
 }
 
 /**
- * True when an open candidate stopped a group with open work of the Chapter of the Session (ADR 0135). `groups`, from
- * the read of the stored Session, decides first, so a partition with no such group needs no read of the Journal.
+ * The open work of the stored Editor Session, for an open that leaves that Session: the text that a catch-up can put on the
+ * current Chapter (ADR 0107), and in `kept` each text that the client does not send again. That is text of the Chapter that
+ * the Server refused, input in a candidate (ADR 0158), and the runs that an open candidate stopped (ADR 0135). It is
+ * `undefined` when the work waits: a save that went out with no known result or with a reconfirmation, and a decision. A
+ * group that never went to the Server did not apply, so its text can catch up (#1964). `shown` is
+ * the text that a live tab shows, with its input that is not in the Journal.
  */
-async function hasCandidateConflict(workspace: EditorWorkspace, groups: readonly JournalSubmissionGroup[]):
-  Promise<boolean> {
-  return groups.some(candidateConflict) && candidateConflicts(await readJournalSnapshot(workspace),
-    workspace.session.base_snapshot.chapter_id).length > 0;
+async function earlierBaseText(workspace: EditorWorkspace, chapterId: string, shown: ShownText | undefined):
+  Promise<LeavingText | undefined> {
+  const { partition, session: { base_snapshot: base } } = workspace;
+  if (base.chapter_id !== chapterId || await hasStoredDecision(workspace)) return undefined;
+  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
+  const conflicts = candidateConflicts(snapshot, base.chapter_id);
+  // The work that the author retained for manual re-entry, or that the removal of its Chapter closed, is not open.
+  const retained = retainedRecoverySequences(snapshot);
+  const closed = (group: JournalSubmissionGroup) => group.ordered_coverage.every(({ local_intent_sequence: sequence }) =>
+    retained.has(sequence) || closedByRemoval(snapshot, group.frozen_request_body.chapter_id, sequence));
+  let refused = false;
+  let unsent = true;
+  for (const group of snapshot.groups) {
+    const { settlement, frozen_request_body: request } = group;
+    if (closed(group) || await groupNeverSent(workspace, group)) continue;
+    if (settlement.kind === "unsettled" || settlement.kind === "outcome_query_requires_reconfirmation"
+      || settlement.kind === "outcome_query_rejected_no_admission") return undefined;
+    if (!notApplied(group)) continue;
+    const stale = settlement.kind === "zero_authority_receipt_settled" && settlement.effect.kind === "conflicted"
+      && settlement.effect.reason === "stale_authoritative_head";
+    if (request.proposal_target != null) unsent = false;
+    else if (stale || conflicts.includes(group)) continue;
+    // The pending text is of the Chapter of the Session.
+    else if (request.chapter_id !== chapterId) return undefined;
+    else refused = true;
+  }
+  const candidates = new Map<string, EarlierJournalText>();
+  const add = (key: string, text: string) => {
+    const [proposal_id, operation_id] = key.split(":") as [string, string];
+    candidates.set(key, unsavedText(partition, text, { proposal_id, operation_id }));
+  };
+  if (snapshot.records.some((record) => record.proposal_target !== undefined)) {
+    const examined = await examinePartition(workspace.database, partition.journal_partition_id, workspace.cryptoImpl,
+      workspace.maxJsonStringUtf8Bytes);
+    if (examined === undefined) return undefined;
+    for (const { proposal_target: target, text } of examined.texts) {
+      if (target !== undefined) add(`${target.proposal_id}:${target.operation_id}`, text);
+    }
+  }
+  for (const [key, text] of shown?.candidates ?? []) add(key, text);
+  const text: LeavingText = { base: base.materialized_revision.blocks, kept: [...candidates.values()],
+    shown: shown?.blocks ?? (await rebuildPendingProjection(workspace)).blocks, unsent: unsent && candidates.size > 0 };
+  if (refused) return keepChapterText(workspace, text);
+  if (conflicts.length === 0) return text;
+  const named = namedBlockIds(conflicts);
+  if (named === undefined) return keepChapterText(workspace, text);
+  const { text: rest, runs } = keepCandidateText(text, named);
+  return { ...text, ...rest, kept: [...text.kept, ...runs.map((run): OpenProposalText => ({ format_version: 1,
+    disposition: "retained_from_open_proposal", project_scope: partition.project_scope,
+    journal_partition_id: partition.journal_partition_id,
+    journal_submission_group_id: conflicts[0]!.journal_submission_group_id, ...run }))] };
 }
+
+/** `text` with no text of the Chapter to send: `kept` has that text as one row (ADR 0158). */
+const keepChapterText = ({ partition }: EditorWorkspace, { base, shown, kept, unsent }: LeavingText): LeavingText => ({
+  base, shown: base, unsent, kept: [...kept.filter((row) => row.disposition === "retained_from_earlier_journal"),
+    ...paragraphsEqual(shown, base) ? [] : [unsavedText(partition, flattenChapterBody(shown))]] });
 
 /** Sends the outcome Query of each Author Edit group of the stored Editor Session that went out with no known result. */
 async function settleLostGroups(workspace: EditorWorkspace | undefined,
@@ -828,7 +840,7 @@ async function settleLostGroups(workspace: EditorWorkspace | undefined,
 
 /**
  * The result of the Author Edit groups of the stored Editor Session that keeps its Chapter: "unknown" for a group that
- * went out with no known result, "not_applied" for a group with no Admission or with a reconfirmation, else `undefined`.
+ * went out with no known result, "not_applied" for a group with a reconfirmation, else `undefined`.
  */
 async function lostGroupResult(workspace: EditorWorkspace): Promise<"unknown" | "not_applied" | undefined> {
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
@@ -859,15 +871,15 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   profile: Release1ProtocolProfile;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
-  shown?: readonly ManuscriptParagraph[] | undefined;
+  shown?: ShownText | undefined;
   readTree: () => Promise<GetManuscriptTreeResponse>;
 }): Promise<OpenedEditorWorkspace> {
   const scope = project.project_scope;
   let start = await started;
   // The text of the stored Session that the new Editor Session puts on the current Chapter (ADR 0107).
-  let text: (EarlierBaseText & { kept: OpenProposalText[] }) | undefined;
-  // The text that the copy to the new Editor Session does not send (ADR 0135).
-  let kept: OpenProposalText[] = [];
+  let text: LeavingText | undefined;
+  // The text that the copy to the new Editor Session does not send (ADR 0135, ADR 0158).
+  let kept: LeavingText["kept"] = [];
   let atDecision = false;
   const mintId = () => uuidV7(cryptoImpl);
   // ADR 0107: another Editor Session can write, so the stored Session can have an earlier base than the Chapter read.
@@ -887,15 +899,19 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   const journalBound = stored !== undefined && journal!.snapshot_id !== server?.snapshot_id
     && journal!.chapter_id === server?.chapter_id && await journalHasOpenWork(stored).catch(() => false)
     && await earlierBaseText(stored, journal!.chapter_id, shown).catch(() => undefined) !== undefined;
-  // Such a conflict starts the catch-up also at the same Revision (ADR 0135).
+  // A save that the Server did not take starts it also at the same Revision (ADR 0135, ADR 0158).
   if (start.kind === "started" && start.active
     && (baseIsNotChapter(journalBound ? stored!.session : start.sessionValue, chapter)
-      || stored !== undefined && await hasCandidateConflict(stored, stored.groups).catch(() => false))) {
-    // When the text does not fit in one Author Edit, the stored Session stays with the base of its Journal, so the
-    // records keep their base and the recovery shows them.
+      || stored?.groups.some(notApplied) === true && await readJournalSnapshot(stored).then((snapshot) =>
+        hasStoppedSave(snapshot, journal!.chapter_id), () => false))) {
     if (journalBound) start = { ...start, sessionValue: stored!.session };
     try {
       if (stored === undefined) throw new Error("The Journal of the stored Editor Session is not readable");
+      // A refusal for a deleted Chapter closes its work, also when the Chapter came back.
+      if (stored.groups.some(({ settlement }) => settlement.kind === "zero_authority_receipt_settled"
+        && settlement.effect.kind === "refused" && settlement.effect.reason === "target_mismatch")) {
+        await closeRemovedChapterWork(stored, { own: { shown: shown?.blocks }, readTree });
+      }
       // A kept row alone does not keep the Session: the list shows it with each Session.
       if (!await journalHasOpenWork(stored) && !await hasStoredDecision(stored)) {
         start = { ...start, active: null };
@@ -905,13 +921,13 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
         // The one measure of the catch-up (ADR 0136): its steps go as one Author Edit, and the Chapter after each step
         // passes the limit of the store. A Session of a Chapter names no head of an open Proposal.
         const steps = text === undefined ? undefined : stepsOnCurrent(current, blocksOnCurrent(text, current, mintId));
-        if (steps === undefined || catchUpLimit(0, current, steps) !== undefined) text = undefined;
         if (text !== undefined) {
+          if (steps === undefined || catchUpLimit(0, current, steps) !== undefined) text = keepChapterText(stored, text);
           start = { ...start, active: null };
           kept = text.kept;
         } else if (stored.session.base_snapshot.chapter_id === chapter.chapter.chapter_id
           && ((atDecision = await hasStoredDecision(stored)) || await lostGroupResult(stored) !== undefined)) {
-          // Another tab wrote a later Revision of the Chapter of a group with no known result or no Admission. The tab
+          // Another tab wrote a later Revision of the Chapter of a group with no known result or with a reconfirmation. The tab
           // opens the Chapter at the base of its Session and shows the text of the group there, as a tab that stayed
           // open does (ADR 0107). The group stays in its recovery, and no command moves the base (#1972). A decision
           // with no known result opens the Chapter there too, and its retry shows (#2562).

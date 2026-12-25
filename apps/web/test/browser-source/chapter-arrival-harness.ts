@@ -167,6 +167,8 @@ export function arrivalServer() {
     answered: [] as string[], acceptEdits: false,
     // The idempotency key of each Command Challenge that the fake issued.
     challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
+    /** The Server answers each Author Edit with a conflict of this reason, and the Chapter does not change. */
+    editConflict: undefined as string | undefined,
     editRefusal: undefined as string | undefined, removedConflict: undefined as string | undefined, undoEdits: false,
     /** False when another action is between a letter and its undo: each save is then an ordinary edit (ADR 0150). */
     compensates: true,
@@ -560,6 +562,10 @@ export function arrivalServer() {
     const edited = name === AUTHOR_EDITS
       ? JSON.parse(String(init?.body)) as Record<string, unknown> & { chapter_id: string } : undefined;
     const gone = edited === undefined || texts[edited.chapter_id] !== undefined ? undefined : removed.get(edited.chapter_id);
+    if (edited !== undefined && server.editConflict !== undefined) {
+      server.editRequests.push(edited);
+      return staleHead(edited, init, texts[current]!.revision, server.editConflict);
+    }
     if (edited !== undefined && (server.editRefusal !== undefined || gone !== undefined)) {
       const request = edited;
       server.editRequests.push(request);
