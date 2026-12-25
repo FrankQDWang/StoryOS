@@ -1175,6 +1175,9 @@ outcome QueryUnavailable
 outcome StillUnknown ChallengeIssued | AdmissionCommitted
   -> OutcomeQueryUnresolved { advance only to the strongest valid observation }
 
+outcome StillUnknown ChallengeIssued, observed now
+  -> attempt ExactTransportReplay using the same available capsule
+
 outcome Rejected | Committed
   -> TerminalResolved through the exact outcome Query observation
 
@@ -1262,8 +1265,9 @@ response durability leaves the preceding durable state. After reload, crash,
 process restart, or continued current-process recovery, an `ApplyAuthorEdit`
 `DeliveryUnknown` state with an available exact capsule and still-valid Client
 Session permits only the protected outcome Query before any command replay.
-Section 10 consumes this same rule; it does not select `ExactTransportReplay`
-for `ApplyAuthorEdit`. Other command classes retain their exact replay rule.
+Section 10 consumes this same rule; it selects `ExactTransportReplay` for
+`ApplyAuthorEdit` only after that Query answers `StillUnknown { ChallengeIssued }`
+(ADR 0159). Other command classes retain their exact replay rule.
 Server or PostgreSQL process interruption does not create a different first
 browser action. Durable Server facts remain owned by the PostgreSQL Project
 Storage, Isolation, and Migration Contract. The browser follows the same
@@ -1332,7 +1336,7 @@ semantic payloads are not required to be equal.
 
 Composition completion, paste, cut, drop, each of `SplitBlock`, `JoinBlocks`,
 `MoveBlock`, and `RetypeBlock`, and every explicit editor command are
-unconditional **group flush boundaries**.
+**group flush boundaries** for input that does not wait behind a group.
 The boundary record is isolated from records on both sides: the earlier group
 freezes before it, and it freezes no later than its own completion. Every
 explicit editor command is one `ExplicitEditorCommandRecord` and one
@@ -1341,6 +1345,9 @@ Ordinary typing, deletion, and selection replacement encoded as
 `ReplaceSelection` may coalesce under the shared-binding rules below; a
 `ReplaceSelection` produced by composition completion, paste, cut, or drop
 still honors that input-origin flush boundary.
+Input that waits behind an unsettled group goes on in one run, with no regard to
+a pause or to its origin, up to the limits of one Author Edit. A step of local
+undo and other input with a boundary between them have two runs (ADR 0159).
 
 Before Admission issuance, adjacent completed `direct_editor_action` intents
 may be coalesced only while:
@@ -1377,7 +1384,7 @@ shared bindings may form one bounded group under the selected prerelease policy.
 Changing any shared binding or
 encountering composition completion, paste, cut, drop, `SplitBlock`,
 `JoinBlocks`, `MoveBlock`, `RetypeBlock`, or an explicit command freezes the
-group immediately.
+group immediately, except for input that waits behind an unsettled group.
 
 After the final body is frozen, the Server recomputes its canonical digest,
 validates all bindings, claims idempotency, consumes the nonce record, and
@@ -1489,10 +1496,14 @@ base, or a new Proposal Revision. After a persistence failure, a group whose
 request did not go out stays in the Journal and is not sent; a request that went
 out ends its settlement. A flush resolves when each input that was captured
 before it is settled, needs attention, or has an outcome that is still unknown.
-The input bound of 240 units and the size trigger count input that is not in
-the Journal and the records that follow a group. They do not count the group of
-a submission, from its start to the install of its result, except during a
-Challenge wait after `429`: then they count the frozen group (ADR 0065). While
+The input bound of 240 units counts only the input that is not in the Journal.
+At the bound the editor stops input, the submissions go on, and the editor takes
+input again when all of it is in the Journal. The size trigger counts the
+unsettled records, and it does not count the group of a submission, from its
+start to the install of its result (ADR 0159). A request of a submission with no
+answer leaves the group unsettled, and the controller tries again after a pause
+that doubles from 250 ms to 5 s. A save that settles, or the browser event
+`online`, puts the pause back. While
 the Journal append of a captured input did not end, the tab asks before it
 unloads.
 
@@ -1554,7 +1565,9 @@ state from its query.
 
 When the first `ApplyAuthorEdit` acknowledgement is wholly absent, section 3.5's
 protected `getApplyAuthorEditOutcome` read runs first from the original capsule;
-the browser never sends the command again before that read. This contract
+the browser never sends the command again before that read. After the answer
+`StillUnknown { ChallengeIssued }`, it sends the stored request again with the
+same key and the same Challenge (ADR 0159). This contract
 consumes the existing #58 route and adds no public route. For other command
 classes, the existing exact-replay and supplied-settlement-query rules remain
 unchanged. When an `outcome_unknown` Problem actually supplies a settlement
@@ -1571,7 +1584,7 @@ state, missing HTTP, or Event arrival is never an effect oracle.
 | outcome Query returns `applyAuthorEdit` v2 or v3 `AuthoritativeApplied` | append the exact query observation and one `ApplyAuthorEditAppliedObservation` lifecycle effect, enter terminal `AppliedReceiptSettled`, wait for its exact Activity/Snapshot convergence, and never invoke again |
 | outcome Query returns `applyAuthorEdit` v2 or v3 `ProposalRevised`, `NoEffect`, `Conflicted`, or `Refused` | append the exact query observation and one `ApplyAuthorEditZeroAuthorityObservation` lifecycle effect, enter terminal `ZeroAuthorityReceiptSettled`, make that exact Receipt result visible, with no Activity/checkpoint/projection/base advance, and never invoke again |
 | outcome Query returns `Rejected { challenge_expired_unconsumed }` | append `RejectedNoAdmission`; enter `OutcomeQueryRejectedNoAdmission` and `OutcomeQueryRejectedVisible` through the same query observation identity; retain the author payload and never send this group again. The Server proved that the first request cannot apply, so its Chapter text goes in a new Author Edit when it can (section 2.2.1), and input in a candidate goes to local recovery |
-| outcome Query returns `StillUnknown { ChallengeIssued }` | preserve `OutcomeQueryUnresolved`, exact same expiry, `Unsettled`, queue block, capsule, and payload; no success, rejection, or retry permission |
+| outcome Query returns `StillUnknown { ChallengeIssued }` | preserve `OutcomeQueryUnresolved`, exact same expiry, `Unsettled`, queue block, capsule, and payload; no success or rejection; send the stored request again with the same key and the same Challenge (ADR 0159) |
 | outcome Query returns `StillUnknown { AdmissionCommitted }` | preserve the exact Command and Admission as the strongest valid observation, remain `Unsettled`, and never invoke or replay the admitted command |
 | outcome Query returns `RequiresReconfirmation` | append that exact observation, enter the terminal no-Receipt settlement, and never invoke the old command |
 | outcome Query transport or Problem handling is unavailable | append only `QueryUnavailable`; preserve the strongest valid observation and remain unresolved |
@@ -1948,8 +1961,8 @@ Browser integration and the deterministic oracle cover:
 - 240 distinct ordered typing intents coalescing under equal shared bindings;
   coalescible ordinary typing/deletion/selection `ReplaceSelection`; every
   composition/paste/cut/drop/`SplitBlock`/`JoinBlocks`/`MoveBlock`/
-  `RetypeBlock`/explicit-command group flush boundary; and no post-Admission
-  merge;
+  `RetypeBlock`/explicit-command group flush boundary for input that does not
+  wait; one run for input that waits; and no post-Admission merge;
 - exact Protected Web Client, Client Session, Editor Session,
   Project Scope, request, digest, Head, nonce/idempotency,
   capsule, and challenge-expiry substitutions;

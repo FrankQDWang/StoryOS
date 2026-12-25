@@ -67,6 +67,8 @@ export async function openWaitEditor(options: {
   conflictedEdit?: number;
   times: number[];
   rateLimit?: boolean;
+  /** While it gives true, no request of a Challenge gets an answer. */
+  noAnswer?: () => boolean;
   /** Holds the answer of the first Author Edit Challenge until it resolves. */
   challengeGate?: Promise<void>;
   authorEditGate?: Promise<void>;
@@ -99,6 +101,7 @@ export async function openWaitEditor(options: {
       const request = requireRequestBody(init);
       if (request.command_schema === AUTHOR_EDIT_SCHEMA) {
         challengeKeys.push(String(request.idempotency_key));
+        if (options.noAnswer?.() === true) throw new TypeError("Failed to fetch");
         digest = requireDigestValue(request.canonical_command_digest, "command digest");
         if (challengeKeys.length === 1) await options.challengeGate;
         if (challengeKeys.length === 1 && options.rateLimit !== false) {

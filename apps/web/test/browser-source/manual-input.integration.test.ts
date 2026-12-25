@@ -47,7 +47,8 @@ it.each([
     if (path.endsWith("/manuscript/author-edits")) {
       counts.commands += 1;
       observeCommand();
-      await heldCommand;
+      // The test holds only the first request. A later one is the stored request that goes again.
+      if (counts.commands === 1) await heldCommand;
       // The problem of a Server whose Project store is unavailable (`project_reader` of `storyos-server`).
       return jsonResponse({ schema_id: schema, code: "project_store_unavailable",
         message: "The Project store is unavailable." }, 503);
@@ -125,7 +126,8 @@ it.each([
       kind: "outcome_query_unresolved",
       strongest: { kind: "challenge_issued", expires_at: expiresAt },
     } }]);
-    expect(counts).toEqual({ commands: 1,
+    // Each answer that the Server has only the Challenge permits one more send of the stored request (#2579).
+    expect(counts).toEqual({ commands: { none: 2, challenge: 3, admission: 1, rejected: 1 }[earlier],
       outcomes: earlier === "none" || earlier === "rejected" ? 1 : 2 });
     // Only the terminal rejection of the earlier reader needs the attention of the author.
     expect(failures.map((failure) => (failure as Error).message))

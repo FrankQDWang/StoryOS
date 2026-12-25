@@ -64,14 +64,13 @@ it("saves input of a Challenge wait in the Journal at once and submits it in int
       authorEdits: editor.authorEdits, challengeKeys: editor.challengeKeys })
       .toEqual({ failures: [],
         projection: expect.objectContaining({ body: "Base!?xy", save_state: "saved", unsettled_intent_count: 0 }),
-        // Each later group binds the installed head of the group before it.
+        // The input of the wait is one group, which binds the installed head of the group before it.
         authorEdits: [
           { key: editor.challengeKeys[0], expected: REVISION, units: 2 },
-          { key: keys[1], expected: "018f0000-0000-7001-8000-00000000a101", units: 1 },
-          { key: keys[2], expected: "018f0000-0000-7001-8000-00000000a102", units: 1 },
+          { key: keys[1], expected: "018f0000-0000-7001-8000-00000000a101", units: 2 },
         ],
-        challengeKeys: [keys[0], keys[0], keys[1], keys[2]] });
-    expect(new Set(keys).size).toBe(3);
+        challengeKeys: [keys[0], keys[0], keys[1]] });
+    expect(new Set(keys).size).toBe(2);
   } finally {
     await editor.close();
   }
@@ -93,7 +92,6 @@ it("keeps the input of a wait in the Journal with needs_attention when the earli
   }
 });
 
-// Guard: the bound counts the Journal records only during a wait or while records follow a group.
 it("keeps input open when a 240-unit group is in flight without a Challenge wait", async () => {
   let release!: () => void;
   const authorEditGate = new Promise<void>((resolve) => { release = resolve; });

@@ -658,7 +658,10 @@ function ProjectEditorView({
   const writing = useMemo(() => editorState.kind === "editor-ready"
     ? createEditorSessionWritingController({ workspace: editorState, baseUrl, fetchImpl, cryptoImpl, ...writingTimers,
       onFailure: (error) => { onEditorFailureRef.current(error); },
-      onEarlierBase: () => { onEarlierBaseRef.current(); }, onUndoLeaves: () => {
+      onEarlierBase: () => { onEarlierBaseRef.current(); }, onInputResumes: () => {
+        setReadOnly(false);
+        setSwitchRecovery((current) => current === INPUT_BOUND_STOP_MESSAGE ? undefined : current);
+      }, onUndoLeaves: () => {
         // No key and no selection reaches this editor from the answer to the end of the reopen.
         undoOpensRef.current = { resumes: !readOnlyRef.current };
         flushSync(() => { setReadOnly(true); });

@@ -166,7 +166,13 @@ export function arrivalServer() {
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false,
     // The idempotency key of each Command Challenge that the fake issued.
-    challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
+    challengeKeys: new Set<string>(),
+    /** The idempotency key of each request for the Challenge of a save, also of one with no answer. */
+    saveKeys: [] as string[],
+    /** The answer of each Command Challenge, in place of a Challenge. */
+    challengeAnswer: undefined as (() => Response) | undefined,
+    /** The answers of the next `lostEdits` Author Edits do not arrive, after the Server did them. */
+    lostEdits: 0, editRequests: [] as Record<string, unknown>[], truncated: false,
     /** The Server answers each Author Edit with a conflict of this reason, and the Chapter does not change. */
     editConflict: undefined as string | undefined,
     editRefusal: undefined as string | undefined, removedConflict: undefined as string | undefined, undoEdits: false,
@@ -444,7 +450,12 @@ export function arrivalServer() {
         ...server.laterVolumes.map(({ id, title }, index) => ({ volume_id: id, title, order: String(index + 2),
           chapters: [] }))] });
     }
+    if (name === CHALLENGE) {
+      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if (request.command_schema === "storyos.command.apply-author-edit.request.v2") server.saveKeys.push(String(request.idempotency_key));
+    }
     if (name === CHALLENGE && server.refuse.has(name)) throw new TypeError("Failed to fetch");
+    if (name === CHALLENGE && server.challengeAnswer !== undefined) return server.challengeAnswer();
     if (name === CHALLENGE && server.limited) {
       server.limited = false;
       return new Response(JSON.stringify({ schema_id: "storyos.problem.v1", code: "challenge_rate_limited",
@@ -937,6 +948,10 @@ export function arrivalServer() {
       server.lostUndo -= 1;
       throw new TypeError("Failed to fetch");
     }
+    if (name === AUTHOR_EDITS && server.lostEdits > 0) {
+      server.lostEdits -= 1;
+      throw new TypeError("Failed to fetch");
+    }
     if (name === SWITCH && server.lostSwitch > 0) {
       server.lostSwitch -= 1;
       throw new TypeError("Failed to fetch");
@@ -1048,7 +1063,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   const pauses: Timer[] = [];
   // The wait for the Retry-After of a Challenge rate limit, which the test ends.
   const waits: (() => void)[] = [];
-  // After `stopIdle()`, an idle timer of the Author Edit batch runs only when the test calls `runIdle()`. Then the
+  // After `stopIdle()`, an idle timer of the Author Edit batch, and the timer of the next try of a save, run only when the test calls `runIdle()`. Then the
   // writing controller reads the outcome of a refused Author Edit no second time while a test examines the requests of
   // the quiet step.
   let idleStopped = false;
@@ -1067,7 +1082,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     setTimeoutImpl: (callback, timeout) => timeout === POINTER_STAY_MS
       ? -stays.push({ callback, cleared: false, fired: false })
       : timeout === 7_000 ? -1_000 - waits.push(callback)
-      : idleStopped && timeout === AUTHOR_EDIT_BATCH_IDLE_MS ? -100_000 - idles.push({ callback, cleared: false })
+      : idleStopped && timeout >= AUTHOR_EDIT_BATCH_IDLE_MS ? -100_000 - idles.push({ callback, cleared: false })
       : globalThis.setTimeout(callback, timeout),
     // A cleared wait stays in `waits`, and the test does not run it.
     clearTimeoutImpl: (timer) => {

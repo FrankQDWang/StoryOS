@@ -97,16 +97,21 @@ const HARD_BOUNDARY_INPUT_ORIGINS = new Set<InputOrigin>([
   "set_first_line",
 ]);
 
+/**
+ * True when one save can have `next` after `prior` in the run of `first`. Input that waits behind a save goes on in one
+ * run, with no regard to a pause or to its kind (ADR 0159). The writing controller ends such a run with a new undo group.
+ */
 export function mayAppendJournalSubmissionRecord(
   first: JournalIntentRecord,
   prior: JournalIntentRecord,
   next: JournalIntentRecord,
 ) {
   const elapsed = Date.parse(next.created_at) - Date.parse(prior.created_at);
-  return !HARD_BOUNDARY_INPUT_ORIGINS.has(first.input_origin)
-    && !HARD_BOUNDARY_INPUT_ORIGINS.has(next.input_origin)
-    && elapsed >= 0
-    && elapsed <= AUTHOR_EDIT_BATCH_IDLE_MS
+  const waited = first.follows_submission_group !== undefined && first.payload_chain_ref === next.payload_chain_ref;
+  return (waited || !HARD_BOUNDARY_INPUT_ORIGINS.has(first.input_origin)
+      && !HARD_BOUNDARY_INPUT_ORIGINS.has(next.input_origin)
+      && elapsed >= 0
+      && elapsed <= AUTHOR_EDIT_BATCH_IDLE_MS)
     && first.journal_partition_id === next.journal_partition_id
     && first.editor_session_id === next.editor_session_id
     && first.chapter_object_id === next.chapter_object_id
@@ -1014,11 +1019,11 @@ function pendingProjectionFromSnapshot(
     && followerIsUnbound(record, snapshot, base));
   const pendingRecordCount = activeRecords.length;
   const successors = proposalSuccessors(snapshot.groups);
-  const proposals: Record<string, string[]> = {};
+  const proposals: Record<string, ReadonlySet<string>> = {};
   for (const { proposal_target: target } of activeRecords) {
     if (target !== undefined) {
-      proposals[target.proposal_id] = [...new Set([...proposals[target.proposal_id] ?? [],
-        ...revisionsFrom(successors, target.revision_id)])];
+      proposals[target.proposal_id] = new Set([...proposals[target.proposal_id] ?? [],
+        ...revisionsFrom(successors, target.revision_id)]);
     }
   }
   const authoritativeRecords = activeRecords.filter((record) => record.proposal_target === undefined);
@@ -1042,8 +1047,6 @@ function pendingProjectionFromSnapshot(
     unsettled_intent_count: pendingRecordCount + pendingAcceptanceCount,
     ...(pendingAcceptanceCount > 0 ? { author_edit_unsettled_intent_count: pendingRecordCount } : {}),
     ...(authoritativeRecords.length > 0 ? { chapter_text_unsettled: true as const } : {}),
-    ...(activeRecords.some((record) => record.follows_submission_group !== undefined)
-      ? { has_follower_records: true as const } : {}),
     ...(Object.keys(proposals).length > 0 ? { unsettled_proposals: proposals } : {}),
     authoritative_revision_id: base.authoritative_head_revision_id,
     ...(workspace.session.author_undo_frontier_sequence
@@ -1550,6 +1553,13 @@ async function persistAuthorEditUnit(
     transaction.abort();
     throw new Error("Local Edit Journal requires prior group settlement");
   }
+  // A full Journal takes no record until the records that wait are saved. The input waits in memory for that.
+  if ((recordKeys.length >= MAX_WORKING_JOURNAL_ITEMS || chainKeys.length >= MAX_WORKING_JOURNAL_ITEMS)
+    && (snapshot.records.some((record) => !coveredSequences.has(record.local_intent_sequence))
+      || snapshot.groups.some((group) => group.settlement.kind === "unsettled"))) {
+    transaction.abort();
+    throw new Error("Local Edit Journal requires prior group settlement");
+  }
   const sequence = currentSequence + 1;
   if (schema?.version !== JOURNAL_DATABASE_VERSION
     || JSON.stringify(partition) !== JSON.stringify(workspace.partition)
@@ -1661,15 +1671,14 @@ async function persistAuthorEditUnit(
   await transactionResult(transaction);
   const target = edit.candidate?.target;
   const proposals = target === undefined ? projection.unsettled_proposals : { ...projection.unsettled_proposals,
-    [target.proposal_id]: [...new Set([...projection.unsettled_proposals?.[target.proposal_id] ?? [],
-      ...revisionsFrom(proposalSuccessors(snapshot.groups), target.revision_id)])] };
+    [target.proposal_id]: new Set([...projection.unsettled_proposals?.[target.proposal_id] ?? [],
+      ...revisionsFrom(proposalSuccessors(snapshot.groups), target.revision_id)]) };
   return {
     body: edit.candidate === undefined ? expectedBody : projection.body,
     blocks: edit.candidate === undefined ? cloneBlocks(edit.expectedBlocks) : projection.blocks,
     save_state: stopped ? "needs_attention" : "saving",
     unsettled_intent_count: projection.unsettled_intent_count + 1,
     ...(edit.candidate === undefined || projection.chapter_text_unsettled ? { chapter_text_unsettled: true as const } : {}),
-    ...(followsGroup || projection.has_follower_records ? { has_follower_records: true as const } : {}),
     ...(proposals === undefined ? {} : { unsettled_proposals: proposals }),
     ...(projection.requires_local_reconfirmation ? { requires_local_reconfirmation: true } : {}),
     authoritative_revision_id: projection.authoritative_revision_id,

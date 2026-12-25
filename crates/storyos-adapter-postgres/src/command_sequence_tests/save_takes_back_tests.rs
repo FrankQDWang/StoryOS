@@ -1036,6 +1036,42 @@ async fn two_saves_of_one_session_at_the_same_time_take_one_letter_back_one_time
     assert_eq!(page.frontier().await, earlier);
 }
 
+/// A save got no answer, so the page sends its stored request again, also while the first request
+/// still runs (ADR 0159). The Server does the save one time, and each request has the same result.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn one_save_that_arrives_two_times_is_one_author_action() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (mut page, _chapter_b) = Page::open(&store, &admin, 0x1180).await;
+    let before = page.text().await;
+    let first = page.save_command((0, 0, "a"), None).await;
+    let again = || {
+        let mut again = first.clone();
+        again.ids = AuthorCommandAdmissionIds {
+            command_id: Uuid::now_v7().to_string(),
+            author_command_admission_id: Uuid::now_v7().to_string(),
+            receipt_id: Uuid::now_v7().to_string(),
+        };
+        again
+    };
+    let (second, later) = (again(), again());
+    let (left, right) = tokio::join!(
+        settled_or_recovered(&store, &first),
+        settled_or_recovered(&store, &second)
+    );
+    let late = settled_or_recovered(&store, &later).await;
+    assert_eq!(
+        [&right.ids.receipt_id, &late.ids.receipt_id],
+        [&left.ids.receipt_id; 2]
+    );
+    let (action, _) = page.saved(&left);
+    assert_eq!(
+        (page.frontier().await, page.text().await),
+        (Some(action), format!("a{before}"))
+    );
+}
+
 /// The Author Undo Frontier names the Chapter of its action, and a command of the tree has none.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

@@ -218,10 +218,8 @@ export interface PendingEditProjection {
   author_edit_unsettled_intent_count?: number;
   /** True when an unsettled record changes the text of the Chapter, and not a candidate. */
   chapter_text_unsettled?: true;
-  /** True when an unsettled record follows a group. */
-  has_follower_records?: true;
   /** For each Proposal with an unsettled candidate record, the Revisions of it that the Journal knows. */
-  unsettled_proposals?: Readonly<Record<string, readonly string[]>>;
+  unsettled_proposals?: Readonly<Record<string, ReadonlySet<string>>>;
   authoritative_revision_id: string;
   author_undo_frontier_sequence?: string;
 }

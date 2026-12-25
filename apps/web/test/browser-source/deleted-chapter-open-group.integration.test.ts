@@ -160,10 +160,9 @@ it("closes a conflicted group when the deletion comes before the catch-up reads 
 it("closes an outcome_query_rejected_no_admission group after its Challenge expired", async () => {
   const workspace = await openWorkspace((server) => {
     writer(server);
-    server.outcomes = "challenge_issued";
     server.refuse.add(AUTHOR_EDITS);
   });
-  // The Author Edit does not arrive. Its Challenge is open, so the outcome is not known.
+  // The Author Edit does not arrive, and the read of its outcome gets no answer.
   await workspace.typeAtEnd("!");
   await expect.poll(() => workspace.server.requests.some((name) => name.includes("author-edit-outcomes")),
     { timeout: 10_000 }).toBe(true);

@@ -14,9 +14,11 @@ useDecisionPage();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 type Server = Workspace["server"];
+const refused = () => new Response(JSON.stringify({ schema_id: "storyos.problem.v1", code: "command_target_refused",
+  message: "Refused." }), { status: 403, headers: { "content-type": "application/json" } });
 const STOPS = {
   "the Server gives an answer that the page does not know": [AUTHOR_EDITS, (server: Server) => { server.editRefusal = "a_reason_of_a_later_release"; }],
-  "the network goes away before the Challenge": [CHALLENGE, (server: Server) => { server.refuse.add(CHALLENGE); }],
+  "the Server refuses the Challenge": [CHALLENGE, (server: Server) => { server.challengeAnswer = refused; }],
 } as const;
 const NAMES = Object.keys(STOPS) as (keyof typeof STOPS)[];
 
@@ -81,9 +83,9 @@ it.each(NAMES)("keeps each letter from before the stop when %s", async (name) =>
   await workspace.reload();
   await expect.poll(() => workspace.shown().body).not.toBe("");
   expect([later > 0 && later < 200, workspace.shown().body]).toEqual([true, body]);
-  if (name !== "the network goes away before the Challenge") return;
-  // With the network, the next load saves the letters.
-  workspace.server.refuse.delete(CHALLENGE);
+  if (name !== "the Server refuses the Challenge") return;
+  // When the Server gives the Challenge, the next load saves the letters.
+  workspace.server.challengeAnswer = undefined;
   await workspace.reload();
   await expect.poll(() => [workspace.shown().body, workspace.saveState(), workspace.server.texts[CHAPTER]!.body]).toEqual([body, "saved", body]);
 });

@@ -53,7 +53,7 @@ const NONCE = "a".repeat(64);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-it("recovers ApplyAuthorEdit from a persisted capsule after reload without a second POST", async () => {
+it("recovers ApplyAuthorEdit from a persisted capsule after reload, with a second POST only when the Server has only the Challenge", async () => {
   const scenario = createBrowserScenario();
   const freshSession: GetEditorSessionResponse = {
     ...scenario.session,
@@ -437,7 +437,7 @@ it("recovers ApplyAuthorEdit from a persisted capsule after reload without a sec
         authoritative_revision_id: REVISION,
       });
       expect({ authorEdits: counts.authorEdits, outcomes: counts.outcomes })
-        .toEqual({ authorEdits: 1, outcomes: 2 });
+        .toEqual({ authorEdits: mode === "challenge" ? 2 : 1, outcomes: 2 });
       const group = requireGroup(await journalSnapshot(reopened));
       if (mode === "rejected") {
         expect(group.settlement.kind).toBe("outcome_query_rejected_no_admission");

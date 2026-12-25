@@ -160,6 +160,27 @@ export async function commitProtectedTransportSend(
   await transactionResult(transaction);
 }
 
+/** Records one more send of the stored request of `group`, and gives its proof, or null when the Journal has none. */
+export async function beginExactRetry(workspace: EditorWorkspace, group: JournalSubmissionGroup)
+  : Promise<AvailableCommandProof | null> {
+  const proof = await readAvailableCommandProof(workspace, group);
+  if (proof === null) return null;
+  const transaction = workspace.database.transaction(ATTEMPT_STORE, "readwrite");
+  const attempts = transaction.objectStore(ATTEMPT_STORE);
+  const earlier = await requestResult(attempts.index("group").count(group.journal_submission_group_id));
+  attempts.add({
+    transport_attempt_id: uuidV7(workspace.cryptoImpl),
+    journal_submission_group_id: group.journal_submission_group_id,
+    attempt_ordinal: earlier + 1,
+    attempt_kind: { kind: "exact_retry" },
+    exact_transport_retry_capsule_id: proof.capsule.exact_transport_retry_capsule_id,
+    started_at: new Date().toISOString(),
+    outcome: { kind: "in_flight" },
+  });
+  await transactionResult(transaction);
+  return proof;
+}
+
 export async function beginOutcomeQueryAttempt(
   workspace: EditorWorkspace,
   group: JournalSubmissionGroup,

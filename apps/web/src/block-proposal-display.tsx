@@ -684,9 +684,9 @@ export function BlockProposalDisplay({
       setReads((current) => {
         const next = result.map((read) => {
           const known = saves?.[read.locator.proposalId];
-          return known === undefined || read.proposal === undefined || known.includes(read.proposal.revision_id) ? read
+          return known === undefined || read.proposal === undefined || known.has(read.proposal.revision_id) ? read
             : current.find(({ proposal }) => proposal?.proposal_id === read.locator.proposalId
-              && known.includes(proposal.revision_id)) ?? read;
+              && known.has(proposal.revision_id)) ?? read;
         });
         return unordered(current) === unordered(next) ? current : next;
       });

@@ -79,12 +79,12 @@ it("keeps the letters in the second part over a reload when the save of the firs
   await typeIn(0, "a");
   await isHeld(workspace, CHALLENGE);
   await typeIn(1, "bc");
-  workspace.server.refuse.add(CHALLENGE);
+  workspace.server.challengeAnswer = () => new Response("{}", { status: 403 });
   workspace.server.release(CHALLENGE);
   await expect.poll(workspace.footer).toBe("需要处理");
   expect(texts()).toEqual(["First new.a", "Second new.bc", "Third new."]);
   await expect.poll(asksToStay).toBe(false);
-  workspace.server.refuse.delete(CHALLENGE);
+  workspace.server.challengeAnswer = undefined;
   await workspace.reload();
   await saves(workspace, ["First new.a", "Second new.bc", "Third new."]);
 });

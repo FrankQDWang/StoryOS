@@ -163,7 +163,10 @@ export interface FreePlaces {
 /** An undo or a redo of the page, or the record with no change that takes a letter and its deletion back (ADR 0150). */
 type Captured = { edit: CapturedEdit; origin: InputOrigin; createdAt: string; mark?: InputMark | undefined };
 
-/** The input bound stopped input. A Challenge wait stopped with it, and the frozen group stays in the Journal. */
+/** The longest pause between two tries of a save that gets no answer. */
+const LONGEST_RETRY_PAUSE_MS = 5_000;
+
+/** Too much input waits in memory. The saves go on, and the editor takes input again when the Journal has that input. */
 export class InputBoundStopError extends Error {
   constructor() { super("Manual input queue limit failed"); }
 }
@@ -243,6 +246,7 @@ export function createEditorSessionWritingController({
   submitGroup = submitOnePendingAuthorEdit,
   onFailure,
   onEarlierBase,
+  onInputResumes,
   onUndoLeaves,
   shownWork,
   history,
@@ -262,6 +266,8 @@ export function createEditorSessionWritingController({
    * the Project again with the text that the editor shows. Without it, the save requires attention.
    */
   onEarlierBase?: () => void;
+  /** The input of an `InputBoundStopError` is in the Journal, and the editor can take input again. */
+  onInputResumes?: () => void;
   /** An Author Undo leaves the Chapter. The caller takes no input until its reopen ended. */
   onUndoLeaves?: () => void;
   /** Gets each Author Undo as work of the page (#2342). */
@@ -306,15 +312,15 @@ export function createEditorSessionWritingController({
   let endWait: (() => void) | undefined;
   // Ends when the request in flight and its settlement in the controller end.
   let inFlight: Promise<void> | undefined;
-  // The input bound and the size trigger leave out these units of the submitted group until its result installs.
+  // The size trigger leaves out these units of the submitted group until its result installs.
   let submittingUnits: number | undefined;
   // A boundary came during the request, so the records after the group go to the Server right after it.
   let submitAfterFlight = false;
-  // The Journal has records that follow a group, so the bound counts the Journal records too.
-  // Each Journal projection gives this state, also after a reload and after an unknown outcome.
-  let followers = journal.has_follower_records === true;
+  // The pause before the next try, while the save of the oldest group has no result (ADR 0159).
+  let retryPause: number | undefined;
+  // The kind of the latest record, which tells where a run of waiting input ends.
+  let lastInput = { hard: false, move: false };
   let inputStopped = false;
-  let queuedOperations = 0;
   let queue: Promise<void> = Promise.resolve();
   let candidateCaptured = false;
   let chapterTextWaits = journal.chapter_text_unsettled === true;
@@ -373,10 +379,9 @@ export function createEditorSessionWritingController({
   const install = (projection: PendingEditProjection, settled = false): void => {
     journal = projection;
     if (unjournaled === 0) chapterTextWaits = projection.chapter_text_unsettled === true;
-    followers = projection.has_follower_records === true;
     installs += 1;
     const local = unjournaled > 0 || undoAnswer !== undefined;
-    const needsAttention = !earlierBase && (attention || projection.save_state === "needs_attention");
+    const needsAttention = !earlierBase && (attention || inputStopped || projection.save_state === "needs_attention");
     // Newer captured input stays visible over an older Journal projection. A record after the stop does not hide it.
     publish({
       projection: { ...projection, ...(local ? { body: state.projection.body, blocks: state.projection.blocks } : {}),
@@ -423,28 +428,16 @@ export function createEditorSessionWritingController({
   };
 
   const stopInput = (): void => {
-    if (inputStopped || failed) return;
+    if (inputStopped || failed || stopped || attention) return;
     inputStopped = true;
-    // Otherwise the wait saves the frozen group after input stopped.
-    clearIdle();
-    cancelWait();
     onFailure(new InputBoundStopError());
-    submissionClosed = true;
-    // Queued input still enters the Journal, so only input after the bound is lost.
-    void queue.then(() => { failed = true; });
   };
 
   const enqueue = (operation: () => Promise<void>): Promise<void> => {
-    queuedOperations += 1;
-    if (queuedOperations + held.length > AUTHOR_EDIT_MAX_UNITS) {
-      queuedOperations -= 1;
-      stopInput();
-      return queue;
-    }
     queue = queue.then(async () => {
       if (stopped || failed) return;
       await operation();
-    }).catch(fail).finally(() => { queuedOperations -= 1; });
+    }).catch(fail);
     return queue;
   };
 
@@ -510,10 +503,12 @@ export function createEditorSessionWritingController({
     if (projection.save_state === "saved") await collectEligibleJournalPayload(workspace);
     // A view reads the Proposal facts again after each settled group.
     install(projection, projection.save_state === "saved" || groupSettled && projection.save_state === "saving");
-    // A still-unknown Outcome Query leaves the group saving. Query the same
-    // identity again. Do not obtain a new challenge or send a new command.
-    if (projection.save_state === "saving" && pendingIntentCount > 0 && !composing) {
-      if (submitAfterFlight) await submitPending();
+    // A group with no result stays saving. The next try has the same key, and each pause is longer than the one before.
+    const unanswered = projection.save_state === "saving" && !groupSettled && pendingIntentCount > 0;
+    retryPause = unanswered ? Math.min((retryPause ?? AUTHOR_EDIT_BATCH_IDLE_MS / 2) * 2, LONGEST_RETRY_PAUSE_MS) : undefined;
+    if (unanswered) clearIdle();
+    if (projection.save_state === "saving" && pendingIntentCount > 0 && (unanswered || !composing)) {
+      if (submitAfterFlight && !unanswered) await submitPending();
       else scheduleIdle();
     }
     await releaseHeld();
@@ -522,14 +517,13 @@ export function createEditorSessionWritingController({
   /** Starts one submission and returns after its freeze, so input during the request enters the Journal at once. */
   const submitPending = async (): Promise<void> => {
     clearIdle();
-    if (inputStopped || stopped) return;
+    if (stopped) return;
     if (waitEnded !== undefined || inFlight !== undefined) {
-      // A boundary during the wait starts a later group, which the controller submits right after the request.
-      undoGroupId = undefined;
+      // The records after the group go to the Server right after the request.
       if (inFlight !== undefined) submitAfterFlight = true;
       return;
     }
-    if (pendingIntentCount === 0 || composing || attention || inputEnded
+    if (pendingIntentCount === 0 || composing && retryPause === undefined || attention || inputEnded
       || journal.save_state === "needs_attention") return;
     submissionClosed = true;
     submitAfterFlight = false;
@@ -656,12 +650,12 @@ export function createEditorSessionWritingController({
     void attempt.then(markFrozen, markFrozen);
     const complete = (step: () => Promise<void>) => endSection !== undefined ? step() : serial(step);
     void attempt.then((result) => complete(async () => {
-      if (result.kind === "cancelled" || stopped || failed || inputStopped) {
+      if (result.kind === "cancelled" || stopped || failed) {
         endSubmission();
         return;
       }
       if (result.kind === "waiting") {
-        // The wait keeps `waitEnded` until the retry, and the bound counts the frozen group again.
+        // The wait keeps `waitEnded` until the retry.
         finish();
         return;
       }
@@ -702,9 +696,12 @@ export function createEditorSessionWritingController({
     // A new Revision of the same Proposal operation continues the run. The Journal binds it.
     const targetOf = (edit: CapturedEdit) => candidateKey(edit) ?? "authoritative";
     const idleBoundary = lastCompletedAt !== undefined && completedAt - lastCompletedAt > AUTHOR_EDIT_BATCH_IDLE_MS;
-    if (hardBoundary || idleBoundary || pendingTarget !== undefined && pendingTarget !== targetOf(rebind(capturedEdit))) {
-      await submitPending();
-    }
+    const move = mark?.move !== undefined;
+    const newTarget = pendingTarget !== undefined && pendingTarget !== targetOf(rebind(capturedEdit));
+    const waits = waitEnded !== undefined || retryPause !== undefined;
+    if (hardBoundary || idleBoundary || newTarget) await submitAtBoundary();
+    // Waiting input goes on in one run. A step of ⌘Z has its own run after a boundary, so its save can name what it takes back.
+    if (waits && (newTarget || (hardBoundary || lastInput.hard || idleBoundary) && (move || lastInput.move))) undoGroupId = undefined;
     // A settlement above can give the candidate a new Proposal Revision.
     const edit = rebind(capturedEdit);
     const target = targetOf(edit);
@@ -720,18 +717,26 @@ export function createEditorSessionWritingController({
     unjournaled -= 1;
     appendedTotal += 1;
     recorded.push({ edit, mark });
-    // Input can stop during the append. The Journal keeps the record, and the editor stays stopped.
-    if (failed || stopped || inputStopped) return true;
+    if (failed || stopped) return true;
+    const resumes = inputStopped && unjournaled === 0;
+    if (resumes) inputStopped = false;
     pendingIntentCount = projection.author_edit_unsettled_intent_count ?? projection.unsettled_intent_count;
     pendingTarget = target;
     lastCompletedAt = completedAt;
+    lastInput = { hard: hardBoundary, move };
     install(projection);
     // After a load at a save that needs a reconfirmation, the first input stops the editor again.
     if (projection.save_state === "needs_attention") enterAttention();
     if (attention) return true;
-    if (hardBoundary || unsubmitted() >= AUTHOR_EDIT_MAX_UNITS) await submitPending();
+    if (resumes && !inputEnded) onInputResumes?.();
+    if (hardBoundary || unsubmitted() >= AUTHOR_EDIT_MAX_UNITS) await submitAtBoundary();
     else scheduleIdle();
     return true;
+  };
+
+  /** Sends the records at a boundary of the input. While a save waits for its next try, they wait with it. */
+  const submitAtBoundary = async (): Promise<void> => {
+    if (retryPause === undefined || idleTimer === undefined) await submitPending();
   };
 
   const releaseHeld = async (): Promise<void> => {
@@ -747,13 +752,22 @@ export function createEditorSessionWritingController({
   };
 
   const scheduleIdle = (): void => {
+    // Input does not move the next try of a save.
+    if (retryPause !== undefined && (idleTimer !== undefined || inFlight !== undefined)) return;
     clearIdle();
     idleTimer = setTimeoutImpl(() => {
       idleTimer = undefined;
       submissionClosed = true;
       enqueue(settle);
-    }, AUTHOR_EDIT_BATCH_IDLE_MS);
+    }, retryPause ?? AUTHOR_EDIT_BATCH_IDLE_MS);
   };
+  const tryAtOnce = (): void => {
+    if (retryPause === undefined || stopped) return;
+    retryPause = AUTHOR_EDIT_BATCH_IDLE_MS / 2;
+    clearIdle();
+    void enqueue(settle);
+  };
+  globalThis.addEventListener("online", tryAtOnce);
 
   if (pendingIntentCount > 0) scheduleIdle();
   void candidateTextsFromJournal(workspace).then((texts) => {
@@ -799,11 +813,11 @@ export function createEditorSessionWritingController({
       // The request, the Challenge wait, and its retry end first.
       while (waitEnded !== undefined && !stopped && !failed) await waitEnded;
       // A settled group can leave a later run. A still-unknown outcome settles no group, so the flush ends.
-      if (stopped || failed || attention || inputStopped || appendedTotal >= through && unsettledBefore() <= 0
+      if (stopped || failed || attention || appendedTotal >= through && unsettledBefore() <= 0
         || state.settlements === settlementsBefore) {
         // The close of the part ends its save state, so then only the Server answers count.
         const done = appendedTotal >= through && unsettledBefore() <= 0;
-        return done && !failed && !inputStopped;
+        return done && !failed;
       }
     }
   };
@@ -910,14 +924,8 @@ export function createEditorSessionWritingController({
       // New input changes the Author Undo Frontier, so an Undo in progress can only conflict. An Undo that already shows
       // goes on, and the input goes to the Server after it.
       abandonHidden(mark);
-      if (inputStopped) return;
       captured += 1;
       unjournaled += 1;
-      // During a wait or while follower records exist, the bound counts the unsettled Journal records too.
-      if ((waitEnded !== undefined || followers) && unsubmitted() + unjournaled > AUTHOR_EDIT_MAX_UNITS) {
-        stopInput();
-        return;
-      }
       if (HARD_INPUT.includes(origin)) submissionClosed = true;
       const key = candidateKey(edit);
       candidateCaptured = key !== undefined;
@@ -932,6 +940,7 @@ export function createEditorSessionWritingController({
         held.push(item);
         await releaseHeld();
       });
+      if (unjournaled > AUTHOR_EDIT_MAX_UNITS) stopInput();
     },
     abandonUndo: abandonHidden,
     waiting,
@@ -1177,7 +1186,7 @@ export function createEditorSessionWritingController({
     // Proposal has no result, a card at a Revision that the Journal does not know shows none of the unsaved letters.
     canAcceptInput: ({ proposalId, revisionId }) => !(stopped || failed || attention || inputEnded || inputStopped
       || journal.save_state === "needs_attention" || hasOpenDecision(journal) || textWaits()
-      || journal.unsettled_proposals?.[proposalId]?.includes(revisionId) === false),
+      || journal.unsettled_proposals?.[proposalId]?.has(revisionId) === false),
     endInput() {
       inputEnded = true;
       submissionClosed = true;
@@ -1188,8 +1197,9 @@ export function createEditorSessionWritingController({
     fail,
     setComposing(value) {
       composing = value;
-      if (value) clearIdle();
-      else if (pendingIntentCount > 0) scheduleIdle();
+      // A composition does not stop the tries of a save: their group is frozen, so it has none of the composed text.
+      if (value && retryPause === undefined) clearIdle();
+      else if (!value && pendingIntentCount > 0) scheduleIdle();
       if (value) return;
       // A waiter runs after the end of the composition, so the editor first captures the confirmed text.
       const waiters = composedWaiters;
@@ -1203,6 +1213,7 @@ export function createEditorSessionWritingController({
       endAnswer();
       clearIdle();
       cancelWait();
+      globalThis.removeEventListener("online", tryAtOnce);
       listeners.clear();
     },
   };

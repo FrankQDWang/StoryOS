@@ -199,7 +199,7 @@ it("keeps the input of a held request in the Journal when the controller closes,
   }
 });
 
-it("counts the records that follow a group in flight in the input bound, and not the group", async () => {
+it("counts only the input in memory in the input bound, and not the group in flight or the records that follow it", async () => {
   let release!: () => void;
   const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
   const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate });
@@ -208,23 +208,36 @@ it("counts the records that follow a group in flight in the input bound, and not
     void editor.writing.flush();
     await expect.poll(() => reached(editor, "authorEditGate")).toBe(true);
     let body = "Base!";
-    for (let index = 0; index < 240; index += 1) {
-      editor.writing.capture(typed(body, "x"), "typing");
-      body = `${body}x`;
-    }
-    // The 240 records follow the group in the Journal, so the next input is above the bound.
-    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
-    const before = editor.failures.length;
-    editor.writing.capture(typed(body, "y"), "typing");
-    expect({ before, failures: editor.failures.map(String), records: (await readJournalSnapshot(editor.workspace))
-      .records.length }).toEqual({ before: 0, failures: ["Error: Manual input queue limit failed"], records: 241 });
+    // The Journal writes nothing between two inputs of one call.
+    const type = (count: number) => {
+      for (let index = 0; index < count; index += 1) {
+        editor.writing.capture(typed(body, "x"), "typing");
+        body = `${body}x`;
+      }
+      return editor.failures.map(String);
+    };
+    const inJournal = async () => {
+      await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+      return (await readJournalSnapshot(editor.workspace)).records.length;
+    };
+    expect([type(240), await inJournal()]).toEqual([[], 241]);
+    // The group in flight has 1 record, and 240 records follow it. The bound of 240 starts again at the memory.
+    const stop = "Error: Manual input queue limit failed";
+    expect([type(240), type(1)]).toEqual([[], [stop]]);
+    expect(editor.writing.canAcceptInput(CANDIDATE)).toBe(false);
+    // The input over the bound also enters the Journal, and then the editor takes input again.
+    expect([await inJournal(), type(1)]).toEqual([482, [stop]]);
+    release();
+    await editor.writing.flush();
+    expect([editor.writing.snapshot().projection.body, editor.authorEdits.map((edit) => edit.units)])
+      .toEqual([body, [1, 240, 240, 2]]);
   } finally {
     release();
     await editor.close();
   }
-}, 60_000);
+}, 90_000);
 
-// Issue 2597: an accepted letter shows, and after the input bound the Journal does not take it.
+// Issue 2597: an accepted letter shows, and after the input bound the editor takes no more until the Journal has the input.
 it("accepts no letter in a candidate after the input bound", async () => {
   const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false });
   try {
