@@ -29,7 +29,9 @@ export type ComposerPort = {
 const ports = new Map<string, ComposerPort>();
 // The texts of the cards that closed with text in their field, and the message of a composer that went with its view,
 // for the composer of their Project.
-type KeptText = { text: string; edit: boolean; skills: readonly SkillPackageReference[] };
+type KeptText = { text: string; edit: boolean; skills: readonly SkillPackageReference[];
+  /** The text is a guidance that waited for its resend, so the composer says that it did not go. */
+  unsent: boolean };
 const kept = new Map<string, KeptText[]>();
 const listeners = new Set<() => void>();
 
@@ -53,11 +55,12 @@ export function useComposerPort(scope: ProjectScope | undefined): ComposerPort |
 
 /**
  * Keeps the text of a card that closed, until the composer of its Project takes it. `edit: false` is a message that the
- * Server gave back: as the give-back of the sending module, it is not an edit of the author, and it goes before the draft.
+ * Server gave back, or that had no command when its view went: as the give-back of the sending module, it is not an edit
+ * of the author, and it goes before the draft.
  */
 export function keepCardText(scope: ProjectScope, text: string,
-  { edit = true, skills = [] }: Partial<Omit<KeptText, "text">> = {}): void {
-  kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], { text, edit, skills }]);
+  { edit = true, skills = [], unsent = false }: Partial<Omit<KeptText, "text">> = {}): void {
+  kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], { text, edit, skills, unsent }]);
   changed();
 }
 
@@ -67,8 +70,8 @@ export function useKeptCardTexts(scope: ProjectScope | undefined): number {
 }
 
 /**
- * Gives the kept texts of the Project, and removes them: the messages that the Server gave back (`back`), the texts of
- * the cards and of a composer that went, the Skills of that composer, and `edit` when one is an edit of the author.
+ * Gives the kept texts of the Project, and removes them: the messages that did not go (`back`), the texts of the cards
+ * and of a composer that went, the Skills of that composer, `edit` when one is an edit of the author, and `unsent`.
  */
 export function takeKeptTexts(scope: ProjectScope) {
   const entries = kept.get(keyOf(scope)) ?? [];
@@ -76,7 +79,7 @@ export function takeKeptTexts(scope: ProjectScope) {
   if (entries.length > 0) changed();
   return { back: entries.flatMap(({ text, edit }) => edit ? [] : [text]),
     texts: entries.flatMap(({ text, edit }) => edit ? [text] : []), edit: entries.some(({ edit }) => edit),
-    skills: entries.flatMap(({ skills }) => skills) };
+    skills: entries.flatMap(({ skills }) => skills), unsent: entries.some(({ unsent }) => unsent) };
 }
 
 /** The port of the composer of the Project, outside a render. */

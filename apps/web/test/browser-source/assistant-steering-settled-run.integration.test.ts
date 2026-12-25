@@ -9,6 +9,7 @@ import sourcesFixture from "../../../../generated/golden-wire/storyos-public-rel
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
+import { composerPortOf } from "../../src/composer-port.ts";
 import { addDraftReferences } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -32,9 +33,9 @@ type SteeringReply = "conflicted" | "refused" | "unknown";
  * active at the reply and completes before a later event of the Run Watch.
  */
 type Interruption = "failed-refresh" | "reload-before-resend" | "reload-after-record" | "edit-before-reply"
-  | "active-at-reply" | "refused-resend" | "reload-during-resend";
-/** What the author does after the reload. */
-type AuthorStep = "send" | "edit";
+  | "active-at-reply" | "refused-resend" | "reload-during-resend" | "view-change-during-resend";
+/** What the author does after the reload, or types before the change of the view. */
+type AuthorStep = "send" | "edit" | "type-before";
 
 /**
  * The panel reads the Run as claimed. Then the Run completes on the Server before the next read, and
@@ -56,8 +57,8 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
   // The steering reply waits until the author edits the composer.
   let reply = () => {};
   const edited = new Promise<void>((resolve) => { reply = resolve; });
-  // With `reload-during-resend`, the tree read of the resend gets no answer, and the page reloads.
-  let holdTree = interruption === "reload-during-resend";
+  // With these two, the tree read of the resend gets no answer, and the page reloads or its view changes.
+  let holdTree = interruption === "reload-during-resend" || interruption === "view-change-during-resend";
   // With `refused-resend`, the Server refuses the resend after `refuse`.
   let refuse = () => {};
   const refusing = new Promise<void>((resolve) => { refuse = resolve; });
@@ -121,9 +122,10 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
   const settle = async () => {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
-  const mount = async () => {
+  const mount = async (view = "first") => {
     await act(async () => {
       panel.root.render(createElement(WritingAssistantPanel, {
+        key: view,
         collapsed: false,
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       }));
@@ -181,6 +183,12 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
       await panel.reload();
       holdTree = false;
       await mount();
+    }
+    if (interruption === "view-change-during-resend") {
+      if (step === "type-before") await type("x");
+      // The workspace tells the composer, and then shows the panel of the next view in the same render.
+      composerPortOf(scope)!.leaves();
+      await mount("next");
     }
     if (step === "send") await send();
     if (step === "edit") await type(EDITED);
@@ -316,3 +324,14 @@ it("keeps the resend record of a message on its way when the author types, so a 
       resending: { composer: "", chips: 0, messages: ["Help with this passage.", MESSAGE] },
       status: UNSENT, composer: MESSAGE, chips: 1, retainedIntent: true });
 });
+
+it.each([
+  ["the author typed nothing", undefined, MESSAGE],
+  ["the author typed the next message", "type-before", `${MESSAGE}\nx`],
+] as const)("gives a resent message with no command back one time when the view changes and %s (issue 2623)",
+  async (_case, step, composer) => {
+    const result = await sendAfterCompletion("conflicted", "view-change-during-resend", step);
+
+    expect({ routes: result.commands.map((command) => command.route), status: result.status, composer: result.composer,
+      chips: result.chips }).toEqual({ routes: ["steering-inputs"], status: UNSENT, composer, chips: 1 });
+  });

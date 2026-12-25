@@ -395,7 +395,7 @@ export function WritingAssistantPanel({
   // The follow of the stored record starts after the assistance read and the Skills read.
   useEffect(() => {
     requests?.start();
-    return () => requests?.close();
+    return () => { requests?.close(); };
   }, [requests]);
 
   const terminal = run !== undefined && settledRun(run);
@@ -731,7 +731,7 @@ export function WritingAssistantPanel({
           }}
           onSend={submit} onHold={hold} onRunControl={(runId?: string) => requests?.runControl(runId) ?? NO_RUN_CONTROL}
           onControlHeld={(held) => requests?.holdControl(held)}
-          onReveal={onReveal}
+          onReveal={onReveal} onLeave={() => requests?.close() === true}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
             // reply or after it: the panel shows it now when its bubble is in the work, else when the bubble comes.

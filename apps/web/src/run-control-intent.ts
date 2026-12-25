@@ -64,10 +64,15 @@ export function clearRunControl(intent: RunControlIntent) {
   }
 }
 
-/** Removes the stored guidance that waits for a resend, after the panel records it or the author changes it. */
-export function clearResendRunControl(scope: ProjectScope) {
+/**
+ * Removes the stored guidance that waits for a resend, after the panel records it, the author changes it, or the
+ * composer of the next view takes it. Gives true when there was one.
+ */
+export function clearResendRunControl(scope: ProjectScope): boolean {
   const intent = readRunControl(scope);
-  if (intent?.kind === "guidance" && intent.resend === true) globalThis.sessionStorage?.removeItem(runControlKey(scope));
+  if (intent?.kind !== "guidance" || intent.resend !== true) return false;
+  globalThis.sessionStorage?.removeItem(runControlKey(scope));
+  return true;
 }
 
 export function freezeRunControl(context: AssistantContext, run: Pick<GetAgentRunResponse, "run_id" | "conversation_id">,

@@ -66,7 +66,7 @@ type SendSource = { text: string; references: SentReferences; read: readonly str
 
 export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
   regenerable = false, focusRequest = 0, toEnd, onEffort, onSend, onHold, onRunControl, onControlHeld, onStatus,
-  onGuidanceRetained, onReveal }: {
+  onGuidanceRetained, onReveal, onLeave }: {
   context?: AssistantContext | undefined;
   /** True when the rules of the request record let a 重新生成 of the shown Run start now. */
   regenerable?: boolean;
@@ -109,6 +109,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
   onGuidanceRetained?: (steeringInputId: string, labels: string[], references: SelectionReference[]) => void;
   /** Opens the collapsed panel, for an action of the card of selected text that has its result here. */
   onReveal?: (() => void) | undefined;
+  /** Ends the request record when the view changes. Gives true when a taken message has no command, and none goes. */
+  onLeave?: (() => boolean) | undefined;
 }) {
   const draft = useReferenceDraft(context?.scope);
   const [message, setMessage] = useState("");
@@ -514,18 +516,25 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const unsentMessage = useRef({ message, skills: picker.selected });
   useLayoutEffect(() => { unsentMessage.current = { message, skills: picker.selected }; });
   useLayoutEffect(() => () => {
+    if (scope === undefined || !viewChanges.current) return;
     const { message: text, skills: chosenSkills } = unsentMessage.current;
-    if (scope !== undefined && viewChanges.current && (text.length > 0 || chosenSkills.length > 0)) keepCardText(scope, text, { skills: chosenSkills });
+    const back = taken.current;
+    // The stored copy of a guidance goes, so the next composer gets the message one time.
+    if (back !== undefined && onLeave?.() === true && !("regenerate" in back)) {
+      keepCardText(scope, back.draft, { edit: false, skills: back.skills, unsent: clearResendRunControl(scope) });
+    }
+    if (text.length > 0 || chosenSkills.length > 0) keepCardText(scope, text, { skills: chosenSkills });
   }, []);
   // The text of a card that closed goes after the draft, and a message that the Server gave back goes before it, as at
   // `giveBack`, each with one line break.
   const keptTexts = useKeptCardTexts(context?.scope);
   useEffect(() => {
     if (context === undefined || keptTexts === 0) return;
-    const { back, texts, edit, skills: chosenSkills } = takeKeptTexts(context.scope);
+    const { back, texts, edit, skills: chosenSkills, unsent: notSent } = takeKeptTexts(context.scope);
     for (const skill of chosenSkills) picker.add(skill);
     setMessage((now) => [...back, now, ...texts].filter((text) => text.length > 0).join("\n"));
     if (edit) authorEdit();
+    if (notSent) setUnsent(true);
     onReveal?.();
   }, [keptTexts, scope?.owner_user_id, scope?.project_id]);
 

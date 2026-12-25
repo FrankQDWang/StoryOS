@@ -1,5 +1,6 @@
 import { act, createElement } from "react";
 import { expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
@@ -8,8 +9,12 @@ import treeFixture from "../../../../generated/golden-wire/storyos-public-releas
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
+import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { frames } from "./frames.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+
+useArrivalWorkspace();
 
 const RUN = createFixture.effect.run_id;
 const MESSAGE = "Help with this passage.";
@@ -132,4 +137,45 @@ it("ends the wait of a send when the author leaves the Project and sends no requ
   } finally {
     await send.close();
   }
+});
+
+// Issue 2623: the view of a Project with a Chapter and the view of one with none have two composers.
+it("puts a sent message with no command into the field of the next view when the only Chapter goes", async () => {
+  const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
+  const DELETE = `DELETE ${P}/chapters/${CHAPTER_C}`;
+  const workspace = await openWorkspace((server) => {
+    Reflect.deleteProperty(server.texts, CHAPTER);
+    Reflect.deleteProperty(server.texts, CHAPTER_B);
+    server.moveTo(CHAPTER_C);
+    Object.assign(server, { deleteChapter: true });
+    server.routes.set(`GET ${P}/assistance`, async () => jsonResponse({ ...assistanceFixture, project_scope: scope }));
+    server.routes.set(`GET ${P}/skills`, async () => jsonResponse({ ...skillsFixture, project_scope: scope }));
+  });
+  const click = async (selector: string) => {
+    await expect.poll(() => document.querySelector(selector)).not.toBeNull();
+    await userEvent.click(document.querySelector(selector)!);
+  };
+  const composer = () => [document.querySelector("textarea")!.value,
+    document.querySelectorAll("[data-remove-skill]").length];
+  workspace.server.hold(DELETE);
+  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  await expect.poll(() => workspace.server.isHeld(DELETE)).toBe(true);
+  workspace.server.hold(CHALLENGE);
+  await click("textarea");
+  await userEvent.keyboard("$");
+  await expect.poll(() => document.querySelector("[data-skill-picker]")).not.toBeNull();
+  await userEvent.keyboard("{Enter}ask{Enter}");
+  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await userEvent.keyboard("later");
+  expect(composer()).toEqual(["later", 0]);
+
+  workspace.server.release(DELETE);
+  await expect.poll(() => document.querySelector(".no-chapter-line")).not.toBeNull();
+  await expect.poll(composer).toEqual(["ask\nlater", 1]);
+  workspace.server.release(CHALLENGE);
+  await frames(5);
+  expect([composer(), workspace.server.requests.filter((request) => request === `POST ${P}/agent-runs`)])
+    .toEqual([["ask\nlater", 1], []]);
 });
