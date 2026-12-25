@@ -427,6 +427,19 @@ it("resolves a flush only after each run that followed a held request is saved",
   }
 });
 
+it("ends the stop of the input bound when a Journal append fails", async () => {
+  const digests = createPausableDigestCrypto(crypto);
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, cryptoImpl: digests.cryptoImpl });
+  try {
+    digests.failNext();
+    for (let body = "Base"; body.length < 4 + 241; body += "x") editor.writing.capture(typed(body, "x"), "typing");
+    expect(editor.writing.snapshot().inputStopped).toBe(true);
+    await expect.poll(() => [...editor.failures.map(String), editor.writing.snapshot().inputStopped]).toEqual(["Error: digest failed", false]);
+  } finally {
+    await editor.close();
+  }
+});
+
 it("sends no Author Edit after a Journal append fails during the Command Challenge request", async () => {
   const digests = createPausableDigestCrypto(crypto);
   let release!: () => void;

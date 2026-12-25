@@ -975,9 +975,9 @@ const servers: ReturnType<typeof arrivalServer>["server"][] = [];
 // The stores of the read of the Acceptance records of the Local Edit Journal.
 const ACCEPTANCE_STORES = ["intents", "submission_groups", "transport_capsules", "transport_attempts"].join();
 // While `acceptanceRead` is true, a transaction of the Acceptance stores fails, as a read of the Journal can fail.
-// While `snapshotRead` is true, each read of the whole Journal fails. While `appendWrite` is true, each append fails.
+// While `snapshotRead` is true, each read of the whole Journal fails.
 // `opens` is the number of the next opens of the Journal that fail. Each test starts with no fault.
-export const journalFaults = { acceptanceRead: false, snapshotRead: false, appendWrite: false, opens: 0 };
+export const journalFaults = { acceptanceRead: false, snapshotRead: false, opens: 0 };
 
 // The page of an ended test can still open the Journal, for example when the test ended during an arrival. Such a
 // connection closes at once, because an open one blocks the deletion of the Journal in each later test.
@@ -987,7 +987,6 @@ const resetJournal = () => {
   endJournal = () => { ended = true; };
   journalFaults.acceptanceRead = false;
   journalFaults.snapshotRead = false;
-  journalFaults.appendWrite = false;
   journalFaults.opens = 0;
   Object.defineProperty(indexedDB, "open", { configurable: true, value: (name: string, version?: number) => {
     if (journalFaults.opens > 0) {
@@ -1004,9 +1003,6 @@ const resetJournal = () => {
         if (journalFaults.acceptanceRead && [stores].flat().join() === ACCEPTANCE_STORES
           || journalFaults.snapshotRead && mode === "readonly" && [stores].flat().includes("payload_chains")) {
           throw new DOMException("The read of the Journal failed.", "UnknownError");
-        }
-        if (journalFaults.appendWrite && options?.durability === "strict" && [stores].flat().includes("partitions")) {
-          throw new DOMException("The write of the Journal failed.", "UnknownError");
         }
         return transaction(stores, mode, options);
       }) as IDBDatabase["transaction"];
