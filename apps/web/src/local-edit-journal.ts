@@ -35,6 +35,7 @@ import {
 } from "./journal-working-set.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
+import { pageTurns } from "./page-turn.ts";
 import { hasVersion5Request, JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 
 export { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
@@ -535,6 +536,7 @@ export async function validatePayloadChains(
   groups: readonly JournalSubmissionGroup[],
   /** Tells if local recovery has the text of the record. */
   closed: (record: JournalIntentRecord) => boolean = () => false,
+  turn = pageTurns(),
 ) {
   const successors = new Map([...proposalSuccessors(groups), ...headSuccessors(groups)]);
   const recordsByChain = new Map<string, JournalIntentRecord[]>();
@@ -617,6 +619,7 @@ export async function validatePayloadChains(
       blocks = checkpointBlocks;
     }
     for (const [index, record] of chainRecords.entries()) {
+      await turn();
       const patchRef = patches[index];
       const primitives = patchRef?.normalized_primitives ?? [];
       const authorEditUnit = record.author_edit_unit!;
@@ -788,12 +791,16 @@ async function validateCoverage(
 }
 
 export async function validateJournalSnapshot(
-  workspace: EditorWorkspace,
+  current: EditorWorkspace,
   snapshot: JournalSnapshot,
 ): Promise<ValidatedJournalSnapshot> {
+  // A save can move the base of the Editor Session during a turn of the page. The check stays on the base of its start.
+  const workspace = { ...current };
+  const turn = pageTurns();
   const { records, payloadChains, groups, watermark, activeBase } = snapshot;
   let priorSequence = snapshot.workingBoundary?.last_sequence ?? 0;
   for (const record of records) {
+    await turn();
     if (record.journal_partition_id !== workspace.partition.journal_partition_id
       || record.editor_session_id !== workspace.partition.editor_session_id
       || record.limit_profile_revision !== workspace.partition.limit_profile_revision
@@ -828,7 +835,7 @@ export async function validateJournalSnapshot(
   const kept = retainedRecoverySequences(snapshot);
   const closed = (record: JournalIntentRecord) =>
     closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence) || kept.has(record.local_intent_sequence);
-  const { bodyBySequence, blocksBySequence } = await validatePayloadChains(workspace, records, payloadChains, groups, closed);
+  const { bodyBySequence, blocksBySequence } = await validatePayloadChains(workspace, records, payloadChains, groups, closed, turn);
   const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary, closed);
   const pendingRecords = records.filter((record) => !covered.has(record.local_intent_sequence)
     && record.follows_submission_group === undefined);
@@ -1060,8 +1067,9 @@ function pendingProjectionFromSnapshot(
 export async function rebuildPendingProjection(
   workspace: EditorWorkspace, read?: ValidatedJournalSnapshot,
 ): Promise<PendingEditProjection> {
-  const snapshot = read ?? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-  return pendingProjectionFromSnapshot(workspace, snapshot);
+  const stored = read ?? await readJournalSnapshot(workspace);
+  const start = { ...workspace };
+  return pendingProjectionFromSnapshot(start, read ?? await validateJournalSnapshot(start, stored));
 }
 
 /**
