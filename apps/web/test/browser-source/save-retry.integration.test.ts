@@ -221,6 +221,20 @@ it.each(Object.keys(ORDERS).flatMap((name) => ["the Chapter", "a candidate"].map
   }
 }, 60_000);
 
+// A save that changes the text moves the base, so the Journal itself starts a new run after it. A save with no change does not.
+it.each(Object.keys(ORDERS).filter((name) => name.includes("save")))("gives each save its inputs after a save with no change for %s", async (name) => {
+  const editor = await openLostEditor();
+  try {
+    const [act, units] = ORDERS[name]!;
+    editor.type("");
+    await editor.next();
+    await act(editor);
+    expect(await saves(editor)).toEqual(units);
+  } finally {
+    await editor.close();
+  }
+}, 60_000);
+
 // The orders with no save between their inputs.
 it.each(Object.keys(ORDERS).filter((name) => !name.includes("save")))("gives each save its inputs during the wait of HTTP 429 for %s", async (name) => {
   const editor = await openLostEditor({}, false, true);
