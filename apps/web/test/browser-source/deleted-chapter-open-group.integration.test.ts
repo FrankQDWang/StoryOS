@@ -62,9 +62,9 @@ const settles = (workspace: Workspace) => expect.poll(() =>
 const ATTENTION = "Author Edit requires attention";
 
 /** Deletes Chapter A in another Editor Session, loads the tab again, and types two batches of three inputs. */
-async function deleteReloadAndType(workspace: Workspace, texts = 1) {
+async function deleteReloadAndType(workspace: Workspace, texts = 1, real = false) {
   workspace.server.deleteElsewhere(CHAPTER);
-  await workspace.reload();
+  await workspace.reload(real);
   await expect.poll(() => workspace.ready().title).toBe("Chapter B");
   const opened = await state(workspace, texts);
   const batches = [];
@@ -169,16 +169,12 @@ it("closes an outcome_query_rejected_no_admission group after its Challenge expi
     { timeout: 10_000 }).toBe(true);
   const unknown = screen(workspace);
   workspace.server.outcomes = "rejected";
-  await expect.poll(workspace.saveState, { timeout: 15_000 }).toBe("needs_attention");
   workspace.server.refuse.delete(AUTHOR_EDITS);
-  const settled = await state(workspace, 0);
-  const after = await deleteReloadAndType(workspace);
+  const after = await deleteReloadAndType(workspace, 1, true);
   const sent = workspace.server.requests.filter((name) => name === AUTHOR_EDITS).length;
   // The lost Author Edit and the Author Edit of each batch.
-  expect({ unknown, settled, ...after, sent }).toEqual({
+  expect({ unknown, ...after, sent }).toEqual({
     unknown: shown("Chapter A", "Base!", "saving"),
-    settled: { screen: shown("Chapter A", "Base!", "needs_attention", ATTENTION),
-      journal: one(1, "1-1:A:outcome_query_rejected_no_admission") },
     ...closes("Base!", ["1-1:A:outcome_query_rejected_no_admission"]), sent: 3 });
 }, 60_000);
 

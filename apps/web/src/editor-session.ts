@@ -765,7 +765,7 @@ interface LeavingText extends EarlierBaseText {
  * current Chapter (ADR 0107), and in `kept` each text that the client does not send again. That is text of the Chapter that
  * the Server refused, input in a candidate (ADR 0158), and the runs that an open candidate stopped (ADR 0135). It is
  * `undefined` when the work waits: a save that went out with no known result or with a reconfirmation, and a decision. A
- * group that never went to the Server did not apply, so its text can catch up (#1964). `shown` is
+ * group that never went to the Server, or that has no Admission, did not apply, so its text can catch up (#1964). `shown` is
  * the text that a live tab shows, with its input that is not in the Journal.
  */
 async function earlierBaseText(workspace: EditorWorkspace, chapterId: string, shown: ShownText | undefined):
@@ -783,8 +783,7 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string, sh
   for (const group of snapshot.groups) {
     const { settlement, frozen_request_body: request } = group;
     if (closed(group) || await groupNeverSent(workspace, group)) continue;
-    if (settlement.kind === "unsettled" || settlement.kind === "outcome_query_requires_reconfirmation"
-      || settlement.kind === "outcome_query_rejected_no_admission") return undefined;
+    if (settlement.kind === "unsettled" || settlement.kind === "outcome_query_requires_reconfirmation") return undefined;
     if (!notApplied(group)) continue;
     const stale = settlement.kind === "zero_authority_receipt_settled" && settlement.effect.kind === "conflicted"
       && settlement.effect.reason === "stale_authoritative_head";
@@ -792,7 +791,7 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string, sh
     else if (stale || conflicts.includes(group)) continue;
     // The pending text is of the Chapter of the Session.
     else if (request.chapter_id !== chapterId) return undefined;
-    else refused = true;
+    else if (settlement.kind === "zero_authority_receipt_settled") refused = true;
   }
   const candidates = new Map<string, EarlierJournalText>();
   const add = (key: string, text: string) => {
@@ -848,9 +847,7 @@ async function lostGroupResult(workspace: EditorWorkspace): Promise<"unknown" | 
   for (const group of snapshot.groups) {
     const kind = group.settlement.kind;
     if (kind === "unsettled" && !await groupNeverSent(workspace, group)) return "unknown";
-    if (kind === "outcome_query_rejected_no_admission" || kind === "outcome_query_requires_reconfirmation") {
-      result = "not_applied";
-    }
+    if (kind === "outcome_query_requires_reconfirmation") result = "not_applied";
   }
   return result;
 }

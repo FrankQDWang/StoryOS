@@ -151,6 +151,33 @@ it.each(["no load", "a load"])("puts text that does not fit into the list after 
   await goesOn(workspace, `${BASE}~`, "First new.", [[TEXT, text]]);
 });
 
+// The Challenge of the save expired and no request used it, so the text cannot be on the Server.
+it.each(["no load", "a load"].flatMap((load) => ["no save", "a save", "another Chapter"].map((act) => [load, act] as const)))(
+  "saves text of a save with no Admission again, with %s and %s of another tab", async (load, act) => {
+    const workspace = await open();
+    const { server } = workspace;
+    server.refuse.add(AUTHOR_EDITS);
+    await typeInText("a");
+    await expect.poll(() => server.editKeys.size).toBe(1);
+    if (act === "a save") server.editElsewhere(CHAPTER);
+    if (act === "another Chapter") server.moveTo(CHAPTER_B);
+    server.refuse.delete(AUTHOR_EDITS);
+    server.outcomes = "rejected";
+    if (load === "a load") await workspace.reload(true);
+    await goesOn(workspace, `${BASE}a`, "First new.", []);
+  });
+
+it("puts a letter in a candidate of a save with no Admission into the list", async () => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.refuse.add(AUTHOR_EDITS);
+  await typeInCandidate("a");
+  await expect.poll(() => server.editKeys.size).toBe(1);
+  server.refuse.delete(AUTHOR_EDITS);
+  server.outcomes = "rejected";
+  await goesOn(workspace, BASE, "First new.", [[CANDIDATE, "First new.a"]]);
+});
+
 it("keeps the text that the author kept beside the text that the page puts into the list", async () => {
   const workspace = await open();
   const { server } = workspace;
@@ -168,6 +195,45 @@ it("keeps the text that the author kept beside the text that the page puts into 
   server.release(AUTHOR_EDITS);
   await expect.poll(() => kept().map(([, text]) => text).sort()).toEqual([`${BASE}a`, `${BASE}k`]);
   await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState()]).toEqual([BASE, true, "saved"]);
+});
+
+// Each load comes before the new Author Edit goes out. The closed request never goes again.
+it.each(["no save", "a save"])("saves text of a save with no Admission one time over two loads, with %s of another tab", async (act) => {
+  const workspace = await open();
+  const { server } = workspace;
+  const sends = () => server.requests.filter((name) => name === AUTHOR_EDITS).length;
+  server.refuse.add(AUTHOR_EDITS);
+  await typeInText("a");
+  await expect.poll(() => server.editKeys.size).toBe(1);
+  if (act === "a save") server.editElsewhere(CHAPTER);
+  server.refuse.delete(AUTHOR_EDITS);
+  server.outcomes = "rejected";
+  workspace.stopIdle();
+  for (let load = 0; load < 2; load += 1) {
+    await workspace.reload(true);
+    await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept(), sends()])
+      .toEqual([`${BASE}a`, true, "saving", [], 1]);
+  }
+  await expect.poll(workspace.runIdle).toBe(true);
+  await expect.poll(() => [workspace.saveState(), server.texts[CHAPTER]!.body, kept(), sends()]).toEqual(["saved", `${BASE}a`, [], 2]);
+  await workspace.reload(true);
+  await expect.poll(() => [workspace.shown().body, workspace.saveState(), sends()]).toEqual([`${BASE}a`, "saved", 2]);
+});
+
+it("puts text of a save with no Admission into the list when it does not fit after a save of another tab", async () => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.refuse.add(AUTHOR_EDITS);
+  await paste(workspace, lines("a"));
+  await expect.poll(() => server.editKeys.size).toBe(1);
+  await paste(workspace, lines("b"));
+  await expect.poll(() => [workspace.shown().body.endsWith("b1099"), asksToStay()]).toEqual([true, false]);
+  const text = workspace.shown().body;
+  server.editElsewhere(CHAPTER);
+  server.refuse.delete(AUTHOR_EDITS);
+  server.outcomes = "rejected";
+  await workspace.reload(true);
+  await goesOn(workspace, `${BASE}~`, "First new.", [[TEXT, text]]);
 });
 
 // The closed tab had text on Chapter A, and another tab set Chapter B current, so the new tab puts its open text into the list.

@@ -97,9 +97,9 @@ function stoppedGroups(snapshot: Pick<JournalSnapshot, "groups" | "localRecovery
 export const candidateConflicts = (snapshot: Parameters<typeof stoppedGroups>[0], chapterId: string) =>
   stoppedGroups(snapshot, chapterId, candidateConflict);
 
-/** True for a group that the Server answered with a conflict or a refusal. */
+/** True for a group that the Server answered with a conflict or a refusal, or that has no Admission. */
 export const notApplied = ({ settlement }: JournalSubmissionGroup): boolean =>
-  settlement.kind === "zero_authority_receipt_settled"
+  settlement.kind === "outcome_query_rejected_no_admission" || settlement.kind === "zero_authority_receipt_settled"
     && (settlement.effect.kind === "conflicted" || settlement.effect.kind === "refused");
 
 /**

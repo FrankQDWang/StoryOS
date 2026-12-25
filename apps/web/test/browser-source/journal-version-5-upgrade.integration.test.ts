@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { clientRevisions, scanClosedTabs } from "../../src/closed-tab-work.ts";
-import { openEditorWorkspace, submitOnePendingAuthorEdit } from "../../src/editor-session.ts";
+import { openEditorWorkspace, freezeOneIntentSubmission, submitOnePendingAuthorEdit } from "../../src/editor-session.ts";
 import { appendAuthorEdit, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { editorSessionLock, releaseEarlierEditorSessions, releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { freezeUnsentVersion5Groups, recordSessionTransfer } from "../../src/journal-version-5-upgrade.ts";
@@ -266,7 +266,7 @@ it("puts the text of the Session of the version 5 rows in local recovery when th
   expect({ body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
     requests: server.requests }).toEqual({ body: "Base", session: NEW_SESSION,
     requests: [CHALLENGE, SESSION_READ, CHALLENGE, SESSION_CREATE] });
-  expect(await recoveryItems(state, 1)).toEqual([["正文修改", "Base!?"]]);
+  expect(await recoveryItems(state, 1)).toEqual([["正文修改 · 未能保存", "Base!?"]]);
   // The mark keeps a later load from a second retain of that partition (#2261).
   expect((await readStore("metadata")).filter((row) => String(row.key).startsWith("partition_closed:"))
     .map((row) => row.value)).toEqual([{ by: "retained" }]);
@@ -301,7 +301,7 @@ it("puts the text of the stored Session of the version 5 rows in local recovery 
     expect({ body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
       active: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests }).toEqual({ body: "Base",
       session: NEW_SESSION, active: NEW_SESSION, requests: [SESSION_READ, CHALLENGE, SESSION_CREATE] });
-    expect(await recoveryItems(state, 1)).toEqual([["正文修改", "Base!?"]]);
+    expect(await recoveryItems(state, 1)).toEqual([["正文修改 · 未能保存", "Base!?"]]);
   });
 
 it("puts the text of the version 5 rows in one Author Edit when a second tab opens after the catch-up of the first",
@@ -400,7 +400,7 @@ it("puts the text of the new Session in local recovery when the Server refuses i
     active: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests }).toEqual({ body: "Base\nLater",
     session: OTHER_SESSION, active: OTHER_SESSION,
     requests: [CHALLENGE, SESSION_READ, SESSION_CREATE, NEW_SESSION_READ, CHALLENGE, SESSION_CREATE] });
-  expect(await recoveryItems(again, 1)).toEqual([["正文修改", "Base!?\nLater"]]);
+  expect(await recoveryItems(again, 1)).toEqual([["正文修改 · 未能保存", "Base!?\nLater"]]);
   expect(await copiedRecoveryText(again)).toBe("Base!?\nLater");
   });
 
@@ -610,7 +610,7 @@ it("keeps the rows of a lower writer generation of the same Editor Session, and 
   const state = await openStored(server);
 
   expect(state.openedProjection.body).toBe("Base!?");
-  expect(await recoveryItems(state, 1)).toEqual([["正文修改", "Base!"]]);
+  expect(await recoveryItems(state, 1)).toEqual([["正文修改 · 未能保存", "Base!"]]);
   expect(await partitionRows(String(partition!.journal_partition_id)))
     .toEqual([rows(lower, "intents"), rows(lower, "submission_groups")]);
   expect(server.requests).toEqual([SESSION_READ]);
@@ -623,7 +623,7 @@ it("shows the unsent candidate text of a lower writer generation in local recove
 
   const state = await openStored(server);
 
-  expect(await recoveryItems(state, 1)).toEqual([["候选修改", "Candidate!"]]);
+  expect(await recoveryItems(state, 1)).toEqual([["候选修改 · 未能保存", "Candidate!"]]);
   expect(server.requests).toEqual([SESSION_READ]);
 });
 
@@ -638,7 +638,7 @@ it("keeps the rows of a version 5 partition with an identifier that does not mat
   const state = await openStored(server);
 
   expect(state.openedProjection.body).toBe("Base");
-  expect(await recoveryItems(state, 1)).toEqual([["正文修改", "Base!"]]);
+  expect(await recoveryItems(state, 1)).toEqual([["正文修改 · 未能保存", "Base!"]]);
   expect(await partitionRows(String(partition!.journal_partition_id)))
     .toEqual([rows(fixture, "intents"), rows(fixture, "submission_groups")]);
   expect(server.requests).toEqual([SESSION_READ]);
@@ -660,18 +660,22 @@ it("changes the partition with rows when a higher writer generation of the same 
     .toEqual({ body: "Base!", requests: [SESSION_READ] });
 });
 
-it("shows the text of a version 5 group that the Server rejected in local recovery", async () => {
+it("puts the text of a version 5 group that the Server rejected in a new Author Edit at the next open", async () => {
   const fixture = sentFixture as Fixture;
   await restore(fixture);
   const [sent] = rows(fixture, "submission_groups");
-  const server = fakeServer([SESSION_READ, `${OUTCOME}${String(sent!.idempotency_key)}`], { outcome: "rejected" });
+  const query = `${OUTCOME}${String(sent!.idempotency_key)}`;
+  const server = fakeServer([SESSION_READ, query, CHALLENGE, SESSION_CREATE], { outcome: "rejected" });
+  const first = await openStored(server);
+  await submitOnePendingAuthorEdit({ workspace: first, baseUrl: location.origin, fetchImpl: server.fetchImpl,
+    cryptoImpl: crypto });
+  first.database.close();
 
   const state = await openStored(server);
-  await submitOnePendingAuthorEdit({ workspace: state, baseUrl: location.origin, fetchImpl: server.fetchImpl,
-    cryptoImpl: crypto });
 
-  expect(await recoveryItems(state, 1)).toEqual([["正文修改", "Base!"]]);
-  expect(server.requests).toEqual([SESSION_READ, `${OUTCOME}${String(sent!.idempotency_key)}`]);
+  expect(state.openedProjection).toMatchObject({ body: "Base!", save_state: "saving" });
+  expect((await freezeOneIntentSubmission(state)).idempotency_key).not.toBe(sent!.idempotency_key);
+  expect(server.requests).toEqual([SESSION_READ, query, SESSION_READ, CHALLENGE, SESSION_CREATE]);
 });
 
 // The unsent group "!" of the recording is changed, and the record "?" follows it. The groups of the partition do not
@@ -695,7 +699,7 @@ it.each([
   const state = await openStored(server);
 
   expect(state.openedProjection.body).toBe("Base");
-  expect(await recoveryItems(state, 1)).toEqual([["正文修改", "Base!?"]]);
+  expect(await recoveryItems(state, 1)).toEqual([["正文修改 · 未能保存", "Base!?"]]);
   expect({ rows: await partitionRows(String(partition!.journal_partition_id)), requests: server.requests })
     .toEqual({ rows: [rows(changed, "intents"), rows(changed, "submission_groups")], requests: [SESSION_READ] });
 });
@@ -711,70 +715,11 @@ it("keeps a version 5 partition when a stored partition has its version 6 identi
 
   const state = await openStored(server, null);
 
-  expect(await recoveryItems(state, 1)).toEqual([["正文修改", "Base!"]]);
+  expect(await recoveryItems(state, 1)).toEqual([["正文修改 · 未能保存", "Base!"]]);
   expect({ partitions: (await readStore("partitions")).filter((row) => row.editor_session_id === SESSION),
     rows: await partitionRows(String(partition!.journal_partition_id)), requests: server.requests })
     .toEqual({ partitions: [partition, blocking], rows: [rows(fixture, "intents"), rows(fixture, "submission_groups")],
       requests: [CHALLENGE, SESSION_CREATE] });
-});
-
-it("shows the text of a rejected version 5 group in a recovery panel that was open before the rejection", async () => {
-  const fixture = sentFixture as Fixture;
-  await restore(fixture);
-  const [sent] = rows(fixture, "submission_groups");
-  const server = fakeServer([SESSION_READ, `${OUTCOME}${String(sent!.idempotency_key)}`], { outcome: "rejected" });
-  const state = await openStored(server);
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  // The page gives the panel the key of the projection, as `stage1-view.tsx` does.
-  const render = (projection: typeof state.openedProjection) => act(async () => root.render(createElement(
-    LocalRecoveryPanel, { workspace: state, refreshKey: String(projection.requires_local_reconfirmation === true),
-      onContinue: async () => {} })));
-  try {
-    await render(state.openedProjection);
-    expect(host.querySelectorAll("[data-local-recovery-text]").length).toBe(0);
-
-    await submitOnePendingAuthorEdit({ workspace: state, baseUrl: location.origin, fetchImpl: server.fetchImpl,
-      cryptoImpl: crypto });
-    await render(await rebuildPendingProjection(state));
-
-    await expect.poll(() => host.querySelector("[data-local-recovery-text]")?.textContent).toBe("Base!");
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-  }
-});
-
-it("shows the next-page button of local recovery when a rejected version 5 group comes before a full page", async () => {
-  const fixture = sentFixture as Fixture;
-  await restore(fixture);
-  const [sent] = rows(fixture, "submission_groups");
-  const server = fakeServer([SESSION_READ, `${OUTCOME}${String(sent!.idempotency_key)}`], { outcome: "rejected" });
-  const state = await openStored(server);
-  await submitOnePendingAuthorEdit({ workspace: state, baseUrl: location.origin, fetchImpl: server.fetchImpl,
-    cryptoImpl: crypto });
-  // A full page of stored recovery texts of other partitions.
-  const metadata = state.database.transaction("metadata", "readwrite").objectStore("metadata");
-  for (let index = 10; index < 30; index += 1) {
-    const value = { format_version: 1, disposition: "retained_from_earlier_journal",
-      project_scope: scenario.project.project_scope, journal_partition_id: `other-${index}`, text: `T${index}` };
-    metadata.put({ key: `local_retained_recovery:other-${index}:earlier_journal`, value });
-  }
-  await requestResult(metadata.get("schema"));
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  try {
-    await act(async () => root.render(createElement(LocalRecoveryPanel, { workspace: state, refreshKey: "0",
-      onContinue: async () => {} })));
-    await expect.poll(() => host.querySelectorAll("[data-local-recovery-text]").length).toBe(21);
-
-    expect([...host.querySelectorAll("button")].map((button) => button.textContent)).toContain("更多恢复内容");
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-  }
 });
 
 // A Session of the version 5 rows that no tab has open is not the work of a closed tab: the claim of the next load
