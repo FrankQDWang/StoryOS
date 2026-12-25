@@ -1,5 +1,6 @@
 use crate::statement_cache::GenericClient;
 use storyos_core::{ManuscriptBlock, chapter_display_body, upgrade_legacy_manuscript};
+use tokio_postgres::types::ToSql;
 use uuid::Uuid;
 
 /// The stored text of a Chapter (`stored_chapter_payload` of the Core, ADR 0136).
@@ -63,6 +64,19 @@ pub(crate) async fn load_revision_blocks(
     revision_id: &str,
     body: &str,
 ) -> Result<Vec<ManuscriptBlock>, tokio_postgres::Error> {
+    let ids = load_revision_member_ids(client, owner_user_id, project_id, chapter_id, revision_id)
+        .await?;
+    Ok(blocks_from_stored_payload(body, &ids))
+}
+
+/// The identities of the Blocks of `revision_id`, in order.
+pub(crate) async fn load_revision_member_ids(
+    client: &impl GenericClient,
+    owner_user_id: &str,
+    project_id: &str,
+    chapter_id: &str,
+    revision_id: &str,
+) -> Result<Vec<String>, tokio_postgres::Error> {
     #[cfg(test)]
     revision_member_read_sql_statement_count::increment();
     let rows = client
@@ -80,8 +94,7 @@ pub(crate) async fn load_revision_blocks(
             &[&owner_user_id, &project_id, &chapter_id, &revision_id],
         )
         .await?;
-    let ids: Vec<String> = rows.iter().map(|row| row.get::<_, String>(0)).collect();
-    Ok(blocks_from_stored_payload(body, &ids))
+    Ok(rows.iter().map(|row| row.get::<_, String>(0)).collect())
 }
 
 pub(crate) fn blocks_from_stored_payload(body: &str, ids: &[String]) -> Vec<ManuscriptBlock> {
@@ -254,34 +267,41 @@ pub(crate) async fn persist_revision_members_from_blocks(
         .iter()
         .map(|block| block.manuscript_block_id.as_str())
         .collect();
-    // One identity insert and one membership insert, not two inserts per Block.
-    execute_membership_sql(
-        client,
-        "INSERT INTO storyos.manuscript_blocks
-           (owner_user_id, project_id, manuscript_block_id, manuscript_object_id, block_kind)
-         SELECT $1::text::uuid, $2::text::uuid, block_id::uuid, $4::text::uuid, 'paragraph'
-           FROM unnest($3::text[]) AS block_id
-         ON CONFLICT (owner_user_id, project_id, manuscript_block_id) DO NOTHING",
-        &[&owner_user_id, &project_id, &block_ids, &chapter_id],
-    )
-    .await?;
-    execute_membership_sql(
-        client,
-        "INSERT INTO storyos.manuscript_revision_members
-           (owner_user_id, project_id, manuscript_object_id, revision_id, manuscript_block_id,
-            block_order)
-         SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                block_id::uuid, block_order
-           FROM unnest($5::text[]) WITH ORDINALITY AS members(block_id, block_order)",
-        &[
-            &owner_user_id,
-            &project_id,
-            &chapter_id,
-            &revision_id,
-            &block_ids,
-        ],
-    )
-    .await
+    let identities: [&(dyn ToSql + Sync); 4] =
+        [&owner_user_id, &project_id, &block_ids, &chapter_id];
+    let members: [&(dyn ToSql + Sync); 5] = [
+        &owner_user_id,
+        &project_id,
+        &chapter_id,
+        &revision_id,
+        &block_ids,
+    ];
+    // One identity insert and one membership insert, not two inserts per Block. They go together,
+    // and the first error in their order is the error of the one that failed.
+    let (identities, members) = tokio::join!(
+        biased;
+        execute_membership_sql(
+            client,
+            "INSERT INTO storyos.manuscript_blocks
+               (owner_user_id, project_id, manuscript_block_id, manuscript_object_id, block_kind)
+             SELECT $1::text::uuid, $2::text::uuid, block_id::uuid, $4::text::uuid, 'paragraph'
+               FROM unnest($3::text[]) AS block_id
+             ON CONFLICT (owner_user_id, project_id, manuscript_block_id) DO NOTHING",
+            &identities,
+        ),
+        execute_membership_sql(
+            client,
+            "INSERT INTO storyos.manuscript_revision_members
+               (owner_user_id, project_id, manuscript_object_id, revision_id, manuscript_block_id,
+                block_order)
+             SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
+                    block_id::uuid, block_order
+               FROM unnest($5::text[]) WITH ORDINALITY AS members(block_id, block_order)",
+            &members,
+        ),
+    );
+    identities?;
+    members
 }
 
 #[cfg(test)]

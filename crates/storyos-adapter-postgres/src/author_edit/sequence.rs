@@ -15,7 +15,9 @@ use super::profile::{
 };
 use super::replay::{AUTHOR_EDIT_REPLAY_EFFECT, check_replay_records, replayed_record};
 use super::takes_back::{candidate_disposition, chapter_disposition};
-use super::{AuthorEditFault, ClassifiedAuthorEdit, classify_author_edit, fault_error};
+use super::{
+    AuthorEditFault, ClassifiedAuthorEdit, author_edit_reads, classify_author_edit, fault_error,
+};
 use crate::author_edit_proposal::{ProposalEditContext, append_proposal_revision_as};
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
@@ -223,9 +225,10 @@ impl ProjectCommand for AuthorEdit<'_> {
         let command = self.command;
         let scope = &command.project_scope;
         // The Admission, the Chapter head under its lock, and whether the Project has the Chapter.
-        let row = client
-            .query_opt(
-                "SELECT head.current_revision_id::text,
+        let head = async {
+            client
+                .query_opt(
+                    "SELECT head.current_revision_id::text,
                         convert_from(payload.canonical_bytes, 'UTF8'),
                         EXISTS (
                           SELECT 1 FROM storyos.chapter_removal_decisions AS removal
@@ -258,14 +261,18 @@ impl ProjectCommand for AuthorEdit<'_> {
                              admission.author_command_admission_id)
                    )
                   FOR UPDATE OF head",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &command.ids.author_command_admission_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
+                    &[
+                        &scope.owner_user_id.as_ref(),
+                        &scope.project_id.as_ref(),
+                        &command.ids.author_command_admission_id,
+                    ],
+                )
+                .await
+        };
+        // The other reads need no answer about the head, so they go with it.
+        let (row, reads) = tokio::join!(biased; head, author_edit_reads(client, command));
+        let row = row.map_err(unavailable)?;
+        let reads = reads?;
         let Some(row) = row else {
             return Err(self.diagnose_closed_admission(client).await);
         };
@@ -288,7 +295,8 @@ impl ProjectCommand for AuthorEdit<'_> {
                 candidate_text: None,
             },
             None => {
-                classify_author_edit(client, command, &current_revision_id, current_body).await?
+                classify_author_edit(client, command, &current_revision_id, current_body, reads)
+                    .await?
             }
         };
         let candidate = proposal_context.as_ref().zip(candidate_text);
