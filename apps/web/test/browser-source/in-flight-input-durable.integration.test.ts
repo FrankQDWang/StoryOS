@@ -2,13 +2,16 @@ import { afterAll, expect, it } from "vitest";
 import "../support/short-poll.ts";
 
 import type { InputOrigin, PendingEditProjection } from "../../src/editor-types.ts";
-import { candidateTextsFromJournal, readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { candidateTextsFromJournal, digestJournalValue, readJournalSnapshot, rebuildPendingProjection, validatePayloadChains }
+  from "../../src/local-edit-journal.ts";
 import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import { FIRST_APPEND_EDIT, createPausableDigestCrypto, holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { REVISION } from "./scenario.ts";
 import {
   ACTIVE_SESSION_KEY, CANDIDATE_REVISION, OPERATION, OTHER_CHAPTER, PROPOSAL, T0, candidateTyped, openWaitEditor, typed,
 } from "./wait-editor.ts";
+
+const CANDIDATE = { proposalId: PROPOSAL, revisionId: CANDIDATE_REVISION };
 
 type WaitEditor = Awaited<ReturnType<typeof openWaitEditor>>;
 
@@ -221,6 +224,55 @@ it("counts the records that follow a group in flight in the input bound, and not
   }
 }, 60_000);
 
+// Issue 2597: an accepted letter shows, and after the input bound the Journal does not take it.
+it("accepts no letter in a candidate after the input bound", async () => {
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false });
+  try {
+    const accepts: boolean[] = [];
+    for (let index = 0, body = "Candidate"; index <= 240; index += 1, body = `${body}x`) {
+      editor.writing.capture(candidateTyped(body, "x"), "typing");
+      accepts.push(editor.writing.canAcceptInput(CANDIDATE));
+    }
+    expect({ failures: editor.failures.map(String), refused: accepts.indexOf(false) })
+      .toEqual({ failures: ["Error: Manual input queue limit failed"], refused: 240 });
+  } finally {
+    await editor.close();
+  }
+}, 60_000);
+
+// Issue 2597: the rule for the text before a run is the same for the Chapter. The head before the run is a save earlier here.
+it.each([["the text before it", "Base!?", undefined], ["another text", "BASE!?", "Local Edit Journal is corrupt"]])(
+  "checks the start of a run after an applied save: %s", async (_name, start, problem) => {
+    const release: (() => void)[] = [];
+    const [authorEditGate, secondAuthorEditGate] = [0, 1].map(() =>
+      new Promise<void>((resolve) => { release.push(resolve); })) as [Promise<void>, Promise<void>];
+    const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate,
+      secondAuthorEditGate });
+    try {
+      editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+      void editor.writing.flush();
+      await expect.poll(() => editor.authorEdits.length).toBe(1);
+      editor.writing.capture(typed("Base!", "?"), "typing");
+      await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+      release[0]!();
+      void editor.writing.flush();
+      await expect.poll(() => editor.authorEdits.length).toBe(2);
+      editor.writing.capture(typed("Base!?", "."), "typing");
+      await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+      const { records, payloadChains, groups } = await readJournalSnapshot(editor.workspace);
+      expect(records.slice(-2).map((record) => record.expected_authoritative_heads[0]))
+        .toEqual([REVISION, "018f0000-0000-7001-8000-00000000a101"]);
+      const run = payloadChains.find((chain) => chain.payload_chain_id === records.at(-1)!.payload_chain_ref)!;
+      run.checkpoint_ref.materialized_payload = start;
+      run.ordered_patch_refs[0]!.resulting_payload_digest = await digestJournalValue(`${start}.`, crypto);
+      expect(await validatePayloadChains(editor.workspace, records, payloadChains, groups)
+        .then(() => undefined, (error: Error) => error.message)).toBe(problem);
+    } finally {
+      for (const end of release) end();
+      await editor.close();
+    }
+  });
+
 /** Types `count` characters at the end of `body` with no pause, and gives the new body. */
 function typeRun(editor: WaitEditor, body: string, count: number, text = "x"): string {
   let current = body;
@@ -418,12 +470,8 @@ it("accepts the first input in a candidate only while no text of the Chapter wai
     new Promise<void>((resolve) => { release.push(resolve); })) as [Promise<void>, Promise<void>];
   const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate,
     secondAuthorEditGate });
-  /** Whether text of the Chapter waits, and what the gate accepts: a letter and a paste in a candidate, a letter in another. */
-  const gate = (writing = editor.writing) => {
-    const first = { proposalId: PROPOSAL, operationId: OPERATION };
-    return [writing.chapterTextWaits(), writing.canAcceptInput(false, first), writing.canAcceptInput(true, first),
-      writing.canAcceptInput(false, { proposalId: OTHER_CHAPTER, operationId: OTHER_CHAPTER })];
-  };
+  /** Whether text of the Chapter waits, and whether a candidate takes input. */
+  const gate = (writing = editor.writing) => [writing.chapterTextWaits(), writing.canAcceptInput(CANDIDATE)];
   try {
     const gates: Record<string, boolean[]> = { opened: gate() };
     editor.writing.capture(FIRST_APPEND_EDIT, "typing");
@@ -448,9 +496,9 @@ it("accepts the first input in a candidate only while no text of the Chapter wai
     void editor.writing.flush();
     await expect.poll(() => editor.authorEdits.length).toBe(2);
     gates.candidateSent = gate();
-    const none = [true, false, false, false];
-    expect(gates).toEqual({ opened: [false, true, true, true], captured: none, journaled: none, reloaded: none, sent: none,
-      saved: [false, true, true, true], candidate: [false, true, true, true], after: none, candidateSent: none });
+    const none = [true, false];
+    expect(gates).toEqual({ opened: [false, true], captured: none, journaled: none, reloaded: none, sent: none,
+      saved: [false, true], candidate: [false, true], after: none, candidateSent: none });
   } finally {
     for (const end of release) end();
     await editor.close();

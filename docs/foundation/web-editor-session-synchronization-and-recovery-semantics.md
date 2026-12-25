@@ -90,9 +90,10 @@ Chapter that the Server reads now, because another Editor Session wrote. When
 the Journal partition of the stored Session has no open work, the load opens a
 new Editor Session, as a new tab does. The check uses the rule of the working
 set (ADR 0036, ADR 0118). Open work is a record that no closed group covers, a group that
-has no payload collection and is not closed, a decision flight, an unresolved
-Withdrawal, or a retained recovery row. A closed group has no outcome query and
-no reconciliation, and it is one of these:
+has no payload collection and is not closed, a decision flight, or an unresolved
+Withdrawal. A text that the author kept for manual re-entry stops no catch-up,
+and the recovery list shows it with each Session. A closed group has no outcome
+query and no reconciliation, and it is one of these:
 
 - an applied Author Edit;
 - a zero-authority Author Edit with no effect, when the Journal proves that its
@@ -229,9 +230,8 @@ base as before.
 The catch-up does not run when the stored partition has a group that went out
 with no known result, a refused Author Edit, an Author Edit that conflicted for
 another reason, a record in a Proposal candidate that no group revised, a
-decision flight, an unresolved Withdrawal, or a retained recovery row: the
-catch-up cannot know if that work applied, or the work needs its recovery. It
-also does not run when the edits have no Author Edit form, or are more than one
+decision flight, or an unresolved Withdrawal: the catch-up cannot know if that
+work applied, or the work needs its recovery. It also does not run when the edits have no Author Edit form, or are more than one
 Author Edit can have (240 units, or 2,000 normalized primitives in all its
 units, ADR 0136). Such work keeps the stored Editor Session and its recovery
 state.
@@ -486,7 +486,17 @@ An authoritative chain uses the materialized Chapter checkpoint and has no
 Proposal target. A candidate chain uses the candidate text checkpoint, binds
 the exact Proposal target, and retains the complete observed Proposal Head set.
 The checkpoint of a candidate run that follows a group is the candidate text
-before the run.
+before the run. The check of the Journal compares it with the last earlier record
+of that candidate when local recovery does not have that record and the settled
+groups lead from its Revision to that of the run. Else the text changed outside
+this Journal, and the checkpoint stands by itself.
+
+While a save of a Proposal has no result, a Proposal read can give a Revision
+that this Journal does not know. A card on the page then keeps its Revision and
+its unsent input until the save settles, and the page reads the Proposal again.
+After a load, the page has no earlier Revision to keep, so the candidates of that
+Proposal take no input until the save settles. After a load with
+`needs_attention`, no candidate takes input.
 Its patches contain one `ReplaceSelection` primitive per intent. Candidate
 patches never change the authoritative Chapter projection.
 

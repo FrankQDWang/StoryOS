@@ -164,7 +164,7 @@ it.each(["a click on Chapter C", "a delete of Chapter C"])("opens the Project af
   expect(workspace.server.texts[CHAPTER_C]).toBeDefined();
 });
 
-it("writes the rows of the list at the next open when their first write fails", async () => {
+it("keeps the text in the list with no reason when the write of the rows of a deleted Chapter fails", async () => {
   const workspace = await lateSave("the only Chapter");
   const { put } = IDBObjectStore.prototype;
   IDBObjectStore.prototype.put = function fails(this: IDBObjectStore, value: { key?: unknown }, key?: IDBValidKey) {
@@ -174,13 +174,14 @@ it("writes the rows of the list at the next open when their first write fails", 
   };
   try {
     workspace.server.release(AUTHOR_EDITS);
-    await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: [], reason: false });
+    // Only the rows of the deleted Chapter have the reason. The scan of closed tabs puts the text into the list.
+    await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: false });
     expect(IDBObjectStore.prototype.put).toBe(put);
   } finally {
     IDBObjectStore.prototype.put = put;
   }
   await workspace.reload();
-  await expect.poll(() => page(workspace).kept).toEqual(["Gamma!"]);
+  await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: false });
 });
 
 /** Another tab makes the Chapter "First", which is then the Current Chapter. */

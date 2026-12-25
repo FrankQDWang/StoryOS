@@ -1534,6 +1534,8 @@ it("opens the Chapter that another tab set current at a load, and keeps the text
     await expect.poll(() => unsettled(root)).toBe("1");
     fire();
     await expect.poll(() => shown(root).editable).toBe(false);
+    // The closed page still runs here. After this read it does not take the lock of its Session again, so the load gets it.
+    await expect.poll(() => count(server, SESSION_READ)).toBe(1);
   }, timers);
   delete server.gates.project;
   releaseEditorSession(SESSION);

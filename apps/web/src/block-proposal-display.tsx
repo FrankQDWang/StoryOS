@@ -678,7 +678,18 @@ export function BlockProposalDisplay({
         left.locator.proposalId.localeCompare(right.locator.proposalId)));
       if (!active || decisionRead !== decisionReads.current) return;
       onSuggestionReadsRef.current?.("proposals", result.some((read) => read.proposal === undefined));
-      setReads((current) => unordered(current) === unordered(result) ? current : result);
+      // A read can come before the answer of a save that it has. The card keeps its Revision and the letters after that
+      // save until the save settles, and then the page reads the Proposal again.
+      const saves = editorProps.writing?.snapshot().projection.unsettled_proposals;
+      setReads((current) => {
+        const next = result.map((read) => {
+          const known = saves?.[read.locator.proposalId];
+          return known === undefined || read.proposal === undefined || known.includes(read.proposal.revision_id) ? read
+            : current.find(({ proposal }) => proposal?.proposal_id === read.locator.proposalId
+              && known.includes(proposal.revision_id)) ?? read;
+        });
+        return unordered(current) === unordered(next) ? current : next;
+      });
       setShownReadStart(readStart);
       setOutcome((current) => current.hidden !== undefined && outcomeCount >= current.count
         ? { ...current, hidden: undefined } : current);

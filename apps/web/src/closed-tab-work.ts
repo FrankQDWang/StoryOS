@@ -116,7 +116,7 @@ export async function scanClosedTabs(database: IDBDatabase, cryptoImpl: Crypto, 
       if (examined === undefined) continue;
       if (ownPartition(partitionId, revisions) && await partitionSeen(database, partitionId)
         && chapterId !== undefined && await baseChapter(database, partitionId) === chapterId
-        && (examined.authorWork || await partitionDecisionWork(database, partitionId) === "open")) {
+        && (examined.authorWork || await partitionHasOpenDecision(database, partitionId))) {
         takeable.push({ partitionId, texts: examined.texts, newest: await newestRecord(database, partitionId),
           editor_session_id, journal_partition_id: partitionId });
       } else {
@@ -173,7 +173,7 @@ async function canTakeOver(database: IDBDatabase, partitionId: string, cryptoImp
   if (await requestResult(database.transaction("metadata", "readonly").objectStore("metadata")
     .getKey(partitionMarkKey(partitionId))) !== undefined) return false;
   const examined = await examinePartition(database, partitionId, cryptoImpl, maxJsonStringUtf8Bytes);
-  return examined !== undefined && (examined.authorWork || await partitionDecisionWork(database, partitionId) === "open");
+  return examined !== undefined && (examined.authorWork || await partitionHasOpenDecision(database, partitionId));
 }
 
 /**
@@ -242,27 +242,14 @@ async function partitionSeen(database: IDBDatabase, partitionId: string): Promis
     .getKey(partitionSeenKey(partitionId))) !== undefined;
 }
 
-/** Tells if the partition has a decision flight, an unresolved Withdrawal, or a retained recovery row. */
-export async function partitionHasDecisionWork(database: IDBDatabase, partitionId: string): Promise<boolean> {
-  return await partitionDecisionWork(database, partitionId) !== "none";
-}
-
-/**
- * The decision work of a partition, in one read: `open` for a decision flight or an unresolved Withdrawal that a
- * take-over can send, `recovery` when it has only rows of local recovery, and `none`.
- */
-export async function partitionDecisionWork(database: IDBDatabase, partitionId: string):
-  Promise<"open" | "recovery" | "none"> {
+/** Tells if the partition has a decision flight or an unresolved Withdrawal, which a take-over can send. */
+export async function partitionHasOpenDecision(database: IDBDatabase, partitionId: string): Promise<boolean> {
   const metadata = database.transaction("metadata", "readonly").objectStore("metadata");
   const rows = (prefix: string) => requestResult(metadata.getAll(IDBKeyRange.bound(
     `${prefix}${partitionId}:`, `${prefix}${partitionId}:\uffff`)));
-  const [acceptances, rejections, withdrawals, retained] = await Promise.all([rows("acceptance:"),
-    rows("rejection:"), rows("withdraw:"), rows(recoveryPrefix)]) as [unknown[], unknown[],
-    { settlement?: unknown }[], unknown[]];
-  if (acceptances.length + rejections.length > 0 || withdrawals.some((row) => row.settlement === "unresolved")) {
-    return "open";
-  }
-  return retained.length > 0 ? "recovery" : "none";
+  const [acceptances, rejections, withdrawals] = await Promise.all([rows("acceptance:"), rows("rejection:"),
+    rows("withdraw:")]) as [unknown[], unknown[], { settlement?: unknown }[]];
+  return acceptances.length + rejections.length > 0 || withdrawals.some((row) => row.settlement === "unresolved");
 }
 
 /**

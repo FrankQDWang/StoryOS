@@ -46,6 +46,9 @@ export const RECOVERY = { condition_refs: [CONDITION], source_condition: { kind:
 export const FIRST_PART = { ...proposalFixture.proposal.operations[0]!, manuscript_block_id: BLOCK, candidate_text: "First new." };
 export const OTHER_PART = { ...FIRST_PART, operation_id: "018f0000-0000-7001-8000-000000256203", manuscript_block_id: SECOND,
   candidate_text: "Second new." };
+/** The part of the other Proposal of `suggestOther`. */
+export const THIRD_PART = { ...OTHER_PART, operation_id: "018f0000-0000-7001-8000-000000259702", manuscript_block_id: THIRD,
+  candidate_text: "Third new." };
 export const ONE = { candidate_text: FIRST_PART.candidate_text, operations: [FIRST_PART] };
 export const TWO = { ...ONE, operations: [FIRST_PART, OTHER_PART] };
 export const element = <Item extends HTMLElement>(selector: string) => document.querySelector<Item>(selector);
@@ -222,9 +225,9 @@ export function suggest(server: Server, fields: object) {
     const [prior, head] = [server.texts[CHAPTER]!, list];
     await settle(ids, "applied");
     server.editElsewhere(CHAPTER);
-    const { revision, blocks } = server.texts[CHAPTER]!;
+    const { revision } = server.texts[CHAPTER]!;
     // Each line feed of a candidate starts a new paragraph (`split_accepted_candidate`), and a removal has none.
-    const next = blocks!.flatMap((block) => {
+    const next = prior.blocks!.flatMap((block) => {
       const operation = selected.find((item) => item.manuscript_block_id === block.manuscript_block_id);
       return operation === undefined ? [block] : operation.operation_kind === "removal" ? []
         : operation.candidate_text.split("\n").map((text, at) => ({ ...block, text,
@@ -249,6 +252,37 @@ export function suggest(server: Server, fields: object) {
       authoritative_revision: { revision_id: revision, body: text,
         blocks: next.map((block) => ({ ...block, block_kind: "paragraph" })) } as { revision_id: string } });
   });
+}
+/**
+ * Another open Proposal of the Chapter for the third paragraph, whose candidate the author can edit: each edit gives that
+ * Proposal its next Revision, as `suggest` does (`crates/storyos-adapter-postgres/src/author_edit_proposal/revision.rs`).
+ */
+export function suggestOther(server: Server) {
+  const P2 = "018f0000-0000-7001-8000-000000259701";
+  const { operation_id: operation } = THIRD_PART;
+  let [text, count] = [THIRD_PART.candidate_text, 0];
+  const revision = () => `018f0000-0000-7001-8000-00000025978${count}`;
+  const read = server.routes.get(PROPOSAL_READ)!;
+  const listed = [P2, revision()] as [string, string];
+  server.derived.push(listed);
+  server.routes.set(`GET ${P}/proposals/${P2}`, async () => {
+    const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
+    return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, revision_id: revision(), candidate_text: text,
+      operation_id: operation, manuscript_block_id: THIRD,
+      validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(revision()) },
+      operations: [{ ...THIRD_PART, base_text: "Third", candidate_text: text }] } });
+  });
+  const own = server.candidateEdit!;
+  server.candidateEdit = async (id, primitives) => {
+    if (id !== operation) return own(id, primitives);
+    const before = text;
+    const after = primitives.reduce((now, { from, to, text: put }) => now.slice(0, from) + put + now.slice(to), before);
+    return { before, after, head: revision(), revise: () => {
+      [text, count] = [after, count + 1];
+      listed[1] = revision();
+      return { revision: revision(), back: () => {} };
+    } };
+  };
 }
 /** Puts `answer` in the place of the answer of a route. It gets the answer from before. */
 export const reroute = (server: Server, name: string, answer: (before: Answer, init?: RequestInit) => Response | Promise<Response>) => {

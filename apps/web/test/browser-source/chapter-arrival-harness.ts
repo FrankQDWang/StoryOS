@@ -128,7 +128,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
  * `deleteAsAction` is that removal as an Author Action of `undoEdits`. `outcomes` is the answer of the outcome
  * read of an Author Edit that the network refused: no answer, `still_unknown` with the Challenge, or `rejected` after
- * the Challenge expired unconsumed.
+ * the Challenge expired unconsumed. With `keepsOutcomes`, that read gives the answer of each Author Edit that the
+ * Server got, as the Server does. While `hidesOutcomes` is true, no such answer arrives.
  */
 export function arrivalServer() {
   const scenario = createBrowserScenario();
@@ -150,7 +151,7 @@ export function arrivalServer() {
   // The idempotency keys of the Author Edit commands that the network refused.
   const editKeys = new Set<string>();
   /** The answer of each Author Edit that the Server refused, for the read of its outcome. */
-  const refusals = new Map<string, unknown>();
+  const committed = new Map<string, unknown>();
   // The idempotency keys of the Author Edit commands whose outcome needs a reconfirmation.
   const reconfirmKeys = new Set<string>();
   // The command digest that the Challenge of the next Author Edit names.
@@ -206,7 +207,7 @@ export function arrivalServer() {
     derived: [] as (readonly [proposalId: string, revisionId: string])[],
     /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
     reserved: false,
-    listedProposal: PROPOSAL, sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
+    listedProposal: PROPOSAL, sessionBases: false, keepsOutcomes: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
     searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
@@ -241,8 +242,16 @@ export function arrivalServer() {
         .map((block) => block.text !== "" && (block.first_line ?? server.firstLine) === "indented"
           ? `\u3000\u3000${block.text}` : block.text).join("\n")}`).join("")}\n`,
     editElsewhere(chapterId: string) {
-      texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
+      const { blocks, body } = texts[chapterId]!;
+      texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${body}~`, ...blocks === undefined ? {}
+        : { blocks: blocks.map((block, index) => index < blocks.length - 1 ? block : { ...block, text: `${block.text}~` }) } };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
+    },
+    /** Another tab puts `text` before the text of a candidate. An edit of the Revision from before it then conflicts. */
+    async editCandidateElsewhere(operationId: string, text: string) {
+      const { head, revise } = await server.candidateEdit!(operationId, [{ kind: "replace_selection", from: 0, to: 0, text } as Primitive]);
+      earlierHeads.add(head);
+      revise();
     },
     /**
      * An Author Action that is no edit of the Chapter, over the text `prior` of the Current Chapter. `back` is its undo.
@@ -348,6 +357,8 @@ export function arrivalServer() {
     }));
   };
   /** The answer of an Author Edit on an earlier Chapter Head than `head`, or of a conflict with another `reason`. */
+  /** Each Revision of a candidate that another tab changed (`crates/storyos-core/src/manuscript_payload.rs:101`). */
+  const earlierHeads = new Set<string>();
   const staleHead = (request: Record<string, unknown>, init: RequestInit | undefined, head: string,
     reason = "stale_authoritative_head") => {
     const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
@@ -563,15 +574,17 @@ export function arrivalServer() {
         receipt: { ...answer.receipt, result: "refused", resulting_heads: [head], authoritative_revision_ids: [],
           authoritative_commit_ids: [], author_action_sequence: null } };
       const { editor_session_state: _state, ...stored } = refusal;
-      refusals.set(`GET ${P}/manuscript/author-edit-outcomes/${idempotencyKey}`, stored);
+      committed.set(`GET ${P}/manuscript/author-edit-outcomes/${idempotencyKey}`, stored);
       return jsonResponse(refusal);
     }
-    if (refusals.has(name)) {
+    if (committed.has(name)) {
+      if (server.hidesOutcomes) throw new TypeError("Failed to fetch");
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199404", project_scope: scope,
-        outcome: { outcome_kind: "committed", response: refusals.get(name) } });
+        outcome: { outcome_kind: "committed", response: committed.get(name) } });
     }
-    if (name === AUTHOR_EDITS && server.acceptEdits && server.sessionBases) {
+    if (name === AUTHOR_EDITS && server.acceptEdits && server.sessionBases
+      && (JSON.parse(String(init?.body)) as { proposal_target?: unknown }).proposal_target == null) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown> & { chapter_id: string;
         editor_session_id: string; expected_authoritative_revision_id: string };
       server.editRequests.push(request);
@@ -633,6 +646,7 @@ export function arrivalServer() {
           units.flatMap((unit) => unit.normalized_primitives));
         // The Server answers an earlier Revision with a conflict, and the page then needs the author.
         const heads = request.expected_proposal_head_revision_ids as string[];
+        if (earlierHeads.has(target!)) return staleHead(request, init, now, "proposal_head_present");
         if (target !== latest || !heads.includes(latest)) server.unexpected.push(`${name} of an earlier Revision of a candidate`);
         const head = texts[current]!.revision;
         const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
@@ -907,6 +921,10 @@ export function arrivalServer() {
     const undone = undoKey === undefined ? undefined : undoReplies.get(undoKey);
     const response = lostEdit ? undefined : undone?.clone() ?? await answer(name, init);
     if (undoKey !== undefined && response !== undefined) undoReplies.set(undoKey, response.clone());
+    if (name === AUTHOR_EDITS && server.keepsOutcomes && response !== undefined) {
+      const { editor_session_state: _state, ...stored } = await response.clone().json() as Record<string, unknown>;
+      committed.set(`GET ${P}/manuscript/author-edit-outcomes/${requestHeaders(init).get("idempotency-key")}`, stored);
+    }
     if (undoKey !== undefined && server.lostUndo > 0) {
       server.lostUndo -= 1;
       throw new TypeError("Failed to fetch");

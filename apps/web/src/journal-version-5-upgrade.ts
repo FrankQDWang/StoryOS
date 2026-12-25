@@ -378,7 +378,7 @@ export async function examinePartition(
       // The groups do not pass the checks of the client. The last text of each target comes from the records and
       // their payloads, and the groups and records stay as they are.
       const snapshot = await readJournalSnapshot(workspace);
-      const { bodyBySequence } = await validatePayloadChains(workspace, snapshot.records, snapshot.payloadChains);
+      const { bodyBySequence } = await validatePayloadChains(workspace, snapshot.records, snapshot.payloadChains, snapshot.groups);
       const last = new Map<string, { text: string; target?: EarlierJournalText["proposal_target"] }>();
       for (const record of snapshot.records) {
         const target = record.proposal_target;

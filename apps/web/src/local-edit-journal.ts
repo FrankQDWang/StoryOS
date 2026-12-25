@@ -185,6 +185,37 @@ function proposalSuccessors(groups: readonly JournalSubmissionGroup[], sequence 
     ? [[group.frozen_request_body.proposal_target.revision_id, group.settlement.effect.proposal_revision_id] as const] : []));
 }
 
+/** The same for the Chapter: each head that an applied save of this Journal had, with the head after it. */
+const headSuccessors = (groups: readonly JournalSubmissionGroup[]): (readonly [string, string])[] =>
+  groups.flatMap(({ frozen_request_body: request, settlement }) => settlement?.kind === "applied_receipt_settled"
+    ? [[request.expected_authoritative_revision_id, settlement.authoritative_revision.revision_id] as const] : []);
+
+/** `revision`, and each Revision that the settled groups of `successors` made of it, in order. */
+function revisionsFrom(successors: ReadonlyMap<string, string>, revision: string): string[] {
+  const revisions = [revision];
+  for (let next = successors.get(revision); next !== undefined && !revisions.includes(next); next = successors.get(next)) {
+    revisions.push(next);
+  }
+  return revisions;
+}
+
+/**
+ * The record whose text the run of `first` goes on from: the last earlier record of the same text, which is the Chapter
+ * or one candidate. There is none when local recovery has the text of that record (`closed`), or when the text changed
+ * between them outside this Journal: then no group of the Journal leads from the Revision of the record to that of the run.
+ */
+function recordBeforeRun(first: JournalIntentRecord, records: readonly JournalIntentRecord[],
+  successors: ReadonlyMap<string, string>, closed: (record: JournalIntentRecord) => boolean): JournalIntentRecord | undefined {
+  const target = first.proposal_target;
+  const prior = records.filter((record) => record.local_intent_sequence < first.local_intent_sequence
+    && record.proposal_target?.proposal_id === target?.proposal_id
+    && record.proposal_target?.operation_id === target?.operation_id).at(-1);
+  if (prior === undefined || closed(prior)) return undefined;
+  const revision = (record: JournalIntentRecord) => record.proposal_target?.revision_id
+    ?? record.expected_authoritative_heads[0]!;
+  return revisionsFrom(successors, revision(prior)).includes(revision(first)) ? prior : undefined;
+}
+
 /** True for two lists of the same Proposal heads. An earlier client froze a rebound list in another order. */
 export function sameProposalHeads(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
   return left !== undefined && right !== undefined
@@ -192,9 +223,7 @@ export function sameProposalHeads(left: readonly string[] | undefined, right: re
 }
 
 function latestRevision(successors: ReadonlyMap<string, string>, revision: string): string {
-  let current = revision;
-  for (let step = 0; successors.has(current) && step < successors.size; step += 1) current = successors.get(current)!;
-  return current;
+  return revisionsFrom(successors, revision).at(-1)!;
 }
 
 function recordOnBase(
@@ -497,9 +526,11 @@ export async function validatePayloadChains(
   workspace: EditorWorkspace,
   records: JournalIntentRecord[],
   payloadChains: JournalPayloadChain[],
-  /** Tells if local recovery has the text of the record. A later run does not continue such a text. */
+  groups: readonly JournalSubmissionGroup[],
+  /** Tells if local recovery has the text of the record. */
   closed: (record: JournalIntentRecord) => boolean = () => false,
 ) {
+  const successors = new Map([...proposalSuccessors(groups), ...headSuccessors(groups)]);
   const recordsByChain = new Map<string, JournalIntentRecord[]>();
   for (const record of records) {
     const chainRecords = recordsByChain.get(record.payload_chain_ref) ?? [];
@@ -546,16 +577,17 @@ export async function validatePayloadChains(
       ? checkpointBlocksForChain(chain)
       : [{ manuscript_block_id: proposalTarget.manuscript_block_id,
         block_kind: "paragraph" as const, text: checkpoint }];
+    // The checkpoint of a run that follows a group is the text before the run.
+    const follows = chainRecords[0]!.follows_submission_group !== undefined;
+    const prior = follows ? recordBeforeRun(chainRecords[0]!, records, successors, closed) : undefined;
+    const before = prior && blocksBySequence.get(prior.local_intent_sequence);
+    if (before !== undefined && !manuscriptBlocksEqual(before, checkpointBlocks)
+      && flattenChapterBody(before) !== checkpoint) {
+      throw new Error("Local Edit Journal is corrupt");
+    }
     let blocks: ManuscriptBlock[];
     if (proposalTarget !== undefined) {
-      // The checkpoint of a candidate run that follows a group is the candidate text before the run.
-      const runFirst = chainRecords[0]!;
-      const prior = records.filter((record) => record.local_intent_sequence < runFirst.local_intent_sequence
-        && record.proposal_target?.proposal_id === proposalTarget.proposal_id
-        && record.proposal_target.operation_id === proposalTarget.operation_id).at(-1);
-      const before = prior === undefined ? undefined : bodyBySequence.get(prior.local_intent_sequence);
-      if ((runFirst.follows_submission_group !== undefined && before !== undefined && before !== checkpoint)
-        || !UUID.test(proposalTarget.proposal_id)
+      if (!UUID.test(proposalTarget.proposal_id)
         || !UUID.test(proposalTarget.operation_id)
         || !UUID.test(proposalTarget.revision_id)
         || !UUID.test(proposalTarget.manuscript_block_id)
@@ -566,16 +598,7 @@ export async function validatePayloadChains(
         throw new Error("Local Edit Journal is corrupt");
       }
       blocks = checkpointBlocks;
-    } else if (chainRecords[0]!.follows_submission_group !== undefined) {
-      // The checkpoint of a run that follows a group is the text before the run.
-      const runFirst = chainRecords[0]!.local_intent_sequence;
-      const prior = records.filter((record) => record.local_intent_sequence < runFirst && !closed(record)
-        && record.proposal_target === undefined).at(-1);
-      const before = prior === undefined ? undefined : blocksBySequence.get(prior.local_intent_sequence);
-      if (before !== undefined && !manuscriptBlocksEqual(before, checkpointBlocks)
-        && flattenChapterBody(before) !== checkpoint) {
-        throw new Error("Local Edit Journal is corrupt");
-      }
+    } else if (follows) {
       blocks = checkpointBlocks;
     } else if (chain.checkpoint_ref.source_snapshot_id
       === workspace.session.base_snapshot.snapshot_id) {
@@ -799,7 +822,7 @@ export async function validateJournalSnapshot(
   const kept = retainedRecoverySequences(snapshot);
   const closed = (record: JournalIntentRecord) =>
     closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence) || kept.has(record.local_intent_sequence);
-  const { bodyBySequence, blocksBySequence } = await validatePayloadChains(workspace, records, payloadChains, closed);
+  const { bodyBySequence, blocksBySequence } = await validatePayloadChains(workspace, records, payloadChains, groups, closed);
   const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary, closed);
   const pendingRecords = records.filter((record) => !covered.has(record.local_intent_sequence)
     && record.follows_submission_group === undefined);
@@ -990,6 +1013,11 @@ function pendingProjectionFromSnapshot(
   const unboundFollower = activeRecords.some((record) => !snapshot.covered.has(record.local_intent_sequence)
     && followerIsUnbound(record, snapshot, base));
   const pendingRecordCount = activeRecords.length;
+  const successors = proposalSuccessors(snapshot.groups);
+  const proposals: Record<string, string[]> = {};
+  for (const { proposal_target: target } of activeRecords) {
+    if (target !== undefined) (proposals[target.proposal_id] ??= []).push(...revisionsFrom(successors, target.revision_id));
+  }
   const authoritativeRecords = activeRecords.filter((record) => record.proposal_target === undefined);
   const blocks = (authoritativeRecords.length === 0
     ? cloneBlocks(base.materialized_revision.blocks)
@@ -1015,6 +1043,7 @@ function pendingProjectionFromSnapshot(
     ...(authoritativeRecords.length > 0 ? { chapter_text_unsettled: true as const } : {}),
     ...(activeRecords.some((record) => record.follows_submission_group !== undefined)
       ? { has_follower_records: true as const } : {}),
+    ...(Object.keys(proposals).length > 0 ? { unsettled_proposals: proposals } : {}),
     authoritative_revision_id: base.authoritative_head_revision_id,
     ...(workspace.session.author_undo_frontier_sequence
       ? { author_undo_frontier_sequence: workspace.session.author_undo_frontier_sequence }
@@ -1324,6 +1353,7 @@ export async function candidateTextsFromJournal(
 ): Promise<Map<string, { revisions: string[]; text: string }>> {
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const retained = retainedRecoverySequences(snapshot);
+  const successors = proposalSuccessors(snapshot.groups);
   const texts = new Map<string, { revisions: string[]; text: string }>();
   for (const record of snapshot.records) {
     const target = record.proposal_target;
@@ -1332,7 +1362,8 @@ export async function candidateTextsFromJournal(
       || closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence)) continue;
     const key = `${target.proposal_id}:${target.operation_id}`;
     const revisions = texts.get(key)?.revisions ?? [];
-    texts.set(key, { revisions: revisions.includes(target.revision_id) ? revisions : [...revisions, target.revision_id], text });
+    // A save of another part of the Proposal makes a Revision with the same text of this part.
+    texts.set(key, { revisions: [...new Set([...revisions, ...revisionsFrom(successors, target.revision_id)])], text });
   }
   return texts;
 }
@@ -1615,6 +1646,10 @@ async function persistAuthorEditUnit(
   else transaction.objectStore("payload_chains").put(payloadChain);
   intents.add(record);
   await transactionResult(transaction);
+  const target = edit.candidate?.target;
+  const proposals = target === undefined ? projection.unsettled_proposals : { ...projection.unsettled_proposals,
+    [target.proposal_id]: [...projection.unsettled_proposals?.[target.proposal_id] ?? [],
+      ...revisionsFrom(proposalSuccessors(snapshot.groups), target.revision_id)] };
   return {
     body: edit.candidate === undefined ? expectedBody : projection.body,
     blocks: edit.candidate === undefined ? cloneBlocks(edit.expectedBlocks) : projection.blocks,
@@ -1622,6 +1657,7 @@ async function persistAuthorEditUnit(
     unsettled_intent_count: projection.unsettled_intent_count + 1,
     ...(edit.candidate === undefined || projection.chapter_text_unsettled ? { chapter_text_unsettled: true as const } : {}),
     ...(followsGroup || projection.has_follower_records ? { has_follower_records: true as const } : {}),
+    ...(proposals === undefined ? {} : { unsettled_proposals: proposals }),
     ...(projection.requires_local_reconfirmation ? { requires_local_reconfirmation: true } : {}),
     authoritative_revision_id: projection.authoritative_revision_id,
     ...(projection.author_undo_frontier_sequence

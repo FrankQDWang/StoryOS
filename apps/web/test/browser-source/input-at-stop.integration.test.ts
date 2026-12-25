@@ -2,9 +2,10 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { focusManuscriptEnd, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHALLENGE, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
 import { ONE, open, useDecisionPage } from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
 
@@ -182,4 +183,95 @@ it("takes input in the Chapter after the author kept its text, during the save o
   await typeAt("c");
   server.release(AUTHOR_EDITS);
   await shows("Thirdc", "First new.b");
+});
+
+// The kept text changes nothing in the page: each result is that of a page with no kept text (ADR 0107).
+it.each([
+  ["a save of another tab", "a load", "Basex~", "Basex~y"],
+  ["a save of another tab", "no load", "Basex", "Basexy"],
+  ["no save of another tab", "a load", "Basex", "Basexy"],
+  ["no save of another tab", "no load", "Basex", "Basexy"],
+].flatMap((row) => [["a kept text", ...row], ["no kept text", ...row]]))("goes on with %s after %s and %s", async (text, save, load, shows, then) => {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
+  const { server } = workspace;
+  const list = text === "a kept text" ? ["Base1"] : [];
+  if (text === "a kept text") {
+    server.reconfirmEdits = true;
+    await workspace.typeAtEnd("1");
+    await expect.poll(kept, WRITES).toEqual(list);
+    server.reconfirmEdits = false;
+    await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+    await expect.poll(() => [workspace.shown().body, workspace.shown().editable]).toEqual(["Base", true]);
+  }
+  const page = () => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept(), server.texts[CHAPTER]!.body];
+  await workspace.typeAtEnd("x");
+  await expect.poll(page).toEqual(["Basex", true, "saved", list, "Basex"]);
+  if (save === "a save of another tab") server.editElsewhere(CHAPTER);
+  if (load === "a load") await workspace.reload(true);
+  await expect.poll(() => page().slice(0, 4)).toEqual([shows, true, "saved", list]);
+  await workspace.typeAtEnd("y");
+  await expect.poll(page).toEqual([then, true, "saved", list, then]);
+  await workspace.reload(true);
+  await expect.poll(page).toEqual([then, true, "saved", list, then]);
+});
+
+// A kept text is not open work, so the tab goes to the Chapter that the other tab chose, as a tab with no kept text does.
+it("opens the Chapter that another tab set current when this tab has only a kept text", async () => {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, reconfirmEdits: true }); });
+  const { server } = workspace;
+  await workspace.typeAtEnd("1");
+  await expect.poll(kept, WRITES).toEqual(["Base1"]);
+  server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable]).toEqual(["Base", true]);
+  server.moveTo(CHAPTER_B);
+  await workspace.reload(true);
+  await expect.poll(() => [workspace.shown().title, workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept()])
+    .toEqual(["Chapter B", "Beta", true, "saved", ["Base1"]]);
+});
+
+it.each([["a load", "Third~"], ["no load", "Third"]])("goes on in the Chapter with a kept text of a candidate after a save of another tab and %s", async (load, shows) => {
+  const workspace = await open(ONE, (server) => { Object.assign(server, { undoEdits: true, reconfirmEdits: true, sessionBases: true }); });
+  const { server } = workspace;
+  const page = (last: string) => expect.poll(() => [workspace.shown().body, document.querySelector(".block-proposal-text")?.textContent,
+    workspace.shown().editable, workspace.saveState(), kept()])
+    .toEqual([`Base\nSecond\n${last}`, "First new.", true, "saved", ["First new.b"]]);
+  await userEvent.click(document.querySelector(".block-proposal-text")!);
+  await userEvent.keyboard("{End}b");
+  await expect.poll(() => document.querySelector("[data-local-recovery-continue]")).not.toBeNull();
+  server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+  await page("Third");
+  server.editElsewhere(CHAPTER);
+  if (load === "a load") await workspace.reload(true);
+  await page(shows);
+  await applyTrustedInput({ operation: "click_block_end", block: 2 });
+  await userEvent.keyboard("c");
+  await page(`${shows}c`);
+  expect(server.texts[CHAPTER]!.body).toBe(`Base\nSecond\n${shows}c`);
+});
+
+// A letter waits for its answer, and the letters after the pause are another group. The author keeps the text of both.
+it("goes on in the Chapter after the author kept two later groups of letters", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  const { server } = workspace;
+  server.holdAnswer(AUTHOR_EDITS);
+  await workspace.typeAtEnd("a");
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await workspace.typeAtEnd("b");
+  // Input after the pause of one Author Edit starts another one.
+  await new Promise((resolve) => { setTimeout(resolve, AUTHOR_EDIT_BATCH_IDLE_MS + 50); });
+  await workspace.typeAtEnd("d");
+  server.reconfirmEdits = true;
+  server.release(AUTHOR_EDITS);
+  await expect.poll(kept, WRITES).toEqual(["Baseabd"]);
+  server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+  const page = (body: string) => expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept()])
+    .toEqual([body, true, "saved", ["Baseabd"]]);
+  await page("Basea");
+  await workspace.typeAtEnd("e");
+  await page("Baseae");
+  await workspace.reload();
+  await page("Baseae");
 });
