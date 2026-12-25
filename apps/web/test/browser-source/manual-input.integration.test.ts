@@ -109,7 +109,7 @@ it.each([
     releaseCommand();
     await Promise.race([outcomeStarted, submission]);
     // A candidate takes no input while the text of the Chapter is unresolved.
-    expect(controller.canAcceptInput()).toBe(false);
+    expect(controller.canAcceptInput({ proposalId: "", revisionId: "" })).toBe(false);
     expect(workspace.partition).toEqual(oldPartition);
     expect(await requestResult(workspace.database.transaction("partitions")
       .objectStore("partitions").get(oldPartition.journal_partition_id)))

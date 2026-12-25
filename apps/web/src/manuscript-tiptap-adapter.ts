@@ -383,7 +383,7 @@ export function retypeCurrentBlock(view: EditorView, refuse?: (blockIds: string[
 export function storyosManuscriptExtensions(
   blockId: string,
   onHistoryKey?: (move: "undo" | "redo", repeat: boolean) => void,
-  canAcceptCandidateInput?: (candidate: { proposalId: string; operationId: string }) => boolean,
+  canAcceptCandidateInput?: (candidate: { proposalId: string; operationId: string; revisionId: string }) => boolean,
   /** True while a composition is open whose end the editor settles: a crossing one, or a refused one (ADR 0125). */
   holdsComposition?: () => boolean,
   /** False for an input that the editor does not accept, from the origin of its transaction (ADR 0105). */

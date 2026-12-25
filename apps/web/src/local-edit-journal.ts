@@ -185,6 +185,11 @@ function proposalSuccessors(groups: readonly JournalSubmissionGroup[], sequence 
     ? [[group.frozen_request_body.proposal_target.revision_id, group.settlement.effect.proposal_revision_id] as const] : []));
 }
 
+/** The same for the Chapter: each head that an applied save of this Journal had, with the head after it. */
+const headSuccessors = (groups: readonly JournalSubmissionGroup[]): (readonly [string, string])[] =>
+  groups.flatMap(({ frozen_request_body: request, settlement }) => settlement?.kind === "applied_receipt_settled"
+    ? [[request.expected_authoritative_revision_id, settlement.authoritative_revision.revision_id] as const] : []);
+
 /** `revision`, and each Revision that the settled groups of `successors` made of it, in order. */
 function revisionsFrom(successors: ReadonlyMap<string, string>, revision: string): string[] {
   const revisions = [revision];
@@ -525,7 +530,7 @@ export async function validatePayloadChains(
   /** Tells if local recovery has the text of the record. */
   closed: (record: JournalIntentRecord) => boolean = () => false,
 ) {
-  const successors = proposalSuccessors(groups);
+  const successors = new Map([...proposalSuccessors(groups), ...headSuccessors(groups)]);
   const recordsByChain = new Map<string, JournalIntentRecord[]>();
   for (const record of records) {
     const chainRecords = recordsByChain.get(record.payload_chain_ref) ?? [];
@@ -1008,6 +1013,11 @@ function pendingProjectionFromSnapshot(
   const unboundFollower = activeRecords.some((record) => !snapshot.covered.has(record.local_intent_sequence)
     && followerIsUnbound(record, snapshot, base));
   const pendingRecordCount = activeRecords.length;
+  const successors = proposalSuccessors(snapshot.groups);
+  const proposals: Record<string, string[]> = {};
+  for (const { proposal_target: target } of activeRecords) {
+    if (target !== undefined) (proposals[target.proposal_id] ??= []).push(...revisionsFrom(successors, target.revision_id));
+  }
   const authoritativeRecords = activeRecords.filter((record) => record.proposal_target === undefined);
   const blocks = (authoritativeRecords.length === 0
     ? cloneBlocks(base.materialized_revision.blocks)
@@ -1033,6 +1043,7 @@ function pendingProjectionFromSnapshot(
     ...(authoritativeRecords.length > 0 ? { chapter_text_unsettled: true as const } : {}),
     ...(activeRecords.some((record) => record.follows_submission_group !== undefined)
       ? { has_follower_records: true as const } : {}),
+    ...(Object.keys(proposals).length > 0 ? { unsettled_proposals: proposals } : {}),
     authoritative_revision_id: base.authoritative_head_revision_id,
     ...(workspace.session.author_undo_frontier_sequence
       ? { author_undo_frontier_sequence: workspace.session.author_undo_frontier_sequence }
@@ -1635,6 +1646,10 @@ async function persistAuthorEditUnit(
   else transaction.objectStore("payload_chains").put(payloadChain);
   intents.add(record);
   await transactionResult(transaction);
+  const target = edit.candidate?.target;
+  const proposals = target === undefined ? projection.unsettled_proposals : { ...projection.unsettled_proposals,
+    [target.proposal_id]: [...projection.unsettled_proposals?.[target.proposal_id] ?? [],
+      ...revisionsFrom(proposalSuccessors(snapshot.groups), target.revision_id)] };
   return {
     body: edit.candidate === undefined ? expectedBody : projection.body,
     blocks: edit.candidate === undefined ? cloneBlocks(edit.expectedBlocks) : projection.blocks,
@@ -1642,6 +1657,7 @@ async function persistAuthorEditUnit(
     unsettled_intent_count: projection.unsettled_intent_count + 1,
     ...(edit.candidate === undefined || projection.chapter_text_unsettled ? { chapter_text_unsettled: true as const } : {}),
     ...(followsGroup || projection.has_follower_records ? { has_follower_records: true as const } : {}),
+    ...(proposals === undefined ? {} : { unsettled_proposals: proposals }),
     ...(projection.requires_local_reconfirmation ? { requires_local_reconfirmation: true } : {}),
     authoritative_revision_id: projection.authoritative_revision_id,
     ...(projection.author_undo_frontier_sequence

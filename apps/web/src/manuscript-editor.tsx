@@ -299,7 +299,7 @@ export function ManuscriptEditor({
         (move, repeat) => { onHistoryKeyRef.current(move, repeat); },
         (candidate) => {
           if (candidateCompositionBlockedRef.current) return false;
-          const taken = writingRef.current?.canAcceptInput() === true;
+          const taken = writingRef.current?.canAcceptInput(candidate) === true;
           if (taken || writingRef.current?.chapterTextWaits() === true) {
             showRefusal([candidateKey(candidate)], taken ? undefined : CANDIDATE_WAITS_FOR_CHAPTER);
           }
@@ -835,8 +835,9 @@ export function ManuscriptEditor({
       composingRef.current = true;
       sink.setComposing(true);
       const { parent } = made.$from;
-      const candidate = { proposalId: String(parent.attrs.proposalId), operationId: String(parent.attrs.operationId) };
-      const waits = parent.type.name === "blockProposal" && !sink.canAcceptInput()
+      const candidate = { proposalId: String(parent.attrs.proposalId), operationId: String(parent.attrs.operationId),
+        revisionId: String(parent.attrs.revisionId) };
+      const waits = parent.type.name === "blockProposal" && !sink.canAcceptInput(candidate)
         && writing?.chapterTextWaits() === true ? candidate : undefined;
       const refused = refusedBlocks(editor.state, { from, to });
       // A refused composition is open input until its end, which draws the start document again (ADR 0125).
@@ -848,7 +849,7 @@ export function ManuscriptEditor({
       crossingCompositionStartRef.current = crossing ? doc : null;
       const candidateSelected = refusedCompositionRef.current === undefined && !crossing
         && parent.type.name === "blockProposal";
-      candidateCompositionBlockedRef.current = candidateSelected && !sink.canAcceptInput();
+      candidateCompositionBlockedRef.current = candidateSelected && !sink.canAcceptInput(candidate);
       candidateCompositionStartRef.current = candidateSelected
         && !candidateCompositionBlockedRef.current ? doc : null;
       candidateCompositionDirtyRef.current = false;

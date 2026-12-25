@@ -486,7 +486,17 @@ An authoritative chain uses the materialized Chapter checkpoint and has no
 Proposal target. A candidate chain uses the candidate text checkpoint, binds
 the exact Proposal target, and retains the complete observed Proposal Head set.
 The checkpoint of a candidate run that follows a group is the candidate text
-before the run.
+before the run. The check of the Journal compares it with the last earlier record
+of that candidate when local recovery does not have that record and the settled
+groups lead from its Revision to that of the run. Else the text changed outside
+this Journal, and the checkpoint stands by itself.
+
+While a save of a Proposal has no result, a Proposal read can give a Revision
+that this Journal does not know. A card on the page then keeps its Revision and
+its unsent input until the save settles, and the page reads the Proposal again.
+After a load, the page has no earlier Revision to keep, so the candidates of that
+Proposal take no input until the save settles. After a load with
+`needs_attention`, no candidate takes input.
 Its patches contain one `ReplaceSelection` primitive per intent. Candidate
 patches never change the authoritative Chapter projection.
 

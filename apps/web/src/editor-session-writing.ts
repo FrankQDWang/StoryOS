@@ -136,8 +136,8 @@ export interface EditorSessionWritingController {
   undoInProgress(): boolean;
   /** False while an Author Undo can have changed the text at the Server, and the page does not have that text. */
   textRests(): boolean;
-  /** Tells if a candidate takes input. */
-  canAcceptInput(): boolean;
+  /** Tells if a candidate takes input. `revisionId` is the Revision of its Proposal that the card shows. */
+  canAcceptInput(candidate: { proposalId: string; revisionId: string }): boolean;
   /** True while the author's text of the Chapter is not settled. The text itself can be the saved one again (#2561). */
   chapterTextWaits(): boolean;
   /** The heads of open Proposals that the next Author Edit of the Chapter names, for the size of an input. */
@@ -1231,9 +1231,11 @@ export function createEditorSessionWritingController({
     chapterTextWaits: textWaits,
     proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,
     // Input in a candidate continues its open group, or it follows the group of another candidate (#2597). A record of
-    // a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107).
-    canAcceptInput: () => !(stopped || failed || attention || inputEnded || inputStopped || removal === "removed"
-      || hasOpenDecision(journal) || textWaits()),
+    // a candidate after unsaved Chapter text stops the catch-up of that text (#2561, ADR 0107). While a save of the
+    // Proposal has no result, a card at a Revision that the Journal does not know shows none of the unsaved letters.
+    canAcceptInput: ({ proposalId, revisionId }) => !(stopped || failed || attention || inputEnded || inputStopped
+      || removal === "removed" || journal.save_state === "needs_attention" || hasOpenDecision(journal) || textWaits()
+      || journal.unsettled_proposals?.[proposalId]?.includes(revisionId) === false),
     endInput() {
       inputEnded = true;
       submissionClosed = true;

@@ -129,7 +129,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `deleteAsAction` is that removal as an Author Action of `undoEdits`. `outcomes` is the answer of the outcome
  * read of an Author Edit that the network refused: no answer, `still_unknown` with the Challenge, or `rejected` after
  * the Challenge expired unconsumed. With `keepsOutcomes`, that read gives the answer of each Author Edit that the
- * Server got, as the Server does.
+ * Server got, as the Server does. While `hidesOutcomes` is true, no such answer arrives.
  */
 export function arrivalServer() {
   const scenario = createBrowserScenario();
@@ -207,7 +207,7 @@ export function arrivalServer() {
     derived: [] as (readonly [proposalId: string, revisionId: string])[],
     /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
     reserved: false,
-    listedProposal: PROPOSAL, sessionBases: false, keepsOutcomes: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
+    listedProposal: PROPOSAL, sessionBases: false, keepsOutcomes: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
     searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
@@ -578,6 +578,7 @@ export function arrivalServer() {
       return jsonResponse(refusal);
     }
     if (committed.has(name)) {
+      if (server.hidesOutcomes) throw new TypeError("Failed to fetch");
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199404", project_scope: scope,
         outcome: { outcome_kind: "committed", response: committed.get(name) } });

@@ -3,7 +3,8 @@ import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHALLENGE, asksToStay } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, OTHER_PART, THIRD_PART, TWO, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { FIRST_PART, OTHER_PART, PROPOSAL_READ, THIRD_PART, TWO, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
 
 // Issue 2597: the save of one candidate does not stop the input in another open candidate.
@@ -152,3 +153,77 @@ it.each(Object.keys(EARLIER))("takes and saves a letter in a candidate during a 
   await workspace.reload();
   await saves(workspace, all);
 });
+
+// The Server applied the save of the first candidate, and the page does not know it. The card of each part of that Proposal
+// has the new Revision, so it shows the text of the Server with no `b`.
+it.each([["the same part", 0], ["another part", 1]] as const)(
+  "takes no letter in %s after a load until the result of the save of the first candidate arrives", async (_name, part) => {
+    const workspace = await open();
+    const { server } = workspace;
+    server.holdAnswer(AUTHOR_EDITS);
+    await typeIn(0, "a");
+    await isHeld(workspace);
+    await typeIn(part, "b");
+    await expect.poll(asksToStay).toBe(false);
+    server.hidesOutcomes = true;
+    await workspace.reload();
+    const all = ["First new.a", "Second new.", "Third new."];
+    await expect.poll(texts).toEqual(all);
+    await typeIn(part, "c");
+    await typeIn(2, "n");
+    all[2] += "n";
+    expect([texts(), workspace.shown().editable]).toEqual([all, true]);
+    server.hidesOutcomes = false;
+    all[part] += "b";
+    await saves(workspace, all);
+    await typeIn(part, "d");
+    all[part] += "d";
+    await saves(workspace, all);
+    await workspace.reload();
+    await saves(workspace, all);
+  });
+
+it("takes no letter in a candidate after a load at a refused save", async () => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.editRefusal = "invalid_selection";
+  await workspace.typeAtEnd("x");
+  await expect.poll(workspace.footer).toBe("需要处理");
+  server.editRefusal = undefined;
+  await workspace.reload();
+  const page = () => [texts(), workspace.footer(), workspace.shown().editable, workspace.failure()];
+  const stopped = [["First new.", "Second new.", "Third new.x"], "需要处理", true, ""];
+  await expect.poll(page).toEqual(stopped);
+  await typeIn(0, "a");
+  await typeIn(2, "n");
+  await expect.poll(asksToStay).toBe(false);
+  expect([page(), server.editRequests.length]).toEqual([stopped, 1]);
+});
+
+// The end of a save reads the Proposal again. This read is slow, so it comes with the next save in it, before the answer of
+// that save. The author types all the time, also in one candidate only.
+it.each([["the same part", 0], ["another part", 1]] as const)(
+  "keeps each letter in %s when a read of the Proposal comes before the answer of the save that it has", async (_name, part) => {
+    const workspace = await open();
+    const { server } = workspace;
+    server.holdAnswer(AUTHOR_EDITS);
+    await typeIn(0, "a");
+    await isHeld(workspace);
+    await typeIn(part, "b");
+    server.hold(PROPOSAL_READ);
+    server.release(AUTHOR_EDITS);
+    server.holdAnswer(AUTHOR_EDITS);
+    await isHeld(workspace, PROPOSAL_READ);
+    await isHeld(workspace);
+    await typeIn(part, "c");
+    server.release(PROPOSAL_READ);
+    await frames(5);
+    await typeIn(part, "d");
+    const all = ["First new.a", "Second new.", "Third new."];
+    all[part] += "bcd";
+    expect([texts(), workspace.shown().editable]).toEqual([all, true]);
+    server.release(AUTHOR_EDITS);
+    await saves(workspace, all);
+    await workspace.reload();
+    await saves(workspace, all);
+  });
