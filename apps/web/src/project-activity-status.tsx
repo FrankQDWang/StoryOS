@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { EditorReadyState, ProjectActivityEvent } from "./editor-types.ts";
+import { FIRST_RETRY_PAUSE_MS, isNoAnswer, longerPause } from "./no-answer.ts";
 import {
   activityStartingPlace,
   consumeOwnedProjectActivity,
@@ -45,7 +46,9 @@ export function ProjectActivityStatus({
     // The tab takes its starting place before its first request, and keeps it also when a switch stops that read.
     const placed = place.current !== undefined ? Promise.resolve(place.current)
       : activityStartingPlace(workspace).then((start) => place.current ??= start);
-    void placed.then((tab) => consumeOwnedProjectActivity(workspace, {
+    let pause = FIRST_RETRY_PAUSE_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = (): void => void placed.then((tab) => consumeOwnedProjectActivity(workspace, {
       baseUrl, fetchImpl, signal: controller.signal, tab,
     })).then((next) => {
       if (controller.signal.aborted) return;
@@ -55,10 +58,18 @@ export function ProjectActivityStatus({
         place.current = next.tab;
         onEventsRef.current?.(next.events);
       }
-    }).catch(() => {
-      if (!controller.signal.aborted) onUnavailableRef.current();
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      if (!isNoAnswer(error)) return onUnavailableRef.current();
+      // A read with no answer is a wait, as a save with no answer is (ADR 0159).
+      timer = setTimeout(read, pause);
+      pause = longerPause(pause);
     });
-    return () => controller.abort();
+    read();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [workspace, baseUrl, fetchImpl, revisionKey]);
   const ingest = result !== undefined && result.kind !== "unavailable" ? result.ingest : undefined;
   const lastEventId = result !== undefined && result.kind !== "unavailable"

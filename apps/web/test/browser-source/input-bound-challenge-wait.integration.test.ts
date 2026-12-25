@@ -36,7 +36,6 @@ import {
 } from "./scenario.ts";
 
 const AUTHOR_EDIT_SCHEMA = "storyos.command.apply-author-edit.request.v2";
-const INPUT_BOUND_MESSAGE = "等待保存时输入过多，编辑器已停止输入。已写入本机的输入会在刷新页面后继续保存，最后几次输入可能没有保存。请先复制需要保留的文字，再刷新页面。";
 
 type Timer = { callback: () => void; timeout: number; cleared: boolean };
 
@@ -79,6 +78,7 @@ function rateLimitedServer(scenario: ReturnType<typeof createBrowserScenario>,
   let body = session.base_snapshot.materialized_revision.body;
   const challengeKeys: string[] = [];
   const authorEdits: string[] = [];
+  const saved: number[] = [];
   let digest: DigestValue | undefined;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -135,6 +135,7 @@ function rateLimitedServer(scenario: ReturnType<typeof createBrowserScenario>,
       authorEdits.push(idempotencyKey);
       if (mode === "unknown_outcome") throw new TypeError("Failed to fetch");
       const units = request.author_edit_units as Array<{ normalized_primitives: Array<{ text: string }> }>;
+      saved.push(units.length);
       for (const unit of units) body = `${body}${unit.normalized_primitives[0]!.text}`;
       const index = authorEdits.length;
       const id = (lead: string) => `018f0000-0000-7001-8000-00000000${lead}${String(index).padStart(2, "0")}`;
@@ -152,7 +153,7 @@ function rateLimitedServer(scenario: ReturnType<typeof createBrowserScenario>,
     }
     throw new Error(`unexpected fetch ${init?.method ?? "GET"} ${path}`);
   };
-  return { fetchImpl, challengeKeys, authorEdits };
+  return { fetchImpl, challengeKeys, authorEdits, saved };
 }
 
 function boundHarness(mode: "rate_limit" | "unknown_outcome" = "rate_limit") {
@@ -183,10 +184,10 @@ function boundHarness(mode: "rate_limit" | "unknown_outcome" = "rate_limit") {
     sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   };
-  /** Types "x" until the editor stops input. */
-  const typeToBound = async (root: HTMLElement) => {
+  /** Types 260 letters "x", which is more than one save has, or fewer when the editor stops input. */
+  const typeMany = async (root: HTMLElement) => {
     let inputs = 0;
-    while (manuscriptIsEditable(manuscriptEditor(root, window)) && inputs < 300) {
+    while (manuscriptIsEditable(manuscriptEditor(root, window)) && inputs < 260) {
       await applyTrustedInput({ operation: "insert_text", text: "x" });
       inputs += 1;
     }
@@ -195,7 +196,7 @@ function boundHarness(mode: "rate_limit" | "unknown_outcome" = "rate_limit") {
   const stopState = (root: HTMLElement) => ({ alert: root.querySelector('[role="alert"]')?.textContent,
     saveState: root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
     editable: manuscriptIsEditable(manuscriptEditor(root, window)) });
-  return { scenario, server, mount, unmount, cleanup, typeToBound, stopState };
+  return { scenario, server, mount, unmount, cleanup, typeMany, stopState };
 }
 
 function fireIdle(timers: Timer[]) {
@@ -205,95 +206,50 @@ function fireIdle(timers: Timer[]) {
   }
 }
 
-const STOPPED = { alert: INPUT_BOUND_MESSAGE, saveState: "needs_attention", editable: false };
+const WAITS = { alert: undefined, saveState: "saving", editable: true };
+/** Runs the idle timers until the tab saved all input. */
+const savesAll = (root: HTMLElement, timers: Timer[]) => expect.poll(() => {
+  fireIdle(timers);
+  return root.querySelector("[data-save-state]")?.getAttribute("data-save-state");
+}, { timeout: 15_000 }).toBe("saved");
 
-it("stops the Challenge wait when the input bound stops input, and recovers the input of the wait after a reload", async () => {
-  const { scenario, server, mount, unmount, cleanup } = boundHarness();
+// Issue 2579: input in the Journal does not count in the input bound of 240.
+it("takes more input than one save has during a Challenge wait, and saves all of it in few saves after a reload", async () => {
+  const { scenario, server, mount, unmount, cleanup, typeMany, stopState } = boundHarness();
   await cleanup();
   try {
     const timers: Timer[] = [];
     let root = await mount(timers);
-    const editor = () => manuscriptEditor(root, window);
-    focusManuscriptEnd(editor(), window);
+    focusManuscriptEnd(manuscriptEditor(root, window), window);
     await applyTrustedInput({ operation: "insert_text", text: "!?" });
     await expect.poll(() => timers.some((timer) => timer.timeout === 250)).toBe(true);
     fireIdle(timers);
     await expect.poll(() => timers.some((timer) => timer.timeout === 7_000)).toBe(true);
-
-    // Each input during the wait enters the Journal. The bound counts the frozen group and the wait.
-    let inputs = 0;
-    while (manuscriptIsEditable(editor()) && inputs < 300) {
-      await applyTrustedInput({ operation: "insert_text", text: "x" });
-      inputs += 1;
-    }
-    const retryCleared = timers.filter((timer) => timer.timeout === 7_000).every((timer) => timer.cleared);
-    // Time passes: each timer that is still set fires.
-    for (const timer of timers.filter((item) => !item.cleared)) timer.callback();
-    // No request is the expected result, so no event can end this wait.
-    await new Promise((resolve) => { setTimeout(resolve, 100); });
-    expect({ inputs, retryCleared, challenges: server.challengeKeys.length, authorEdits: server.authorEdits,
-      alert: root.querySelector('[role="alert"]')?.textContent,
-      saveState: root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
-      editable: manuscriptIsEditable(editor()) })
-      .toEqual({ inputs: 240, retryCleared: true, challenges: 1, authorEdits: [], alert: INPUT_BOUND_MESSAGE,
-        saveState: "needs_attention", editable: false });
-
-    // Input that was queued before the stop still enters the Journal.
-    await expect.poll(() => journalIntentCount(scenario.journalName), { timeout: 30_000 }).toBe(240);
+    const inputs = await typeMany(root);
+    expect({ inputs, ...stopState(root), challenges: server.challengeKeys.length, authorEdits: server.authorEdits })
+      .toEqual({ inputs: 260, ...WAITS, challenges: 1, authorEdits: [] });
+    await expect.poll(() => journalIntentCount(scenario.journalName), { timeout: 30_000 }).toBe(261);
     unmount();
+
     const reloadTimers: Timer[] = [];
     root = await mount(reloadTimers);
-    // The last input passed the bound, so it is not in the Journal.
-    const recovered = `Base!?${"x".repeat(239)}`;
-    expect({ body: manuscriptBody(editor()),
-      saveState: root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
+    const body = `Base!?${"x".repeat(260)}`;
+    expect({ body: manuscriptBody(manuscriptEditor(root, window)), ...stopState(root),
       unsettled: root.querySelector("[data-save-state]")?.getAttribute("data-unsettled-intent-count") })
-      .toEqual({ body: recovered, saveState: "saving", unsettled: "240" });
-    await expect.poll(() => {
-      fireIdle(reloadTimers);
-      return root.querySelector("[data-save-state]")?.getAttribute("data-save-state");
-    }, { timeout: 5_000 }).toBe("saved");
-    // The frozen group goes first with its original key. The groups of the wait follow it in intent order.
-    expect({ body: manuscriptBody(editor()), challengeKeys: server.challengeKeys.slice(0, 2),
-      first: server.authorEdits[0], distinct: new Set(server.authorEdits).size === server.authorEdits.length })
-      .toEqual({ body: recovered, challengeKeys: [server.challengeKeys[0], server.challengeKeys[0]],
-        first: server.challengeKeys[0], distinct: true });
-    expect(server.authorEdits.length).toBeGreaterThan(1);
+      .toEqual({ body, ...WAITS, unsettled: "261" });
+    await savesAll(root, reloadTimers);
+    // The frozen group goes first with its original key. The input of the wait follows it in full saves.
+    expect({ body: manuscriptBody(manuscriptEditor(root, window)), challengeKeys: server.challengeKeys.slice(0, 2),
+      first: server.authorEdits[0], saved: server.saved })
+      .toEqual({ body, challengeKeys: [server.challengeKeys[0], server.challengeKeys[0]],
+        first: server.challengeKeys[0], saved: [1, 240, 20] });
   } finally {
     await cleanup();
   }
 }, 60_000);
 
-it("counts the recovered records that follow a group in the input bound after a reload", async () => {
-  const { scenario, server, mount, unmount, cleanup, typeToBound, stopState } = boundHarness();
-  await cleanup();
-  try {
-    const timers: Timer[] = [];
-    let root = await mount(timers);
-    focusManuscriptEnd(manuscriptEditor(root, window), window);
-    await applyTrustedInput({ operation: "insert_text", text: "!?" });
-    await expect.poll(() => timers.some((timer) => timer.timeout === 250)).toBe(true);
-    fireIdle(timers);
-    await expect.poll(() => timers.some((timer) => timer.timeout === 7_000)).toBe(true);
-    for (let index = 0; index < 9; index += 1) await applyTrustedInput({ operation: "insert_text", text: "x" });
-    await expect.poll(() => journalIntentCount(scenario.journalName)).toBe(10);
-    unmount();
-
-    // The reload has no Challenge wait. The first input sends the frozen group, and it applies.
-    // The 9 recovered records that follow it stay unsettled and count in the bound.
-    root = await mount([]);
-    focusManuscriptEnd(manuscriptEditor(root, window), window);
-    const inputs = await typeToBound(root);
-    expect({ inputs, ...stopState(root), challenges: server.challengeKeys.length, authorEdits: server.authorEdits })
-      .toEqual({ inputs: 232, ...STOPPED, challenges: 2, authorEdits: [server.challengeKeys[0]] });
-    await expect.poll(() => journalIntentCount(scenario.journalName), { timeout: 30_000 }).toBe(241);
-  } finally {
-    await cleanup();
-  }
-}, 60_000);
-
-it("counts the records that follow a group with an unknown outcome in the input bound", async () => {
-  const { scenario, server, mount, cleanup, typeToBound, stopState } = boundHarness("unknown_outcome");
+it("takes more input than one save has behind a save with an unknown outcome", async () => {
+  const { scenario, server, mount, cleanup, typeMany, stopState } = boundHarness("unknown_outcome");
   await cleanup();
   try {
     const timers: Timer[] = [];
@@ -304,12 +260,11 @@ it("counts the records that follow a group with an unknown outcome in the input 
     fireIdle(timers);
     await expect.poll(() => server.authorEdits.length).toBe(1);
     await expect.poll(() => root.querySelector("[data-save-state]")?.getAttribute("data-save-state")).toBe("saving");
-
-    // No Challenge wait is active. The input follows the group, and the bound counts it.
-    const inputs = await typeToBound(root);
+    const inputs = await typeMany(root);
+    // The Server has the Admission of the save, so its request does not go again.
     expect({ inputs, ...stopState(root), authorEdits: server.authorEdits.length })
-      .toEqual({ inputs: 240, ...STOPPED, authorEdits: 1 });
-    await expect.poll(() => journalIntentCount(scenario.journalName), { timeout: 30_000 }).toBe(240);
+      .toEqual({ inputs: 260, ...WAITS, authorEdits: 1 });
+    await expect.poll(() => journalIntentCount(scenario.journalName), { timeout: 30_000 }).toBe(261);
   } finally {
     await cleanup();
   }

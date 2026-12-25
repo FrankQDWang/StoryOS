@@ -519,7 +519,7 @@ ordered completed intents and selections, the target refs, and the observed
 ownership. They are also the authoritative and Proposal Heads, the
 editor-contract revision, and the author-visible undo group. Any difference or unverifiable input flushes the unit. Composition,
 paste, cut, drop, every structural primitive, and an explicit command are
-unconditional flush boundaries.
+flush boundaries for input that does not wait behind an unsettled group (ADR 0159).
 
 Release 1 uses the #70-owned Author Edit prerelease policy,
 revision `storyos.author-edit-batch.release-1.preview.v1`. The contracts

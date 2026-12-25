@@ -25,6 +25,7 @@ import type {
   PendingEditProjection,
   ReplaceSelectionEdit,
   ValidatedJournalSnapshot,
+  ShownText,
 } from "./editor-types.ts";
 import { flattenChapterBody } from "./manuscript-doc.ts";
 import type { CapturedManuscriptEdit } from "./manuscript-doc.ts";
@@ -34,6 +35,7 @@ import {
 } from "./journal-working-set.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
+import { pageTurns } from "./page-turn.ts";
 import { hasVersion5Request, JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 
 export { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
@@ -97,16 +99,21 @@ const HARD_BOUNDARY_INPUT_ORIGINS = new Set<InputOrigin>([
   "set_first_line",
 ]);
 
+/**
+ * True when one save can have `next` after `prior` in the run of `first`. Input that waits behind a save goes on in one
+ * run, with no regard to a pause or to its kind (ADR 0159). The writing controller ends such a run with a new undo group.
+ */
 export function mayAppendJournalSubmissionRecord(
   first: JournalIntentRecord,
   prior: JournalIntentRecord,
   next: JournalIntentRecord,
 ) {
   const elapsed = Date.parse(next.created_at) - Date.parse(prior.created_at);
-  return !HARD_BOUNDARY_INPUT_ORIGINS.has(first.input_origin)
-    && !HARD_BOUNDARY_INPUT_ORIGINS.has(next.input_origin)
-    && elapsed >= 0
-    && elapsed <= AUTHOR_EDIT_BATCH_IDLE_MS
+  const waited = first.follows_submission_group !== undefined && first.payload_chain_ref === next.payload_chain_ref;
+  return (waited || !HARD_BOUNDARY_INPUT_ORIGINS.has(first.input_origin)
+      && !HARD_BOUNDARY_INPUT_ORIGINS.has(next.input_origin)
+      && elapsed >= 0
+      && elapsed <= AUTHOR_EDIT_BATCH_IDLE_MS)
     && first.journal_partition_id === next.journal_partition_id
     && first.editor_session_id === next.editor_session_id
     && first.chapter_object_id === next.chapter_object_id
@@ -529,6 +536,7 @@ export async function validatePayloadChains(
   groups: readonly JournalSubmissionGroup[],
   /** Tells if local recovery has the text of the record. */
   closed: (record: JournalIntentRecord) => boolean = () => false,
+  turn = pageTurns(),
 ) {
   const successors = new Map([...proposalSuccessors(groups), ...headSuccessors(groups)]);
   const recordsByChain = new Map<string, JournalIntentRecord[]>();
@@ -611,6 +619,7 @@ export async function validatePayloadChains(
       blocks = checkpointBlocks;
     }
     for (const [index, record] of chainRecords.entries()) {
+      await turn();
       const patchRef = patches[index];
       const primitives = patchRef?.normalized_primitives ?? [];
       const authorEditUnit = record.author_edit_unit!;
@@ -782,12 +791,16 @@ async function validateCoverage(
 }
 
 export async function validateJournalSnapshot(
-  workspace: EditorWorkspace,
+  current: EditorWorkspace,
   snapshot: JournalSnapshot,
 ): Promise<ValidatedJournalSnapshot> {
+  // A save can move the base of the Editor Session during a turn of the page. The check stays on the base of its start.
+  const workspace = { ...current };
+  const turn = pageTurns();
   const { records, payloadChains, groups, watermark, activeBase } = snapshot;
   let priorSequence = snapshot.workingBoundary?.last_sequence ?? 0;
   for (const record of records) {
+    await turn();
     if (record.journal_partition_id !== workspace.partition.journal_partition_id
       || record.editor_session_id !== workspace.partition.editor_session_id
       || record.limit_profile_revision !== workspace.partition.limit_profile_revision
@@ -822,7 +835,7 @@ export async function validateJournalSnapshot(
   const kept = retainedRecoverySequences(snapshot);
   const closed = (record: JournalIntentRecord) =>
     closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence) || kept.has(record.local_intent_sequence);
-  const { bodyBySequence, blocksBySequence } = await validatePayloadChains(workspace, records, payloadChains, groups, closed);
+  const { bodyBySequence, blocksBySequence } = await validatePayloadChains(workspace, records, payloadChains, groups, closed, turn);
   const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary, closed);
   const pendingRecords = records.filter((record) => !covered.has(record.local_intent_sequence)
     && record.follows_submission_group === undefined);
@@ -1014,11 +1027,11 @@ function pendingProjectionFromSnapshot(
     && followerIsUnbound(record, snapshot, base));
   const pendingRecordCount = activeRecords.length;
   const successors = proposalSuccessors(snapshot.groups);
-  const proposals: Record<string, string[]> = {};
+  const proposals: Record<string, ReadonlySet<string>> = {};
   for (const { proposal_target: target } of activeRecords) {
     if (target !== undefined) {
-      proposals[target.proposal_id] = [...new Set([...proposals[target.proposal_id] ?? [],
-        ...revisionsFrom(successors, target.revision_id)])];
+      proposals[target.proposal_id] = new Set([...proposals[target.proposal_id] ?? [],
+        ...revisionsFrom(successors, target.revision_id)]);
     }
   }
   const authoritativeRecords = activeRecords.filter((record) => record.proposal_target === undefined);
@@ -1042,8 +1055,6 @@ function pendingProjectionFromSnapshot(
     unsettled_intent_count: pendingRecordCount + pendingAcceptanceCount,
     ...(pendingAcceptanceCount > 0 ? { author_edit_unsettled_intent_count: pendingRecordCount } : {}),
     ...(authoritativeRecords.length > 0 ? { chapter_text_unsettled: true as const } : {}),
-    ...(activeRecords.some((record) => record.follows_submission_group !== undefined)
-      ? { has_follower_records: true as const } : {}),
     ...(Object.keys(proposals).length > 0 ? { unsettled_proposals: proposals } : {}),
     authoritative_revision_id: base.authoritative_head_revision_id,
     ...(workspace.session.author_undo_frontier_sequence
@@ -1056,8 +1067,9 @@ function pendingProjectionFromSnapshot(
 export async function rebuildPendingProjection(
   workspace: EditorWorkspace, read?: ValidatedJournalSnapshot,
 ): Promise<PendingEditProjection> {
-  const snapshot = read ?? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-  return pendingProjectionFromSnapshot(workspace, snapshot);
+  const stored = read ?? await readJournalSnapshot(workspace);
+  const start = { ...workspace };
+  return pendingProjectionFromSnapshot(start, read ?? await validateJournalSnapshot(start, stored));
 }
 
 /**
@@ -1372,13 +1384,20 @@ function candidateTexts(snapshot: ValidatedJournalSnapshot): Map<string, { revis
   return texts;
 }
 
-/** The row of each candidate with input that the Server does not have. */
-export function openCandidateTexts({ partition, session }: EditorWorkspace, snapshot: ValidatedJournalSnapshot): EarlierJournalText[] {
+/** The row of each candidate with input that the Server does not have. `memory` has the later input that is not in the Journal. */
+export function openCandidateTexts({ partition, session }: EditorWorkspace, snapshot: ValidatedJournalSnapshot,
+  memory: ShownText["candidates"] = new Map()): EarlierJournalText[] {
   const open = openCandidateTargets(snapshot, session.base_snapshot);
-  return [...candidateTexts(snapshot)].filter(([key]) => open.has(key)).map(([key, { text }]) => {
+  const texts = new Map([...candidateTexts(snapshot)].filter(([key]) => open.has(key)).map(([key, { text }]) => [key, text]));
+  return [...new Map([...texts, ...memory])].map(([key, text]) => {
     const [proposal_id, operation_id] = key.split(":") as [string, string];
     return unsavedText(partition, text, { proposal_id, operation_id });
   });
+}
+
+/** The Journal has no place for one more input until its settled records leave the working set (ADR 0036). */
+export class JournalFullError extends Error {
+  constructor() { super("Local Edit Journal schema or partition is incompatible"); }
 }
 
 async function persistAuthorEditUnit(
@@ -1550,12 +1569,14 @@ async function persistAuthorEditUnit(
     transaction.abort();
     throw new Error("Local Edit Journal requires prior group settlement");
   }
+  if (recordKeys.length >= MAX_WORKING_JOURNAL_ITEMS || chainKeys.length >= MAX_WORKING_JOURNAL_ITEMS) {
+    transaction.abort();
+    throw new JournalFullError();
+  }
   const sequence = currentSequence + 1;
   if (schema?.version !== JOURNAL_DATABASE_VERSION
     || JSON.stringify(partition) !== JSON.stringify(workspace.partition)
     || JSON.stringify(activeBase?.value) !== JSON.stringify(base)
-    || recordKeys.length >= MAX_WORKING_JOURNAL_ITEMS
-    || chainKeys.length >= MAX_WORKING_JOURNAL_ITEMS
     || groupKeys.length > MAX_WORKING_JOURNAL_ITEMS
     || !Number.isSafeInteger(sequence)) {
     transaction.abort();
@@ -1661,15 +1682,14 @@ async function persistAuthorEditUnit(
   await transactionResult(transaction);
   const target = edit.candidate?.target;
   const proposals = target === undefined ? projection.unsettled_proposals : { ...projection.unsettled_proposals,
-    [target.proposal_id]: [...new Set([...projection.unsettled_proposals?.[target.proposal_id] ?? [],
-      ...revisionsFrom(proposalSuccessors(snapshot.groups), target.revision_id)])] };
+    [target.proposal_id]: new Set([...projection.unsettled_proposals?.[target.proposal_id] ?? [],
+      ...revisionsFrom(proposalSuccessors(snapshot.groups), target.revision_id)]) };
   return {
     body: edit.candidate === undefined ? expectedBody : projection.body,
     blocks: edit.candidate === undefined ? cloneBlocks(edit.expectedBlocks) : projection.blocks,
     save_state: stopped ? "needs_attention" : "saving",
     unsettled_intent_count: projection.unsettled_intent_count + 1,
     ...(edit.candidate === undefined || projection.chapter_text_unsettled ? { chapter_text_unsettled: true as const } : {}),
-    ...(followsGroup || projection.has_follower_records ? { has_follower_records: true as const } : {}),
     ...(proposals === undefined ? {} : { unsettled_proposals: proposals }),
     ...(projection.requires_local_reconfirmation ? { requires_local_reconfirmation: true } : {}),
     authoritative_revision_id: projection.authoritative_revision_id,

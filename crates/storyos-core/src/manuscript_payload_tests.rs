@@ -154,6 +154,28 @@ fn split_keeps_the_starting_fragment_identity_and_assigns_the_new_right_id() {
     );
 }
 
+/// Input that waits behind a save goes in one save with no regard to its kind (ADR 0159), so each
+/// unit applies to the result of the unit before it, also after an Enter.
+#[test]
+fn one_save_applies_an_enter_and_the_letter_after_it_in_their_order() {
+    let mut command = split_command();
+    let mut letter = command.author_edit_units[0].clone();
+    (letter.selection_snapshot.from, letter.selection_snapshot.to) = (0, 0);
+    letter.normalized_primitives = vec![AuthorEditPrimitive::ReplaceBlockSelection {
+        manuscript_block_id: "block-right".to_owned(),
+        from: 0,
+        to: 0,
+        text: "x".to_owned(),
+    }];
+    command.author_edit_units.push(letter);
+    let mut expected = two_paragraphs();
+    expected.blocks[1].text = "xWorld".to_owned();
+    assert_eq!(
+        apply_versioned_author_edit(&command),
+        TransitionOutcome::Applied(expected)
+    );
+}
+
 #[test]
 fn join_keeps_the_left_identity_and_drops_the_right_from_current_payload() {
     let mut command = split_command();

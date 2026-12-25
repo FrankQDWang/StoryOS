@@ -41,7 +41,8 @@ async function submitted(workspace: Workspace, count: number) {
 
 /**
  * The steps of the issue: the first Challenge has a rate limit, and the author types "!?". During the wait the author
- * types each batch of `batches`, and the wait ends. The first group applies, and each batch is a follower group.
+ * types each batch of `batches`, and the wait ends. The first group applies, and each batch is a follower group. Input
+ * that waits goes on in one group, so a load between two batches starts the group of the second one (#2579).
  */
 async function waitInput(batches: Batch[]) {
   const workspace = await openWorkspace(writer);
@@ -50,7 +51,11 @@ async function waitInput(batches: Batch[]) {
   await workspace.typeAtEnd("!?", CHAPTER);
   await expect.poll(() => { workspace.runIdle(); return workspace.waits.length; }, { timeout: 10_000 }).toBe(1);
   let records = 1;
-  for (const { text, removed } of batches) {
+  for (const [index, { text, removed }] of batches.entries()) {
+    if (index > 0) {
+      await workspace.reload();
+      await expect.poll(() => workspace.ready().editable).toBe(true);
+    }
     pause();
     await workspace.typeAtEnd(text, CHAPTER);
     if (removed === true) await applyTrustedInput({ operation: "backspace" });

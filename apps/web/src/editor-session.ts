@@ -24,6 +24,7 @@ import type {
   JournalPartition,
   JournalSubmissionGroup,
   ProjectReadyState,
+  ShownText,
 } from "./editor-types.ts";
 import { queryLostOutcome, sessionWithState } from "./author-edit-submission.ts";
 import {
@@ -42,7 +43,6 @@ import { blocksOnCurrent, candidateConflicts, hasStoppedSave, keepCandidateText,
 import { catchUpLimit } from "./author-edit-limit.ts";
 import { flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
 import { closeRemovedChapterWork } from "./removed-chapter-work.ts";
-import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import {
@@ -348,7 +348,7 @@ type EditorWorkspaceOptions = {
   /** The creation of an earlier start of the same load that no request used. */
   creation?: SessionCreation | undefined;
   /** The text that the page of the reopen shows of its Chapter. */
-  shown?: readonly ManuscriptParagraph[] | undefined;
+  shown?: ShownText | undefined;
   /** The tree read of the same open. */
   tree?: Promise<GetManuscriptTreeResponse> | undefined;
 };
@@ -372,7 +372,7 @@ export interface OtherChapter {
  */
 export interface EditorWorkspaceOpening {
   /** `leaves` tells that the Chapter of an `OtherChapter` with `leavesLater` is at a later Revision. */
-  finish(chapter: GetChapterResponse, project?: GetProjectResponse, shown?: readonly ManuscriptParagraph[], leaves?: boolean)
+  finish(chapter: GetChapterResponse, project?: GetProjectResponse, shown?: ShownText, leaves?: boolean)
     : Promise<OpenedEditorWorkspace>;
   /**
    * The stored Editor Session and the Chapter of its base, when that Chapter is not `currentChapterId` and the Session
@@ -383,7 +383,7 @@ export interface EditorWorkspaceOpening {
    * takes it only at that Revision. For a group with an unknown result, `withoutCommand` tells that the tab opens the
    * Chapter with no Set Current Chapter (#1972). A decision with no known result does the same (#2562).
    */
-  otherChapter(currentChapterId: string, shown?: readonly ManuscriptParagraph[], keep?: boolean)
+  otherChapter(currentChapterId: string, shown?: ShownText, keep?: boolean)
     : Promise<OtherChapter | undefined>;
   /**
    * Closes the Journal when the open stops before `finish`, and ends the lock of a taken Session. The promise ends after
@@ -616,7 +616,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
  */
 export async function keepTextsWithNoChapter({ project, profile, indexedDBImpl, cryptoImpl, tree, editor, shown }: {
   project: GetProjectResponse; profile: Release1ProtocolProfile; indexedDBImpl: IDBFactory; cryptoImpl: Crypto;
-  tree: GetManuscriptTreeResponse; editor?: EditorState | undefined; shown?: readonly ManuscriptParagraph[] | undefined;
+  tree: GetManuscriptTreeResponse; editor?: EditorState | undefined; shown?: ShownText | undefined;
 }): Promise<void> {
   const scope = project.project_scope;
   const max = profile.max_json_string_utf8_bytes;
@@ -772,10 +772,10 @@ interface LeavingText extends EarlierBaseText {
  * the Server refused, input in a candidate (ADR 0158), and the runs that an open candidate stopped (ADR 0135). It is
  * `undefined` when the work waits: a save that went out with no known result or with a reconfirmation, and a decision. A
  * group that never went to the Server, or that has no Admission, did not apply, so its text can catch up (#1964). `shown` is
- * the text that a live tab shows. Each part of the text goes to one place: into the text that goes again, or into one row.
+ * the text that a live tab shows, with the input that is only in memory. Each part of the text goes to one place: into the text that goes again, or into one row.
  */
 async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
-  shown: readonly ManuscriptParagraph[] | undefined): Promise<LeavingText | undefined> {
+  shown: ShownText | undefined): Promise<LeavingText | undefined> {
   const { partition, session: { base_snapshot: base } } = workspace;
   if (base.chapter_id !== chapterId || await hasStoredDecision(workspace)) return undefined;
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
@@ -785,7 +785,7 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
   const closed = (group: JournalSubmissionGroup) => group.ordered_coverage.every(({ local_intent_sequence: sequence }) =>
     retained.has(sequence) || closedByRemoval(snapshot, group.frozen_request_body.chapter_id, sequence));
   let refused = false;
-  let unsent = true;
+  let unsent = shown === undefined || shown.candidates.size === 0;
   for (const group of snapshot.groups) {
     const { settlement, frozen_request_body: request } = group;
     if (closed(group) || await groupNeverSent(workspace, group)) continue;
@@ -799,9 +799,9 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
     else if (request.chapter_id !== chapterId) return undefined;
     else if (settlement.kind === "zero_authority_receipt_settled") refused = true;
   }
-  const candidates = openCandidateTexts(workspace, snapshot);
+  const candidates = openCandidateTexts(workspace, snapshot, shown?.candidates);
   const blocks = base.materialized_revision.blocks;
-  const text = { base: blocks, shown: shown ?? (await rebuildPendingProjection(workspace, snapshot)).blocks };
+  const text = { base: blocks, shown: shown?.blocks ?? (await rebuildPendingProjection(workspace, snapshot)).blocks };
   const whole = [...candidates, ...paragraphsEqual(text.shown, blocks) ? []
     : [unsavedText(partition, flattenChapterBody(text.shown))]];
   const leaving = { ...text, whole, kept: candidates, unsent: unsent && candidates.length > 0 };
@@ -862,7 +862,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   profile: Release1ProtocolProfile;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
-  shown?: readonly ManuscriptParagraph[] | undefined;
+  shown?: ShownText | undefined;
   readTree: () => Promise<GetManuscriptTreeResponse>;
 }): Promise<OpenedEditorWorkspace> {
   const scope = project.project_scope;

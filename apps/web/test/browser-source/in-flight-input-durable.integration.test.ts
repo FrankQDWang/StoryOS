@@ -6,7 +6,7 @@ import { candidateTextsFromJournal, digestJournalValue, readJournalSnapshot, reb
   from "../../src/local-edit-journal.ts";
 import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import { FIRST_APPEND_EDIT, createPausableDigestCrypto, holdJournalStore } from "./local-edit-journal-append-fixture.ts";
-import { REVISION } from "./scenario.ts";
+import { BLOCK, REVISION } from "./scenario.ts";
 import {
   ACTIVE_SESSION_KEY, CANDIDATE_REVISION, OPERATION, OTHER_CHAPTER, PROPOSAL, T0, candidateTyped, openWaitEditor, typed,
 } from "./wait-editor.ts";
@@ -199,7 +199,7 @@ it("keeps the input of a held request in the Journal when the controller closes,
   }
 });
 
-it("counts the records that follow a group in flight in the input bound, and not the group", async () => {
+it("counts only the input in memory in the input bound, and not the group in flight or the records that follow it", async () => {
   let release!: () => void;
   const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
   const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate });
@@ -208,33 +208,61 @@ it("counts the records that follow a group in flight in the input bound, and not
     void editor.writing.flush();
     await expect.poll(() => reached(editor, "authorEditGate")).toBe(true);
     let body = "Base!";
-    for (let index = 0; index < 240; index += 1) {
-      editor.writing.capture(typed(body, "x"), "typing");
-      body = `${body}x`;
+    // The Journal writes nothing between two inputs of one call.
+    const type = (count: number) => {
+      for (let index = 0; index < count; index += 1) {
+        const edit = typed(body, "x");
+        body = edit.resultingBody;
+        editor.writing.capture(edit, "typing", [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: body }]);
+      }
+    };
+    const inJournal = async () => {
+      await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+      return (await readJournalSnapshot(editor.workspace)).records.length;
+    };
+    type(240);
+    expect(await inJournal()).toBe(241);
+    // The group in flight has 1 record, and 240 records follow it. The bound of 240 starts again at the memory.
+    const state = () => [editor.writing.snapshot().inputStopped, editor.writing.snapshot().projection.save_state];
+    const [takes, stops] = [[false, "saving"], [true, "needs_attention"]];
+    type(240);
+    expect(state()).toEqual(takes);
+    // Input that comes after the stop, for example the end of a composition, keeps the sign of the stop.
+    for (let index = 0; index < 2; index += 1) {
+      type(1);
+      expect([state(), editor.writing.snapshot().projection.body]).toEqual([stops, body]);
     }
-    // The 240 records follow the group in the Journal, so the next input is above the bound.
-    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
-    const before = editor.failures.length;
-    editor.writing.capture(typed(body, "y"), "typing");
-    expect({ before, failures: editor.failures.map(String), records: (await readJournalSnapshot(editor.workspace))
-      .records.length }).toEqual({ before: 0, failures: ["Error: Manual input queue limit failed"], records: 241 });
+    expect(editor.writing.canAcceptInput(CANDIDATE)).toBe(false);
+    const states: unknown[] = [];
+    const end = editor.writing.subscribe(() => { states.push(state()); });
+    // The input over the bound also enters the Journal, and then the editor takes input again. The stop shows until then.
+    expect(await inJournal()).toBe(483);
+    end();
+    expect([states.slice(0, -1).every((each) => JSON.stringify(each) === JSON.stringify(stops)), states.at(-1)]).toEqual([true, takes]);
+    type(1);
+    expect([state(), editor.failures]).toEqual([takes, []]);
+    release();
+    await editor.writing.flush();
+    expect([editor.writing.snapshot().projection.body, editor.authorEdits.map((edit) => edit.units)])
+      .toEqual([body, [1, 240, 240, 3]]);
   } finally {
     release();
     await editor.close();
   }
-}, 60_000);
+}, 90_000);
 
-// Issue 2597: an accepted letter shows, and after the input bound the Journal does not take it.
+// Issue 2597: an accepted letter shows, and after the input bound the editor takes no more until the Journal has the input.
 it("accepts no letter in a candidate after the input bound", async () => {
   const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false });
   try {
     const accepts: boolean[] = [];
+    const stops: boolean[] = [];
     for (let index = 0, body = "Candidate"; index <= 240; index += 1, body = `${body}x`) {
       editor.writing.capture(candidateTyped(body, "x"), "typing");
       accepts.push(editor.writing.canAcceptInput(CANDIDATE));
+      stops.push(editor.writing.snapshot().inputStopped);
     }
-    expect({ failures: editor.failures.map(String), refused: accepts.indexOf(false) })
-      .toEqual({ failures: ["Error: Manual input queue limit failed"], refused: 240 });
+    expect({ stopped: stops.indexOf(true), refused: accepts.indexOf(false) }).toEqual({ stopped: 240, refused: 240 });
   } finally {
     await editor.close();
   }
@@ -394,6 +422,19 @@ it("resolves a flush only after each run that followed a held request is saved",
     expect({ failures: editor.failures, projection: editor.writing.snapshot().projection })
       .toEqual({ failures: [],
         projection: expect.objectContaining({ body: "Base!乙丙", save_state: "saved", unsettled_intent_count: 0 }) });
+  } finally {
+    await editor.close();
+  }
+});
+
+it("ends the stop of the input bound when a Journal append fails", async () => {
+  const digests = createPausableDigestCrypto(crypto);
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, cryptoImpl: digests.cryptoImpl });
+  try {
+    digests.failNext();
+    for (let body = "Base"; body.length < 4 + 241; body += "x") editor.writing.capture(typed(body, "x"), "typing");
+    expect(editor.writing.snapshot().inputStopped).toBe(true);
+    await expect.poll(() => [...editor.failures.map(String), editor.writing.snapshot().inputStopped]).toEqual(["Error: digest failed", false]);
   } finally {
     await editor.close();
   }

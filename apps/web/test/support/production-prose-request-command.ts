@@ -16,7 +16,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { verifyConflictedProposalRecovery } from "./production-conflict-recovery-command.ts";
 import { verifyProductionFirstOwnerEdit } from "./production-first-owner-edit-command.ts";
 import { queryStoryOSPostgres, runStoryOSWorker, sessionFetch, startStoryOSServer, stopStoryOSServer } from "./node-integration";
-import { assertProjectReceipts } from "./project-receipts.ts";
+import { assertProjectReceipts, typeWithSaves } from "./project-receipts.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
 import { openEmptyProjectPage } from "./empty-project.ts";
 
@@ -95,9 +95,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.equal(enabled.assistance.availability, "available");
     await page.locator('[name="assistant-message"]').waitFor();
     await editor.click();
-    await page.keyboard.insertText("The lantern went dark.");
-    await page.keyboard.press("Enter");
-    await page.keyboard.insertText("The second door opened.");
+    await typeWithSaves(page, ["The lantern went dark.", "The second door opened."]);
     let chapterReadFailure: { cause: unknown } | undefined;
     await expect.poll(async () => {
       try {

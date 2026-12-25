@@ -187,8 +187,8 @@ it("builds the request of a paste of 2,000 lines with 200,000 Chinese characters
 });
 
 // #2382: Enter over a selection from the end of a paragraph into the next one gives a join, a replacement, and a split.
-it("stores Enter over a selection from the end of a paragraph into the next one as a split with its own Undo step, "
-  + "and the next letter in a new step", async () => {
+it("stores Enter over a selection from the end of a paragraph into the next one as a split, "
+  + "and the next letter after it in the same save, because both wait behind a request", async () => {
   const test = await openJournalAppendTestWorkspace();
   const host = document.createElement("div");
   document.body.append(host);
@@ -236,7 +236,7 @@ it("stores Enter over a selection from the end of a paragraph into the next one 
         { kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 2, to: 3, text: "" },
         { kind: "split_block", manuscript_block_id: BLOCK, offset: 2, new_manuscript_block_id: ids[1] }]],
       ["typing", [{ kind: "replace_block_selection", manuscript_block_id: ids[1], from: 0, to: 0, text: "x" }]]],
-    groups: 3, failure: undefined });
+    groups: 2, failure: undefined });
   } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
 });

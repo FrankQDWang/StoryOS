@@ -31,4 +31,4 @@ The Server uses a Command Challenge, marks it consumed, and writes the Admission
 
 - The writing controller no longer reads the manuscript tree after a refusal. The open reads it, and a Chapter that another tab deleted keeps its line 所在章节已被删除 (#2606).
 - `invalid_selection`, `unsupported_intent_shape`, and `ownership_changed` show a defect of the client. A defect that repeats gives one row for each refused save, and no longer a stop.
-- 需要处理 stays for a request that failed with no answer of the save, for a Journal that the page cannot write or read, and for the states of rule 8.
+- 需要处理 stays for a request that failed with no answer of the save (later decision of 2026-12-25: such a save waits, see ADR 0159), for a Journal that the page cannot write or read, and for the states of rule 8.

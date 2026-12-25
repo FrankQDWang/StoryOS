@@ -348,8 +348,9 @@ it.each([
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
         ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: NOT_SAVED, authorEdits: ["challenge"], requests: [LIST(workspace)],
+          // The save waits for an answer, and the editor does not stop (#2579).
           challenges: 0, commands: 0, calls: ["onDecisionEnd"], stored: [], unexpected: [],
-          failures: 1 });
+          failures: 0 });
     });
   } finally {
     await test.close();

@@ -10,7 +10,7 @@ import {
 import type { CreateAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { USER_A, drainLeftoverWork, prepare, settleOnce } from "./acceptance.ts";
 import { queryStoryOSPostgres, startStoryOSServer, stopStoryOSServer } from "./node-integration.ts";
-import { assertProjectReceipts } from "./project-receipts.ts";
+import { assertProjectReceipts, typeWithSaves } from "./project-receipts.ts";
 import {
   HELD_QUERY, MISSING_URL, PAGE_URL, SEARCH_QUERY, callsReply, fakeAgentPlan, fakeExaMcp, functionOutputs,
   taggedIdentities,
@@ -98,9 +98,7 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     const editor = page.locator('[data-manuscript-editor][contenteditable="true"]');
     const saved = page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]');
     await editor.click();
-    await page.keyboard.insertText(PARAGRAPHS[0]!);
-    await page.keyboard.press("Enter");
-    await page.keyboard.insertText(PARAGRAPHS[1]!);
+    await typeWithSaves(page, PARAGRAPHS);
     await expect.poll(async () => (await getChapter({ ...options, chapterId: setup.chapterId })).chapter
       .current_revision.blocks.map((block) => block.text)).toEqual(PARAGRAPHS);
     await saved.waitFor();

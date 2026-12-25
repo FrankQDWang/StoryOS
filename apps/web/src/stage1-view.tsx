@@ -49,10 +49,11 @@ import type {
   PendingEditProjection,
   ProjectActivityEvent,
   ProjectReadyState,
+  ShownText,
 } from "./editor-types.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
-import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnchangedError, InputBoundStopError,
+import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnchangedError,
   createEditorSessionWritingController } from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
@@ -251,7 +252,7 @@ const EDIT_LIMIT_MESSAGES: Readonly<Record<EditLimit, string>> = {
 const EDIT_LIMIT_SENTENCES: readonly string[] = Object.values(EDIT_LIMIT_MESSAGES);
 
 export const INPUT_BOUND_STOP_MESSAGE =
-  "等待保存时输入过多，编辑器已停止输入。已写入本机的输入会在刷新页面后继续保存，最后几次输入可能没有保存。请先复制需要保留的文字，再刷新页面。";
+  "等待保存时输入过多，编辑器暂停输入。保存恢复后会自动继续，请不要刷新页面。";
 
 const AUTHOR_UNDO_LATER_CHAPTER = "无法撤销：最近的修改在";
 const chapterName = (tree: GetManuscriptTreeResponse | undefined, chapterId: string): string | undefined =>
@@ -716,6 +717,7 @@ function ProjectEditorView({
     // A change of only the Undo state or the candidates does not touch the save state or the failure (ADR 0123).
     let shown: { projection: PendingEditProjection; local: boolean } | undefined;
     let undoing = false;
+    let stops = false;
     const take = (paint: (show: () => void) => void) => {
       if (writing === undefined) return;
       if (selectedChapterIdRef.current !== currentChapterId) return;
@@ -723,6 +725,9 @@ function ProjectEditorView({
       // Each input gives a new projection, and the end of the Undo gives none.
       if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) endUndoSentence();
       undoing = now.undoing;
+      // A refusal of a click during the stop of the input bound does not show after it.
+      if (stops && !now.inputStopped) setSwitchRecovery(undefined);
+      stops = now.inputStopped;
       if (now.projection === shown?.projection && now.local === shown.local) return;
       shown = now;
       const { projection, local } = now;
@@ -757,10 +762,10 @@ function ProjectEditorView({
   const catchingUpRef = useRef(false);
   const [catchingUp, setCatchingUp] = useState(false);
   const frontReadRef = useRef<Promise<GetChapterResponse | undefined>>(undefined);
-  const keptRef = useRef<readonly ManuscriptParagraph[]>(undefined);
+  const keptRef = useRef<ShownText>(undefined);
   const undoSentenceRef = useRef<string>(undefined);
   undoSentenceRef.current = switchRecovery === AUTHOR_UNDO_UNCHANGED_MESSAGE ? switchRecovery : undefined;
-  const reopenWith = async (shown: readonly ManuscriptParagraph[], read: GetChapterResponse | undefined,
+  const reopenWith = async (shown: ShownText, read: GetChapterResponse | undefined,
     keepChapter?: true) => {
     const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, shown, chapter: read,
       keepChapter });
@@ -787,7 +792,7 @@ function ProjectEditorView({
       flushSync(() => { setCatchingUp(true); });
       await writing.whenIdle();
       const read = chapter ?? await front;
-      const shown = writing.snapshot().projection.blocks;
+      const shown = { blocks: writing.snapshot().projection.blocks, candidates: writing.candidatesInMemory() };
       writing.close();
       await reopenWith(shown, read, keepChapter);
     })();
@@ -834,7 +839,8 @@ function ProjectEditorView({
       const check = async () => {
         for (;;) {
           await writing.whenComposed();
-          if (document.visibilityState !== "visible") return undefined;
+          // The end of a wait for the Server is not the end of an input, so the check does not wait for it or shorten it.
+          if (document.visibilityState !== "visible" || writing.waitsForAnswer()) return undefined;
           let installed: string | undefined;
           const quiet = await writing.runAfterQuiesce("settled", () => {
             installed = writing.snapshot().projection.authoritative_revision_id;
@@ -1385,7 +1391,6 @@ function ProjectEditorView({
       if (error.earlierBase) checkFrontRef.current();
       return;
     }
-    if (error instanceof InputBoundStopError) setSwitchRecovery(INPUT_BOUND_STOP_MESSAGE);
     setReadOnly(true);
     setSaveState("needs_attention");
     setEditorFailure(error instanceof Error ? error.message : "Manuscript editor failed");
@@ -1492,6 +1497,9 @@ function ProjectEditorView({
   const authoritativeRevision = pending?.authoritative_revision_id ?? selectedChapter.chapter.current_revision.revision_id;
   const settlements = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().settlements ?? 0);
   // The sentence of an Author Undo shows from its start to its end (ADR 0123).
+  // The stop of the input bound is only this value, so its end changes no other stop of the editor.
+  const inputStopped = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().inputStopped === true);
+  const alert = inputStopped ? INPUT_BOUND_STOP_MESSAGE : switchRecovery ?? proposalNotice;
   const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
     if (!hasArrivalInput && writing === undefined) return;
@@ -1506,7 +1514,7 @@ function ProjectEditorView({
   }, [hasArrivalInput, writing]);
   const selectedChapterId = selectedChapter.chapter.chapter_id;
   // A message to the assistant targets the Current Chapter, so the author cannot send one during the arrival.
-  const sendable = selectedChapterId === currentChapterId && !readOnly && !resultUnknown && arrival === undefined
+  const sendable = selectedChapterId === currentChapterId && !readOnly && !inputStopped && !resultUnknown && arrival === undefined
     && handOver === undefined;
   const canSubmit = sendable && saveState === "saved";
   const waitsForSave = sendable && saveState === "saving";
@@ -1526,8 +1534,8 @@ function ProjectEditorView({
     <>
       <div className="manuscript-notice">
         {switchWaiting !== undefined ? <p role="status">{CHAPTER_SWITCH_WAITING_SENTENCE}</p>
-          : (switchRecovery ?? proposalNotice) === undefined ? null : (
-            <p role="alert">{switchRecovery ?? proposalNotice}</p>
+          : alert === undefined ? null : (
+            <p role="alert">{alert}</p>
           )}
       </div>
       <h2>{shownTitle}</h2>
@@ -1644,7 +1652,7 @@ function ProjectEditorView({
               || saveState === "saved",
             tree: shownTree,
           }}
-          editable={!readOnly && !navigationCommand && !resultUnknown && !catchingUp}
+          editable={!readOnly && !inputStopped && !navigationCommand && !resultUnknown && !catchingUp}
           // The display of each shown Chapter records the fact "no open suggestion", also of a read-only view (#1934).
           startSuggestionRead={() => copies.suggestionRead(selectedChapter.chapter.chapter_id)}
           persistWorkspace={

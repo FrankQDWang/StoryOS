@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, asksToStay } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHALLENGE, asksToStay, refusedChallenge } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, OTHER_PART, PROPOSAL_READ, THIRD_PART, TWO, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
@@ -79,12 +79,12 @@ it("keeps the letters in the second part over a reload when the save of the firs
   await typeIn(0, "a");
   await isHeld(workspace, CHALLENGE);
   await typeIn(1, "bc");
-  workspace.server.refuse.add(CHALLENGE);
+  workspace.server.challengeAnswer = refusedChallenge;
   workspace.server.release(CHALLENGE);
   await expect.poll(workspace.footer).toBe("需要处理");
   expect(texts()).toEqual(["First new.a", "Second new.bc", "Third new."]);
   await expect.poll(asksToStay).toBe(false);
-  workspace.server.refuse.delete(CHALLENGE);
+  workspace.server.challengeAnswer = undefined;
   await workspace.reload();
   await saves(workspace, ["First new.a", "Second new.bc", "Third new."]);
 });

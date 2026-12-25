@@ -540,8 +540,9 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
       fetchImpl,
       cryptoImpl: crypto,
     });
+    // After each answer that the Server has only the Challenge, the stored request goes again (#2579).
     expect({ authorEdits: counts.authorEdits, outcomes: counts.outcomes })
-      .toEqual({ authorEdits: 1, outcomes: 2 });
+      .toEqual({ authorEdits: 3, outcomes: 2 });
     await closeScenario(workspace);
 
     outcomeMode = "admission";

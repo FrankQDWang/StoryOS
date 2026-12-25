@@ -22,7 +22,6 @@ import type { DurableOutcomeQuery }
   from "./author-edit-outcome-reconciliation.ts";
 import type {
   EditorWorkspace,
-  InputOrigin,
   JournalCoverage,
   JournalIntentRecord,
   JournalSubmissionGroup,
@@ -47,10 +46,13 @@ import {
   validateJournalSnapshot,
 } from "./local-edit-journal.ts";
 import {
+  beginExactRetry,
   commitProtectedTransportSend,
   readAvailableCommandProof,
 } from "./protected-transport-capsule.ts";
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
+import { finishTransportAttempt } from "./acceptance-transport.ts";
+import { isNoAnswer, NoAnswerError } from "./no-answer.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { hasVersion5Request } from "./journal-version.ts";
@@ -61,17 +63,17 @@ const boundedU64 = (value: unknown): value is string => typeof value === "string
   && BigInt(value) <= 18446744073709551615n;
 const positiveU64 = (value: unknown): value is string => boundedU64(value) && BigInt(value) > 0n;
 
+/** The answer of `request`, or a `NoAnswerError`. */
+const answerOf = <Answer>(request: Promise<Answer>): Promise<Answer> => request.catch((error: unknown) => {
+  throw isNoAnswer(error) ? new NoAnswerError("The request of a save got no answer", { cause: error }) : error;
+});
+
 async function canonicalBodyDigest(body: string, cryptoImpl: Crypto): Promise<string> {
   const digest = new Uint8Array(await cryptoImpl.subtle.digest(
     "SHA-256", new TextEncoder().encode(body),
   ));
   return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-
-const HARD_FLUSH_ORIGINS = new Set<InputOrigin>([
-  "composition_confirmation", "paste", "cut", "drop", "split_block", "join_blocks",
-  "move_block", "retype_block", "set_first_line",
-]);
 
 async function validateFrozenGroup(
   group: JournalSubmissionGroup,
@@ -193,12 +195,10 @@ export async function freezeOneIntentSubmission(
     throw new Error("Local Edit Journal is corrupt");
   }
   const records: JournalIntentRecord[] = [firstCandidate];
-  if (!HARD_FLUSH_ORIGINS.has(firstCandidate.input_origin)) {
-    for (const candidate of candidates.slice(1)) {
-      if (records.length === AUTHOR_EDIT_MAX_UNITS
-        || !mayAppendJournalSubmissionRecord(records[0]!, records.at(-1)!, candidate)) break;
-      records.push(candidate);
-    }
+  for (const candidate of candidates.slice(1)) {
+    if (records.length === AUTHOR_EDIT_MAX_UNITS
+      || !mayAppendJournalSubmissionRecord(records[0]!, records.at(-1)!, candidate)) break;
+    records.push(candidate);
   }
   const firstRecord = records[0]!;
   const blocks = firstRecord.proposal_target !== undefined ? undefined
@@ -457,12 +457,12 @@ async function settleAuthorEditResponse({
   // earlier response form have none, and the Web reads the Editor Session (ADR 0106).
   const state = settledResponse.editor_session_state ?? undefined;
   const canonical: GetEditorSessionResponse = state === undefined
-    ? await getEditorSession({
+    ? await answerOf(getEditorSession({
       baseUrl,
       projectId: workspace.partition.project_scope.project_id,
       editorSessionId: workspace.partition.editor_session_id,
       fetchImpl,
-    })
+    }))
     : sessionWithState(workspace.session, state);
   const freshBase = canonical.base_snapshot;
   const request = group.frozen_request_body;
@@ -559,7 +559,7 @@ export async function queryLostOutcome(workspace: EditorWorkspace, group: Journa
 
 /**
  * Freezes and sends one pending Author Edit group, or queries the outcome of an unresolved group, and gives the
- * projection after its settlement. Each Journal step runs in `journalTurn`. `onFrozen` gets the group after the freeze.
+ * projection after its settlement. A group that got no answer stays unsettled, and a later call goes on with it. Each Journal step runs in `journalTurn`. `onFrozen` gets the group after the freeze.
  */
 export async function submitOnePendingAuthorEdit({
   workspace, baseUrl, fetchImpl = globalThis.fetch, cryptoImpl = globalThis.crypto, journalTurn = (step) => step(),
@@ -577,7 +577,32 @@ export async function submitOnePendingAuthorEdit({
 }): Promise<PendingEditProjection> {
   const settleFromCommandResponse = (options: Parameters<typeof settleAuthorEditResponse>[0]) =>
     settleAuthorEditResponse({ ...options, onSettled });
-  const run = async (): Promise<PendingEditProjection> => {
+  const rebuilt = () => journalTurn(() => rebuildPendingProjection(workspace), "settlement");
+  /**
+   * Reads the outcome of a save with no known result. When the Server has only the Challenge of the save, the stored
+   * request goes again with its key and its Challenge, so the Server does it one time (ADR 0159).
+   */
+  const recover = async (lost: JournalSubmissionGroup): Promise<void> => {
+    const known = await reconcileLostAcknowledgement({ workspace, group: lost, baseUrl, fetchImpl, cryptoImpl,
+      settleFromCommandResponse, journalTurn });
+    if (known.kind !== "still_unknown" || known.group.reconciliation?.strongest.kind !== "challenge_issued") return;
+    const { group } = known;
+    const retry = await journalTurn(() => beginExactRetry(workspace, group), "send");
+    if (retry === undefined) return;
+    const end = (outcome: Parameters<typeof finishTransportAttempt>[2]) =>
+      journalTurn(() => finishTransportAttempt(workspace.database, retry.attemptId, outcome));
+    let response: unknown;
+    try {
+      response = await applyAuthorEdit({ baseUrl, projectId: workspace.partition.project_scope.project_id,
+        request: group.frozen_request_body, idempotencyKey: group.idempotency_key, antiForgery: retry.proof.nonce, fetchImpl });
+    } catch (error) {
+      // The next call reads the outcome first.
+      return end({ kind: "delivery_unknown", evidence: error instanceof TypeError ? "connection_lost" : "response_unreadable" });
+    }
+    await end({ kind: "response_observed" });
+    await settleFromCommandResponse({ workspace, group, response, baseUrl, fetchImpl, cryptoImpl, journalTurn });
+  };
+  const send = async (): Promise<PendingEditProjection> => {
     const frozen = await journalTurn(async () => {
       let group: JournalSubmissionGroup;
       try {
@@ -599,13 +624,10 @@ export async function submitOnePendingAuthorEdit({
     if (frozen.kind === "attention") return frozen.projection;
     const { group, unresolved } = frozen;
     if (unresolved !== undefined) {
-      await reconcileLostAcknowledgement({
-        workspace, group: unresolved, baseUrl, fetchImpl, cryptoImpl,
-        settleFromCommandResponse, journalTurn,
-      });
-      return journalTurn(() => rebuildPendingProjection(workspace), "settlement");
+      await recover(unresolved);
+      return rebuilt();
     }
-    const challenge = await createProjectCommandChallenge({
+    const challenge = await answerOf(createProjectCommandChallenge({
       baseUrl,
       projectId: workspace.partition.project_scope.project_id,
       request: {
@@ -616,7 +638,7 @@ export async function submitOnePendingAuthorEdit({
         idempotency_key: group.idempotency_key,
       },
       fetchImpl,
-    });
+    }));
     await journalTurn(() => commitProtectedTransportSend(workspace, group, challenge), "send");
     let response: unknown;
     try {
@@ -631,19 +653,18 @@ export async function submitOnePendingAuthorEdit({
     } catch {
       // Persist the unresolved evidence. A refusal does not settle an older command.
       const current = await journalTurn(() => markOutcomeQueryUnresolved(workspace, group));
-      if (current.settlement.kind === "unsettled") {
-        await reconcileLostAcknowledgement({
-          workspace, group: current, baseUrl, fetchImpl, cryptoImpl,
-          settleFromCommandResponse, journalTurn,
-        });
-      }
-      return journalTurn(() => rebuildPendingProjection(workspace), "settlement");
+      if (current.settlement.kind === "unsettled") await recover(current);
+      return rebuilt();
     }
     await settleFromCommandResponse({
       workspace, group, response, baseUrl, fetchImpl, cryptoImpl, journalTurn,
     });
-    return journalTurn(() => rebuildPendingProjection(workspace), "settlement");
+    return rebuilt();
   };
+  const run = () => send().catch((error: unknown) => {
+    if (error instanceof NoAnswerError) return rebuilt();
+    throw error;
+  });
   const queued = (workspace.submitQueue ?? Promise.resolve()).then(run, run);
   workspace.submitQueue = queued.catch(() => {});
   return queued;
