@@ -351,8 +351,10 @@ it.each([
 ])("waits with a click on $clicked until the reopen after the Undo of a new Chapter ended", async ({ id, switches, end }) => {
   const workspace = await afterSwitch();
   const { server } = workspace;
+  const sessions = sent(workspace, SESSION_READ);
   await press();
-  await expect.poll(() => server.isHeld(`GET ${P}`)).toBe(true);
+  // The Undo reads the Editor Session, and the reopen reads it again at the same time as the Project.
+  await expect.poll(() => [server.isHeld(`GET ${P}`), sent(workspace, SESSION_READ)]).toEqual([true, sessions + 2]);
   const before = server.requests.length;
   const reads = sent(workspace, `GET ${P}`);
   await userEvent.click(workspace.button(id));
