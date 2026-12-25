@@ -4,25 +4,21 @@
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AuthorCommandAdmissionIds, AuthoritativeAppliedIds, ProjectCommandEnvelope,
-    ProjectCommandError, ProjectScope, RevisionApplied,
+    AuthoritativeAppliedIds, ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
+    RevisionApplied,
 };
+use storyos_core::ManuscriptBlock;
 use uuid::Uuid;
 
-use super::{
-    CommitCounters, SettlementProfile, SingleRecordSet, allocate_commit_counters,
-    insert_author_action, unavailable,
-};
+use super::revision_write::write_revision;
+use super::{CommitCounters, SettlementProfile, SingleRecordSet, allocate_commit_counters};
 use crate::command_replay::{CommandReplay, ReplayFault};
-use crate::manuscript_block::{
-    blocks_from_stored_payload, copy_or_upgrade_revision_members, display_body_from_stored,
-    load_revision_blocks, persist_revision_members_from_blocks,
-};
+use crate::manuscript_block::{blocks_from_stored_payload, display_body_from_stored};
 
 /// The scope sequences and identities that one new Authoritative Revision uses.
 pub(crate) struct RevisionSequences {
     pub(crate) author_action_sequence: u64,
-    authoritative_commit_sequence: u64,
+    pub(super) authoritative_commit_sequence: u64,
     pub(crate) project_activity_position: u64,
     pub(crate) ids: AuthoritativeAppliedIds,
 }
@@ -64,7 +60,7 @@ pub(crate) enum RevisionMembers {
     /// The members of this earlier Revision of the Chapter.
     CopyFrom(String),
     /// These Blocks of a versioned edit.
-    Blocks(Vec<storyos_core::ManuscriptBlock>),
+    Blocks(Vec<ManuscriptBlock>),
 }
 
 /// The applied writes of one command of the profile. The profile writes every authority record.
@@ -180,261 +176,4 @@ impl SettlementProfile for AuthoritativeRevision {
             session: None,
         })
     }
-}
-
-/// Writes the new Revision and its authority records after the Domain Receipt.
-pub(crate) async fn write_revision<E>(
-    client: &Client,
-    scope: &ProjectScope,
-    ids: &AuthorCommandAdmissionIds,
-    sequences: RevisionSequences,
-    write: RevisionWrite<E>,
-) -> Result<RevisionApplied<E>, ProjectCommandError> {
-    let owner_user_id = scope.owner_user_id.as_ref();
-    let project_id = scope.project_id.as_ref();
-    let revision = &sequences.ids;
-    client
-        .execute(
-            "INSERT INTO storyos.authoritative_payloads
-               (owner_user_id, project_id, payload_id, canonical_bytes)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, convert_to($4, 'UTF8'))",
-            &[
-                &owner_user_id,
-                &project_id,
-                &revision.payload_id,
-                &write.payload,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    client
-        .execute(
-            "INSERT INTO storyos.authoritative_revisions
-               (owner_user_id, project_id, manuscript_object_id, revision_id, payload_id)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                     $5::text::uuid)",
-            &[
-                &owner_user_id,
-                &project_id,
-                &write.chapter_id,
-                &revision.revision_id,
-                &revision.payload_id,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    let copied = match &write.members {
-        RevisionMembers::CopyFrom(source_revision_id) => {
-            copy_or_upgrade_revision_members(
-                client,
-                owner_user_id,
-                project_id,
-                &write.chapter_id,
-                source_revision_id,
-                &revision.revision_id,
-            )
-            .await
-        }
-        RevisionMembers::Blocks(blocks) => {
-            persist_revision_members_from_blocks(
-                client,
-                owner_user_id,
-                project_id,
-                &write.chapter_id,
-                &revision.revision_id,
-                blocks,
-            )
-            .await
-        }
-    }
-    .map_err(unavailable)?;
-    if copied == 0 {
-        return Err(unavailable("the new revision members were not copied"));
-    }
-    client
-        .execute(
-            "INSERT INTO storyos.authoritative_revision_envelopes
-               (owner_user_id, project_id, manuscript_object_id, revision_id, parent_revision_id,
-                schema_revision, creator_kind, creator_ref, receipt_id, receipt_result_kind,
-                cause_kind, payload_digest)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                     $5::text::uuid, 'storyos.authoritative-revision-envelope.v1',
-                     'author_command_admission', $6::text::uuid, $7::text::uuid,
-                     'authoritative_applied', 'direct_author_action', $8)",
-            &[
-                &owner_user_id,
-                &project_id,
-                &write.chapter_id,
-                &revision.revision_id,
-                &write.prior_revision_id,
-                &ids.author_command_admission_id,
-                &ids.receipt_id,
-                &crate::author_edit::sha256_hex(write.payload.as_bytes()),
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    let head_updates = client
-        .execute(
-            "UPDATE storyos.authoritative_heads SET current_revision_id = $4::text::uuid
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND manuscript_object_id = $3::text::uuid
-                AND current_revision_id = $5::text::uuid",
-            &[
-                &owner_user_id,
-                &project_id,
-                &write.chapter_id,
-                &revision.revision_id,
-                &write.prior_revision_id,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    if head_updates != 1 {
-        return Err(ProjectCommandError::BindingConflict);
-    }
-    crate::passage_index_work::mark_passage_index_work(
-        client,
-        scope,
-        crate::passage_index_work::MarkedChapters::Changed(&[&write.chapter_id]),
-    )
-    .await
-    .map_err(unavailable)?;
-    crate::chapter_capture_schedule::mark_chapter_due(client, scope, &write.chapter_id)
-        .await
-        .map_err(unavailable)?;
-    client
-        .execute(
-            "INSERT INTO storyos.authoritative_commits
-               (owner_user_id, project_id, authoritative_commit_id, authoritative_commit_sequence,
-                manuscript_object_id, prior_revision_id, resulting_revision_id,
-                author_command_admission_id, receipt_id, receipt_result_kind)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::numeric,
-                     $5::text::uuid, $6::text::uuid, $7::text::uuid, $8::text::uuid,
-                     $9::text::uuid, 'authoritative_applied')",
-            &[
-                &owner_user_id,
-                &project_id,
-                &revision.authoritative_commit_id,
-                &sequences.authoritative_commit_sequence.to_string(),
-                &write.chapter_id,
-                &write.prior_revision_id,
-                &revision.revision_id,
-                &ids.author_command_admission_id,
-                &ids.receipt_id,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    insert_author_action(
-        client,
-        scope,
-        sequences.author_action_sequence,
-        &write.disposition,
-        Some(&revision.authoritative_commit_id),
-        &ids.receipt_id,
-    )
-    .await?;
-    let author_action_sequence = sequences.author_action_sequence.to_string();
-    let position = sequences.project_activity_position.to_string();
-    client
-        .execute(
-            "INSERT INTO storyos.project_activity_events
-               (owner_user_id, project_id, project_activity_position,
-                project_activity_event_id, event_kind, receipt_id,
-                receipt_result_kind, authoritative_commit_id,
-                resulting_revision_id, author_action_sequence)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::numeric,
-                     $4::text::uuid, 'authoritative_author_edit_applied',
-                     $5::text::uuid, 'authoritative_applied', $6::text::uuid,
-                     $7::text::uuid, $8::text::numeric)",
-            &[
-                &owner_user_id,
-                &project_id,
-                &position,
-                &revision.project_activity_event_id,
-                &ids.receipt_id,
-                &revision.authoritative_commit_id,
-                &revision.revision_id,
-                &author_action_sequence,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    let base_snapshot_id = Uuid::now_v7().to_string();
-    let base_updates = client
-        .execute(
-            "UPDATE storyos.editor_session_base_snapshots AS snapshot
-                SET snapshot_id = $4::text::uuid,
-                    authoritative_revision_id = $5::text::uuid,
-                    project_activity_position = $6::text::numeric,
-                    created_at = clock_timestamp()
-              WHERE snapshot.owner_user_id = $1::text::uuid
-                AND snapshot.project_id = $2::text::uuid
-                AND snapshot.editor_session_id = $3::text::uuid
-                AND snapshot.chapter_object_id = $8::text::uuid
-                AND ($9::bool OR snapshot.authoritative_revision_id = $7::text::uuid)",
-            &[
-                &owner_user_id,
-                &project_id,
-                &write.editor_session_id,
-                &base_snapshot_id,
-                &revision.revision_id,
-                &position,
-                &write.prior_revision_id,
-                &write.chapter_id,
-                &matches!(write.session_base, RevisionBase::Required),
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    match write.session_base {
-        RevisionBase::WhenOnPrior => {}
-        RevisionBase::Required => {
-            if base_updates != 1 {
-                return Err(ProjectCommandError::BindingConflict);
-            }
-        }
-    }
-    crate::snapshot::persist_canonical_snapshot(
-        client,
-        scope,
-        &base_snapshot_id,
-        sequences.project_activity_position,
-    )
-    .await
-    .map_err(unavailable)?;
-    let blocks = load_revision_blocks(
-        client,
-        owner_user_id,
-        project_id,
-        &write.chapter_id,
-        &revision.revision_id,
-        &write.payload,
-    )
-    .await
-    .map_err(unavailable)?;
-    // The read comes after each write of the command, so it gives what a read after the commit gives.
-    let session = if write.reports_session && base_updates == 1 {
-        crate::editor_session::session_after_command(client, scope, &write.editor_session_id)
-            .await
-            .map_err(|error| match error {
-                storyos_application::EditorSessionError::Unavailable(source) => {
-                    ProjectCommandError::Unavailable(source)
-                }
-                _ => ProjectCommandError::BindingConflict,
-            })?
-            .map(Box::new)
-    } else {
-        None
-    };
-    Ok(RevisionApplied {
-        effect: write.effect,
-        body: display_body_from_stored(&write.payload, &blocks),
-        blocks,
-        session,
-        ids: sequences.ids,
-        author_action_sequence: sequences.author_action_sequence,
-        project_activity_position: sequences.project_activity_position,
-    })
 }

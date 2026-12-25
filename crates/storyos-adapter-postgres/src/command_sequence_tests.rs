@@ -43,6 +43,9 @@ mod replay;
 #[path = "command_sequence_tests/retry_tests.rs"]
 mod retry;
 
+#[path = "command_sequence_tests/revision_write_tests.rs"]
+mod revision_write;
+
 #[path = "command_sequence_tests/rollback_tests.rs"]
 mod rollback;
 

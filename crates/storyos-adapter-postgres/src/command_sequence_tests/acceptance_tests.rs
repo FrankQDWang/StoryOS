@@ -10,6 +10,7 @@ use crate::shared_tests::command_sequence_acceptance::{
 use crate::shared_tests::command_sequence_damaged_evidence::{ReplayError, damaged_replay};
 use crate::shared_tests::command_sequence_replay::move_to_earlier_base;
 use crate::shared_tests::command_sequence_support::{issued, stores};
+use crate::shared_tests::failing_write::with_hidden_column;
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -242,4 +243,53 @@ async fn an_acceptance_that_expects_an_earlier_head_applies_nothing_at_each_use(
     }
 
     assert_eq!(observed, vec![(true, 0, 0, "pending".to_owned(), true); 2]);
+}
+
+/// The head of the Chapter refuses the Acceptance before a later statement of its write can fail.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_stale_acceptance_is_a_conflict_also_when_the_read_of_the_last_capture_fails() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, input, _chapter_a_head) = acceptable_proposal(&store, &admin, 0x2390).await;
+    let earlier = input.expected_authoritative_revision_id.clone();
+    let target = target_block(&admin, &input.proposal_id).await;
+    let call = issued(&store, &scope, 0x2399, &ACCEPT_PROPOSAL, input).await;
+    advance_chapter_head(&admin, &earlier, &[(target, "The other tab".to_owned())]).await;
+
+    let accepted = with_hidden_column(
+        &admin,
+        ("storyos.memory_captures", "started_at"),
+        accept_proposal(&store, &call),
+    )
+    .await;
+
+    let error = accepted.unwrap_err();
+    assert!(
+        matches!(error, ProjectCommandError::BindingConflict),
+        "{error:?}"
+    );
+}
+
+/// The Editor Session of the Acceptance has its base on another Chapter, so the response has no
+/// Session, and the command does not read it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_acceptance_that_moves_no_base_reads_no_editor_session() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, input, _chapter_a_head) = acceptable_proposal(&store, &admin, 0x23a0).await;
+    let call = issued(&store, &scope, 0x23a9, &ACCEPT_PROPOSAL, input).await;
+
+    let accepted = with_hidden_column(
+        &admin,
+        ("storyos.editor_sessions", "opened_at"),
+        accept_proposal(&store, &call),
+    )
+    .await;
+
+    match accepted.unwrap().outcome {
+        TransitionOutcome::Applied(applied) => assert!(applied.session.is_none()),
+        other => panic!("the Acceptance must apply, got {other:?}"),
+    }
 }
