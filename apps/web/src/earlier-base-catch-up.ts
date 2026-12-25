@@ -67,24 +67,40 @@ function movedBlocks(base: readonly ManuscriptParagraph[], shown: readonly Manus
     block.manuscript_block_id));
 }
 
-/** True for a Chapter edit group that an open candidate stopped. A candidate group keeps its recovery. */
-export function candidateConflict(group: JournalSubmissionGroup): boolean {
+/** True for a Chapter edit group that an open candidate stopped. */
+function candidateConflict(group: JournalSubmissionGroup): boolean {
   const { settlement } = group;
   return group.frozen_request_body.proposal_target == null && settlement.kind === "zero_authority_receipt_settled"
     && settlement.effect.kind === "conflicted" && settlement.effect.reason === "proposal_head_present";
 }
 
 /**
- * The groups with open work of the Chapter `chapterId` that an open candidate stopped. A group whose records the author
+ * The groups of the Chapter `chapterId` that the Server did not apply, with open work. A group whose records the author
  * retained for manual re-entry, or that the removal of its Chapter closed, has no open work.
  */
-export function candidateConflicts(snapshot: Pick<JournalSnapshot, "groups" | "localRecovery" | "removedChapters">,
-  chapterId: string): JournalSubmissionGroup[] {
+function stoppedGroups(snapshot: Pick<JournalSnapshot, "groups" | "localRecovery" | "removedChapters">,
+  chapterId: string, stopped: (group: JournalSubmissionGroup) => boolean): JournalSubmissionGroup[] {
   const retained = retainedRecoverySequences(snapshot);
-  return snapshot.groups.filter((group) => candidateConflict(group) && group.frozen_request_body.chapter_id === chapterId
+  return snapshot.groups.filter((group) => stopped(group) && group.frozen_request_body.chapter_id === chapterId
     && !group.ordered_coverage.every(({ local_intent_sequence: sequence }) => retained.has(sequence)
       || closedByRemoval(snapshot, chapterId, sequence)));
 }
+
+/** The groups with open work of the Chapter `chapterId` that an open candidate stopped. */
+export const candidateConflicts = (snapshot: Parameters<typeof stoppedGroups>[0], chapterId: string) =>
+  stoppedGroups(snapshot, chapterId, candidateConflict);
+
+/** True for a group that the Server answered with a conflict or a refusal, or that has no Admission. */
+export const notApplied = ({ settlement }: JournalSubmissionGroup): boolean =>
+  settlement.kind === "outcome_query_rejected_no_admission" || settlement.kind === "zero_authority_receipt_settled"
+    && (settlement.effect.kind === "conflicted" || settlement.effect.kind === "refused");
+
+/**
+ * True when the Server did not apply a save of the Chapter `chapterId`, and its text is open. The Session cannot save that
+ * text, so the tab opens a new Session, which saves it again or puts it into local recovery (ADR 0158).
+ */
+export const hasStoppedSave = (snapshot: Parameters<typeof stoppedGroups>[0], chapterId: string): boolean =>
+  stoppedGroups(snapshot, chapterId, notApplied).length > 0;
 
 const primitiveBlocks = (primitive: AuthorEditPrimitive): string[] => primitive.kind === "split_block"
   ? [primitive.manuscript_block_id, primitive.new_manuscript_block_id]

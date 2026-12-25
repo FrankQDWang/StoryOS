@@ -200,14 +200,20 @@ it("saves two inputs above the size limit together as two Author Edits, and two 
     .toEqual({ line: "", failure: "", paragraphs: ["Base"] });
 });
 
-// #2389: the Server refuses an Author Edit whose Chapter is larger than the store holds. The page settles the edit as
-// each refused Author Edit, and the editor asks for attention. The page of the earlier release does not know the
-// reason, and it also ends in a failure of the editor, not in a save that does not end.
-it.each([
-  { reason: "chapter_too_large", failure: "Author Edit requires attention" },
-  { reason: "a_reason_of_a_later_release", failure: "Author Edit acknowledgement does not converge" },
-])("ends a save that the Server refuses with $reason", async ({ reason, failure }) => {
-  const workspace = await openWorkspace((server) => { server.editRefusal = reason; });
+// #2389: the Server refuses an Author Edit whose Chapter is larger than the store holds. The page goes on at the text of
+// the Server, and the list has the text (ADR 0158).
+it("puts the text of a save that the Server refuses with chapter_too_large into the list", async () => {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { editRefusal: "chapter_too_large", sessionBases: true }); });
+  await putAtEnd(workspace, "paste", "x");
+  await expect.poll(() => [document.querySelector("[data-local-recovery-text]")?.textContent, page(workspace)], LARGE)
+    .toEqual(["Basex", { line: "", failure: "", alert: undefined, editable: true, paragraphs: ["Base"] }]);
+  expect(workspace.server.editRequests.length).toBe(1);
+});
+
+// The page of the earlier release does not know the reason. It ends in a failure of the editor, not in a save that does not end.
+it("ends a save that the Server refuses with a reason of a later release", async () => {
+  const failure = "Author Edit acknowledgement does not converge";
+  const workspace = await openWorkspace((server) => { server.editRefusal = "a_reason_of_a_later_release"; });
   await putAtEnd(workspace, "paste", "x");
   await expect.poll(() => page(workspace), LARGE).toEqual({ line: "需要处理", failure, alert: undefined,
     editable: false, paragraphs: ["Basex"] });

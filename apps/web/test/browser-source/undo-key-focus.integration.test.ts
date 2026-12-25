@@ -507,7 +507,7 @@ const keyOf = (init: KeyboardEventInit) =>
 const failureOf = () => element("[data-editor-failure]")?.getAttribute("data-editor-failure");
 it("starts no Author Undo in 需要处理", async () => {
   const workspace = await typed();
-  workspace.server.editRefusal = "target_mismatch";
+  workspace.server.editRefusal = "a_reason_of_a_later_release";
   await userEvent.keyboard("w");
   await expect.poll(workspace.saveState).toBe("needs_attention");
   await pageBody(workspace);

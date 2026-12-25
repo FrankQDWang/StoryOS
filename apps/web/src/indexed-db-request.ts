@@ -13,8 +13,9 @@ export function transactionResult(transaction: IDBTransaction): Promise<void> {
     transaction.onabort = () => reject(
       transaction.error ?? new Error("IndexedDB transaction aborted"),
     );
-    transaction.onerror = () => reject(
-      transaction.error ?? new Error("IndexedDB transaction failed"),
+    // The transaction has the error of a failed request only later, at its abort.
+    transaction.onerror = (event) => reject(
+      (event.target as IDBRequest).error ?? new Error("IndexedDB transaction failed"),
     );
   });
 }

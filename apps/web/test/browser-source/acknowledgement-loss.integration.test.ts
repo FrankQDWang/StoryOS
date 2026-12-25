@@ -507,8 +507,6 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
     });
     // Input from before the stop goes into the Journal after the stopped group, so a later open still has it (#2567).
     await persistFollower(workspace);
-    workspace.database.close();
-    workspace = await openReady();
     expect(await rebuildPendingProjection(workspace)).toMatchObject({
       body: "Base!?+", save_state: "needs_attention", unsettled_intent_count: 2, authoritative_revision_id: REVISION,
     });

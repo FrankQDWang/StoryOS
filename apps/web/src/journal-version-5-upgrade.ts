@@ -5,10 +5,10 @@ import { uuidV7 } from "./client-identity.ts";
 import { lockEditorSession, releaseEditorSession } from "./editor-session-lock.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import {
-  candidateTextsFromJournal, chaptersWithOpenWork, hasCurrentSubmissionShape, openCandidateTargets,
+  chaptersWithOpenWork, hasCurrentSubmissionShape, openCandidateTexts,
   readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot, validatePayloadChains,
 } from "./local-edit-journal.ts";
-import { earlierJournalKey, partitionMarkKey, type EarlierJournalText } from "./local-recovery-record.ts";
+import { earlierJournalKey, partitionMarkKey, unsavedText, type EarlierJournalText } from "./local-recovery-record.ts";
 import { hasVersion5Request, positiveU64 } from "./journal-version.ts";
 
 /**
@@ -353,25 +353,18 @@ export async function examinePartition(
   if (partition === undefined) return undefined;
   const workspace: EditorWorkspace = { database, partition, cryptoImpl, maxJsonStringUtf8Bytes,
     session: { base_snapshot: base?.value } as GetEditorSessionResponse };
-  const text = (value: string, target?: EarlierJournalText["proposal_target"]): EarlierJournalText => ({
-    format_version: 1, disposition: "retained_from_earlier_journal", project_scope: partition.project_scope,
-    journal_partition_id: partitionId, ...(target ? { proposal_target: target } : {}), text: value });
+  const text = (value: string, target?: EarlierJournalText["proposal_target"]) => unsavedText(partition, value, target);
   try {
     const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
     const open = chaptersWithOpenWork(snapshot, workspace.session.base_snapshot);
     if (open.size === 0) return { authorWork: false, texts: [] };
     const texts: EarlierJournalText[] = [];
     const projection = await rebuildPendingProjection(workspace, snapshot);
-    const targets = openCandidateTargets(snapshot, workspace.session.base_snapshot);
     if (open.has(base!.value.chapter_id)
       && JSON.stringify(projection.blocks) !== JSON.stringify(base!.value.materialized_revision.blocks)) {
       texts.push(text(projection.body));
     }
-    for (const [key, candidate] of await candidateTextsFromJournal(workspace)) {
-      if (!targets.has(key)) continue;
-      const [proposal_id, operation_id] = key.split(":") as [string, string];
-      texts.push(text(candidate.text, { proposal_id, operation_id }));
-    }
+    texts.push(...openCandidateTexts(workspace, snapshot));
     return { authorWork: true, texts };
   } catch {
     try {

@@ -15,7 +15,7 @@ useDecisionPage();
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 type Server = Workspace["server"];
 const STOPS = {
-  "the Server refuses the save": [AUTHOR_EDITS, (server: Server) => { server.editRefusal = "invalid_selection"; }],
+  "the Server gives an answer that the page does not know": [AUTHOR_EDITS, (server: Server) => { server.editRefusal = "a_reason_of_a_later_release"; }],
   "the network goes away before the Challenge": [CHALLENGE, (server: Server) => { server.refuse.add(CHALLENGE); }],
 } as const;
 const NAMES = Object.keys(STOPS) as (keyof typeof STOPS)[];
@@ -26,9 +26,8 @@ const nextTask = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); 
 const type = (text: string) => { document.execCommand("insertText", false, text); };
 
 /** Holds a save, and gives its end. The author then types letters in each task until the editor takes no more input. */
-async function stopWhileTyping(name: keyof typeof STOPS) {
-  const [at, prepare] = STOPS[name];
-  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+async function typeToTheEnd([at, prepare]: (typeof STOPS)[keyof typeof STOPS]) {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
   prepare(workspace.server);
   workspace.server.hold(at);
   focusManuscriptEnd(workspace.editor(), window);
@@ -49,9 +48,29 @@ async function stopWhileTyping(name: keyof typeof STOPS) {
     await burst();
     await nextTask();
   }
-  await expect.poll(() => [workspace.footer(), manuscriptIsEditable(workspace.editor())]).toEqual(["需要处理", false]);
   return { workspace, later };
 }
+async function stopWhileTyping(name: keyof typeof STOPS) {
+  const typed = await typeToTheEnd(STOPS[name]);
+  await expect.poll(() => [typed.workspace.footer(), manuscriptIsEditable(typed.workspace.editor())]).toEqual(["需要处理", false]);
+  return typed;
+}
+
+it("keeps each letter from before the stop in the recovery list when the Server refuses the save", async () => {
+  const { workspace, later } = await typeToTheEnd([AUTHOR_EDITS, (server) => {
+    server.editRefusal = "invalid_selection";
+    server.hold(`GET ${P}`);
+  }]);
+  const { body } = workspace.shown();
+  expect([later > 0 && later < 200, body.length]).toEqual([true, "Base1".length + later]);
+  // The open starts after the letters are in the Journal.
+  await expect.poll(() => workspace.server.isHeld(`GET ${P}`), WRITES).toBe(true);
+  // The page shows no 需要处理 while it opens again.
+  expect([asksToStay(), workspace.saveState()]).toEqual([false, "saving"]);
+  workspace.server.release(`GET ${P}`);
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept()], WRITES)
+    .toEqual(["Base", true, "saved", [body]]);
+});
 
 it.each(NAMES)("keeps each letter from before the stop when %s", async (name) => {
   const { workspace, later } = await stopWhileTyping(name);
@@ -62,7 +81,7 @@ it.each(NAMES)("keeps each letter from before the stop when %s", async (name) =>
   await workspace.reload();
   await expect.poll(() => workspace.shown().body).not.toBe("");
   expect([later > 0 && later < 200, workspace.shown().body]).toEqual([true, body]);
-  if (name === "the Server refuses the save") return;
+  if (name !== "the network goes away before the Challenge") return;
   // With the network, the next load saves the letters.
   workspace.server.refuse.delete(CHALLENGE);
   await workspace.reload();
@@ -148,8 +167,10 @@ it("keeps the later letters with the text that the Server cannot give back, and 
   await expect.poll(() => [workspace.shown().body, workspace.shown().editable, kept()]).toEqual(["Basex", true, [body]]);
 });
 
-it("keeps the first letter after a reload that comes after a refused save", async () => {
-  const { workspace } = await stopWhileTyping("the Server refuses the save");
+it("keeps the first letter after a reload that comes after a save that needs a reconfirmation", async () => {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, reconfirmEdits: true }); });
+  await workspace.typeAtEnd("1");
+  await expect.poll(kept, WRITES).toEqual(["Base1"]);
   await expect.poll(asksToStay, WRITES).toBe(false);
   await workspace.reload();
   await expect.poll(() => [workspace.footer(), workspace.shown().editable]).toEqual(["需要处理", true]);

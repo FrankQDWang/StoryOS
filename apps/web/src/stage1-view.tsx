@@ -23,7 +23,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { DECISION_SEND_LIMIT_MS, stoppedFetch } from "./decision-request-limit.ts";
+import { stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedProjectState, hasStoredDecision } from "./editor-session.ts";
 import {
   CHAPTER_SWITCH_WAITING_SENTENCE,
@@ -658,12 +658,7 @@ function ProjectEditorView({
   const writing = useMemo(() => editorState.kind === "editor-ready"
     ? createEditorSessionWritingController({ workspace: editorState, baseUrl, fetchImpl, cryptoImpl, ...writingTimers,
       onFailure: (error) => { onEditorFailureRef.current(error); },
-      onEarlierBase: () => { onEarlierBaseRef.current(); }, chapterRemoved: async () => {
-        const { volumes } = await getManuscriptTree({ baseUrl, projectId: state.project.project.project_id,
-          fetchImpl: stoppedFetch(fetchImpl, AbortSignal.timeout(DECISION_SEND_LIMIT_MS)) });
-        return !volumes.some((volume) => volume.chapters.some((chapter) =>
-          chapter.chapter_id === editorState.session.base_snapshot.chapter_id));
-      }, onUndoLeaves: () => {
+      onEarlierBase: () => { onEarlierBaseRef.current(); }, onUndoLeaves: () => {
         // No key and no selection reaches this editor from the answer to the end of the reopen.
         undoOpensRef.current = { resumes: !readOnlyRef.current };
         flushSync(() => { setReadOnly(true); });

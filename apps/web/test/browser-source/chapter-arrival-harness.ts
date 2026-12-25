@@ -167,6 +167,8 @@ export function arrivalServer() {
     answered: [] as string[], acceptEdits: false,
     // The idempotency key of each Command Challenge that the fake issued.
     challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
+    /** The Server answers each Author Edit with a conflict of this reason, and the Chapter does not change. */
+    editConflict: undefined as string | undefined,
     editRefusal: undefined as string | undefined, removedConflict: undefined as string | undefined, undoEdits: false,
     /** False when another action is between a letter and its undo: each save is then an ordinary edit (ADR 0150). */
     compensates: true,
@@ -459,6 +461,7 @@ export function arrivalServer() {
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
+    if (name === `POST ${P}/editor-sessions` && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (name === `POST ${P}/editor-sessions` && server.sessionBases) {
       const id = uuidV7(crypto);
       bases.set(id, { chapter: current, text: { ...texts[current]! }, snapshot: uuidV7(crypto),
@@ -466,6 +469,7 @@ export function arrivalServer() {
       return jsonResponse(await stateOf(id));
     }
     const sessionRead = [...bases.keys()].find((id) => name === `GET ${P}/editor-sessions/${id}`);
+    if (sessionRead !== undefined && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (sessionRead !== undefined) {
       return jsonResponse({ ...await stateOf(sessionRead), schema_id: "storyos.query.editor-session.response.v2" });
     }
@@ -560,6 +564,10 @@ export function arrivalServer() {
     const edited = name === AUTHOR_EDITS
       ? JSON.parse(String(init?.body)) as Record<string, unknown> & { chapter_id: string } : undefined;
     const gone = edited === undefined || texts[edited.chapter_id] !== undefined ? undefined : removed.get(edited.chapter_id);
+    if (edited !== undefined && server.editConflict !== undefined) {
+      server.editRequests.push(edited);
+      return staleHead(edited, init, texts[current]!.revision, server.editConflict);
+    }
     if (edited !== undefined && (server.editRefusal !== undefined || gone !== undefined)) {
       const request = edited;
       server.editRequests.push(request);
@@ -1045,7 +1053,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   // the quiet step.
   let idleStopped = false;
   const idles: { callback: () => void; cleared: boolean }[] = [];
-  const stopIdle = () => { idleStopped = true; };
+  const stopIdle = (stops = true) => { idleStopped = stops; };
   /** Runs each idle timer that is not cleared, and gives false when no idle timer waits. */
   const runIdle = () => {
     const live = idles.filter((idle) => !idle.cleared);

@@ -13,9 +13,9 @@ useDecisionPage();
 const parts = () => [...document.querySelectorAll<HTMLElement>(".block-proposal-text")];
 const texts = () => parts().map((part) => part.textContent);
 /** Two parts of one Proposal, and one part of another Proposal. */
-async function open() {
+async function open(fields: object = {}) {
   const workspace = await openPage({ ...TWO, bundle_policy: "none" }, (server) => {
-    Object.assign(server, { undoEdits: true, keepsOutcomes: true });
+    Object.assign(server, { undoEdits: true, keepsOutcomes: true }, fields);
     suggestOther(server);
   });
   await saves(workspace, ["First new.", "Second new.", "Third new."]);
@@ -87,6 +87,22 @@ it("keeps the letters in the second part over a reload when the save of the firs
   workspace.server.refuse.delete(CHALLENGE);
   await workspace.reload();
   await saves(workspace, ["First new.a", "Second new.bc", "Third new."]);
+});
+
+it("puts the letters of each candidate into its own row when the Server refuses the save of the first one", async () => {
+  const workspace = await open({ sessionBases: true });
+  const { server } = workspace;
+  server.editRefusal = "invalid_selection";
+  server.holdAnswer(AUTHOR_EDITS);
+  await typeIn(0, "a");
+  await isHeld(workspace);
+  await typeIn(1, "b");
+  await typeIn(2, "c");
+  server.editRefusal = undefined;
+  server.release(AUTHOR_EDITS);
+  const rows = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((row) => row.textContent).sort();
+  await expect.poll(rows).toEqual(["First new.a", "Second new.b", "Third new.c"]);
+  await saves(workspace, ["First new.", "Second new.", "Third new."]);
 });
 
 /** The author kept the text `First new.k`, and then saved the letter `a`. */
@@ -193,13 +209,13 @@ it.each([["the same part", 0], ["another part", 1]] as const)(
     await saves(workspace, all);
   });
 
-it("takes no letter in a candidate after a load at a refused save", async () => {
+it("takes no letter in a candidate after a load at a save that needs a reconfirmation", async () => {
   const workspace = await open();
   const { server } = workspace;
-  server.editRefusal = "invalid_selection";
+  server.reconfirmEdits = true;
   await workspace.typeAtEnd("x");
   await expect.poll(workspace.footer).toBe("需要处理");
-  server.editRefusal = undefined;
+  server.reconfirmEdits = false;
   await workspace.reload();
   const page = () => [texts(), workspace.footer(), workspace.shown().editable, workspace.failure()];
   const stopped = [["First new.", "Second new.", "Third new.x"], "需要处理", true, ""];
@@ -207,7 +223,7 @@ it("takes no letter in a candidate after a load at a refused save", async () => 
   await typeIn(0, "a");
   await typeIn(2, "n");
   await expect.poll(asksToStay).toBe(false);
-  expect([page(), server.editRequests.length]).toEqual([stopped, 1]);
+  expect([page(), server.requests.filter((name) => name === AUTHOR_EDITS).length]).toEqual([stopped, 1]);
 });
 
 // The end of a save reads the Proposal again. This read is slow, so it comes with the next save in it, before the answer of

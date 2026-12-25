@@ -179,6 +179,18 @@ async function prepare(edit: Result | undefined, moved: Moved, leave: Leave,
   return server;
 }
 
+/** A load opens a new Editor Session at the text of the Server, with `texts` in local recovery and each record as it was. */
+async function leaves(server: Awaited<ReturnType<typeof fakeServer>>, texts: string[]) {
+  const records = await journalRows("intents");
+  const state = await load(server);
+  requireEditorReady(state);
+  expect({ stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests, text: state.openedProjection.body,
+    save: state.openedProjection.save_state, kept: (await readLocalRecovery(state)).map((item) => item.text) })
+    .toEqual({ stored: NEW_SESSION, requests: [SESSION_READ, CHALLENGE, CREATION], text: server.revisions.later.body, save: "saved", kept: texts });
+  state.database.close();
+  expect(await journalRows("intents")).toEqual(records);
+}
+
 // The partition of the stored Editor Session has no work that the Server does not have.
 it.each([
   ["an empty Journal", undefined, false, async () => {}],
@@ -274,7 +286,7 @@ it("puts the text on the base of the new Editor Session when another tab saves b
     text: "Base!", stored: NEW_SESSION, requests: [SESSION_READ, CHALLENGE, CREATION] });
 });
 
-it("keeps the stored Editor Session with the base of its Journal at a load when the text after Set Current Chapter "
+it("opens a new Editor Session and keeps the text in local recovery at a load when the text after Set Current Chapter "
   + "does not fit in one Author Edit", async () => {
   const id = (index: number) => `018f0000-0000-7001-8000-0000000b${index.toString(16).padStart(4, "0")}`;
   const block = (index: number, text: string) => ({ manuscript_block_id: id(index), block_kind: "paragraph" as const,
@@ -297,17 +309,7 @@ it("keeps the stored Editor Session with the base of its Journal at a load when 
       if (index === 0) await freezeOneIntentSubmission(workspace);
     }
   }, { base: revision(REVISION), later: revision(LATER_REVISION) });
-  const bases = async () => (await journalRows("metadata") as { key: string; value: { snapshot_id?: string } }[])
-    .filter(({ key }) => key.startsWith("active_base:")).map(({ value }) => value.snapshot_id);
-  const [records, before] = [await journalRows("intents"), await bases()];
-
-  const state = await load(server);
-
-  expect({ kind: state.kind, stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests,
-    bases: await bases() }).toEqual({ kind: "editor-read-only-recovery", stored: SESSION, requests: [SESSION_READ],
-    bases: before });
-  if (state.kind === "editor-ready") state.database.close();
-  expect(await journalRows("intents")).toEqual(records);
+  await leaves(server, [["甲，雨夜。", ...pasted.slice(0, -1).map(({ text }) => text), "新，渡口。", "丁。"].join("\n")]);
 });
 
 const submitted = (workspace: EditorReadyState, server: Awaited<ReturnType<typeof fakeServer>>) =>
@@ -353,28 +355,19 @@ it("keeps the stored Editor Session on the base of the Session at a load when it
     expect(await journalRows("intents")).toEqual(records);
   });
 
-// Each case leaves work in the Journal of the stored Session that the catch-up cannot put on the current Chapter.
+// Each case leaves work in the Journal of the stored Session that the catch-up cannot put on the current Chapter (ADR 0158).
 it.each([
-  ["an Author Edit that conflicted for another reason", "ownership_changed", submitted],
-  ["an Author Edit that the Server refused", "target_mismatch", submitted],
-  ["Proposal candidate input that no group revised", undefined, async (workspace: EditorReadyState) => {
+  ["an Author Edit that conflicted for another reason", "ownership_changed", "Base!", submitted],
+  ["an Author Edit that the Server refused", "target_mismatch", "Base!", submitted],
+  ["Proposal candidate input that no group revised", undefined, "Candidate!", async (workspace: EditorReadyState) => {
     await appendAuthorEdit(workspace, { kind: "candidate_selection", target: { proposal_id: PROPOSAL,
       operation_id: OPERATION, revision_id: PROPOSAL_REVISION, manuscript_block_id: BLOCK },
     expectedProposalHeads: [PROPOSAL_REVISION], priorText: "Candidate", from: 9, to: 9, text: "!",
     resultingBody: "Candidate!" });
   }],
-] as const)("keeps the stored Editor Session and its input at a load when its Journal has %s", async (_, edit,
-  leave) => {
-  const server = await prepare(edit, false, leave);
-  const records = await journalRows("intents");
-
-  const state = await load(server);
-
-  expect({ kind: state.kind, stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests })
-    .toEqual({ kind: "editor-read-only-recovery", stored: SESSION, requests: [SESSION_READ] });
-  // The load does not remove or change the input of the stored Session.
-  if (state.kind === "editor-ready") state.database.close();
-  expect(await journalRows("intents")).toEqual(records);
+] as const)("opens a new Editor Session and keeps the input in local recovery at a load when its Journal has %s", async (_, edit,
+  text, leave) => {
+  await leaves(await prepare(edit, false, leave), [text]);
 });
 
 /** A recovery row of the removal of another Chapter at the prefix of the partition, with no closed record. */
@@ -420,13 +413,13 @@ it.each([
     requests: [NEW_SESSION_READ], kept: ["Base!", ...earlier].sort() });
 });
 
-// #2389: two records of the stored Session, each below the size limit, become one catch-up above it, so the stored
-// Session stays with the base of its Journal. 1,998 new paragraphs of 130 characters make a Chapter that the store
+// #2389: two records of the stored Session, each below the size limit, become one catch-up above it, so the text
+// goes to local recovery. 1,998 new paragraphs of 130 characters make a Chapter that the store
 // holds and a request above the limit; two texts of 400,000 quotes make a Chapter above the limit of the store.
 it.each([
   { name: "a request above the limit", paragraphs: 999, text: "字".repeat(130) },
   { name: "a Chapter above the limit", paragraphs: 0, text: "\"".repeat(400_000) },
-])("keeps the stored Editor Session at a load when the catch-up has $name", async ({ paragraphs, text }) => {
+])("opens a new Editor Session and keeps the text in local recovery at a load when the catch-up has $name", async ({ paragraphs, text }) => {
   const [first, second] = ["018f0000-0000-7001-8000-000000000a46", "018f0000-0000-7001-8000-000000000a47"];
   const base = [{ manuscript_block_id: first, block_kind: "paragraph" as const, text: "雨夜。" },
     { manuscript_block_id: second, block_kind: "paragraph" as const, text: "渡口。" }];
@@ -448,8 +441,35 @@ it.each([
     }
   }, revisions);
 
+  await leaves(server, [steps[2]!.map((block) => block.text).join("\n")]);
+});
+
+// An open candidate stopped the edit of the first Block, and the rest of the text passes the limit of the Chapter on the
+// later Revision. The list has the text one time: the whole Chapter, with no second row of the stopped Block.
+it.each(["the Chapter read", "the base of the new Editor Session"])("puts all text into one row when an open candidate stopped a "
+  + "part of it and the rest does not fit on %s", async (at) => {
+  const id = (index: number) => `018f0000-0000-7001-8000-000000000b0${index}`;
+  const block = (index: number, text: string) => ({ manuscript_block_id: id(index), block_kind: "paragraph" as const, text });
+  const revision = (revisionId: string, ...texts: string[]): Revision => ({ revision_id: revisionId, body: texts.join("\n"),
+    blocks: texts.map((text, index) => block(index, text)) });
+  const long = "\"".repeat(400_000);
+  const full = revision(THIRD_REVISION, "雨夜。", "渡口。", long);
+  const base = revision(REVISION, "雨夜。", "渡口。", "无人。");
+  const revisions = { base, later: at === "the Chapter read" ? { ...full, revision_id: LATER_REVISION }
+    : revision(LATER_REVISION, "雨夜。", "渡口。", "无人，风起。"), ...at === "the Chapter read" ? {} : { created: full } };
+  const mine = [revision(REVISION, "雨夜，灯。", "渡口。", "无人。"), revision(REVISION, "雨夜，灯。", long, "无人。")];
+  const edit = (from: Revision, to: Revision, second: number) => ({ ...captureManuscriptChange(from.blocks, to.blocks)!,
+    inputOrigin: "typing" as const, undoGroupId: UNDO_GROUP, createdAt: `2026-08-15T08:00:0${second}.000Z` });
+  const server = await prepare("proposal_head_present", false, async (workspace, fake) => {
+    await appendAuthorEdit(workspace, edit(base, mine[0]!, 0));
+    await submit(workspace, fake);
+    await appendAuthorEdit(workspace, edit(mine[0]!, mine[1]!, 5));
+  }, revisions);
+
   const state = await load(server);
 
-  expect({ kind: state.kind, stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests })
-    .toEqual({ kind: "editor-read-only-recovery", stored: SESSION, requests: [SESSION_READ] });
+  requireEditorReady(state);
+  const rows = (await readLocalRecovery(state)).map((item) => [item.disposition, item.text]);
+  expect([state.openedProjection.body === full.body, state.openedProjection.save_state, rows.length, rows[0]?.[0], rows[0]?.[1] === mine[1]!.body])
+    .toEqual([true, "saved", 1, "retained_from_earlier_journal", true]);
 });

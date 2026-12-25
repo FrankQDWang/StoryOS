@@ -1181,8 +1181,8 @@ it("sends no Command Challenge and no Author Edit after a load for a group that 
   });
 
 // #1972: a group with no Admission never applied. The load sets its Chapter current again, as for the text of #1953,
-// and shows its text in the recovery state of today. It does not send the group again.
-it("sets its Chapter current again at a load and shows the text of a group with no Admission in the recovery state "
+// and puts its text in a new Editor Session. It does not send the group again (ADR 0158).
+it("sets its Chapter current again at a load and puts the text of a group with no Admission in a new Editor Session "
   + "when another tab set another Chapter current", async () => {
   const server = fakeServer();
   await closeDuringSaveAndSetB(server, "edit");
@@ -1192,14 +1192,14 @@ it("sets its Chapter current again at a load and shows the text of a group with 
 
   await withReload(server, heldTimers, async (root) => {
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人", editable: true,
-      save: "needs_attention", failure: "", stored: SESSION });
+      save: "saving", failure: "", stored: NEW_SESSION });
   });
   const requests = server.requests.slice(before);
   expect(requests.indexOf(query) < requests.indexOf(CHALLENGE) && requests.indexOf(CHALLENGE) < requests.indexOf(SWITCH))
     .toBe(true);
   expect({ requests: [...requests].sort(), edits: count(server, AUTHOR_EDIT), switches: server.switches,
     unexpected: server.unexpected }).toEqual({
-    requests: [...LOAD_READS, query, CHAPTER_B_READ, CHAPTER_READ, CHALLENGE, SWITCH, PROJECT_READ,
+    requests: [...LOAD_READS, query, CHAPTER_B_READ, CHAPTER_READ, CHALLENGE, SWITCH, PROJECT_READ, CHALLENGE, CREATION,
       "GET /api/v1/projects", `${CHAPTER_READ}/open-proposals`].sort(),
     edits: 1, switches: [{ chapter_id: CHAPTER, expected_current_chapter_id: CHAPTER_B,
       expected_target_revision_id: REVISION, editor_session_id: SESSION }], unexpected: [] });
@@ -1348,8 +1348,9 @@ it.each([["a reload of that tab", true], ["a new tab", false]] as const)(
 // Rows 2 and 7 of #2261: the group of the closed tab went out with no answer. The take-over asks its outcome before
 // each command, as a reload of that tab does (#1972), and sends no command for the group. The one Challenge is the
 // Challenge that a new tab asks for with its Chapter read (#1899).
-it.each([["has an unknown result", "still_unknown", "saving"], ["has no Admission", "rejected", "needs_attention"]] as
+it.each([["has an unknown result", "still_unknown", "saving"], ["has no Admission", "rejected", "saving"]] as
   const)("takes over a closed tab whose group %s, and asks its outcome first", async (_name, outcome, save) => {
+  const goesAgain = outcome === "rejected";
   const server = fakeServer();
   await closeDuringSave(server, "edit");
   sessionStorage.removeItem(ACTIVE_KEY);
@@ -1358,11 +1359,11 @@ it.each([["has an unknown result", "still_unknown", "saving"], ["has no Admissio
 
   await withReload(server, heldTimers, async (root) => {
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人", editable: true,
-      save, failure: "", stored: SESSION });
+      save, failure: "", stored: goesAgain ? NEW_SESSION : SESSION });
   });
   expect({ queries: server.requests.slice(before).filter((request) => request.startsWith(OUTCOME)),
     commands: commandsAfter(server, before), unexpected: server.unexpected }).toEqual({
-    queries: [`${OUTCOME}${server.keys[0]}`], commands: [CHALLENGE], unexpected: [] });
+    queries: [`${OUTCOME}${server.keys[0]}`], commands: goesAgain ? [CHALLENGE, CREATION] : [CHALLENGE], unexpected: [] });
 });
 
 /** The text of a closed tab of Chapter A that types "无人" and closes. */
@@ -1404,7 +1405,7 @@ it("writes nothing at a take-over when the read of the Current Chapter fails", a
 
 // Each end of a take-over: ready, transient (503), and repeat (404 \`resource_unavailable\`). The tab of Chapter A
 // closed with a group whose answer did not come, and Chapter A is current.
-it.each([["opens it", undefined, SESSION, {}], ["writes nothing when the Server is unavailable", "unavailable",
+it.each([["opens it", undefined, NEW_SESSION, { [SESSION]: "left" }], ["writes nothing when the Server is unavailable", "unavailable",
   NEW_SESSION, {}], ["marks it when the Server does not have the Session", "refused", NEW_SESSION,
   { [SESSION]: "scanned" }]] as const)("takes over a closed tab of the Current Chapter and %s",
   async (_name, failure, stored, mark) => {
@@ -1486,10 +1487,10 @@ it("opens the empty Project when a take-over does not open and the Project has n
 });
 
 // #1972 covers only a group with no known result or no Admission. A group with a known conflict keeps the Chapter that
-// the other tab set, as before. A change of ownership and a refused effect have no catch-up (ADR 0135). The text of a
-// `target_mismatch` is of a Chapter that was deleted, so it goes to local recovery, and a new Session goes on (#2606).
+// the other tab set, as before. Its text goes to local recovery, and a new Session goes on (#2606, ADR 0158).
 it.each([
-  ["a change of ownership", { conflict: "ownership_changed" }, { editable: false, save: "needs_attention", stored: SESSION }, [], []],
+  ["a change of ownership", { conflict: "ownership_changed" }, { editable: true, save: "saved", stored: NEW_SESSION },
+    ["雨夜。\n渡口。无人"], [CHALLENGE, CREATION, ACTIVITY_READ]],
   ["a refused effect", { refusal: "target_mismatch" }, { editable: true, save: "saved", stored: NEW_SESSION },
     ["雨夜。\n渡口。无人"], [CHALLENGE, CREATION, ACTIVITY_READ]],
 ] as const)("opens the Chapter that another tab set current at a load when the group of the tab has %s",
@@ -1498,11 +1499,15 @@ it.each([
     Object.assign(server.hooks, hooks);
     const { timers, fire } = manualTimers();
     await withView(server, async (root) => {
+      // The open after the answer waits at its Project read, and the page closes.
+      server.gates.project = new Promise(() => {});
       await type(root, "无人");
       await expect.poll(() => unsettled(root)).toBe("1");
       fire();
-      await expect.poll(() => shown(root).save).toBe("needs_attention");
+      await expect.poll(() => shown(root).editable).toBe(false);
+      await expect.poll(() => count(server, SESSION_READ)).toBe(1);
     }, timers);
+    delete server.gates.project;
     releaseEditorSession(SESSION);
     server.setCurrentInOtherTab(CHAPTER_B);
     const before = server.requests.length;
@@ -1552,28 +1557,22 @@ it("opens the Chapter that another tab set current at a load, and keeps the text
     switches: server.switches, unexpected: server.unexpected }).toEqual({ edits: 0, switches: [], unexpected: [] });
 });
 
-// #1972: a Set Current Chapter moves the Server base of the Session to the head of the Chapter. On a later Revision of
-// another tab, the records of the group would not bind that base, and a later load would show them as saved. So the
-// load opens the Chapter of the group at the base of its Session with no command, and each load shows the same
-// recovery state.
-it("shows the text of a group with no Admission on its Chapter at each load, with no Set Current Chapter, when another "
+// The text of a group with no Admission catches up as other text does (ADR 0107).
+it("puts the text of a group with no Admission on the later Revision when another "
   + "tab also wrote a later Revision of that Chapter and set another Chapter current", async () => {
   const server = fakeServer();
   await closeDuringSaveAndSetB(server, "edit");
   server.hooks.outcome = "rejected";
   server.writeInOtherTab();
   const before = server.requests.length;
-  for (let reload = 0; reload < 2; reload += 1) {
-    await withReload(server, heldTimers, async (root) => {
-      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人", editable: true,
-        save: "needs_attention", failure: "", stored: SESSION });
-    });
-    releaseEditorSession(SESSION);
-  }
-  const load = [...LOAD_READS, CHAPTER_B_READ, CHAPTER_READ, `${CHAPTER_READ}/open-proposals`];
-  // Only the first load asks the outcome: the answer settles the group.
-  expect({ requests: server.requests.slice(before).sort(), switches: server.switches, unexpected: server.unexpected })
-    .toEqual({ requests: [...load, ...load, `${OUTCOME}${server.keys[0]}`].sort(), switches: [], unexpected: [] });
+  await withReload(server, heldTimers, async (root) => {
+    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜，风起。\n渡口。无人", editable: true,
+      save: "saving", failure: "", stored: NEW_SESSION });
+  });
+  // The closed group does not go again.
+  expect({ commands: commandsAfter(server, before), queries: server.requests.slice(before).filter((request) => request.startsWith(OUTCOME)),
+    edits: count(server, AUTHOR_EDIT), switches: server.switches.length, unexpected: server.unexpected })
+    .toEqual({ commands: [CHALLENGE, SWITCH, CHALLENGE, CREATION], queries: [`${OUTCOME}${server.keys[0]}`], edits: 1, switches: 1, unexpected: [] });
 });
 
 it.each([

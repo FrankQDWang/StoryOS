@@ -332,18 +332,19 @@ async function openProjectWorkspace(
     }
     const back = other === undefined || other.withoutCommand ? undefined : await setChapterBack(options, project,
       other, discarded?.kind === "read" ? discarded.value : undefined).catch(() => undefined);
+    const later = other?.leavesLater ? undefined : back?.later;
     if (back !== undefined && back.later === undefined) {
       ({ project, revision } = back.read);
       reading = Promise.resolve({ kind: "read", value: back.chapter });
-    } else if (other?.withoutCommand || back?.later !== undefined) {
+    } else if (other?.withoutCommand || later !== undefined) {
       // The result of a group of the stored Session is not known, so the Session sends no command (#1972). Or another
-      // tab wrote a later Revision of the Chapter of a group with no Admission, and the command would move the base of
+      // tab wrote a later Revision of the Chapter of a group that needs a reconfirmation, and the command would move the base of
       // the Session past the group. The tab opens the Chapter of the group as its Current Chapter, as a tab that did
       // not see the Set Current Chapter of the other tab does (ADR 0107). The Project on the Server keeps
       // the Current Chapter of the other tab.
       project = { ...project, project: { ...project.project,
         open: { kind: "current_chapter", current_chapter_id: other!.chapterId } } };
-      reading = back?.later !== undefined ? Promise.resolve({ kind: "read", value: back.later })
+      reading = later !== undefined ? Promise.resolve({ kind: "read", value: later })
         : settle(readCurrentChapter(queryOptions, projectId, other!.chapterId, ownerUserId));
     } else if (keepChapter && other !== undefined) {
       // The tab keeps its Chapter, so it does not open the Chapter that another tab set current.
@@ -366,7 +367,7 @@ async function openProjectWorkspace(
       }
       throw chapter.error;
     }
-    const opened = await opening.finish(chapter.value, project, shown);
+    const opened = await opening.finish(chapter.value, project, shown, back?.later !== undefined);
     if (taken && opened.editor.kind !== "editor-ready") return await fallback(opened.editor.error);
     return { kind: "project-ready", profile, project, revision, chapter: opened.chapter, editor: opened.editor,
       ...(other?.atDecision || opened.atDecision ? { atDecision: true as const } : {}),

@@ -19,6 +19,7 @@ A Proposal that is not a Block edit, for example a Reversal Proposal, is a head 
 
 ## Consequences
 
+- 2026-12-25 (ADR 0158): no conflict and no refusal keeps 需要处理 now. The next four items tell the state before it.
 - `ownership_changed` keeps 需要处理: the present Server does not give it for a Chapter edit, because each Chapter edit expects no Proposal head.
 - The refused effects `unsupported_intent_shape` and `invalid_selection` keep 需要处理: they show a defect of the client, and a catch-up cannot correct it. `target_mismatch` keeps it only until the next open (2026-12-24).
 - 2026-12-24 (#2606): the Server gives `target_mismatch` also for a save to a Chapter that another tab deleted, and it applies no decision there. The tab then reads the tree one time at each save that the Server refuses or answers with a conflict, except the conflict of an earlier base that starts the catch-up. With no such Chapter in it, the tab opens the Project again and keeps the text in 本地恢复内容 with 所在章节已被删除, also when no Chapter is left. With the Chapter, or with no answer, 需要处理 stays, and the next open puts the text of a `target_mismatch` into 本地恢复内容 and takes input again.
