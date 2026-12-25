@@ -280,30 +280,32 @@ async fn each_failed_statement_of_a_save_gives_its_own_sqlstate_and_the_command_
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let writer = Writer::with_two_chapters(/*base*/ 0x1e90).await;
     let command = writer.admitted_edit("1ea0", 1).await;
-    let mut observed = Vec::new();
-    let mut expected = Vec::new();
     for (table, event) in WRITES {
         let settled = writer.failing(table, event, writer.settle(&command)).await;
-        observed.push((table, sqlstate_of_save(settled)));
-        expected.push((table, Some(FAILED_WRITE)));
+        assert_eq!(sqlstate_of_save(settled), Some(FAILED_WRITE), "{table}");
     }
     for column in READS_BEFORE_THE_WRITES
         .into_iter()
         .chain(READS_WITH_THE_WRITES)
     {
         let settled = with_hidden_column(&writer.admin, column, writer.settle(&command)).await;
-        observed.push((column.0, sqlstate_of_save(settled)));
-        expected.push((column.0, Some(SqlState::UNDEFINED_COLUMN)));
+        assert_eq!(
+            sqlstate_of_save(settled),
+            Some(SqlState::UNDEFINED_COLUMN),
+            "{column:?}"
+        );
     }
     for column in READS_OF_THE_SESSION {
         let settled = writer
             .hidden_after_writes(column, writer.settle(&command))
             .await;
-        observed.push((column.0, sqlstate_of_save(settled)));
-        expected.push((column.0, Some(SqlState::UNDEFINED_COLUMN)));
+        assert_eq!(
+            sqlstate_of_save(settled),
+            Some(SqlState::UNDEFINED_COLUMN),
+            "{column:?}"
+        );
     }
 
-    assert_eq!(observed, expected);
     let settled = writer.settle(&command).await.unwrap();
     assert!(settled.editor_session.is_some());
 }
@@ -318,8 +320,6 @@ async fn each_failed_statement_of_an_undo_gives_its_own_sqlstate_and_the_command
     let command = writer.edit("1ec0", 1).await;
     writer.store.apply_author_edit(&command).await.unwrap();
     let call = writer.undo_of_latest(0x1ec1).await;
-    let mut observed = Vec::new();
-    let mut expected = Vec::new();
     for (table, event) in WRITES
         .into_iter()
         .filter(|(table, _)| *table != "manuscript_blocks")
@@ -327,22 +327,22 @@ async fn each_failed_statement_of_an_undo_gives_its_own_sqlstate_and_the_command
         let undone = writer
             .failing(table, event, undo(&writer.store, &call))
             .await;
-        observed.push((table, sqlstate_of_undo(undone)));
-        expected.push((table, Some(FAILED_WRITE)));
+        assert_eq!(sqlstate_of_undo(undone), Some(FAILED_WRITE), "{table}");
     }
     for column in READS_WITH_THE_WRITES {
         let undone = with_hidden_column(&writer.admin, column, undo(&writer.store, &call)).await;
-        observed.push((column.0, sqlstate_of_undo(undone)));
-        expected.push((column.0, Some(SqlState::UNDEFINED_COLUMN)));
+        assert_eq!(
+            sqlstate_of_undo(undone),
+            Some(SqlState::UNDEFINED_COLUMN),
+            "{column:?}"
+        );
     }
     let members = ("storyos.manuscript_revision_members", "block_order");
     let undone = writer
         .hidden_after_writes(members, undo(&writer.store, &call))
         .await;
-    observed.push((members.0, sqlstate_of_undo(undone)));
-    expected.push((members.0, Some(SqlState::UNDEFINED_COLUMN)));
+    assert_eq!(sqlstate_of_undo(undone), Some(SqlState::UNDEFINED_COLUMN));
 
-    assert_eq!(observed, expected);
     let settled = undo(&writer.store, &call).await.unwrap();
     assert!(matches!(settled.outcome, TransitionOutcome::Applied(_)));
 }
@@ -430,7 +430,12 @@ async fn a_failed_read_does_not_change_the_refusal_of_a_save_that_does_not_use_i
     let mut removed = Vec::new();
     for (read, command) in reads.into_iter().zip(&commands) {
         let settled = with_hidden_column(&writer.admin, read, writer.settle(command)).await;
-        removed.push(settled.map(|settled| settled.effect));
+        removed.push(matches!(
+            settled.unwrap().effect,
+            AuthorEditSettlementEffect::Refused {
+                reason: AuthorEditRefusal::TargetMismatch
+            }
+        ));
     }
     writer
         .as_replica(&format!(
@@ -438,16 +443,7 @@ async fn a_failed_read_does_not_change_the_refusal_of_a_save_that_does_not_use_i
         ))
         .await;
 
-    assert_eq!(closed, [true, true]);
-    assert!(
-        removed.iter().all(|effect| matches!(
-            effect,
-            Ok(AuthorEditSettlementEffect::Refused {
-                reason: AuthorEditRefusal::TargetMismatch
-            })
-        )),
-        "{removed:?}"
-    );
+    assert_eq!([closed, removed], [[true, true], [true, true]]);
 }
 
 /// The Blocks of the expected Revision are not those of another head. A head that is an earlier
@@ -465,13 +461,11 @@ async fn a_save_with_a_stale_head_gives_an_earlier_revision_its_block() {
 
     let settled = writer.settle(&stale).await.unwrap();
 
-    assert!(
-        matches!(
-            settled.effect,
-            AuthorEditSettlementEffect::Conflicted { .. }
-        ),
-        "{settled:?}"
+    let conflicted = matches!(
+        settled.effect,
+        AuthorEditSettlementEffect::Conflicted { .. }
     );
+    assert!(conflicted, "{settled:?}");
     assert_eq!(writer.member_count(&head).await, 1);
 }
 
