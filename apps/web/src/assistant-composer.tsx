@@ -506,8 +506,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     else clearDraftReferences(context.scope, added.own);
     return started;
   };
-  const latestPort = useRef({ cardSend, add: picker.add, onReveal, regenerate });
-  latestPort.current = { cardSend, add: picker.add, onReveal, regenerate };
+  const latestPort = useRef({ cardSend, add: picker.add, onReveal, onLeave, regenerate });
+  latestPort.current = { cardSend, add: picker.add, onReveal, onLeave, regenerate };
   // The first Chapter of a Project, or the last one, changes the view, and the author can type in the field of the earlier one.
   const [typedBefore] = useState(() => document.activeElement?.matches('textarea[name="assistant-message"]') === true);
   const focusField = useRef(typedBefore);
@@ -549,7 +549,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     const back = taken.current;
     const stored = readRunControl(scope);
     if (back !== undefined) {
-      if (onLeave?.() === true && !("regenerate" in back)) {
+      if (latestPort.current.onLeave?.() === true && !("regenerate" in back)) {
         keepCardText(scope, back.draft, { edit: false, skills: back.skills, moved: true });
       }
     } else if (stored?.kind === "guidance" && stored.card === true && stored.resend === true) {

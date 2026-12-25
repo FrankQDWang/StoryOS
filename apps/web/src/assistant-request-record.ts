@@ -246,7 +246,7 @@ export interface AssistantRequestRecord {
   setStatus(status: string): void;
   /**
    * Ends the follow, the Command Challenge wait, and each answer that is in progress. The end is final. Gives true when
-   * a sent or held message has no command yet: none goes after the end.
+   * a sent or held message has no command yet: none goes after the end. The next call gives false.
    */
   close(): boolean;
 }
@@ -1444,7 +1444,10 @@ export function createAssistantRequestRecord({
       if (pageModules?.size === 0) openModules.delete(storage);
       page.removeEventListener("pagehide", hide);
       page.removeEventListener("pageshow", show);
-      return commandWaits || held !== undefined;
+      const waits = commandWaits || held !== undefined;
+      commandWaits = false;
+      held = undefined;
+      return waits;
     },
   };
 }
