@@ -22,7 +22,7 @@ use crate::chapter_capture_schedule::{chapter_due_at, write_due};
 use crate::editor_session::{SessionReads, session_reads};
 use crate::manuscript_block::{
     blocks_from_stored_payload, copy_revision_members, display_body_from_stored,
-    load_revision_member_ids, persist_revision_members_from_blocks, stored_block_id,
+    load_revision_member_ids, persist_revision_members_from_blocks, stored_block_ids,
     upgrade_and_copy_revision_members,
 };
 use crate::passage_index_work::{MarkedChapters, mark_passage_index_work};
@@ -321,9 +321,14 @@ async fn write_authority(
             .await
     };
     // The command wrote the members of its Blocks, so it does not read them back.
+    let written_ids = match &write.members {
+        RevisionMembers::CopyFrom(_) => None,
+        RevisionMembers::Blocks(blocks) => stored_block_ids(blocks),
+    };
     let member_ids = async {
-        match &write.members {
-            RevisionMembers::CopyFrom(_) => {
+        match written_ids {
+            Some(ids) => Ok(ids),
+            None => {
                 load_revision_member_ids(
                     client,
                     owner_user_id,
@@ -333,10 +338,6 @@ async fn write_authority(
                 )
                 .await
             }
-            RevisionMembers::Blocks(blocks) => Ok(blocks
-                .iter()
-                .map(|block| stored_block_id(&block.manuscript_block_id))
-                .collect()),
         }
     };
     let read_session = || session_reads(client, scope, &write.editor_session_id);

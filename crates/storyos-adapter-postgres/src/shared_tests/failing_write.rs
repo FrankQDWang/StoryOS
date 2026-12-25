@@ -16,13 +16,10 @@ pub(crate) async fn with_failing_write<T>(
     when: &str,
     body: impl Future<Output = T>,
 ) -> T {
-    let trigger = Trigger {
-        name: "storyos_issue_2065_fail",
-        event: &format!("BEFORE {event} ON {table}"),
-        when,
-        action: "RAISE EXCEPTION 'storyos_issue_2065_fail' USING ERRCODE = 'check_violation';",
-    };
-    trigger.during(admin, body).await
+    let event = format!("BEFORE {event} ON {table}");
+    let action = "RAISE EXCEPTION 'storyos_issue_2065_fail' USING ERRCODE = 'check_violation';";
+    let trigger = ["storyos_issue_2065_fail", &event, when, action];
+    with_trigger(admin, trigger, body).await
 }
 
 /// Runs `body` while each update of a row of `table` for which `when` is true changes no row.
@@ -32,13 +29,9 @@ pub(crate) async fn with_skipped_update<T>(
     when: &str,
     body: impl Future<Output = T>,
 ) -> T {
-    let trigger = Trigger {
-        name: "storyos_skip_update",
-        event: &format!("BEFORE UPDATE ON {table}"),
-        when,
-        action: "RETURN NULL;",
-    };
-    trigger.during(admin, body).await
+    let event = format!("BEFORE UPDATE ON {table}");
+    let trigger = ["storyos_skip_update", &event, when, "RETURN NULL;"];
+    with_trigger(admin, trigger, body).await
 }
 
 /// Runs `body` while each insert into `storyos.project_snapshots` for which `when` is true hides the
@@ -50,15 +43,10 @@ pub(crate) async fn with_column_hidden_after_the_snapshot<T>(
     when: &str,
     body: impl Future<Output = T>,
 ) -> T {
-    let trigger = Trigger {
-        name: "storyos_hide_column",
-        event: "AFTER INSERT ON storyos.project_snapshots",
-        when,
-        action: &format!(
-            "ALTER TABLE {table} RENAME COLUMN {column} TO storyos_hidden; RETURN NULL;"
-        ),
-    };
-    trigger.during(admin, body).await
+    let event = "AFTER INSERT ON storyos.project_snapshots";
+    let action =
+        format!("ALTER TABLE {table} RENAME COLUMN {column} TO storyos_hidden; RETURN NULL;");
+    with_trigger(admin, ["storyos_hide_column", event, when, &action], body).await
 }
 
 /// Runs `body` while the column `column` of `table` has another name, so each statement that names
@@ -78,39 +66,28 @@ pub(crate) async fn with_hidden_column<T>(
     result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-/// A trigger of a test, with a function of the same name.
-struct Trigger<'a> {
-    name: &'a str,
-    event: &'a str,
-    when: &'a str,
-    action: &'a str,
-}
-
-impl Trigger<'_> {
-    /// Runs `body` while the trigger exists. A panic of `body` also removes it.
-    async fn during<T>(&self, admin: &Client, body: impl Future<Output = T>) -> T {
-        let Self {
-            name,
-            event,
-            when,
-            action,
-        } = self;
-        // The drop of the function also drops its trigger.
-        let remove = format!("DROP FUNCTION IF EXISTS public.{name}() CASCADE");
-        admin
-            .batch_execute(&format!(
-                "{remove};
-                 CREATE FUNCTION public.{name}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
-                 AS $$ BEGIN {action} END $$;
-                 CREATE TRIGGER {name} {event}
-                 FOR EACH ROW WHEN ({when}) EXECUTE FUNCTION public.{name}();"
-            ))
-            .await
-            .unwrap();
-        let result = caught(body).await;
-        admin.batch_execute(&remove).await.unwrap();
-        result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-    }
+/// Runs `body` while a trigger exists, with a function of the same name. A panic of `body` also
+/// removes it.
+async fn with_trigger<T>(
+    admin: &Client,
+    [name, event, when, action]: [&str; 4],
+    body: impl Future<Output = T>,
+) -> T {
+    // The drop of the function also drops its trigger.
+    let remove = format!("DROP FUNCTION IF EXISTS public.{name}() CASCADE");
+    admin
+        .batch_execute(&format!(
+            "{remove};
+             CREATE FUNCTION public.{name}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+             AS $$ BEGIN {action} END $$;
+             CREATE TRIGGER {name} {event}
+             FOR EACH ROW WHEN ({when}) EXECUTE FUNCTION public.{name}();"
+        ))
+        .await
+        .unwrap();
+    let result = caught(body).await;
+    admin.batch_execute(&remove).await.unwrap();
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 /// The output of `body`, or its panic. The box keeps the future of a nested use small on the stack.

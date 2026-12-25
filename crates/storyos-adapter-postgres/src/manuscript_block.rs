@@ -97,9 +97,14 @@ pub(crate) async fn load_revision_member_ids(
     Ok(rows.iter().map(|row| row.get::<_, String>(0)).collect())
 }
 
-/// The Block identity `id` as the database gives it back.
-pub(crate) fn stored_block_id(id: &str) -> String {
-    Uuid::parse_str(id).map_or_else(|_| id.to_owned(), |id| id.to_string())
+/// The identities of `blocks` as the database gives them back. `None` when one has a spelling that
+/// only the database reads.
+pub(crate) fn stored_block_ids(blocks: &[ManuscriptBlock]) -> Option<Vec<String>> {
+    let stored = |id| Uuid::parse_str(id).ok().map(|id| id.to_string());
+    blocks
+        .iter()
+        .map(|block| stored(&block.manuscript_block_id))
+        .collect()
 }
 
 pub(crate) fn blocks_from_stored_payload(body: &str, ids: &[String]) -> Vec<ManuscriptBlock> {

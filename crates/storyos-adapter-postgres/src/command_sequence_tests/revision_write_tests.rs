@@ -18,6 +18,7 @@ use crate::author_edit::{
 };
 use crate::command_sequence::settle_admitted_command;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_secondary_operation::chapter_blocks;
 use crate::shared_tests::command_sequence_support::{CommandCall, stores, two_chapter_writer};
 use crate::shared_tests::command_sequence_undo::{
     issued_undo, latest_forward, session_chapter_head, undo,
@@ -126,25 +127,29 @@ impl Writer {
 
     /// The condition of a trigger for the rows of the Project.
     fn of_project(&self) -> String {
-        format!(
-            "NEW.project_id = '{}'::uuid",
-            self.scope.project_id.as_ref()
-        )
+        let project_id = self.scope.project_id.as_ref();
+        format!("NEW.project_id = '{project_id}'::uuid")
     }
 
-    /// The result of `work` while each `event` on `table` in the Project fails.
-    async fn failing<T>(&self, table: &str, event: &str, work: impl Future<Output = T>) -> T {
-        let table = format!("storyos.{table}");
-        with_failing_write(&self.admin, &table, event, &self.of_project(), work).await
-    }
-
-    /// The result of `work` while no read after the writes of its command can use `column`.
-    async fn hidden_after_writes<T>(
-        &self,
-        column: (&str, &str),
-        work: impl Future<Output = T>,
-    ) -> T {
-        with_column_hidden_after_the_snapshot(&self.admin, column, &self.of_project(), work).await
+    /// The result of `work` while `fault` fails in the Project.
+    async fn failing<T>(&self, fault: Fault, work: impl Future<Output = T>) -> T {
+        let (admin, when) = (&self.admin, &self.of_project());
+        let stored = |table| format!("storyos.{table}");
+        match fault {
+            Fault::Insert(table) => {
+                with_failing_write(admin, &stored(table), "INSERT", when, work).await
+            }
+            Fault::Update(table) => {
+                with_failing_write(admin, &stored(table), "UPDATE", when, work).await
+            }
+            Fault::Read(table, column) => {
+                with_hidden_column(admin, (&stored(table), column), work).await
+            }
+            Fault::LateRead(table, column) => {
+                with_column_hidden_after_the_snapshot(admin, (&stored(table), column), when, work)
+                    .await
+            }
+        }
     }
 
     /// Runs `sql` with no trigger and no foreign key.
@@ -227,48 +232,62 @@ async fn a_save_waits_13_times_and_its_author_undo_15_times_on_a_warm_connection
     assert_eq!([saved, undone], [(40, 13), (34, 15)]);
 }
 
-/// Each write of the two groups of a save, in the order of the statements. The mark of the passage
-/// index writes a row only with an Embedding Registration, so its case is in
-/// [`READS_WITH_THE_WRITES`].
-const WRITES: [(&str, &str); 16] = [
-    ("domain_receipts", "INSERT"),
-    ("author_command_admission_settlements", "INSERT"),
-    ("authoritative_payloads", "INSERT"),
-    ("authoritative_revisions", "INSERT"),
-    ("manuscript_blocks", "INSERT"),
-    ("manuscript_revision_members", "INSERT"),
-    ("authoritative_revision_envelopes", "INSERT"),
-    ("authoritative_heads", "UPDATE"),
-    ("memory_work_schedules", "INSERT"),
-    ("authoritative_commits", "INSERT"),
-    ("author_action_entries", "INSERT"),
-    ("project_activity_events", "INSERT"),
-    ("editor_session_base_snapshots", "UPDATE"),
-    ("replay_generations", "INSERT"),
-    ("replay_floors", "INSERT"),
-    ("project_snapshots", "INSERT"),
+/// A statement that fails: a write of a table, a read of a column, or a read of a column after the
+/// writes of the command.
+#[derive(Clone, Copy, Debug)]
+enum Fault {
+    Insert(&'static str),
+    Update(&'static str),
+    Read(&'static str, &'static str),
+    LateRead(&'static str, &'static str),
+}
+
+impl Fault {
+    fn sqlstate(self) -> Option<SqlState> {
+        Some(match self {
+            Self::Insert(_) | Self::Update(_) => FAILED_WRITE,
+            Self::Read(..) | Self::LateRead(..) => SqlState::UNDEFINED_COLUMN,
+        })
+    }
+}
+
+/// The reads of a settlement before its writes, in the order of the statements: the Project and the
+/// state of the Admission; the head, the open candidates, and the Blocks.
+const READS: [Fault; 5] = [
+    Fault::Read("projects", "tree_revision"),
+    Fault::Read("author_command_admissions", "challenge_expires_at"),
+    Fault::Read("chapter_removal_decisions", "chapter_id"),
+    Fault::Read("proposal_operations", "candidate_text"),
+    Fault::Read("manuscript_revision_members", "block_order"),
 ];
 
-/// A column of each read of a settlement before its writes, in the order of the statements: the
-/// Project and the state of the Admission; the head, the open candidates, and the Blocks.
-const READS_BEFORE_THE_WRITES: [(&str, &str); 5] = [
-    ("storyos.projects", "tree_revision"),
-    ("storyos.author_command_admissions", "challenge_expires_at"),
-    ("storyos.chapter_removal_decisions", "chapter_id"),
-    ("storyos.proposal_operations", "candidate_text"),
-    ("storyos.manuscript_revision_members", "block_order"),
+/// The statements of the two groups of a save, in their order. The mark of the passage index writes
+/// a row only with an Embedding Registration, so its case hides a column.
+const WRITES: [Fault; 18] = [
+    Fault::Insert("domain_receipts"),
+    Fault::Insert("author_command_admission_settlements"),
+    Fault::Insert("authoritative_payloads"),
+    Fault::Insert("authoritative_revisions"),
+    Fault::Insert("manuscript_blocks"),
+    Fault::Insert("manuscript_revision_members"),
+    Fault::Insert("authoritative_revision_envelopes"),
+    Fault::Update("authoritative_heads"),
+    Fault::Read("passage_index_work", "mark_generation"),
+    Fault::Read("memory_captures", "started_at"),
+    Fault::Insert("memory_work_schedules"),
+    Fault::Insert("authoritative_commits"),
+    Fault::Insert("author_action_entries"),
+    Fault::Insert("project_activity_events"),
+    Fault::Update("editor_session_base_snapshots"),
+    Fault::Insert("replay_generations"),
+    Fault::Insert("replay_floors"),
+    Fault::Insert("project_snapshots"),
 ];
 
-/// A column of the mark of the passage index and of the read of the last capture.
-const READS_WITH_THE_WRITES: [(&str, &str); 2] = [
-    ("storyos.passage_index_work", "mark_generation"),
-    ("storyos.memory_captures", "started_at"),
-];
-
-/// A column of the read of the Editor Session and of the Author Undo Frontier.
-const READS_OF_THE_SESSION: [(&str, &str); 2] = [
-    ("storyos.editor_sessions", "opened_at"),
-    ("storyos.author_command_admissions", "chapter_object_id"),
+/// The Editor Session and the Author Undo Frontier.
+const SESSION: [Fault; 2] = [
+    Fault::LateRead("editor_sessions", "opened_at"),
+    Fault::LateRead("author_command_admissions", "chapter_object_id"),
 ];
 
 /// Each command of a case is the same one: a failed settlement of an admitted save and a failed
@@ -280,30 +299,9 @@ async fn each_failed_statement_of_a_save_gives_its_own_sqlstate_and_the_command_
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let writer = Writer::with_two_chapters(/*base*/ 0x1e90).await;
     let command = writer.admitted_edit("1ea0", 1).await;
-    for (table, event) in WRITES {
-        let settled = writer.failing(table, event, writer.settle(&command)).await;
-        assert_eq!(sqlstate_of_save(settled), Some(FAILED_WRITE), "{table}");
-    }
-    for column in READS_BEFORE_THE_WRITES
-        .into_iter()
-        .chain(READS_WITH_THE_WRITES)
-    {
-        let settled = with_hidden_column(&writer.admin, column, writer.settle(&command)).await;
-        assert_eq!(
-            sqlstate_of_save(settled),
-            Some(SqlState::UNDEFINED_COLUMN),
-            "{column:?}"
-        );
-    }
-    for column in READS_OF_THE_SESSION {
-        let settled = writer
-            .hidden_after_writes(column, writer.settle(&command))
-            .await;
-        assert_eq!(
-            sqlstate_of_save(settled),
-            Some(SqlState::UNDEFINED_COLUMN),
-            "{column:?}"
-        );
+    for fault in READS.into_iter().chain(WRITES).chain(SESSION) {
+        let settled = writer.failing(fault, writer.settle(&command)).await;
+        assert_eq!(sqlstate_of_save(settled), fault.sqlstate(), "{fault:?}");
     }
 
     let settled = writer.settle(&command).await.unwrap();
@@ -320,28 +318,14 @@ async fn each_failed_statement_of_an_undo_gives_its_own_sqlstate_and_the_command
     let command = writer.edit("1ec0", 1).await;
     writer.store.apply_author_edit(&command).await.unwrap();
     let call = writer.undo_of_latest(0x1ec1).await;
-    for (table, event) in WRITES
+    let members = Fault::LateRead("manuscript_revision_members", "block_order");
+    let writes = WRITES
         .into_iter()
-        .filter(|(table, _)| *table != "manuscript_blocks")
-    {
-        let undone = writer
-            .failing(table, event, undo(&writer.store, &call))
-            .await;
-        assert_eq!(sqlstate_of_undo(undone), Some(FAILED_WRITE), "{table}");
+        .filter(|fault| !matches!(fault, Fault::Insert("manuscript_blocks")));
+    for fault in writes.chain([members]) {
+        let undone = writer.failing(fault, undo(&writer.store, &call)).await;
+        assert_eq!(sqlstate_of_undo(undone), fault.sqlstate(), "{fault:?}");
     }
-    for column in READS_WITH_THE_WRITES {
-        let undone = with_hidden_column(&writer.admin, column, undo(&writer.store, &call)).await;
-        assert_eq!(
-            sqlstate_of_undo(undone),
-            Some(SqlState::UNDEFINED_COLUMN),
-            "{column:?}"
-        );
-    }
-    let members = ("storyos.manuscript_revision_members", "block_order");
-    let undone = writer
-        .hidden_after_writes(members, undo(&writer.store, &call))
-        .await;
-    assert_eq!(sqlstate_of_undo(undone), Some(SqlState::UNDEFINED_COLUMN));
 
     let settled = undo(&writer.store, &call).await.unwrap();
     assert!(matches!(settled.outcome, TransitionOutcome::Applied(_)));
@@ -360,9 +344,8 @@ async fn a_row_that_did_not_move_comes_before_the_error_of_a_later_statement() {
         &writer.admin,
         "storyos.authoritative_heads",
         &when,
-        with_hidden_column(
-            &writer.admin,
-            ("storyos.memory_captures", "started_at"),
+        writer.failing(
+            Fault::Read("memory_captures", "started_at"),
             writer.settle(&command),
         ),
     )
@@ -371,7 +354,7 @@ async fn a_row_that_did_not_move_comes_before_the_error_of_a_later_statement() {
         &writer.admin,
         "storyos.editor_session_base_snapshots",
         &when,
-        writer.failing("project_snapshots", "INSERT", writer.settle(&command)),
+        writer.failing(Fault::Insert("project_snapshots"), writer.settle(&command)),
     )
     .await;
 
@@ -403,15 +386,12 @@ async fn a_failed_read_does_not_change_the_refusal_of_a_save_that_does_not_use_i
             ))
             .await;
     };
-    let reads = [
-        ("storyos.proposal_operations", "candidate_text"),
-        ("storyos.manuscript_revision_members", "block_order"),
-    ];
+    let [.., candidates, members] = READS;
 
     set_head(&Uuid::now_v7().to_string()).await;
     let mut closed = Vec::new();
-    for read in reads {
-        let settled = with_hidden_column(&writer.admin, read, writer.settle(&commands[0])).await;
+    for read in [candidates, members] {
+        let settled = writer.failing(read, writer.settle(&commands[0])).await;
         closed.push(matches!(settled, Err(AuthorEditError::BindingConflict)));
     }
     set_head(&head).await;
@@ -428,8 +408,8 @@ async fn a_failed_read_does_not_change_the_refusal_of_a_save_that_does_not_use_i
         ))
         .await;
     let mut removed = Vec::new();
-    for (read, command) in reads.into_iter().zip(&commands) {
-        let settled = with_hidden_column(&writer.admin, read, writer.settle(command)).await;
+    for (read, command) in [candidates, members].into_iter().zip(&commands) {
+        let settled = writer.failing(read, writer.settle(command)).await;
         removed.push(matches!(
             settled.unwrap().effect,
             AuthorEditSettlementEffect::Refused {
@@ -485,8 +465,7 @@ async fn an_undo_to_an_earlier_revision_with_no_block_gives_it_one() {
 
     let failed = writer
         .failing(
-            "authoritative_revision_envelopes",
-            "INSERT",
+            Fault::Insert("authoritative_revision_envelopes"),
             undo(&writer.store, &call),
         )
         .await;
@@ -504,37 +483,70 @@ async fn an_undo_to_an_earlier_revision_with_no_block_gives_it_one() {
     );
 }
 
-/// The payload keeps the Block identity of the request, and the members have its stored form. An
-/// identity in uppercase makes the two different, so the Chapter has no Blocks that a read can give:
-/// the save fails, and it writes no Revision.
+/// The spellings of an identity that are not its stored form. Rust does not read the last two.
+fn other_spellings(id: Uuid) -> [String; 3] {
+    let digits = id.simple().to_string();
+    let (eight, more) = digits.split_at(8);
+    [
+        id.to_string().to_uppercase(),
+        format!("{eight}-{}-{}-{}", &more[..8], &more[8..16], &more[16..]),
+        format!("{{{digits}}}"),
+    ]
+}
+
+/// The payload keeps the Block identity of the request, and the members have its stored form. When
+/// the two are different, the Chapter has no Blocks that a read can give: the save fails, and it
+/// writes no Revision. A Chapter of one plain text has its identity only in the members, so its save
+/// gives the stored form.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_save_with_an_uppercase_block_identity_writes_no_revision() {
+async fn a_save_uses_the_stored_form_of_a_block_identity_with_another_spelling() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let writer = Writer::with_two_chapters(/*base*/ 0x2020).await;
-    let head = writer.head().await;
-    let edit = writer.named_edit(&head, "2030", 1);
-    let command = adjusted_edit_command(&writer.store, &writer.scope, edit, |command| {
-        let unit = &mut command.author_edit_units[0];
-        let AuthorEditPrimitive::ReplaceBlockSelection {
-            manuscript_block_id,
-            ..
-        } = &unit.normalized_primitives[0]
-        else {
-            panic!("the edit must name a Block");
-        };
-        unit.normalized_primitives = vec![AuthorEditPrimitive::SplitBlock {
-            manuscript_block_id: manuscript_block_id.clone(),
+    let id = Uuid::now_v7();
+    // Puts a new empty Block after the first one, or in its place.
+    let save = async |suffix: &str, sequence, new: &String, in_place| {
+        let head = writer.head().await;
+        let blocks = chapter_blocks(&writer.store, &writer.scope, &writer.chapter_id).await;
+        let first = &blocks[0].0;
+        let mut primitives = vec![AuthorEditPrimitive::SplitBlock {
+            manuscript_block_id: first.clone(),
             offset: 0,
-            new_manuscript_block_id: Uuid::now_v7().to_string().to_uppercase(),
+            new_manuscript_block_id: new.clone(),
         }];
-    })
-    .await;
-
-    let saved = writer.store.apply_author_edit(&command).await;
-
-    assert_eq!(sqlstate_of_save(saved), Some(SqlState::UNIQUE_VIOLATION));
+        if in_place {
+            primitives.push(AuthorEditPrimitive::MoveBlock {
+                manuscript_block_id: new.clone(),
+                to_index: 0,
+            });
+            primitives.push(AuthorEditPrimitive::JoinBlocks {
+                left_manuscript_block_id: new.clone(),
+                right_manuscript_block_id: first.clone(),
+            });
+        }
+        let edit = writer.named_edit(&head, suffix, sequence);
+        let command = adjusted_edit_command(&writer.store, &writer.scope, edit, |command| {
+            command.author_edit_units[0].normalized_primitives = primitives;
+        });
+        writer.store.apply_author_edit(&command.await).await
+    };
+    let head = writer.head().await;
+    let spellings = other_spellings(id);
+    for (suffix, spelling) in ["2030", "2031", "2032"].into_iter().zip(&spellings) {
+        let saved = save(suffix, 1, spelling, /*in_place*/ false).await;
+        assert_eq!(sqlstate_of_save(saved), Some(SqlState::UNIQUE_VIOLATION));
+    }
     assert_eq!(writer.head().await, head);
+
+    let saved = save("2033", 1, &spellings[1], /*in_place*/ true)
+        .await
+        .unwrap();
+    let session = saved.editor_session.unwrap().base_snapshot.blocks;
+    let AuthorEditSettlementEffect::AuthoritativeApplied { blocks, .. } = saved.effect else {
+        panic!("the save must apply");
+    };
+    let answered = [session, blocks].map(|blocks| blocks[0].manuscript_block_id.clone());
+    assert_eq!(answered, [id.to_string(), id.to_string()]);
 }
 
 fn sqlstate_of_save(saved: Result<AuthorEditSettlement, AuthorEditError>) -> Option<SqlState> {
