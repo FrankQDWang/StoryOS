@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { getProjectAssistance, listSkills } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -198,8 +198,9 @@ export function WritingAssistantPanel({
   openedProposal.current = onOpenedProposal;
   // The reads after a refused send, with the context of this render. `readAssistance` is below.
   const refusedSend = useRef<(error: unknown, cause: "skills" | "command") => Promise<void>>(async () => {});
-  // The request record of the Project and each check of its answers (one instance for each open Project).
-  const requests = useMemo(() => context === undefined ? undefined : createAssistantRequestRecord({
+  // The request record of the Project and each check of its answers (one instance for each open Project). The panel has
+  // a key of its Project.
+  const [requests] = useState(() => context === undefined ? undefined : createAssistantRequestRecord({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
     timers: PAGE_TIMERS, challengeTimers, page: globalThis, onAnswer: answers.give,
     onOpenedProposal: (locator, state) => openedProposal.current?.(locator, state),
@@ -212,7 +213,7 @@ export function WritingAssistantPanel({
     clearDraft: (keys) => clearDraftReferences(context.scope, keys),
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
-  }), [context?.scope.owner_user_id, context?.scope.project_id]);
+  }));
   const { reference, shownSend, run, textGrew, answer, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
     branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
@@ -360,12 +361,7 @@ export function WritingAssistantPanel({
     reads.length = 0;
   };
   useEffect(() => {
-    setModel(undefined);
-    if (context === undefined) {
-      setAvailability("unavailable");
-      return;
-    }
-    setKeptEffort(readKeptEffort(context.scope));
+    if (context === undefined) return;
     const read = startRead();
     void (context.reads?.take("assistance") ?? readFirstAssistance({
       baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,

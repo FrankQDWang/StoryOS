@@ -484,7 +484,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const offered = !takesSkill || skills === undefined || picker.selected.length >= SKILL_SELECTION_LIMIT ? []
     : skills.filter((skill) => !picker.selected.some((selected) => selected.name === skill.reference.name));
   const cardCanSend = canSendWith(1);
-  const offeredKey = offered.map((skill) => skill.reference.name).join("\n");
+  const offeredKey = offered.map((skill) => `${skill.reference.name} ${skill.reference.package_digest}`).join("\n");
   const scope = context?.scope;
   useLayoutEffect(() => {
     if (scope === undefined) return;
