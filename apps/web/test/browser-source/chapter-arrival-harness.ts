@@ -1114,6 +1114,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     return root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
   };
   await expect.poll(() => root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_C}"]`)).not.toBeNull();
+  const saveState = () => root.querySelector("[data-save-state]")?.getAttribute("data-save-state");
   const failure = () => root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure");
   await expect.poll(() => {
     const now = manuscriptIsEditable(manuscriptEditor(root, window));
@@ -1122,7 +1123,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     const opened = loaded.state.kind === "project-ready" ? loaded.state.editor : undefined;
     const error = opened?.kind === "editor-read-only-recovery" ? opened.error : undefined;
     // A `DOMException`, for example of the Journal, has no stack.
-    return { editable: now, failure: failure(), editor: opened?.kind, error: String(error),
+    return { editable: now, save: saveState(), failure: failure(), editor: opened?.kind, error: String(error),
       status: (error as { status?: number } | undefined)?.status, stack: (error as Error | undefined)?.stack };
   }).toBe(editable);
   const editor = () => manuscriptEditor(root, window);
@@ -1195,7 +1196,6 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
       text: element.querySelector("[data-arrival-notice-text]")?.textContent,
       underTitle: element.previousElementSibling?.matches(".editor-panel h2") === true };
   };
-  const saveState = () => root.querySelector("[data-save-state]")?.getAttribute("data-save-state");
   /** The sentence of the Activity status. */
   const activity = () => root.querySelector("[data-activity-resync]")?.textContent;
   /** The text of the save state in the footer of the editor. */

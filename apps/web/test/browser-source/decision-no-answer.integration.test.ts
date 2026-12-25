@@ -174,11 +174,13 @@ it.each(["accept", "reject"] as const)("shows the retry of %s after a lost conne
   const { server } = workspace;
   let loses = true;
   reroute(server, ROUTES[control], (before, init) => loses ? lostAnswer() : before(init));
-  shortLimits();
+  const started = shortLimits();
   server.silent = (name) => name === PROJECT_READ;
   await click(`[data-proposal-${control}]`);
   await expect.poll(() => sends(workspace, PROJECT_READ)).toBe(2);
   await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
+  // The limit of a send of the page also ends the reopen: the Challenge, the two sends, and the reopen.
+  expect(started).toEqual(Array.from({ length: 4 }, () => DECISION_SEND_LIMIT_MS));
   // The open that ended changes nothing later, and the retry does its work.
   server.silent = undefined;
   loses = false;
