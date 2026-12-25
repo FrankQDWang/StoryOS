@@ -4,21 +4,31 @@
 use std::sync::{Arc, Mutex};
 
 use storyos_application::{
-    ApplyAuthorEditCommand, AuthorEditError, AuthorEditSettlement, EditorSessionId,
-    ProjectCommandError, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
+    ApplyAuthorEditCommand, AuthorEditError, AuthorEditSettlement, AuthorEditSettlementEffect,
+    EditorSessionId, ProjectCommandError, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
+    UndoLatestAuthorActionSettlement,
 };
-use storyos_core::TransitionOutcome;
+use storyos_core::{AuthorEditPrimitive, AuthorEditRefusal, TransitionOutcome};
 use tokio_postgres::error::SqlState;
+use uuid::Uuid;
 
 use crate::PostgresProjectReader;
-use crate::author_edit::AuthorEditFault;
+use crate::author_edit::{
+    AuthorEdit, AuthorEditFailure, AuthorEditFault, author_edit_envelope, author_edit_settlement,
+};
+use crate::command_sequence::settle_admitted_command;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{CommandCall, stores, two_chapter_writer};
 use crate::shared_tests::command_sequence_undo::{
     issued_undo, latest_forward, session_chapter_head, undo,
 };
-use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
-use crate::shared_tests::failing_write::{FAILED_WRITE, sqlstate, with_failing_write};
+use crate::shared_tests::create_volume_authority::{
+    NamedEdit, adjusted_edit_command, named_edit_command,
+};
+use crate::shared_tests::failing_write::{
+    FAILED_WRITE, sqlstate, with_column_hidden_after_the_snapshot, with_failing_write,
+    with_hidden_column, with_skipped_update,
+};
 use crate::shared_tests::message_counting_proxy::{SentMessages, message_counting_proxy};
 use crate::statement_cache::Client;
 use crate::statement_cache::waits::counted;
@@ -56,18 +66,23 @@ impl Writer {
         session_chapter_head(&self.admin, &self.editor_session_id).await
     }
 
-    /// The command of an edit with the ids of `suffix`, which puts `x` before the text.
-    async fn edit(&self, suffix: &str, sequence: u64) -> ApplyAuthorEditCommand {
-        let head = self.head().await;
-        let edit = NamedEdit {
+    /// An edit with the ids of `suffix`, which puts `x` before the text of the Revision `head`.
+    fn named_edit<'a>(&'a self, head: &'a str, suffix: &'a str, sequence: u64) -> NamedEdit<'a> {
+        NamedEdit {
             editor_session_id: &self.editor_session_id,
             chapter_id: &self.chapter_id,
-            expected_revision_id: &head,
+            expected_revision_id: head,
             suffix,
             local_intent_sequence: sequence,
             text: "x",
             proposal_target: None,
-        };
+        }
+    }
+
+    /// The command of [`Self::named_edit`] on the present head.
+    async fn edit(&self, suffix: &str, sequence: u64) -> ApplyAuthorEditCommand {
+        let head = self.head().await;
+        let edit = self.named_edit(&head, suffix, sequence);
         named_edit_command(&self.store, &self.scope, edit).await
     }
 
@@ -82,13 +97,20 @@ impl Writer {
         command
     }
 
+    /// The settle step of `apply_author_edit`.
     async fn settle(
         &self,
         command: &ApplyAuthorEditCommand,
     ) -> Result<AuthorEditSettlement, AuthorEditError> {
-        self.store
-            .complete_admitted_author_edit(command, AuthorEditFault::None)
-            .await
+        let edit = AuthorEdit::new(command, AuthorEditFault::None);
+        Box::pin(settle_admitted_command(
+            &self.store,
+            &author_edit_envelope(command),
+            &edit,
+        ))
+        .await
+        .map_err(|AuthorEditFailure(error)| error)
+        .and_then(author_edit_settlement)
     }
 
     async fn undo_of_latest(&self, suffix: u16) -> CommandCall<UndoLatestAuthorActionInput> {
@@ -102,13 +124,62 @@ impl Writer {
         issued_undo(&self.store, &self.scope, suffix, input).await
     }
 
-    /// The result of `work` while each `event` on `table` in the Project fails.
-    async fn failing<T>(&self, table: &str, event: &str, work: impl Future<Output = T>) -> T {
-        let when = format!(
+    /// The condition of a trigger for the rows of the Project.
+    fn of_project(&self) -> String {
+        format!(
             "NEW.project_id = '{}'::uuid",
             self.scope.project_id.as_ref()
-        );
-        with_failing_write(&self.admin, &format!("storyos.{table}"), event, &when, work).await
+        )
+    }
+
+    /// The result of `work` while each `event` on `table` in the Project fails.
+    async fn failing<T>(&self, table: &str, event: &str, work: impl Future<Output = T>) -> T {
+        let table = format!("storyos.{table}");
+        with_failing_write(&self.admin, &table, event, &self.of_project(), work).await
+    }
+
+    /// The result of `work` while no read after the writes of its command can use `column`.
+    async fn hidden_after_writes<T>(
+        &self,
+        column: (&str, &str),
+        work: impl Future<Output = T>,
+    ) -> T {
+        with_column_hidden_after_the_snapshot(&self.admin, column, &self.of_project(), work).await
+    }
+
+    /// Runs `sql` with no trigger and no foreign key.
+    async fn as_replica(&self, sql: &str) {
+        self.admin
+            .batch_execute(&format!(
+                "BEGIN; SET LOCAL session_replication_role = replica; {sql}; COMMIT"
+            ))
+            .await
+            .unwrap();
+    }
+
+    /// Gives `revision_id` the form of an earlier Revision: one plain text and no Block.
+    async fn make_earlier_revision(&self, revision_id: &str) {
+        self.as_replica(&format!(
+            "UPDATE storyos.authoritative_payloads AS payload
+                SET canonical_bytes = convert_to('An earlier text', 'UTF8')
+               FROM storyos.authoritative_revisions AS revision
+              WHERE revision.payload_id = payload.payload_id
+                AND revision.revision_id = '{revision_id}';
+             DELETE FROM storyos.manuscript_revision_members WHERE revision_id = '{revision_id}'"
+        ))
+        .await;
+    }
+
+    async fn member_count(&self, revision_id: &str) -> i64 {
+        self.admin
+            .query_one(
+                "SELECT count(*) FROM storyos.manuscript_revision_members
+                  WHERE revision_id = $1::text::uuid",
+                &[&revision_id],
+            )
+            .await
+            .unwrap()
+            .get(/*idx*/ 0)
     }
 
     /// The round trips and the waits of `work` alone.
@@ -153,10 +224,12 @@ async fn a_save_waits_13_times_and_its_author_undo_15_times_on_a_warm_connection
         })
         .await;
 
-    assert_eq!([saved, undone], [(38, 13), (34, 15)]);
+    assert_eq!([saved, undone], [(40, 13), (34, 15)]);
 }
 
-/// Each write of the two groups of a save, in the order of the statements.
+/// Each write of the two groups of a save, in the order of the statements. The mark of the passage
+/// index writes a row only with an Embedding Registration, so its case is in
+/// [`READS_WITH_THE_WRITES`].
 const WRITES: [(&str, &str); 16] = [
     ("domain_receipts", "INSERT"),
     ("author_command_admission_settlements", "INSERT"),
@@ -176,31 +249,77 @@ const WRITES: [(&str, &str); 16] = [
     ("project_snapshots", "INSERT"),
 ];
 
-/// A failed settlement of an admitted save and a failed Undo leave their command as it was, so each
-/// case uses the same command, and the last one settles it.
+/// A column of each read of a settlement before its writes, in the order of the statements: the
+/// Project and the state of the Admission; the head, the open candidates, and the Blocks.
+const READS_BEFORE_THE_WRITES: [(&str, &str); 5] = [
+    ("storyos.projects", "tree_revision"),
+    ("storyos.author_command_admissions", "challenge_expires_at"),
+    ("storyos.chapter_removal_decisions", "chapter_id"),
+    ("storyos.proposal_operations", "candidate_text"),
+    ("storyos.manuscript_revision_members", "block_order"),
+];
+
+/// A column of the mark of the passage index and of the read of the last capture.
+const READS_WITH_THE_WRITES: [(&str, &str); 2] = [
+    ("storyos.passage_index_work", "mark_generation"),
+    ("storyos.memory_captures", "started_at"),
+];
+
+/// A column of the read of the Editor Session and of the Author Undo Frontier.
+const READS_OF_THE_SESSION: [(&str, &str); 2] = [
+    ("storyos.editor_sessions", "opened_at"),
+    ("storyos.author_command_admissions", "chapter_object_id"),
+];
+
+/// Each command of a case is the same one: a failed settlement of an admitted save and a failed
+/// Undo leave it as it was, and the last case settles it. The save is the settle step of
+/// `apply_author_edit`, with the reads of its response.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn each_failed_write_of_a_save_or_an_undo_gives_its_own_sqlstate_and_the_same_command_settles_later()
- {
+async fn each_failed_statement_of_a_save_gives_its_own_sqlstate_and_the_command_settles_later() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let writer = Writer::with_two_chapters(/*base*/ 0x18b0).await;
-    let own = WRITES.map(|(table, _event)| (table, Some(FAILED_WRITE)));
-
-    let command = writer.admitted_edit("18c0", 1).await;
-    let mut saves = Vec::new();
+    let writer = Writer::with_two_chapters(/*base*/ 0x1e90).await;
+    let command = writer.admitted_edit("1ea0", 1).await;
+    let mut observed = Vec::new();
+    let mut expected = Vec::new();
     for (table, event) in WRITES {
         let settled = writer.failing(table, event, writer.settle(&command)).await;
-        let Err(AuthorEditError::Unavailable(source)) = settled else {
-            panic!("the save must fail with a database error, got {settled:?}");
-        };
-        saves.push((table, sqlstate(source.as_ref())));
+        observed.push((table, sqlstate_of_save(settled)));
+        expected.push((table, Some(FAILED_WRITE)));
     }
-    assert_eq!(saves, own);
-    writer.settle(&command).await.unwrap();
+    for column in READS_BEFORE_THE_WRITES
+        .into_iter()
+        .chain(READS_WITH_THE_WRITES)
+    {
+        let settled = with_hidden_column(&writer.admin, column, writer.settle(&command)).await;
+        observed.push((column.0, sqlstate_of_save(settled)));
+        expected.push((column.0, Some(SqlState::UNDEFINED_COLUMN)));
+    }
+    for column in READS_OF_THE_SESSION {
+        let settled = writer
+            .hidden_after_writes(column, writer.settle(&command))
+            .await;
+        observed.push((column.0, sqlstate_of_save(settled)));
+        expected.push((column.0, Some(SqlState::UNDEFINED_COLUMN)));
+    }
 
-    let call = writer.undo_of_latest(0x18c1).await;
-    let mut undos = Vec::new();
-    // The Undo copies the members of the earlier Revision, so it writes no Block row.
+    assert_eq!(observed, expected);
+    let settled = writer.settle(&command).await.unwrap();
+    assert!(settled.editor_session.is_some());
+}
+
+/// The Undo copies the members of the earlier Revision, so it writes no Block row and reads the
+/// members back. It reads no Editor Session.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_failed_statement_of_an_undo_gives_its_own_sqlstate_and_the_command_settles_later() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let writer = Writer::with_two_chapters(/*base*/ 0x1eb0).await;
+    let command = writer.edit("1ec0", 1).await;
+    writer.store.apply_author_edit(&command).await.unwrap();
+    let call = writer.undo_of_latest(0x1ec1).await;
+    let mut observed = Vec::new();
+    let mut expected = Vec::new();
     for (table, event) in WRITES
         .into_iter()
         .filter(|(table, _)| *table != "manuscript_blocks")
@@ -208,89 +327,234 @@ async fn each_failed_write_of_a_save_or_an_undo_gives_its_own_sqlstate_and_the_s
         let undone = writer
             .failing(table, event, undo(&writer.store, &call))
             .await;
-        let Err(ProjectCommandError::Unavailable(source)) = undone else {
-            panic!("the Undo must fail with a database error, got {undone:?}");
-        };
-        undos.push((table, sqlstate(source.as_ref())));
+        observed.push((table, sqlstate_of_undo(undone)));
+        expected.push((table, Some(FAILED_WRITE)));
     }
-    let own: Vec<_> = own
-        .into_iter()
-        .filter(|(table, _)| *table != "manuscript_blocks")
-        .collect();
-    assert_eq!(undos, own);
+    for column in READS_WITH_THE_WRITES {
+        let undone = with_hidden_column(&writer.admin, column, undo(&writer.store, &call)).await;
+        observed.push((column.0, sqlstate_of_undo(undone)));
+        expected.push((column.0, Some(SqlState::UNDEFINED_COLUMN)));
+    }
+    let members = ("storyos.manuscript_revision_members", "block_order");
+    let undone = writer
+        .hidden_after_writes(members, undo(&writer.store, &call))
+        .await;
+    observed.push((members.0, sqlstate_of_undo(undone)));
+    expected.push((members.0, Some(SqlState::UNDEFINED_COLUMN)));
+
+    assert_eq!(observed, expected);
     let settled = undo(&writer.store, &call).await.unwrap();
     assert!(matches!(settled.outcome, TransitionOutcome::Applied(_)));
 }
 
-/// A head or a Session base that did not move is a binding conflict, also when a later statement of
-/// the group fails.
+/// A head or a Session base that did not move is a binding conflict, also when a later statement
+/// fails.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_row_that_did_not_move_comes_before_the_error_of_a_later_statement() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let writer = Writer::with_two_chapters(/*base*/ 0x18d0).await;
-    let command = writer.admitted_edit("18e0", 1).await;
-    let mut results = Vec::new();
-    for table in ["authoritative_heads", "editor_session_base_snapshots"] {
-        writer
-            .admin
-            .batch_execute(&format!(
-                "CREATE FUNCTION public.storyos_skip_update() RETURNS trigger LANGUAGE plpgsql
-                 AS $$ BEGIN RETURN NULL; END $$;
-                 CREATE TRIGGER storyos_skip_update BEFORE UPDATE ON storyos.{table}
-                 FOR EACH ROW EXECUTE FUNCTION public.storyos_skip_update();"
-            ))
-            .await
-            .unwrap();
-        let saved = writer
-            .failing("project_snapshots", "INSERT", writer.settle(&command))
-            .await;
-        writer
-            .admin
-            .batch_execute("DROP FUNCTION public.storyos_skip_update() CASCADE")
-            .await
-            .unwrap();
-        results.push(matches!(saved, Err(AuthorEditError::BindingConflict)));
-    }
+    let writer = Writer::with_two_chapters(/*base*/ 0x1ed0).await;
+    let command = writer.admitted_edit("1ee0", 1).await;
+    let when = writer.of_project();
+    let head = with_skipped_update(
+        &writer.admin,
+        "storyos.authoritative_heads",
+        &when,
+        with_hidden_column(
+            &writer.admin,
+            ("storyos.memory_captures", "started_at"),
+            writer.settle(&command),
+        ),
+    )
+    .await;
+    let base = with_skipped_update(
+        &writer.admin,
+        "storyos.editor_session_base_snapshots",
+        &when,
+        writer.failing("project_snapshots", "INSERT", writer.settle(&command)),
+    )
+    .await;
 
-    assert_eq!(results, [true, true]);
+    assert_eq!(
+        [head, base].map(|saved| matches!(saved, Err(AuthorEditError::BindingConflict))),
+        [true, true]
+    );
 }
 
-/// A column of each read of a settlement that goes with other statements, in their order: the
-/// Project and the state of the Admission; the head, the open candidates, and the Blocks; the last
-/// capture, which goes with the first writes.
-const READS: [(&str, &str); 6] = [
-    ("projects", "tree_revision"),
-    ("author_command_admissions", "challenge_expires_at"),
-    ("chapter_removal_decisions", "chapter_id"),
-    ("proposal_operations", "candidate_text"),
-    ("manuscript_revision_members", "block_order"),
-    ("memory_captures", "started_at"),
-];
-
-/// A read fails while its column has another name.
+/// A removed Chapter and a head with no Revision do not use the reads that go with the read of the
+/// head, so a failure of these reads does not change the refusal.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn each_failed_read_of_a_settlement_gives_its_own_sqlstate() {
+async fn a_failed_read_does_not_change_the_refusal_of_a_save_that_does_not_use_it() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let writer = Writer::with_two_chapters(/*base*/ 0x18f0).await;
-    let command = writer.admitted_edit("1900", 1).await;
-    let mut failures = Vec::new();
-    for (table, column) in READS {
-        let rename = async |from: &str, to: &str| {
-            let sql = format!("ALTER TABLE storyos.{table} RENAME COLUMN {from} TO {to}");
-            writer.admin.batch_execute(&sql).await.unwrap();
-        };
-        rename(column, "storyos_hidden").await;
-        let settled = writer.settle(&command).await;
-        rename("storyos_hidden", column).await;
-        let Err(AuthorEditError::Unavailable(source)) = settled else {
-            panic!("the settlement must fail with a database error, got {settled:?}");
-        };
-        failures.push((table, sqlstate(source.as_ref())));
-    }
+    let writer = Writer::with_two_chapters(/*base*/ 0x1ef0).await;
+    let project = writer.scope.project_id.as_ref();
+    let head = writer.head().await;
+    let commands = [
+        writer.admitted_edit("1f00", 1).await,
+        writer.admitted_edit("1f01", 2).await,
+    ];
+    let set_head = async |revision_id: &str| {
+        writer
+            .as_replica(&format!(
+                "UPDATE storyos.authoritative_heads SET current_revision_id = '{revision_id}'
+                  WHERE project_id = '{project}' AND manuscript_object_id = '{}'",
+                writer.chapter_id
+            ))
+            .await;
+    };
+    let reads = [
+        ("storyos.proposal_operations", "candidate_text"),
+        ("storyos.manuscript_revision_members", "block_order"),
+    ];
 
-    let own = READS.map(|(table, _column)| (table, Some(SqlState::UNDEFINED_COLUMN)));
-    assert_eq!(failures, own);
-    writer.settle(&command).await.unwrap();
+    set_head(&Uuid::now_v7().to_string()).await;
+    let mut closed = Vec::new();
+    for read in reads {
+        let settled = with_hidden_column(&writer.admin, read, writer.settle(&commands[0])).await;
+        closed.push(matches!(settled, Err(AuthorEditError::BindingConflict)));
+    }
+    set_head(&head).await;
+    writer
+        .as_replica(&format!(
+            "INSERT INTO storyos.chapter_removal_decisions
+               (owner_user_id, project_id, chapter_removal_decision_id, receipt_id, chapter_id,
+                volume_id, tree_revision)
+             SELECT owner_user_id, project_id, gen_random_uuid(), gen_random_uuid(),
+                    manuscript_object_id, parent_volume_id, 1
+               FROM storyos.manuscript_objects
+              WHERE project_id = '{project}' AND manuscript_object_id = '{}'",
+            writer.chapter_id
+        ))
+        .await;
+    let mut removed = Vec::new();
+    for (read, command) in reads.into_iter().zip(&commands) {
+        let settled = with_hidden_column(&writer.admin, read, writer.settle(command)).await;
+        removed.push(settled.map(|settled| settled.effect));
+    }
+    writer
+        .as_replica(&format!(
+            "DELETE FROM storyos.chapter_removal_decisions WHERE project_id = '{project}'"
+        ))
+        .await;
+
+    assert_eq!(closed, [true, true]);
+    assert!(
+        removed.iter().all(|effect| matches!(
+            effect,
+            Ok(AuthorEditSettlementEffect::Refused {
+                reason: AuthorEditRefusal::TargetMismatch
+            })
+        )),
+        "{removed:?}"
+    );
+}
+
+/// The Blocks of the expected Revision are not those of another head. A head that is an earlier
+/// Revision with one plain text and no Block gets its Block, also when the save is a conflict.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_with_a_stale_head_gives_an_earlier_revision_its_block() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let writer = Writer::with_two_chapters(/*base*/ 0x1fe0).await;
+    let stale = writer.admitted_edit("1ff0", 1).await;
+    let command = writer.edit("1ff1", 2).await;
+    writer.store.apply_author_edit(&command).await.unwrap();
+    let head = writer.head().await;
+    writer.make_earlier_revision(&head).await;
+
+    let settled = writer.settle(&stale).await.unwrap();
+
+    assert!(
+        matches!(
+            settled.effect,
+            AuthorEditSettlementEffect::Conflicted { .. }
+        ),
+        "{settled:?}"
+    );
+    assert_eq!(writer.member_count(&head).await, 1);
+}
+
+/// The members of an earlier Revision with no Block come after the statements of the first group. A
+/// failed statement of the group gives its own error, and the Undo then gives the Revision its
+/// Block and copies it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_undo_to_an_earlier_revision_with_no_block_gives_it_one() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let writer = Writer::with_two_chapters(/*base*/ 0x2000).await;
+    let earlier = writer.head().await;
+    let command = writer.edit("2010", 1).await;
+    writer.store.apply_author_edit(&command).await.unwrap();
+    let call = writer.undo_of_latest(0x2011).await;
+    writer.make_earlier_revision(&earlier).await;
+
+    let failed = writer
+        .failing(
+            "authoritative_revision_envelopes",
+            "INSERT",
+            undo(&writer.store, &call),
+        )
+        .await;
+    assert_eq!(sqlstate_of_undo(failed), Some(FAILED_WRITE));
+    let settled = undo(&writer.store, &call).await.unwrap();
+
+    assert!(matches!(settled.outcome, TransitionOutcome::Applied(_)));
+    let head = writer.head().await;
+    assert_eq!(
+        [
+            writer.member_count(&earlier).await,
+            writer.member_count(&head).await
+        ],
+        [1, 1]
+    );
+}
+
+/// The payload keeps the Block identity of the request, and the members have its stored form. An
+/// identity in uppercase makes the two different, so the Chapter has no Blocks that a read can give:
+/// the save fails, and it writes no Revision.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_with_an_uppercase_block_identity_writes_no_revision() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let writer = Writer::with_two_chapters(/*base*/ 0x2020).await;
+    let head = writer.head().await;
+    let edit = writer.named_edit(&head, "2030", 1);
+    let command = adjusted_edit_command(&writer.store, &writer.scope, edit, |command| {
+        let unit = &mut command.author_edit_units[0];
+        let AuthorEditPrimitive::ReplaceBlockSelection {
+            manuscript_block_id,
+            ..
+        } = &unit.normalized_primitives[0]
+        else {
+            panic!("the edit must name a Block");
+        };
+        unit.normalized_primitives = vec![AuthorEditPrimitive::SplitBlock {
+            manuscript_block_id: manuscript_block_id.clone(),
+            offset: 0,
+            new_manuscript_block_id: Uuid::now_v7().to_string().to_uppercase(),
+        }];
+    })
+    .await;
+
+    let saved = writer.store.apply_author_edit(&command).await;
+
+    assert_eq!(sqlstate_of_save(saved), Some(SqlState::UNIQUE_VIOLATION));
+    assert_eq!(writer.head().await, head);
+}
+
+fn sqlstate_of_save(saved: Result<AuthorEditSettlement, AuthorEditError>) -> Option<SqlState> {
+    match saved {
+        Err(AuthorEditError::Unavailable(source)) => sqlstate(source.as_ref()),
+        other => panic!("the save must fail with a database error, got {other:?}"),
+    }
+}
+
+fn sqlstate_of_undo(
+    undone: Result<UndoLatestAuthorActionSettlement, ProjectCommandError>,
+) -> Option<SqlState> {
+    match undone {
+        Err(ProjectCommandError::Unavailable(source)) => sqlstate(source.as_ref()),
+        other => panic!("the Undo must fail with a database error, got {other:?}"),
+    }
 }

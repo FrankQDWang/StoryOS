@@ -97,6 +97,11 @@ pub(crate) async fn load_revision_member_ids(
     Ok(rows.iter().map(|row| row.get::<_, String>(0)).collect())
 }
 
+/// The Block identity `id` as the database gives it back.
+pub(crate) fn stored_block_id(id: &str) -> String {
+    Uuid::parse_str(id).map_or_else(|_| id.to_owned(), |id| id.to_string())
+}
+
 pub(crate) fn blocks_from_stored_payload(body: &str, ids: &[String]) -> Vec<ManuscriptBlock> {
     if let Some(parsed) = parse_versioned_payload(body) {
         if parsed
@@ -150,7 +155,8 @@ pub(crate) async fn load_or_upgrade_blocks(
     Ok(upgrade_legacy_manuscript(body, &manuscript_block_id).blocks)
 }
 
-pub(crate) async fn copy_or_upgrade_revision_members(
+/// Copies the members of one Revision to another. An earlier Revision with no members gives 0.
+pub(crate) async fn copy_revision_members(
     client: &impl GenericClient,
     owner_user_id: &str,
     project_id: &str,
@@ -158,8 +164,7 @@ pub(crate) async fn copy_or_upgrade_revision_members(
     from_revision_id: &str,
     to_revision_id: &str,
 ) -> Result<u64, tokio_postgres::Error> {
-    for already_upgraded in [false, true] {
-        let copied = client
+    client
             .execute(
                 "INSERT INTO storyos.manuscript_revision_members
                    (owner_user_id, project_id, manuscript_object_id, revision_id, manuscript_block_id,
@@ -179,25 +184,36 @@ pub(crate) async fn copy_or_upgrade_revision_members(
                     &to_revision_id,
                 ],
             )
-            .await?;
-        if copied > 0 {
-            return Ok(copied);
-        }
-        if already_upgraded {
-            return Ok(0);
-        }
-        let manuscript_block_id = Uuid::now_v7().to_string();
-        insert_paragraph_block(
-            client,
-            owner_user_id,
-            project_id,
-            chapter_id,
-            from_revision_id,
-            &manuscript_block_id,
-        )
-        .await?;
-    }
-    Ok(0)
+            .await
+}
+
+/// Gives the earlier Revision `from_revision_id` with no members its one Block, and copies it.
+pub(crate) async fn upgrade_and_copy_revision_members(
+    client: &impl GenericClient,
+    owner_user_id: &str,
+    project_id: &str,
+    chapter_id: &str,
+    from_revision_id: &str,
+    to_revision_id: &str,
+) -> Result<u64, tokio_postgres::Error> {
+    insert_paragraph_block(
+        client,
+        owner_user_id,
+        project_id,
+        chapter_id,
+        from_revision_id,
+        &Uuid::now_v7().to_string(),
+    )
+    .await?;
+    copy_revision_members(
+        client,
+        owner_user_id,
+        project_id,
+        chapter_id,
+        from_revision_id,
+        to_revision_id,
+    )
+    .await
 }
 
 #[cfg(test)]

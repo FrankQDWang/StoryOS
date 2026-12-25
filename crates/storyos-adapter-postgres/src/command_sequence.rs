@@ -21,6 +21,7 @@ mod contention;
 mod profile;
 mod records;
 mod response;
+mod revision_write;
 mod settle;
 mod settlement_shape;
 mod skeleton;
@@ -36,7 +37,7 @@ pub(crate) use admit::{AdmitCommand, AdmitSpec, admit_project_command};
 pub(crate) use applied_variant::AppliedVariant;
 pub(crate) use authoritative_revision::{
     ActionDisposition, AuthoritativeRevision, RevisionBase, RevisionMembers, RevisionSequences,
-    RevisionWrite, write_revision,
+    RevisionWrite,
 };
 pub(crate) use chapter_selection::{ChapterSelection, ChapterSelectionWrite};
 pub(crate) use contention::CommandError;
@@ -47,6 +48,7 @@ pub(crate) use profile::{
 pub(crate) use records::{CommitCounters, allocate_commit_counters, insert_author_action};
 use records::{ProjectRead, ReceiptRecord, insert_activity_payload, insert_receipt};
 pub(crate) use response::CommandResponse;
+pub(crate) use revision_write::write_revision;
 pub(crate) use settle::{
     AdmittedCommand, AdmittedRefusal, admit_and_settle, replay_settled as replay_settled_command,
     settle_admitted_command,

@@ -204,8 +204,7 @@ struct AuthorEditReads {
     expected_member_ids: Option<Vec<String>>,
 }
 
-/// Reads the facts of `command` together, in one trip to the database. The first error in the order
-/// of the statements is the error of the one that failed.
+/// Reads the facts of `command` together, in one trip to the database.
 async fn author_edit_reads(
     client: &crate::statement_cache::Client,
     command: &ApplyAuthorEditCommand,
@@ -234,7 +233,7 @@ async fn author_edit_reads(
     })
 }
 
-fn uses_versioned_payload(command: &ApplyAuthorEditCommand) -> bool {
+pub(super) fn uses_versioned_payload(command: &ApplyAuthorEditCommand) -> bool {
     command.author_edit_units.iter().any(|unit| {
         unit.normalized_primitives.iter().any(|primitive| {
             matches!(
@@ -255,10 +254,21 @@ async fn classify_author_edit(
     command: &ApplyAuthorEditCommand,
     current_revision_id: &str,
     current_body: String,
-    reads: AuthorEditReads,
+    reads: Option<AuthorEditReads>,
 ) -> Result<ClassifiedAuthorEdit, AuthorEditError> {
     let uses_versioned_payload = uses_versioned_payload(command);
-    let loaded = reads.proposals;
+    // The reads with the head failed, so each fact has its own read at the place where it is used.
+    let AuthorEditReads {
+        proposals: loaded,
+        expected_member_ids,
+    } = match reads {
+        Some(reads) => reads,
+        None => AuthorEditReads {
+            proposals: super::author_edit_proposal::load_chapter_proposal_heads(client, command)
+                .await?,
+            expected_member_ids: None,
+        },
+    };
     let current_ownership = loaded.ownership.clone();
     if !uses_versioned_payload
         && loaded.context.is_none()
@@ -307,12 +317,11 @@ async fn classify_author_edit(
             candidate_text,
         });
     }
-    let expected_blocks = reads
-        .expected_member_ids
+    let expected_blocks = expected_member_ids
+        .filter(|_| current_revision_id == command.expected_authoritative_revision_id)
         .map(|ids| crate::manuscript_block::blocks_from_stored_payload(&current_body, &ids))
         .filter(|blocks| !blocks.is_empty());
-    // Identities that are not those of the current text give no Blocks. The head is then another
-    // Revision, or an earlier one with no Blocks, and it has its own read.
+    // Another head, or an earlier Revision with no Blocks, has its own read.
     let blocks = match expected_blocks {
         Some(blocks) => blocks,
         None => crate::manuscript_block::load_or_upgrade_blocks(

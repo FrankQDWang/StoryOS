@@ -163,11 +163,8 @@ pub(crate) async fn release_held_rows(
     Ok(())
 }
 
-/// Inserts the row of the Chapter with `due_at`, or moves the due time of a row that is not
-/// `held`.
-/// Sets the due time of the row of the Chapter `chapter_id`, in the transaction of the
-/// Authoritative Commit or of the settlement of a capture. A later commit moves the due time. A
-/// `held` row stays `held`.
+/// Inserts the row of the Chapter `chapter_id` with `due_at`, or moves the due time of a row that
+/// is not `held`, in the transaction of the Authoritative Commit or of the settlement of a capture.
 pub(crate) async fn write_due(
     client: &Client,
     scope: &ProjectScope,

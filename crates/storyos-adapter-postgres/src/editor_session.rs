@@ -223,14 +223,7 @@ async fn read_session(
     let Some(row) = row else {
         return Ok(None);
     };
-    let blocks = revision_blocks(
-        client,
-        scope,
-        row.get(/*idx*/ 6),
-        row.get(/*idx*/ 7),
-        row.get(/*idx*/ 9),
-    )
-    .await?;
+    let blocks = blocks_of_row(client, scope, &row).await?;
     let author_undo_frontier = latest_open_author_action(client, scope)
         .await
         .map_err(EditorSessionError::Unavailable)?;
@@ -264,15 +257,22 @@ pub(crate) struct SessionReads {
 }
 
 impl SessionReads {
-    /// The Editor Session whose base Revision has `blocks`.
-    pub(crate) fn session(
+    /// The Editor Session whose base Revision has `blocks`. When the payload and the members of the
+    /// Revision give no Blocks, the read of the Blocks is that of [`read_session`].
+    pub(crate) async fn session(
         self,
+        client: &crate::statement_cache::Client,
+        scope: &ProjectScope,
         editor_session_id: &str,
-        blocks: Vec<storyos_application::ManuscriptBlock>,
+        mut blocks: Vec<storyos_application::ManuscriptBlock>,
     ) -> Result<Option<EditorSession>, EditorSessionError> {
-        self.row
-            .map(|row| session_from_row(editor_session_id, &row, blocks, self.author_undo_frontier))
-            .transpose()
+        let Some(row) = self.row else {
+            return Ok(None);
+        };
+        if blocks.is_empty() {
+            blocks = blocks_of_row(client, scope, &row).await?;
+        }
+        session_from_row(editor_session_id, &row, blocks, self.author_undo_frontier).map(Some)
     }
 }
 
@@ -403,6 +403,22 @@ async fn replay_session(
         },
         author_undo_frontier: acknowledgement.author_undo_frontier,
     })
+}
+
+/// The Blocks of the base Revision of one row of `session_query`.
+async fn blocks_of_row(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    row: &tokio_postgres::Row,
+) -> Result<Vec<storyos_application::ManuscriptBlock>, EditorSessionError> {
+    revision_blocks(
+        client,
+        scope,
+        row.get(/*idx*/ 6),
+        row.get(/*idx*/ 7),
+        row.get(/*idx*/ 9),
+    )
+    .await
 }
 
 /// The Blocks of one stored Revision payload.

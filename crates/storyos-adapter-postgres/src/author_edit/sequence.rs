@@ -269,10 +269,28 @@ impl ProjectCommand for AuthorEdit<'_> {
                 )
                 .await
         };
-        // The other reads need no answer about the head, so they go with it.
-        let (row, reads) = tokio::join!(biased; head, author_edit_reads(client, command));
+        // The other reads need no answer about the head, so they go with it. A removed Chapter and a
+        // closed Admission do not use them, so a failed one must not end the transaction. The
+        // savepoint takes it back, and the command goes on with no reads.
+        let (row, savepoint, reads, released) = tokio::join!(
+            biased;
+            head,
+            client.execute("SAVEPOINT author_edit_reads", &[]),
+            author_edit_reads(client, command),
+            client.execute("RELEASE SAVEPOINT author_edit_reads", &[]),
+        );
         let row = row.map_err(unavailable)?;
-        let reads = reads?;
+        savepoint.map_err(unavailable)?;
+        let reads = match (reads, released) {
+            (Ok(reads), Ok(_)) => Some(reads),
+            (Err(_), _) | (_, Err(_)) => {
+                client
+                    .batch_execute("ROLLBACK TO SAVEPOINT author_edit_reads")
+                    .await
+                    .map_err(unavailable)?;
+                None
+            }
+        };
         let Some(row) = row else {
             return Err(self.diagnose_closed_admission(client).await);
         };

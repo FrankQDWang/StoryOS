@@ -31,19 +31,7 @@ pub(super) async fn load_chapter_proposal_heads(
     client: &Client,
     command: &ApplyAuthorEditCommand,
 ) -> Result<LoadedProposalHeads, AuthorEditError> {
-    let versioned = command.author_edit_units.iter().any(|unit| {
-        unit.normalized_primitives.iter().any(|primitive| {
-            matches!(
-                primitive,
-                AuthorEditPrimitive::ReplaceBlockSelection { .. }
-                    | AuthorEditPrimitive::SplitBlock { .. }
-                    | AuthorEditPrimitive::JoinBlocks { .. }
-                    | AuthorEditPrimitive::MoveBlock { .. }
-                    | AuthorEditPrimitive::RetypeBlock { .. }
-                    | AuthorEditPrimitive::SetFirstLine { .. }
-            )
-        })
-    });
+    let versioned = crate::author_edit::uses_versioned_payload(command);
     let rows = client
         .query(
             "SELECT head.current_revision_id::text, proposal.proposal_id::text,
