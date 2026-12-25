@@ -108,7 +108,9 @@ for them. Such a group leaves the working set only after the manuscript tree
 that the open of the editor read lists its Chapter, because the closure of a
 removed Chapter reads its records. A group is also open work while a later
 record that no group covers follows it. A conflicted or refused Author Edit is
-open work, because the Server does not have its text. A Delete Chapter that
+open work, because the Server does not have its text. The load then leaves the
+stored Session, as section 2.2.1 tells, and the text goes again or to local
+recovery (ADR 0158). A Delete Chapter that
 leaves a Current Chapter moves the Server base of each Editor Session on the
 removed Chapter to a later Snapshot. When the Server base of the stored Session
 has a later Project Activity Position than the base that the Journal stores, the
@@ -221,20 +223,32 @@ copy of step 3, the records still bind the earlier base. When the base of the
 Journal is on the Chapter of the Server base and the text of its open work can
 catch up, the next load decides on the catch-up with the base of the Journal, so
 it catches up on the current Revision and does not reject the Journal. When that
-text does not fit in one Author Edit, the stored Editor Session keeps the base of
-its Journal and shows its recovery state. Else a
+text does not fit in one Author Edit, it goes to local recovery. Else a
 command of the Editor Session moved its base, as a Chapter switch (ADR 0105) or
 an Author Edit with a lost response does, and the load decides with the Server
 base as before.
 
 The catch-up does not run when the stored partition has a group that went out
-with no known result, a refused Author Edit, an Author Edit that conflicted for
-another reason, a record in a Proposal candidate that no group revised, a
-decision flight, or an unresolved Withdrawal: the catch-up cannot know if that
-work applied, or the work needs its recovery. It also does not run when the edits have no Author Edit form, or are more than one
-Author Edit can have (240 units, or 2,000 normalized primitives in all its
-units, ADR 0136). Such work keeps the stored Editor Session and its recovery
+with no known result, a group that needs a reconfirmation, a decision flight, or
+an unresolved Withdrawal: the catch-up cannot know if that work applied, or the
+author decides on it. Such work keeps the stored Editor Session and its recovery
 state.
+
+Other text that the Session cannot save goes to local recovery, and the client
+does not send it (ADR 0158). The rows go in the transaction that ends the copy to
+the new Editor Session:
+
+- one row with the text of the Chapter that the tab showed, when a save of it was
+  refused or conflicted for another reason, when the edits have no Author Edit
+  form, or when they are more than one Author Edit can have (240 units, or 2,000
+  normalized primitives in all its units, ADR 0136);
+- one row for each candidate with input that no group revised. When that input
+  did not go, and another tab only set another Chapter current, the load sets the
+  Chapter of the input current again and saves it, only while that Chapter is at
+  the Revision of the Session.
+
+A save that the Server refused, that conflicted, or that has no Admission starts
+this open in a live tab and at a load, also at the same Chapter Revision.
 
 A load asks the outcome of each group that went out with no known result
 before the Chapter choice and before each command of the stored Editor Session
@@ -248,7 +262,10 @@ fresh Command Challenge and no replay. The answer decides the Chapter:
 
 - `Committed`: the group settles, and its text is on the Server. The rules above
   choose the Chapter.
-- `Rejected`, or a reconfirmation: the group did not apply. When another tab set
+- `Rejected`: the Server proved that the first request cannot apply. The closed
+  group does not go again, and its text goes in a new Author Edit, by the catch-up
+  above. Text that cannot catch up, and input in a candidate, go to local recovery.
+- A reconfirmation: the group did not apply. When another tab set
   another Chapter current, the load sets the Chapter of the group current again
   with the stored Session, and shows its text in its recovery state. The load
   does not send the group again. It sends Set Current Chapter only while the
@@ -404,7 +421,7 @@ binds the session base. A candidate run binds the latest Proposal Revision that
 the settlements before the run give.
 
 When that group ends in another way, the run has no binding. No request sends it,
-and the editor enters read-only local recovery with `needs_attention`. A reader
+and the tab opens a new Editor Session for its text (section 2.2.1, ADR 0158). A reader
 that finds a binding that names no earlier group also enters local
 recovery. The records stay immutable in each case.
 
@@ -437,8 +454,8 @@ capsule was never sent. After the open, the Web freezes it again as v2 with a
 new idempotency key, and the next save sends it. When another tab completed
 that freeze first, the group keeps the freeze of that tab. A settled group
 keeps its v1 request as history. When the Server rejects a version 5 group (no
-Admission), its text stays in the editor and also shows in local recovery. The
-Web never sends a v1 request.
+Admission), its text goes in a new Author Edit as v2 (section 2.2.1). The Web
+never sends a v1 request.
 
 The Web has no upgrade from a Journal version before 5
 ([ADR 0099](../adr/0099-remove-the-compatibility-with-earlier-local-edit-journal-versions.md)). When IndexedDB asks for an upgrade from such a version,
@@ -1108,8 +1125,8 @@ observed_at }`, and
 `OutcomeQueryRejectedVisible { outcome_query_observation_id,
 local_rejected_surface_id, preserved_local_payload_ref }`. All three records
 name the same exact query observation. This branch is not a Problem observation,
-Receipt, Activity, or saved result. It keeps `AuthorAttention.Required` until
-the preserved local work has an explicit author disposition.
+Receipt, Activity, or saved result. The closed group does not go again. Its text
+goes in a new Author Edit, or to local recovery (section 2.2.1, ADR 0158).
 
 The safe outcome Query does not consume the nonce or create a new Admission,
 Command, nonce, or idempotency record. When it observes one clean open
@@ -1496,7 +1513,7 @@ Action Sequence, and Project Activity that an owning result actually creates.
 | outcome Query `StillUnknown { ChallengeIssued }` | exact original challenge remains durable at the returned expiry; no Admission or rejection proof | retain `OutcomeQueryUnresolved`; accept only the same `expires_at`; keep queue, capsule, and payload blocked |
 | outcome Query `StillUnknown { AdmissionCommitted }` | exact Command and Admission exist and reconciliation remains required; no Receipt or Activity is named | advance the strongest observation to the exact admitted identity; keep queue, capsule, and payload blocked; never invoke or replay; repeat only the protected GET |
 | outcome Query `RequiresReconfirmation` | terminal Admission settlement with no Receipt or Core effect | enter the exact no-Receipt terminal settlement; show the closed reason; never invoke the old command |
-| outcome Query `Rejected { challenge_expired_unconsumed }` | positive proof that this identity created no Admission, Receipt, Activity, or authority | enter the exact query-rejected terminal reconciliation, settlement, and visible-author branch; do not fabricate a Problem or resend permission |
+| outcome Query `Rejected { challenge_expired_unconsumed }` | positive proof that this identity created no Admission, Receipt, Activity, or authority | enter the exact query-rejected terminal reconciliation and settlement; do not fabricate a Problem, and do not send the closed group again; its text goes in a new Author Edit, or to local recovery (ADR 0158) |
 | outcome Query `Committed` | exact nested `ApplyAuthorEditResponse` v2 or v3, with no Editor Session state | use the existing applied Receipt-plus-Activity or zero-authority Receipt-only settlement; exact-deduplicate any late POST acknowledgement |
 | pre-admission Problem | exact safe `PreAdmissionProblemObservation`; no Admission or Receipt for the proven attempt | retain complete payload; either terminally show the typed refusal or, only when the exact Problem permits and the frozen request remains equal, enter `ProvenNoAdmission` before a fresh challenge |
 | unexpected HTTP `Accepted` for a Release-1 editor command | exact asynchronous operation reference and settlement query; no browser-visible Admission identity or terminal fact | enter `ProtocolIncompatibleAccepted`; preserve payload, pause the queue, and fail closed for protocol resync/compatible deployment without claiming query convergence |
@@ -1654,8 +1671,8 @@ Acceptance from an authoritative result or from the absence of a candidate.
 | `AuthoritativeApplied` | resulting authoritative Head and Commit become `saved` only after `AppliedReceiptConverged` and complete active-base installation | no recovery controls; retain journal payload until GC successor proof |
 | `ProposalRevised` | `ZeroAuthorityReceiptVisible` shows the exact new Proposal Revision and Forward Author Action identities; authoritative prose stays unchanged | no Authoritative Commit, Project Activity, checkpoint, authoritative projection, or active-base advance; retain payload until the exact result is visible and successor proof holds |
 | `NoEffect` | `ZeroAuthorityReceiptVisible`; the already-installed durable base and exact current surface may remain `saved` only when they independently prove the no-op | no Activity, checkpoint, projection, or base advance; retain until the unchanged durable Revision is an exact digest-equal successor |
-| `Conflicted` | `stale_authoritative_head`: the tab catches up on the current Chapter with no sentence (section 2.2.1). Another reason: `ZeroAuthorityReceiptVisible`; complete local intent remains beside the independently current authoritative projection; `needs_attention` | no Activity, checkpoint, projection, or base advance; retain payload and revalidate Heads before dependent submission |
-| `Refused` | `ZeroAuthorityReceiptVisible`; exact refusal reason and complete local intent remain visible; `needs_attention` | no Activity, checkpoint, projection, or base advance; retain payload until an explicit safe successor exists |
+| `Conflicted` | `stale_authoritative_head`: the tab catches up on the current Chapter with no sentence (section 2.2.1). Another reason: `ZeroAuthorityReceiptVisible`; the complete text is in local recovery, and the tab goes on at the current Chapter in a new Editor Session (ADR 0158) | no Activity, checkpoint, projection, or base advance; retain payload and revalidate Heads before dependent submission |
+| `Refused` | `ZeroAuthorityReceiptVisible`; the complete text is in local recovery, and the tab goes on at the current Chapter in a new Editor Session (ADR 0158) | no Activity, checkpoint, projection, or base advance; retain payload until an explicit safe successor exists |
 
 This response-v2 table does not redefine Proposal, Draft, or recovery command
 results. `ProposalConflict` and `ProposalRecoveryConflict` remain conditions on
