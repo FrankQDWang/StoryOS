@@ -339,7 +339,7 @@ const TREE = `GET ${P}/manuscript/tree`;
 const REMOVED = "正文修改 · 所在章节已被删除";
 /** The state of the Chapter when the Server refuses its save with `target_mismatch`: the tree tells the reason of the row. */
 const TREES = { "has the Chapter": TEXT, "does not have the Chapter": REMOVED, "gives no answer": TEXT,
-  "gives no answer after the delete": TEXT } as const;
+  "gives no answer after the delete": TEXT, "has the Chapter, and another one is current": TEXT } as const;
 it.each((Object.keys(TREES) as (keyof typeof TREES)[]).flatMap((tree) => ["no load", "a load"].flatMap((load) =>
   ["no kept text", "a kept text"].map((before) => [tree, load, before] as const))))(
   "puts text of a target_mismatch into one row when the tree %s, with %s and %s", async (tree, load, before) => {
@@ -360,14 +360,15 @@ it.each((Object.keys(TREES) as (keyof typeof TREES)[]).flatMap((tree) => ["no lo
       await isHeld(workspace, AUTHOR_EDITS);
     }
     if (tree.startsWith("gives no answer")) server.refuse.add(TREE);
+    if (tree.endsWith("current")) server.moveTo(CHAPTER_B);
     const sent = server.editRequests.length;
     if (load === "a load") await workspace.reload(true);
     else server.release(AUTHOR_EDITS);
-    const body = removes ? "Beta" : BASE;
+    const body = removes || tree.endsWith("current") ? "Beta" : BASE;
     const rows = () => kept().map((row) => row.join(": ")).sort();
     const all = [...kept0, [TREES[tree], `${BASE}a`]].map((row) => row.join(": ")).sort();
-    await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), rows()])
-      .toEqual([body, true, "saved", all]);
+    await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), rows(), candidate()])
+      .toEqual([body, true, "saved", all, body === BASE ? "First new." : undefined]);
     server.refuse.delete(TREE);
     server.editRefusal = undefined;
     await workspace.typeAtEnd("n");

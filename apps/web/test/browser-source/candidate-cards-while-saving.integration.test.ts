@@ -85,7 +85,7 @@ const cards = () => ({ count: document.querySelectorAll("[data-manuscript-editor
   top: Math.round(paragraph(2).getBoundingClientRect().top),
   unavailable: document.body.textContent?.includes(UNAVAILABLE) });
 /** The buttons of the cards and of the status line, in order. */
-const buttons = () => [...document.querySelectorAll("button")].map(({ textContent }) => textContent ?? "")
+const buttons = () => [...document.querySelectorAll("button:not([data-local-recovery] button)")].map(({ textContent }) => textContent ?? "")
   .filter((text) => ["接受", "拒绝", "撤回", "复制"].some((word) => text.includes(word)));
 const sent = ({ server }: Workspace, name: string) => server.requests.filter((item) => item === name).length;
 const typeLetter = async (workspace: Workspace, letter = "x") => {
