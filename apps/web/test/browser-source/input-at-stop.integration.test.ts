@@ -5,7 +5,7 @@ import "../support/short-poll.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { focusManuscriptEnd, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHALLENGE, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
 import { ONE, open, useDecisionPage } from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
 
@@ -213,6 +213,21 @@ it.each([
   await expect.poll(page).toEqual([then, true, "saved", list, then]);
   await workspace.reload(true);
   await expect.poll(page).toEqual([then, true, "saved", list, then]);
+});
+
+// A kept text is not open work, so the tab goes to the Chapter that the other tab chose, as a tab with no kept text does.
+it("opens the Chapter that another tab set current when this tab has only a kept text", async () => {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, reconfirmEdits: true }); });
+  const { server } = workspace;
+  await workspace.typeAtEnd("1");
+  await expect.poll(kept, WRITES).toEqual(["Base1"]);
+  server.reconfirmEdits = false;
+  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable]).toEqual(["Base", true]);
+  server.moveTo(CHAPTER_B);
+  await workspace.reload(true);
+  await expect.poll(() => [workspace.shown().title, workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept()])
+    .toEqual(["Chapter B", "Beta", true, "saved", ["Base1"]]);
 });
 
 it.each([["a load", "Third~"], ["no load", "Third"]])("goes on in the Chapter with a kept text of a candidate after a save of another tab and %s", async (load, shows) => {
