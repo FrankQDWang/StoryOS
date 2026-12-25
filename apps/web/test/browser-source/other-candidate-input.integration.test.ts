@@ -25,17 +25,20 @@ const typeIn = async (part: number, text: string) => {
   const editor = () => document.querySelector<HTMLElement>("[data-manuscript-editor]");
   await expect.poll(() => [parts().length, editor()?.isContentEditable]).toEqual([3, true]);
   // The caret goes there with no click: the editor takes fast clicks at one place as a double click, which selects text.
-  editor()!.focus();
-  getSelection()!.selectAllChildren(parts()[part]!);
-  getSelection()!.collapseToEnd();
-  // The editor gets the event of the new selection before the next frame, and a key goes to the selection that it has.
-  await frames(2);
+  // For 50 ms after a new card, the editor library puts back a caret that a script moved.
+  await expect.poll(async () => {
+    editor()!.focus();
+    getSelection()!.selectAllChildren(parts()[part]!);
+    getSelection()!.collapseToEnd();
+    await frames(2);
+    return parts()[part]!.contains(getSelection()!.anchorNode);
+  }).toBe(true);
   await userEvent.keyboard(text);
 };
 const isHeld = ({ server }: Workspace, name = AUTHOR_EDITS) => expect.poll(() => server.isHeld(name)).toBe(true);
 /** The page gets to the texts `expected`, with each of them saved. */
-const saves = (workspace: Workspace, expected: string[]) => expect.poll(() => [texts(), workspace.saveState(),
-  workspace.shown().editable, workspace.failure()]).toEqual([expected, "saved", true, ""]);
+const saves = (workspace: Workspace, expected: string[], timing = {}) => expect.poll(() => [texts(), workspace.saveState(),
+  workspace.shown().editable, workspace.failure()], timing).toEqual([expected, "saved", true, ""]);
 /** The Server does not give the result of the save back, and the author keeps the text. */
 async function keeps({ server }: Workspace) {
   await expect.poll(() => document.querySelector("[data-local-recovery-continue]")).not.toBeNull();
@@ -181,7 +184,8 @@ it.each([["the same part", 0], ["another part", 1]] as const)(
     expect([texts(), workspace.shown().editable]).toEqual([all, true]);
     server.hidesOutcomes = false;
     all[part] += "b";
-    await saves(workspace, all);
+    // Two steps, each with the typing pause before it: the result of the first save, and then the save of `b`.
+    await saves(workspace, all, { timeout: 10_000 });
     await typeIn(part, "d");
     all[part] += "d";
     await saves(workspace, all);
@@ -222,6 +226,7 @@ it.each([["the same part", 0], ["another part", 1]] as const)(
     await isHeld(workspace, PROPOSAL_READ);
     await isHeld(workspace);
     await typeIn(part, "c");
+    await expect.poll(asksToStay).toBe(false);
     server.release(PROPOSAL_READ);
     await frames(5);
     await typeIn(part, "d");
