@@ -148,7 +148,7 @@ export interface EditorSessionWritingController {
   candidatesInMemory(): ShownText["candidates"];
   /**
    * True while a decision must not start, because it can open the page again and the page is the one place of its input:
-   * a composition, input that waits for the Journal, or input that a stopped editor has at no other place.
+   * a composition, input that waits for the Journal, or input that the recovery list did not take.
    */
   stopsDecision(): boolean;
   /**
@@ -351,6 +351,7 @@ export function createEditorSessionWritingController({
   let chapterTextWaits = journal.chapter_text_unsettled === true;
   // The count of captured inputs at the last write into the recovery list.
   let listed = 0;
+  let listRefused = false;
   const editorPartId = uuidV7(cryptoImpl);
   // Each Revision of a Proposal that a save of this controller changed, with the Revision after it.
   const successors = new Map<string, string>();
@@ -489,8 +490,10 @@ export function createEditorSessionWritingController({
       await writeRowsOfUnwrittenInput(workspace, editorPartId, { candidates: candidatesInMemory(),
         blocks: inChapter ? typedBlocks ?? state.projection.blocks : undefined });
     } catch {
+      listRefused = true;
       return false;
     }
+    listRefused = false;
     listed = through;
     publish({ listWrites: state.listWrites + 1 });
     return true;
@@ -983,7 +986,7 @@ export function createEditorSessionWritingController({
 
   const hasIncompleteInput = () => composing || waits;
   const stopsDecision = () => composing && state.projection.save_state !== "needs_attention"
-    || hasInputOnlyOnPage() && (waits || failed || attention);
+    || hasInputOnlyOnPage() && (waits || listRefused);
   /**
    * The refusal for input that is not in the Journal. A caller waits for the end of that input and comes back, so an
    * editor that stopped or closed gives another reason (#2591).
