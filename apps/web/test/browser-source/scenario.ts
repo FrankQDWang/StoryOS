@@ -179,7 +179,11 @@ export function closeTrackedDatabases(openDatabases: Set<IDBDatabase>): void {
 export function deleteJournal(name: string): Promise<void> {
   const request = indexedDB.deleteDatabase(name);
   return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve();
+    request.onsuccess = () => {
+      // A connection that was open until now marked its Project deleted, and each later test showed no editor.
+      for (const key of Object.keys(sessionStorage)) if (key.startsWith("deleted_project:")) sessionStorage.removeItem(key);
+      resolve();
+    };
     request.onerror = () => reject(request.error ?? new Error("IndexedDB deletion failed"));
     // A close-pending connection can finish an active transaction before this request succeeds.
     // The blocked event is an intermediate state, not a failed deletion.
