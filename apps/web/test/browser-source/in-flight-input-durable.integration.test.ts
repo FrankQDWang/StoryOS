@@ -225,8 +225,13 @@ it("counts only the input in memory in the input bound, and not the group in fli
     const stop = "Error: Manual input queue limit failed";
     expect([type(240), type(1)]).toEqual([[], [stop]]);
     expect(editor.writing.canAcceptInput(CANDIDATE)).toBe(false);
-    // The input over the bound also enters the Journal, and then the editor takes input again.
-    expect([await inJournal(), type(1)]).toEqual([482, [stop]]);
+    const states: string[] = [];
+    const end = editor.writing.subscribe(() => { states.push(editor.writing.snapshot().projection.save_state); });
+    // The input over the bound also enters the Journal, and then the editor takes input again. The stop shows until then.
+    expect(await inJournal()).toBe(482);
+    end();
+    expect([new Set(states.slice(0, -1)), states.at(-1)]).toEqual([new Set(["needs_attention"]), "saving"]);
+    expect(type(1)).toEqual([stop]);
     release();
     await editor.writing.flush();
     expect([editor.writing.snapshot().projection.body, editor.authorEdits.map((edit) => edit.units)])
