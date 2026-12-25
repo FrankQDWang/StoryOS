@@ -81,6 +81,36 @@ it.each(Object.keys(STOPS).flatMap((stop) => ["no load", "a load"].flatMap((load
     expect(server.editRequests.filter((request) => request.chapter_id === CHAPTER).length).toBe(act === "another Chapter" ? 1 : 2);
   });
 
+it("makes no row when the author took the letter of the refused save back", async () => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.editRefusal = "invalid_selection";
+  server.holdAnswer(AUTHOR_EDITS);
+  await typeInText("a");
+  await isHeld(workspace, AUTHOR_EDITS);
+  await userEvent.keyboard("{Backspace}");
+  await expect.poll(() => workspace.shown().body).toBe(BASE);
+  server.editRefusal = undefined;
+  server.release(AUTHOR_EDITS);
+  await goesOn(workspace, BASE, "First new.", []);
+});
+
+it.each(["a save", "another Chapter"])("shows text that needs a reconfirmation, with its button, at a load after %s of another tab", async (act) => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.reconfirmEdits = true;
+  await typeInText("k");
+  const page = () => [workspace.shown().title, workspace.shown().body, workspace.footer(), kept().map(([, text]) => text),
+    document.querySelector("[data-local-recovery-continue]") !== null];
+  const waits = ["Chapter A", `${BASE}k`, "需要处理", [`${BASE}k`], true];
+  await expect.poll(page).toEqual(waits);
+  server.reconfirmEdits = false;
+  if (act === "a save") server.editElsewhere(CHAPTER);
+  else server.moveTo(CHAPTER_B);
+  await workspace.reload(true);
+  await expect.poll(page).toEqual(waits);
+});
+
 it("keeps each letter in a candidate when a save of it stops, also the letters that wait in memory", async () => {
   const workspace = await open();
   const { server } = workspace;
@@ -261,7 +291,7 @@ it("shows one row for a candidate of a closed tab whose text the author kept bef
   await expect.poll(() => kept().map(([, text]) => text)).toEqual(["First new.k"]);
 });
 
-// The row of the refusal closes only the work from before it.
+// The Chapter came back before the open after the refusal.
 it("saves a letter of a later load in a Chapter that came back after its delete", async () => {
   const workspace = await open();
   const { server } = workspace;

@@ -13,9 +13,9 @@ useDecisionPage();
 const parts = () => [...document.querySelectorAll<HTMLElement>(".block-proposal-text")];
 const texts = () => parts().map((part) => part.textContent);
 /** Two parts of one Proposal, and one part of another Proposal. */
-async function open() {
+async function open(fields: object = {}) {
   const workspace = await openPage({ ...TWO, bundle_policy: "none" }, (server) => {
-    Object.assign(server, { undoEdits: true, keepsOutcomes: true });
+    Object.assign(server, { undoEdits: true, keepsOutcomes: true }, fields);
     suggestOther(server);
   });
   await saves(workspace, ["First new.", "Second new.", "Third new."]);
@@ -87,6 +87,22 @@ it("keeps the letters in the second part over a reload when the save of the firs
   workspace.server.refuse.delete(CHALLENGE);
   await workspace.reload();
   await saves(workspace, ["First new.a", "Second new.bc", "Third new."]);
+});
+
+it("puts the letters of each candidate into its own row when the Server refuses the save of the first one", async () => {
+  const workspace = await open({ sessionBases: true });
+  const { server } = workspace;
+  server.editRefusal = "invalid_selection";
+  server.holdAnswer(AUTHOR_EDITS);
+  await typeIn(0, "a");
+  await isHeld(workspace);
+  await typeIn(1, "b");
+  await typeIn(2, "c");
+  server.editRefusal = undefined;
+  server.release(AUTHOR_EDITS);
+  const rows = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((row) => row.textContent).sort();
+  await expect.poll(rows).toEqual(["First new.a", "Second new.b", "Third new.c"]);
+  await saves(workspace, ["First new.", "Second new.", "Third new."]);
 });
 
 /** The author kept the text `First new.k`, and then saved the letter `a`. */
