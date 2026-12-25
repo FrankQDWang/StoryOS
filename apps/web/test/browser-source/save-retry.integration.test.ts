@@ -269,6 +269,23 @@ it("starts again at the short pause after HTTP 429, which is an answer", async (
   }
 });
 
+it("tells from the first try with no answer to the answer that the save waits, also while a try runs or ends", async () => {
+  const editor = await openLostEditor();
+  try {
+    editor.type("a");
+    await editor.next();
+    const waits = [editor.writing.waitsForAnswer()];
+    const end = editor.writing.subscribe(() => { waits.push(editor.writing.waitsForAnswer()); });
+    await pauses(editor, 2);
+    end();
+    expect([waits.length > 2, new Set(waits)]).toEqual([true, new Set([true])]);
+    await saves(editor);
+    expect(editor.writing.waitsForAnswer()).toBe(false);
+  } finally {
+    await editor.close();
+  }
+});
+
 it("tries one time at once when an action of the author needs the saved text, and answers that the input is not saved", async () => {
   const editor = await openLostEditor();
   try {

@@ -114,12 +114,18 @@ it("opens another Chapter while a save waits, and keeps the text", async () => {
   await expect.poll(() => [server.texts[CHAPTER]!.body, ...page(workspace)], { timeout: 10_000 }).toEqual(["Baseab", "Baseab", true, "saved", ""]);
 });
 
-it("takes input while the Activity read after a save gets no answer, and reads again by itself", async () => {
+const ACTIVITY_LOSSES = {
+  "gets no answer": undefined,
+  "gets a page of a proxy": "<!doctype html>\n<p>Sign in to this network.</p>",
+  "gets a stream that ends in a frame": 'id: 1\nevent: storyos.project-activity\ndata: {"envelope_version":1,"eve',
+};
+it.each(Object.entries(ACTIVITY_LOSSES))("takes input while the Activity read after a save %s, and reads again by itself", async (_name, answer) => {
   const workspace = await open();
   const { server } = workspace;
   const reads = () => server.requests.filter((request) => request === ACTIVITY).length;
   const before = reads();
-  server.refuse.add(ACTIVITY);
+  if (answer === undefined) server.refuse.add(ACTIVITY);
+  else server.routes.set(ACTIVITY, () => new Response(answer));
   await type(workspace, "a");
   await expect.poll(() => page(workspace)).toEqual(["Basea", true, "saved", ""]);
   await expect.poll(() => reads() - before, { timeout: 5_000 }).toBe(3);
@@ -128,11 +134,19 @@ it("takes input while the Activity read after a save gets no answer, and reads a
   expect(reads() - before).toBe(3);
   expect([workspace.shown().editable, workspace.activity()]).toEqual([true, ""]);
   server.refuse.delete(ACTIVITY);
+  server.routes.delete(ACTIVITY);
   const answered = () => server.answered.filter((request) => request === ACTIVITY).length;
   const earlier = answered();
   await expect.poll(answered, { timeout: 5_000 }).toBe(earlier + 1);
   await type(workspace, "b");
   await expect.poll(() => page(workspace)).toEqual(["Baseab", true, "saved", ""]);
+});
+
+it("stops the editor at a complete Activity frame with a wrong event", async () => {
+  const workspace = await open();
+  workspace.server.routes.set(ACTIVITY, () => new Response("id: 1\nevent: storyos.project-activity\ndata: {}\n\n"));
+  await type(workspace, "a");
+  await expect.poll(() => [workspace.shown().editable, workspace.activity()]).toEqual([false, "活动流无法同步"]);
 });
 
 it("takes each step of the author back with ⌘Z when one save has the letters of two steps", async () => {

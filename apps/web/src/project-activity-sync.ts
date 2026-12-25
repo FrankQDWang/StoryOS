@@ -13,6 +13,7 @@ import {
   storedProjectActivityIngest,
 } from "./project-activity-ingest.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
+import { NoAnswerError } from "./no-answer.ts";
 
 /** The place of one tab in the stream: the cursor of its next read, and the position up to which it has the events. */
 export interface ActivityTabPosition {
@@ -83,6 +84,16 @@ function lastFrameId(frames: unknown[]): string | null {
   return typeof id === "string" && id.length > 0 ? id : null;
 }
 
+/** The value of `text`, or `undefined` when it is no JSON. */
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The frames of the stream. A page of a proxy and a stream that ends in a frame have a part with no complete frame. */
 function parseSseFrames(body: string): unknown[] {
   return body.split("\n\n").filter((block) => block.trim().length > 0).map((block) => {
     let id = "";
@@ -91,8 +102,9 @@ function parseSseFrames(body: string): unknown[] {
     for (const line of block.split("\n")) {
       if (line.startsWith("id:")) id = line.slice(3).trim();
       if (line.startsWith("event:")) event = line.slice(6).trim();
-      if (line.startsWith("data:")) data = JSON.parse(line.slice(5).trim());
+      if (line.startsWith("data:")) data = parsedJson(line.slice(5).trim());
     }
+    if (id === "" || event === "" || data === undefined) throw new NoAnswerError("The Activity answer is not its stream");
     return { id, event, data };
   });
 }

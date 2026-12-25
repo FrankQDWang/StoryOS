@@ -137,8 +137,8 @@ export interface EditorSessionWritingController {
   hasIncompleteInput(): boolean;
   /** True while the Journal append of a captured input did not end. */
   hasUnjournaledInput(): boolean;
-  /** True between two tries of a save that gets no answer. An action of the author tries again at once (ADR 0159). */
-  waitsForTry(): boolean;
+  /** True from the first try of a save that gets no answer to its answer. An action of the author tries again at once (ADR 0159). */
+  waitsForAnswer(): boolean;
   /** The text of each candidate with input that waits in memory, by `proposal:operation`. */
   candidatesInMemory(): ShownText["candidates"];
   /** The wait for the answer of an Author Undo that the page already shows. `undefined` with none. */
@@ -420,6 +420,7 @@ export function createEditorSessionWritingController({
 
   const fail = (error: unknown): void => {
     // A closed controller has no owner left for the failure.
+    endInputStop();
     if (!failed && !stopped) onFailure(error);
     failed = true;
     submissionClosed = true;
@@ -434,6 +435,11 @@ export function createEditorSessionWritingController({
   const stopInput = (): void => {
     if (state.inputStopped || failed || stopped || attention) return;
     publish({ inputStopped: true, projection: { ...state.projection, save_state: "needs_attention" } });
+  };
+
+  /** No save goes again, so the input does not go on by itself. The end comes before the report of the failure, whose sentence stays. */
+  const endInputStop = (): void => {
+    if (state.inputStopped) publish({ inputStopped: false });
   };
 
   const enqueue = (operation: () => Promise<void>): Promise<void> => {
@@ -466,6 +472,7 @@ export function createEditorSessionWritingController({
     attention = true;
     submissionClosed = true;
     clearIdle();
+    endInputStop();
     // A fenced writer already reported its failure.
     if (!failed && !stopped) onFailure(error);
   };
@@ -1199,7 +1206,7 @@ export function createEditorSessionWritingController({
     decisionUnconfirmed: readJournal,
     hasIncompleteInput,
     hasUnjournaledInput: () => unjournaled > 0,
-    waitsForTry,
+    waitsForAnswer: () => nextRetryPause !== undefined,
     candidatesInMemory: () => new Map(held.flatMap(({ edit }) => {
       const candidate = inCandidate(edit);
       return candidate === undefined ? [] : [[targetKey(candidate.target), candidate.resultingBody]];

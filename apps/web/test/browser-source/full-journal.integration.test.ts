@@ -5,7 +5,8 @@ import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { INPUT_BOUND_STOP_MESSAGE } from "../../src/stage1-view.tsx";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { ACTIVITY, AUTHOR_EDITS, CHALLENGE, asksToStay, journalFaults, openWorkspace, refusedActivity } from "./chapter-arrival-harness.ts";
+import { ACTIVITY, AUTHOR_EDITS, CHALLENGE, CHAPTER_B, asksToStay, journalFaults, openWorkspace, refusedActivity,
+  refusedChallenge } from "./chapter-arrival-harness.ts";
 import { ONE, open as openPage, useDecisionPage } from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
 
@@ -58,6 +59,12 @@ it("keeps the input after a full Journal in memory, stops after 240 more, and go
   const body = `Base${letters(0, LIMIT + 241)}`;
   await expect.poll(() => page(workspace)).toEqual([body, false, "needs_attention", INPUT_BOUND_STOP_MESSAGE, true, ""]);
   expect(await records(workspace)).toBe(LIMIT);
+  // A click on another Chapter tries one time and is refused. Its sentence does not come back after the stop.
+  const tries = workspace.server.requests.length;
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.requests.length).toBeGreaterThan(tries);
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  await expect.poll(() => workspace.shown()).toEqual({ title: "Chapter A", body, editable: false, alert: INPUT_BOUND_STOP_MESSAGE });
   // The first save has its answer, and the Journal has no room yet. The sentence stays with the stop.
   const { server } = workspace;
   server.hold(AUTHOR_EDITS);
@@ -83,6 +90,19 @@ it("shows the text of a full Journal after a load, and takes a letter before the
   await expect.poll(() => page(workspace)).toEqual([`${body}!`, true, "saving", undefined, true, ""]);
   await saves(workspace, `${body}!`);
 }, 60_000);
+
+it.each([["the Server refuses the save", "StoryOS command failed with HTTP 422"],
+  ["the Journal does not read", "The read of the Journal failed."]])(
+  "ends the sentence of the input bound when no save goes again: %s", async (end, failure) => {
+    const workspace = await openFull();
+    await type(workspace, letters(LIMIT, 241));
+    await expect.poll(() => workspace.shown().alert).toBe(INPUT_BOUND_STOP_MESSAGE);
+    if (end.startsWith("the Server")) workspace.server.challengeAnswer = refusedChallenge;
+    else journalFaults.snapshotRead = true;
+    workspace.server.refuse.delete(CHALLENGE);
+    await expect.poll(() => page(workspace), { timeout: 10_000 })
+      .toEqual([`Base${letters(0, LIMIT + 241)}`, false, "needs_attention", undefined, true, failure]);
+  }, 60_000);
 
 it("stays stopped after the end of the input bound when a refused Activity read also stopped the editor", async () => {
   const workspace = await openFull();

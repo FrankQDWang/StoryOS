@@ -717,6 +717,7 @@ function ProjectEditorView({
     // A change of only the Undo state or the candidates does not touch the save state or the failure (ADR 0123).
     let shown: { projection: PendingEditProjection; local: boolean } | undefined;
     let undoing = false;
+    let stops = false;
     const take = (paint: (show: () => void) => void) => {
       if (writing === undefined) return;
       if (selectedChapterIdRef.current !== currentChapterId) return;
@@ -724,6 +725,9 @@ function ProjectEditorView({
       // Each input gives a new projection, and the end of the Undo gives none.
       if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) endUndoSentence();
       undoing = now.undoing;
+      // A refusal of a click during the stop of the input bound does not show after it.
+      if (stops && !now.inputStopped) setSwitchRecovery(undefined);
+      stops = now.inputStopped;
       if (now.projection === shown?.projection && now.local === shown.local) return;
       shown = now;
       const { projection, local } = now;
@@ -836,7 +840,7 @@ function ProjectEditorView({
         for (;;) {
           await writing.whenComposed();
           // The end of a wait for the Server is not the end of an input, so the check does not wait for it or shorten it.
-          if (document.visibilityState !== "visible" || writing.waitsForTry()) return undefined;
+          if (document.visibilityState !== "visible" || writing.waitsForAnswer()) return undefined;
           let installed: string | undefined;
           const quiet = await writing.runAfterQuiesce("settled", () => {
             installed = writing.snapshot().projection.authoritative_revision_id;
