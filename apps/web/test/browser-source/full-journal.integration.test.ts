@@ -10,7 +10,7 @@ import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
 import { ACTIVITY, AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, journalFaults, openWorkspace, refusedActivity,
   refusedChallenge } from "./chapter-arrival-harness.ts";
-import { ONE, open as openPage, useDecisionPage } from "./decision-page.ts";
+import { ONE, RECOVERY, ROUTES, click, lostAnswer, open as openPage, reroute, useDecisionPage } from "./decision-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 import { FIRST_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
 import { T0, openWaitEditor, typed } from "./wait-editor.ts";
@@ -322,6 +322,9 @@ it.each([["takes the rows", false], ["does not commit", true]])("tells the autho
   } finally {
     Object.assign(IDBObjectStore.prototype, { add, put });
   }
+  // The return to the tab tries the list again.
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => [rows(), asksToStay()]).toEqual([[[TEXT, "Base12"]], false]);
 });
 
 const REMOVED = "正文修改 · 所在章节已被删除";
@@ -454,6 +457,12 @@ it("shows the rows after the first page when the Journal does not read", async (
   await press("返回恢复内容首页");
   await expect.poll(() => rows().length).toBe(20);
   expect(list("[data-local-recovery] [role=alert]")).toBeNull();
+  // With exactly one full page, there is no more.
+  const store = database.transaction("metadata", "readwrite").objectStore("metadata");
+  store.delete(IDBKeyRange.bound("local_retained_recovery:memory:", "local_retained_recovery:memory:\uffff"));
+  await press("更多恢复内容");
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  expect([rows().length, list("[data-local-recovery] [role=alert]")]).toEqual([20, null]);
 }, 60_000);
 
 it("puts two adjacent changed paragraphs into one row", async () => {
@@ -472,4 +481,173 @@ it("puts two adjacent changed paragraphs into one row", async () => {
   await expect.poll(() => [rows().length, asksToStay()], { timeout: 10_000 }).toEqual([1, false]);
   expect(rows()[0]![1]).toContain(`${letters(0, LIMIT - 2)}Z`);
   expect(rows()[0]![1]!.split("\n")[0]).toContain("Y");
+}, 60_000);
+
+const INPUT = "请先完成当前输入。";
+const press = (control: string) => document.querySelector<HTMLButtonElement>(`[data-proposal-${control}]`)!.click();
+const cardText = () => document.querySelector(".block-proposal-text")?.textContent;
+/** Types in the text of the candidate, whose Journal is full after the first letters. */
+async function openCandidate(count: number) {
+  const workspace = await openPage(ONE, (server) => { Object.assign(server, { sessionBases: true, keepsOutcomes: true }); });
+  workspace.server.refuse.add(CHALLENGE);
+  await userEvent.click(document.querySelector(".block-proposal-text")!);
+  await userEvent.keyboard("{End}");
+  for (const letter of letters(0, count)) await userEvent.keyboard(letter);
+  await expect.poll(cardText).toBe(`First new.${letters(0, count)}`);
+  return workspace;
+}
+
+it.each([["accept", 0], ["accept", 300], ["reject", 0], ["reject", 300]])("keeps the page and its input when a click of %s comes %i ms after input that is only in memory", async (control, wait) => {
+  const workspace = await openCandidate(LIMIT + 3);
+  await expect.poll(asksToStay).toBe(true);
+  await new Promise((resolve) => { setTimeout(resolve, wait); });
+  const reads = () => workspace.server.requests.filter((item) => item === `GET ${P}`).length;
+  const before = reads();
+  press(control);
+  await expect.poll(() => document.querySelector(".editor-panel")!.textContent).toContain(INPUT);
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  expect([cardText(), workspace.shown().editable, asksToStay(), rows(), reads()])
+    .toEqual([`First new.${letters(0, LIMIT + 3)}`, true, true, [], before]);
+}, 60_000);
+
+it.each(["accept", "reject"])("waits for the save of a letter when a click of %s comes during its write into the Journal", async (control) => {
+  const workspace = await openPage(ONE, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, keepsOutcomes: true }); });
+  const seen: string[] = [];
+  const watch = new MutationObserver(() => { if (document.body.textContent.includes(INPUT)) seen.push(INPUT); });
+  watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+  const { add } = IDBObjectStore.prototype;
+  let pressed = false;
+  const spy = vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(function (this: IDBObjectStore, ...values) {
+    const request = add.apply(this, values);
+    if (!pressed) {
+      pressed = true;
+      press(control);
+    }
+    return request;
+  });
+  onTestFinished(() => { spy.mockRestore(); watch.disconnect(); });
+  const third = document.querySelectorAll("[data-manuscript-editor] > p")[2]!;
+  await userEvent.click(third);
+  await userEvent.keyboard("{End}!");
+  await expect.poll(() => [pressed, cardText(), workspace.server.texts[CHAPTER]!.body.split("\n")[0]], { timeout: 10_000 })
+    .toEqual([true, undefined, control === "accept" ? "First new." : "Base"]);
+  expect([workspace.server.texts[CHAPTER]!.body.endsWith("!"), seen, rows()]).toEqual([true, [], []]);
+}, 60_000);
+
+it.each([["x{Backspace}", undefined], [`{Backspace>${"First new.".length + LIMIT}/}`, undefined], ["x", "x"]])("puts a candidate into the list only with text that a load does not give: %s", async (keys, added) => {
+  const workspace = await openCandidate(LIMIT);
+  await expect.poll(() => records(workspace)).toBe(LIMIT);
+  await userEvent.keyboard(keys);
+  await expect.poll(asksToStay).toBe(true);
+  workspace.server.challengeAnswer = refusedChallenge;
+  workspace.server.refuse.delete(CHALLENGE);
+  await expect.poll(() => [workspace.shown().editable, asksToStay(), rows()], { timeout: 10_000 })
+    .toEqual([false, false, added === undefined ? [] : [[CANDIDATE, `First new.${letters(0, LIMIT)}${added}`]]]);
+}, 60_000);
+
+it("puts a letter into one row when its write into the Journal fails after a conflict of the save before it", async () => {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, editConflict: "proposal_head_present" }); });
+  const { server } = workspace;
+  server.holdAnswer(AUTHOR_EDITS);
+  await type(workspace, "1");
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  server.hold(`GET ${P}`);
+  const { add, put } = IDBObjectStore.prototype;
+  let typed = false;
+  const spies = [vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, ...values) {
+    const request = put.apply(this, values);
+    // The letter comes while the controller settles the conflict, so its write follows that.
+    if (!typed && this.name === "submission_groups") {
+      typed = true;
+      document.execCommand("insertText", false, "2");
+    }
+    return request;
+  }), vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(function (this: IDBObjectStore, ...values) {
+    const request = add.apply(this, values);
+    // As on a full disk, no part of the append commits.
+    if (typed) this.transaction.abort();
+    return request;
+  })];
+  onTestFinished(() => { for (const spy of spies) spy.mockRestore(); });
+  server.release(AUTHOR_EDITS);
+  await expect.poll(() => server.isHeld(`GET ${P}`), { timeout: 5_000 }).toBe(true);
+  expect(workspace.failure()).not.toBe("");
+  for (const spy of spies) spy.mockRestore();
+  server.release(`GET ${P}`);
+  await expect.poll(() => [workspace.shown().editable, asksToStay(), rows().map(([, text]) => text)], { timeout: 10_000 })
+    .toEqual([true, false, ["Base12"]]);
+}, 60_000);
+
+it("opens the Project at the return to a page that stayed, when another tab then deleted its Chapter", async () => {
+  const workspace = await openFull();
+  await type(workspace, "xy");
+  const { server } = workspace;
+  const writes = rowsFail(inMemoryRow);
+  server.editConflict = "proposal_head_present";
+  server.refuse.add(`GET ${P}`);
+  server.refuse.delete(CHALLENGE);
+  await expect.poll(() => page(workspace).slice(0, 5), { timeout: 10_000 }).toEqual([`${inTheJournal}xy`, false, "needs_attention", undefined, true]);
+  writes();
+  server.refuse.delete(`GET ${P}`);
+  server.deleteElsewhere(CHAPTER);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => [workspace.shown().title, workspace.shown().editable, asksToStay(), rows()], { timeout: 10_000 })
+    .toEqual(["Chapter B", true, false, [[REMOVED, `${inTheJournal}xy`]]]);
+}, 60_000);
+
+it("puts the input before the retry of a Withdrawal into the list when the Journal has no room for it", async () => {
+  const workspace = await openPage({ ...ONE, ...RECOVERY }, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, keepsOutcomes: true }); });
+  const { server } = workspace;
+  let loses = true;
+  reroute(server, ROUTES.withdraw, (before, init) => loses ? lostAnswer() : before(init));
+  await click("[data-proposal-withdraw]");
+  const again = () => [...document.querySelectorAll<HTMLButtonElement>(".editor-panel button")].filter((item) => item.textContent === "重试撤回" && !item.disabled);
+  await expect.poll(() => [again().length > 0, workspace.shown().editable]).toEqual([true, true]);
+  loses = false;
+  server.refuse.add(CHALLENGE);
+  await userEvent.click(document.querySelectorAll("[data-manuscript-editor] > p")[2]!);
+  await userEvent.keyboard(`{End}${letters(0, LIMIT + 2)}`);
+  await expect.poll(asksToStay).toBe(true);
+  const reads = server.requests.length;
+  await userEvent.click(again()[0]!);
+  await expect.poll(() => [server.requests.slice(reads).includes(`GET ${P}`), workspace.shown().editable, asksToStay(), rows()], { timeout: 10_000 })
+    .toEqual([true, true, false, [[TEXT, `Third${letters(0, LIMIT + 2)}`]]]);
+}, 60_000);
+
+it("does not ask before the tab closes after an Undo whose save of the page the Journal did not take", async () => {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, undoEdits: true }); });
+  const saved = (body: string) => expect.poll(() => page(workspace).slice(0, 3)).toEqual([body, true, "saved"]);
+  await type(workspace, "a");
+  await saved("Basea");
+  await userEvent.keyboard("{Backspace}");
+  await saved("Base");
+  // The next letter and its deletion wait in the Journal. The Undo sends them first, and then it takes the first pair back.
+  workspace.stopIdle();
+  await userEvent.keyboard("b{Backspace}");
+  await expect.poll(() => records(workspace)).toBeGreaterThan(0);
+  const { put, add } = IDBObjectStore.prototype;
+  const failing = (write: typeof put) => function (this: IDBObjectStore, ...values: Parameters<typeof put>) {
+    const request = write.apply(this, values);
+    if (this.name === "submission_groups") this.transaction.abort();
+    return request;
+  };
+  const spies = [vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(failing(put)),
+    vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(failing(add))];
+  onTestFinished(() => { for (const spy of spies) spy.mockRestore(); });
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await expect.poll(() => [...page(workspace).slice(0, 3), asksToStay()]).toEqual(["Base", false, "needs_attention", false]);
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  expect([asksToStay(), rows()]).toEqual([false, []]);
+}, 60_000);
+
+it("tries the list again at the return to the tab after a refusal, with no open of the page", async () => {
+  const workspace = await openFull();
+  await type(workspace, "xy");
+  const writes = rowsFail(inMemoryRow);
+  workspace.server.challengeAnswer = refusedChallenge;
+  workspace.server.refuse.delete(CHALLENGE);
+  await expect.poll(() => [workspace.shown().editable, rows(), asksToStay()], { timeout: 10_000 }).toEqual([false, [], true]);
+  writes();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => [workspace.shown().editable, rows(), asksToStay()]).toEqual([false, [[TEXT, `${inTheJournal}xy`]], false]);
 }, 60_000);

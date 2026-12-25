@@ -59,7 +59,7 @@ export function LocalRecoveryPanel({ workspace, refreshKey, listWrites, inputWri
         if (!("partition" in workspace)) throw error;
         // The kept texts are not in the Journal of the editor, so they also show when that Journal does not read.
         const kept = await readLocalRecovery({ database: workspace.database, project_scope: workspace.partition.project_scope }, after);
-        if (kept.length === 0) throw error;
+        if (kept.length === 0 && after === undefined) throw error;
         return kept;
       });
       if (!isCurrent()) return;

@@ -1,3 +1,4 @@
+import { endRepeats } from "./closed-tab-work.ts";
 import type { EditLimit } from "./author-edit-limit.ts";
 import { LocalRecoveryPanel, StoredRecoveryPanel } from "./local-recovery-panel.tsx";
 import {
@@ -827,12 +828,16 @@ function ProjectEditorView({
     if (writing === undefined) return undefined;
     let open = true;
     const front = () => {
+      if (document.visibilityState === "visible") writing.listAgain();
       const kept = keptRef.current;
       if (document.visibilityState === "visible" && kept !== undefined) {
         keptRef.current = undefined;
         void readCurrentChapter({ baseUrl, fetchImpl } as StoryOSQueryOptions, state.project.project.project_id,
-          currentChapterId, state.project.project_scope.owner_user_id).then((read) => open ? reopenWith(kept, read) : undefined,
-          () => { keptRef.current = kept; });
+          currentChapterId, state.project.project_scope.owner_user_id).catch((error: unknown) => {
+          // A deleted Chapter gives the same refusal at each read, so the Project tells what opens.
+          if (!endRepeats(error)) throw error;
+          return undefined;
+        }).then((read) => open ? reopenWith(kept, read) : undefined, () => { keptRef.current = kept; });
         return;
       }
       if (document.visibilityState !== "visible" || structureInFlightRef.current || handOverRef.current !== undefined
@@ -1610,7 +1615,13 @@ function ProjectEditorView({
               const next = installed ?? await (settled ? reopenControlledProject({ baseUrl, fetchImpl: read, cryptoImpl,
                 opened }) : openControlledProject({ baseUrl, projectId: state.project.project.project_id,
                 fetchImpl: read, cryptoImpl }));
-              if (limit?.aborted !== true) onReopened(next);
+              if (limit?.aborted === true) return;
+              // After a 撤回 with no answer the author can type, and the Journal can have no room for that input. Then the
+              // list takes it before the page of the retry goes.
+              if (writing?.hasIncompleteInput() && !await writing.writeInputToList()) {
+                throw new Error("The input is only on the page");
+              }
+              onReopened(next);
             });
           }}
           onUndoCurrentChapter={(chapterId, pressed) => {

@@ -303,7 +303,7 @@ it("keeps a refused composition as open input, so a click on 接受 during it sh
       await act(async () => { accept.click(); });
       await expect.poll(() => tab.host.querySelector("[data-proposal-decision]")?.textContent ?? null).toBe(INPUT);
       expect({ open, paragraphs: shown(tab).paragraphs, routes: tab.routes })
-        .toEqual({ open: true, paragraphs: ["Base", "Second"], routes: [] });
+        .toEqual({ open: true, paragraphs: ["Basezhong", "Second"], routes: [] });
     });
   });
 
