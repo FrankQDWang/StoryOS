@@ -41,7 +41,7 @@ import { clearDraftReferences, setRunReferences } from "./selection-reference-dr
 import { refusedWith } from "./refused-command.ts";
 import { keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
 import { shownSkillName } from "./skill-selection.ts";
-import type { ProjectReads } from "./project-reads.ts";
+import { readFirstAssistance, type ProjectReads } from "./project-reads.ts";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { ClockSymbol, MoveDownSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
@@ -367,7 +367,7 @@ export function WritingAssistantPanel({
     }
     setKeptEffort(readKeptEffort(context.scope));
     const read = startRead();
-    void (context.reads?.take("assistance") ?? getProjectAssistance({
+    void (context.reads?.take("assistance") ?? readFirstAssistance({
       baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
       projectId: context.scope.project_id,
     })).then((response) => {

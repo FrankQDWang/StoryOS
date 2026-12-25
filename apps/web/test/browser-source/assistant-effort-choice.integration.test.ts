@@ -32,11 +32,12 @@ afterEach(async () => {
 const refusal = (code: string) => jsonResponse({ schema_id: "storyos.problem.v1", code,
   message: "The request was refused." }, 422);
 
-type Assistance = { model: ProjectAssistanceModel } | "failed" | "not available";
+type Assistance = { model: ProjectAssistanceModel } | "failed" | "failed once" | "not available";
 
 /**
  * Opens the panel of 390 px on a fake Server, so that the composer is 350 px wide. `assistance` gives the answer of the
- * assistance read: its model, a failed read, or an assistance that is not available. The fake refuses a new Run with an
+ * assistance read: its model, a failed read, one failed read before `MODEL`, or an assistance that is not available. The
+ * fake refuses a new Run with an
  * effort that its last model does not list, and each new Run with an assistance that is not available, as the Server
  * does. With `saving`, the automatic save of the editor is in progress until `saved`. `skills` replaces the one Skill.
  * With `holdCreate`, the request of a new Run gets its answer only after `releaseCreate`.
@@ -57,11 +58,13 @@ async function openPanel(first: Assistance = { model: MODEL },
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const route = `${init?.method ?? "GET"} ${path}`;
     if (route === `GET ${project}/assistance`) {
-      if (assistance === "failed") return jsonResponse({ schema_id: "storyos.problem.v1",
+      const read = assistance;
+      if (read === "failed once") assistance = { model: MODEL };
+      if (read === "failed" || read === "failed once") return jsonResponse({ schema_id: "storyos.problem.v1",
         code: "project_store_unavailable", message: "The Project store is unavailable." }, 503);
-      return jsonResponse(assistance === "not available" ? { ...assistanceFixture, project_scope: scope,
+      return jsonResponse(read === "not available" ? { ...assistanceFixture, project_scope: scope,
           assistance: { ...assistanceFixture.assistance, availability: "unavailable" } }
-        : { ...assistanceFixture, project_scope: scope, model: assistance.model });
+        : { ...assistanceFixture, project_scope: scope, model: read.model });
     }
     if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope,
       skills: setup.skills ?? [SKILL] });
@@ -108,7 +111,7 @@ async function openPanel(first: Assistance = { model: MODEL },
   await render();
   const { host } = panelHost;
   await expect.poll(() => host.querySelector("[data-assistant-availability]")
-    ?.getAttribute("data-assistant-availability")).toBe(first === "failed" || first === "not available"
+    ?.getAttribute("data-assistant-availability"), { timeout: 3_000 }).toBe(first === "failed" || first === "not available"
     ? "unavailable" : "available");
   const field = () => host.querySelector<HTMLTextAreaElement>("textarea[name=assistant-message]")!;
   const button = () => host.querySelector<HTMLButtonElement>("[data-model-choice]");
@@ -151,6 +154,13 @@ it.each([["fails", "failed"], ["gives an assistance that is not available",
   const panel = await openPanel(assistance);
 
   expect(panel.view()).toEqual({ button: null, menu: false, skillList: false, lines: [] });
+});
+
+// Issue 2623: a panel with no early read of the open tries its own read again.
+it("shows the choice button after one failed assistance read", async () => {
+  const panel = await openPanel("failed once");
+
+  expect(panel.view().button).toBe("豆包 Seed 2.1 Pro 中");
 });
 
 it("opens the menu above the model button with the model and each effort of the read in its order, and a click on a value"

@@ -1208,8 +1208,25 @@ it.each([
   const before = parts.sentence();
   server.release();
 
-  await expect.poll(parts.sentence).toBe(true);
+  // The third failure of the read gives the sentence, after 1.5 s of waits.
+  await expect.poll(parts.sentence, { timeout: 3_000 }).toBe(true);
   expect({ before, unexpected: server.log.unexpected }).toEqual({ before: false, unexpected: [] });
+});
+
+// Issue 2623: the early read of the open is tried again, as the tree read is.
+it("shows no sentence of an unavailable assistant after one failed read of the open, and then takes a message", async () => {
+  const server = fakeServer({ reads: OPEN_READS, commands: [SESSION_CREATE], assistant: "available" });
+  server.failNext([ASSISTANCE]);
+  const workspace = await openWorkspace(server);
+  const parts = workspaceParts(workspace.root);
+  const watch = watchWorkspace(workspace.root);
+  await expect.poll(() => parts.panel()?.getAttribute("data-assistant-availability"), { timeout: 3_000 })
+    .toBe("available");
+  typeMessage(parts.message()!, "Keep the narrator voice.");
+  await expect.poll(() => workspace.root.querySelector("button.send-button")).not.toBeNull();
+  watch.stop();
+  expect({ sentences: watch.gaps.filter((gap) => gap.sentence), reads: server.count(ASSISTANCE),
+    unexpected: server.log.unexpected }).toEqual({ sentences: [], reads: 2, unexpected: [] });
 });
 
 const projectHeading = (root: HTMLElement) => root.querySelector(".project-heading h1")?.textContent;
