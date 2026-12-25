@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
+import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
 import { INPUT_BOUND_STOP_MESSAGE } from "../../src/stage1-view.tsx";
 import { applyImeComposition } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
@@ -9,7 +10,9 @@ import "../support/short-poll.ts";
 import { ACTIVITY, AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, journalFaults, openWorkspace, refusedActivity,
   refusedChallenge } from "./chapter-arrival-harness.ts";
 import { ONE, open as openPage, useDecisionPage } from "./decision-page.ts";
-import { CHAPTER } from "./scenario.ts";
+import { BLOCK, CHAPTER } from "./scenario.ts";
+import { FIRST_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
+import { T0, openWaitEditor, typed } from "./wait-editor.ts";
 
 // Issue 2579: the Local Edit Journal is full while a save gets no answer. The product limit is 2,400 inputs. This file
 // has a limit of 12, because the page needs minutes to write 2,400.
@@ -221,6 +224,35 @@ it("puts the text of a composition that the stop ends into the list too", async 
     .toEqual([false, [TEXT, `${inTheJournal}xyzhong`], false]);
   expect(workspace.shown().body).toBe(`${inTheJournal}xyzhong`);
 }, 60_000);
+
+it("puts a letter that comes after the stop, and that the page does not show, into the list too", async () => {
+  let release!: () => void;
+  const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "conflicted", times: [T0], rateLimit: false, authorEditGate });
+  let body = "Base!";
+  const type = (text: string) => {
+    const edit = typed(body, text);
+    body = edit.resultingBody;
+    editor.writing.capture(edit, "typing", [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: body }]);
+  };
+  const list = async () => (await readLocalRecovery(editor.workspace)).map((item) => item.text);
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    void editor.writing.flush();
+    for (const letter of letters(0, LIMIT)) type(letter);
+    release();
+    await expect.poll(() => [editor.failures.length, editor.writing.hasUnjournaledInput()]).toEqual([1, false]);
+    expect(await list()).toEqual([body]);
+    const shown = body;
+    type("Z");
+    expect([editor.writing.snapshot().projection.body, editor.writing.hasUnjournaledInput()]).toEqual([shown, true]);
+    await editor.writing.whenIdle();
+    expect([await list(), editor.writing.hasUnjournaledInput()]).toEqual([[`${shown}Z`], false]);
+  } finally {
+    release();
+    await editor.close();
+  }
+});
 
 it("puts the letters of a candidate that are only in memory into the list when the Server refuses the Challenge", async () => {
   const workspace = await openPage(ONE, (server) => { Object.assign(server, { sessionBases: true, keepsOutcomes: true }); });
