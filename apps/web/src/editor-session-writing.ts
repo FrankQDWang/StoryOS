@@ -2,7 +2,7 @@ import { editorParagraphs } from "./chapter-copies.ts";
 import { candidateText, type ChapterHistory, type InputMark, type WaitingPresses } from "./chapter-edit-history.ts";
 import { submitOnePendingAuthorEdit } from "./author-edit-submission.ts";
 import { createChallengeAdmissionWait, type TimerHandle } from "./challenge-admission-wait.ts";
-import { hasStoppedSave, type ShownText } from "./earlier-base-catch-up.ts";
+import { hasStoppedSave } from "./earlier-base-catch-up.ts";
 import { collectEligibleJournalPayload } from "./journal-payload-collection.ts";
 import { AUTHOR_EDIT_MAX_UNITS } from "./author-edit-limit.ts";
 import {
@@ -142,8 +142,6 @@ export interface EditorSessionWritingController {
   chapterTextWaits(): boolean;
   /** The heads of open Proposals that the next Author Edit of the Chapter names, for the size of an input. */
   proposalHeads(): number;
-  /** The text that the page shows, for the open after `onEarlierBase`. */
-  shownText(): ShownText;
   /** An IME composition holds submission until it ends. */
   setComposing(composing: boolean): void;
   /**
@@ -264,8 +262,8 @@ export function createEditorSessionWritingController({
   onFailure: (error: unknown) => void;
   /**
    * Runs when the Server did not take a save: another tab wrote a later Revision or removed the Chapter (ADR 0107), or the
-   * Server gave another conflict or a refusal (ADR 0158). Later captured input stays visible and held, and the caller opens
-   * the Project again with `shownText`. Without it, the save requires attention.
+   * Server gave another conflict or a refusal (ADR 0158). Later captured input stays visible and enters the Journal, and the caller opens
+   * the Project again with the text that the editor shows. Without it, the save requires attention.
    */
   onEarlierBase?: () => void;
   /** An Author Undo leaves the Chapter. The caller takes no input until its reopen ended. */
@@ -300,7 +298,7 @@ export function createEditorSessionWritingController({
   let failed = false;
   // A save stopped the editor. The captured input still enters the Journal (#2567).
   let attention = false;
-  // The page opens again for a save (`onEarlierBase`). It takes the shown text, so later input stays held.
+  // The page opens again for a save (`onEarlierBase`). Later input enters the Journal, and no save sends it.
   let earlierBase = false;
   // The tab ended input for a catch-up: no input, no new submission, and no Author Undo.
   let inputEnded = false;
@@ -382,12 +380,12 @@ export function createEditorSessionWritingController({
     followers = projection.has_follower_records === true;
     installs += 1;
     const local = unjournaled > 0 || undoAnswer !== undefined;
-    const needsAttention = attention || projection.save_state === "needs_attention";
+    const needsAttention = !earlierBase && (attention || projection.save_state === "needs_attention");
     // Newer captured input stays visible over an older Journal projection. A record after the stop does not hide it.
     publish({
       projection: { ...projection, ...(local ? { body: state.projection.body, blocks: state.projection.blocks } : {}),
         ...(needsAttention ? { save_state: "needs_attention" }
-          : local ? { save_state: "saving" } : {}) },
+          : local || earlierBase ? { save_state: "saving" } : {}) },
       local,
       ...(settled ? { settlements: state.settlements + 1 } : {}),
     });
@@ -504,6 +502,8 @@ export function createEditorSessionWritingController({
       attention = true;
       submissionClosed = true;
       onEarlierBase();
+      // The open can fail, so the Journal has the input that comes until its start.
+      await releaseHeld();
       return;
     }
     if (refused) {
@@ -702,7 +702,6 @@ export function createEditorSessionWritingController({
 
   /** Journals one captured edit. Returns false when the edit must stay held. */
   const append = async ({ edit: capturedEdit, origin, createdAt, mark }: Captured): Promise<boolean> => {
-    if (earlierBase) return false;
     const hardBoundary = HARD_INPUT.includes(origin) || STRUCTURAL_INPUT.includes(origin);
     const completedAt = Date.parse(createdAt);
     // A new Revision of the same Proposal operation continues the run. The Journal binds it.
@@ -711,7 +710,6 @@ export function createEditorSessionWritingController({
     if (hardBoundary || idleBoundary || pendingTarget !== undefined && pendingTarget !== targetOf(rebind(capturedEdit))) {
       await submitPending();
     }
-    if (earlierBase) return false;
     // A settlement above can give the candidate a new Proposal Revision.
     const edit = rebind(capturedEdit);
     const target = targetOf(edit);
@@ -742,7 +740,7 @@ export function createEditorSessionWritingController({
   };
 
   const releaseHeld = async (): Promise<void> => {
-    while (held.length > 0 && !earlierBase && !stopped && !failed) {
+    while (held.length > 0 && !stopped && !failed) {
       if (!await append(held[0]!)) return;
       held.shift();
     }
@@ -1185,10 +1183,6 @@ export function createEditorSessionWritingController({
     canAcceptInput: ({ proposalId, revisionId }) => !(stopped || failed || attention || inputEnded || inputStopped
       || journal.save_state === "needs_attention" || hasOpenDecision(journal) || textWaits()
       || journal.unsettled_proposals?.[proposalId]?.includes(revisionId) === false),
-    shownText: () => ({ blocks: state.projection.blocks, candidates: new Map(held.flatMap(({ edit }) => {
-      const key = candidateKey(edit);
-      return key === undefined ? [] : [[key, state.candidates.get(key)!.text]];
-    })) }),
     endInput() {
       inputEnded = true;
       submissionClosed = true;

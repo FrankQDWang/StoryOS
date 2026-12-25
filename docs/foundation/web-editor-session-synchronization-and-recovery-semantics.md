@@ -144,8 +144,8 @@ Editor Session, so a record cannot get a new base in its partition. The tab
 catches up in a new Editor Session on the current Chapter:
 
 1. The open reads the text of the stored Editor Session: the blocks of its base,
-   and the blocks that the tab shows (a live tab gives them with its captured
-   input that is not in the Journal; a load takes the Pending Edit Projection).
+   and the blocks that the tab shows (a live tab gives them after its captured
+   input is in the Journal; a load takes the Pending Edit Projection).
 2. It puts that text on the current Chapter block by block. A block that the tab
    changed replaces the current block, so the later edit of a block wins. A
    block that only the other tab changed keeps its current text. A block that

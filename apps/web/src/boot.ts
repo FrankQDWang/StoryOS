@@ -24,7 +24,7 @@ import type {
 } from "./editor-types.ts";
 import { keepTextsWithNoChapter, startEditorWorkspace, type EditorWorkspaceOpening, type OtherChapter } from "./editor-session.ts";
 import { setOwnedCurrentChapter } from "./set-current-chapter.ts";
-import type { ShownText } from "./earlier-base-catch-up.ts";
+import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import { startProjectReads, type ProjectReads } from "./project-reads.ts";
 
 const { release_identity: expectedIdentity, required_capabilities: expectedCapabilities, ...expectedProtocol } = RELEASE_1_PROTOCOL_PROFILE;
@@ -166,7 +166,7 @@ type ReopenOptions = Omit<ProjectOpenOptions, "projectId"> & {
   /** `editor` is the editor of the page, whose text no editor shows when the Project has no Chapter now. */
   opened: Pick<ProjectReadyState, "profile" | "project"> & Partial<Pick<ProjectReadyState, "editor">>;
   chapterId?: string | undefined;
-  shown?: ShownText | undefined;
+  shown?: readonly ManuscriptParagraph[] | undefined;
   chapter?: GetChapterResponse | undefined;
   keepChapter?: boolean | undefined;
 };
@@ -236,7 +236,7 @@ async function openProjectWorkspace(options: ProjectOpenOptions & { reads?: Proj
 async function openProjectWorkspace(options: ProjectOpenOptions & { reads?: undefined; again?: boolean },
   profile: Release1ProtocolProfile,
   project: GetProjectResponse, revision: string, early: EarlyChapterOpen | undefined,
-  shown: ShownText | undefined, keepChapter: boolean, editor: EditorState | undefined):
+  shown: readonly ManuscriptParagraph[] | undefined, keepChapter: boolean, editor: EditorState | undefined):
   Promise<ControlledProjectState | ChapterKeptState>;
 async function openProjectWorkspace(
   options: ProjectOpenOptions & { reads?: ProjectReads | undefined; takeOver?: boolean; again?: boolean },
@@ -244,7 +244,7 @@ async function openProjectWorkspace(
   project: GetProjectResponse,
   revision: string,
   early?: EarlyChapterOpen,
-  shown?: ShownText,
+  shown?: readonly ManuscriptParagraph[],
   keepChapter = false,
   editor?: EditorState,
 ): Promise<ControlledProjectState | ChapterKeptState> {

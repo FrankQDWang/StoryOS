@@ -11,13 +11,6 @@ export interface EarlierBaseText {
   readonly shown: readonly ManuscriptParagraph[];
 }
 
-/** The text that the page of a reopen shows of its Chapter, and of each candidate with input that is not in the Journal. */
-export interface ShownText {
-  readonly blocks: readonly ManuscriptParagraph[];
-  /** By `proposal_id:operation_id`. */
-  readonly candidates: ReadonlyMap<string, string>;
-}
-
 const kind = (block: ManuscriptParagraph) => block.block_kind ?? "paragraph";
 /** The text and the kind decide a change of a Block (ADR 0107). The first line is a field of its own (ADR 0126). */
 const same = (left: ManuscriptParagraph, right: ManuscriptParagraph) =>

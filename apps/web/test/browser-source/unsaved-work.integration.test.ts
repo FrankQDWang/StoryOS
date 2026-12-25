@@ -2,9 +2,9 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
-import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, asksToStay } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { CHAPTER, OWNER, PROJECT } from "./scenario.ts";
 
@@ -201,23 +201,29 @@ it("keeps the text that the author kept beside the text that the page puts into 
 it.each(["no save", "a save"])("saves text of a save with no Admission one time over two loads, with %s of another tab", async (act) => {
   const workspace = await open();
   const { server } = workspace;
+  const queries = () => server.requests.filter((name) => name.includes("author-edit-outcomes")).length;
   const sends = () => server.requests.filter((name) => name === AUTHOR_EDITS).length;
   server.refuse.add(AUTHOR_EDITS);
   await typeInText("a");
   await expect.poll(() => server.editKeys.size).toBe(1);
+  // This letter follows the group of the save.
+  await userEvent.keyboard("b");
+  await expect.poll(asksToStay).toBe(false);
   if (act === "a save") server.editElsewhere(CHAPTER);
   server.refuse.delete(AUTHOR_EDITS);
   server.outcomes = "rejected";
   workspace.stopIdle();
+  let asked: number | undefined;
   for (let load = 0; load < 2; load += 1) {
     await workspace.reload(true);
     await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept(), sends()])
-      .toEqual([`${BASE}a`, true, "saving", [], 1]);
+      .toEqual([`${BASE}ab`, true, "saving", [], 1]);
+    asked ??= queries();
   }
   await expect.poll(workspace.runIdle).toBe(true);
-  await expect.poll(() => [workspace.saveState(), server.texts[CHAPTER]!.body, kept(), sends()]).toEqual(["saved", `${BASE}a`, [], 2]);
+  await expect.poll(() => [workspace.saveState(), server.texts[CHAPTER]!.body, kept(), sends(), queries()]).toEqual(["saved", `${BASE}ab`, [], 2, asked]);
   await workspace.reload(true);
-  await expect.poll(() => [workspace.shown().body, workspace.saveState(), sends()]).toEqual([`${BASE}a`, "saved", 2]);
+  await expect.poll(() => [workspace.shown().body, workspace.saveState(), sends()]).toEqual([`${BASE}ab`, "saved", 2]);
 });
 
 it("puts text of a save with no Admission into the list when it does not fit after a save of another tab", async () => {
@@ -274,3 +280,71 @@ it("saves a letter of a later load in a Chapter that came back after its delete"
   server.release(CHALLENGE);
   await expect.poll(() => [workspace.saveState(), server.texts[CHAPTER]!.body]).toEqual(["saved", `${BASE}b`]);
 });
+
+const inTree = (selector: string) => document.querySelector(selector)?.textContent ?? "";
+/** The input of the author in the window between the answer of the Server and the end of the open. */
+const WINDOWS = ["the open ends", "the open fails, and a load comes"];
+const LOAD = "a load comes before the answer";
+const OWNERS = ["the Chapter", "a candidate"];
+
+it.each([...WINDOWS, LOAD].flatMap((end) => OWNERS.map((owner) => [owner, end] as const)))(
+  "keeps each letter in %s that waits in memory at a refusal when %s", async (owner, end) => {
+    const workspace = await open();
+    const { server } = workspace;
+    server.editRefusal = "invalid_selection";
+    server.holdAnswer(AUTHOR_EDITS);
+    await (owner === "a candidate" ? typeInCandidate("a") : typeInText("a"));
+    await isHeld(workspace, AUTHOR_EDITS);
+    for (const letter of "bcd") {
+      await userEvent.keyboard(letter);
+      await pause();
+    }
+    server.editRefusal = undefined;
+    if (end === LOAD) await workspace.reload(true);
+    else await endOpen(workspace, end);
+    await goesOn(workspace, BASE, "First new.", [owner === "a candidate" ? [CANDIDATE, "First new.abcd"] : [TEXT, `${BASE}abcd`]]);
+    // The refused save, and the save of the next letter.
+    expect(server.requests.filter((name) => name === AUTHOR_EDITS).length).toBe(2);
+  });
+
+/** Gives the refusal, and the end of the open after it. */
+async function endOpen(workspace: Workspace, end: string, inWindow = async () => {}) {
+  const { server } = workspace;
+  if (end !== WINDOWS[0]) server.refuse.add(`GET ${P}`);
+  server.release(AUTHOR_EDITS);
+  await inWindow();
+  if (end === WINDOWS[0]) return;
+  await expect.poll(() => document.querySelector("[data-manuscript-editor]")).toBeNull();
+  server.refuse.delete(`GET ${P}`);
+  await workspace.reload(true);
+}
+
+it.each(WINDOWS.flatMap((end) => OWNERS.map((owner) => [owner, end] as const)))(
+  "keeps the text of a composition in %s that is open at a refusal when %s", async (owner, end) => {
+    const inCandidate = owner === "a candidate";
+    const workspace = inCandidate ? await open()
+      : await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, undoEdits: true, sessionBases: true, keepsOutcomes: true }); });
+    const { server } = workspace;
+    server.editRefusal = "invalid_selection";
+    server.holdAnswer(AUTHOR_EDITS);
+    await (inCandidate ? typeInCandidate("a") : workspace.typeAtEnd("a"));
+    await isHeld(workspace, AUTHOR_EDITS);
+    const selection = getSelection()!;
+    const [node, offset] = [selection.focusNode!, selection.focusOffset];
+    selection.setBaseAndExtent(workspace.editor(), 0, node, offset);
+    const at = selection.toString().length;
+    selection.collapse(node, offset);
+    await applyImeComposition({ text: "zhong", replacementStart: at, replacementEnd: at, selectionStart: 5, selectionEnd: 5 });
+    const typed = () => inTree(inCandidate ? ".block-proposal-text" : "[data-manuscript-editor]");
+    await expect.poll(typed).toContain("azhong");
+    server.editRefusal = undefined;
+    await endOpen(workspace, end, async () => {
+      await expect.poll(() => server.answered.includes(AUTHOR_EDITS)).toBe(true);
+      await pause();
+      // The page waits for the end of the composition.
+      expect(typed()).toContain("azhong");
+      await applyTrustedInput({ operation: "insert_text", text: "中" });
+    });
+    await goesOn(workspace, inCandidate ? BASE : "Base", inCandidate ? "First new." : undefined,
+      [inCandidate ? [CANDIDATE, "First new.a中"] : [TEXT, "Basea中"]]);
+  });

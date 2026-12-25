@@ -5,6 +5,7 @@ After a conflict or a refusal that no catch-up could correct, a tab stopped at é
 ## Rules
 
 1. When the Server gives a conflict or a refusal for a save, or gives no Admission, the tab opens the Project again at once, as for `stale_authoritative_head` (ADR 0107). A load does the same for such a save in the stored Session, also at the same Chapter Revision.
+   The editor takes no key from the answer to the end of the open. A command of the tree that runs, or an open IME composition, ends first. Its input and the input in memory enter the Journal, and no save sends them.
 2. Text of the Chapter goes again when it can: after `stale_authoritative_head`, outside the paragraphs that an open candidate stopped (ADR 0135), and after a save with no Admission. In the last case the answer of the outcome Query is `challenge_expired_unconsumed`, and only this answer permits it: the closed group does not go again, and its text goes in a new Author Edit, because the Server proved that the first request cannot apply (see below).
 3. Other text of the Chapter goes to the list as one row with the whole text of the Chapter that the tab showed: after another conflict or a refusal, and when the text does not fit in one Author Edit or in the Chapter (ADR 0136).
 4. Input in a candidate goes to the list, one row for each candidate, after a conflict, a refusal, or no Admission, and when the tab leaves its Session before the input went. The Server takes such input only at the Chapter Revision that the tab had, so another tab that saved the Chapter also stops it. When another tab only set another Chapter current, the load sets the Chapter of the input current again and saves it.
@@ -22,7 +23,7 @@ The Server uses a Command Challenge, marks it consumed, and writes the Admission
 |---|---|
 | The client does not send a closed group again. | The new Editor Session has no record of it, and the partition of the stored Session has the mark `left`, so no load reads it again. |
 | Text of another tab is not replaced. | The text in the list does not go to the Server. Text that goes again goes block by block on the current Chapter (ADR 0107). |
-| No text of the author is lost. | The row and the mark are one transaction. The page gives the reopen the text that it shows, also the input that is not in the Journal. |
+| No text of the author is lost. | The row and the mark are one transaction. The Journal has the input that came until the end of input, so a page that closes, or an open that fails, loses none of it. |
 
 ## Consequences
 

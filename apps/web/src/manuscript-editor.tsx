@@ -299,6 +299,8 @@ export function ManuscriptEditor({
         (move, repeat) => { onHistoryKeyRef.current(move, repeat); },
         (candidate) => {
           if (candidateCompositionBlockedRef.current) return false;
+          // The candidate took the start of the composition, so it takes its end also when a save stopped in between.
+          if (composingRef.current && candidateCompositionStartRef.current !== null) return true;
           const taken = writingRef.current?.canAcceptInput(candidate) === true;
           if (taken || writingRef.current?.chapterTextWaits() === true) {
             showRefusal([candidateKey(candidate)], taken ? undefined : CANDIDATE_WAITS_FOR_CHAPTER);

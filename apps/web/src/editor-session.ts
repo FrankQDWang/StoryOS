@@ -37,10 +37,11 @@ import {
 } from "./local-edit-journal.ts";
 import { stoppedFetch } from "./decision-request-limit.ts";
 import { blocksOnCurrent, candidateConflicts, hasStoppedSave, keepCandidateText, namedBlockIds, notApplied, stepsOnCurrent,
-  type EarlierBaseText, type ShownText } from "./earlier-base-catch-up.ts";
+  type EarlierBaseText } from "./earlier-base-catch-up.ts";
 import { catchUpLimit } from "./author-edit-limit.ts";
 import { flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
 import { closeRemovedChapterWork } from "./removed-chapter-work.ts";
+import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import {
@@ -346,7 +347,7 @@ type EditorWorkspaceOptions = {
   /** The creation of an earlier start of the same load that no request used. */
   creation?: SessionCreation | undefined;
   /** The text that the page of the reopen shows of its Chapter. */
-  shown?: ShownText | undefined;
+  shown?: readonly ManuscriptParagraph[] | undefined;
   /** The tree read of the same open. */
   tree?: Promise<GetManuscriptTreeResponse> | undefined;
 };
@@ -369,7 +370,7 @@ export interface OtherChapter {
  * the start.
  */
 export interface EditorWorkspaceOpening {
-  finish(chapter: GetChapterResponse, project?: GetProjectResponse, shown?: ShownText)
+  finish(chapter: GetChapterResponse, project?: GetProjectResponse, shown?: readonly ManuscriptParagraph[])
     : Promise<OpenedEditorWorkspace>;
   /**
    * The stored Editor Session and the Chapter of its base, when that Chapter is not `currentChapterId` and the Session
@@ -380,7 +381,7 @@ export interface EditorWorkspaceOpening {
    * takes it only at that Revision. For a group with an unknown result, `withoutCommand` tells that the tab opens the
    * Chapter with no Set Current Chapter (#1972). A decision with no known result does the same (#2562).
    */
-  otherChapter(currentChapterId: string, shown?: ShownText, keep?: boolean)
+  otherChapter(currentChapterId: string, shown?: readonly ManuscriptParagraph[], keep?: boolean)
     : Promise<OtherChapter | undefined>;
   /**
    * Closes the Journal when the open stops before `finish`, and ends the lock of a taken Session. The promise ends after
@@ -434,7 +435,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
     const works = async () => await journalHasOpenWork(stored) || await hasStoredDecision(stored);
     if (!await works()) return false;
     const read = () => options.tree ?? readTree();
-    await closeRemovedChapterWork(stored, { own: { shown: options.shown?.blocks }, readTree: read });
+    await closeRemovedChapterWork(stored, { own: { shown: options.shown }, readTree: read });
     if (!await works() || !moved && (await read()).volumes.some((volume) =>
       volume.chapters.some((chapter) => chapter.chapter_id === chapterId))) return false;
     await scanClosedTabs(database, cryptoImpl, max, { choose: false, revisions: clientRevisions(profile),
@@ -612,14 +613,14 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
  */
 export async function keepTextsWithNoChapter({ project, profile, indexedDBImpl, cryptoImpl, tree, editor, shown }: {
   project: GetProjectResponse; profile: Release1ProtocolProfile; indexedDBImpl: IDBFactory; cryptoImpl: Crypto;
-  tree: GetManuscriptTreeResponse; editor?: EditorState | undefined; shown?: ShownText | undefined;
+  tree: GetManuscriptTreeResponse; editor?: EditorState | undefined; shown?: readonly ManuscriptParagraph[] | undefined;
 }): Promise<void> {
   const scope = project.project_scope;
   const max = profile.max_json_string_utf8_bytes;
   const database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl, max);
   try {
     if (editor?.kind === "editor-ready") {
-      await closeRemovedChapterWork({ ...editor, database }, { readTree: async () => tree, own: { shown: shown?.blocks } }).catch(() => false);
+      await closeRemovedChapterWork({ ...editor, database }, { readTree: async () => tree, own: { shown } }).catch(() => false);
     }
     await scanClosedTabs(database, cryptoImpl, max, { choose: false, revisions: clientRevisions(profile),
       own: globalThis.sessionStorage?.getItem(activeSessionKey(scope)) });
@@ -766,10 +767,10 @@ interface LeavingText extends EarlierBaseText {
  * the Server refused, input in a candidate (ADR 0158), and the runs that an open candidate stopped (ADR 0135). It is
  * `undefined` when the work waits: a save that went out with no known result or with a reconfirmation, and a decision. A
  * group that never went to the Server, or that has no Admission, did not apply, so its text can catch up (#1964). `shown` is
- * the text that a live tab shows, with its input that is not in the Journal.
+ * the text that a live tab shows.
  */
-async function earlierBaseText(workspace: EditorWorkspace, chapterId: string, shown: ShownText | undefined):
-  Promise<LeavingText | undefined> {
+async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
+  shown: readonly ManuscriptParagraph[] | undefined): Promise<LeavingText | undefined> {
   const { partition, session: { base_snapshot: base } } = workspace;
   if (base.chapter_id !== chapterId || await hasStoredDecision(workspace)) return undefined;
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
@@ -793,22 +794,15 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string, sh
     else if (request.chapter_id !== chapterId) return undefined;
     else if (settlement.kind === "zero_authority_receipt_settled") refused = true;
   }
-  const candidates = new Map<string, EarlierJournalText>();
-  const add = (key: string, text: string) => {
-    const [proposal_id, operation_id] = key.split(":") as [string, string];
-    candidates.set(key, unsavedText(partition, text, { proposal_id, operation_id }));
-  };
+  let candidates: EarlierJournalText[] = [];
   if (snapshot.records.some((record) => record.proposal_target !== undefined)) {
     const examined = await examinePartition(workspace.database, partition.journal_partition_id, workspace.cryptoImpl,
       workspace.maxJsonStringUtf8Bytes);
     if (examined === undefined) return undefined;
-    for (const { proposal_target: target, text } of examined.texts) {
-      if (target !== undefined) add(`${target.proposal_id}:${target.operation_id}`, text);
-    }
+    candidates = examined.texts.filter((text) => text.proposal_target !== undefined);
   }
-  for (const [key, text] of shown?.candidates ?? []) add(key, text);
-  const text: LeavingText = { base: base.materialized_revision.blocks, kept: [...candidates.values()],
-    shown: shown?.blocks ?? (await rebuildPendingProjection(workspace)).blocks, unsent: unsent && candidates.size > 0 };
+  const text: LeavingText = { base: base.materialized_revision.blocks, kept: candidates,
+    shown: shown ?? (await rebuildPendingProjection(workspace)).blocks, unsent: unsent && candidates.length > 0 };
   if (refused) return keepChapterText(workspace, text);
   if (conflicts.length === 0) return text;
   const named = namedBlockIds(conflicts);
@@ -868,7 +862,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   profile: Release1ProtocolProfile;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
-  shown?: ShownText | undefined;
+  shown?: readonly ManuscriptParagraph[] | undefined;
   readTree: () => Promise<GetManuscriptTreeResponse>;
 }): Promise<OpenedEditorWorkspace> {
   const scope = project.project_scope;
@@ -907,7 +901,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       // A refusal for a deleted Chapter closes its work, also when the Chapter came back.
       if (stored.groups.some(({ settlement }) => settlement.kind === "zero_authority_receipt_settled"
         && settlement.effect.kind === "refused" && settlement.effect.reason === "target_mismatch")) {
-        await closeRemovedChapterWork(stored, { own: { shown: shown?.blocks }, readTree });
+        await closeRemovedChapterWork(stored, { own: { shown }, readTree });
       }
       // A kept row alone does not keep the Session: the list shows it with each Session.
       if (!await journalHasOpenWork(stored) && !await hasStoredDecision(stored)) {

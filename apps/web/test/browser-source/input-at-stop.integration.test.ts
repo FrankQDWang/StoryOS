@@ -62,9 +62,13 @@ it("keeps each letter from before the stop in the recovery list when the Server 
     server.hold(`GET ${P}`);
   }]);
   const { body } = workspace.shown();
-  expect([later > 0 && later < 200, body.length]).toEqual([true, "Base1".length + later]);
+  // The page shows no 需要处理 while it opens again.
+  expect([later > 0 && later < 200, body.length, workspace.saveState()]).toEqual([true, "Base1".length + later, "saving"]);
+  // The open starts after the letters are in the Journal.
+  await expect.poll(() => workspace.server.isHeld(`GET ${P}`), WRITES).toBe(true);
+  expect(asksToStay()).toBe(false);
   workspace.server.release(`GET ${P}`);
-  await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept()])
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept()], WRITES)
     .toEqual(["Base", true, "saved", [body]]);
 });
 
