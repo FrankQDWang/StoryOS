@@ -11,6 +11,7 @@ import treeFixture from "../../../../generated/golden-wire/storyos-public-releas
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
+import type { AssistantRequestRecord } from "../../src/assistant-request-record.ts";
 import { composerPortOf, keepCardText, useKeptCardTexts } from "../../src/composer-port.ts";
 import { readRunControl, runControlKey } from "../../src/run-control-intent.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
@@ -53,6 +54,8 @@ type Options = {
   steerHeld?: Promise<void>;
   /** `historical`: the Server cannot confirm an earlier answer. `lost`: the answer does not come (a network error). */
   steer?: "retained" | "refused" | "conflicted" | "historical" | "lost";
+  /** The answers of the same steering input after the first one. */
+  later?: ("retained" | "conflicted")[];
   create?: "admitted" | "refused";
   /** The read of the Run fails after it settled. */
   runReadFails?: boolean;
@@ -61,7 +64,7 @@ type Options = {
   context?: Partial<AssistantContext>;
 };
 
-async function openPanel({ active = false, steer = "retained", create = "admitted", context = {},
+async function openPanel({ active = false, steer: firstSteer = "retained", later = [], create = "admitted", context = {},
   steerHeld, runReadFails = false, keepDraft = false }: Options = {}) {
   // The draft of an earlier test stays in the memory of the module.
   if (!keepDraft) clearDraftReferences(scope, draftEntries(scope).map((item) => item.key));
@@ -72,13 +75,17 @@ async function openPanel({ active = false, steer = "retained", create = "admitte
   }
   let settled = false;
   let held = steerHeld;
+  let assistance: Promise<void> | undefined;
   const commands: { route: string; body: Record<string, unknown> }[] = [];
   const watch = runWatchFake();
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path}`;
-    if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (request === `GET ${PREFIX}/assistance`) {
+      await assistance;
+      return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    }
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope });
     if (request === `POST ${PREFIX}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
     if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
@@ -117,6 +124,7 @@ async function openPanel({ active = false, steer = "retained", create = "admitte
     }
     commands.push({ route: path.split("/").at(-1)!, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
     if (path.endsWith("/steering-inputs")) {
+      const steer = commands.length === 1 ? firstSteer : later.shift() ?? firstSteer;
       await held;
       // The answers of the Server (steer_agent_run.rs): a refusal before the admission, or a receipt of the outcome.
       if (steer === "refused") return jsonResponse({ code: "steering_reference_limit" }, 413);
@@ -139,9 +147,13 @@ async function openPanel({ active = false, steer = "retained", create = "admitte
   const settle = async () => {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
-  const render = async (change: Partial<AssistantContext> = {}) => {
+  let view = "first";
+  let record: AssistantRequestRecord | undefined;
+  const render = async (change: Partial<AssistantContext> = {}, first = () => {}) => {
     await act(async () => {
-      panel.root.render(createElement(WritingAssistantPanel, { collapsed: false, onReveal: () => { reveals += 1; },
+      first();
+      panel.root.render(createElement(WritingAssistantPanel, { key: view, collapsed: false,
+        onRequestRecord: (opened) => { record = opened; }, onReveal: () => { reveals += 1; },
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto,
           ...context, ...change } }));
     });
@@ -189,7 +201,19 @@ async function openPanel({ active = false, steer = "retained", create = "admitte
     await panel.reload();
     await render();
   };
-  return { host, panel, render, reload, type, send, screen, sent, sentPlaces, settle, field, reveals: () => reveals, watch,
+  /** Holds each later assistance read, as its tries do, and gives the step that answers it. */
+  const holdAssistance = () => {
+    let answer = () => {};
+    assistance = new Promise<void>((resolve) => { answer = resolve; });
+    return async () => { answer(); await settle(); };
+  };
+  /** As the workspace does: `first` and the call to the composer are in one batch with the panel of the next view. */
+  const nextView = (first = () => {}) => {
+    view = "next";
+    return render({}, () => { first(); composerPortOf(scope)!.leaves(); });
+  };
+  const status = () => host.querySelector("[role=status]")?.textContent ?? null;
+  return { host, panel, record: () => record, render, reload, holdAssistance, nextView, status, type, send, screen, sent, sentPlaces, settle, field, reveals: () => reveals, watch,
     close: async () => {
       await panel.close();
       expect(unexpected).toEqual([]);
@@ -512,6 +536,106 @@ it("reads the references of a card message that waited for the save from the dra
     await panel.render({ canSubmit: true, waitsForSave: false });
     expect({ sent: panel.sentPlaces(), draft: draftEntries(scope).length }).toEqual({ sent: [["0-2 saved", "5-7 saved"]],
       draft: 1 });
+  } finally {
+    await panel.close();
+  }
+});
+
+// Issue 2623: a message and a draft have one place at each moment, also between a state change and its commit.
+const UNSENT = "上次的消息未发送，已放回输入框。请检查后重新发送。";
+const STEERING = "再短一些";
+
+it("keeps a message with its Skill that a step gave back in the same batch as the change of the view", async () => {
+  const panel = await openPanel({ context: { canSubmit: false, waitsForSave: true } });
+  try {
+    const port = composerPortOf(scope)!;
+    await act(async () => { port.addSkill(port.skills[0]!.reference); });
+    await panel.type(DRAFT);
+    await act(async () => { panel.host.querySelector("form")!.requestSubmit(); });
+    const waiting = panel.screen();
+    // The open of another Conversation ends the wait, and the message goes back.
+    await panel.nextView(() => { panel.record()!.select(OTHER); });
+    expect({ waiting, next: panel.field().value, skills: panel.host.querySelectorAll("[data-skill-chip]").length })
+      .toEqual({ waiting: { composer: "", chips: 0, messages: [DRAFT] }, next: DRAFT, skills: 1 });
+  } finally {
+    await panel.close();
+  }
+});
+
+it.each([
+  ["waits for its resend", "conflicted", [], { composer: `${STEERING}！`, status: null, sent: 1 }],
+  ["has no known answer, and the Run took it", "lost", ["retained"], { composer: `${STEERING}！`, status: null, sent: 2 }],
+  ["has no known answer, and the Run ended", "lost", ["conflicted"],
+    { composer: `${STEERING}！`, status: "任务已结束，这次操作未执行。", sent: 2 }],
+] as const)("keeps what the author types after a page load before the assistance answer, when a stored steering text %s",
+  async (_, steer, later, after) => {
+    // During the save, the resend waits, so its text is in the browser storage at the page load.
+    const panel = await openPanel({ active: true, steer, later: [...later] });
+    try {
+      await panel.type(STEERING);
+      if (steer === "conflicted") await panel.render({ canSubmit: false, waitsForSave: true });
+      await act(async () => { panel.host.querySelector("form")!.requestSubmit(); });
+      await panel.settle();
+      const answer = panel.holdAssistance();
+      await panel.reload();
+      const loaded = { composer: panel.field().value, status: panel.status() };
+      await panel.type(`${panel.field().value}！`);
+      await answer();
+      expect({ loaded, composer: panel.field().value, status: panel.status(), sent: panel.sent().length })
+        .toEqual({ loaded: { composer: STEERING, status: null }, ...after });
+    } finally {
+      await panel.close();
+    }
+  });
+
+it("tells that a resent message of an earlier view is not sent only after the assistance answer", async () => {
+  const saving = { canSubmit: false, waitsForSave: true };
+  const panel = await openPanel({ active: true, steer: "conflicted", context: saving });
+  try {
+    await panel.type(STEERING);
+    await act(async () => { panel.host.querySelector("form")!.requestSubmit(); });
+    await panel.settle();
+    const waiting = panel.screen();
+    const answer = panel.holdAssistance();
+    await panel.nextView();
+    const tries = { composer: panel.field().value, status: panel.status(),
+      control: panel.host.querySelector(".composer-actions button") };
+    await answer();
+    expect({ waiting, tries, composer: panel.field().value, status: panel.status() }).toEqual({
+      waiting: { composer: "", chips: 0, messages: [STEERING] },
+      tries: { composer: STEERING, status: null, control: null }, composer: STEERING, status: UNSENT });
+  } finally {
+    await panel.close();
+  }
+});
+
+// The view changes while a steering input has no answer. Its answer comes before or after the next view sends it again.
+const ENDED = `${CARD}\n${DRAFT}`;
+it.each([
+  ["the card", "retained", DRAFT, null], ["the card", "refused", ENDED, "这次操作未被接收。请检查当前任务和写作权限。"],
+  ["the card", "conflicted", ENDED, UNSENT],
+  ["the composer", "retained", "", null], ["the composer", "refused", STEERING, "这次操作未被接收。请检查当前任务和写作权限。"],
+  ["the composer", "conflicted", STEERING, UNSENT],
+].flatMap((row) => [[...row, "before"], [...row, "after"]]) as [string, "retained" | "refused" | "conflicted", string,
+  string | null, string][])("has a steering input of %s one time in the next view when it is %s: %j, %j, with the answer "
+  + "%s the send of the next view", async (source, steer, composer, status, order) => {
+  let reply = () => {};
+  const panel = await openPanel({ active: true, steer, steerHeld: new Promise<void>((resolve) => { reply = resolve; }) });
+  try {
+    await panel.type(source === "the card" ? DRAFT : STEERING);
+    if (source === "the card") await panel.send(CARD);
+    else await act(async () => { panel.host.querySelector("form")!.requestSubmit(); });
+    await panel.settle();
+    const answer = panel.holdAssistance();
+    await panel.nextView();
+    const next = panel.screen();
+    if (order === "after") await answer();
+    reply();
+    await panel.settle();
+    if (order === "before") await answer();
+    expect({ next: [next.composer, next.chips], composer: panel.field().value, status: panel.status(),
+      sent: panel.sent().map((item) => item.route) }).toEqual({ next: [source === "the card" ? DRAFT : STEERING, 0],
+      composer, status, sent: ["steering-inputs", "steering-inputs"] });
   } finally {
     await panel.close();
   }

@@ -30,8 +30,8 @@ const ports = new Map<string, ComposerPort>();
 // The texts of the cards that closed with text in their field, and the message of a composer that went with its view,
 // for the composer of their Project.
 type KeptText = { text: string; edit: boolean; skills: readonly SkillPackageReference[];
-  /** The text is a guidance that waited for its resend, so the browser storage has it too. */
-  resend: boolean };
+  /** The composer of an earlier view gave the text at a change of the view. */
+  moved: boolean };
 const kept = new Map<string, KeptText[]>();
 const listeners = new Set<() => void>();
 
@@ -59,8 +59,8 @@ export function useComposerPort(scope: ProjectScope | undefined): ComposerPort |
  * of the author, and it goes before the draft.
  */
 export function keepCardText(scope: ProjectScope, text: string,
-  { edit = true, skills = [], resend = false }: Partial<Omit<KeptText, "text">> = {}): void {
-  kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], { text, edit, skills, resend }]);
+  { edit = true, skills = [], moved = false }: Partial<Omit<KeptText, "text">> = {}): void {
+  kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], { text, edit, skills, moved }]);
   changed();
 }
 
@@ -71,15 +71,16 @@ export function useKeptCardTexts(scope: ProjectScope | undefined): number {
 
 /**
  * Gives the kept texts of the Project, and removes them: the messages that did not go (`back`), the texts of the cards
- * and of a composer that went, the Skills of that composer, `edit` when one is an edit of the author, and `resend`.
+ * and of a composer that went, the Skills of that composer, `edit` when a card that closed makes an edit of the author,
+ * and `moved` when the composer of an earlier view gave its field.
  */
 export function takeKeptTexts(scope: ProjectScope) {
   const entries = kept.get(keyOf(scope)) ?? [];
   kept.delete(keyOf(scope));
   if (entries.length > 0) changed();
   return { back: entries.flatMap(({ text, edit }) => edit ? [] : [text]),
-    texts: entries.flatMap(({ text, edit }) => edit ? [text] : []), edit: entries.some(({ edit }) => edit),
-    skills: entries.flatMap(({ skills }) => skills), resend: entries.some(({ resend }) => resend) };
+    texts: entries.flatMap(({ text, edit }) => edit ? [text] : []), edit: entries.some(({ edit, moved }) => edit && !moved),
+    skills: entries.flatMap(({ skills }) => skills), moved: entries.some(({ moved }) => moved) };
 }
 
 /** The port of the composer of the Project, outside a render. */
