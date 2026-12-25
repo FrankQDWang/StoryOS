@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import type { Page } from "playwright";
 import { queryStoryOSPostgres } from "./node-integration";
 
 const USER_A = "018f0000-0000-7001-8000-000000000001";
@@ -54,5 +55,15 @@ export async function assertProjectReceipts(
         WHERE owner_user_id = '${USER_A}'::uuid AND project_id IN (${projects}) AND command_kind = '${kind}'
         ORDER BY created_at DESC LIMIT ${expected.lastResults.length}) AS last`)) as unknown;
     assert.deepEqual(last, expected.lastResults);
+  }
+}
+
+/** Types each paragraph, and each Enter between them, after the save of the input before it, so each is one save (ADR 0159). */
+export async function typeWithSaves(page: Page, paragraphs: readonly string[]): Promise<void> {
+  for (const text of paragraphs.flatMap((paragraph) => ["\n", paragraph]).slice(1)) {
+    const answer = page.waitForResponse((response) => response.url().endsWith("/manuscript/author-edits"));
+    await (text === "\n" ? page.keyboard.press("Enter") : page.keyboard.insertText(text));
+    await answer;
+    await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
   }
 }

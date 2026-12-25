@@ -10,7 +10,7 @@ import type { CreateAgentRunRequest, CreateAgentRunResponse, SelectionReference,
   UpdateProjectAssistanceRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { runStoryOSWorker, sessionFetch } from "./node-integration.ts";
-import { assertProjectReceipts } from "./project-receipts.ts";
+import { assertProjectReceipts, typeWithSaves } from "./project-receipts.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
 import { openEmptyProjectPage } from "./empty-project.ts";
 
@@ -70,11 +70,7 @@ export async function verifyProductionSelectionReference(context: BrowserContext
     const chapterId = (await page.locator('nav[aria-label="稿件目录"] button[data-chapter-id][aria-current="true"]')
       .getAttribute("data-chapter-id"))!;
     await editor.click();
-    await page.keyboard.insertText(PARAGRAPHS[0]!);
-    for (const paragraph of PARAGRAPHS.slice(1)) {
-      await page.keyboard.press("Enter");
-      await page.keyboard.insertText(paragraph);
-    }
+    await typeWithSaves(page, PARAGRAPHS);
     const saved = page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]');
     await expect.poll(async () => (await getChapter({ ...options, chapterId })).chapter.current_revision.blocks
       .map((block) => block.text)).toEqual(PARAGRAPHS);
