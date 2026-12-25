@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import type { ProjectAssistanceModel } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { Menu } from "./menu.tsx";
 import { chosenEffort, effortLabel, effortNote } from "./reasoning-effort-choice.ts";
@@ -21,9 +21,7 @@ export function useChoiceMenu({ model, chosen, onEffort, composer }: {
   const button = useRef<HTMLButtonElement>(null);
 
   // A read with no model removes the button, so the menu does not open again by itself when a later read gives one.
-  useEffect(() => {
-    if (model === undefined) setOpened(false);
-  }, [model]);
+  if (opened && model === undefined) setOpened(false);
 
   if (model === undefined) return { open: false, button: null, menu: null };
   const effort = chosenEffort(model, chosen);

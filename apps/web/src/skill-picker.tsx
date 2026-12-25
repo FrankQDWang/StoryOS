@@ -3,6 +3,7 @@ import type { SkillCatalogEntry, SkillPackageReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { composing } from "./composing.ts";
 import { Menu, menuRowId } from "./menu.tsx";
+import { useNewestState } from "./newest-state.ts";
 import { filterSkills, SKILL_SELECTION_LIMIT, skillTitle, skillTrigger } from "./skill-selection.ts";
 import { SkillSymbol } from "./ui-symbols.tsx";
 
@@ -22,7 +23,7 @@ export function useSkillPicker({ skills, message, allowed, onMessage, composer }
   onMessage: (message: string) => void;
   composer: RefObject<HTMLElement | null>;
 }) {
-  const [selected, setSelected] = useState<SkillPackageReference[]>([]);
+  const [selected, newest, setSelected] = useNewestState<readonly SkillPackageReference[]>([]);
   const [caret, setCaret] = useState<number>();
   // The trigger whose list the author closed with Escape or with a press or a focus beside the list.
   const [dismissed, setDismissed] = useState<number>();
@@ -44,19 +45,21 @@ export function useSkillPicker({ skills, message, allowed, onMessage, composer }
   const choose = (entry: SkillCatalogEntry) => {
     if (trigger === undefined || caret === undefined) return;
     onMessage(message.slice(0, trigger.start) + message.slice(caret));
-    setSelected([...selected, entry.reference]);
+    setSelected((now) => [...now, entry.reference]);
     setCaret(trigger.start);
     placedCaret.current = trigger.start;
   };
 
   return {
     selected,
+    /** The Skills of now, also before React commits them. */
+    newest: () => newest.current,
     /** Removes the Skills that a send takes. */
     take: (skills: readonly SkillPackageReference[]) =>
       setSelected((now) => now.filter((skill) => !skills.some((sent) => sent.name === skill.name))),
     /** Puts back the Skills of a message that the Server did not admit (ADR 0123). */
-    restore: (skills: readonly SkillPackageReference[]) => setSelected([...skills]),
-    remove: (name: string) => setSelected(selected.filter((skill) => skill.name !== name)),
+    restore: (skills: readonly SkillPackageReference[]) => setSelected(() => [...skills]),
+    remove: (name: string) => setSelected((now) => now.filter((skill) => skill.name !== name)),
     /** Adds a Skill that the card of selected text chose, when the message does not select it and has room. */
     add: (skill: SkillPackageReference) => setSelected((now) => now.length >= SKILL_SELECTION_LIMIT
       || now.some((item) => item.name === skill.name) ? now : [...now, skill]),

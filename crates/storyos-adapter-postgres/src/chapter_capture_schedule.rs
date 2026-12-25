@@ -20,14 +20,13 @@ use crate::read_error;
 /// The kind of the schedule row of a Chapter.
 const CHAPTER_CAPTURE: &str = "chapter_capture";
 
-/// Sets the due time of the row of the Chapter `chapter_id` by the rule of Core, in the
-/// transaction of the Authoritative Commit that changes its text. A later commit moves the due
-/// time. A `held` row stays `held`.
-pub(crate) async fn mark_chapter_due(
+/// The due time of the row of the Chapter `chapter_id` by the rule of Core, for an Authoritative
+/// Commit that changes its text now.
+pub(crate) async fn chapter_due_at(
     client: &Client,
     scope: &ProjectScope,
     chapter_id: &str,
-) -> Result<(), tokio_postgres::Error> {
+) -> Result<SystemTime, tokio_postgres::Error> {
     let keys = [scope.owner_user_id.as_ref(), scope.project_id.as_ref()];
     let row = client
         .query_one(
@@ -38,8 +37,10 @@ pub(crate) async fn mark_chapter_due(
             &[&keys[0], &keys[1], &chapter_id],
         )
         .await?;
-    let due_at = storyos_core::chapter_capture_due(row.get(/*idx*/ 0), row.get(/*idx*/ 1));
-    write_due(client, scope, chapter_id, due_at).await
+    Ok(storyos_core::chapter_capture_due(
+        row.get(/*idx*/ 0),
+        row.get(/*idx*/ 1),
+    ))
 }
 
 /// Sets the due time of the row of the Chapter of the capture `capture_id`, in the transaction of
@@ -162,9 +163,9 @@ pub(crate) async fn release_held_rows(
     Ok(())
 }
 
-/// Inserts the row of the Chapter with `due_at`, or moves the due time of a row that is not
-/// `held`.
-async fn write_due(
+/// Inserts the row of the Chapter `chapter_id` with `due_at`, or moves the due time of a row that
+/// is not `held`, in the transaction of the Authoritative Commit or of the settlement of a capture.
+pub(crate) async fn write_due(
     client: &Client,
     scope: &ProjectScope,
     chapter_id: &str,

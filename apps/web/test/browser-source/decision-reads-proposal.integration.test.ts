@@ -237,7 +237,8 @@ it.each((["accept", "reject"] as const).flatMap((control) => [{ control, settled
       await view.ended();
       const typed = `${TEXT.slice(0, 3)}!${TEXT.slice(3)}`;
       await expect.poll(() => view.dom.querySelector(":scope > p")?.textContent).toBe(control === "accept" ? typed : "Base");
-      expect({ card: view.card(), statuses: view.statuses() }).toEqual({ card: null, statuses: "[]" });
+      // The status goes after the checks of the Local Edit Journal that follow the decision.
+      await expect.poll(() => ({ card: view.card(), statuses: view.statuses() })).toEqual({ card: null, statuses: "[]" });
     });
   });
 

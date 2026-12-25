@@ -1,5 +1,5 @@
-//! A test trigger that fails the writes of one table with a known SQLSTATE, to prove that a group
-//! of statements sent together gives the error of its failed statement (#2065).
+//! Test triggers and hidden columns that fail one statement of a command with a known SQLSTATE, to
+//! prove that a group of statements sent together gives the error of its failed statement (#2065).
 
 use crate::statement_cache::Client;
 
@@ -16,29 +16,91 @@ pub(crate) async fn with_failing_write<T>(
     when: &str,
     body: impl Future<Output = T>,
 ) -> T {
-    remove(admin).await;
+    let event = format!("BEFORE {event} ON {table}");
+    let action = "RAISE EXCEPTION 'storyos_issue_2065_fail' USING ERRCODE = 'check_violation';";
+    let trigger = ["storyos_issue_2065_fail", &event, when, action];
+    with_trigger(admin, trigger, body).await
+}
+
+/// Runs `body` while each update of a row of `table` for which `when` is true changes no row.
+pub(crate) async fn with_skipped_update<T>(
+    admin: &Client,
+    table: &str,
+    when: &str,
+    body: impl Future<Output = T>,
+) -> T {
+    let event = format!("BEFORE UPDATE ON {table}");
+    let trigger = ["storyos_skip_update", &event, when, "RETURN NULL;"];
+    with_trigger(admin, trigger, body).await
+}
+
+/// Runs `body` while each insert into `storyos.project_snapshots` for which `when` is true hides the
+/// column `column` of `table` for the rest of its transaction. So a read after the writes of a
+/// command fails with `undefined_column`, and the writes of the same column do not.
+pub(crate) async fn with_column_hidden_after_the_snapshot<T>(
+    admin: &Client,
+    (table, column): (&str, &str),
+    when: &str,
+    body: impl Future<Output = T>,
+) -> T {
+    let event = "AFTER INSERT ON storyos.project_snapshots";
+    let action =
+        format!("ALTER TABLE {table} RENAME COLUMN {column} TO storyos_hidden; RETURN NULL;");
+    with_trigger(admin, ["storyos_hide_column", event, when, &action], body).await
+}
+
+/// Runs `body` while the column `column` of `table` has another name, so each statement that names
+/// it fails with `undefined_column`.
+pub(crate) async fn with_hidden_column<T>(
+    admin: &Client,
+    (table, column): (&str, &str),
+    body: impl Future<Output = T>,
+) -> T {
+    let rename = async |from: &str, to: &str| {
+        let sql = format!("ALTER TABLE {table} RENAME COLUMN {from} TO {to}");
+        admin.batch_execute(&sql).await.unwrap();
+    };
+    rename(column, "storyos_hidden").await;
+    let result = caught(body).await;
+    rename("storyos_hidden", column).await;
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// Runs `body` while a trigger exists, with a function of the same name. A panic of `body` also
+/// removes it.
+async fn with_trigger<T>(
+    admin: &Client,
+    [name, event, when, action]: [&str; 4],
+    body: impl Future<Output = T>,
+) -> T {
+    // The drop of the function also drops its trigger.
+    let remove = format!("DROP FUNCTION IF EXISTS public.{name}() CASCADE");
     admin
         .batch_execute(&format!(
-            "CREATE FUNCTION public.storyos_issue_2065_fail() RETURNS trigger LANGUAGE plpgsql AS $$
-             BEGIN
-               RAISE EXCEPTION 'storyos_issue_2065_fail' USING ERRCODE = 'check_violation';
-             END $$;
-             CREATE TRIGGER storyos_issue_2065_fail BEFORE {event} ON {table}
-             FOR EACH ROW WHEN ({when}) EXECUTE FUNCTION public.storyos_issue_2065_fail();"
+            "{remove};
+             CREATE FUNCTION public.{name}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+             AS $$ BEGIN {action} END $$;
+             CREATE TRIGGER {name} {event}
+             FOR EACH ROW WHEN ({when}) EXECUTE FUNCTION public.{name}();"
         ))
         .await
         .unwrap();
-    let result = body.await;
-    remove(admin).await;
-    result
+    let result = caught(body).await;
+    admin.batch_execute(&remove).await.unwrap();
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-// The drop of the function also drops its trigger.
-async fn remove(admin: &Client) {
-    admin
-        .batch_execute("DROP FUNCTION IF EXISTS public.storyos_issue_2065_fail() CASCADE")
-        .await
-        .unwrap();
+/// The output of `body`, or its panic. The box keeps the future of a nested use small on the stack.
+async fn caught<T>(body: impl Future<Output = T>) -> std::thread::Result<T> {
+    let mut body = Box::pin(body);
+    std::future::poll_fn(|context| {
+        let poll = std::panic::AssertUnwindSafe(|| body.as_mut().poll(context));
+        match std::panic::catch_unwind(poll) {
+            Ok(poll) => poll.map(Ok),
+            Err(panic) => std::task::Poll::Ready(Err(panic)),
+        }
+    })
+    .await
 }
 
 /// The SQLSTATE of the database error in `error` and its sources.
