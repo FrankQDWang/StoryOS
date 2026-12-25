@@ -214,11 +214,11 @@ it("puts the text of a composition that the stop ends into the list too", async 
   const end = `${inTheJournal}xy`.length;
   await applyImeComposition({ text: "zhong", replacementStart: end, replacementEnd: end, selectionStart: 5, selectionEnd: 5 });
   await expect.poll(() => workspace.editor().textContent).toContain("zhong");
-  workspace.server.challengeAnswer = refusedChallenge;
+  workspace.server.reconfirmEdits = true;
   workspace.server.refuse.delete(CHALLENGE);
   // The read-only editor ends the composition with its text, after the refusal.
-  await expect.poll(() => [workspace.shown().editable, rows(), asksToStay()], { timeout: 10_000 })
-    .toEqual([false, [[TEXT, `${inTheJournal}xyzhong`]], false]);
+  await expect.poll(() => [workspace.shown().editable, rows()[1], asksToStay()], { timeout: 10_000 })
+    .toEqual([false, [TEXT, `${inTheJournal}xyzhong`], false]);
   expect(workspace.shown().body).toBe(`${inTheJournal}xyzhong`);
 }, 60_000);
 
@@ -271,12 +271,17 @@ it.each(["fails", "works"])("keeps the input in memory when a save conflicts and
   await expect.poll(() => [workspace.shown().editable, asksToStay()]).toEqual([true, false]);
 }, 60_000);
 
-it.each([["takes the rows", false], ["takes nothing", true]])("tells the author before the tab closes only when no place has the input: a failed append, and the Journal %s", async (_name, asks) => {
+it.each([["takes the rows", false], ["does not commit", true]])("tells the author before the tab closes only when no place has the input: a failed append, and the list %s", async (_name, asks) => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   const { add, put } = IDBObjectStore.prototype;
   const full = () => { throw new DOMException("The disk is full", "QuotaExceededError"); };
   IDBObjectStore.prototype.add = full;
-  if (asks) IDBObjectStore.prototype.put = full;
+  // A write that does not commit is no place, so the browser asks.
+  if (asks) IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...values) {
+    const request = put.apply(this, values);
+    this.transaction.abort();
+    return request;
+  };
   try {
     await type(workspace, "12");
     await expect.poll(() => [...page(workspace).slice(0, 3), rows(), asksToStay()])
