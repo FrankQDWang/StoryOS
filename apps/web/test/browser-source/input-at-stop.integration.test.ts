@@ -5,7 +5,7 @@ import "../support/short-poll.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { focusManuscriptEnd, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, openWorkspace, refusedChallenge } from "./chapter-arrival-harness.ts";
 import { ONE, open, useDecisionPage } from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
 
@@ -14,11 +14,9 @@ useDecisionPage();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 type Server = Workspace["server"];
-const refused = () => new Response(JSON.stringify({ schema_id: "storyos.problem.v1", code: "command_target_refused",
-  message: "Refused." }), { status: 403, headers: { "content-type": "application/json" } });
 const STOPS = {
   "the Server gives an answer that the page does not know": [AUTHOR_EDITS, (server: Server) => { server.editRefusal = "a_reason_of_a_later_release"; }],
-  "the Server refuses the Challenge": [CHALLENGE, (server: Server) => { server.challengeAnswer = refused; }],
+  "the Server refuses the Challenge": [CHALLENGE, (server: Server) => { server.challengeAnswer = refusedChallenge; }],
 } as const;
 const NAMES = Object.keys(STOPS) as (keyof typeof STOPS)[];
 

@@ -4,8 +4,8 @@ import { userEvent } from "vitest/browser";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, authorWaits, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { CHAPTER } from "./scenario.ts";
+import { ACTIVITY, AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, authorWaits, openWorkspace, refusedChallenge, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER, jsonResponse, requestResult } from "./scenario.ts";
 
 // Issue 2579: a save with no answer is a wait. The author types on, and the page saves by itself when the Server answers.
 useArrivalWorkspace();
@@ -18,8 +18,16 @@ const type = async (workspace: Workspace, text: string) => {
   await applyTrustedInput({ operation: "insert_text", text });
 };
 const page = ({ shown, saveState, failure }: Workspace) => [shown().body, shown().editable, saveState(), failure()];
-const problem = (status: number) => () => new Response(JSON.stringify({ schema_id: "storyos.problem.v1", code: "unavailable",
-  message: "unavailable" }), { status, headers: { "content-type": "application/json" } });
+const unavailable = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_store_unavailable",
+  message: "The command challenge store is unavailable." }, 503);
+/** The rows of the Journal for a repeated send and for a read of an outcome that have no end. */
+const withNoEnd = async (workspace: Workspace) => {
+  const stores = ["transport_attempts", "outcome_query_attempts"];
+  const transaction = workspace.workspace().database.transaction(stores, "readonly");
+  const rows = await Promise.all(stores.map((store) => requestResult(transaction.objectStore(store).getAll())));
+  return (rows.flat() as { outcome: { kind: string }; attempt_kind?: { kind: string } }[])
+    .filter((row) => row.outcome.kind === "in_flight" && row.attempt_kind?.kind !== "initial");
+};
 const sessionRead = (workspace: Workspace) =>
   `GET ${P}/editor-sessions/${workspace.workspace().session.editor_session.editor_session_id}`;
 
@@ -27,7 +35,7 @@ const sessionRead = (workspace: Workspace) =>
 const FAULTS: Record<string, readonly [start: (workspace: Workspace) => void, end: (workspace: Workspace) => void, tries: string]> = {
   "the Challenge gets no answer": [({ server }) => { server.refuse.add(CHALLENGE); },
     ({ server }) => { server.refuse.delete(CHALLENGE); }, CHALLENGE],
-  "the Challenge gets HTTP 503": [({ server }) => { server.challengeAnswer = problem(503); },
+  "the Challenge gets HTTP 503": [({ server }) => { server.challengeAnswer = unavailable; },
     ({ server }) => { server.challengeAnswer = undefined; }, CHALLENGE],
   "the Challenge gets a page of a proxy": [({ server }) => { server.challengeAnswer = () => new Response("<html>", { status: 200 }); },
     ({ server }) => { server.challengeAnswer = undefined; }, CHALLENGE],
@@ -65,6 +73,7 @@ it.each(Object.keys(FAULTS).flatMap((fault) => ["no load", "a load"].map((load) 
     end(workspace);
     await expect.poll(() => page(workspace), { timeout: 10_000 }).toEqual(["Baseab", true, "saved", ""]);
     expect(server.texts[CHAPTER]!.body).toBe("Baseab");
+    expect(await withNoEnd(workspace)).toEqual([]);
     // The first save has one key at each try, and the Server does it one time.
     expect(new Set(server.saveKeys).size).toBe(2);
     expect(server.editRequests.map((request) => (request.author_edit_units as unknown[]).length)).toEqual([1, 1]);
@@ -72,9 +81,9 @@ it.each(Object.keys(FAULTS).flatMap((fault) => ["no load", "a load"].map((load) 
 
 it("stops the editor when the Server refuses the Challenge", async () => {
   const workspace = await open();
-  workspace.server.challengeAnswer = problem(403);
+  workspace.server.challengeAnswer = refusedChallenge;
   await type(workspace, "a");
-  await expect.poll(() => page(workspace)).toEqual(["Basea", false, "needs_attention", "StoryOS command failed with HTTP 403"]);
+  await expect.poll(() => page(workspace)).toEqual(["Basea", false, "needs_attention", "StoryOS command failed with HTTP 422"]);
   expect(workspace.server.saveKeys.length).toBe(1);
 });
 
@@ -97,9 +106,30 @@ it("opens another Chapter while a save waits, and keeps the text", async () => {
   await type(workspace, "a");
   await expect.poll(() => server.saveKeys.length).toBeGreaterThan(1);
   workspace.button(CHAPTER_B).click();
-  await expect.poll(() => server.saveKeys.length, { timeout: 5_000 }).toBeGreaterThan(3);
+  await expect.poll(() => workspace.shown()).toEqual({ title: "Chapter A", body: "Basea", editable: true,
+    alert: "无法切换章节：请先完成当前输入。" });
+  await type(workspace, "b");
+  await expect.poll(() => page(workspace)).toEqual(["Baseab", true, "saving", ""]);
   server.refuse.delete(CHALLENGE);
-  await expect.poll(() => server.texts[CHAPTER]!.body, { timeout: 10_000 }).toBe("Basea");
+  await expect.poll(() => [server.texts[CHAPTER]!.body, ...page(workspace)], { timeout: 10_000 }).toEqual(["Baseab", "Baseab", true, "saved", ""]);
+});
+
+it("takes input while the Activity read after a save gets no answer, and reads again by itself", async () => {
+  const workspace = await open();
+  const { server } = workspace;
+  const reads = () => server.requests.filter((request) => request === ACTIVITY).length;
+  const before = reads();
+  server.refuse.add(ACTIVITY);
+  await type(workspace, "a");
+  await expect.poll(() => page(workspace)).toEqual(["Basea", true, "saved", ""]);
+  await expect.poll(() => reads() - before, { timeout: 5_000 }).toBe(3);
+  expect([workspace.shown().editable, workspace.activity()]).toEqual([true, ""]);
+  server.refuse.delete(ACTIVITY);
+  const answered = () => server.answered.filter((request) => request === ACTIVITY).length;
+  const earlier = answered();
+  await expect.poll(answered, { timeout: 5_000 }).toBe(earlier + 1);
+  await type(workspace, "b");
+  await expect.poll(() => page(workspace)).toEqual(["Baseab", true, "saved", ""]);
 });
 
 it("takes each step of the author back with ⌘Z when one save has the letters of two steps", async () => {

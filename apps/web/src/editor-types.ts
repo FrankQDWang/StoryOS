@@ -1,4 +1,5 @@
 import type { JournalWorkingBoundary } from "./journal-working-set.ts";
+import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import type { ProjectReads } from "./project-reads.ts";
 import type {
   ApplyAuthorEditRequest,
@@ -290,6 +291,13 @@ export interface AvailableCommandProof {
   expiresAt: string;
   idempotencyKey: string;
   capsule: TransportCapsule;
+}
+
+/** The text that a page shows of its Chapter at a reopen. */
+export interface ShownText {
+  readonly blocks: readonly ManuscriptParagraph[];
+  /** The text of each candidate with input that is only in memory, by `proposal:operation`. */
+  readonly candidates: ReadonlyMap<string, string>;
 }
 
 export interface OutcomeQueryAttempt extends Record<string, unknown> {

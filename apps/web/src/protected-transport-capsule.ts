@@ -160,25 +160,42 @@ export async function commitProtectedTransportSend(
   await transactionResult(transaction);
 }
 
-/** Records one more send of the stored request of `group`, and gives its proof, or null when the Journal has none. */
+/**
+ * Records one more send of the stored request of `group`, and gives its proof. It gives `undefined`, and nothing goes to
+ * the Server, when the Journal has no proof, or when another reader recorded an Admission or a result after `group`.
+ */
 export async function beginExactRetry(workspace: EditorWorkspace, group: JournalSubmissionGroup)
-  : Promise<AvailableCommandProof | null> {
+  : Promise<{ proof: AvailableCommandProof; attemptId: string } | undefined> {
   const proof = await readAvailableCommandProof(workspace, group);
-  if (proof === null) return null;
-  const transaction = workspace.database.transaction(ATTEMPT_STORE, "readwrite");
+  if (proof === null) return undefined;
+  const transaction = workspace.database.transaction(["submission_groups", ATTEMPT_STORE], "readwrite");
   const attempts = transaction.objectStore(ATTEMPT_STORE);
-  const earlier = await requestResult(attempts.index("group").count(group.journal_submission_group_id));
+  const [stored, rows] = await Promise.all([
+    requestResult(transaction.objectStore("submission_groups").get(group.journal_submission_group_id)),
+    requestResult(attempts.index("group").getAll(group.journal_submission_group_id)),
+  ]);
+  const durable = stored as JournalSubmissionGroup | undefined;
+  if (durable?.settlement.kind !== "unsettled"
+    || durable.reconciliation?.strongest.kind !== "challenge_issued") return undefined;
+  const earlier = (rows as { transport_attempt_id: string; attempt_ordinal: number; outcome: { kind: string } }[])
+    .sort((left, right) => left.attempt_ordinal - right.attempt_ordinal);
+  const last = earlier.at(-1);
+  if (last?.outcome.kind === "in_flight") {
+    attempts.put({ ...last, outcome: { kind: "delivery_unknown", observed_at: new Date().toISOString(),
+      evidence: "connection_lost" } });
+  }
+  const attemptId = uuidV7(workspace.cryptoImpl);
   attempts.add({
-    transport_attempt_id: uuidV7(workspace.cryptoImpl),
+    transport_attempt_id: attemptId,
     journal_submission_group_id: group.journal_submission_group_id,
-    attempt_ordinal: earlier + 1,
-    attempt_kind: { kind: "exact_retry" },
+    attempt_ordinal: earlier.length + 1,
+    attempt_kind: { kind: "exact_retry", replay_of_transport_attempt_id: earlier[0]?.transport_attempt_id },
     exact_transport_retry_capsule_id: proof.capsule.exact_transport_retry_capsule_id,
     started_at: new Date().toISOString(),
     outcome: { kind: "in_flight" },
   });
   await transactionResult(transaction);
-  return proof;
+  return { proof, attemptId };
 }
 
 export async function beginOutcomeQueryAttempt(

@@ -273,8 +273,9 @@ fresh Command Challenge and no replay. The answer decides the Chapter:
   does not move that base past the group. When another tab wrote a later
   Revision of the Chapter, the load sends no command and opens the Chapter of
   the group as in the next item.
-- `StillUnknown`, or no answer: the Session sends no command until the result is
-  known. The load opens the Chapter of the group as its Current Chapter, as a tab
+- `StillUnknown`, or no answer: the Session sends no new command until the result
+  is known. After `ChallengeIssued` it sends the stored request again, with its key
+  and its Challenge (ADR 0159). The load opens the Chapter of the group as its Current Chapter, as a tab
   that did not see the Set Current Chapter of the other tab does, and shows the
   text. The Project keeps the Current Chapter of the other tab. The load keeps
   the Journal base of the Session: the group can have moved the Server base, and
@@ -1138,8 +1139,12 @@ recovery may invoke Core, create a Receipt or Activity, or change authority
 for the original identity. A query transport failure, malformed response, or
 canonical non-200 Problem remains unresolved and records only the exact local
 evidence that is available. No `Rejected` or `StillUnknown` branch releases
-the dependent queue, collects the capsule or payload, invokes or replays the
-command, or silently succeeds.
+the dependent queue, collects the capsule or payload, or silently succeeds.
+Only `StillUnknown { ChallengeIssued }` permits a replay: the stored request goes
+again, with its key and its Challenge (ADR 0159). The transaction that writes the
+attempt first checks that the group is still `Unsettled` and that its strongest
+observation is still `ChallengeIssued`. No other branch invokes or replays the
+command.
 This client-first bootstrap applies only to `ApplyAuthorEdit`. It does not add
 the outcome route to another command lifecycle.
 
@@ -1524,7 +1529,7 @@ Action Sequence, and Project Activity that an owning result actually creates.
 | `ApplyAuthorEdit` attempt `DeliveryUnknown`, capsule missing/corrupt or Client Session invalid/expired | no safe outcome read and no claim whether Admission or Receipt exists | remain `OutcomeQueryUnresolved { NoOutcomeObserved }`; block replay, fresh challenge, and dependent submission |
 | another editor-command attempt `DeliveryUnknown`, exact capsule and Client Session still valid | no claim whether Admission or Receipt exists | retain `TransportOrAdmissionUnknown` and that command class's byte-identical exact-replay rule |
 | outcome Query transport failure, malformed response, or canonical non-200 Problem | no new command-outcome evidence | append `QueryUnavailable`; preserve the strongest valid observation and remain `Unsettled` |
-| outcome Query `StillUnknown { ChallengeIssued }` | exact original challenge remains durable at the returned expiry; no Admission or rejection proof | retain `OutcomeQueryUnresolved`; accept only the same `expires_at`; keep queue, capsule, and payload blocked |
+| outcome Query `StillUnknown { ChallengeIssued }` | exact original challenge remains durable at the returned expiry; no Admission or rejection proof | retain `OutcomeQueryUnresolved`; accept only the same `expires_at`; keep queue, capsule, and payload blocked; send the stored request again with the same key and the same Challenge (ADR 0159) |
 | outcome Query `StillUnknown { AdmissionCommitted }` | exact Command and Admission exist and reconciliation remains required; no Receipt or Activity is named | advance the strongest observation to the exact admitted identity; keep queue, capsule, and payload blocked; never invoke or replay; repeat only the protected GET |
 | outcome Query `RequiresReconfirmation` | terminal Admission settlement with no Receipt or Core effect | enter the exact no-Receipt terminal settlement; show the closed reason; never invoke the old command |
 | outcome Query `Rejected { challenge_expired_unconsumed }` | positive proof that this identity created no Admission, Receipt, Activity, or authority | enter the exact query-rejected terminal reconciliation and settlement; do not fabricate a Problem, and do not send the closed group again; its text goes in a new Author Edit, or to local recovery (ADR 0158) |

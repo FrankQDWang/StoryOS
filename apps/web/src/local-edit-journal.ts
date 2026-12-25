@@ -25,6 +25,7 @@ import type {
   PendingEditProjection,
   ReplaceSelectionEdit,
   ValidatedJournalSnapshot,
+  ShownText,
 } from "./editor-types.ts";
 import { flattenChapterBody } from "./manuscript-doc.ts";
 import type { CapturedManuscriptEdit } from "./manuscript-doc.ts";
@@ -1375,13 +1376,20 @@ function candidateTexts(snapshot: ValidatedJournalSnapshot): Map<string, { revis
   return texts;
 }
 
-/** The row of each candidate with input that the Server does not have. */
-export function openCandidateTexts({ partition, session }: EditorWorkspace, snapshot: ValidatedJournalSnapshot): EarlierJournalText[] {
+/** The row of each candidate with input that the Server does not have. `memory` has the later input that is not in the Journal. */
+export function openCandidateTexts({ partition, session }: EditorWorkspace, snapshot: ValidatedJournalSnapshot,
+  memory: ShownText["candidates"] = new Map()): EarlierJournalText[] {
   const open = openCandidateTargets(snapshot, session.base_snapshot);
-  return [...candidateTexts(snapshot)].filter(([key]) => open.has(key)).map(([key, { text }]) => {
+  const texts = new Map([...candidateTexts(snapshot)].filter(([key]) => open.has(key)).map(([key, { text }]) => [key, text]));
+  return [...new Map([...texts, ...memory])].map(([key, text]) => {
     const [proposal_id, operation_id] = key.split(":") as [string, string];
     return unsavedText(partition, text, { proposal_id, operation_id });
   });
+}
+
+/** The Journal has no place for one more input until its settled records leave the working set (ADR 0036). */
+export class JournalFullError extends Error {
+  constructor() { super("Local Edit Journal schema or partition is incompatible"); }
 }
 
 async function persistAuthorEditUnit(
@@ -1553,19 +1561,14 @@ async function persistAuthorEditUnit(
     transaction.abort();
     throw new Error("Local Edit Journal requires prior group settlement");
   }
-  // A full Journal takes no record until the records that wait are saved. The input waits in memory for that.
-  if ((recordKeys.length >= MAX_WORKING_JOURNAL_ITEMS || chainKeys.length >= MAX_WORKING_JOURNAL_ITEMS)
-    && (snapshot.records.some((record) => !coveredSequences.has(record.local_intent_sequence))
-      || snapshot.groups.some((group) => group.settlement.kind === "unsettled"))) {
+  if (recordKeys.length >= MAX_WORKING_JOURNAL_ITEMS || chainKeys.length >= MAX_WORKING_JOURNAL_ITEMS) {
     transaction.abort();
-    throw new Error("Local Edit Journal requires prior group settlement");
+    throw new JournalFullError();
   }
   const sequence = currentSequence + 1;
   if (schema?.version !== JOURNAL_DATABASE_VERSION
     || JSON.stringify(partition) !== JSON.stringify(workspace.partition)
     || JSON.stringify(activeBase?.value) !== JSON.stringify(base)
-    || recordKeys.length >= MAX_WORKING_JOURNAL_ITEMS
-    || chainKeys.length >= MAX_WORKING_JOURNAL_ITEMS
     || groupKeys.length > MAX_WORKING_JOURNAL_ITEMS
     || !Number.isSafeInteger(sequence)) {
     transaction.abort();

@@ -4,7 +4,6 @@ import {
   digestApplyAuthorEdit,
   getEditorSession,
   RELEASE_1_OPERATIONS,
-  StoryOSProtocolError,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   ApplyAuthorEditRequest,
@@ -52,6 +51,8 @@ import {
   readAvailableCommandProof,
 } from "./protected-transport-capsule.ts";
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
+import { finishTransportAttempt } from "./acceptance-transport.ts";
+import { isNoAnswer, NoAnswerError } from "./no-answer.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { hasVersion5Request } from "./journal-version.ts";
@@ -62,14 +63,9 @@ const boundedU64 = (value: unknown): value is string => typeof value === "string
   && BigInt(value) <= 18446744073709551615n;
 const positiveU64 = (value: unknown): value is string => boundedU64(value) && BigInt(value) > 0n;
 
-/** A request of a save got no answer of the Server, so the save has no result yet, and it can go again (ADR 0159). */
-class NoAnswerError extends Error {}
-
-/** The answer of `request`. No network, an HTTP 5xx, and an answer that is no JSON tell nothing about the save. */
+/** The answer of `request`, or a `NoAnswerError`. */
 const answerOf = <Answer>(request: Promise<Answer>): Promise<Answer> => request.catch((error: unknown) => {
-  const none = error instanceof StoryOSProtocolError
-    ? Number(error.status) >= 500 || String(error.code).endsWith("_invalid_json") : error instanceof TypeError;
-  throw none ? new NoAnswerError("The request of a save got no answer", { cause: error }) : error;
+  throw isNoAnswer(error) ? new NoAnswerError("The request of a save got no answer", { cause: error }) : error;
 });
 
 async function canonicalBodyDigest(body: string, cryptoImpl: Crypto): Promise<string> {
@@ -589,20 +585,22 @@ export async function submitOnePendingAuthorEdit({
   const recover = async (lost: JournalSubmissionGroup): Promise<void> => {
     const known = await reconcileLostAcknowledgement({ workspace, group: lost, baseUrl, fetchImpl, cryptoImpl,
       settleFromCommandResponse, journalTurn });
-    // A Query with no answer gives `lost` back.
-    if (!known || known === lost || known.settlement.kind !== "unsettled"
-      || known.reconciliation?.strongest.kind !== "challenge_issued") return;
-    const proof = await journalTurn(() => beginExactRetry(workspace, known));
-    if (proof === null) return;
+    if (known.kind !== "still_unknown" || known.group.reconciliation?.strongest.kind !== "challenge_issued") return;
+    const { group } = known;
+    const retry = await journalTurn(() => beginExactRetry(workspace, group), "send");
+    if (retry === undefined) return;
+    const end = (outcome: Parameters<typeof finishTransportAttempt>[2]) =>
+      journalTurn(() => finishTransportAttempt(workspace.database, retry.attemptId, outcome));
     let response: unknown;
     try {
       response = await applyAuthorEdit({ baseUrl, projectId: workspace.partition.project_scope.project_id,
-        request: known.frozen_request_body, idempotencyKey: known.idempotency_key, antiForgery: proof.nonce, fetchImpl });
-    } catch {
+        request: group.frozen_request_body, idempotencyKey: group.idempotency_key, antiForgery: retry.proof.nonce, fetchImpl });
+    } catch (error) {
       // The next call reads the outcome first.
-      return;
+      return end({ kind: "delivery_unknown", evidence: error instanceof TypeError ? "connection_lost" : "response_unreadable" });
     }
-    await settleFromCommandResponse({ workspace, group: known, response, baseUrl, fetchImpl, cryptoImpl, journalTurn });
+    await end({ kind: "response_observed" });
+    await settleFromCommandResponse({ workspace, group, response, baseUrl, fetchImpl, cryptoImpl, journalTurn });
   };
   const send = async (): Promise<PendingEditProjection> => {
     const frozen = await journalTurn(async () => {

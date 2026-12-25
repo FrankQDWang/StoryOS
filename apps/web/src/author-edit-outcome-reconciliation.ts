@@ -18,6 +18,7 @@ import {
   completeOutcomeQueryUnavailable,
   readAvailableCommandProof,
 } from "./protected-transport-capsule.ts";
+import { NoAnswerError } from "./no-answer.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 
@@ -414,6 +415,9 @@ export async function markOutcomeQueryUnresolved(
   });
 }
 
+/** The result of one read of an outcome. Only `still_unknown` has an answer that leaves the group unsettled. */
+type OutcomeRead = { kind: "no_answer" } | { kind: "settled" } | { kind: "still_unknown"; group: JournalSubmissionGroup };
+
 export async function reconcileLostAcknowledgement({
   workspace, group, baseUrl, fetchImpl, cryptoImpl, settleFromCommandResponse, journalTurn = (step) => step(),
 }: {
@@ -426,12 +430,12 @@ export async function reconcileLostAcknowledgement({
     options: SettleFromCommandResponseOptions,
   ) => Promise<void>;
   journalTurn?: JournalTurn;
-}): Promise<JournalSubmissionGroup | void> {
+}): Promise<OutcomeRead> {
   const begun = await journalTurn(async () => {
     const available = await readAvailableCommandProof(workspace, group);
     return available && { proof: available, attempt: await beginOutcomeQueryAttempt(workspace, group, available.capsule) };
   });
-  if (!begun) return group;
+  if (!begun) return { kind: "no_answer" };
   const { proof, attempt } = begun;
   let payload: unknown;
   let captured = "";
@@ -455,7 +459,7 @@ export async function reconcileLostAcknowledgement({
     await journalTurn(() => completeOutcomeQueryUnavailable(
       workspace, group, attempt, payload ? "invalid_envelope" : "delivery_unknown",
     ));
-    return group;
+    return { kind: "no_answer" };
   }
   const validatedPayload = payload as ValidatedOutcomeEnvelope;
   if (JSON.stringify(validatedPayload.project_scope) !== JSON.stringify(group.project_scope)
@@ -469,15 +473,24 @@ export async function reconcileLostAcknowledgement({
     group, attempt, capsule: proof.capsule, payload: validatedPayload, captured, closed,
   };
   if (closed.kind === "committed") {
-    return settleFromCommandResponse({
-      workspace, group, response: closed.response, baseUrl, fetchImpl, cryptoImpl,
-      durableQuery, journalTurn,
-    });
+    try {
+      await settleFromCommandResponse({
+        workspace, group, response: closed.response, baseUrl, fetchImpl, cryptoImpl,
+        durableQuery, journalTurn,
+      });
+    } catch (error) {
+      // The read of the Editor Session got no answer, so the answer of this Query settles nothing.
+      if (error instanceof NoAnswerError) {
+        await journalTurn(() => completeOutcomeQueryUnavailable(workspace, group, attempt, "delivery_unknown"));
+      }
+      throw error;
+    }
+    return { kind: "settled" };
   }
   if (closed.kind === "rejected") {
     const rest = { ...group };
     delete rest.reconciliation;
-    return journalTurn(() => commitOutcomeQueryWithGroup(workspace, {
+    await journalTurn(() => commitOutcomeQueryWithGroup(workspace, {
       ...durableQuery,
       next: {
         ...rest,
@@ -487,11 +500,12 @@ export async function reconcileLostAcknowledgement({
         },
       },
     }), "settlement");
+    return { kind: "settled" };
   }
   if (closed.kind === "requires_reconfirmation") {
     const rest = { ...group };
     delete rest.reconciliation;
-    return journalTurn(() => commitOutcomeQueryWithGroup(workspace, {
+    await journalTurn(() => commitOutcomeQueryWithGroup(workspace, {
       ...durableQuery,
       next: {
         ...rest,
@@ -503,13 +517,14 @@ export async function reconcileLostAcknowledgement({
         },
       },
     }), "settlement");
+    return { kind: "settled" };
   }
-  return journalTurn(() => commitOutcomeQueryWithGroup(workspace, {
+  return { kind: "still_unknown", group: await journalTurn(() => commitOutcomeQueryWithGroup(workspace, {
     ...durableQuery,
     next: {
       ...group,
       settlement: { kind: "unsettled" },
       reconciliation: reduceStrongest(group.reconciliation, closed),
     },
-  }));
+  })) };
 }

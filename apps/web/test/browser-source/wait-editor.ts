@@ -66,9 +66,16 @@ export async function openWaitEditor(options: {
   /** The index of one more Author Edit that is conflicted, from 1. */
   conflictedEdit?: number;
   times: number[];
-  rateLimit?: boolean;
+  /** The time of each input, in place of `times`. */
+  now?: () => number;
+  /** With a function, each Challenge gets HTTP 429 while it gives true. */
+  rateLimit?: boolean | (() => boolean);
   /** While it gives true, no request of a Challenge gets an answer. */
   noAnswer?: () => boolean;
+  /** While it gives true, no Author Edit reaches the Server. */
+  loseEdit?: () => boolean;
+  /** The answer to the read of the outcome of an Author Edit. */
+  outcome?: () => Promise<Response>;
   /** Holds the answer of the first Author Edit Challenge until it resolves. */
   challengeGate?: Promise<void>;
   authorEditGate?: Promise<void>;
@@ -94,6 +101,8 @@ export async function openWaitEditor(options: {
   const challengeKeys: string[] = [];
   let sessionReads = 0;
   const authorEdits: Array<{ key: string; expected: unknown; units: number; target?: unknown; heads?: unknown }> = [];
+  /** The key of each request of an Author Edit, also of one that did not reach the Server. */
+  const sends: string[] = [];
   let digest: DigestValue | undefined;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -104,7 +113,8 @@ export async function openWaitEditor(options: {
         if (options.noAnswer?.() === true) throw new TypeError("Failed to fetch");
         digest = requireDigestValue(request.canonical_command_digest, "command digest");
         if (challengeKeys.length === 1) await options.challengeGate;
-        if (challengeKeys.length === 1 && options.rateLimit !== false) {
+        if (typeof options.rateLimit === "function" ? options.rateLimit()
+          : challengeKeys.length === 1 && options.rateLimit !== false) {
           return new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
             code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
           { status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
@@ -122,7 +132,10 @@ export async function openWaitEditor(options: {
       }
       return jsonResponse(session);
     }
+    if (path.includes("/manuscript/author-edit-outcomes/") && options.outcome !== undefined) return options.outcome();
     if (path.endsWith("/manuscript/author-edits") && digest !== undefined) {
+      sends.push(requestHeaders(init).get("idempotency-key") ?? "");
+      if (options.loseEdit?.() === true) throw new TypeError("Failed to fetch");
       const request = requireRequestBody(init);
       const key = requestHeaders(init).get("idempotency-key") ?? "";
       const units = request.author_edit_units as Array<{ normalized_primitives: Array<{ from: number; to: number;
@@ -200,12 +213,12 @@ export async function openWaitEditor(options: {
     baseUrl: location.origin, fetchImpl, ...(options.cryptoImpl === undefined ? {} : { cryptoImpl: options.cryptoImpl }),
     ...(options.submitGroup === undefined ? {} : { submitGroup: options.submitGroup }),
     onFailure: (error) => { failures.push(error); },
-    now: () => times.length > 1 ? times.shift()! : times[0]!,
+    now: options.now ?? (() => times.length > 1 ? times.shift()! : times[0]!),
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; } });
   const writing = controller(workspace);
   return {
-    workspace, writing, timers, failures, challengeKeys, authorEdits, open, controller,
+    workspace, writing, timers, failures, challengeKeys, authorEdits, sends, open, controller,
     sessionReads: () => sessionReads,
     async fireIdle() {
       for (const timer of timers.filter((item) => item.timeout === 250 && !item.cleared)) {

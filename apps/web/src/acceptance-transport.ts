@@ -117,7 +117,7 @@ export async function beginAcceptanceAttempt(workspace: EditorReadyState,
   return { id: attemptId, ordinal: attempts.length + 1 };
 }
 
-export async function finishAcceptanceAttempt(database: IDBDatabase, attemptId: string,
+export async function finishTransportAttempt(database: IDBDatabase, attemptId: string,
   outcome: { kind: "response_observed" } | { kind: "delivery_unknown";
     evidence: "connection_lost" | "response_unreadable" }): Promise<void> {
   const transaction = database.transaction("transport_attempts", "readwrite",

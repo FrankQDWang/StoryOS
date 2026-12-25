@@ -1039,6 +1039,12 @@ export const asksToStay = () => {
   globalThis.dispatchEvent(event);
   return event.defaultPrevented;
 };
+/** The answer of the Server to a Challenge that it refuses (`command_target_refused` of `crates/storyos-server/src/lib.rs`). */
+export const refusedChallenge = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "command_target_refused",
+  message: "The command target is not in the closed Release 1 contract." }, 422);
+/** The answer to an Activity read of a tab with no login. It stops the editor. */
+export const refusedActivity = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "authentication_required",
+  message: "Authentication is required." }, 401);
 let authorTime = 0;
 /** The author waits this time before the next input. The default is a pause that ends an undo step. */
 export const authorWaits = (milliseconds = 501) => { authorTime += milliseconds; };

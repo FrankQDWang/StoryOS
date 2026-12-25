@@ -6,7 +6,7 @@ import { candidateTextsFromJournal, digestJournalValue, readJournalSnapshot, reb
   from "../../src/local-edit-journal.ts";
 import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import { FIRST_APPEND_EDIT, createPausableDigestCrypto, holdJournalStore } from "./local-edit-journal-append-fixture.ts";
-import { REVISION } from "./scenario.ts";
+import { BLOCK, REVISION } from "./scenario.ts";
 import {
   ACTIVE_SESSION_KEY, CANDIDATE_REVISION, OPERATION, OTHER_CHAPTER, PROPOSAL, T0, candidateTyped, openWaitEditor, typed,
 } from "./wait-editor.ts";
@@ -211,31 +211,40 @@ it("counts only the input in memory in the input bound, and not the group in fli
     // The Journal writes nothing between two inputs of one call.
     const type = (count: number) => {
       for (let index = 0; index < count; index += 1) {
-        editor.writing.capture(typed(body, "x"), "typing");
-        body = `${body}x`;
+        const edit = typed(body, "x");
+        body = edit.resultingBody;
+        editor.writing.capture(edit, "typing", [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: body }]);
       }
-      return editor.failures.map(String);
     };
     const inJournal = async () => {
       await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
       return (await readJournalSnapshot(editor.workspace)).records.length;
     };
-    expect([type(240), await inJournal()]).toEqual([[], 241]);
+    type(240);
+    expect(await inJournal()).toBe(241);
     // The group in flight has 1 record, and 240 records follow it. The bound of 240 starts again at the memory.
-    const stop = "Error: Manual input queue limit failed";
-    expect([type(240), type(1)]).toEqual([[], [stop]]);
+    const state = () => [editor.writing.snapshot().inputStopped, editor.writing.snapshot().projection.save_state];
+    const [takes, stops] = [[false, "saving"], [true, "needs_attention"]];
+    type(240);
+    expect(state()).toEqual(takes);
+    // Input that comes after the stop, for example the end of a composition, keeps the sign of the stop.
+    for (let index = 0; index < 2; index += 1) {
+      type(1);
+      expect([state(), editor.writing.snapshot().projection.body]).toEqual([stops, body]);
+    }
     expect(editor.writing.canAcceptInput(CANDIDATE)).toBe(false);
-    const states: string[] = [];
-    const end = editor.writing.subscribe(() => { states.push(editor.writing.snapshot().projection.save_state); });
+    const states: unknown[] = [];
+    const end = editor.writing.subscribe(() => { states.push(state()); });
     // The input over the bound also enters the Journal, and then the editor takes input again. The stop shows until then.
-    expect(await inJournal()).toBe(482);
+    expect(await inJournal()).toBe(483);
     end();
-    expect([new Set(states.slice(0, -1)), states.at(-1)]).toEqual([new Set(["needs_attention"]), "saving"]);
-    expect(type(1)).toEqual([stop]);
+    expect([states.slice(0, -1).every((each) => JSON.stringify(each) === JSON.stringify(stops)), states.at(-1)]).toEqual([true, takes]);
+    type(1);
+    expect([state(), editor.failures]).toEqual([takes, []]);
     release();
     await editor.writing.flush();
     expect([editor.writing.snapshot().projection.body, editor.authorEdits.map((edit) => edit.units)])
-      .toEqual([body, [1, 240, 240, 2]]);
+      .toEqual([body, [1, 240, 240, 3]]);
   } finally {
     release();
     await editor.close();
@@ -247,12 +256,13 @@ it("accepts no letter in a candidate after the input bound", async () => {
   const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false });
   try {
     const accepts: boolean[] = [];
+    const stops: boolean[] = [];
     for (let index = 0, body = "Candidate"; index <= 240; index += 1, body = `${body}x`) {
       editor.writing.capture(candidateTyped(body, "x"), "typing");
       accepts.push(editor.writing.canAcceptInput(CANDIDATE));
+      stops.push(editor.writing.snapshot().inputStopped);
     }
-    expect({ failures: editor.failures.map(String), refused: accepts.indexOf(false) })
-      .toEqual({ failures: ["Error: Manual input queue limit failed"], refused: 240 });
+    expect({ stopped: stops.indexOf(true), refused: accepts.indexOf(false) }).toEqual({ stopped: 240, refused: 240 });
   } finally {
     await editor.close();
   }

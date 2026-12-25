@@ -1,7 +1,7 @@
 import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { EditorWorkspace, JournalIntentRecord, ValidatedJournalSnapshot } from "./editor-types.ts";
+import type { EditorWorkspace, JournalIntentRecord, ValidatedJournalSnapshot, ShownText } from "./editor-types.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
-import { flattenChapterBody, paragraphsEqual, type ManuscriptParagraph } from "./manuscript-doc.ts";
+import { flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
 import { chaptersWithOpenWork, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
 import { closedByRemoval, recoveryRequest as result, removedChapterKey, retainedRecoverySequences,
   type RemovedChapterText }
@@ -22,7 +22,7 @@ const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.s
 export async function closeRemovedChapterWork(workspace: EditorWorkspace, { readTree, read, own }: {
   readTree: () => Promise<GetManuscriptTreeResponse>;
   read?: ValidatedJournalSnapshot;
-  own?: { shown?: readonly ManuscriptParagraph[] | undefined };
+  own?: { shown?: ShownText | undefined };
 }): Promise<boolean> {
   const snapshot = read ?? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const base = workspace.session.base_snapshot;
@@ -62,9 +62,15 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace, { read
     if (target === undefined || next.text !== undefined) rows.set(key, next);
     else rows.delete(key);
   }
-  if (own?.shown !== undefined && removed.includes(base.chapter_id)
-    && !paragraphsEqual(own.shown, base.materialized_revision.blocks)) {
-    rows.set(`${base.chapter_id}::`, { ...row(base.chapter_id), text: flattenChapterBody(own.shown) });
+  if (own?.shown !== undefined && removed.includes(base.chapter_id)) {
+    const { blocks, candidates } = own.shown;
+    if (!paragraphsEqual(blocks, base.materialized_revision.blocks)) {
+      rows.set(`${base.chapter_id}::`, { ...row(base.chapter_id), text: flattenChapterBody(blocks) });
+    }
+    for (const [key, text] of candidates) {
+      const [proposal_id, operation_id] = key.split(":") as [string, string];
+      rows.set(`${base.chapter_id}:${key}`, { ...row(base.chapter_id), proposal_target: { proposal_id, operation_id }, text });
+    }
   }
   const partitionId = workspace.partition.journal_partition_id;
   const transaction = workspace.database.transaction(["metadata", "intents", "submission_groups"], "readwrite",

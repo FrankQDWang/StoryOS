@@ -5,7 +5,7 @@ import type { AcceptProposalRequest, AcceptProposalResponse, DigestValue, Projec
   RejectProposalOperationsRequest, RejectProposalOperationsResponse }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
-import { beginAcceptanceAttempt, finishAcceptanceAttempt } from "./acceptance-transport.ts";
+import { beginAcceptanceAttempt, finishTransportAttempt } from "./acceptance-transport.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionWait } from "./challenge-admission-wait.ts";
 import { createFlight, decisionInput, decisionMembers, decisionPrefix, decisionReference, digestDecision,
   parsePreAdmissionAcceptanceProblem, readAcceptanceJournal, readFlight, writeFlight,
@@ -371,7 +371,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
         request: frozen.request });
     } catch (error) {
       if (error instanceof FetchRejection) {
-        await finishAcceptanceAttempt(workspace.database, attempt.id,
+        await finishTransportAttempt(workspace.database, attempt.id,
           { kind: "delivery_unknown", evidence: "connection_lost" });
         throw new UnknownDelivery(error.value);
       }
@@ -392,10 +392,10 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
         } else {
           await writeFlight(workspace.database, { ...frozen, settlement: "delivery_unknown" });
         }
-        await finishAcceptanceAttempt(workspace.database, attempt.id, { kind: "response_observed" });
+        await finishTransportAttempt(workspace.database, attempt.id, { kind: "response_observed" });
         throw error;
       }
-      await finishAcceptanceAttempt(workspace.database, attempt.id, { kind: "delivery_unknown",
+      await finishTransportAttempt(workspace.database, attempt.id, { kind: "delivery_unknown",
         evidence: error instanceof StoryOSProtocolError && error.code === "command_invalid_json"
           ? "response_unreadable" : "connection_lost" });
       throw new UnknownDelivery(error);
@@ -418,13 +418,13 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       || receipt?.idempotency_key !== frozen.idempotencyKey
       || !kind.answers(receipt, input)
       || JSON.stringify(receipt?.command_digest) !== JSON.stringify(frozen.frozen_request_digest)) {
-      await finishAcceptanceAttempt(workspace.database, attempt.id,
+      await finishTransportAttempt(workspace.database, attempt.id,
         { kind: "delivery_unknown", evidence: "response_unreadable" });
       throw new Error(`${kind.word} acknowledgement does not match the frozen command`);
     }
     await writeFlight(workspace.database, frozen,
       { kind: "settled", response } as AcceptanceSettlement | RejectionSettlement);
-    await finishAcceptanceAttempt(workspace.database, attempt.id, { kind: "response_observed" });
+    await finishTransportAttempt(workspace.database, attempt.id, { kind: "response_observed" });
     return response;
   };
   // One resend after an unknown delivery: only an error of the call of the send function is one (change 3). After a

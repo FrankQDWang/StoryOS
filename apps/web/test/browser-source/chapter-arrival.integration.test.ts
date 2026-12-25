@@ -14,6 +14,7 @@ import {
   CHAPTER_B, CHAPTER_C, CHAPTER_D, P, READ_B, READ_C, CHALLENGE, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace,
   RUN, RETURN_C, seedRun,
+  refusedActivity,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
@@ -2645,7 +2646,7 @@ it.each([
     workspace.stopIdle();
     const before = workspace.server.requests.length;
     await waitingHandOver(workspace, () => {
-      workspace.server.refuse.add(ACTIVITY);
+      workspace.server.routes.set(ACTIVITY, refusedActivity);
       if (!activityFirst) workspace.server.hold(ACTIVITY);
     });
     workspace.server.acceptEdits = true;
@@ -2662,7 +2663,7 @@ it.each([
         await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
         workspace.server.release(ACTIVITY);
         await expect.poll(() => workspace.shown().editable).toBe(false);
-        workspace.server.refuse.delete(ACTIVITY);
+        workspace.server.routes.delete(ACTIVITY);
         workspace.server.release(AUTHOR_EDITS);
       } else {
         // The Author Edit applies. The next Activity read of the new Revision fails before the held one.
