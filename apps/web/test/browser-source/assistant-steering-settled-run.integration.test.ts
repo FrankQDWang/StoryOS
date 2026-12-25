@@ -326,12 +326,13 @@ it("keeps the resend record of a message on its way when the author types, so a 
 });
 
 it.each([
-  ["the author typed nothing", undefined, MESSAGE],
-  ["the author typed the next message", "type-before", `${MESSAGE}\nx`],
+  ["the author typed nothing", undefined, MESSAGE, true],
+  ["the author typed the next message", "type-before", `${MESSAGE}\nx`, false],
 ] as const)("gives a resent message with no command back one time when the view changes and %s (issue 2623)",
-  async (_case, step, composer) => {
+  async (_case, step, composer, retainedIntent) => {
     const result = await sendAfterCompletion("conflicted", "view-change-during-resend", step);
 
     expect({ routes: result.commands.map((command) => command.route), status: result.status, composer: result.composer,
-      chips: result.chips }).toEqual({ routes: ["steering-inputs"], status: UNSENT, composer, chips: 1 });
+      chips: result.chips, retainedIntent: result.retainedIntent })
+      .toEqual({ routes: ["steering-inputs"], status: UNSENT, composer, chips: 1, retainedIntent });
   });

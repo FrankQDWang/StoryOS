@@ -144,7 +144,8 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  * Chapter B after the Acceptance settles. As on the Server, that switch moves only the base of the Editor Session of
  * the other tab: the read of the Editor Session of this page keeps its base, and a new creation has the base of the
  * switch. A Rejection removes the suggestion from the open suggestions. `assistant` gives the availability of
- * the assistance read and serves the Skills; with no `assistant`, both reads answer a 503 problem. `holdAfter` holds
+ * the assistance read and serves the Skills; with no `assistant`, the assistant is unavailable, and the Skills read
+ * answers a 503 problem. A failed assistance read goes again, so only a test about it fails it. `holdAfter` holds
  * the next request of each given name after the trigger request ends, until `release`. After
  * `answerBeforeHold(names)`, a held request of these names has the answer of the Server at its start. `holdEach` holds
  * each request until `release`. `unavailable` answers the given requests with a 503 problem. `lost` applies the given
@@ -331,9 +332,9 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
         correlation_id: "018f0000-0000-7001-8000-000000000015", project_scope: scope, snapshot: canonical() });
     }
     if (name === `GET ${P}/activity`) return activityStream(await Promise.all(state.events), init);
-    if (name === ASSISTANCE && assistant !== undefined) {
+    if (name === ASSISTANCE) {
       return jsonResponse({ ...assistanceFixture, project_scope: scope,
-        assistance: { ...assistanceFixture.assistance, availability: assistant } });
+        assistance: { ...assistanceFixture.assistance, availability: assistant ?? "unavailable" } });
     }
     if (name === SKILLS && assistant !== undefined) return jsonResponse({ ...skillsFixture, project_scope: scope });
     if (name === CONVERSATION_READ) {
@@ -368,7 +369,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
         current_chapter: { chapter_id: state.current, character_count: count, word_count: "1" } });
     }
     // A test that is not about these panels shows that their read is unavailable.
-    if ([STATISTICS, ASSISTANCE, SKILLS].includes(name)) {
+    if ([STATISTICS, SKILLS].includes(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "service_unavailable", message: "Unavailable." }, 503);
     }
     if (locationB && name === openProposalsRead(CHAPTER_B)) {
@@ -1199,7 +1200,8 @@ it.each([
   { answer: "unavailable" as const, read: "the answer unavailable" },
   { answer: undefined, read: "a failed read" },
 ])("shows the sentence of an unavailable assistant only after $read", async ({ answer }) => {
-  const server = fakeServer({ reads: OPEN_READS, commands: [SESSION_CREATE], ...(answer ? { assistant: answer } : {}) });
+  const server = fakeServer({ reads: OPEN_READS, commands: [SESSION_CREATE], ...(answer ? { assistant: answer }
+    : { unavailable: [ASSISTANCE] }) });
   server.hold([ASSISTANCE]);
   const workspace = await openWorkspace(server);
   const parts = workspaceParts(workspace.root);

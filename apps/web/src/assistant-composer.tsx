@@ -519,9 +519,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if (scope === undefined || !viewChanges.current) return;
     const { message: text, skills: chosenSkills } = unsentMessage.current;
     const back = taken.current;
-    // The stored copy of a guidance goes, so the next composer gets the message one time.
     if (back !== undefined && onLeave?.() === true && !("regenerate" in back)) {
-      keepCardText(scope, back.draft, { edit: false, skills: back.skills, unsent: clearResendRunControl(scope) });
+      const stored = readRunControl(scope);
+      keepCardText(scope, back.draft, { edit: false, skills: back.skills,
+        resend: stored?.kind === "guidance" && stored.resend === true });
     }
     if (text.length > 0 || chosenSkills.length > 0) keepCardText(scope, text, { skills: chosenSkills });
   }, []);
@@ -530,11 +531,16 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const keptTexts = useKeptCardTexts(context?.scope);
   useEffect(() => {
     if (context === undefined || keptTexts === 0) return;
-    const { back, texts, edit, skills: chosenSkills, unsent: notSent } = takeKeptTexts(context.scope);
+    const { back, texts, edit, skills: chosenSkills, resend: stored } = takeKeptTexts(context.scope);
     for (const skill of chosenSkills) picker.add(skill);
     setMessage((now) => [...back, now, ...texts].filter((text) => text.length > 0).join("\n"));
+    if (stored) {
+      // The guidance is in the field now, so the recovery of its stored copy does not put it there again.
+      recovered.current = true;
+      setUnloaded(false);
+      setUnsent(true);
+    }
     if (edit) authorEdit();
-    if (notSent) setUnsent(true);
     onReveal?.();
   }, [keptTexts, scope?.owner_user_id, scope?.project_id]);
 

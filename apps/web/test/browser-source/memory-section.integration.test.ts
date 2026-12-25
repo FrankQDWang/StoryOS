@@ -1329,31 +1329,42 @@ it("shows a change at the click of 保存 as a change of the author, and the nex
     ], false, "你改过的", "刚刚", 1]);
   });
 
-// Issue 2623: a change that applies ends an open read, because that read can have the version before the change.
-it("shows the list with the saved change when 保存 applies while the read of 重新读取 is open", async () => {
-  const answer = held();
-  const late = held();
-  const saved = { ...ENTRIES[0]!, title: "语调", text: "克制。", version: "2", origin: "author_edit" as const };
-  // The delete of entry 3 finds a newer version, so the page reads again, and that read fails.
-  const server = fakeServer([listed(ENTRIES), new TypeError("Failed to fetch"), late.answer, listed([saved, ...ENTRIES.slice(1)])],
+// Issue 2623: a change that applies ends an open read, because that read can have the version before the change. The new
+// read gives the list, or its failure.
+it.each([["gives the list", false], ["fails", true]] as const)(
+  "reads the list again when 保存 applies while the read of 重新读取 is open, and the new read %s", async (_end, fails) => {
+    const answer = held();
+    const late = held();
+    const readFailed = () => document.querySelector("[data-memory-read-failed]")?.textContent ?? null;
+    const again = () => document.querySelector<HTMLButtonElement>("[data-memory-read-again]")!.click();
+    const reads = () => server.paths.filter((path) => path === MEMORY).length;
+    const saved = { ...ENTRIES[0]!, title: "语调", text: "克制。", version: "2", origin: "author_edit" as const };
+    const list = () => listed([saved, ...ENTRIES.slice(1)]);
+    const after = ["语调", "林舟", "阿青", "旧事"];
+    // The delete of entry 3 finds a newer version, so the page reads again, and that read fails.
+    const server = fakeServer([listed(ENTRIES), new TypeError("Failed to fetch"), late.answer,
+      ...fails ? [new TypeError("Failed to fetch")] : [], list()],
     [deleted({ kind: "conflicted", reason: "entry_changed" })], [answer.answer]);
-  await settingsPage(server.fetchImpl);
-  await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await remove(3);
-  await change(4, "语调", "克制。");
-  save();
-  await expect.poll(() => changes(server).length).toBe(1);
-  await sendHeld();
-  await expect.poll(() => document.querySelector("[data-memory-read-failed]")).not.toBeNull();
-  document.querySelector<HTMLButtonElement>("[data-memory-read-again]")!.click();
-  await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(3);
-  answer.give(changedTo("2"));
-  await expect.poll(titles).toEqual(["语调", "林舟", "阿青", "旧事"]);
-  late.give(listed(ENTRIES));
-  await nothingMore();
-  expect([titles(), server.paths.filter((path) => path === MEMORY).length])
-    .toEqual([["语调", "林舟", "阿青", "旧事"], 4]);
-});
+    await settingsPage(server.fetchImpl);
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    await remove(3);
+    await change(4, "语调", "克制。");
+    save();
+    await expect.poll(() => changes(server).length).toBe(1);
+    await sendHeld();
+    await expect.poll(readFailed).not.toBeNull();
+    const sentence = readFailed();
+    again();
+    await expect.poll(() => [reads(), readFailed()]).toEqual([3, null]);
+    answer.give(changedTo("2"));
+    await expect.poll(() => [titles(), readFailed()]).toEqual(fails ? [[], sentence] : [after, null]);
+    late.give(listed(ENTRIES));
+    await nothingMore();
+    expect([titles(), readFailed(), reads()]).toEqual(fails ? [[], sentence, 4] : [after, null, 4]);
+    if (!fails) return;
+    again();
+    await expect.poll(() => [titles(), readFailed(), reads()]).toEqual([after, null, 5]);
+  });
 
 it("shows 你改过的 with no source link for a change of the author that the read gives", async () => {
   await settingsPage(fakeServer([listed([{ ...ENTRIES[2]!, origin: "author_edit" }])]).fetchImpl);

@@ -778,8 +778,10 @@ export function arrivalServer() {
         ? jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404)
         : jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: server.run.run_id, ...server.sources });
     }
-    if (name === `GET ${P}/assistance` && server.assistance) {
-      return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    // A failed read goes again, so with no `assistance` the Server answers that the assistant is unavailable.
+    if (name === `GET ${P}/assistance` && !server.routes.has(name)) {
+      return jsonResponse({ ...assistanceFixture, project_scope: scope, assistance: { ...assistanceFixture.assistance,
+        availability: server.assistance ? "available" : "unavailable" } });
     }
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.refuse.has(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -897,7 +899,7 @@ export function arrivalServer() {
     const route = server.routes.get(name);
     if (route !== undefined) return route(init);
     // The tests are not about these panels.
-    if ([`GET ${P}/manuscript/statistics`, `GET ${P}/assistance`, `GET ${P}/skills`].includes(name)) {
+    if ([`GET ${P}/manuscript/statistics`, `GET ${P}/skills`].includes(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     // No answer tells the outcome of an Author Edit that did not reach the Server.
