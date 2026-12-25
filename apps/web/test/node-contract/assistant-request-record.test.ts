@@ -235,14 +235,14 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
     reportError: (error) => reported.push(error) });
   if (start) module.start();
   // The number of the requests that went before the first `close()`.
-  const closing = { served: undefined as number | undefined };
+  const closing = { served: undefined as number | undefined, waits: false };
   const handle = {
     module, storage, timers, located, cleared, reported, messagesBack, hooks,
     closing,
     page: (event: "pagehide" | "pageshow") => events.dispatchEvent(new Event(event)),
     close: () => {
       closing.served ??= server.served.length;
-      module.close();
+      closing.waits = module.close();
     },
     /** What the panel shows: the Run and the Conversation of the record, the shown Run status, and the status. */
     view: () => {
@@ -699,6 +699,19 @@ describe("a send", () => {
 
     expect({ served: server.served, stored: stored(record.storage), unexpected: server.unexpected })
       .toEqual({ served: [TREE, CHALLENGE], stored: null, unexpected: [] });
+  });
+
+  // Issue 2623: the composer and the panel each end the module at a change of the view.
+  it.each(["send", "hold"] as const)("tells one time at its end that a message of %s has no command", async (step) => {
+    const server = fakeServer();
+    const record = begin(server);
+    const held = server.hold(TREE);
+    server.serve(CHALLENGE, challenge);
+    record[step]();
+    if (step === "send") await until(() => held.state.asked && server.served.includes(CHALLENGE));
+
+    record.close();
+    expect([record.closing.waits, record.module.close()]).toEqual([true, false]);
   });
 
   it("sends no command when the tree read answers after the Challenge and after the end of the module", async () => {

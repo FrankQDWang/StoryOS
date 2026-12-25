@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 
+import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import openProposalsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-chapter-open-proposals.json";
@@ -528,7 +529,7 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     () => undefined);
   const open = () => empty ? { kind: "empty" } : { kind: "current_chapter", current_chapter_id: CHAPTER };
   // The panels are not about these tests.
-  const panels = [`GET ${API}/assistance`, `GET ${API}/skills`, `GET ${API}/manuscript/statistics`];
+  const panels = [`GET ${API}/skills`, `GET ${API}/manuscript/statistics`];
   const unexpected: string[] = [];
   const route = async (method: string, path: string, init: RequestInit | undefined) => {
     const name = `${method} ${path}`;
@@ -549,6 +550,9 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
       await gate.answered();
       return answer(PROJECT, ended, title, revision, open());
     }
+    // A failed assistance read goes again, so the Server answers that the assistant is unavailable.
+    if (name === `GET ${API}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope,
+      assistance: { ...assistanceFixture.assistance, availability: "unavailable" } });
     if (panels.includes(name)) return jsonResponse(NOT_FOUND, 404);
     if (name === `GET ${API}/chapters/${CHAPTER}/open-proposals`) {
       return jsonResponse({ ...openProposalsFixture, project_scope: scope, chapter_id: CHAPTER, proposals: [] });

@@ -7,6 +7,13 @@ import {
   type ListSkillsResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
+import { readAgainAfterFailure } from "./read-again.ts";
+
+/** The first assistance read of a panel. Only a send reads it later, and an unavailable panel sends nothing (#2623). */
+export function readFirstAssistance(options: { baseUrl: string; projectId: string; fetchImpl: typeof fetch }):
+  Promise<GetProjectAssistanceResponse> {
+  return readAgainAfterFailure(() => getProjectAssistance(options));
+}
 
 type StatisticsRead = { page: Promise<GetStatisticsResponse>; cancel: () => void };
 
@@ -47,7 +54,7 @@ export function startProjectReads(options: { baseUrl: string; projectId: string;
   let statistics: StatisticsRead | undefined = startStatisticsRead(options);
   statistics.page.catch(() => {});
   const reads: { [Key in keyof EarlyReadValues]?: Promise<EarlyReadValues[Key]> } = {
-    ...(panels ? { assistance: getProjectAssistance(options), skills: listSkills(options) } : {}),
+    ...(panels ? { assistance: readFirstAssistance(options), skills: listSkills(options) } : {}),
   };
   // A read that the view does not take fails with no unhandled rejection.
   for (const read of Object.values(reads)) read.catch(() => {});

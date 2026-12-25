@@ -10,6 +10,7 @@ use crate::editor_session_acknowledgement::{
     decode_editor_session_acknowledgement, encode_editor_session_acknowledgement,
 };
 use crate::open_author_action::latest_open_author_action;
+use storyos_application::AuthorUndoFrontierPlace;
 
 impl EditorSessionStore for PostgresProjectReader {
     async fn create_editor_session(
@@ -219,38 +220,67 @@ async fn read_session(
         )
         .await
         .map_err(session_database_error)?;
-    match row {
-        Some(row) => session_from_row(client, scope, editor_session_id, &row)
-            .await
-            .map(Some),
-        None => Ok(None),
-    }
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let blocks = blocks_of_row(client, scope, &row).await?;
+    let author_undo_frontier = latest_open_author_action(client, scope)
+        .await
+        .map_err(EditorSessionError::Unavailable)?;
+    session_from_row(editor_session_id, &row, blocks, author_undo_frontier).map(Some)
 }
 
-/// The Editor Session `editor_session_id` as its read gives it, in the transaction of a command
-/// that moved its base. The command response carries it (ADR 0106, ADR 0107).
-pub(crate) async fn session_after_command(
+/// Reads the Editor Session `editor_session_id` in the transaction of a command that moves its
+/// base. The command response carries it (ADR 0106, ADR 0107). The two reads go together, and the
+/// first error in their order is the error of the one that failed.
+pub(crate) async fn session_reads(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     editor_session_id: &str,
-) -> Result<Option<EditorSession>, EditorSessionError> {
-    let row = client
-        .query_opt(session_query!(""), &[&editor_session_id])
-        .await
-        .map_err(session_database_error)?;
-    match row {
-        Some(row) => session_from_row(client, scope, editor_session_id, &row)
-            .await
-            .map(Some),
-        None => Ok(None),
+) -> Result<SessionReads, EditorSessionError> {
+    let key: [&(dyn tokio_postgres::types::ToSql + Sync); 1] = [&editor_session_id];
+    let (row, author_undo_frontier) = tokio::join!(
+        biased;
+        client.query_opt(session_query!(""), &key),
+        latest_open_author_action(client, scope),
+    );
+    Ok(SessionReads {
+        row: row.map_err(session_database_error)?,
+        author_undo_frontier: author_undo_frontier.map_err(EditorSessionError::Unavailable)?,
+    })
+}
+
+/// The answers of the reads of one Editor Session, but for the Blocks of its base Revision.
+pub(crate) struct SessionReads {
+    row: Option<tokio_postgres::Row>,
+    author_undo_frontier: Option<AuthorUndoFrontierPlace>,
+}
+
+impl SessionReads {
+    /// The Editor Session whose base Revision has `blocks`. When the payload and the members of the
+    /// Revision give no Blocks, the read of the Blocks is that of [`read_session`].
+    pub(crate) async fn session(
+        self,
+        client: &crate::statement_cache::Client,
+        scope: &ProjectScope,
+        editor_session_id: &str,
+        mut blocks: Vec<storyos_application::ManuscriptBlock>,
+    ) -> Result<Option<EditorSession>, EditorSessionError> {
+        let Some(row) = self.row else {
+            return Ok(None);
+        };
+        if blocks.is_empty() {
+            blocks = blocks_of_row(client, scope, &row).await?;
+        }
+        session_from_row(editor_session_id, &row, blocks, self.author_undo_frontier).map(Some)
     }
 }
 
-async fn session_from_row(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
+fn session_from_row(
     editor_session_id: &str,
     row: &tokio_postgres::Row,
+    blocks: Vec<storyos_application::ManuscriptBlock>,
+    author_undo_frontier: Option<AuthorUndoFrontierPlace>,
 ) -> Result<EditorSession, EditorSessionError> {
     let unavailable =
         |error: std::num::ParseIntError| EditorSessionError::Unavailable(Box::new(error));
@@ -260,14 +290,8 @@ async fn session_from_row(
         .map_err(unavailable)?;
     let chapter_id: String = row.get(6);
     let authoritative_revision_id: String = row.get(7);
-    let (body, blocks, payload_digest_hex) = materialized_payload(
-        client,
-        scope,
-        &chapter_id,
-        &authoritative_revision_id,
-        &row.get::<_, String>(/*idx*/ 9),
-    )
-    .await?;
+    let (body, payload_digest_hex) =
+        display_body_and_digest(&row.get::<_, String>(/*idx*/ 9), &blocks);
     Ok(EditorSession {
         editor_session_id: storyos_application::EditorSessionId::new(editor_session_id),
         client_binding: storyos_application::EditorClientBinding {
@@ -287,9 +311,7 @@ async fn session_from_row(
             blocks,
             created_at: row.get(10),
         },
-        author_undo_frontier: latest_open_author_action(client, scope)
-            .await
-            .map_err(EditorSessionError::Unavailable)?,
+        author_undo_frontier,
     })
 }
 
@@ -356,7 +378,7 @@ async fn replay_session(
     let stored_payload: String = row
         .get::<_, Option<String>>(/*idx*/ 1)
         .ok_or_else(|| damaged("the acknowledged Authoritative Revision is missing"))?;
-    let (body, blocks, payload_digest_hex) = materialized_payload(
+    let blocks = revision_blocks(
         client,
         scope,
         &acknowledgement.chapter_id,
@@ -364,6 +386,7 @@ async fn replay_session(
         &stored_payload,
     )
     .await?;
+    let (body, payload_digest_hex) = display_body_and_digest(&stored_payload, &blocks);
     Ok(EditorSession {
         editor_session_id: storyos_application::EditorSessionId::new(editor_session_id),
         client_binding: binding.clone(),
@@ -382,15 +405,31 @@ async fn replay_session(
     })
 }
 
-/// The display body, the Blocks, and the payload digest of one stored Revision payload.
-async fn materialized_payload(
+/// The Blocks of the base Revision of one row of `session_query`.
+async fn blocks_of_row(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    row: &tokio_postgres::Row,
+) -> Result<Vec<storyos_application::ManuscriptBlock>, EditorSessionError> {
+    revision_blocks(
+        client,
+        scope,
+        row.get(/*idx*/ 6),
+        row.get(/*idx*/ 7),
+        row.get(/*idx*/ 9),
+    )
+    .await
+}
+
+/// The Blocks of one stored Revision payload.
+async fn revision_blocks(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     chapter_id: &str,
     revision_id: &str,
     stored: &str,
-) -> Result<(String, Vec<storyos_application::ManuscriptBlock>, String), EditorSessionError> {
-    let blocks = crate::manuscript_block::load_or_upgrade_blocks(
+) -> Result<Vec<storyos_application::ManuscriptBlock>, EditorSessionError> {
+    crate::manuscript_block::load_or_upgrade_blocks(
         client,
         scope.owner_user_id.as_ref(),
         scope.project_id.as_ref(),
@@ -399,8 +438,15 @@ async fn materialized_payload(
         stored,
     )
     .await
-    .map_err(session_database_error)?;
-    let body = crate::manuscript_block::display_body_from_stored(stored, &blocks);
+    .map_err(session_database_error)
+}
+
+/// The display body and its digest of one stored Revision payload with `blocks`.
+fn display_body_and_digest(
+    stored: &str,
+    blocks: &[storyos_application::ManuscriptBlock],
+) -> (String, String) {
+    let body = crate::manuscript_block::display_body_from_stored(stored, blocks);
     let digest = Sha256::digest(body.as_bytes()).iter().fold(
         String::with_capacity(/*capacity*/ 64),
         |mut encoded, byte| {
@@ -409,7 +455,7 @@ async fn materialized_payload(
             encoded
         },
     );
-    Ok((body, blocks, digest))
+    (body, digest)
 }
 
 fn damaged(message: &str) -> EditorSessionError {

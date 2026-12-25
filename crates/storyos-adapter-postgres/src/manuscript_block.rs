@@ -1,5 +1,6 @@
-use crate::statement_cache::GenericClient;
+use crate::statement_cache::{Client, GenericClient};
 use storyos_core::{ManuscriptBlock, chapter_display_body, upgrade_legacy_manuscript};
+use tokio_postgres::types::ToSql;
 use uuid::Uuid;
 
 /// The stored text of a Chapter (`stored_chapter_payload` of the Core, ADR 0136).
@@ -63,6 +64,19 @@ pub(crate) async fn load_revision_blocks(
     revision_id: &str,
     body: &str,
 ) -> Result<Vec<ManuscriptBlock>, tokio_postgres::Error> {
+    let ids = load_revision_member_ids(client, owner_user_id, project_id, chapter_id, revision_id)
+        .await?;
+    Ok(blocks_from_stored_payload(body, &ids))
+}
+
+/// The identities of the Blocks of `revision_id`, in order.
+pub(crate) async fn load_revision_member_ids(
+    client: &impl GenericClient,
+    owner_user_id: &str,
+    project_id: &str,
+    chapter_id: &str,
+    revision_id: &str,
+) -> Result<Vec<String>, tokio_postgres::Error> {
     #[cfg(test)]
     revision_member_read_sql_statement_count::increment();
     let rows = client
@@ -80,8 +94,17 @@ pub(crate) async fn load_revision_blocks(
             &[&owner_user_id, &project_id, &chapter_id, &revision_id],
         )
         .await?;
-    let ids: Vec<String> = rows.iter().map(|row| row.get::<_, String>(0)).collect();
-    Ok(blocks_from_stored_payload(body, &ids))
+    Ok(rows.iter().map(|row| row.get::<_, String>(0)).collect())
+}
+
+/// The identities of `blocks` as the database gives them back. `None` when one has a spelling that
+/// only the database reads.
+pub(crate) fn stored_block_ids(blocks: &[ManuscriptBlock]) -> Option<Vec<String>> {
+    let stored = |id| Uuid::parse_str(id).ok().map(|id| id.to_string());
+    blocks
+        .iter()
+        .map(|block| stored(&block.manuscript_block_id))
+        .collect()
 }
 
 pub(crate) fn blocks_from_stored_payload(body: &str, ids: &[String]) -> Vec<ManuscriptBlock> {
@@ -137,7 +160,8 @@ pub(crate) async fn load_or_upgrade_blocks(
     Ok(upgrade_legacy_manuscript(body, &manuscript_block_id).blocks)
 }
 
-pub(crate) async fn copy_or_upgrade_revision_members(
+/// Copies the members of one Revision to another. An earlier Revision with no members gives 0.
+pub(crate) async fn copy_revision_members(
     client: &impl GenericClient,
     owner_user_id: &str,
     project_id: &str,
@@ -145,8 +169,7 @@ pub(crate) async fn copy_or_upgrade_revision_members(
     from_revision_id: &str,
     to_revision_id: &str,
 ) -> Result<u64, tokio_postgres::Error> {
-    for already_upgraded in [false, true] {
-        let copied = client
+    client
             .execute(
                 "INSERT INTO storyos.manuscript_revision_members
                    (owner_user_id, project_id, manuscript_object_id, revision_id, manuscript_block_id,
@@ -166,25 +189,36 @@ pub(crate) async fn copy_or_upgrade_revision_members(
                     &to_revision_id,
                 ],
             )
-            .await?;
-        if copied > 0 {
-            return Ok(copied);
-        }
-        if already_upgraded {
-            return Ok(0);
-        }
-        let manuscript_block_id = Uuid::now_v7().to_string();
-        insert_paragraph_block(
-            client,
-            owner_user_id,
-            project_id,
-            chapter_id,
-            from_revision_id,
-            &manuscript_block_id,
-        )
-        .await?;
-    }
-    Ok(0)
+            .await
+}
+
+/// Gives the earlier Revision `from_revision_id` with no members its one Block, and copies it.
+pub(crate) async fn upgrade_and_copy_revision_members(
+    client: &impl GenericClient,
+    owner_user_id: &str,
+    project_id: &str,
+    chapter_id: &str,
+    from_revision_id: &str,
+    to_revision_id: &str,
+) -> Result<u64, tokio_postgres::Error> {
+    insert_paragraph_block(
+        client,
+        owner_user_id,
+        project_id,
+        chapter_id,
+        from_revision_id,
+        &Uuid::now_v7().to_string(),
+    )
+    .await?;
+    copy_revision_members(
+        client,
+        owner_user_id,
+        project_id,
+        chapter_id,
+        from_revision_id,
+        to_revision_id,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -239,8 +273,9 @@ async fn execute_membership_sql(
     client.execute(sql, params).await
 }
 
+/// The `Client` sends the two inserts in the order of the calls. A `Transaction` does not.
 pub(crate) async fn persist_revision_members_from_blocks(
-    client: &impl GenericClient,
+    client: &Client,
     owner_user_id: &str,
     project_id: &str,
     chapter_id: &str,
@@ -254,34 +289,41 @@ pub(crate) async fn persist_revision_members_from_blocks(
         .iter()
         .map(|block| block.manuscript_block_id.as_str())
         .collect();
-    // One identity insert and one membership insert, not two inserts per Block.
-    execute_membership_sql(
-        client,
-        "INSERT INTO storyos.manuscript_blocks
-           (owner_user_id, project_id, manuscript_block_id, manuscript_object_id, block_kind)
-         SELECT $1::text::uuid, $2::text::uuid, block_id::uuid, $4::text::uuid, 'paragraph'
-           FROM unnest($3::text[]) AS block_id
-         ON CONFLICT (owner_user_id, project_id, manuscript_block_id) DO NOTHING",
-        &[&owner_user_id, &project_id, &block_ids, &chapter_id],
-    )
-    .await?;
-    execute_membership_sql(
-        client,
-        "INSERT INTO storyos.manuscript_revision_members
-           (owner_user_id, project_id, manuscript_object_id, revision_id, manuscript_block_id,
-            block_order)
-         SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                block_id::uuid, block_order
-           FROM unnest($5::text[]) WITH ORDINALITY AS members(block_id, block_order)",
-        &[
-            &owner_user_id,
-            &project_id,
-            &chapter_id,
-            &revision_id,
-            &block_ids,
-        ],
-    )
-    .await
+    let identities: [&(dyn ToSql + Sync); 4] =
+        [&owner_user_id, &project_id, &block_ids, &chapter_id];
+    let members: [&(dyn ToSql + Sync); 5] = [
+        &owner_user_id,
+        &project_id,
+        &chapter_id,
+        &revision_id,
+        &block_ids,
+    ];
+    // One identity insert and one membership insert, not two inserts per Block. They go together,
+    // and the first error in their order is the error of the one that failed.
+    let (identities, members) = tokio::join!(
+        biased;
+        execute_membership_sql(
+            client,
+            "INSERT INTO storyos.manuscript_blocks
+               (owner_user_id, project_id, manuscript_block_id, manuscript_object_id, block_kind)
+             SELECT $1::text::uuid, $2::text::uuid, block_id::uuid, $4::text::uuid, 'paragraph'
+               FROM unnest($3::text[]) AS block_id
+             ON CONFLICT (owner_user_id, project_id, manuscript_block_id) DO NOTHING",
+            &identities,
+        ),
+        execute_membership_sql(
+            client,
+            "INSERT INTO storyos.manuscript_revision_members
+               (owner_user_id, project_id, manuscript_object_id, revision_id, manuscript_block_id,
+                block_order)
+             SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
+                    block_id::uuid, block_order
+               FROM unnest($5::text[]) WITH ORDINALITY AS members(block_id, block_order)",
+            &members,
+        ),
+    );
+    identities?;
+    members
 }
 
 #[cfg(test)]

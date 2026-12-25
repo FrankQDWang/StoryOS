@@ -105,6 +105,8 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
   const removed = useRef(new Set<string>());
   // The number of the newest read. Only that read can show its entries.
   const reading = useRef(0);
+  // The number of the last read that ended. The newest read is open while the two numbers are different.
+  const ended = useRef(0);
   const [shownRead, setShownRead] = useState(0);
   const { owner_user_id: ownerUserId, project_id: projectId } = scope;
   // One read of the list. Only the newest read shows its entries.
@@ -114,6 +116,7 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
       .then((response) => sameScope(response.project_scope, { owner_user_id: ownerUserId, project_id: projectId })
         ? response.entries : "failed" as const, () => "failed" as const);
     if (reading.current !== mine) return;
+    ended.current = mine;
     setEntries(answer === "failed" ? answer : answer.filter((item) => !removed.current.has(item.memory_entry_id)));
     if (answer === "failed") return;
     setShownRead(mine);
@@ -214,8 +217,11 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     else saveFlights.current.set(memoryEntryId, result.flight);
     const { outcome } = result;
     if (outcome.kind === "applied") {
-      // A read that started before the change must not show the version before it.
-      reading.current += 1;
+      // An open read can have the version before the change, so a new read takes its place.
+      if (ended.current !== reading.current) {
+        reading.current += 1;
+        setReads((count) => count + 1);
+      }
       setEntries((shown) => typeof shown !== "object" ? shown : shown.map((item) => {
         if (item.memory_entry_id !== memoryEntryId) return item;
         const next: MemoryEntryInspect = { ...item, title: change.title, text: change.text, version: outcome.version,

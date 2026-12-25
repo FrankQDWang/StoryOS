@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { GetAgentRunResponse, ProjectAssistanceModel, SkillCatalogEntry, SkillPackageReference }
+import type { GetAgentRunResponse, ProjectAssistanceModel, ProjectScope, SkillCatalogEntry, SkillPackageReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AssistantContext, PanelSend, SentReferences, SentSkills } from "./writing-assistant-panel.tsx";
 import type { HeldSend, RecordRun } from "./assistant-request-record.ts";
@@ -20,6 +20,7 @@ import {
 import { SKILL_SELECTION_LIMIT } from "./skill-selection.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { composing } from "./composing.ts";
+import { useNewestState } from "./newest-state.ts";
 import { useSkillPicker } from "./skill-picker.tsx";
 import { shownSkillName } from "./skill-selection.ts";
 import { SymbolButton } from "./symbol-button.tsx";
@@ -64,9 +65,24 @@ const sentReferences = (entries: readonly DraftReference[]) => ({ references: en
  */
 type SendSource = { text: string; references: SentReferences; read: readonly string[]; card: boolean };
 
+/** The text of a stored card message goes into the field, so it is a message of the composer from now on. */
+function cardToField(scope: ProjectScope) {
+  const stored = readRunControl(scope);
+  if (stored?.kind !== "guidance" || stored.card !== true) return;
+  const { card: _card, readKeys: _read, ...own } = stored;
+  saveRunControl(own);
+}
+
+/** The text of the stored steering input of a page load. */
+function loadedGuidance(scope: ProjectScope): string[] {
+  cardToField(scope);
+  const stored = readRunControl(scope);
+  return stored?.kind === "guidance" ? [stored.request.steer_agent_run_input.author_message.text] : [];
+}
+
 export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
   regenerable = false, focusRequest = 0, toEnd, onEffort, onSend, onHold, onRunControl, onControlHeld, onStatus,
-  onGuidanceRetained, onReveal }: {
+  onGuidanceRetained, onReveal, onLeave }: {
   context?: AssistantContext | undefined;
   /** True when the rules of the request record let a 重新生成 of the shown Run start now. */
   regenerable?: boolean;
@@ -109,12 +125,11 @@ export function AssistantComposer({ context, available, sending, starting = fals
   onGuidanceRetained?: (steeringInputId: string, labels: string[], references: SelectionReference[]) => void;
   /** Opens the collapsed panel, for an action of the card of selected text that has its result here. */
   onReveal?: (() => void) | undefined;
+  /** Ends the request record when the view changes. Gives true when a taken message has no command, and none goes. */
+  onLeave?: (() => boolean) | undefined;
 }) {
   const draft = useReferenceDraft(context?.scope);
-  const [message, setMessage] = useState("");
-  // The draft of the last render, for a command answer that arrives later.
-  const latestMessage = useRef(message);
-  useEffect(() => { latestMessage.current = message; }, [message]);
+  const [message, latestMessage, setMessage] = useNewestState("");
   const [pending, setPending] = useState<RunControlIntent | undefined>(() => {
     const stored = context === undefined ? undefined : readRunControl(context.scope);
     return stored?.kind === "guidance" && stored.resend === true ? undefined : stored;
@@ -125,6 +140,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
   // A guidance that waited for its resend when the page reloaded. The author sends it again.
   const [unsent, setUnsent] = useState(false);
   const alive = useRef(true);
+  // True when the composer of the next view owns the stored run control and the field.
+  const viewChanges = useRef(false);
   const recovered = useRef(false);
   // True from the first render while the storage has a run control that the page load did not take yet.
   const [unloaded, setUnloaded] = useState(() => context !== undefined && readRunControl(context.scope) !== undefined);
@@ -164,7 +181,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   };
   const picker = useSkillPicker({ skills, message, composer: composerBox, allowed: takesSkill && !choice.open,
     onMessage: (text) => {
-    setMessage(text);
+    setMessage(() => text);
     authorEdit();
   } });
   const free = available && context !== undefined && !sending && !busy && pending === undefined;
@@ -195,12 +212,16 @@ export function AssistantComposer({ context, available, sending, starting = fals
     // A result of the run control shows only in the Conversation selection where it started, while it shows its Run.
     const control = onRunControl(intent.runId);
     const say = (text: string) => { if (alive.current && control.selected()) onStatus(text); };
-    edited.current = false;
+    // An author who changed the text of an earlier view or page took it over.
+    edited.current = recovered && intent.kind === "guidance" && intent.card !== true
+      && latestMessage.current.trim() !== intent.request.steer_agent_run_input.author_message.text;
     setPending(intent);
     setBusy(true);
     say("正在确认任务操作…");
     try {
       const response = await submitRunControl(context, intent);
+      // The composer of the next view sends the same stored command again, and only it uses the answer.
+      if (viewChanges.current) return;
       // The message waits for the next AgentRun, also through a reload, until the panel records its request.
       if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !overtaken(intent)) {
         saveRunControl({ ...intent, resend: true });
@@ -220,7 +241,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
         // steering input.
         const submitted = intent.request.steer_agent_run_input.author_message.text;
         if (!card && control.shown() && latestMessage.current.trim() === submitted) {
-          setMessage("");
+          setMessage(() => "");
           clearDraftReferences(intent.scope, intent.referenceKeys ?? []);
         }
         if (control.selected()) {
@@ -231,12 +252,14 @@ export function AssistantComposer({ context, available, sending, starting = fals
       try {
         await control.refresh();
       } catch {
+        if (viewChanges.current) return;
         if (response.effect.kind === "conflicted") cardBack(intent);
         if (!alive.current) return;
         say(response.effect.kind === "conflicted" && intent.kind === "guidance"
           ? "消息未发送，任务状态暂不可读取。请稍后重新发送。" : "操作已确认，任务状态暂不可读取。请稍后检查。");
         return;
       }
+      if (viewChanges.current) return;
       if (!alive.current || !control.selected()) {
         // The resend goes only in its own Conversation, so the text of a card goes back into the composer. The message of
         // the page load is in the field already, so its sentence shows in the record of the page load.
@@ -246,8 +269,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
         return;
       }
       if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !overtaken(intent)) {
-        if (recovered) setUnsent(true);
-        else setResend(intent);
+        if (recovered) {
+          cardBack(intent);
+          setUnsent(true);
+        } else setResend(intent);
         say("");
         return;
       }
@@ -256,6 +281,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
         : intent.kind === "pause" ? "任务已暂停，候选文字保持原样。"
         : intent.kind === "cancel" ? "任务已取消。" : "");
     } catch (error) {
+      if (viewChanges.current) return;
       const historical = historicalAcknowledgementUnavailable(error);
       const refused = historical || (error instanceof StoryOSProtocolError && error.code === "command_http_error"
         && error.status !== undefined && error.status >= 400 && error.status < 500);
@@ -315,7 +341,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   // At its start, a send takes the message, its reference chips, and its Skill chips from the composer (ADR 0123).
   const take = (draftText: string, references: SentReferences, sent: SentSkills | undefined, card = false) => {
     taken.current = { draft: draftText, skills: sent?.references ?? [] };
-    if (!card) setMessage("");
+    if (!card) setMessage(() => "");
     setHiddenKeys(references.keys);
     if (sent !== undefined) picker.take(sent.references);
   };
@@ -330,6 +356,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if (back === undefined) return;
     taken.current = undefined;
     if ("regenerate" in back) return;
+    // While a message of a card waits for its resend, the record takes no other message.
+    if (context !== undefined) cardToField(context.scope);
     setMessage((now) => now.length === 0 ? back.draft : `${back.draft}\n${now}`);
     setHiddenKeys([]);
     if (back.skills.length > 0) picker.restore(back.skills);
@@ -389,28 +417,38 @@ export function AssistantComposer({ context, available, sending, starting = fals
     setUnsent(false);
     onStatus("上次的消息未发送，已放回输入框。请检查后重新发送。");
   }, [unsent, known]);
+  // The one step that puts text of another place into the field: the steering text that the browser storage has at the
+  // first render of a page, and each kept text (composer-port.ts). A message that did not go is before the draft, and the
+  // text of a card that closed is after it, each with one line break. The composer of an earlier view gives its field,
+  // so the stored text is in it, or the author took it out, or it is the text of a card.
+  const keptTexts = useKeptCardTexts(context?.scope);
+  const started = useRef(false);
+  useEffect(() => {
+    if (context === undefined || (started.current && keptTexts === 0)) return;
+    const { back, texts, edit, skills: chosenSkills, moved } = takeKeptTexts(context.scope);
+    const loaded = started.current || moved ? [] : loadedGuidance(context.scope);
+    if (!started.current) {
+      started.current = true;
+      const stored = readRunControl(context.scope);
+      // The message of a card is on its way, so its references do not show.
+      if (stored?.kind === "guidance" && stored.card === true && stored.resend !== true) {
+        setHiddenKeys(stored.referenceKeys ?? []);
+      }
+    }
+    for (const skill of chosenSkills) picker.add(skill);
+    setMessage((now) => [...loaded, ...back, now, ...texts].filter((text) => text.length > 0).join("\n"));
+    if (edit) authorEdit();
+    if ([...back, ...texts].some((text) => text.length > 0) || chosenSkills.length > 0) onReveal?.();
+  }, [keptTexts, context?.scope.owner_user_id, context?.scope.project_id]);
   useEffect(() => {
     if (context === undefined || recovered.current || !available) return;
     recovered.current = true;
     setUnloaded(false);
     const stored = readRunControl(context.scope);
-    // After a reload, the text of a card message is in the field, so it is a message of the composer.
-    let retained = stored;
-    if (stored?.kind === "guidance" && stored.card === true) {
-      const { card: _card, readKeys: _read, ...own } = stored;
-      retained = own;
-      saveRunControl(own);
-    }
-    if (retained?.kind === "guidance" && retained.resend === true) {
-      // Its references stay in the draft until the panel records the request.
-      setMessage(retained.request.steer_agent_run_input.author_message.text);
-      setUnsent(true);
-    } else if (retained !== undefined) {
-      setPending(retained);
-      if (retained.kind === "guidance") setMessage(retained.request.steer_agent_run_input.author_message.text);
-      // The request is frozen with its references, so it needs no save.
-      void submitControl(retained, true);
-    }
+    // The text of a guidance is in the field. Its references stay in the draft until the panel records the request.
+    if (stored?.kind === "guidance" && stored.resend === true) setUnsent(true);
+    // The request is frozen with its references, so it needs no save.
+    else if (stored !== undefined) void submitControl(stored, true);
   }, [context?.scope.owner_user_id, context?.scope.project_id, available]);
 
   // The action of the send button and of Enter: a guidance during a Run in progress, else a send of the message. A send
@@ -474,15 +512,15 @@ export function AssistantComposer({ context, available, sending, starting = fals
     else clearDraftReferences(context.scope, added.own);
     return started;
   };
-  const latestPort = useRef({ cardSend, add: picker.add, onReveal, regenerate });
-  latestPort.current = { cardSend, add: picker.add, onReveal, regenerate };
+  const latestPort = useRef({ cardSend, add: picker.add, onReveal, onLeave, regenerate });
+  latestPort.current = { cardSend, add: picker.add, onReveal, onLeave, regenerate };
   // The first Chapter of a Project, or the last one, changes the view, and the author can type in the field of the earlier one.
   const [typedBefore] = useState(() => document.activeElement?.matches('textarea[name="assistant-message"]') === true);
   const focusField = useRef(typedBefore);
   const offered = !takesSkill || skills === undefined || picker.selected.length >= SKILL_SELECTION_LIMIT ? []
     : skills.filter((skill) => !picker.selected.some((selected) => selected.name === skill.reference.name));
   const cardCanSend = canSendWith(1);
-  const offeredKey = offered.map((skill) => skill.reference.name).join("\n");
+  const offeredKey = offered.map((skill) => `${skill.reference.name} ${skill.reference.package_digest}`).join("\n");
   const scope = context?.scope;
   useLayoutEffect(() => {
     if (scope === undefined) return;
@@ -510,24 +548,24 @@ export function AssistantComposer({ context, available, sending, starting = fals
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
   });
-  const viewChanges = useRef(false);
-  const unsentMessage = useRef({ message, skills: picker.selected });
-  useLayoutEffect(() => { unsentMessage.current = { message, skills: picker.selected }; });
+  // The field of the next view takes the message that has no command, the text of a card that waits for its resend, and
+  // the draft. Each has its newest value here, also when React did not commit it. An empty field goes too: it tells that
+  // the text of a stored command is not to go into the field of the next view.
   useLayoutEffect(() => () => {
-    const { message: text, skills: chosenSkills } = unsentMessage.current;
-    if (scope !== undefined && viewChanges.current && (text.length > 0 || chosenSkills.length > 0)) keepCardText(scope, text, { skills: chosenSkills });
+    if (scope === undefined || !viewChanges.current) return;
+    const back = taken.current;
+    const stored = readRunControl(scope);
+    const waitingCard = stored?.kind === "guidance" && stored.card === true && stored.resend === true ? stored : undefined;
+    if (back !== undefined) {
+      if (latestPort.current.onLeave?.() === true && !("regenerate" in back)) {
+        keepCardText(scope, back.draft, { edit: false, skills: back.skills, moved: true });
+      }
+    } else if (waitingCard !== undefined) {
+      keepCardText(scope, waitingCard.request.steer_agent_run_input.author_message.text, { edit: false, moved: true });
+    }
+    if (waitingCard !== undefined) cardToField(scope);
+    keepCardText(scope, latestMessage.current, { skills: picker.newest(), moved: true });
   }, []);
-  // The text of a card that closed goes after the draft, and a message that the Server gave back goes before it, as at
-  // `giveBack`, each with one line break.
-  const keptTexts = useKeptCardTexts(context?.scope);
-  useEffect(() => {
-    if (context === undefined || keptTexts === 0) return;
-    const { back, texts, edit, skills: chosenSkills } = takeKeptTexts(context.scope);
-    for (const skill of chosenSkills) picker.add(skill);
-    setMessage((now) => [...back, now, ...texts].filter((text) => text.length > 0).join("\n"));
-    if (edit) authorEdit();
-    onReveal?.();
-  }, [keptTexts, scope?.owner_user_id, scope?.project_id]);
 
   /**
    * The references of a message that waited for the save, read from the draft at the send: the save gave them its
@@ -615,7 +653,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
           if (hasText) submit();
         }}
         value={message} onChange={(event) => {
-          setMessage(event.currentTarget.value);
+          const { value } = event.currentTarget;
+          setMessage(() => value);
           picker.edited(event.currentTarget.value, event.currentTarget.selectionStart);
           authorEdit();
         }}

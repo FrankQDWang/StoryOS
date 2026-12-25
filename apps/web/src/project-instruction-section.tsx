@@ -72,7 +72,10 @@ export function ProjectInstructionSection({
           if (!saving) void save(saved);
         }}>
           <textarea aria-labelledby="project-instruction-heading" value={text} readOnly={saving}
-            data-project-instruction="" onChange={(event) => setText(event.currentTarget.value)} />
+            data-project-instruction="" onChange={(event) => {
+              setText(event.currentTarget.value);
+              if (outcome === "applied") setOutcome(undefined);
+            }} />
           <div className="instruction-actions">
             {outcome === undefined ? null : (
               <p role="status" data-project-instruction-outcome={outcome}>{OUTCOME_SENTENCES[outcome]}</p>

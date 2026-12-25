@@ -88,10 +88,15 @@ export function ManuscriptExport({
   const [range, setRange] = useState<"all" | "selected">("all");
   // The selection and the open Volumes, from the first show of the list with the tree.
   const [choice, setChoice] = useState<{ selected: ReadonlySet<string>; open: ReadonlySet<string> }>();
-  // The Chapter id of each create that the Server applied while the card is open, by the key of its row.
-  const landed = useRef(new Map<string, string>());
-  const [, setLandedCount] = useState(0);
-  const rows = tree === undefined ? [] : exportRows(tree, newRows, landed.current);
+  // The Chapter id of each create that the Server applied while the card is open, by the key of its row. An export that
+  // waits reads the ref, and `land` writes both.
+  const [landed, setLanded] = useState<ReadonlyMap<string, string>>(new Map());
+  const latestLanded = useRef(landed);
+  const land = (next: ReadonlyMap<string, string>) => {
+    latestLanded.current = next;
+    setLanded(next);
+  };
+  const rows = tree === undefined ? [] : exportRows(tree, newRows, landed);
   // Each open, close, and export starts a new generation. Only the export of the current generation changes the page.
   const generation = useRef(0);
   const entry = useRef<HTMLButtonElement>(null);
@@ -105,10 +110,7 @@ export function ManuscriptExport({
   // The listener is on before a create that waits now can get its answer.
   useLayoutEffect(() => {
     if (!open) return undefined;
-    return onCreated((key, id) => {
-      landed.current.set(key, id);
-      setLandedCount((count) => count + 1);
-    });
+    return onCreated((key, id) => land(new Map(latestLanded.current).set(key, id)));
   }, [open, onCreated]);
 
   // The closed card is in the middle of the window, and its top stays when the list opens. `WorkspaceCard` shows the
@@ -130,13 +132,11 @@ export function ManuscriptExport({
 
   // The list takes its first state when it first shows with the tree: the Current Chapter selected and its Volume open.
   const listShows = open && range === "selected" && tree !== undefined;
-  useLayoutEffect(() => {
-    if (listShows && choice === undefined) setChoice(firstChoice(rows, currentChapterId));
-  });
+  if (listShows && choice === undefined) setChoice(firstChoice(rows, currentChapterId));
 
   function openCard(): void {
     generation.current += 1;
-    landed.current = new Map();
+    land(new Map());
     setOutcome({ kind: "idle" });
     setRange("all");
     setChoice(undefined);
@@ -178,7 +178,7 @@ export function ManuscriptExport({
       }
       if (shownSaved !== undefined) setOutcome({ kind: "requested" });
       const chapterIds = chosen === undefined ? undefined
-        : selectedChapterIds(chosen.keys, chosen.rows, landed.current);
+        : selectedChapterIds(chosen.keys, chosen.rows, latestLanded.current);
       const accepted = await requestOwnedHumanReadableExport({ baseUrl, fetchImpl, cryptoImpl, projectId, chapterIds });
       if (generation.current !== current) return;
       const exportId = accepted.operation_ref?.kind === "human_readable_manuscript_export"
