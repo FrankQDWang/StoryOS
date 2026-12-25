@@ -37,10 +37,10 @@ type Assistance = { model: ProjectAssistanceModel } | "failed" | "failed once" |
 /**
  * Opens the panel of 390 px on a fake Server, so that the composer is 350 px wide. `assistance` gives the answer of the
  * assistance read: its model, a failed read, one failed read before `MODEL`, or an assistance that is not available. The
- * fake refuses a new Run with an
- * effort that its last model does not list, and each new Run with an assistance that is not available, as the Server
- * does. With `saving`, the automatic save of the editor is in progress until `saved`. `skills` replaces the one Skill.
- * With `holdCreate`, the request of a new Run gets its answer only after `releaseCreate`.
+ * fake refuses a new Run with an effort that its last model does not list, and each new Run with an assistance that is
+ * not available, as the Server does. With `saving`, the automatic save of the editor is in progress until `saved`.
+ * `skills` replaces the one Skill. With `holdCreate`, the request of a new Run gets its answer only after
+ * `releaseCreate`.
  */
 async function openPanel(first: Assistance = { model: MODEL },
   setup: { saving?: boolean; skills?: SkillCatalogEntry[]; holdCreate?: boolean } = {}) {
@@ -48,6 +48,7 @@ async function openPanel(first: Assistance = { model: MODEL },
   const created = setup.holdCreate !== true ? Promise.resolve()
     : new Promise<void>((resolve) => { releaseCreate = resolve; });
   let assistance = first;
+  let reads = 0;
   let listed: readonly string[] = MODEL.reasoning_efforts;
   let saving = setup.saving === true;
   const creates: CreateAgentRunRequest[] = [];
@@ -59,6 +60,7 @@ async function openPanel(first: Assistance = { model: MODEL },
     const route = `${init?.method ?? "GET"} ${path}`;
     if (route === `GET ${project}/assistance`) {
       const read = assistance;
+      reads += 1;
       if (read === "failed once") assistance = { model: MODEL };
       if (read === "failed" || read === "failed once") return jsonResponse({ schema_id: "storyos.problem.v1",
         code: "project_store_unavailable", message: "The Project store is unavailable." }, 503);
@@ -117,7 +119,7 @@ async function openPanel(first: Assistance = { model: MODEL },
   const button = () => host.querySelector<HTMLButtonElement>("[data-model-choice]");
   const menu = () => host.querySelector<HTMLElement>("[data-choice-menu]");
   return {
-    host, field, button, menu, creates, watch, releaseCreate: () => releaseCreate(),
+    host, field, button, menu, creates, watch, assistanceReads: () => reads, releaseCreate: () => releaseCreate(),
     /** The next assistance reads give `next`. */
     answer: (next: Assistance) => {
       assistance = next;
@@ -149,18 +151,19 @@ async function openPanel(first: Assistance = { model: MODEL },
   };
 }
 
-it.each([["fails", "failed"], ["gives an assistance that is not available",
-  "not available"]] as const)("shows no choice button when the assistance read %s", async (_case, assistance) => {
+it.each([["three failed assistance reads", "failed", 3], ["an assistance read that gives not available",
+  "not available", 1]] as const)("shows no choice button after %s", async (_case, assistance, reads) => {
   const panel = await openPanel(assistance);
 
-  expect(panel.view()).toEqual({ button: null, menu: false, skillList: false, lines: [] });
+  expect({ ...panel.view(), reads: panel.assistanceReads() })
+    .toEqual({ button: null, menu: false, skillList: false, lines: [], reads });
 });
 
 // Issue 2623: a panel with no early read of the open tries its own read again.
 it("shows the choice button after one failed assistance read", async () => {
   const panel = await openPanel("failed once");
 
-  expect(panel.view().button).toBe("豆包 Seed 2.1 Pro 中");
+  expect([panel.view().button, panel.assistanceReads()]).toEqual(["豆包 Seed 2.1 Pro 中", 2]);
 });
 
 it("opens the menu above the model button with the model and each effort of the read in its order, and a click on a value"

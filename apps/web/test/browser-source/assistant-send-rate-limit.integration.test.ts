@@ -26,7 +26,7 @@ const PREFIX = `/api/v1/projects/${PROJECT}`;
  * Sends `MESSAGE` from the panel. The Server refuses the first Command Challenge with a rate limit (#1679). With
  * `saving`, the message waits for the automatic save. With `holdCreate`, the command of the message gets no answer.
  */
-async function sendThroughRateLimit({ saving = false, holdCreate = false } = {}) {
+async function sendFromPanel({ saving = false, holdCreate = false } = {}) {
   const challengeKeys: string[] = [];
   const routes: string[] = [];
   const unexpected: string[] = [];
@@ -113,7 +113,7 @@ async function sendThroughRateLimit({ saving = false, holdCreate = false } = {})
 }
 
 it("keeps a send in progress through a Challenge rate limit and sends the message one time", async () => {
-  const send = await sendThroughRateLimit();
+  const send = await sendFromPanel();
   try {
     const waiting = { view: send.view(), timeouts: send.timers.map((timer) => timer.timeout), routes: [...send.routes] };
 
@@ -136,7 +136,7 @@ it("keeps a send in progress through a Challenge rate limit and sends the messag
 });
 
 it("ends the wait of a send when the author leaves the Project and sends no request later", async () => {
-  const send = await sendThroughRateLimit();
+  const send = await sendFromPanel();
   try {
     const waiting = send.view();
     await act(async () => send.root.unmount());
@@ -162,7 +162,7 @@ it("puts a sent message with no command into the field of the next view when the
     Reflect.deleteProperty(server.texts, CHAPTER_B);
     server.moveTo(CHAPTER_C);
     Object.assign(server, { deleteChapter: true });
-    server.routes.set(`GET ${P}/assistance`, async () => jsonResponse({ ...assistanceFixture, project_scope: scope }));
+    server.assistance = true;
     server.routes.set(`GET ${P}/skills`, async () => jsonResponse({ ...skillsFixture, project_scope: scope }));
   });
   const click = async (selector: string) => {
@@ -188,14 +188,18 @@ it("puts a sent message with no command into the field of the next view when the
   workspace.server.release(DELETE);
   await expect.poll(() => document.querySelector(".no-chapter-line")).not.toBeNull();
   await expect.poll(composer).toEqual(["ask\nlater", 1]);
+  const challenges = () => workspace.server.answered.filter((name) => name === CHALLENGE).length;
+  const before = challenges();
   workspace.server.release(CHALLENGE);
+  await expect.poll(challenges).toBe(before + 1);
+  // The harness records that it gave the answer, and not that the page read it.
   await frames(5);
   expect([composer(), workspace.server.requests.filter((request) => request === `POST ${P}/agent-runs`)])
     .toEqual([["ask\nlater", 1], []]);
 });
 
 it("puts a message that waits for the save into the field of the next view", async () => {
-  const send = await sendThroughRateLimit({ saving: true });
+  const send = await sendFromPanel({ saving: true });
   try {
     const waiting = send.view();
     await send.nextView();
@@ -208,7 +212,7 @@ it("puts a message that waits for the save into the field of the next view", asy
 });
 
 it("does not give a message back at a change of the view when its command went", async () => {
-  const send = await sendThroughRateLimit({ holdCreate: true });
+  const send = await sendFromPanel({ holdCreate: true });
   try {
     await act(async () => { send.timers[0]!.callback(); });
     await send.settle();

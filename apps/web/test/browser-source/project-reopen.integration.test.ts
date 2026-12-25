@@ -1197,9 +1197,9 @@ it.each([
 });
 
 it.each([
-  { answer: "unavailable" as const, read: "the answer unavailable" },
-  { answer: undefined, read: "a failed read" },
-])("shows the sentence of an unavailable assistant only after $read", async ({ answer }) => {
+  { answer: "unavailable" as const, read: "the answer unavailable", reads: 1 },
+  { answer: undefined, read: "three failed reads", reads: 3 },
+])("shows the sentence of an unavailable assistant only after $read", async ({ answer, reads }) => {
   const server = fakeServer({ reads: OPEN_READS, commands: [SESSION_CREATE], ...(answer ? { assistant: answer }
     : { unavailable: [ASSISTANCE] }) });
   server.hold([ASSISTANCE]);
@@ -1212,7 +1212,8 @@ it.each([
 
   // The third failure of the read gives the sentence, after 1.5 s of waits.
   await expect.poll(parts.sentence, { timeout: 3_000 }).toBe(true);
-  expect({ before, unexpected: server.log.unexpected }).toEqual({ before: false, unexpected: [] });
+  expect({ before, reads: server.count(ASSISTANCE), unexpected: server.log.unexpected })
+    .toEqual({ before: false, reads, unexpected: [] });
 });
 
 // Issue 2623: the early read of the open is tried again, as the tree read is.

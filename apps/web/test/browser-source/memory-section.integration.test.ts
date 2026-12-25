@@ -7,6 +7,7 @@ import type { MemoryEntryInspect } from "../../../../generated/typescript/storyo
 import { relativeTime } from "../../src/relative-time.ts";
 import { OWNER, jsonResponse } from "./scenario.ts";
 import { heldRequests, recordPages } from "./at-click-support.ts";
+import { frames } from "./frames.ts";
 import { memoryCommandAnswer, type MemoryCommandReply } from "./memory-command-answer.ts";
 import { cardShown, renderSettingsCard } from "./settings-card-host.ts";
 
@@ -1358,8 +1359,10 @@ it.each([["gives the list", false], ["fails", true]] as const)(
     await expect.poll(() => [reads(), readFailed()]).toEqual([3, null]);
     answer.give(changedTo("2"));
     await expect.poll(() => [titles(), readFailed()]).toEqual(fails ? [[], sentence] : [after, null]);
-    late.give(listed(ENTRIES));
-    await nothingMore();
+    const old = listed(ENTRIES);
+    late.give(old);
+    await expect.poll(() => old.bodyUsed).toBe(true);
+    await frames(2);
     expect([titles(), readFailed(), reads()]).toEqual(fails ? [[], sentence, 4] : [after, null, 4]);
     if (!fails) return;
     again();
