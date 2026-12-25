@@ -19,7 +19,11 @@ const SENDS = { accept: 2, reject: 2, withdraw: 1 };
 
 const PROJECT_READ = `GET ${P}`;
 /** The limits in the tests. Each other timer of the page keeps its time. */
-const SHORT = new Map([[DECISION_SEND_LIMIT_MS, 400], [DECISION_RETRY_LIMIT_MS, 2_400]]);
+const SEND_MS = 400;
+const RETRY_MS = 2_400;
+const SHORT = new Map([[DECISION_SEND_LIMIT_MS, SEND_MS], [DECISION_RETRY_LIMIT_MS, RETRY_MS]]);
+/** A wait for a state after limits: the longest sequence is a retry and one more send. The page has 4 s for its work. */
+const AFTER_LIMITS = { timeout: RETRY_MS + SEND_MS + 4_000 };
 const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 /** Makes the limits short, and gives the limits that the page starts from now on. */
 function shortLimits() {
@@ -51,7 +55,7 @@ it.each(CONTROLS.flatMap((control) => (["the Challenge", "the command"] as const
     const started = shortLimits();
     await click(`[data-proposal-${control}]`);
     await expect.poll(() => cards()).toEqual([]);
-    await expect.poll(() => shows(workspace, control)).toEqual(expected(control));
+    await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
     // The sends of the page have the short limit: the Challenge, and each send of the command.
     const commands = place === "the Challenge" ? 0 : SENDS[control];
     expect([sends(workspace, ROUTES[control]), started]).toEqual([commands,
@@ -75,7 +79,7 @@ it.each(CONTROLS.flatMap((control) => [[control, "with an answer"], [control, "a
     const from = server.answered.length;
     await click(`[data-proposal-${control}]`);
     if (order !== "with an answer") {
-      await expect.poll(() => shows(workspace, control)).toEqual(expected(control));
+      await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
       server.silent = undefined;
       await retry(control);
     }
@@ -97,11 +101,11 @@ it.each(CONTROLS)("settles %s that the Server applied before the limit with the 
   server.holdAnswer(ROUTES[control]);
   await click(`[data-proposal-${control}]`);
   if (control === "withdraw") {
-    await expect.poll(() => buttons(RETRY[control], "status line").length).toBe(1);
+    await expect.poll(() => buttons(RETRY[control], "status line").length, AFTER_LIMITS).toBe(1);
     await retry(control);
   }
   // The page sends an Acceptance or a Rejection again by itself.
-  await expect.poll(() => page(workspace)).toEqual(READY);
+  await expect.poll(() => page(workspace), AFTER_LIMITS).toEqual(READY);
   // The late answer of the first send changes nothing.
   const { body } = workspace.shown();
   server.release(ROUTES[control]);
@@ -117,13 +121,13 @@ it.each(CONTROLS)("gives the retry of %s more time than the sends of the page", 
   server.silent = (name) => name === ROUTES[control];
   const started = shortLimits();
   await click(`[data-proposal-${control}]`);
-  await expect.poll(() => shows(workspace, control)).toEqual(expected(control));
+  await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
   // The first retry ends at its own limit.
   const from = started.length;
   await retry(control);
   await pause(1_200);
   expect(shows(workspace, control).retries).toEqual([0, 0]);
-  await expect.poll(() => shows(workspace, control), { timeout: 5_000 }).toEqual(expected(control));
+  await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
   expect(started.slice(from)).toEqual([DECISION_RETRY_LIMIT_MS,
     ...control === "withdraw" ? [] : [DECISION_SEND_LIMIT_MS]]);
   server.silent = undefined;
@@ -144,7 +148,7 @@ it.each(CONTROLS)("ends %s when its answer starts and does not end", async (cont
   { headers: { "content-type": "application/json" } }) : before(init));
   shortLimits();
   await click(`[data-proposal-${control}]`);
-  await expect.poll(() => shows(workspace, control)).toEqual(expected(control));
+  await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
   expect(sends(workspace, ROUTES[control])).toBe(SENDS[control]);
   stops = false;
   await retry(control);
@@ -160,8 +164,8 @@ it.each(["accept", "reject"] as const)("does not open the Project again when %s 
   // The reopen would wait for this read.
   server.silent = (name) => name === PROJECT_READ;
   await click(`[data-proposal-${control}]`);
-  await expect.poll(() => sent).toBe(2);
-  await expect.poll(() => shows(workspace, control)).toEqual(expected(control));
+  await expect.poll(() => sent, AFTER_LIMITS).toBe(2);
+  await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
   expect(sends(workspace, PROJECT_READ)).toBe(1);
 });
 
@@ -170,11 +174,13 @@ it.each(["accept", "reject"] as const)("shows the retry of %s after a lost conne
   const { server } = workspace;
   let loses = true;
   reroute(server, ROUTES[control], (before, init) => loses ? lostAnswer() : before(init));
-  shortLimits();
+  const started = shortLimits();
   server.silent = (name) => name === PROJECT_READ;
   await click(`[data-proposal-${control}]`);
   await expect.poll(() => sends(workspace, PROJECT_READ)).toBe(2);
-  await expect.poll(() => shows(workspace, control)).toEqual(expected(control));
+  await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
+  // The limit of a send of the page also ends the reopen: the Challenge, the two sends, and the reopen.
+  expect(started).toEqual(Array.from({ length: 4 }, () => DECISION_SEND_LIMIT_MS));
   // The open that ended changes nothing later, and the retry does its work.
   server.silent = undefined;
   loses = false;
@@ -189,7 +195,7 @@ it("shows the retry of a Withdrawal in Chapter B, where the author went before t
   await click("[data-proposal-withdraw]");
   await expect.poll(() => sends(workspace, ROUTES.withdraw)).toBe(1);
   await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => [workspace.shown().title, page(workspace)]).toEqual(["Chapter B",
+  await expect.poll(() => [workspace.shown().title, page(workspace)], AFTER_LIMITS).toEqual(["Chapter B",
     { editable: true, save: "saved", retries: 1 }]);
   workspace.server.silent = undefined;
   await retry("withdraw");
