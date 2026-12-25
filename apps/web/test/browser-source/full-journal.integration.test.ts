@@ -92,13 +92,14 @@ it("shows the text of a full Journal after a load, and takes a letter before the
 }, 60_000);
 
 it.each([["the Server refuses the save", "StoryOS command failed with HTTP 422"],
-  ["the Journal does not read", "The read of the Journal failed."]])(
+  ["the Journal does not read", "The read of the Journal failed."],
+  ["the Journal does not write", "The write of the Journal failed."]])(
   "ends the sentence of the input bound when no save goes again: %s", async (end, failure) => {
     const workspace = await openFull();
     await type(workspace, letters(LIMIT, 241));
     await expect.poll(() => workspace.shown().alert).toBe(INPUT_BOUND_STOP_MESSAGE);
     if (end.startsWith("the Server")) workspace.server.challengeAnswer = refusedChallenge;
-    else journalFaults.snapshotRead = true;
+    else journalFaults[end.endsWith("read") ? "snapshotRead" : "appendWrite"] = true;
     workspace.server.refuse.delete(CHALLENGE);
     await expect.poll(() => page(workspace), { timeout: 10_000 })
       .toEqual([`Base${letters(0, LIMIT + 241)}`, false, "needs_attention", undefined, true, failure]);
