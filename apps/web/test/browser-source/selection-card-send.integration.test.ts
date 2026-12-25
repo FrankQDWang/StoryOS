@@ -155,7 +155,7 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
   const settle = async () => {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
-  let view = "first";
+  let view = 0;
   let record: AssistantRequestRecord | undefined;
   const render = async (change: Partial<AssistantContext> = {}, first = () => {}) => {
     await act(async () => {
@@ -217,7 +217,7 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
   };
   /** As the workspace does: `first` and the call to the composer are in one batch with the panel of the next view. */
   const nextView = (first = () => {}) => {
-    view = "next";
+    view += 1;
     return render({}, () => { first(); composerPortOf(scope)!.leaves(); });
   };
   const status = () => host.querySelector("[role=status]")?.textContent ?? null;
@@ -662,12 +662,89 @@ it.each([["the card", true], ["the card", false], ["the composer", true], ["the 
       else await act(async () => { panel.host.querySelector("form")!.requestSubmit(); });
       await panel.settle();
       await panel.nextView();
+      // The change back gives the same field.
+      await panel.nextView();
       const composer = source === "the card" ? ENDED : STEERING;
       const next = { composer: panel.field().value, status: panel.status() };
       answerRead(passes);
       await panel.settle();
       expect({ next, composer: panel.field().value, status: panel.status(), sent: panel.sent().map((item) => item.route) })
         .toEqual({ next: { composer, status: UNSENT }, composer, status: UNSENT, sent: ["steering-inputs"] });
+    } finally {
+      await panel.close();
+    }
+  });
+
+// The text of a stored steering input is in a field at most one time, and a text that the author deleted stays away.
+const REFUSED = "任务已结束，这次操作未执行。";
+it.each([1, 2].flatMap((views) => [
+  { source: "the composer", steer: "retained", left: "", later: "", composer: "", status: null, views },
+  { source: "the composer", steer: "conflicted", left: "", later: "", composer: "", status: REFUSED, views },
+  { source: "the composer", steer: "conflicted", left: "", later: DRAFT, composer: DRAFT, status: REFUSED, views },
+  { source: "the composer", steer: "conflicted", left: STEERING, later: STEERING, composer: STEERING, status: UNSENT, views },
+  { source: "the card", steer: "retained", left: "", later: DRAFT, composer: DRAFT, status: null, views },
+  { source: "the card", steer: "conflicted", left: "", later: "", composer: CARD, status: UNSENT, views },
+  { source: "the card", steer: "conflicted", left: "", later: DRAFT, composer: ENDED, status: UNSENT, views },
+  { source: "the card", steer: "retained", left: DRAFT, later: DRAFT, composer: DRAFT, status: null, views },
+] as const))("gives $composer after $views changes of the view with a $steer steering input of $source, with $left in the "
+  + "field at the change and $later after it", async ({ source, steer, left, later, composer, status, views }) => {
+  let reply = () => {};
+  const panel = await openPanel({ active: true, steer, steerHeld: new Promise<void>((resolve) => { reply = resolve; }) });
+  try {
+    if (source === "the card") await panel.send(CARD);
+    else {
+      await panel.type(STEERING);
+      await act(async () => { panel.host.querySelector("form")!.requestSubmit(); });
+    }
+    await panel.settle();
+    if (panel.field().value !== left) await panel.type(left);
+    const answer = panel.holdAssistance();
+    const shown: string[] = [];
+    for (let at = 0; at < views; at += 1) {
+      await panel.nextView();
+      shown.push(panel.field().value);
+    }
+    if (later !== left) await panel.type(later);
+    await answer();
+    reply();
+    await panel.settle();
+    expect({ shown, composer: panel.field().value, status: panel.status(), reveals: panel.reveals() })
+      .toEqual({ shown: Array<string>(views).fill(left), composer, status,
+        // The panel opens at a send of the card, and for a text that comes from the earlier view.
+        reveals: (source === "the card" ? 1 : 0) + (left === "" ? 0 : views) });
+  } finally {
+    await panel.close();
+  }
+});
+
+it.each([["the card", ENDED], ["the composer", `${STEERING}\n${DRAFT}`]])(
+  "keeps a steering input of %s one time through two changes of the view after its new Run did not start",
+  async (source, composer) => {
+    const saving = { canSubmit: false, waitsForSave: true };
+    const panel = await openPanel({ active: true, steer: "conflicted", context: saving });
+    try {
+      if (source === "the card") {
+        await panel.type(DRAFT);
+        await panel.send(CARD, []);
+      } else {
+        await panel.type(STEERING);
+        await act(async () => { panel.host.querySelector("form")!.requestSubmit(); });
+        await panel.settle();
+        await panel.type(DRAFT);
+      }
+      const waiting = panel.screen();
+      // The save fails, so the message that waited for it goes back into the field.
+      await panel.render({ waitsForSave: false });
+      const shown = [panel.field().value];
+      for (let at = 0; at < 2; at += 1) {
+        await panel.nextView();
+        shown.push(panel.field().value);
+      }
+      const back = { status: panel.status(), sent: panel.sent().length };
+      await panel.reload();
+      expect({ waiting: [waiting.composer, waiting.messages], shown, back, loaded: panel.field().value }).toEqual({
+        waiting: [DRAFT, [source === "the card" ? CARD : STEERING]], shown: [composer, composer, composer],
+        back: { status: UNSENT, sent: 1 }, loaded: source === "the card" ? CARD : STEERING });
     } finally {
       await panel.close();
     }

@@ -65,15 +65,19 @@ const sentReferences = (entries: readonly DraftReference[]) => ({ references: en
  */
 type SendSource = { text: string; references: SentReferences; read: readonly string[]; card: boolean };
 
-/** The text of the stored steering input of a page load. The text of a card is then a message of the composer. */
-function loadedGuidance(scope: ProjectScope): string[] {
+/** The text of a stored card message goes into the field, so it is a message of the composer from now on. */
+function cardToField(scope: ProjectScope) {
   const stored = readRunControl(scope);
-  if (stored?.kind !== "guidance") return [];
-  if (stored.card === true) {
-    const { card: _card, readKeys: _read, ...own } = stored;
-    saveRunControl(own);
-  }
-  return [stored.request.steer_agent_run_input.author_message.text];
+  if (stored?.kind !== "guidance" || stored.card !== true) return;
+  const { card: _card, readKeys: _read, ...own } = stored;
+  saveRunControl(own);
+}
+
+/** The text of the stored steering input of a page load. */
+function loadedGuidance(scope: ProjectScope): string[] {
+  cardToField(scope);
+  const stored = readRunControl(scope);
+  return stored?.kind === "guidance" ? [stored.request.steer_agent_run_input.author_message.text] : [];
 }
 
 export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
@@ -352,6 +356,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if (back === undefined) return;
     taken.current = undefined;
     if ("regenerate" in back) return;
+    // While a message of a card waits for its resend, the record takes no other message.
+    if (context !== undefined) cardToField(context.scope);
     setMessage((now) => now.length === 0 ? back.draft : `${back.draft}\n${now}`);
     setHiddenKeys([]);
     if (back.skills.length > 0) picker.restore(back.skills);
@@ -420,19 +426,19 @@ export function AssistantComposer({ context, available, sending, starting = fals
   useEffect(() => {
     if (context === undefined || (started.current && keptTexts === 0)) return;
     const { back, texts, edit, skills: chosenSkills, moved } = takeKeptTexts(context.scope);
+    const loaded = started.current || moved ? [] : loadedGuidance(context.scope);
     if (!started.current) {
       started.current = true;
       const stored = readRunControl(context.scope);
-      if (!moved) back.unshift(...loadedGuidance(context.scope));
       // The message of a card is on its way, so its references do not show.
-      else if (stored?.kind === "guidance" && stored.card === true && stored.resend !== true) {
+      if (stored?.kind === "guidance" && stored.card === true && stored.resend !== true) {
         setHiddenKeys(stored.referenceKeys ?? []);
       }
     }
     for (const skill of chosenSkills) picker.add(skill);
-    setMessage((now) => [...back, now, ...texts].filter((text) => text.length > 0).join("\n"));
+    setMessage((now) => [...loaded, ...back, now, ...texts].filter((text) => text.length > 0).join("\n"));
     if (edit) authorEdit();
-    if (keptTexts > 0) onReveal?.();
+    if ([...back, ...texts].some((text) => text.length > 0) || chosenSkills.length > 0) onReveal?.();
   }, [keptTexts, context?.scope.owner_user_id, context?.scope.project_id]);
   useEffect(() => {
     if (context === undefined || recovered.current || !available) return;
@@ -543,22 +549,22 @@ export function AssistantComposer({ context, available, sending, starting = fals
     field.setSelectionRange(field.value.length, field.value.length);
   });
   // The field of the next view takes the message that has no command, the text of a card that waits for its resend, and
-  // the draft. Each has its newest value here, also when React did not commit it.
+  // the draft. Each has its newest value here, also when React did not commit it. An empty field goes too: it tells that
+  // the text of a stored command is not to go into the field of the next view.
   useLayoutEffect(() => () => {
     if (scope === undefined || !viewChanges.current) return;
     const back = taken.current;
     const stored = readRunControl(scope);
+    const waitingCard = stored?.kind === "guidance" && stored.card === true && stored.resend === true ? stored : undefined;
     if (back !== undefined) {
       if (latestPort.current.onLeave?.() === true && !("regenerate" in back)) {
         keepCardText(scope, back.draft, { edit: false, skills: back.skills, moved: true });
       }
-    } else if (stored?.kind === "guidance" && stored.card === true && stored.resend === true) {
-      keepCardText(scope, stored.request.steer_agent_run_input.author_message.text, { edit: false, moved: true });
+    } else if (waitingCard !== undefined) {
+      keepCardText(scope, waitingCard.request.steer_agent_run_input.author_message.text, { edit: false, moved: true });
     }
-    const [text, chosenSkills] = [latestMessage.current, picker.newest()];
-    if (text.length > 0 || chosenSkills.length > 0) {
-      keepCardText(scope, text, { edit: true, skills: chosenSkills, moved: true });
-    }
+    if (waitingCard !== undefined) cardToField(scope);
+    keepCardText(scope, latestMessage.current, { skills: picker.newest(), moved: true });
   }, []);
 
   /**
