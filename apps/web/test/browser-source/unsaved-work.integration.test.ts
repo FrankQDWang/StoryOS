@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
@@ -392,17 +392,21 @@ it.each((Object.keys(TREES) as (keyof typeof TREES)[]).flatMap((tree) => ["no lo
     expect([server.editRequests.length, server.unexpected]).toEqual([Math.max(sent, 1) + 1, []]);
   });
 
-/** The refusal is in the Journal, so the page knows it. */
-const refusalIsKnown = () => expect.poll(async () => {
-  const database = await requestResult(indexedDB.open(createBrowserScenario().journalName));
+/** The refusal is in the Journal, and the page read the Journal after it: no transaction starts in ten frames. */
+async function refusalIsKnown() {
+  await expect.poll(async () => (await inJournal("submission_groups", (store) => store.getAll()) as
+    { settlement: { effect?: { kind: string } } }[]).at(-1)?.settlement.effect?.kind).toBe("refused");
+  const transactions = vi.spyOn(IDBDatabase.prototype, "transaction");
   try {
-    const groups = await requestResult(database.transaction("submission_groups").objectStore("submission_groups").getAll()) as
-      { settlement: { effect?: { kind: string } } }[];
-    return groups.at(-1)?.settlement.effect?.kind;
+    await expect.poll(async () => {
+      transactions.mockClear();
+      await frames(10);
+      return transactions.mock.calls.length;
+    }).toBe(0);
   } finally {
-    database.close();
+    transactions.mockRestore();
   }
-}).toBe("refused");
+}
 const inTree = (selector: string) => document.querySelector(selector)?.textContent ?? "";
 /** The input of the author in the window between the answer of the Server and the end of the open. */
 const WINDOWS = ["the open ends", "the open fails, and a load comes"];
@@ -467,7 +471,6 @@ it.each(WINDOWS.flatMap((end) => OWNERS.map((owner) => [owner, end] as const)))(
     server.editRefusal = undefined;
     await endOpen(workspace, end, async () => {
       await refusalIsKnown();
-      await frames(2);
       // The page waits for the end of the composition.
       expect(typed()).toContain("azhong");
       await applyTrustedInput({ operation: "insert_text", text: "中" });
@@ -499,7 +502,6 @@ it("keeps the text of a composition over a candidate and the next paragraph that
   server.editRefusal = undefined;
   server.release(AUTHOR_EDITS);
   await refusalIsKnown();
-  await frames(2);
   await applyTrustedInput({ operation: "insert_text", text: "中" });
   // The confirmed text replaces only the part of the candidate, as with no refusal.
   await goesOn(workspace, BASE, "First new.", [[CANDIDATE, "First 中"]]);
