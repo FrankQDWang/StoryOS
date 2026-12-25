@@ -8,6 +8,7 @@ import createFixture from "../../../../generated/golden-wire/storyos-public-rele
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
+import { composerPortOf } from "../../src/composer-port.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
@@ -21,8 +22,11 @@ const MESSAGE = "Help with this passage.";
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const PREFIX = `/api/v1/projects/${PROJECT}`;
 
-/** Sends `MESSAGE` from the panel. The Server refuses the first Command Challenge with a rate limit (#1679). */
-async function sendThroughRateLimit() {
+/**
+ * Sends `MESSAGE` from the panel. The Server refuses the first Command Challenge with a rate limit (#1679). With
+ * `saving`, the message waits for the automatic save. With `holdCreate`, the command of the message gets no answer.
+ */
+async function sendThroughRateLimit({ saving = false, holdCreate = false } = {}) {
   const challengeKeys: string[] = [];
   const routes: string[] = [];
   const unexpected: string[] = [];
@@ -45,6 +49,7 @@ async function sendThroughRateLimit() {
     }
     if (request === `POST ${PREFIX}/agent-runs`) {
       routes.push("agent-runs");
+      if (holdCreate) return new Promise<Response>(() => {});
       return jsonResponse({ ...createFixture, project_scope: scope }, 202);
     }
     if (request === `GET ${PREFIX}/agent-runs/${RUN}`) {
@@ -64,16 +69,19 @@ async function sendThroughRateLimit() {
   const settle = async () => {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
-  await act(async () => {
+  const show = (view: string) => act(async () => {
     root.render(createElement(WritingAssistantPanel, {
+      key: view,
       collapsed: false,
-      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+      context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin,
+        fetchImpl, cryptoImpl: crypto },
       challengeTimers: {
         setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
         clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
       },
     }));
   });
+  await show("first");
   await settle();
   const textarea = host.querySelector("textarea")!;
   await act(async () => {
@@ -84,6 +92,12 @@ async function sendThroughRateLimit() {
   await settle();
   return {
     host, root, timers, challengeKeys, routes, settle,
+    /** As the workspace does: it tells the composer, and then shows the panel of the next view in the same render. */
+    nextView: async () => {
+      composerPortOf(scope)!.leaves();
+      await show("next");
+      await settle();
+    },
     view: () => ({
       dispatch: host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-dispatch"),
       status: host.querySelector("[role=status]")?.textContent ?? null,
@@ -178,4 +192,30 @@ it("puts a sent message with no command into the field of the next view when the
   await frames(5);
   expect([composer(), workspace.server.requests.filter((request) => request === `POST ${P}/agent-runs`)])
     .toEqual([["ask\nlater", 1], []]);
+});
+
+it("puts a message that waits for the save into the field of the next view", async () => {
+  const send = await sendThroughRateLimit({ saving: true });
+  try {
+    const waiting = send.view();
+    await send.nextView();
+    expect({ waiting: [waiting.message, waiting.composer], next: send.view(), routes: send.routes }).toEqual({
+      waiting: [MESSAGE, ""], next: { dispatch: "idle", status: null, composer: MESSAGE, runId: "", message: null },
+      routes: [] });
+  } finally {
+    await send.close();
+  }
+});
+
+it("does not give a message back at a change of the view when its command went", async () => {
+  const send = await sendThroughRateLimit({ holdCreate: true });
+  try {
+    await act(async () => { send.timers[0]!.callback(); });
+    await send.settle();
+    await send.nextView();
+    const { composer, message } = send.view();
+    expect({ composer, message, routes: send.routes }).toEqual({ composer: "", message: MESSAGE, routes: ["agent-runs"] });
+  } finally {
+    await send.close();
+  }
 });
