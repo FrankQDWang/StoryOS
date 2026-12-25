@@ -49,7 +49,7 @@ import {
   holdsEditorSessionLock, lockEditorSession, lockStoredEditorSession, releaseEarlierEditorSessions, releaseEditorSession,
 } from "./editor-session-lock.ts";
 import {
-  clientRevisions, endSessionCopy, endTakeOver, partitionHasOpenDecision, partitionRevisions,
+  clientRevisions, endRepeats, endSessionCopy, endTakeOver, partitionHasOpenDecision, partitionRevisions,
   scanClosedTabs, takeOverClosedTab, takeStoredSession, type PartitionMark, type TakeOver,
 } from "./closed-tab-work.ts";
 import { closedByRemoval, partitionMarkKey, partitionSeenKey, retainedRecoverySequences, unsavedText,
@@ -540,8 +540,9 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       const opened = await finishEditorWorkspace(started, { leaves, baseUrl, project: read, chapter, profile, fetchImpl,
         cryptoImpl, shown, readTree });
       const { claimed } = await started;
-      if (claimed === undefined || opened.editor.kind === "editor-ready") return opened;
-      // The claimed Session of the version 5 rows did not open. Its text goes to local recovery, and the tab opens a
+      // A failed request or write changes nothing of the stored Session, and the next load tries again.
+      if (claimed === undefined || opened.editor.kind === "editor-ready" || !endRepeats(opened.editor.error)) return opened;
+      // The claimed Session of the version 5 rows cannot open. Its text goes to local recovery, and the tab opens a
       // new Session.
       try {
         const database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl,
@@ -927,6 +928,14 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       // An unreadable Journal keeps the stored Session, so its recovery runs.
       text = undefined;
     }
+  }
+  // The stored Session has work of another Chapter than the one that opens, so a step failed: the check of a deleted
+  // Chapter, or the request for its own Chapter. The base of this Chapter must not replace the base of that work.
+  if (start.kind === "started" && start.active && stored !== undefined && journal!.chapter_id !== chapter.chapter.chapter_id) {
+    const error = await Promise.all([journalHasOpenWork(stored), hasStoredDecision(stored)]).then((works) =>
+      works.includes(true) ? new DOMException("The Chapter of the stored work did not open", "AbortError") : undefined,
+    (failure: unknown) => failure);
+    if (error !== undefined) start = { kind: "failed", database: start.database, error };
   }
   if (start.kind === "started" && !start.active) {
     try {

@@ -177,7 +177,7 @@ async function canTakeOver(database: IDBDatabase, partitionId: string, cryptoImp
 }
 
 /**
- * Tells if the next load gets the same end as `error`, the end of a step of a take-over that did not open: the answer
+ * Tells if the next load gets the same end as `error`, the end of a step of an open that did not end ready: the answer
  * 404 with the problem `resource_unavailable` (the Server does not have the Session), or a check of an answer or of the
  * Journal, which the client throws as a plain `Error`. The error of an HTTP answer has its status and its body text, and
  * the problem code is the `code` of that body. Each other error is transient: another HTTP answer (a 409 or a 422 of a

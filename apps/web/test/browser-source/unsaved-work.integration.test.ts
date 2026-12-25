@@ -7,6 +7,7 @@ import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, SWITCH, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { failWrite } from "./failed-write.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, OWNER, PROJECT, createBrowserScenario, requestResult } from "./scenario.ts";
 
@@ -503,3 +504,84 @@ it("keeps the text of a composition over a candidate and the next paragraph that
   // The confirmed text replaces only the part of the candidate, as with no refusal.
   await goesOn(workspace, BASE, "First new.", [[CANDIDATE, "First 中"]]);
 });
+
+/** One value of the Journal at the store `name`. */
+async function inJournal<Result>(name: string, work: (store: IDBObjectStore) => IDBRequest<Result>): Promise<Result> {
+  const database = await requestResult(indexedDB.open(createBrowserScenario().journalName));
+  try {
+    return await requestResult(work(database.transaction(name, "readwrite").objectStore(name)));
+  } finally {
+    database.close();
+  }
+}
+/** The steps of an open that can fail: a request with no answer, or a write of the Journal. */
+const STEPS: Record<string, (server: Workspace["server"]) => void> = {
+  "the read of the Editor Session": (server) => { server.refuse.add(`GET ${P}/editor-sessions/${server.sessionIds()[0]}`); },
+  "the read of the tree": (server) => { server.refuse.add(TREE); },
+  "the write of the rows": () => { failWrite(({ key }) => key.startsWith("local_retained_recovery:")); },
+  "the Set Current Chapter": (server) => { server.refuse.add(SWITCH); },
+  "the read of the Chapter": (server) => { for (const id of [CHAPTER, CHAPTER_B]) server.refuse.add(`GET ${P}/chapters/${id}`); },
+  "the creation of the Editor Session": (server) => { server.refuse.add(`POST ${P}/editor-sessions`); },
+  "the copy": () => { failWrite(({ value }) => value?.by === "left"); },
+};
+/** The stored Session, the steps of its open, and the result of a load with no failure. */
+const SESSIONS = {
+  // The tab has no group, so the check closes the work, and the stored Session goes on in the next Chapter.
+  "with a letter in no group of a deleted Chapter": { steps: ["the read of the Editor Session", "the read of the tree",
+    "the write of the rows", "the read of the Chapter"], body: "Beta", card: undefined, rows: [[REMOVED, `${BASE}b`]] },
+  // A group that never went out keeps its work, so the tab leaves the Session with no read of the tree.
+  "with a group of a deleted Chapter": { steps: ["the read of the Editor Session", "the write of the rows",
+    "the read of the Chapter", "the creation of the Editor Session"], body: "Beta", card: undefined,
+  rows: [[TEXT, `${BASE}ab`]] },
+  "of a Chapter that is not current": { steps: Object.keys(STEPS).filter((step) => step !== "the write of the rows"),
+    body: `${BASE}ab`, card: "First new.", rows: [] },
+  "of the version 5 list": { steps: Object.keys(STEPS).filter((step) => step !== "the write of the rows"),
+    body: `${BASE}ab`, card: "First new.", rows: [] },
+} as const;
+it.each((Object.keys(SESSIONS) as (keyof typeof SESSIONS)[]).flatMap((session) =>
+  SESSIONS[session].steps.map((step) => [session, step] as const)))(
+  "keeps the stored Session %s at a load when %s fails, and the next load goes on", async (session, step) => {
+    const workspace = await open();
+    const { server } = workspace;
+    const { body, card, rows } = SESSIONS[session];
+    const deleted = session.endsWith("a deleted Chapter");
+    const alone = session.includes("no group");
+    // "a" is in a group that never went to the Server, and "b" is in no group.
+    if (alone) workspace.stopIdle();
+    else {
+      server.hold(CHALLENGE);
+      await typeInText("a");
+      await isHeld(workspace, CHALLENGE);
+    }
+    await typeInText("b");
+    await expect.poll(() => [workspace.shown().body, asksToStay()]).toEqual([alone ? `${BASE}b` : `${BASE}ab`, false]);
+    const [id] = server.sessionIds();
+    if (session === "of the version 5 list") {
+      const partitions = await inJournal("partitions", (store) => store.getAll()) as { journal_partition_id: string }[];
+      await inJournal("metadata", (store) => store.put({ key: "version_5_sessions", value: [{ editor_session_id: id,
+        journal_partition_id: partitions[0]!.journal_partition_id }] }));
+    }
+    if (deleted) server.deleteElsewhere(CHAPTER);
+    else {
+      server.editElsewhere(CHAPTER);
+      server.moveTo(CHAPTER_B);
+    }
+    const stored = async () => [{ ...sessionStorage }, ...(await inJournal("metadata", (store) => store.getAll()) as { key: string }[])
+      .filter(({ key }) => key.includes(id!) || key.startsWith("version_5"))];
+    const before = await stored();
+    STEPS[step]!(server);
+    // The page of a failed read of the Chapter has no save state.
+    await workspace.reload(true).catch(() => {});
+    const editable = () => document.querySelector("[data-manuscript-editor]") !== null && workspace.shown().editable;
+    // Only the tree tells of a delete, and this Chapter is there, so its text goes on with no tree.
+    if (step !== "the read of the tree" || deleted) expect(editable()).toBe(false);
+    // The rows of a deleted Chapter are right before the read of the next Chapter. Else the load changes nothing.
+    if (deleted ? !/of the Chapter|creation/.test(step) : step !== "the read of the tree") {
+      expect([kept(), await stored()]).toEqual([[], before]);
+    }
+    server.refuse.clear();
+    workspace.stopIdle(false);
+    await workspace.reload(true);
+    await goesOn(workspace, body, card, [...rows]);
+    expect(server.texts[CHAPTER]?.body).toBe(deleted ? undefined : `${BASE}abn`);
+  });

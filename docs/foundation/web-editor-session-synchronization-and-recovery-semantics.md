@@ -444,8 +444,10 @@ the text comes from its records only.
 A tab opens the Session of the changed rows only when no other open tab has it:
 the tab holds the Web Lock of that Session, as for each Editor Session. A tab
 with no Editor Session in its session storage opens the first such Session.
-When that Session does not open, its text goes to local recovery, and the tab
-opens a new Session.
+When that Session cannot open, because the Server does not have it or a check
+of its Journal fails, its text goes to local recovery, and the tab opens a new
+Session. A request or a write that fails changes nothing of that Session: the
+page is read-only for that load, and the next load tries again (ADR 0158).
 
 A version 5 group that the client sent keeps its v1 request, its digest, and
 its capsule, because the Server keeps that Admission. The next save asks for

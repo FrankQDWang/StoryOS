@@ -4,6 +4,7 @@ import { userEvent } from "vitest/browser";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C } from "./chapter-arrival-harness.ts";
 import { ONE, RECOVERY, ROUTES, cards, click, lostAnswer, open, reroute, retries, sends, useDecisionPage, type Control }
   from "./decision-page.ts";
+import { failWrite } from "./failed-write.ts";
 import { CHAPTER } from "./scenario.ts";
 
 // Issue 2606: the Server applies no decision in a Chapter that another tab deleted, and the page opens the Project again.
@@ -65,6 +66,18 @@ it.each(CONTROLS.flatMap((control) => ["Beta", "New", "none"].flatMap((shows) =>
     await workspace.typeAtEnd("z");
     await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual([`${body}z`, "saved"]);
   });
+
+it("keeps the stored Session with a decision of a deleted Chapter at a load when a write fails, and the next load goes on", async () => {
+  const workspace = await lostDecision("reject", "one of three");
+  const session = JSON.stringify({ ...sessionStorage });
+  failWrite(({ value }) => value?.by === "scanned");
+  await workspace.reload(true);
+  expect([workspace.shown().editable, JSON.stringify({ ...sessionStorage })]).toEqual([false, session]);
+  await workspace.reload(true);
+  await expect.poll(page).toMatchObject({ title: expect.stringContaining("Beta"), cards: 0, attention: false });
+  await workspace.typeAtEnd("z");
+  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Betaz", "saved"]);
+});
 
 // The delete moved the Session from one of three Chapters, so a new Session shows the card for a new decision. The Session
 // of the only Chapter stays, and shows the retry.

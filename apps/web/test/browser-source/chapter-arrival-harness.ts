@@ -461,6 +461,7 @@ export function arrivalServer() {
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
+    if (name === `POST ${P}/editor-sessions` && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (name === `POST ${P}/editor-sessions` && server.sessionBases) {
       const id = uuidV7(crypto);
       bases.set(id, { chapter: current, text: { ...texts[current]! }, snapshot: uuidV7(crypto),
@@ -468,6 +469,7 @@ export function arrivalServer() {
       return jsonResponse(await stateOf(id));
     }
     const sessionRead = [...bases.keys()].find((id) => name === `GET ${P}/editor-sessions/${id}`);
+    if (sessionRead !== undefined && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (sessionRead !== undefined) {
       return jsonResponse({ ...await stateOf(sessionRead), schema_id: "storyos.query.editor-session.response.v2" });
     }
@@ -1051,7 +1053,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   // the quiet step.
   let idleStopped = false;
   const idles: { callback: () => void; cleared: boolean }[] = [];
-  const stopIdle = () => { idleStopped = true; };
+  const stopIdle = (stops = true) => { idleStopped = stops; };
   /** Runs each idle timer that is not cleared, and gives false when no idle timer waits. */
   const runIdle = () => {
     const live = idles.filter((idle) => !idle.cleared);
