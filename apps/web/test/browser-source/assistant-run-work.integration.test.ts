@@ -189,6 +189,16 @@ it.each([
 const work = () => [...turn()?.querySelector("[data-assistant-work]")?.children ?? []].map((part) =>
   part.matches("[data-steering-input]") ? `「${part.textContent}」` : part.matches(".assistant-steps")
     ? part.querySelector(":scope > button")!.textContent : part.textContent);
+/**
+ * Sends `text` as a Steering Input. After its answer, the page closes its Run Watch, reads the Run, and opens a new Run
+ * Watch. The closed one takes no event, so the helper waits for the new one.
+ */
+const steer = async ({ server }: Awaited<ReturnType<typeof sendMessage>>["workspace"], text: string) => {
+  const before = server.watch.watches.length;
+  await send(text);
+  await expect.poll(() => [server.requests.filter((name) => name.endsWith("/steering-inputs")).length,
+    server.watch.watches.length, server.watch.open]).toEqual([1, before + 1, 1]);
+};
 /** The Steering Input that the fake Server retained last, as a RunStep reads it. */
 const readInput = (server: { run?: Record<string, unknown> | undefined }) => {
   const items = (server.run?.timeline ?? []) as { kind: string; steering_input?: object }[];
@@ -205,11 +215,9 @@ it("keeps a Steering Input at the place of its send, during the work, after the 
     const { workspace, give } = await sendMessage();
     give({ timeline: [chapter(0x51)] });
     await expect.poll(work).toEqual(["读了 1 章", "正在处理…"]);
-    await send("短一点。");
-    // The run control of the composer comes back after the reply.
-    await expect.poll(() => [workspace.server.requests.filter((name) => name.endsWith("/steering-inputs")).length,
-      document.querySelector("[data-writing-assistant] .composer-actions button") !== null]).toEqual([1, true]);
-    const sentence = document.querySelector("[data-writing-assistant] [role=status]")?.textContent ?? null;
+    await steer(workspace, "短一点。");
+    // The sentence of the control in progress goes after the Run read, and the reply gives no other sentence.
+    await expect.poll(() => document.querySelector("[data-writing-assistant] [role=status]")?.textContent ?? null).toBeNull();
     // The next event gives the Run read with the retained input.
     give({});
     await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在处理…"]);
@@ -225,7 +233,7 @@ it("keeps a Steering Input at the place of its send, during the work, after the 
     await workspace.reload();
     await expect.poll(work).toEqual(ended);
 
-    expect({ sentence, unexpected: workspace.server.unexpected }).toEqual({ sentence: null, unexpected: [] });
+    expect(workspace.server.unexpected).toEqual([]);
   });
 
 // A Run that the author stopped, or that the Server refused, before a RunStep read the input keeps the input at the end
@@ -236,9 +244,7 @@ it.each(["cancelled", "refused"])("keeps a Steering Input that no RunStep read a
   const { workspace, give } = await sendMessage();
   give({ timeline: [chapter(0x61)] });
   await expect.poll(work).toEqual(["读了 1 章", "正在处理…"]);
-  await send("短一点。");
-  await expect.poll(() => workspace.server.requests.filter((name) => name.endsWith("/steering-inputs")).length)
-    .toBe(1);
+  await steer(workspace, "短一点。");
   give({ status, ended_at: endedAfter(42) });
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章", "「短一点。」"]);
   await workspace.reload();
