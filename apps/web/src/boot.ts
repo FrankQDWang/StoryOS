@@ -367,7 +367,7 @@ async function openProjectWorkspace(
       }
       throw chapter.error;
     }
-    const opened = await opening.finish(chapter.value, project, shown);
+    const opened = await opening.finish(chapter.value, project, shown, back?.later !== undefined);
     if (taken && opened.editor.kind !== "editor-ready") return await fallback(opened.editor.error);
     return { kind: "project-ready", profile, project, revision, chapter: opened.chapter, editor: opened.editor,
       ...(other?.atDecision || opened.atDecision ? { atDecision: true as const } : {}),

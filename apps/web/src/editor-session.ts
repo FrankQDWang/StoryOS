@@ -31,6 +31,7 @@ import {
   JOURNAL_OBJECT_STORES,
   appendAuthorEdit,
   journalHasOpenWork,
+  openCandidateTexts,
   readJournalSnapshot,
   rebuildPendingProjection,
   validateJournalSnapshot,
@@ -55,7 +56,7 @@ import { closedByRemoval, partitionMarkKey, partitionSeenKey, retainedRecoverySe
   type EarlierJournalText, type OpenProposalText } from "./local-recovery-record.ts";
 import { groupNeverSent } from "./protected-transport-capsule.ts";
 import {
-  claimVersion5Session, examinePartition, freezeUnsentVersion5Groups, listedVersion5Session, recordSessionTransfer,
+  claimVersion5Session, freezeUnsentVersion5Groups, listedVersion5Session, recordSessionTransfer,
   releaseVersion5Session, retainVersion5PartitionText, upgradeVersion5Journal,
   type Version5Session,
 } from "./journal-version-5-upgrade.ts";
@@ -370,7 +371,8 @@ export interface OtherChapter {
  * the start.
  */
 export interface EditorWorkspaceOpening {
-  finish(chapter: GetChapterResponse, project?: GetProjectResponse, shown?: readonly ManuscriptParagraph[])
+  /** `leaves` tells that the Chapter of an `OtherChapter` with `leavesLater` is at a later Revision. */
+  finish(chapter: GetChapterResponse, project?: GetProjectResponse, shown?: readonly ManuscriptParagraph[], leaves?: boolean)
     : Promise<OpenedEditorWorkspace>;
   /**
    * The stored Editor Session and the Chapter of its base, when that Chapter is not `currentChapterId` and the Session
@@ -534,8 +536,8 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
     }
   })();
   return {
-    finish: async (chapter, read = project, shown) => {
-      const opened = await finishEditorWorkspace(started, { baseUrl, project: read, chapter, profile, fetchImpl,
+    finish: async (chapter, read = project, shown, leaves = false) => {
+      const opened = await finishEditorWorkspace(started, { leaves, baseUrl, project: read, chapter, profile, fetchImpl,
         cryptoImpl, shown, readTree });
       const { claimed } = await started;
       if (claimed === undefined || opened.editor.kind === "editor-ready") return opened;
@@ -757,6 +759,8 @@ async function storedWorkspace(database: IDBDatabase, value: unknown, scope: Pro
 /** The open work of a stored Editor Session that an open leaves. */
 interface LeavingText extends EarlierBaseText {
   readonly kept: readonly (OpenProposalText | EarlierJournalText)[];
+  /** The rows in place of `kept` when no text of the Chapter goes again: one row has the whole text of the Chapter. */
+  readonly whole: LeavingText["kept"];
   /** `kept` has input in a candidate, and the Session can still save all of it at its base. */
   readonly unsent: boolean;
 }
@@ -767,7 +771,7 @@ interface LeavingText extends EarlierBaseText {
  * the Server refused, input in a candidate (ADR 0158), and the runs that an open candidate stopped (ADR 0135). It is
  * `undefined` when the work waits: a save that went out with no known result or with a reconfirmation, and a decision. A
  * group that never went to the Server, or that has no Admission, did not apply, so its text can catch up (#1964). `shown` is
- * the text that a live tab shows.
+ * the text that a live tab shows. Each part of the text goes to one place: into the text that goes again, or into one row.
  */
 async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
   shown: readonly ManuscriptParagraph[] | undefined): Promise<LeavingText | undefined> {
@@ -794,30 +798,24 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
     else if (request.chapter_id !== chapterId) return undefined;
     else if (settlement.kind === "zero_authority_receipt_settled") refused = true;
   }
-  let candidates: EarlierJournalText[] = [];
-  if (snapshot.records.some((record) => record.proposal_target !== undefined)) {
-    const examined = await examinePartition(workspace.database, partition.journal_partition_id, workspace.cryptoImpl,
-      workspace.maxJsonStringUtf8Bytes);
-    if (examined === undefined) return undefined;
-    candidates = examined.texts.filter((text) => text.proposal_target !== undefined);
-  }
-  const text: LeavingText = { base: base.materialized_revision.blocks, kept: candidates,
-    shown: shown ?? (await rebuildPendingProjection(workspace)).blocks, unsent: unsent && candidates.length > 0 };
-  if (refused) return keepChapterText(workspace, text);
-  if (conflicts.length === 0) return text;
-  const named = namedBlockIds(conflicts);
-  if (named === undefined) return keepChapterText(workspace, text);
+  const candidates = openCandidateTexts(workspace, snapshot);
+  const blocks = base.materialized_revision.blocks;
+  const text = { base: blocks, shown: shown ?? (await rebuildPendingProjection(workspace, snapshot)).blocks };
+  const whole = [...candidates, ...paragraphsEqual(text.shown, blocks) ? []
+    : [unsavedText(partition, flattenChapterBody(text.shown))]];
+  const leaving = { ...text, whole, kept: candidates, unsent: unsent && candidates.length > 0 };
+  if (!refused && conflicts.length === 0) return leaving;
+  const named = refused ? undefined : namedBlockIds(conflicts);
+  if (named === undefined) return withWholeRow(leaving);
   const { text: rest, runs } = keepCandidateText(text, named);
-  return { ...text, ...rest, kept: [...text.kept, ...runs.map((run): OpenProposalText => ({ format_version: 1,
+  return { ...leaving, ...rest, kept: [...candidates, ...runs.map((run): OpenProposalText => ({ format_version: 1,
     disposition: "retained_from_open_proposal", project_scope: partition.project_scope,
     journal_partition_id: partition.journal_partition_id,
     journal_submission_group_id: conflicts[0]!.journal_submission_group_id, ...run }))] };
 }
 
-/** `text` with no text of the Chapter to send: `kept` has that text as one row (ADR 0158). */
-const keepChapterText = ({ partition }: EditorWorkspace, { base, shown, kept, unsent }: LeavingText): LeavingText => ({
-  base, shown: base, unsent, kept: [...kept.filter((row) => row.disposition === "retained_from_earlier_journal"),
-    ...paragraphsEqual(shown, base) ? [] : [unsavedText(partition, flattenChapterBody(shown))]] });
+/** `text` with no text of the Chapter that goes again (ADR 0158). */
+const withWholeRow = (text: LeavingText): LeavingText => ({ ...text, shown: text.base, kept: text.whole });
 
 /** Sends the outcome Query of each Author Edit group of the stored Editor Session that went out with no known result. */
 async function settleLostGroups(workspace: EditorWorkspace | undefined,
@@ -854,8 +852,9 @@ export const hasStoredDecision = (workspace: EditorWorkspace): Promise<boolean> 
   partitionHasOpenDecision(workspace.database, workspace.partition.journal_partition_id);
 
 async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
-  baseUrl, project, chapter, profile, fetchImpl, cryptoImpl, shown, readTree,
+  baseUrl, project, chapter, profile, fetchImpl, cryptoImpl, shown, leaves, readTree,
 }: {
+  leaves: boolean;
   baseUrl: string;
   project: GetProjectResponse;
   chapter: GetChapterResponse;
@@ -898,22 +897,12 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     if (journalBound) start = { ...start, sessionValue: stored!.session };
     try {
       if (stored === undefined) throw new Error("The Journal of the stored Editor Session is not readable");
-      // A refusal for a deleted Chapter closes its work, also when the Chapter came back.
-      if (stored.groups.some(({ settlement }) => settlement.kind === "zero_authority_receipt_settled"
-        && settlement.effect.kind === "refused" && settlement.effect.reason === "target_mismatch")) {
-        await closeRemovedChapterWork(stored, { own: { shown }, readTree });
-      }
       // A kept row alone does not keep the Session: the list shows it with each Session.
       if (!await journalHasOpenWork(stored) && !await hasStoredDecision(stored)) {
         start = { ...start, active: null };
       } else {
         text = await earlierBaseText(stored, chapter.chapter.chapter_id, shown);
-        const current = chapter.chapter.current_revision.blocks;
-        // The one measure of the catch-up (ADR 0136): its steps go as one Author Edit, and the Chapter after each step
-        // passes the limit of the store. A Session of a Chapter names no head of an open Proposal.
-        const steps = text === undefined ? undefined : stepsOnCurrent(current, blocksOnCurrent(text, current, mintId));
         if (text !== undefined) {
-          if (steps === undefined || catchUpLimit(0, current, steps) !== undefined) text = keepChapterText(stored, text);
           start = { ...start, active: null };
           kept = text.kept;
         } else if (stored.session.base_snapshot.chapter_id === chapter.chapter.chapter_id
@@ -925,9 +914,10 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
           chapter = chapterAtSessionBase(chapter, start.sessionValue);
         } else if (stored.session.base_snapshot.chapter_id !== chapter.chapter.chapter_id) {
           // Another tab set another Chapter current, and the text of this tab has no change to send, so `otherChapter`
-          // opened that Chapter. Nothing is lost, and the open shows it in a new Editor Session.
+          // opened that Chapter. Nothing is lost, and the open shows it in a new Editor Session. Input in a candidate that
+          // the Session can still save stays in it when the request for its Chapter failed: the next load sends it again.
           const own = await earlierBaseText(stored, stored.session.base_snapshot.chapter_id, shown);
-          if (own !== undefined && paragraphsEqual(own.shown, own.base)) {
+          if (own !== undefined && paragraphsEqual(own.shown, own.base) && (leaves || !own.unsent)) {
             start = { ...start, active: null };
             kept = own.kept;
           }
@@ -1015,8 +1005,12 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     await transactionResult(transaction);
     // The tab changes to the new Session only after its Journal has the text, so a stop keeps the stored Session.
     const current = session.base_snapshot.materialized_revision.blocks;
-    const catchUp = text === undefined ? [] : stepsOnCurrent(current, blocksOnCurrent(text, current, mintId));
-    if (catchUp === undefined) throw new Error("The text of the stored Editor Session has no Author Edit form");
+    // The one measure of the catch-up (ADR 0136): its steps go as one Author Edit, and the Chapter after each step passes
+    // the limit of the store. A Session of a Chapter names no head of an open Proposal.
+    const steps = text === undefined ? [] : stepsOnCurrent(current, blocksOnCurrent(text, current, mintId));
+    const fits = steps !== undefined && catchUpLimit(0, current, steps) === undefined;
+    const catchUp = fits ? steps : [];
+    if (!fits) kept = text!.whole;
     const undoGroupId = uuidV7(cryptoImpl);
     const createdAt = new Date().toISOString();
     for (const edit of catchUp) {

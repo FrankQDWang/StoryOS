@@ -67,8 +67,8 @@ function movedBlocks(base: readonly ManuscriptParagraph[], shown: readonly Manus
     block.manuscript_block_id));
 }
 
-/** True for a Chapter edit group that an open candidate stopped. A candidate group keeps its recovery. */
-export function candidateConflict(group: JournalSubmissionGroup): boolean {
+/** True for a Chapter edit group that an open candidate stopped. */
+function candidateConflict(group: JournalSubmissionGroup): boolean {
   const { settlement } = group;
   return group.frozen_request_body.proposal_target == null && settlement.kind === "zero_authority_receipt_settled"
     && settlement.effect.kind === "conflicted" && settlement.effect.reason === "proposal_head_present";

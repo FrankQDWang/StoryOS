@@ -1,5 +1,5 @@
 import { closedByRemoval, readRecoveryDispositions, readRemovedChapters, retainedRecoverySequences,
-  validateRecoveryDispositions }
+  unsavedText, validateRecoveryDispositions, type EarlierJournalText }
   from "./local-recovery-record.ts";
 import { digestApplyAuthorEdit, RELEASE_1_OPERATIONS }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -1139,7 +1139,7 @@ export function chaptersWithOpenWork(snapshot: ValidatedJournalSnapshot, base: E
  * group covers, or an open group (`chaptersWithOpenWork`) that the Server did not apply. A group that revised the
  * Proposal, or that changed nothing, can stay open only for the records that follow it.
  */
-export function openCandidateTargets(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot): Set<string> {
+function openCandidateTargets(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot): Set<string> {
   const work = openJournalWork(snapshot, base);
   // The recovery list has the text that the author kept.
   const kept = retainedRecoverySequences(snapshot);
@@ -1352,10 +1352,10 @@ async function persistCandidateSelection(
 }
 
 /** The latest journaled text of each Proposal operation, keyed `proposal:operation`, with the Revisions that its records target. */
-export async function candidateTextsFromJournal(
-  workspace: EditorWorkspace,
-): Promise<Map<string, { revisions: string[]; text: string }>> {
-  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
+export const candidateTextsFromJournal = async (workspace: EditorWorkspace) =>
+  candidateTexts(await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace)));
+
+function candidateTexts(snapshot: ValidatedJournalSnapshot): Map<string, { revisions: string[]; text: string }> {
   const retained = retainedRecoverySequences(snapshot);
   const successors = proposalSuccessors(snapshot.groups);
   const texts = new Map<string, { revisions: string[]; text: string }>();
@@ -1370,6 +1370,15 @@ export async function candidateTextsFromJournal(
     texts.set(key, { revisions: [...new Set([...revisions, ...revisionsFrom(successors, target.revision_id)])], text });
   }
   return texts;
+}
+
+/** The row of each candidate with input that the Server does not have. */
+export function openCandidateTexts({ partition, session }: EditorWorkspace, snapshot: ValidatedJournalSnapshot): EarlierJournalText[] {
+  const open = openCandidateTargets(snapshot, session.base_snapshot);
+  return [...candidateTexts(snapshot)].filter(([key]) => open.has(key)).map(([key, { text }]) => {
+    const [proposal_id, operation_id] = key.split(":") as [string, string];
+    return unsavedText(partition, text, { proposal_id, operation_id });
+  });
 }
 
 async function persistAuthorEditUnit(

@@ -5,7 +5,7 @@ import { uuidV7 } from "./client-identity.ts";
 import { lockEditorSession, releaseEditorSession } from "./editor-session-lock.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import {
-  candidateTextsFromJournal, chaptersWithOpenWork, hasCurrentSubmissionShape, openCandidateTargets,
+  chaptersWithOpenWork, hasCurrentSubmissionShape, openCandidateTexts,
   readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot, validatePayloadChains,
 } from "./local-edit-journal.ts";
 import { earlierJournalKey, partitionMarkKey, unsavedText, type EarlierJournalText } from "./local-recovery-record.ts";
@@ -360,16 +360,11 @@ export async function examinePartition(
     if (open.size === 0) return { authorWork: false, texts: [] };
     const texts: EarlierJournalText[] = [];
     const projection = await rebuildPendingProjection(workspace, snapshot);
-    const targets = openCandidateTargets(snapshot, workspace.session.base_snapshot);
     if (open.has(base!.value.chapter_id)
       && JSON.stringify(projection.blocks) !== JSON.stringify(base!.value.materialized_revision.blocks)) {
       texts.push(text(projection.body));
     }
-    for (const [key, candidate] of await candidateTextsFromJournal(workspace)) {
-      if (!targets.has(key)) continue;
-      const [proposal_id, operation_id] = key.split(":") as [string, string];
-      texts.push(text(candidate.text, { proposal_id, operation_id }));
-    }
+    texts.push(...openCandidateTexts(workspace, snapshot));
     return { authorWork: true, texts };
   } catch {
     try {

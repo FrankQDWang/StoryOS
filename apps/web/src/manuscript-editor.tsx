@@ -214,6 +214,8 @@ export function ManuscriptEditor({
   // The first owner part of a composition over a crossing selection, and the document at its start.
   const crossingCompositionRef = useRef<{ from: number; to: number; anchor: number; head: number } | undefined>(undefined);
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
+  /** From the start to the end of a composition that the candidate at its start takes. */
+  const candidateTakesCompositionRef = useRef(false);
   const candidateCompositionStartRef = useRef<ProseMirrorNode | null>(null);
   /** The document, the selection, and the time at the start of the open composition. */
   const compositionStartRef = useRef<{ doc: ProseMirrorNode; from: number; to: number; anchor: number; head: number;
@@ -300,7 +302,7 @@ export function ManuscriptEditor({
         (candidate) => {
           if (candidateCompositionBlockedRef.current) return false;
           // The candidate took the start of the composition, so it takes its end also when a save stopped in between.
-          if (composingRef.current && candidateCompositionStartRef.current !== null) return true;
+          if (candidateTakesCompositionRef.current) return true;
           const taken = writingRef.current?.canAcceptInput(candidate) === true;
           if (taken || writingRef.current?.chapterTextWaits() === true) {
             showRefusal([candidateKey(candidate)], taken ? undefined : CANDIDATE_WAITS_FOR_CHAPTER);
@@ -839,7 +841,8 @@ export function ManuscriptEditor({
       const { parent } = made.$from;
       const candidate = { proposalId: String(parent.attrs.proposalId), operationId: String(parent.attrs.operationId),
         revisionId: String(parent.attrs.revisionId) };
-      const waits = parent.type.name === "blockProposal" && !sink.canAcceptInput(candidate)
+      candidateTakesCompositionRef.current = parent.type.name === "blockProposal" && sink.canAcceptInput(candidate);
+      const waits = parent.type.name === "blockProposal" && !candidateTakesCompositionRef.current
         && writing?.chapterTextWaits() === true ? candidate : undefined;
       const refused = refusedBlocks(editor.state, { from, to });
       // A refused composition is open input until its end, which draws the start document again (ADR 0125).
@@ -851,7 +854,7 @@ export function ManuscriptEditor({
       crossingCompositionStartRef.current = crossing ? doc : null;
       const candidateSelected = refusedCompositionRef.current === undefined && !crossing
         && parent.type.name === "blockProposal";
-      candidateCompositionBlockedRef.current = candidateSelected && !sink.canAcceptInput(candidate);
+      candidateCompositionBlockedRef.current = candidateSelected && !candidateTakesCompositionRef.current;
       candidateCompositionStartRef.current = candidateSelected
         && !candidateCompositionBlockedRef.current ? doc : null;
       candidateCompositionDirtyRef.current = false;
@@ -877,7 +880,7 @@ export function ManuscriptEditor({
       start?.at);
       return mark;
     };
-    const onCompositionEnd = (event: CompositionEvent): void => {
+    const endComposition = (event: CompositionEvent): void => {
       composingRef.current = false;
       const refused = refusedCompositionRef.current;
       refusedCompositionRef.current = undefined;
@@ -966,6 +969,10 @@ export function ManuscriptEditor({
       if (!composingRef.current && made !== undefined) takeSelection(selectedPlaces(editor.state.doc, made));
     };
     dom.addEventListener("beforeinput", onBeforeInput, true);
+    const onCompositionEnd = (event: CompositionEvent): void => {
+      endComposition(event);
+      candidateTakesCompositionRef.current = false;
+    };
     dom.addEventListener("compositionstart", onCompositionStart, true);
     dom.addEventListener("compositionend", onCompositionEnd);
     return () => {

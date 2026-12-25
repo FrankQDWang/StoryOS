@@ -443,3 +443,33 @@ it.each([
 
   await leaves(server, [steps[2]!.map((block) => block.text).join("\n")]);
 });
+
+// An open candidate stopped the edit of the first Block, and the rest of the text passes the limit of the Chapter on the
+// later Revision. The list has the text one time: the whole Chapter, with no second row of the stopped Block.
+it.each(["the Chapter read", "the base of the new Editor Session"])("puts all text into one row when an open candidate stopped a "
+  + "part of it and the rest does not fit on %s", async (at) => {
+  const id = (index: number) => `018f0000-0000-7001-8000-000000000b0${index}`;
+  const block = (index: number, text: string) => ({ manuscript_block_id: id(index), block_kind: "paragraph" as const, text });
+  const revision = (revisionId: string, ...texts: string[]): Revision => ({ revision_id: revisionId, body: texts.join("\n"),
+    blocks: texts.map((text, index) => block(index, text)) });
+  const long = "\"".repeat(400_000);
+  const full = revision(THIRD_REVISION, "雨夜。", "渡口。", long);
+  const base = revision(REVISION, "雨夜。", "渡口。", "无人。");
+  const revisions = { base, later: at === "the Chapter read" ? { ...full, revision_id: LATER_REVISION }
+    : revision(LATER_REVISION, "雨夜。", "渡口。", "无人，风起。"), ...at === "the Chapter read" ? {} : { created: full } };
+  const mine = [revision(REVISION, "雨夜，灯。", "渡口。", "无人。"), revision(REVISION, "雨夜，灯。", long, "无人。")];
+  const edit = (from: Revision, to: Revision, second: number) => ({ ...captureManuscriptChange(from.blocks, to.blocks)!,
+    inputOrigin: "typing" as const, undoGroupId: UNDO_GROUP, createdAt: `2026-08-15T08:00:0${second}.000Z` });
+  const server = await prepare("proposal_head_present", false, async (workspace, fake) => {
+    await appendAuthorEdit(workspace, edit(base, mine[0]!, 0));
+    await submit(workspace, fake);
+    await appendAuthorEdit(workspace, edit(mine[0]!, mine[1]!, 5));
+  }, revisions);
+
+  const state = await load(server);
+
+  requireEditorReady(state);
+  const rows = (await readLocalRecovery(state)).map((item) => [item.disposition, item.text]);
+  expect([state.openedProjection.body === full.body, state.openedProjection.save_state, rows.length, rows[0]?.[0], rows[0]?.[1] === mine[1]!.body])
+    .toEqual([true, "saved", 1, "retained_from_earlier_journal", true]);
+});

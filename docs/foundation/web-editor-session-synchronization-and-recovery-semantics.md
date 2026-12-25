@@ -1398,7 +1398,7 @@ The author-facing save state is derived:
 | --- | --- |
 | `saving` | complete intent/command is durably journaled, but settlement or its applicable convergence branch remains pending |
 | `saved` | an installed authorized Server base has no unsettled journal work and needs no attention, including a newly installed base with no local records, `AuthoritativeApplied` that has converged through its exact Activity/Snapshot position, or `NoEffect` that has resolved against the already-installed exact durable base without advancing that base |
-| `needs_attention` | a visible zero-authority `Refused` or `Conflicted` result, outcome Query rejection with preserved local work, a converged reconfirmation or other typed result requires an author decision, or current evidence cannot safely reconstruct the surface |
+| `needs_attention` | a zero-authority `Refused` or `Conflicted` result or an outcome Query rejection until the tab opens again (section 2.2.1; the page shows `saving` in this time), a converged reconfirmation or other typed result requires an author decision, or current evidence cannot safely reconstruct the surface |
 
 The status line below the manuscript shows this state by the rule of
 [UI standards](../design/ui-standards.md) ("Manuscript"): `saved` has no text,
@@ -1474,8 +1474,9 @@ queue. The frozen group and its idempotency key do not change. Each later run
 freezes only after the group before it settles, so the groups submit in strict
 intent order. Input in a Proposal candidate follows the same rule. When the
 group of the candidate settles as `proposal_revised`, its records go to the
-Server against the new Proposal Revision. After any other result, the save state
-is `needs_attention`, and the records stay in the Journal and are not sent.
+Server against the new Proposal Revision. After a conflict, a refusal, or no
+Admission, the records stay in the Journal and are not sent, and the tab opens
+again with their text in local recovery (ADR 0158).
 
 Each Journal step of a submission (the freeze, the commit of the transport send,
 the record of an unknown outcome, each settlement, and the projection reads) and
@@ -1567,7 +1568,7 @@ state, missing HTTP, or Event arrival is never an effect oracle.
 | exact replay for another command returns `PreAdmissionProblemObservation` that positively proves the original attempt created no Admission | enter `ProvenNoAdmission`; either terminally resolve that refusal or, only when its retry semantics and every frozen local fact allow, obtain a fresh challenge and append a fresh physical attempt |
 | outcome Query returns `applyAuthorEdit` v2 or v3 `AuthoritativeApplied` | append the exact query observation and one `ApplyAuthorEditAppliedObservation` lifecycle effect, enter terminal `AppliedReceiptSettled`, wait for its exact Activity/Snapshot convergence, and never invoke again |
 | outcome Query returns `applyAuthorEdit` v2 or v3 `ProposalRevised`, `NoEffect`, `Conflicted`, or `Refused` | append the exact query observation and one `ApplyAuthorEditZeroAuthorityObservation` lifecycle effect, enter terminal `ZeroAuthorityReceiptSettled`, make that exact Receipt result visible, with no Activity/checkpoint/projection/base advance, and never invoke again |
-| outcome Query returns `Rejected { challenge_expired_unconsumed }` | append `RejectedNoAdmission`; enter `OutcomeQueryRejectedNoAdmission` and `OutcomeQueryRejectedVisible` through the same query observation identity; retain the author payload and never resend automatically |
+| outcome Query returns `Rejected { challenge_expired_unconsumed }` | append `RejectedNoAdmission`; enter `OutcomeQueryRejectedNoAdmission` and `OutcomeQueryRejectedVisible` through the same query observation identity; retain the author payload and never send this group again. The Server proved that the first request cannot apply, so its Chapter text goes in a new Author Edit when it can (section 2.2.1), and input in a candidate goes to local recovery |
 | outcome Query returns `StillUnknown { ChallengeIssued }` | preserve `OutcomeQueryUnresolved`, exact same expiry, `Unsettled`, queue block, capsule, and payload; no success, rejection, or retry permission |
 | outcome Query returns `StillUnknown { AdmissionCommitted }` | preserve the exact Command and Admission as the strongest valid observation, remain `Unsettled`, and never invoke or replay the admitted command |
 | outcome Query returns `RequiresReconfirmation` | append that exact observation, enter the terminal no-Receipt settlement, and never invoke the old command |

@@ -11,7 +11,6 @@ import {
   candidateTextsFromJournal,
   readJournalSnapshot,
   rebuildPendingProjection,
-  serverHasCandidateText,
 } from "./local-edit-journal.ts";
 import type { CandidateSelectionEdit, JournalAuthorEdit } from "./local-edit-journal.ts";
 import type {
@@ -219,20 +218,17 @@ function candidateKey(edit: CapturedEdit): string | undefined {
   return candidate === undefined ? undefined : targetKey(candidate.target);
 }
 
-/** The settlement of the latest Journal group for one Proposal operation. */
-async function candidateOutcome(workspace: EditorWorkspace, key: string)
-  : Promise<{ kind: "revised"; from: string; to: string } | { kind: "unknown" } | { kind: "unchanged" } | { kind: "other" }> {
+/** The Revisions of the latest Journal group for one Proposal operation, when that group revised the Proposal. */
+async function candidateRevision(workspace: EditorWorkspace, key: string): Promise<{ from: string; to: string } | undefined> {
   const groups = (await readJournalSnapshot(workspace)).groups.filter((group) => {
     const target = group.frozen_request_body.proposal_target;
     return target != null && targetKey(target) === key;
   });
   const group = groups.sort((left, right) =>
     left.covered_sequence_range.first - right.covered_sequence_range.first).at(-1);
-  if (group === undefined || group.settlement.kind === "unsettled") return { kind: "unknown" };
-  return group.settlement.kind === "zero_authority_receipt_settled" && group.settlement.effect.kind === "proposal_revised"
-    ? { kind: "revised", from: group.frozen_request_body.proposal_target!.revision_id,
-      to: group.settlement.effect.proposal_revision_id }
-    : { kind: serverHasCandidateText(group) ? "unchanged" : "other" };
+  return group?.settlement.kind === "zero_authority_receipt_settled" && group.settlement.effect.kind === "proposal_revised"
+    ? { from: group.frozen_request_body.proposal_target!.revision_id, to: group.settlement.effect.proposal_revision_id }
+    : undefined;
 }
 
 /** Tells if the page opens again for the last save (`hasStoppedSave`). */
@@ -490,13 +486,12 @@ export function createEditorSessionWritingController({
     if (projection.save_state === "saved" && pendingIntentCount === 0) submissionClosed = false;
     // Records that follow the settled group keep their undo group, so later input can continue their run.
     if (pendingIntentCount === 0) undoGroupId = undefined;
-    let refused = projection.save_state === "needs_attention";
     if (submittedCandidate !== undefined) {
       // Input during the request or an unknown outcome enters the Journal and follows the group.
-      const outcome = await candidateOutcome(workspace, submittedCandidate);
-      if (outcome.kind === "revised") revised(submittedCandidate, outcome);
-      refused ||= outcome.kind === "other";
+      const revision = await candidateRevision(workspace, submittedCandidate);
+      if (revision !== undefined) revised(submittedCandidate, revision);
     }
+    const refused = projection.save_state === "needs_attention";
     if (refused && onEarlierBase !== undefined && await opensAgain(workspace)) {
       earlierBase = true;
       attention = true;
@@ -731,7 +726,7 @@ export function createEditorSessionWritingController({
     pendingTarget = target;
     lastCompletedAt = completedAt;
     install(projection);
-    // After a reload, the first input after a refused save stops the editor again.
+    // After a load at a save that needs a reconfirmation, the first input stops the editor again.
     if (projection.save_state === "needs_attention") enterAttention();
     if (attention) return true;
     if (hardBoundary || unsubmitted() >= AUTHOR_EDIT_MAX_UNITS) await submitPending();
@@ -816,7 +811,7 @@ export function createEditorSessionWritingController({
   const flush = async (): Promise<boolean> =>
     await settleRecords() && (stopped || state.projection.save_state === "saved");
 
-  /** Resolves when the queue is empty, no request is in flight, and no save reads if its Chapter is there. */
+  /** Resolves when the queue is empty and no request is in flight. */
   const whenIdle = async (): Promise<void> => {
     if (undoAnswer !== undefined) await undoAnswer.wait;
     await Promise.resolve();

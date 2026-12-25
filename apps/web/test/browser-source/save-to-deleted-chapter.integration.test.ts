@@ -83,7 +83,7 @@ it.each([["has no answer", "Chapter B"], ["has the Chapter", "Chapter A"]])("goe
     else Object.assign(server, { editRefusal: "target_mismatch" }).undoElsewhere();
   }, undefined, { sessionBases: true });
   workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => page(workspace)).toEqual({ ...NEXT, title, kept: ["Base!"], reason: true });
+  await expect.poll(() => page(workspace)).toEqual({ ...NEXT, title, kept: ["Base!"], reason: false });
   Object.assign(workspace.server, { editRefusal: undefined }).refuse.delete(TREE);
   await goesOn(workspace, title, title === "Chapter A" ? "Base" : "Beta", ["Base!"]);
 });
