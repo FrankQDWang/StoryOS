@@ -220,7 +220,7 @@ it.each(["reject", "accept"] as const)("shows the candidate on each page from a 
     const pages = [...view.pages().slice(atClick), page(view.tab.host)];
     expect({ cards: pages.map((item) => item.cards), posts: fake.requests.filter((item) => item.startsWith("POST")) })
       .toEqual({ cards: pages.map(() => [ID]), posts: [] });
-  }, { props: (writing) => ({ writing: { ...writing, hasIncompleteInput: () => true } }) });
+  }, { props: (writing) => ({ writing: { ...writing, stopsDecision: () => true } }) });
 });
 
 it.each(["reject", "accept"] as const)("shows the candidate again with the refusal of a %s before its unsaved "

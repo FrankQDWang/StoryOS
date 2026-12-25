@@ -657,3 +657,34 @@ it("tries the list again at the return to the tab after a refusal, with no open 
   document.dispatchEvent(new Event("visibilitychange"));
   await expect.poll(() => [workspace.shown().editable, rows(), asksToStay()]).toEqual([false, [[TEXT, `${inTheJournal}xy`]], false]);
 }, 60_000);
+
+it.each(["accept", "reject"])("keeps the page and its input when a click of %s comes during a write that the Journal does not take, and the list does not take it either", async (control) => {
+  const workspace = await openPage(ONE, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, keepsOutcomes: true }); });
+  const writes = rowsFail(inMemoryRow);
+  const { add } = IDBObjectStore.prototype;
+  let pressed = false;
+  const spy = vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(function (this: IDBObjectStore, ...values) {
+    const request = add.apply(this, values);
+    this.transaction.abort();
+    if (!pressed) {
+      pressed = true;
+      press(control);
+    }
+    return request;
+  });
+  onTestFinished(() => { spy.mockRestore(); });
+  await userEvent.click(document.querySelectorAll("[data-manuscript-editor] > p")[2]!);
+  const from = workspace.server.requests.length;
+  await userEvent.keyboard("{End}!");
+  await expect.poll(() => [pressed, workspace.shown().editable, workspace.saveState(), asksToStay()]).toEqual([true, false, "needs_attention", true]);
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  const sent = () => workspace.server.requests.slice(from);
+  expect([workspace.shown().body, asksToStay(), rows(), sent().includes(`GET ${P}`), sent().some((item) => item.startsWith("POST"))])
+    .toEqual([expect.stringContaining("Third!"), true, [], false, false]);
+  // After the stop, the card has no button for a second click.
+  expect(document.querySelector("[data-proposal-accept], [data-proposal-reject]")).toBeNull();
+  spy.mockRestore();
+  writes();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => [rows(), asksToStay()]).toEqual([[[TEXT, "Third!"]], false]);
+}, 60_000);

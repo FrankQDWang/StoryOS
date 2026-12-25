@@ -147,10 +147,15 @@ export interface EditorSessionWritingController {
   /** The text of each candidate with input that waits in memory, by `proposal:operation`. */
   candidatesInMemory(): ShownText["candidates"];
   /**
-   * Writes the input that is only on the page into the recovery list, also after the close. False when the write failed:
-   * the page then still has the only copy.
+   * True while a decision must not start, because it can open the page again and the page is the one place of its input:
+   * a composition, input that waits for the Journal, or input that a stopped editor has at no other place.
    */
-  writeInputToList(): Promise<boolean>;
+  stopsDecision(): boolean;
+  /**
+   * Gives each input a place before the page goes, also after the close: the Journal, else the recovery list. An append
+   * in progress ends first. False when no place took it: the page then still has the only copy.
+   */
+  placeInput(): Promise<boolean>;
   /** Tries that write again after a stop that needs the author. */
   listAgain(): void;
   /** The wait for the answer of an Author Undo that the page already shows. `undefined` with none. */
@@ -492,6 +497,10 @@ export function createEditorSessionWritingController({
   };
   /** The page opens again and gives the input its place, so this editor part writes no row before that (ADR 0158). */
   const opensAgainWithInput = () => earlierBase || inputEnded;
+  const placeInput = async (): Promise<boolean> => {
+    for (let end: typeof queue | undefined; end !== queue;) await (end = queue);
+    return writeInputToList();
+  };
   const listAfterQueue = (): void => {
     queue = queue.then(async () => { if (!opensAgainWithInput()) await writeInputToList(); });
   };
@@ -973,6 +982,8 @@ export function createEditorSessionWritingController({
   };
 
   const hasIncompleteInput = () => composing || waits;
+  const stopsDecision = () => composing && state.projection.save_state !== "needs_attention"
+    || hasInputOnlyOnPage() && (waits || failed || attention);
   /**
    * The refusal for input that is not in the Journal. A caller waits for the end of that input and comes back, so an
    * editor that stopped or closed gives another reason (#2591).
@@ -1272,7 +1283,8 @@ export function createEditorSessionWritingController({
     hasInputOnlyOnPage,
     waitsForAnswer: () => nextRetryPause !== undefined,
     candidatesInMemory,
-    writeInputToList,
+    stopsDecision,
+    placeInput,
     listAgain() { if (failed || attention) listAfterQueue(); },
     undoAnswer: () => undoAnswer?.wait,
     undoInProgress: () => abandonUndo !== undefined && !undoShows,

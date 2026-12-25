@@ -773,7 +773,7 @@ function ProjectEditorView({
       keepChapter });
     // An open that did not take the text of the page leaves the input that is in no Journal to the recovery list. When
     // the list does not take it either, the page is its only place, so the page stays.
-    const placed = shownPlacedRef.current || next.kind === "chapter-kept" || writing === undefined || await writing.writeInputToList();
+    const placed = shownPlacedRef.current || next.kind === "chapter-kept" || writing === undefined || await writing.placeInput();
     if (next.kind === "chapter-kept" || !placed) {
       keptRef.current = shown;
       if (!placed) setSaveState("needs_attention");
@@ -1618,7 +1618,7 @@ function ProjectEditorView({
               if (limit?.aborted === true) return;
               // After a 撤回 with no answer the author can type, and the Journal can have no room for that input. Then the
               // list takes it before the page of the retry goes.
-              if (writing?.hasIncompleteInput() && !await writing.writeInputToList()) {
+              if (await writing?.placeInput() === false) {
                 throw new Error("The input is only on the page");
               }
               onReopened(next);
@@ -1741,8 +1741,7 @@ function ProjectEditorView({
         refreshKey={pending?.requires_local_reconfirmation === true ? pending : null}
         listWrites={listWrites}
         inputWritten={async () => {
-          await writing?.whenIdle();
-          if (await writing?.writeInputToList() === false) throw new Error("The input is only on the page");
+          if (await writing?.placeInput() === false) throw new Error("The input is only on the page");
         }}
         onContinue={async () => {
           const next = await openControlledProject({ baseUrl,
