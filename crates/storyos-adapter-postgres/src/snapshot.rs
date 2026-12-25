@@ -3,6 +3,8 @@ use storyos_application::{
     ProjectReadError, ProjectScope, SnapshotLookup, SnapshotReadError, SnapshotStore,
 };
 
+use tokio_postgres::types::ToSql;
+
 use super::*;
 
 pub(crate) async fn persist_canonical_snapshot(
@@ -11,26 +13,28 @@ pub(crate) async fn persist_canonical_snapshot(
     snapshot_id: &str,
     project_activity_position: u64,
 ) -> Result<(), tokio_postgres::Error> {
-    client
-        .execute(
+    let position = project_activity_position.to_string();
+    let project: [&(dyn ToSql + Sync); 2] =
+        [&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()];
+    let snapshot: [&(dyn ToSql + Sync); 4] = [project[0], project[1], &snapshot_id, &position];
+    // The statements go together. The first error in their order is the error of the one that failed.
+    let (generation, floor, inserted) = tokio::join!(
+        biased;
+        client.execute(
             "INSERT INTO storyos.replay_generations
                (owner_user_id, project_id, replay_generation)
              VALUES ($1::text::uuid, $2::text::uuid, 1)
              ON CONFLICT DO NOTHING",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await?;
-    client
-        .execute(
+            &project,
+        ),
+        client.execute(
             "INSERT INTO storyos.replay_floors
                (owner_user_id, project_id, replay_generation, floor_position)
              VALUES ($1::text::uuid, $2::text::uuid, 1, 0)
              ON CONFLICT DO NOTHING",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await?;
-    client
-        .query_one(
+            &project,
+        ),
+        client.query_one(
             "INSERT INTO storyos.project_snapshots
                (owner_user_id, project_id, snapshot_id, replay_generation,
                 project_activity_position, snapshot_kind, redaction_profile, schema_profile)
@@ -42,15 +46,12 @@ pub(crate) async fn persist_canonical_snapshot(
               ORDER BY generation.replay_generation DESC
               LIMIT 1
              RETURNING snapshot_id",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &snapshot_id,
-                &project_activity_position.to_string(),
-            ],
-        )
-        .await?;
-    Ok(())
+            &snapshot,
+        ),
+    );
+    generation?;
+    floor?;
+    inserted.map(|_| ())
 }
 
 pub(crate) async fn load_latest_canonical_snapshot(

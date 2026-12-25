@@ -197,13 +197,44 @@ fn fault_error(point: &'static str) -> AuthorEditError {
     AuthorEditError::Unavailable(Box::new(std::io::Error::other(point)))
 }
 
-async fn classify_author_edit(
+/// The facts of an Author Edit that need no answer about the head of its Chapter.
+struct AuthorEditReads {
+    proposals: super::author_edit_proposal::LoadedProposalHeads,
+    /// The Blocks of the expected Revision, in order. `None` for an edit that uses no Blocks.
+    expected_member_ids: Option<Vec<String>>,
+}
+
+/// Reads the facts of `command` together, in one trip to the database.
+async fn author_edit_reads(
     client: &crate::statement_cache::Client,
     command: &ApplyAuthorEditCommand,
-    current_revision_id: &str,
-    current_body: String,
-) -> Result<ClassifiedAuthorEdit, AuthorEditError> {
-    let uses_versioned_payload = command.author_edit_units.iter().any(|unit| {
+) -> Result<AuthorEditReads, AuthorEditError> {
+    let (proposals, expected_member_ids) = tokio::join!(
+        biased;
+        super::author_edit_proposal::load_chapter_proposal_heads(client, command),
+        async {
+            match uses_versioned_payload(command) {
+                true => crate::manuscript_block::load_revision_member_ids(
+                    client,
+                    command.project_scope.owner_user_id.as_ref(),
+                    command.project_scope.project_id.as_ref(),
+                    &command.chapter_id,
+                    &command.expected_authoritative_revision_id,
+                )
+                .await
+                .map(Some),
+                false => Ok(None),
+            }
+        },
+    );
+    Ok(AuthorEditReads {
+        proposals: proposals?,
+        expected_member_ids: expected_member_ids.map_err(author_edit_database_error)?,
+    })
+}
+
+pub(super) fn uses_versioned_payload(command: &ApplyAuthorEditCommand) -> bool {
+    command.author_edit_units.iter().any(|unit| {
         unit.normalized_primitives.iter().any(|primitive| {
             matches!(
                 primitive,
@@ -215,8 +246,29 @@ async fn classify_author_edit(
                     | AuthorEditPrimitive::SetFirstLine { .. }
             )
         })
-    });
-    let loaded = super::author_edit_proposal::load_chapter_proposal_heads(client, command).await?;
+    })
+}
+
+async fn classify_author_edit(
+    client: &crate::statement_cache::Client,
+    command: &ApplyAuthorEditCommand,
+    current_revision_id: &str,
+    current_body: String,
+    reads: Option<AuthorEditReads>,
+) -> Result<ClassifiedAuthorEdit, AuthorEditError> {
+    let uses_versioned_payload = uses_versioned_payload(command);
+    // The reads with the head failed, so each fact has its own read at the place where it is used.
+    let AuthorEditReads {
+        proposals: loaded,
+        expected_member_ids,
+    } = match reads {
+        Some(reads) => reads,
+        None => AuthorEditReads {
+            proposals: super::author_edit_proposal::load_chapter_proposal_heads(client, command)
+                .await?,
+            expected_member_ids: None,
+        },
+    };
     let current_ownership = loaded.ownership.clone();
     if !uses_versioned_payload
         && loaded.context.is_none()
@@ -265,16 +317,24 @@ async fn classify_author_edit(
             candidate_text,
         });
     }
-    let blocks = crate::manuscript_block::load_or_upgrade_blocks(
-        client,
-        command.project_scope.owner_user_id.as_ref(),
-        command.project_scope.project_id.as_ref(),
-        &command.chapter_id,
-        current_revision_id,
-        &current_body,
-    )
-    .await
-    .map_err(author_edit_database_error)?;
+    let expected_blocks = expected_member_ids
+        .filter(|_| current_revision_id == command.expected_authoritative_revision_id)
+        .map(|ids| crate::manuscript_block::blocks_from_stored_payload(&current_body, &ids))
+        .filter(|blocks| !blocks.is_empty());
+    // Another head, or an earlier Revision with no Blocks, has its own read.
+    let blocks = match expected_blocks {
+        Some(blocks) => blocks,
+        None => crate::manuscript_block::load_or_upgrade_blocks(
+            client,
+            command.project_scope.owner_user_id.as_ref(),
+            command.project_scope.project_id.as_ref(),
+            &command.chapter_id,
+            current_revision_id,
+            &current_body,
+        )
+        .await
+        .map_err(author_edit_database_error)?,
+    };
     let edit = ApplyVersionedAuthorEdit {
         chapter_id: command.chapter_id.clone(),
         current_authoritative_revision_id: current_revision_id.to_owned(),

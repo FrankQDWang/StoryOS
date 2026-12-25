@@ -153,8 +153,14 @@ async fn settle_admitted_steps<C: AdmittedCommand>(
     let transaction = begin_command_transaction(store, envelope).await?;
     let client = &transaction.client;
     let settled = async {
-        let project = read_project(client, envelope, ProjectRead::Unlocked).await?;
-        match admitted_state(client, envelope).await? {
+        // The reads go together. A missing Project comes before the state of the Admission.
+        let (project, state) = tokio::join!(
+            biased;
+            read_project(client, envelope, ProjectRead::Unlocked),
+            admitted_state(client, envelope),
+        );
+        let project = project?;
+        match state? {
             AdmittedState::Open => {}
             AdmittedState::Settled { receipt_id } => return Ok(Err(receipt_id)),
             AdmittedState::Refused(refusal) => return Err(C::admitted_refusal(refusal)),

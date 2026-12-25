@@ -131,12 +131,12 @@ async fn several_ordered_blocks_persist_complete_payload_and_member_rows() {
     let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL")
         .expect("run through scripts/verify-project-scope.sh");
     let (runtime, connection) = tokio_postgres::connect(&runtime_url, NoTls).await.unwrap();
-    let mut runtime = crate::statement_cache::Client::new(runtime);
+    let transaction = crate::statement_cache::Client::new(runtime);
     tokio::spawn(async move { connection.await.unwrap() });
-    let transaction = runtime.transaction().await.unwrap();
     transaction
         .batch_execute(
-            "SET LOCAL storyos.owner_user_id = '018f0000-0000-7001-8000-000000000001';
+            "BEGIN;
+             SET LOCAL storyos.owner_user_id = '018f0000-0000-7001-8000-000000000001';
              SET LOCAL storyos.project_id = '018f0000-0000-7001-8000-000000000002';",
         )
         .await
@@ -246,7 +246,7 @@ async fn several_ordered_blocks_persist_complete_payload_and_member_rows() {
             },
         ]
     );
-    transaction.rollback().await.unwrap();
+    transaction.batch_execute("ROLLBACK").await.unwrap();
 }
 
 /// Stored payloads of before ADR 0126: each reads with no first line and writes back to the same
