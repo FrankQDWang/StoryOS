@@ -58,6 +58,16 @@ it("keeps the input after a full Journal in memory, stops after 240 more, and go
   const body = `Base${letters(0, LIMIT + 241)}`;
   await expect.poll(() => page(workspace)).toEqual([body, false, "needs_attention", INPUT_BOUND_STOP_MESSAGE, true, ""]);
   expect(await records(workspace)).toBe(LIMIT);
+  // The first save has its answer, and the Journal has no room yet. The sentence stays with the stop.
+  const { server } = workspace;
+  server.hold(AUTHOR_EDITS);
+  server.refuse.delete(CHALLENGE);
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS), { timeout: 5_000 }).toBe(true);
+  server.release(AUTHOR_EDITS);
+  server.hold(AUTHOR_EDITS);
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS), { timeout: 5_000 }).toBe(true);
+  expect([server.texts[CHAPTER]!.body, ...page(workspace)]).toEqual(["Basea", body, false, "needs_attention", INPUT_BOUND_STOP_MESSAGE, true, ""]);
+  server.release(AUTHOR_EDITS);
   // No letter is lost, and the author types on.
   await saves(workspace, body);
   await type(workspace, "!");

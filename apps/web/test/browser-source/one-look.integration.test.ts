@@ -144,7 +144,7 @@ it("keeps the sentence above the manuscript at the left edge of the text, and th
   panel.style.width = "";
 
   expect({ shown, narrow, smallest }).toEqual({ shown: { moved: 0, left: 0, above: true, size: "12px", colour: MUTED },
-    narrow: { moved: 0, lines: 3, above: true }, smallest: { moved: 0, lines: 3, above: true } });
+    narrow: { moved: 0, lines: 2, above: true }, smallest: { moved: 0, lines: 2, above: true } });
 });
 
 it("uses the one soft edge on the tree, a menu, a card, and the lines card, and their scroll does not move the page",

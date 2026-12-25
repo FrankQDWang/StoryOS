@@ -123,6 +123,9 @@ it("takes input while the Activity read after a save gets no answer, and reads a
   await type(workspace, "a");
   await expect.poll(() => page(workspace)).toEqual(["Basea", true, "saved", ""]);
   await expect.poll(() => reads() - before, { timeout: 5_000 }).toBe(3);
+  // The pauses grow as those of a save: the next read comes one second after the third one.
+  await new Promise((resolve) => { setTimeout(resolve, 600); });
+  expect(reads() - before).toBe(3);
   expect([workspace.shown().editable, workspace.activity()]).toEqual([true, ""]);
   server.refuse.delete(ACTIVITY);
   const answered = () => server.answered.filter((request) => request === ACTIVITY).length;

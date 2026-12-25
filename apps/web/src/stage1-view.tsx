@@ -252,7 +252,7 @@ const EDIT_LIMIT_MESSAGES: Readonly<Record<EditLimit, string>> = {
 const EDIT_LIMIT_SENTENCES: readonly string[] = Object.values(EDIT_LIMIT_MESSAGES);
 
 export const INPUT_BOUND_STOP_MESSAGE =
-  "等待保存时输入过多，编辑器已停止输入。已写入本机的输入会在刷新页面后继续保存，最后几次输入可能没有保存。请先复制需要保留的文字，再刷新页面。";
+  "等待保存时输入过多，编辑器暂停输入。保存恢复后会自动继续，请不要刷新页面。";
 
 const AUTHOR_UNDO_LATER_CHAPTER = "无法撤销：最近的修改在";
 const chapterName = (tree: GetManuscriptTreeResponse | undefined, chapterId: string): string | undefined =>

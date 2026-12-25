@@ -15,7 +15,7 @@ import { OPERATION, PROPOSAL, T0, candidateTyped, openWaitEditor, typed } from "
  * An editor whose Challenge gets no answer while `lost` is true, or HTTP 429 while `limited` is true. The author waits
  * one second before each input, or the time of `after`. The input goes into the Chapter, or into a candidate.
  */
-async function openLostEditor(options: Partial<Parameters<typeof openWaitEditor>[0]> = {}, candidate = false) {
+async function openLostEditor(options: Partial<Parameters<typeof openWaitEditor>[0]> = {}, candidate = false, waits429 = false) {
   const network = { lost: true, limited: false };
   let time = T0;
   let pause = 1_000;
@@ -45,8 +45,10 @@ async function openLostEditor(options: Partial<Parameters<typeof openWaitEditor>
     /** Runs the one timer that waits, and gives its pause. */
     async next() {
       await editor.writing.whenIdle();
-      expect(live().length).toBe(1);
-      const timer = live()[0]!;
+      // During the wait of a 429, input has its own timer, which comes first and sends nothing.
+      const [timer, ...others] = live().sort((left, right) => left.timeout - right.timeout);
+      expect(others.length).toBeLessThanOrEqual(waits429 ? 1 : 0);
+      if (timer === undefined) throw new Error("no timer waits");
       timer.cleared = true;
       timer.callback();
       await editor.writing.whenIdle();
@@ -61,7 +63,7 @@ const pauses = async (editor: LostEditor, count: number) => {
 };
 /** With the network, saves all input, and gives the count of the inputs in each save. */
 async function saves(editor: LostEditor) {
-  editor.network.lost = false;
+  Object.assign(editor.network, { lost: false, limited: false });
   await expect.poll(async () => {
     await editor.next();
     return editor.writing.snapshot().projection.save_state;
@@ -219,6 +221,25 @@ it.each(Object.keys(ORDERS).flatMap((name) => ["the Chapter", "a candidate"].map
   }
 }, 60_000);
 
+// The orders with no save between their inputs.
+it.each(Object.keys(ORDERS).filter((name) => !name.includes("save")))("gives each save its inputs during the wait of HTTP 429 for %s", async (name) => {
+  const editor = await openLostEditor({}, false, true);
+  try {
+    const [act, units] = ORDERS[name]!;
+    Object.assign(editor.network, { lost: false, limited: true });
+    editor.type("a");
+    await editor.next();
+    expect(editor.live().map((timer) => timer.timeout)).toEqual([7_000]);
+    await act(editor);
+    await editor.writing.whenIdle();
+    expect([editor.challengeKeys.length, (await readJournalSnapshot(editor.workspace)).records.length])
+      .toEqual([1, units.reduce((sum, count) => sum + count)]);
+    expect(await saves(editor)).toEqual(units);
+  } finally {
+    await editor.close();
+  }
+}, 60_000);
+
 it("starts again at the short pause after HTTP 429, which is an answer", async () => {
   const editor = await openLostEditor();
   try {
@@ -279,6 +300,7 @@ it("records each send of the stored request with its first attempt and its end",
   try {
     editor.release();
     await editor.writing.whenIdle();
+    expect((await attempts(editor)).at(-1)!.outcome).toMatchObject({ kind: "delivery_unknown", evidence: "connection_lost" });
     // A page that closes during a send leaves the attempt with no end.
     const open = { ...(await attempts(editor)).at(-1), outcome: { kind: "in_flight" } };
     await requestResult(editor.workspace.database.transaction("transport_attempts", "readwrite")
