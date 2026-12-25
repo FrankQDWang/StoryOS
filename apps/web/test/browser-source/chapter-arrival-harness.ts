@@ -1135,7 +1135,18 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     return root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
   };
   await expect.poll(() => root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_C}"]`)).not.toBeNull();
-  await expect.poll(() => manuscriptIsEditable(manuscriptEditor(root, window))).toBe(editable);
+  const saveState = () => root.querySelector("[data-save-state]")?.getAttribute("data-save-state");
+  const failure = () => root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure");
+  await expect.poll(() => {
+    const now = manuscriptIsEditable(manuscriptEditor(root, window));
+    if (now === editable) return now;
+    // The failure of the test tells why the editor stopped: an editor that did not open has only the error of its open.
+    const opened = loaded.state.kind === "project-ready" ? loaded.state.editor : undefined;
+    const error = opened?.kind === "editor-read-only-recovery" ? opened.error : undefined;
+    // A `DOMException`, for example of the Journal, has no stack.
+    return { editable: now, save: saveState(), failure: failure(), editor: opened?.kind, error: String(error),
+      status: (error as { status?: number } | undefined)?.status, stack: (error as Error | undefined)?.stack };
+  }).toBe(editable);
   const editor = () => manuscriptEditor(root, window);
   const shown = () => ({ title: root.querySelector(".editor-panel h2")?.textContent, body: manuscriptBody(editor()),
     editable: manuscriptIsEditable(editor()), alert: root.querySelector('.editor-panel [role="alert"]')?.textContent });
@@ -1206,10 +1217,8 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
       text: element.querySelector("[data-arrival-notice-text]")?.textContent,
       underTitle: element.previousElementSibling?.matches(".editor-panel h2") === true };
   };
-  const saveState = () => root.querySelector("[data-save-state]")?.getAttribute("data-save-state");
   /** The sentence of the Activity status. */
   const activity = () => root.querySelector("[data-activity-resync]")?.textContent;
-  const failure = () => root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure");
   /** The text of the save state in the footer of the editor. */
   const footer = () => root.querySelector("[data-save-state]")?.textContent;
   /** The text of each notice, in order. */
