@@ -508,6 +508,12 @@ it.each([["accept", 0], ["accept", 300], ["reject", 0], ["reject", 300]])("keeps
   await new Promise((resolve) => { setTimeout(resolve, 300); });
   expect([cardText(), workspace.shown().editable, asksToStay(), rows(), reads()])
     .toEqual([`First new.${letters(0, LIMIT + 3)}`, true, true, [], before]);
+  // After the save, the same button does its work with no load.
+  workspace.server.refuse.delete(CHALLENGE);
+  await expect.poll(() => [workspace.saveState(), asksToStay()], { timeout: 10_000 }).toEqual(["saved", false]);
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => [cardText(), workspace.server.texts[CHAPTER]!.body.split("\n")[0], workspace.shown().editable], { timeout: 10_000 })
+    .toEqual([undefined, control === "accept" ? `First new.${letters(0, LIMIT + 3)}` : "Base", true]);
 }, 60_000);
 
 it.each(["accept", "reject"])("waits for the save of a letter when a click of %s comes during its write into the Journal", async (control) => {
