@@ -294,6 +294,6 @@ export function RunWorkList({ run, processing = false, context, answers, input, 
       : <ChangeLine key={changeKey} texts={changes} paceKey={`${run.run_id} ${changeKey}`} group={run.run_id} />}
     {processingLine ? <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} /></p> : null}
     {opened === undefined || !subrunShown || context === undefined ? null
-      : <SubrunDrawer context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}
+      : <SubrunDrawer key={opened.subrunId} context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}
   </div>;
 }

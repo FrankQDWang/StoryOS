@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
@@ -126,8 +127,11 @@ function fakeServer(chapters: string[]) {
         receipt: { ...setCurrentChapterFixture.receipt, expected_heads: [REVISIONS[current]!],
           prior_heads: [REVISIONS[current]!], resulting_heads: [REVISIONS[current]!] } });
     }
+    // A failed assistance read goes again, so the Server answers that the assistant is unavailable.
+    if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope,
+      assistance: { ...assistanceFixture.assistance, availability: "unavailable" } });
     // The test is not about these panels, and a refused switch gets the same problem.
-    const notFound = [`${P}/manuscript/statistics`, `${P}/assistance`, `${P}/skills`,
+    const notFound = [`${P}/manuscript/statistics`, `${P}/skills`,
       ...[CHAPTER, ...chapters].map((id) => `${P}/chapters/${id}/open-proposals`)].map((route) => `GET ${route}`);
     if (notFound.includes(name) || name === CURRENT_CHAPTER) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);

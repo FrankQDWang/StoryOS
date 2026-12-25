@@ -526,6 +526,21 @@ it.each(rows)("shows the applied sentence at the click for %s, and then the sent
       leave: !unchanged && sentence !== SENTENCE.applied, puts: 1 });
 });
 
+// Issue 2623: the sentence is about the saved text only. The sentence of a save that did not apply says what to do with
+// the text, so it stays during the edit.
+it.each(rows.filter(([name]) => ["authoritative_applied", "instruction_over_item_limit"].includes(name)))(
+  "ends only the applied sentence at the next input after %s", async (name, text, answer, sentence) => {
+    const server = fakeServer([answer]);
+    await settingsPage(server.fetchImpl);
+    type(text);
+    click("[data-project-instruction-save]");
+    await answered();
+    await expect.poll(outcome).toBe(sentence);
+    type("Next rule.");
+    await expect.poll(leavePrompt).toBe(true);
+    expect([outcome(), field()?.value]).toEqual([name === "authoritative_applied" ? undefined : sentence, "Next rule."]);
+  });
+
 it("keeps the new revision after a save and sends the same idempotency key after a lost response", async () => {
   let answerFirst: (response: Response) => void = () => {};
   const server = fakeServer([new Promise<Response>((resolve) => { answerFirst = resolve; }),

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { getProjectAssistance, listSkills } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -41,7 +41,7 @@ import { clearDraftReferences, setRunReferences } from "./selection-reference-dr
 import { refusedWith } from "./refused-command.ts";
 import { keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
 import { shownSkillName } from "./skill-selection.ts";
-import type { ProjectReads } from "./project-reads.ts";
+import { readFirstAssistance, type ProjectReads } from "./project-reads.ts";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { ClockSymbol, MoveDownSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
@@ -198,8 +198,9 @@ export function WritingAssistantPanel({
   openedProposal.current = onOpenedProposal;
   // The reads after a refused send, with the context of this render. `readAssistance` is below.
   const refusedSend = useRef<(error: unknown, cause: "skills" | "command") => Promise<void>>(async () => {});
-  // The request record of the Project and each check of its answers (one instance for each open Project).
-  const requests = useMemo(() => context === undefined ? undefined : createAssistantRequestRecord({
+  // The request record of the Project and each check of its answers (one instance for each open Project). The panel has
+  // a key of its Project.
+  const [requests] = useState(() => context === undefined ? undefined : createAssistantRequestRecord({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
     timers: PAGE_TIMERS, challengeTimers, page: globalThis, onAnswer: answers.give,
     onOpenedProposal: (locator, state) => openedProposal.current?.(locator, state),
@@ -212,7 +213,7 @@ export function WritingAssistantPanel({
     clearDraft: (keys) => clearDraftReferences(context.scope, keys),
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
-  }), [context?.scope.owner_user_id, context?.scope.project_id]);
+  }));
   const { reference, shownSend, run, textGrew, answer, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
     branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
@@ -360,14 +361,9 @@ export function WritingAssistantPanel({
     reads.length = 0;
   };
   useEffect(() => {
-    setModel(undefined);
-    if (context === undefined) {
-      setAvailability("unavailable");
-      return;
-    }
-    setKeptEffort(readKeptEffort(context.scope));
+    if (context === undefined) return;
     const read = startRead();
-    void (context.reads?.take("assistance") ?? getProjectAssistance({
+    void (context.reads?.take("assistance") ?? readFirstAssistance({
       baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
       projectId: context.scope.project_id,
     })).then((response) => {
@@ -395,7 +391,7 @@ export function WritingAssistantPanel({
   // The follow of the stored record starts after the assistance read and the Skills read.
   useEffect(() => {
     requests?.start();
-    return () => requests?.close();
+    return () => { requests?.close(); };
   }, [requests]);
 
   const terminal = run !== undefined && settledRun(run);
@@ -731,7 +727,7 @@ export function WritingAssistantPanel({
           }}
           onSend={submit} onHold={hold} onRunControl={(runId?: string) => requests?.runControl(runId) ?? NO_RUN_CONTROL}
           onControlHeld={(held) => requests?.holdControl(held)}
-          onReveal={onReveal}
+          onReveal={onReveal} onLeave={() => requests?.close() === true}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
             // reply or after it: the panel shows it now when its bubble is in the work, else when the bubble comes.
