@@ -123,11 +123,11 @@ The three tiers of the `Makefile`:
 Each tier prints one line at the end:
 
 ```text
-Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result=PASS time=<UTC time> duration=<seconds>s area=crates:2,web:14 base=<SHA> central=3 second-run=<test file>
+Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result=PASS time=<UTC time> duration=<seconds>s area=crates:2,focused:30,changed:4,named:1 base=<SHA> second-run=<test file>
 ```
 
-- `area` counts the crates, Web test files, and tool tests that the change since `base` selected. `area=whole` is a change that the rule cannot place: each test ran.
-- `central` counts the changed files that more than 10 Web test files reach. They select no test file, so name the test files that prove their change: `make check TESTS="test/browser-source/<file>"`.
+- `area` counts what the change since `base` selected: the crates, the focused Web test files, the changed ones, the named ones, and the tool tests. `web:NO-TEST` is a Web product change that no test in the run reaches. `area=whole` is a change that the rule cannot place: each test ran.
+- A flow test opens the whole page or needs the packaged Server. It runs only when its file changed or when you name it. The executor names the flow tests of its area, `make check TESTS="test/browser-source/<file>"`, and the pull request body lists them.
 - `second-run` names each test file that failed and then ran alone one more time. A file that fails two times fails the check.
 
 - A line with `tree=DIRTY` is not evidence.

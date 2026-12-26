@@ -489,15 +489,19 @@ def changed_lanes(root, base, more_tests, final_checks):
     import check_area
 
     area = check_area.changed_area(root, base, more_tests)
-    for title, files in (("crates", area.crates), ("Web test files", area.web), ("tool tests", area.tools),
-                         ("central files, which select no test file", area.central),
-                         ("files that no rule places, so all lanes run", area.unplaced)):
+    for title, files in (("crates", area.crates), ("focused Web test files", area.focused),
+                         ("changed Web test files", area.changed), ("named Web test files", area.named),
+                         ("tool tests", area.tools), ("files that no rule places, so each test runs", area.unplaced)):
         if files:
             print(f"check-lanes: {len(files)} {title}: {', '.join(sorted(files))}", flush=True)
-    parts = [f"{name}:{len(files)}" for name, files in (("crates", area.crates), ("web", area.web),
-                                                       ("tools", area.tools)) if files]
+    parts = [f"{name}:{len(files)}" for name, files in (
+        ("crates", area.crates), ("focused", area.focused), ("changed", area.changed), ("named", area.named),
+        ("tools", area.tools)) if files]
+    if area.web_product and not area.web:
+        print("check-lanes: a product file of the Web Client changed, and no Web test file is selected", flush=True)
+        parts.append("web:NO-TEST")
     text = "whole" if area.unplaced else ",".join(parts) or "none"
-    write_evidence(root, f" area={text} base={area.base[:12]}" + (f" central={len(area.central)}" if area.central else ""))
+    write_evidence(root, f" area={text} base={area.base[:12]}")
     return whole_lanes(root, final_checks) if area.unplaced else area_lanes(root, area, final_checks)
 
 

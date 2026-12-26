@@ -11,20 +11,27 @@ from unittest import mock
 import check_area
 
 ROOT = Path(__file__).resolve().parent.parent
-MANY = [f"apps/web/test/browser-source/many-{index:02}.test.ts" for index in range(check_area.CENTRAL_LIMIT + 1)]
 MENU = "apps/web/test/browser-source/menu.test.ts"
+FLOW = "apps/web/test/browser-source/flow.test.ts"
+HTTP = "apps/web/test/node-postgresql/http.test.ts"
+JOURNEY = "apps/web/test/browser-exact-dist/journey.test.ts"
+FAST = "apps/web/test/node-contract/fast.test.ts"
+PAGE = check_area.PAGE_ROOT
 FILES = {
     "crates/core/src/lib.rs": "", "crates/store/src/lib.rs": 'include_str!("../../../docs/read.md");',
     "crates/server/src/lib.rs": 'join("../../skills")', "crates/tool/src/main.rs": "", "crates/server/AGENTS.md": "",
-    "apps/web/src/menu.ts": "", "apps/web/src/page.ts": "// docs/comment.md", "apps/web/src/menu.css": "",
+    "apps/web/src/menu.ts": "", PAGE: "// docs/comment.md", "apps/web/src/menu.css": "",
     "apps/web/src/all.css": '@import "./base.css";', "apps/web/src/base.css": "", "apps/web/src/main.ts": "",
     "apps/web/index.html": '<script src="./src/main.ts">', "apps/web/test/support/commands.ts": "",
-    "apps/web/vitest.config.ts": "// index.html", MENU: "/src/menu.css", **{file: "/src/all.css" for file in MANY},
+    "apps/web/vitest.config.ts": "// index.html", MENU: "/src/menu.css /src/all.css", FLOW: "", HTTP: "",
+    JOURNEY: "", FAST: "",
     "docs/read.md": "", "docs/comment.md": "", "skills/one/SKILL.md": "", "pnpm-lock.yaml": "", "Cargo.lock": "",
     "scripts/guard.py": "", "scripts/guard-tests.py": '"scripts/guard.py"', "scripts/drill.sh": "",
-    "scripts/run.sh": "sh drill.sh", "scripts/alone.sh": "",
+    "scripts/run.sh": "sh drill.sh", "Makefile": "sh scripts/run.sh", "scripts/alone.sh": "",
+    "scripts/part.sh": "", "scripts/person.sh": "sh part.sh",
 }
-GRAPH = {"tests": {MENU: ["apps/web/src/menu.ts"], **{file: ["apps/web/src/page.ts"] for file in MANY}},
+GRAPH = {"tests": {MENU: ["apps/web/src/menu.ts"], FLOW: [PAGE, "apps/web/src/menu.ts"], HTTP: ["apps/web/src/menu.ts"],
+                   JOURNEY: ["apps/web/src/menu.ts"], FAST: ["apps/web/src/menu.ts"]},
          "config": ["apps/web/vitest.config.ts", "apps/web/test/support/commands.ts"]}
 
 
@@ -56,47 +63,51 @@ class SelectTests(unittest.TestCase):
             return check_area.select(self.root, check_area.Area(), list(paths), more)
 
     def test_each_changed_file_selects_its_tests(self):
-        crates, web, tools, whole = {"core", "store", "server", "tool"}, set(), set(), []
+        crates, none, whole = {"core", "store", "server", "tool"}, set(), []
+        # The crates, the focused Web tests, the changed Web tests, the tool tests, and the files with no place.
         cases = {
             # A Web test file runs alone, with no Rust test. A Rust file runs no Web test.
-            (MENU,): (web, {MENU}, tools, whole),
-            ("crates/store/src/lib.rs",): ({"store", "server"}, web, tools, whole),
-            ("crates/core/src/lib.rs",): (crates, web, tools, whole),
-            ("crates/tool/src/main.rs",): ({"tool"}, web, tools, whole),
-            ("Cargo.lock",): (crates, web, tools, whole),
+            (MENU,): (none, none, {MENU}, none, whole),
+            (FLOW, HTTP, JOURNEY): (none, none, {FLOW, HTTP, JOURNEY}, none, whole),
+            ("crates/store/src/lib.rs",): ({"store", "server"}, none, none, none, whole),
+            ("crates/core/src/lib.rs",): (crates, none, none, none, whole),
+            ("crates/tool/src/main.rs",): ({"tool"}, none, none, none, whole),
+            ("Cargo.lock",): (crates, none, none, none, whole),
             # A crate reads a file or a directory outside its own directory.
-            ("docs/read.md",): ({"store", "server"}, web, tools, whole),
-            ("skills/one/SKILL.md",): ({"server"}, web, tools, whole),
+            ("docs/read.md",): ({"store", "server"}, none, none, none, whole),
+            ("skills/one/SKILL.md",): ({"server"}, none, none, none, whole),
             # A comment does not read a document.
-            ("docs/comment.md", "crates/server/AGENTS.md"): (set(), web, tools, whole),
-            ("apps/web/src/menu.ts",): (set(), {MENU}, tools, whole),
-            ("apps/web/src/menu.css",): (set(), {MENU}, tools, whole),
-            ("scripts/guard.py",): (set(), web, {"scripts/guard-tests.py"}, whole),
-            ("scripts/guard-tests.py",): (set(), web, {"scripts/guard-tests.py"}, whole),
+            ("docs/comment.md", "crates/server/AGENTS.md"): (none, none, none, none, whole),
+            # Five test files reach this module, and only one of them is focused.
+            ("apps/web/src/menu.ts",): (none, {MENU}, none, none, whole),
+            ("apps/web/src/menu.ts", MENU): (none, none, {MENU}, none, whole),
+            ("apps/web/src/menu.css",): (none, {MENU}, none, none, whole),
+            # The test names the style sheet that imports this one.
+            ("apps/web/src/base.css",): (none, {MENU}, none, none, whole),
+            ("apps/web/test/support/commands.ts",): (none, {MENU}, none, none, whole),
+            ("scripts/guard.py",): (none, none, none, {"scripts/guard-tests.py"}, whole),
+            ("scripts/guard-tests.py",): (none, none, none, {"scripts/guard-tests.py"}, whole),
             # A deleted file has no test, and the files that used it are also in the change.
-            ("apps/web/src/deleted.ts", "scripts/deleted-tests.py"): (set(), web, tools, whole),
-            # Code names the file, but no test does: the whole check runs.
-            ("scripts/drill.sh",): (set(), web, tools, ["scripts/drill.sh"]),
-            ("apps/web/src/main.ts",): (set(), web, tools, ["apps/web/src/main.ts"]),
-            ("pnpm-lock.yaml",): (set(), web, tools, ["pnpm-lock.yaml"]),
-            # Nothing names the file, so no check reads it.
-            ("scripts/alone.sh",): (set(), web, tools, whole),
+            ("apps/web/test/support/deleted.ts", "scripts/deleted-tests.py"): (none, none, none, none, whole),
+            # Code names the file, but no test does: each test runs.
+            ("scripts/drill.sh",): (none, none, none, none, ["scripts/drill.sh"]),
+            ("apps/web/vitest.config.ts",): (none, {MENU}, none, none, ["apps/web/vitest.config.ts"]),
+            ("pnpm-lock.yaml",): (none, none, none, none, ["pnpm-lock.yaml"]),
+            # No check reads the file: nothing names it, or only a script that a person starts names it.
+            ("scripts/alone.sh", "scripts/part.sh"): (none, none, none, none, whole),
         }
         for paths, expected in cases.items():
             with self.subTest(paths):
                 area = self.select(*paths)
-                self.assertEqual((area.crates, area.web, area.tools, area.unplaced, area.central), (*expected, []))
+                self.assertEqual((area.crates, area.focused, area.changed, area.tools, area.unplaced), expected)
 
-    def test_a_central_file_selects_tests_only_when_the_change_selects_none(self):
-        for path, reached in (("apps/web/src/page.ts", {*MANY}), ("apps/web/src/base.css", {*MANY}),
-                              ("apps/web/test/support/commands.ts", {MENU, *MANY})):
-            with self.subTest(path):
-                alone, beside = self.select(path), self.select(path, MANY[0])
-                self.assertEqual((alone.central, alone.web), ([path], reached))
-                self.assertEqual((beside.central, beside.web), ([path], {MANY[0]}))
+    def test_a_product_file_that_only_flow_tests_reach_selects_no_test(self):
+        area = self.select(PAGE)
+        self.assertEqual((area.web, area.web_product, area.unplaced), (set(), True, []))
 
-    def test_the_caller_adds_web_test_files(self):
-        self.assertEqual(self.select("apps/web/src/page.ts", more=["test/browser-source/menu.test.ts"]).web, {MENU})
+    def test_the_caller_names_web_test_files(self):
+        area = self.select(PAGE, more=["test/browser-source/flow.test.ts", HTTP])
+        self.assertEqual((area.named, area.web), ({FLOW, HTTP}, {FLOW, HTTP}))
         with self.assertRaisesRegex(ValueError, "test/absent.test.ts is not a Web test file"):
             self.select(more=["test/absent.test.ts"])
 
@@ -105,7 +116,7 @@ class RepositoryTests(unittest.TestCase):
     def test_vitest_gives_the_files_that_a_test_file_imports(self):
         graph = json.loads(check_area.output(ROOT, "node", "scripts/web-test-graph.mjs"))
         # The test imports the harness, and the harness imports the page.
-        self.assertIn("apps/web/src/stage1-view.tsx",
+        self.assertIn(PAGE,
                       graph["tests"]["apps/web/test/browser-source/chapter-arrival.integration.test.ts"])
         self.assertIn("apps/web/test/support/browser-commands.ts", graph["config"])
 
