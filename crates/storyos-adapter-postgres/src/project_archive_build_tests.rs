@@ -1,9 +1,7 @@
 use storyos_application::{
-    ApplyAuthorEditOutcome, ApplyAuthorEditReconfirmationReason, EditorClientBinding,
-    EditorSessionId, IssueProjectCommandChallenge, OpenEditorSession, ProjectId, ProjectScope,
-    RequiresReconfirmationApplyAuthorEdit, ResolveApplyAuthorEditOutcome, UserId,
-    VerifiedExportArchive, claim_next_archive_export, complete_archive_export,
-    create_editor_session, get_apply_author_edit_outcome, get_verified_export_archive,
+    EditorClientBinding, EditorSessionId, IssueProjectCommandChallenge, OpenEditorSession,
+    ProjectId, ProjectScope, UserId, VerifiedExportArchive, claim_next_archive_export,
+    complete_archive_export, create_editor_session, get_verified_export_archive,
     issue_project_command_challenge,
 };
 use storyos_contracts::CommandKind;
@@ -11,8 +9,10 @@ use storyos_core::{PROJECT_EXPORT_TABLES, project_export_table_path};
 use tokio_postgres::NoTls;
 
 use crate::PostgresProjectReader;
-use crate::author_edit::AuthorEditFault;
-use crate::shared_tests::author_edit::{AUTHOR_EDIT_TEST_LOCK, author_command, binding};
+use crate::shared_tests::author_edit::{
+    AUTHOR_EDIT_TEST_LOCK, author_command, bind_canonical_payload, binding,
+};
+use crate::shared_tests::command_sequence_support::run_without_foreign_keys;
 use crate::shared_tests::project_archive_build::{export_command, zip_store_files};
 
 const USER: &str = "018f0000-0000-7001-8000-000000000001";
@@ -109,65 +109,38 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
     )
     .await
     .unwrap();
-    let command = author_command(
+    let mut command = author_command(
         &scope,
         editor_session_id,
         "018f0000-0000-7001-8000-000000000884",
-        "sha256:cut-export-reconfirm",
         "88",
     );
-    issue_project_command_challenge(
-        &store,
-        &IssueProjectCommandChallenge {
-            binding: command.challenge_binding.clone(),
-            nonce: "nonce-88".to_owned(),
-            nonce_digest: command.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
-    store
-        .apply_author_edit_with_fault(&command, AuthorEditFault::AfterAdmissionBeforeCore)
-        .await
-        .expect_err("the reconfirmation cut must stop before Core");
+    // The save has a conflict, so it writes only its Admission and its Receipt.
+    command.expected_proposal_head_revision_ids = vec![uuid::Uuid::now_v7().to_string()];
+    command.observed_ownership_partition = "mixed".to_owned();
+    bind_canonical_payload(&mut command);
+    store.apply_author_edit(&command).await.unwrap();
     let (admin, connection) = tokio_postgres::connect(&admin_url, NoTls).await.unwrap();
     let mut admin = crate::statement_cache::Client::new(admin);
     tokio::spawn(async move {
         let _ = connection.await;
     });
-    admin
-        .execute(
-            "UPDATE storyos.author_command_admissions
-                SET command_payload = command_payload - 'author_edit_units'
-              WHERE owner_user_id = $1::text::uuid
-                AND project_id = $2::text::uuid
-                AND author_command_admission_id = $3::text::uuid",
-            &[&USER, &PROJECT, &command.ids.author_command_admission_id],
-        )
-        .await
-        .unwrap();
-
-    let queried = get_apply_author_edit_outcome(
-        &store,
-        &ResolveApplyAuthorEditOutcome {
-            project_scope: scope.clone(),
-            client_binding: command.client_binding.clone(),
-            limit_profile_revision: command.challenge_binding.limit_profile_revision.clone(),
-            idempotency_key: command.challenge_binding.idempotency_key.clone(),
-            nonce_digest: Some(command.nonce_digest.clone()),
-        },
+    // An Admission of an earlier release that had no Receipt has a reconfirmation in its place.
+    run_without_foreign_keys(
+        &admin,
+        &format!(
+            "INSERT INTO storyos.author_command_admission_reconfirmations
+               (owner_user_id, project_id, author_command_admission_id, command_id,
+                reconfirmation_reason)
+             VALUES ('{USER}', '{PROJECT}', '{}', '{}', 'direct_edit_intent_unrecoverable');
+             DELETE FROM storyos.author_command_admission_settlements
+              WHERE author_command_admission_id = '{}'",
+            command.ids.author_command_admission_id,
+            command.ids.command_id,
+            command.ids.author_command_admission_id
+        ),
     )
-    .await
-    .unwrap();
-    let expected =
-        ApplyAuthorEditOutcome::RequiresReconfirmation(RequiresReconfirmationApplyAuthorEdit {
-            command_id: command.ids.command_id.clone(),
-            author_command_admission_id: command.ids.author_command_admission_id.clone(),
-            reconfirmation_reason:
-                ApplyAuthorEditReconfirmationReason::DirectEditIntentUnrecoverable,
-        });
-    assert_eq!(queried, expected);
+    .await;
 
     let (export, input) = export_command(&scope, "9e");
     issue_project_command_challenge(
@@ -247,19 +220,17 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
         )
         .await
         .unwrap();
-    let reloaded = get_apply_author_edit_outcome(
-        &store,
-        &ResolveApplyAuthorEditOutcome {
-            project_scope: scope,
-            client_binding: command.client_binding.clone(),
-            limit_profile_revision: command.challenge_binding.limit_profile_revision.clone(),
-            idempotency_key: command.challenge_binding.idempotency_key.clone(),
-            nonce_digest: Some(command.nonce_digest.clone()),
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(reloaded, expected);
+    let reloaded: String = admin
+        .query_one(
+            "SELECT reconfirmation_reason FROM storyos.author_command_admission_reconfirmations
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND author_command_admission_id = $3::text::uuid",
+            &[&USER, &PROJECT, &command.ids.author_command_admission_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    assert_eq!(reloaded, "direct_edit_intent_unrecoverable");
 
     let cleanup = admin.transaction().await.unwrap();
     cleanup

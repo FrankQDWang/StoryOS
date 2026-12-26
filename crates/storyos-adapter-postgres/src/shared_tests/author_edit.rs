@@ -46,7 +46,6 @@ pub(crate) fn author_command(
     scope: &ProjectScope,
     editor_session_id: &str,
     key: &str,
-    nonce_digest: &str,
     suffix: &str,
 ) -> ApplyAuthorEditCommand {
     let challenge_binding = binding(
@@ -65,7 +64,6 @@ pub(crate) fn author_command(
             security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
         },
         challenge_binding,
-        nonce_digest: nonce_digest.to_owned(),
         canonical_command_bytes: Vec::new(),
         correlation_id: format!("018f0000-0000-7001-8000-000000000{suffix}0"),
         ids: AuthorCommandAdmissionIds {

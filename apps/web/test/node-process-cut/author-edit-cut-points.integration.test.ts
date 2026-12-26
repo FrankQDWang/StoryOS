@@ -1,0 +1,79 @@
+// Verification: {"phase":"author-edit-process-cut","after":["apps/web/test/node-process-cut/apply-author-edit-process-cut.integration.test.ts"]}
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { test } from "vitest";
+
+import { applyAuthorEdit, getApplyAuthorEditOutcome } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { TestServer, problemOf, startServer, waitFor } from "../support/http-harness.ts";
+import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
+import { NOTHING_STORED, storedCommand, writer } from "../support/stored-command.ts";
+
+const LOCK = 2667;
+/** The sessions that wait for the lock of the cut, or that hold it. */
+const lockCount = (granted: boolean) => queryStoryOSPostgres(`SELECT count(*) FROM pg_locks
+  WHERE locktype = 'advisory' AND objid = ${LOCK} AND ${granted ? "" : "NOT "}granted`);
+
+/** Stops the save of the Project in the trigger `when` until the returned function runs. */
+async function hold(projectId: string, when: string): Promise<() => Promise<void>> {
+  const holder = spawn("docker", ["exec", "-i", process.env.STORYOS_TEST_POSTGRES_CONTAINER!, "psql", "-XAt", "-U", "postgres"],
+    { stdio: ["pipe", "ignore", "inherit"] });
+  holder.stdin.write(`SELECT pg_advisory_lock(${LOCK});\n`);
+  await waitFor(() => lockCount(true), (count) => count === "1");
+  await queryStoryOSPostgres(`CREATE FUNCTION storyos.test_cut() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.project_id = '${projectId}'::uuid THEN PERFORM pg_advisory_xact_lock(${LOCK}); END IF; RETURN NEW; END $$;
+    CREATE ${when} FOR EACH ROW EXECUTE FUNCTION storyos.test_cut();`);
+  return async () => {
+    const closed = once(holder, "close");
+    holder.stdin.end();
+    await closed;
+    // The database ends the transaction of the stopped Server.
+    await waitFor(async () => await lockCount(false) + await lockCount(true), (counts) => counts === "00");
+    await queryStoryOSPostgres("DROP FUNCTION storyos.test_cut() CASCADE");
+  };
+}
+
+/** The place of the cut, and whether the database has the effect of the save after it. */
+const CUTS: readonly [string, string | undefined, boolean][] = [
+  ["in the reads", "TRIGGER test_cut BEFORE INSERT ON storyos.command_idempotency", false],
+  ["in the writes", "TRIGGER test_cut BEFORE INSERT ON storyos.project_snapshots", false],
+  ["in the COMMIT", "CONSTRAINT TRIGGER test_cut AFTER INSERT ON storyos.domain_receipts DEFERRABLE INITIALLY DEFERRED", true],
+  ["after the COMMIT", undefined, true],
+];
+
+test.each(CUTS)("a Server that stops %s of a save leaves one effect after the same request again", async (_name, when, applied) => {
+  let started = await startServer();
+  try {
+    const { story, save } = await writer(TestServer.at(started.baseUrl), "Cut Save Novel");
+    const request = save("雨落。");
+    const idempotencyKey = story.key();
+    const { baseUrl, projectId, fetchImpl } = story;
+    const send = () => applyAuthorEdit({ baseUrl, projectId, fetchImpl, idempotencyKey, request });
+    const outcome = () => getApplyAuthorEditOutcome({ baseUrl, projectId, fetchImpl, idempotencyKey });
+
+    const release = when === undefined ? undefined : await hold(projectId, when);
+    const lost = send().then(() => "answered", () => "lost");
+    if (release === undefined) assert.equal(await lost, "answered");
+    else await waitFor(() => lockCount(false), (count) => count === "1");
+    const stopped = once(started.server, "exit");
+    started.server.kill("SIGKILL");
+    await stopped;
+    if (release !== undefined) assert.equal(await lost, "lost");
+    await release?.();
+
+    started = await startServer({ bind: new URL(baseUrl).host });
+    if (applied) assert.equal((await outcome()).outcome.outcome_kind, "committed");
+    else {
+      assert.deepEqual(await storedCommand(story, idempotencyKey), NOTHING_STORED);
+      assert.equal((await problemOf(outcome())).status, 404);
+    }
+    const { editor_session_state: _state, ...again } = await send();
+    assert.equal(again.effect.kind, "authoritative_applied");
+    assert.deepEqual(await send(), again);
+    assert.deepEqual((await outcome()).outcome, { outcome_kind: "committed", response: again });
+    assert.equal(await queryStoryOSPostgres(`SELECT count(*) FROM storyos.domain_receipts
+      WHERE project_id = '${projectId}'::uuid AND command_kind = 'applyAuthorEdit'`), "1");
+  } finally {
+    if (started.server.signalCode === null) await stopStoryOSServer(started.server);
+  }
+});

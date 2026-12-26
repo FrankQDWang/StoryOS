@@ -809,37 +809,41 @@ fn canonical_uuid(value: &str) -> Result<String, ApiError> {
         })
 }
 
+/// The store after a read of its Storage Activation proof.
 async fn project_reader(state: &ServerState) -> Result<PostgresProjectReader, ApiError> {
-    let store = state.project_store.as_ref().ok_or_else(|| {
-        problem(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "project_store_unavailable",
-            "The Project store is unavailable.",
-        )
-    })?;
+    let store = project_store(state)?;
     match store.require_release1_storage_activation_proof().await {
         Ok(()) => Ok(store.clone()),
-        Err(StorageActivationProofError::IdentityMismatch) => Err(upgrade_required()),
-        Err(StorageActivationProofError::MissingOrInactive) => {
-            tracing::warn!(
-                reason = "storage_activation_missing_or_inactive",
-                "the Project store is unavailable"
-            );
-            Err(problem(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "project_store_unavailable",
-                "The Project store is unavailable.",
-            ))
-        }
-        Err(StorageActivationProofError::Unavailable(source)) => {
-            record_unavailable(&*source);
-            Err(problem(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "project_store_unavailable",
-                "The Project store is unavailable.",
-            ))
-        }
+        Err(error) => Err(storage_activation_problem(&error)),
     }
+}
+
+/// The store for a command whose transaction reads the Storage Activation proof.
+fn project_store(state: &ServerState) -> Result<&PostgresProjectReader, ApiError> {
+    state
+        .project_store
+        .as_ref()
+        .ok_or_else(project_store_unavailable)
+}
+
+fn storage_activation_problem(error: &StorageActivationProofError) -> ApiError {
+    match error {
+        StorageActivationProofError::IdentityMismatch => return upgrade_required(),
+        StorageActivationProofError::MissingOrInactive => tracing::warn!(
+            reason = "storage_activation_missing_or_inactive",
+            "the Project store is unavailable"
+        ),
+        StorageActivationProofError::Unavailable(source) => record_unavailable(&**source),
+    }
+    project_store_unavailable()
+}
+
+fn project_store_unavailable() -> ApiError {
+    problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "project_store_unavailable",
+        "The Project store is unavailable.",
+    )
 }
 
 /// Writes the SQLSTATE code of a store failure that a `503` response hides (ADR 0047).
@@ -860,11 +864,7 @@ fn contract_scope(scope: &ApplicationScope) -> contracts::ProjectScope {
 
 fn service_unavailable(error: storyos_application::ProjectReadError) -> ApiError {
     record_unavailable(&error);
-    problem(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "project_store_unavailable",
-        "The Project store is unavailable.",
-    )
+    project_store_unavailable()
 }
 
 fn upgrade_required() -> ApiError {

@@ -1,16 +1,13 @@
 use axum::body::to_bytes;
 use sha2::{Digest, Sha256};
 use storyos_application::{
-    ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditError, AuthorEditSettlement,
-    AuthorEditSettlementEffect, EditorClientBinding, EditorSessionId,
-    ProjectCommandChallengeBinding,
+    AuthorCommandAdmissionIds, AuthorEditSettlement, AuthorEditSettlementEffect,
+    ProjectCommandError, author_edit_binding, author_edit_from_wire,
 };
 
-use super::command_admission::{client_binding, optional_nonce};
+use super::command_admission::client_binding;
 use super::editor_session::exact_header;
-use super::project_command_challenge::{
-    issue_in_the_request, plain_digest, valid_uuid_v7, validate_json_content_type,
-};
+use super::project_command_challenge::{valid_uuid_v7, validate_json_content_type};
 use super::*;
 
 pub(super) struct AuthorEditResponseIdentity {
@@ -40,24 +37,13 @@ pub(super) async fn apply_author_edit(
     let body = serde_json::from_slice::<contracts::ApplyAuthorEditRequest>(&bytes)
         .map_err(|_| invalid_request_shape())?;
     validate_request(&body)?;
-    let compensated_source_sequence = body
-        .compensated_source_sequence
-        .as_deref()
-        .map(str::parse)
-        .transpose()
-        .map_err(|_| invalid_request())?;
-    let local_intent_sequence = body
-        .local_intent_sequence
-        .parse()
-        .map_err(|_| invalid_request())?;
-    let (secret, client_binding) = client_binding(&state, &headers)?;
+    let (_, client_binding) = client_binding(&state, &headers)?;
     if body.client_contract_revision != client_binding.client_contract_revision
         || body.security_policy_revision != client_binding.security_policy_revision
     {
         return Err(authentication_required());
     }
     let idempotency_key = exact_header(&headers, "idempotency-key")?;
-    let nonce = optional_nonce(&headers)?;
     if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
     }
@@ -70,7 +56,7 @@ pub(super) async fn apply_author_edit(
             value
         },
     );
-    let challenge_binding = author_edit_challenge_binding(
+    let binding = author_edit_binding(
         &scope,
         &client_binding,
         format!("sha256:storyos.command.applyAuthorEdit.jcs.v1:{digest_hex}"),
@@ -81,43 +67,11 @@ pub(super) async fn apply_author_edit(
         author_command_admission_id: Uuid::now_v7().to_string(),
         receipt_id: Uuid::now_v7().to_string(),
     };
-    let author_edit_units =
-        storyos_application::author_edit_units_from_wire(&body.author_edit_units);
-    let store = project_reader(&state).await?;
-    let nonce_digest = match nonce {
-        Some(nonce) => plain_digest(nonce.as_bytes()),
-        None => issue_in_the_request(&store, secret, &challenge_binding).await?,
-    };
-    let command = ApplyAuthorEditCommand {
-        project_scope: scope.clone(),
-        client_binding,
-        challenge_binding,
-        nonce_digest,
-        canonical_command_bytes,
-        correlation_id: body.correlation_id.clone(),
-        ids,
-        editor_session_id: EditorSessionId::new(&body.editor_session_id),
-        chapter_id: body.chapter_id.clone(),
-        expected_authoritative_revision_id: body.expected_authoritative_revision_id.clone(),
-        expected_proposal_head_revision_ids: body.expected_proposal_head_revision_ids.clone(),
-        proposal_target: body.proposal_target.as_ref().map(|target| {
-            storyos_application::AuthorEditProposalTarget {
-                proposal_id: target.proposal_id.clone(),
-                operation_id: target.operation_id.clone(),
-                revision_id: target.revision_id.clone(),
-                manuscript_block_id: target.manuscript_block_id.clone(),
-            }
-        }),
-        target_refs: body.target_refs.clone(),
-        observed_ownership_partition: body.observed_ownership_partition.clone(),
-        editor_contract_revision: body.editor_contract_revision.clone(),
-        undo_group_id: body.undo_group_id.clone(),
-        compensated_source_sequence,
-        completed_intent_record_id: body.completed_intent_record_id.clone(),
-        local_intent_sequence,
-        author_edit_units,
-    };
-    let settlement = store
+    let command =
+        author_edit_from_wire(body, client_binding, binding, canonical_command_bytes, ids)
+            .map_err(|_| invalid_request())?;
+    // The transaction of the save reads the Storage Activation proof.
+    let settlement = project_store(&state)?
         .apply_author_edit(&command)
         .await
         .map_err(author_edit_error)?;
@@ -131,32 +85,6 @@ pub(super) async fn apply_author_edit(
         },
         settlement,
     )?))
-}
-
-/// The Command Challenge binding of the Author Edit with this digest and this idempotency key.
-pub(super) fn author_edit_challenge_binding(
-    scope: &ApplicationScope,
-    client: &EditorClientBinding,
-    canonical_command_digest: String,
-    idempotency_key: &str,
-) -> ProjectCommandChallengeBinding {
-    ProjectCommandChallengeBinding {
-        project_scope: scope.clone(),
-        client_session_binding_digest: client.binding_ref.clone(),
-        client_session_generation: client.session_generation,
-        client_contract_revision: client.client_contract_revision.clone(),
-        security_policy_revision: client.security_policy_revision.clone(),
-        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
-        challenge_rate_policy_revision: storyos_application::ChallengeRateClass::AuthorEdit
-            .policy_revision()
-            .to_owned(),
-        method: contracts::APPLY_AUTHOR_EDIT_METHOD.to_owned(),
-        route_template: contracts::APPLY_AUTHOR_EDIT_PATH.to_owned(),
-        command_schema: contracts::APPLY_AUTHOR_EDIT_REQUEST_SCHEMA_ID.to_owned(),
-        command_kind: contracts::CommandKind::ApplyAuthorEdit.as_str().to_owned(),
-        canonical_command_digest,
-        idempotency_key: idempotency_key.to_owned(),
-    }
 }
 
 pub(super) fn author_edit_response(
@@ -426,32 +354,36 @@ fn canonical_json(value: serde_json::Value) -> Result<serde_json::Value, ApiErro
     })
 }
 
-fn author_edit_error(error: AuthorEditError) -> ApiError {
-    match error {
-        AuthorEditError::BindingConflict => problem(
-            StatusCode::CONFLICT,
-            "idempotency_binding_conflict",
-            "The Author Edit binding conflicts.",
-        ),
-        AuthorEditError::InvalidChallenge => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "challenge_invalid",
-            "The command challenge is invalid or expired.",
-        ),
-        AuthorEditError::AdmissionExpired => problem(
-            StatusCode::CONFLICT,
-            "author_command_admission_expired",
-            "The Author Command Admission expired before Core settlement.",
-        ),
-        AuthorEditError::Unavailable(source) => {
-            record_unavailable(&*source);
-            problem(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "author_edit_store_unavailable",
-                "The Author Edit store is unavailable.",
-            )
+pub(super) fn author_edit_error(error: ProjectCommandError) -> ApiError {
+    let source: Box<dyn std::error::Error + Send + Sync> = match error {
+        ProjectCommandError::BindingConflict => {
+            return problem(
+                StatusCode::CONFLICT,
+                "idempotency_binding_conflict",
+                "The Author Edit binding conflicts.",
+            );
         }
+        // The idempotency key is closed. The code is the one of an expired Command Challenge.
+        ProjectCommandError::InvalidChallenge => {
+            return problem(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "challenge_invalid",
+                "The Author Edit cannot apply, because its idempotency key is closed.",
+            );
+        }
+        ProjectCommandError::MissingProject => return resource_unavailable(),
+        ProjectCommandError::HistoricalAcknowledgementUnavailable => Box::new(error),
+        ProjectCommandError::Unavailable(source) => source,
+    };
+    if let Some(proof) = source.downcast_ref::<StorageActivationProofError>() {
+        return storage_activation_problem(proof);
     }
+    record_unavailable(&*source);
+    problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "author_edit_store_unavailable",
+        "The Author Edit store is unavailable.",
+    )
 }
 
 #[cfg(test)]

@@ -288,9 +288,3 @@ async fn undo_admission(
 pub(crate) fn undo_database_error(error: tokio_postgres::Error) -> ProjectCommandError {
     unavailable(error)
 }
-
-pub(crate) fn undo_from_author_edit(
-    error: storyos_application::AuthorEditError,
-) -> ProjectCommandError {
-    unavailable(error)
-}

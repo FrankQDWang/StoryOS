@@ -3,13 +3,13 @@ use std::marker::PhantomData;
 use storyos_contracts::CommandKind;
 
 use crate::statement_cache::Client;
-use storyos_application::AuthorEditError;
+use storyos_application::ProjectCommandError;
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
-use crate::author_edit::{AuthorEdit, AuthorEditFault, author_edit_envelope};
+use crate::author_edit::{AuthorEdit, author_edit_envelope};
 use crate::command_sequence::{
-    CommandError, ProjectCommand, admit_and_settle, settle_project_command,
+    CommandError, ProjectCommand, settle_in_one_transaction, settle_project_command,
 };
 use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
 
@@ -57,9 +57,7 @@ async fn declared_errors<C: ProjectCommand + Clone>(
         panic!("an unadmitted {} must fail", C::SPEC.kind.as_str());
     };
     let sqlstate = match contention.sequence_error() {
-        Some(storyos_application::ProjectCommandError::Unavailable(source)) => {
-            database_code(source.as_ref())
-        }
+        Some(ProjectCommandError::Unavailable(source)) => database_code(source.as_ref()),
         Some(_) | None => None,
     };
     (
@@ -79,9 +77,9 @@ fn database_code(source: &(dyn std::error::Error + Send + Sync + 'static)) -> Op
         .map(|code| code.code().to_owned())
 }
 
-/// Settles one Author Edit through its admit step and its settle step with a serialization
-/// failure after its classify step. Then settles a second Author Edit of the same Editor Session
-/// with an Admission insert that writes no row. Returns the command kind and both errors.
+/// Settles one Author Edit with a serialization failure after its classify step, in each of the two
+/// runs of the sequence. Then settles a second Author Edit whose Editor Session has another client
+/// binding, so its Admission insert writes no row. Returns the command kind and both errors.
 async fn author_edit_declared_errors(
     store: &PostgresProjectReader,
     admin: &Client,
@@ -102,40 +100,27 @@ async fn author_edit_declared_errors(
     let contended_suffix = format!("{:04x}", base + 9);
     let unadmitted_suffix = format!("{:04x}", base + 11);
     let contended = named_edit_command(store, &scope, named(&contended_suffix, 1)).await;
-    let unadmitted = named_edit_command(store, &scope, named(&unadmitted_suffix, 2)).await;
-    let Err(contention) = admit_and_settle(
+    let mut unadmitted = named_edit_command(store, &scope, named(&unadmitted_suffix, 2)).await;
+    unadmitted.client_binding.binding_ref = "sha256:session-b".to_owned();
+    let Err(contention) = settle_in_one_transaction(
         store,
         &author_edit_envelope(&contended),
         &Failing {
-            command: AuthorEdit::new(&contended, AuthorEditFault::None),
+            command: AuthorEdit::new(&contended),
             at: FailurePoint::ContendedClassify,
             spec: PhantomData::<WrappedSpec>,
         },
-        || Ok(()),
     )
     .await
     else {
         panic!("a contended Author Edit must fail");
     };
-    let Err(missing_admission) = admit_and_settle(
-        store,
-        &author_edit_envelope(&unadmitted),
-        &Failing {
-            command: AuthorEdit::new(&unadmitted, AuthorEditFault::None),
-            at: FailurePoint::NoFailure,
-            spec: PhantomData::<UnchallengedKind>,
-        },
-        || Ok(()),
-    )
-    .await
-    else {
+    let Err(missing_admission) = store.apply_author_edit(&unadmitted).await else {
         panic!("an unadmitted Author Edit must fail");
     };
-    let sqlstate = match &contention.0 {
-        AuthorEditError::Unavailable(source) => database_code(source.as_ref()),
-        AuthorEditError::BindingConflict
-        | AuthorEditError::InvalidChallenge
-        | AuthorEditError::AdmissionExpired => None,
+    let sqlstate = match &contention {
+        ProjectCommandError::Unavailable(source) => database_code(source.as_ref()),
+        _ => None,
     };
     (
         AuthorEdit::SPEC.kind,

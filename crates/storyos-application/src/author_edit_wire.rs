@@ -1,9 +1,80 @@
+use std::num::ParseIntError;
+
 use storyos_contracts as wire;
 
+use crate::{
+    ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditProposalTarget,
+    ChallengeRateClass, EditorClientBinding, EditorSessionId, ProjectCommandChallengeBinding,
+    ProjectScope,
+};
+
+/// The binding of the Author Edit with this digest and this idempotency key.
+pub fn author_edit_binding(
+    scope: &ProjectScope,
+    client: &EditorClientBinding,
+    canonical_command_digest: String,
+    idempotency_key: &str,
+) -> ProjectCommandChallengeBinding {
+    ProjectCommandChallengeBinding {
+        project_scope: scope.clone(),
+        client_session_binding_digest: client.binding_ref.clone(),
+        client_session_generation: client.session_generation,
+        client_contract_revision: client.client_contract_revision.clone(),
+        security_policy_revision: client.security_policy_revision.clone(),
+        limit_profile_revision: wire::LIMIT_PROFILE_REVISION.to_owned(),
+        challenge_rate_policy_revision: ChallengeRateClass::AuthorEdit.policy_revision().to_owned(),
+        method: wire::APPLY_AUTHOR_EDIT_METHOD.to_owned(),
+        route_template: wire::APPLY_AUTHOR_EDIT_PATH.to_owned(),
+        command_schema: wire::APPLY_AUTHOR_EDIT_REQUEST_SCHEMA_ID.to_owned(),
+        command_kind: wire::CommandKind::ApplyAuthorEdit.as_str().to_owned(),
+        canonical_command_digest,
+        idempotency_key: idempotency_key.to_owned(),
+    }
+}
+
+/// The Author Edit of a request body, or of the body that its Admission keeps. An error is a sequence
+/// that is not a decimal number.
+pub fn author_edit_from_wire(
+    body: wire::ApplyAuthorEditRequest,
+    client_binding: EditorClientBinding,
+    challenge_binding: ProjectCommandChallengeBinding,
+    canonical_command_bytes: Vec<u8>,
+    ids: AuthorCommandAdmissionIds,
+) -> Result<ApplyAuthorEditCommand, ParseIntError> {
+    Ok(ApplyAuthorEditCommand {
+        project_scope: challenge_binding.project_scope.clone(),
+        client_binding,
+        challenge_binding,
+        canonical_command_bytes,
+        ids,
+        author_edit_units: units_from_wire(&body.author_edit_units),
+        compensated_source_sequence: body
+            .compensated_source_sequence
+            .as_deref()
+            .map(str::parse)
+            .transpose()?,
+        local_intent_sequence: body.local_intent_sequence.parse()?,
+        correlation_id: body.correlation_id,
+        editor_session_id: EditorSessionId::new(body.editor_session_id),
+        chapter_id: body.chapter_id,
+        expected_authoritative_revision_id: body.expected_authoritative_revision_id,
+        expected_proposal_head_revision_ids: body.expected_proposal_head_revision_ids,
+        proposal_target: body.proposal_target.map(|target| AuthorEditProposalTarget {
+            proposal_id: target.proposal_id,
+            operation_id: target.operation_id,
+            revision_id: target.revision_id,
+            manuscript_block_id: target.manuscript_block_id,
+        }),
+        target_refs: body.target_refs,
+        observed_ownership_partition: body.observed_ownership_partition,
+        editor_contract_revision: body.editor_contract_revision,
+        undo_group_id: body.undo_group_id,
+        completed_intent_record_id: body.completed_intent_record_id,
+    })
+}
+
 /// Map the exact public unit list to the Core domain input.
-pub fn author_edit_units_from_wire(
-    units: &[wire::AuthorEditUnit],
-) -> Vec<storyos_core::AuthorEditUnit> {
+fn units_from_wire(units: &[wire::AuthorEditUnit]) -> Vec<storyos_core::AuthorEditUnit> {
     units
         .iter()
         .map(|unit| storyos_core::AuthorEditUnit {

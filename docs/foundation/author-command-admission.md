@@ -81,6 +81,13 @@ One `AuthorCommandAdmission` binds all of these fields:
 - Server-clock `issued_at` and `expires_at`, with
   `issued_at < expires_at`.
 
+An `ApplyAuthorEdit` has no nonce and no expiry
+([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)).
+Its Admission, its Core Transition, and its Receipt are one transaction, so its
+Admission is never `pending` after a commit. A stop before that commit leaves no
+Admission, and the same request again has one effect. The rules below for a
+`pending` admission and for its recovery do not apply to it.
+
 The admission transaction atomically claims that exact idempotency record,
 consumes its bound nonce, assigns the Command and Admission identities, and
 appends the issuance record. A crash before this transaction commits leaves no
@@ -216,23 +223,16 @@ request contract, canonical digest/profile and every digest-covered field,
 targets, expected Heads or Revisions, idempotency record and key, and
 nonce-consumption record.
 
-The only automatic recovery invocation is an unsettled
-`direct_editor_action` whose same admission is unexpired, whose every binding
-still matches, and whose complete persisted Admission `command_payload`
-remains recoverable. It invokes the exact already-admitted command under the
-same Command, Admission, idempotency, and nonce-consumption evidence. It does not
-mint or upgrade authority and is not a new Author Action. The Local Edit
-Journal is not Server proof of recoverability.
+No recovery invokes an admitted command by itself. The author, or the page with the
+same idempotency key, sends the request again (ADR 0163).
 
 After validated storage proves that no Receipt exists, recovery must append
 `RequiresReconfirmation` instead of invoking Core when:
 
 - the admission expired before recovery invocation;
 - the action class is `explicit_editor_command` or
-  `explicit_project_command`;
-- any binding is changed, stale, missing, or unverifiable; or
-- the complete direct-edit intent cannot be proven from the persisted Admission
-  `command_payload`.
+  `explicit_project_command`; or
+- any binding is changed, stale, missing, or unverifiable.
 
 Visible reconfirmation keeps the complete unsent direct-edit text only in the
 browser Local Edit Journal, and the local recovery panel shows it. The old Admission stays terminal. A later
@@ -296,7 +296,7 @@ committed domain outcome.
   StoryOS reports `outcome_unknown`, blocks blind invocation, and reconciles
   only from ordinary authoritative evidence.
 - **Reconciliation.** Receipt found settles `ReceiptSettled`; validated storage
-  plus no Receipt follows the direct-versus-explicit rules in section 5.
+  plus no Receipt follows the rules in section 5.
   Unverifiable evidence remains `outcome_unknown` or terminally requires
   reconfirmation when non-execution is proven. Reconciliation never silently
   repeats an Author Action.
@@ -321,7 +321,7 @@ Deterministic verification covers:
   and stale-Head requests;
 - crash cuts before and after admission, before first Core invocation, during
   Core, after terminal settlement, and before acknowledgement, including the
-  direct-versus-explicit and changed-binding branches;
+  changed-binding branch;
 - sanitized non-oracular pre-admission refusal evidence and zero unauthorized
   effect;
 - durable `outcome_unknown`, read-only reconciliation evidence, and no blind

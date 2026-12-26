@@ -81,11 +81,6 @@ impl Fixture {
             proposal_target: None,
         };
         let command = adjusted_edit_command(store, &scope, edit, |command| {
-            // The Author Edit class keeps the Shared Challenges of the Project for the Runs.
-            command.challenge_binding.challenge_rate_policy_revision =
-                storyos_application::ChallengeRateClass::AuthorEdit
-                    .policy_revision()
-                    .to_owned();
             command.author_edit_units = vec![AuthorEditUnit {
                 normalized_primitives: std::iter::once(
                     AuthorEditPrimitive::ReplaceBlockSelection {
@@ -298,10 +293,6 @@ impl Fixture {
             proposal_target: None,
         };
         adjusted_edit_command(store, &self.scope, edit, |command| {
-            command.challenge_binding.challenge_rate_policy_revision =
-                storyos_application::ChallengeRateClass::AuthorEdit
-                    .policy_revision()
-                    .to_owned();
             command.author_edit_units = units;
         })
         .await
@@ -351,10 +342,6 @@ impl Fixture {
             }),
         };
         adjusted_edit_command(store, &self.scope, edit, |command| {
-            command.challenge_binding.challenge_rate_policy_revision =
-                storyos_application::ChallengeRateClass::AuthorEdit
-                    .policy_revision()
-                    .to_owned();
             command.author_edit_units = vec![AuthorEditUnit {
                 normalized_primitives: vec![AuthorEditPrimitive::ReplaceSelection {
                     from: 0,

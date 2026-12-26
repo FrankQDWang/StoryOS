@@ -1,8 +1,8 @@
 use storyos_application::{
     ApplyAuthorEditOutcome, CommittedApplyAuthorEdit, EditorClientBinding, EditorSessionId,
     EditorSessionLookup, EditorSessionSnapshot, IssueProjectCommandChallenge, OpenEditorSession,
-    ProjectId, ProjectScope, ResolveApplyAuthorEditOutcome, UserId, create_editor_session,
-    get_apply_author_edit_outcome, get_editor_session, issue_project_command_challenge,
+    ProjectId, ProjectScope, UserId, create_editor_session, get_editor_session,
+    issue_project_command_challenge,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
@@ -27,7 +27,7 @@ fn payload_digest_is_lowercase_sha256() {
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_cut_after_the_commit_resolves_through_the_outcome_query_and_keeps_the_receipt_shapes() {
+async fn the_outcome_query_gives_the_receipt_of_a_lost_answer_and_keeps_the_receipt_shapes() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL")
         .expect("run through scripts/verify-project-scope.sh");
@@ -79,43 +79,19 @@ async fn a_cut_after_the_commit_resolves_through_the_outcome_query_and_keeps_the
         &scope,
         editor_session_id,
         "018f0000-0000-7001-8000-000000000731",
-        "sha256:cut-3",
         "73",
     );
-    issue_project_command_challenge(
-        &store,
-        &IssueProjectCommandChallenge {
-            binding: command.challenge_binding.clone(),
-            nonce: "nonce-73".to_owned(),
-            nonce_digest: command.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
-    let error = store
-        .apply_author_edit_with_fault(
-            &command,
-            AuthorEditFault::CoreAfterCommitBeforeAcknowledgement,
+    // The page does not get this answer.
+    store.apply_author_edit(&command).await.unwrap();
+    let committed_outcome = store
+        .author_edit_outcome(
+            &scope,
+            &command.client_binding,
+            &command.challenge_binding.idempotency_key,
         )
         .await
-        .expect_err("the deterministic fault must stop acknowledgement");
-    assert!(
-        format!("{error:?}").contains("CFP-CORE-AFTER-COMMIT-BEFORE-ACK"),
-        "{error:?}"
-    );
-    let committed_outcome = get_apply_author_edit_outcome(
-        &store,
-        &ResolveApplyAuthorEditOutcome {
-            project_scope: scope.clone(),
-            client_binding: command.client_binding.clone(),
-            limit_profile_revision: command.challenge_binding.limit_profile_revision.clone(),
-            idempotency_key: command.challenge_binding.idempotency_key.clone(),
-            nonce_digest: Some(command.nonce_digest.clone()),
-        },
-    )
-    .await
-    .unwrap();
+        .unwrap()
+        .unwrap();
     let replay = store.apply_author_edit(&command).await.unwrap();
     assert_eq!(
         committed_outcome,
@@ -189,28 +165,15 @@ async fn a_cut_after_the_commit_resolves_through_the_outcome_query_and_keeps_the
     );
 
     let mut outcomes = Vec::new();
-    for (index, (key, nonce_digest, suffix)) in [
-        (
-            "018f0000-0000-7001-8000-000000000741",
-            "sha256:outcome-1",
-            "74",
-        ),
-        (
-            "018f0000-0000-7001-8000-000000000751",
-            "sha256:outcome-2",
-            "75",
-        ),
-        (
-            "018f0000-0000-7001-8000-000000000761",
-            "sha256:outcome-3",
-            "76",
-        ),
+    for (index, (key, suffix)) in [
+        ("018f0000-0000-7001-8000-000000000741", "74"),
+        ("018f0000-0000-7001-8000-000000000751", "75"),
+        ("018f0000-0000-7001-8000-000000000761", "76"),
     ]
     .into_iter()
     .enumerate()
     {
-        let mut outcome_command =
-            author_command(&scope, editor_session_id, key, nonce_digest, suffix);
+        let mut outcome_command = author_command(&scope, editor_session_id, key, suffix);
         if index > 0 {
             outcome_command.expected_authoritative_revision_id =
                 replay_applied_ids.revision_id.clone();
@@ -231,17 +194,6 @@ async fn a_cut_after_the_commit_resolves_through_the_outcome_query_and_keeps_the
             outcome_command.author_edit_units[1].selection_snapshot.to = 15;
         }
         bind_canonical_payload(&mut outcome_command);
-        issue_project_command_challenge(
-            &store,
-            &IssueProjectCommandChallenge {
-                binding: outcome_command.challenge_binding.clone(),
-                nonce: format!("outcome-nonce-{suffix}"),
-                nonce_digest: nonce_digest.to_owned(),
-                earlier_revision_nonces: Vec::new(),
-            },
-        )
-        .await
-        .unwrap();
         outcomes.push(store.apply_author_edit(&outcome_command).await.unwrap());
     }
     assert!(matches!(

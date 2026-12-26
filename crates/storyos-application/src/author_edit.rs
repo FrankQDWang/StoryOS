@@ -34,7 +34,6 @@ pub struct ApplyAuthorEditCommand {
     pub project_scope: ProjectScope,
     pub client_binding: EditorClientBinding,
     pub challenge_binding: ProjectCommandChallengeBinding,
-    pub nonce_digest: String,
     pub canonical_command_bytes: Vec<u8>,
     pub correlation_id: String,
     pub ids: AuthorCommandAdmissionIds,
@@ -96,32 +95,4 @@ pub enum AuthorEditSettlementEffect {
     Refused {
         reason: AuthorEditRefusal,
     },
-}
-
-#[derive(Debug)]
-pub enum AuthorEditError {
-    BindingConflict,
-    InvalidChallenge,
-    AdmissionExpired,
-    Unavailable(Box<dyn std::error::Error + Send + Sync>),
-}
-
-impl std::fmt::Display for AuthorEditError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::BindingConflict => formatter.write_str("The Author Edit binding conflicts"),
-            Self::InvalidChallenge => formatter.write_str("The Author Edit challenge is invalid"),
-            Self::AdmissionExpired => formatter.write_str("The Author Command Admission expired"),
-            Self::Unavailable(_) => formatter.write_str("The Author Edit store is unavailable"),
-        }
-    }
-}
-
-impl std::error::Error for AuthorEditError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unavailable(source) => Some(source.as_ref()),
-            Self::BindingConflict | Self::InvalidChallenge | Self::AdmissionExpired => None,
-        }
-    }
 }

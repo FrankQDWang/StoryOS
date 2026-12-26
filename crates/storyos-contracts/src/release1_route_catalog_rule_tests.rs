@@ -268,11 +268,10 @@ fn author_edit_keeps_its_one_ingress_and_its_independent_outcome_query() {
     assert!(settlement["settlement_query"].is_null() && settlement["operation_ref"].is_null());
     let notes = text(&outcome["notes"]);
     for boundary in [
-        "Rejected requires",
-        "StillUnknown grants no success",
-        "ChallengeIssued permits the same command again with the same key",
-        "AdmissionCommitted permits only another Query",
-        "creates no Admission",
+        "Rejected tells that the key is closed",
+        "A key with no effect gives 404",
+        "The Server gives no RequiresReconfirmation and no StillUnknown",
+        "writes nothing",
     ] {
         assert!(
             notes.contains(boundary),

@@ -18,11 +18,12 @@ mod applied_variant;
 mod authoritative_revision;
 mod chapter_selection;
 mod contention;
+mod idempotency_key;
+mod one_transaction;
 mod profile;
 mod records;
 mod response;
 mod revision_write;
-mod settle;
 mod settlement_shape;
 mod skeleton;
 mod structural;
@@ -42,6 +43,8 @@ pub(crate) use authoritative_revision::{
 pub(crate) use chapter_selection::{ChapterSelection, ChapterSelectionWrite};
 pub(crate) use contention::CommandError;
 use contention::contended;
+pub(crate) use idempotency_key::{KeyState, close_key, key_state};
+pub(crate) use one_transaction::settle_in_one_transaction;
 pub(crate) use profile::{
     PersistFacts, PersistInput, SelectsRecords, SettlementProfile, SingleRecordSet,
 };
@@ -49,14 +52,9 @@ pub(crate) use records::{CommitCounters, allocate_commit_counters, insert_author
 use records::{ProjectRead, ReceiptRecord, insert_activity_payload, insert_receipt};
 pub(crate) use response::CommandResponse;
 pub(crate) use revision_write::write_revision;
-pub(crate) use settle::{
-    AdmittedCommand, AdmittedRefusal, admit_and_settle, replay_settled as replay_settled_command,
-    settle_admitted_command,
-};
 pub(crate) use settlement_shape::{AppliedRecord, SettlementShape};
-use skeleton::{
-    ChallengeUse, FirstUse, consume_challenge, record_ids, record_result, replay_problem,
-};
+pub(crate) use skeleton::replay_problem;
+use skeleton::{ChallengeUse, FirstUse, consume_challenge, record_ids, record_result};
 pub(crate) use structural::{
     CurrentChapterChange, SessionBase, Structural, StructureIdentity, StructureWrite,
 };
@@ -387,7 +385,7 @@ async fn settle_classified<C: ProjectCommand>(
 }
 
 /// Replays the Domain Receipt `receipt_id` of one settled command.
-async fn replay_receipt<C: ProjectCommand>(
+pub(crate) async fn replay_receipt<C: ProjectCommand>(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,
     command: &C,
