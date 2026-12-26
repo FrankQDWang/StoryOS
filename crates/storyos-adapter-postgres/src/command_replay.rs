@@ -661,10 +661,10 @@ const REPLAY_SQL: &str = "SELECT receipt.command_id::text,
         idempotency.canonical_command_digest = receipt.command_digest,
         action.disposition,
         NULL, -- ADR 0073 removed this Draft column. The later indexes stay.
-        (admission.command_kind, admission.canonical_command_digest, admission.idempotency_key,
-         admission.command_payload) =
-        (receipt.command_kind, receipt.command_digest, receipt.idempotency_key,
-         coalesce(convert_from($7::bytea, 'UTF8')::jsonb, admission.command_payload)),
+        (admission.command_kind, admission.canonical_command_digest, admission.idempotency_key) =
+        (receipt.command_kind, receipt.command_digest, receipt.idempotency_key)
+          AND CASE WHEN $7::bytea IS NULL THEN true
+                   ELSE admission.command_payload = convert_from($7::bytea, 'UTF8')::jsonb END,
         revision.revision_id::text,
         revision.payload_id::text,
         convert_from(revision_payload.canonical_bytes, 'UTF8'),

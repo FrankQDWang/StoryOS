@@ -15,7 +15,7 @@ use super::profile::{
     AppendedProposalRevision, AuthorEditProfile, AuthorEditProfileApplied, AuthorEditSelector,
     AuthorEditWrite,
 };
-use super::reads::read_author_edit;
+use super::reads::{AuthorEditReads, read_author_edit};
 use super::replay::{
     AUTHOR_EDIT_REPLAY_EFFECT, check_replay_records, replayed_effect, replayed_zero_effect,
 };
@@ -152,7 +152,8 @@ impl ProjectCommand for AuthorEdit<'_> {
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
     ) -> Result<Classification<Self>, ProjectCommandError> {
-        self.classify_with_key(client).await
+        let reads = self.read_with_key(client).await?;
+        self.classify_reads(client, reads).await
     }
 
     fn applied_receipt(
@@ -297,12 +298,18 @@ impl<'a> ZeroAuthority<AuthorEdit<'a>> for AuthorEdit<'a> {
 }
 
 impl ReadsWithItsKey for AuthorEdit<'_> {
-    async fn classify_with_key(
+    type Reads = AuthorEditReads;
+
+    async fn read_with_key(&self, client: &Client) -> Result<AuthorEditReads, ProjectCommandError> {
+        read_author_edit(client, self.command).await
+    }
+
+    async fn classify_reads(
         &self,
         client: &Client,
+        reads: AuthorEditReads,
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let command = self.command;
-        let reads = read_author_edit(client, command).await?;
         let (expected_member_ids, capture_due_at) = match reads.blocks {
             Some(blocks) => (
                 Some(blocks.expected_member_ids),

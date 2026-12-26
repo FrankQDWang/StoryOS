@@ -13,7 +13,7 @@ use crate::command_sequence::{CommitCounters, read_commit_counters, unavailable}
 use crate::manuscript_block::load_revision_member_ids;
 use crate::statement_cache::Client;
 
-pub(super) struct AuthorEditReads {
+pub(crate) struct AuthorEditReads {
     pub(super) head: LockedHead,
     pub(super) proposals: LoadedProposalHeads,
     /// The facts of an edit of the Blocks. `None` for another edit.

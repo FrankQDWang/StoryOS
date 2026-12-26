@@ -1,9 +1,7 @@
 //! The writes of one Authoritative Revision after its Domain Receipt.
 //!
-//! The statements go together, in one trip to the database, when the command read the due time of the
-//! capture before. No other statement uses an answer of another one. Their results are examined in the order of the statements, so the error is the error
-//! of the statement that failed, not the `25P02` of a statement after it. A count that refuses the
-//! command is examined at the place of its statement in that order.
+//! The results of a group are examined in the order of its statements, so the error is the one of the
+//! statement that failed, not the `25P02` of a statement after it.
 
 use std::time::SystemTime;
 

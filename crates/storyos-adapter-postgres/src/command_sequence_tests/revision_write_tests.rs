@@ -24,8 +24,8 @@ use crate::shared_tests::create_volume_authority::{
     NamedEdit, adjusted_edit_command, named_edit_command,
 };
 use crate::shared_tests::failing_write::{
-    FAILED_WRITE, sqlstate, with_column_hidden_after_the_snapshot, with_failing_write,
-    with_hidden_column, with_skipped_update,
+    FAILED_WRITE, MOVES_THE_COUNTERS, sqlstate, with_column_hidden_after_the_snapshot,
+    with_failing_write, with_hidden_column, with_skipped_update, with_trigger,
 };
 use crate::shared_tests::message_counting_proxy::{SentMessages, message_counting_proxy};
 use crate::statement_cache::Client;
@@ -342,7 +342,7 @@ async fn each_failed_statement_of_an_undo_gives_its_own_sqlstate_and_the_command
 }
 
 /// A head or a Session base that did not move is a binding conflict, also when a later statement
-/// fails.
+/// fails. Counters with other numbers than those of the save are a fault of the store.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_row_that_did_not_move_comes_before_the_error_of_a_later_statement() {
@@ -370,6 +370,9 @@ async fn a_row_that_did_not_move_comes_before_the_error_of_a_later_statement() {
         [head, base].map(|saved| matches!(saved, Err(ProjectCommandError::BindingConflict))),
         [true, true]
     );
+    let counters = with_trigger(&writer.admin, MOVES_THE_COUNTERS, save()).await;
+    assert_eq!(sqlstate_of_save(counters), None);
+    save().await.unwrap();
 }
 
 /// The Blocks of the expected Revision are not those of another head. A head that is an earlier

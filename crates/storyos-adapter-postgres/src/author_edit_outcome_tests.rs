@@ -8,6 +8,7 @@ use storyos_application::{
     AuthorEditSettlement, ProjectCommandError,
 };
 use tokio::task::JoinHandle;
+use tokio_postgres::error::SqlState;
 
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -16,7 +17,9 @@ use crate::shared_tests::command_sequence_support::{
 };
 use crate::shared_tests::command_sequence_undo::session_chapter_head;
 use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
+use crate::shared_tests::failing_write::sqlstate;
 use crate::statement_cache::Client;
+use crate::statement_cache::waits::counted;
 
 struct Tab {
     store: PostgresProjectReader,
@@ -419,12 +422,10 @@ async fn a_save_runs_two_times_at_most() {
     assert_eq!(tab.rows().await, (0, 0, None));
 }
 
-/// The payload of a save from before ADR 0107 has the v1 form, which names a writer generation. An
-/// Admission with another digest, and a key in a state that no command writes, are damaged
-/// evidence, and not a key with no effect.
+/// The payload of a save from before ADR 0107 has the v1 form, which names a writer generation.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_reads_a_save_of_the_v1_form_and_refuses_damaged_rows() {
+async fn the_outcome_reads_a_save_of_the_v1_form() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let tab = Tab::open(/*base*/ 0x4c80).await;
     let saved = tab.save.send(&tab.store).await.unwrap().unwrap();
@@ -451,34 +452,98 @@ async fn the_outcome_reads_a_save_of_the_v1_form_and_refuses_damaged_rows() {
     };
     assert_eq!(outcome.settlement.ids, saved.ids);
     assert_eq!(outcome.canonical_command_digest, digest);
+}
 
-    let command = &tab.save.0;
-    let key = &command.challenge_binding.idempotency_key;
-    for damaged in [
-        "UPDATE storyos.author_command_admissions SET canonical_command_digest = 'other'",
-        "UPDATE storyos.command_idempotency SET outcome_kind = 'in_progress'",
+/// An Admission with another digest, and a key in a state that no command writes, are damaged
+/// evidence, and not a key with no effect.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_outcome_and_the_close_refuse_damaged_rows() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    for (base, damage) in [
+        (
+            0x3b10,
+            "UPDATE storyos.author_command_admissions SET canonical_command_digest = 'other'",
+        ),
+        (
+            0x3b20,
+            "UPDATE storyos.command_idempotency SET outcome_kind = 'in_progress'",
+        ),
     ] {
-        run_without_foreign_keys(&tab.admin, &format!("{damaged} {of_key}")).await;
-        let refused = tab
-            .store
-            .author_edit_outcome(&command.project_scope, &command.client_binding, key)
-            .await;
-        assert!(
-            matches!(refused, Err(ProjectCommandError::Unavailable(_))),
-            "{damaged}: {refused:?}"
-        );
+        let tab = Tab::open(base).await;
+        tab.save.send(&tab.store).await.unwrap().unwrap();
+        let command = &tab.save.0;
+        let key = &command.challenge_binding.idempotency_key;
+        let damage = format!("{damage} WHERE idempotency_key = '{key}'");
+        run_without_foreign_keys(&tab.admin, &damage).await;
+        let (scope, client) = (&command.project_scope, &command.client_binding);
+        let outcome = tab.store.author_edit_outcome(scope, client, key).await;
+        let closed = tab.save.close(&tab.store).await.unwrap();
+        for refused in [outcome, closed.map(Some)] {
+            assert!(
+                matches!(refused, Err(ProjectCommandError::Unavailable(_))),
+                "{damage}: {refused:?}"
+            );
+        }
     }
+}
+
+/// The round trips on a connection that has each statement prepared. A repeat of a save does not
+/// classify it again, also when the Head moved (ADR 0163).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_round_trips_of_an_outcome_a_close_and_a_repeat() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let tab = Tab::open(/*base*/ 0x3b30).await;
+    let mut unused = tab.save.again();
+    let mut waits = [0; 5];
+    // The first pass prepares each statement on the connection.
+    for _ in 0..2 {
+        unused.0.challenge_binding.idempotency_key = uuid::Uuid::now_v7().to_string();
+        waits[0] = counted(unused.outcome(&tab.store)).await.1;
+        let key = &unused.0.challenge_binding;
+        let (closed, trips) = counted(tab.store.close_author_edit_key(
+            &unused.0.project_scope,
+            &unused.0.client_binding,
+            &key.idempotency_key,
+            key.canonical_command_digest.clone(),
+        ))
+        .await;
+        assert_eq!(closed.unwrap(), ApplyAuthorEditOutcome::Closed);
+        waits[1] = trips;
+    }
+    let saved = tab.save.send(&tab.store).await.unwrap().unwrap();
     let command = &tab.save.0;
-    let closed = tab.store.close_author_edit_key(
-        &command.project_scope,
-        &command.client_binding,
-        key,
-        digest,
-    );
-    assert!(matches!(
-        closed.await,
-        Err(ProjectCommandError::Unavailable(_))
-    ));
+    let edit = NamedEdit {
+        editor_session_id: command.editor_session_id.as_ref(),
+        chapter_id: &command.chapter_id,
+        expected_revision_id: &session_chapter_head(&tab.admin, command.editor_session_id.as_ref())
+            .await,
+        suffix: "3b3f",
+        local_intent_sequence: 2,
+        text: "y",
+        proposal_target: None,
+    };
+    let next = named_edit_command(&tab.store, &command.project_scope, edit).await;
+    tab.store.apply_author_edit(&next).await.unwrap();
+    for _ in 0..2 {
+        waits[2] = counted(tab.save.outcome(&tab.store)).await.1;
+        let key = &command.challenge_binding;
+        let (closed, trips) = counted(tab.store.close_author_edit_key(
+            &command.project_scope,
+            &command.client_binding,
+            &key.idempotency_key,
+            key.canonical_command_digest.clone(),
+        ))
+        .await;
+        assert_eq!(receipt(Some(closed.unwrap())), saved.ids.receipt_id);
+        waits[3] = trips;
+        let again = tab.save.again();
+        let (repeated, trips) = counted(tab.store.apply_author_edit(&again.0)).await;
+        assert_eq!(repeated.unwrap().ids, saved.ids);
+        waits[4] = trips;
+    }
+    assert_eq!(waits, [4, 2, 6, 4, 7]);
 }
 
 /// The `COMMIT` of a save fails one time to serialize, and the second run applies. Another fault of
@@ -487,15 +552,17 @@ async fn the_outcome_reads_a_save_of_the_v1_form_and_refuses_damaged_rows() {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_save_whose_commit_fails_has_one_effect_or_none() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    for (base, failure, rows) in [
+    for (base, failure, expected, rows) in [
         (
             0x4f00,
             "nextval('storyos.test_commits') = 1 THEN RAISE EXCEPTION 'commit' USING ERRCODE = '40001'",
+            (None, 2),
             (1, 1, Some("settled".to_owned())),
         ),
         (
             0x3b00,
             "nextval('storyos.test_commits') > 0 THEN RAISE EXCEPTION 'commit' USING ERRCODE = '53100'",
+            (Some(SqlState::DISK_FULL), 1),
             (0, 0, None),
         ),
     ] {
@@ -517,7 +584,10 @@ async fn a_save_whose_commit_fails_has_one_effect_or_none() {
         let saved = tab.save.send(&tab.store).await.unwrap();
         let commits: i64 = tab
             .admin
-            .query_one("SELECT last_value FROM storyos.test_commits", &[])
+            .query_one(
+                "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM storyos.test_commits",
+                &[],
+            )
             .await
             .unwrap()
             .get(/*idx*/ 0);
@@ -527,10 +597,12 @@ async fn a_save_whose_commit_fails_has_one_effect_or_none() {
             )
             .await
             .unwrap();
-        assert_eq!(
-            (saved.is_ok(), commits),
-            if rows.0 == 1 { (true, 2) } else { (false, 1) }
-        );
+        let failure = match saved {
+            Ok(_) => None,
+            Err(ProjectCommandError::Unavailable(source)) => sqlstate(source.as_ref()),
+            Err(error) => panic!("the COMMIT must fail, got {error:?}"),
+        };
+        assert_eq!((failure, commits), expected);
         assert_eq!(tab.rows().await, rows);
     }
 }

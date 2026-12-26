@@ -29,7 +29,6 @@ pub(crate) async fn read_settled_author_edit(
         let effect = replay.effect();
         let expected_authoritative_revision_id = effect.required("expected_head")?;
         if !replay.admission_matches
-            || !replay.fence_digest_matches
             || effect.required("admission_expected_revision_id")?
                 != expected_authoritative_revision_id
         {

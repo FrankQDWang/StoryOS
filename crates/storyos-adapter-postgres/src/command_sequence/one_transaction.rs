@@ -20,12 +20,29 @@ use crate::storage_activation_proof::require_release1_storage_activation_proof_o
 
 /// A command whose reads need no earlier answer, so they go with the claim of its key.
 pub(crate) trait ReadsWithItsKey: ProjectCommand {
-    /// Reads the facts of the command under their locks and classifies them through Core. The
-    /// sequence does not use the result when the key has an effect or is closed.
-    fn classify_with_key(
+    type Reads: Send;
+
+    /// Reads the facts of the command under their locks. The sequence does not use the result when
+    /// the key has an effect or is closed.
+    fn read_with_key(
         &self,
         client: &Client,
+    ) -> impl Future<Output = Result<Self::Reads, Self::Error>> + Send;
+
+    /// Classifies the facts through Core, after the sequence examined the key.
+    fn classify_reads(
+        &self,
+        client: &Client,
+        reads: Self::Reads,
     ) -> impl Future<Output = Result<Classification<Self>, Self::Error>> + Send;
+}
+
+enum Claimed<T> {
+    Settled(T),
+    /// A command of the key has this Domain Receipt.
+    Used {
+        receipt_id: String,
+    },
 }
 
 /// Settles one command in one transaction, or replays the Receipt of its key. The snapshot of the
@@ -78,14 +95,14 @@ async fn claim_and_settle<C: ReadsWithItsKey>(
         .map_err(challenge_problem)?;
     let client = &transaction.client;
     // The results come in the order of the statements, so the first problem is the answer.
-    let (begun, proof, key, project, classified) = Box::pin(async {
+    let (begun, proof, key, project, reads) = Box::pin(async {
         tokio::join!(
             biased;
             store.begin(client, &envelope.project_scope, TransactionKind::AuthorCommand),
             require_release1_storage_activation_proof_on(client),
             claim_key(client, &envelope.challenge_binding),
             read_project(client, envelope, ProjectRead::Unlocked),
-            command.classify_with_key(client),
+            command.read_with_key(client),
         )
     })
     .await;
@@ -94,11 +111,11 @@ async fn claim_and_settle<C: ReadsWithItsKey>(
         proof.map_err(unavailable)?;
         match key? {
             KeyState::FirstUse => {}
-            KeyState::Settled { receipt_id } => return Ok(Err(receipt_id)),
+            KeyState::Settled { receipt_id } => return Ok(Claimed::Used { receipt_id }),
             KeyState::Closed => return Err(ProjectCommandError::InvalidChallenge.into()),
         }
         let project = project?;
-        let classification = classified?;
+        let classification = command.classify_reads(client, reads?).await?;
         let admission = AdmissionWrite::WithTheReceipt;
         Box::pin(settle_classified(
             client,
@@ -109,15 +126,15 @@ async fn claim_and_settle<C: ReadsWithItsKey>(
             admission,
         ))
         .await
-        .map(Ok)
+        .map(Claimed::Settled)
     }
     .await;
     match settled {
-        Ok(Ok(settlement)) => {
+        Ok(Claimed::Settled(settlement)) => {
             transaction.commit().await.map_err(challenge_problem)?;
             Ok(settlement)
         }
-        Ok(Err(receipt_id)) => {
+        Ok(Claimed::Used { receipt_id }) => {
             transaction.rollback().await.map_err(challenge_problem)?;
             tracing::Span::current().record("outcome", "replayed");
             replay_receipt(store, envelope, command, &receipt_id).await

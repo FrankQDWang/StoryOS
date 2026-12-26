@@ -12,7 +12,7 @@ A save was three transactions and 19 round trips to the database: the Server iss
 6. **The Server runs a save one more time** after a serialization failure (`40001`), a unique violation (`23505`), or a deadlock (`40P01`), and a second one gives `503`. The snapshot of a save starts before it waits for a lock, so a save that waited for another command of the Project fails its first run.
 7. **A save has no rate limit.** The Server ignores the `X-StoryOS-Anti-Forgery` header of a save, a close, and an outcome Query, because a page that is open during the upgrade can send it.
 8. **A save that does not fit its Editor Session ends.** Its `409` keeps no row of the key, so the outcome is `404`. The page closes the key and stops the editor, and the next load sends the text as a new save.
-9. **The statements go in groups.** A save that names earlier actions has the same three round trips. A save of a candidate has a fourth one, because it reads the current Revision of the Proposal after the first group names it.
+9. **The statements go in groups.** A save that names earlier actions has the same three round trips. Two saves have a fourth one. A save of a candidate reads two facts after the first group: the membership of the Block in the base Authoritative Revision with the reservation of another Proposal, and the pending Operation. A save whose expected Revision is not the Head reads the Blocks of the Head.
 
 The upgrade closes each key of a save whose Admission had no Receipt, and each key whose Challenge expired with no use, so its save cannot apply later. The text is in the Local Edit Journal of the page.
 

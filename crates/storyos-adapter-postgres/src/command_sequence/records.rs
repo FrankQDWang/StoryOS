@@ -148,7 +148,7 @@ pub(super) async fn insert_activity_payload(
 }
 
 /// The scope sequences of one applied outcome with an Authoritative Commit.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) struct CommitCounters {
     pub(crate) author_action_sequence: u64,
     pub(crate) authoritative_commit_sequence: u64,
@@ -192,7 +192,7 @@ fn commit_counters(row: &tokio_postgres::Row) -> Result<CommitCounters, ProjectC
 }
 
 /// Reads the last used numbers of the scope and locks them, so that a command knows its numbers
-/// before its writes. `write_commit_counters` then writes them.
+/// before the allocation, which goes with its writes.
 pub(crate) async fn read_commit_counters(
     client: &Client,
     scope: &ProjectScope,
@@ -216,37 +216,6 @@ pub(crate) async fn read_commit_counters(
             project_activity_position: 0,
         }),
     }
-}
-
-/// Writes the last used numbers of the scope that a command took after `read_commit_counters`.
-pub(crate) async fn write_commit_counters(
-    client: &Client,
-    scope: &ProjectScope,
-    counters: CommitCounters,
-) -> Result<(), ProjectCommandError> {
-    client
-        .execute(
-            "INSERT INTO storyos.scope_counters
-               (owner_user_id, project_id, author_action_sequence,
-                authoritative_commit_sequence, project_activity_position)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::numeric, $4::text::numeric,
-                     $5::text::numeric)
-             ON CONFLICT (owner_user_id, project_id)
-             DO UPDATE SET
-               author_action_sequence = EXCLUDED.author_action_sequence,
-               authoritative_commit_sequence = EXCLUDED.authoritative_commit_sequence,
-               project_activity_position = EXCLUDED.project_activity_position",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &counters.author_action_sequence.to_string(),
-                &counters.authoritative_commit_sequence.to_string(),
-                &counters.project_activity_position.to_string(),
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    Ok(())
 }
 
 /// Inserts the Author Action of one `authoritative_applied` outcome. A Current Chapter change has

@@ -186,7 +186,7 @@ pub(crate) async fn append_proposal_revision_as(
     };
     let operation_row = async {
         let Some(operation_id) = &edited_operation_id else {
-            return Ok(0);
+            return Ok(1);
         };
         client
             .execute(
@@ -216,6 +216,8 @@ pub(crate) async fn append_proposal_revision_as(
         return Err(ProjectCommandError::BindingConflict);
     }
     receipt_row.map_err(unavailable)?;
-    operation_row.map_err(unavailable)?;
+    if operation_row.map_err(unavailable)? != 1 {
+        return Err(ProjectCommandError::BindingConflict);
+    }
     Ok(revision_id)
 }

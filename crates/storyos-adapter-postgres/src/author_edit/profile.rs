@@ -11,7 +11,7 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActionDisposition, ActionOnly, ActionSequence, AppliedVariant, AuthoritativeRevision,
     CommitCounters, RevisionSequences, RevisionWrite, SelectsRecords, SettlementProfile,
-    unavailable, write_commit_counters,
+    SingleRecordSet, allocate_commit_counters, unavailable,
 };
 
 /// The record set of an applied Author Edit.
@@ -24,8 +24,8 @@ pub(crate) enum AuthorEditSelector {
 }
 
 impl SelectsRecords<AuthorEditProfile> for AuthorEditPlan {
-    /// Takes the next numbers after those that the command read under their lock. The profile writes
-    /// them with its records.
+    /// Takes the next numbers after those that the command read under their lock. The profile
+    /// allocates them with its records.
     async fn allocate_records(
         &self,
         _client: &Client,
@@ -114,6 +114,15 @@ impl SettlementProfile for AuthorEditProfile {
         write: AuthorEditWrite<E>,
     ) -> Result<AuthorEditProfileApplied<E>, ProjectCommandError> {
         let scope = &envelope.project_scope;
+        let counters = sequences.counters;
+        let of_revision = matches!(sequences.records, RecordSequences::Revision(_));
+        let allocated = async {
+            if of_revision {
+                return Ok(allocate_commit_counters(client, scope).await? == counters);
+            }
+            let ActionSequence(allocated) = ActionOnly::allocate(client, scope).await?;
+            Ok::<_, ProjectCommandError>(allocated == counters.author_action_sequence)
+        };
         let records = async {
             match (sequences.records, write) {
                 (RecordSequences::Revision(sequences), AuthorEditWrite::Revision(revision)) => {
@@ -150,12 +159,16 @@ impl SettlementProfile for AuthorEditProfile {
                 ),
             }
         };
-        let (counted, applied) = tokio::join!(
+        let (allocated, applied) = tokio::join!(
             biased;
-            write_commit_counters(client, scope, sequences.counters),
+            allocated,
             records,
         );
-        counted?;
+        if !allocated? {
+            return Err(unavailable(
+                "the counters of the Project moved under their lock",
+            ));
+        }
         applied
     }
 

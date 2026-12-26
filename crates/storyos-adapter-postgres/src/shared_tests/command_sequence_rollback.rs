@@ -229,8 +229,18 @@ impl<C: ProjectCommand, S: DeclaredSpec<C>> ZeroAuthority<Self> for Failing<C, S
 }
 
 impl<C: ReadsWithItsKey, S: DeclaredSpec<C>> ReadsWithItsKey for Failing<C, S> {
-    async fn classify_with_key(&self, client: &Client) -> Result<Classification<Self>, C::Error> {
-        let classified = self.command.classify_with_key(client).await?;
+    type Reads = C::Reads;
+
+    async fn read_with_key(&self, client: &Client) -> Result<C::Reads, C::Error> {
+        self.command.read_with_key(client).await
+    }
+
+    async fn classify_reads(
+        &self,
+        client: &Client,
+        reads: C::Reads,
+    ) -> Result<Classification<Self>, C::Error> {
+        let classified = self.command.classify_reads(client, reads).await?;
         self.after_classify(client, classified).await
     }
 }

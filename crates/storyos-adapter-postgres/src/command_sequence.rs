@@ -50,7 +50,6 @@ pub(crate) use profile::{
 };
 pub(crate) use records::{
     CommitCounters, allocate_commit_counters, insert_author_action, read_commit_counters,
-    write_commit_counters,
 };
 use records::{ProjectRead, ReceiptRecord, insert_activity_payload, insert_receipt};
 pub(crate) use response::CommandResponse;
