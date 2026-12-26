@@ -94,8 +94,6 @@ KILL_SECONDS = 5
 USAGE = "usage: scripts/check-lanes.py --whole | --changed BASE [TEST_FILE...] | --lane NAME[:AFTER,...]=COMMAND..."
 # scripts/check-evidence.sh reads this file.
 EVIDENCE_FILE = "target/check/evidence"
-# These test files read the release package.
-PACKAGE_TESTS = ("test/node-contract/protocol-http.integration.test.ts", "test/node-contract/production-build.test.ts")
 STORE_CRATE = "storyos-adapter-postgres"
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 LANE_ARGUMENT = re.compile(r"([a-z0-9-]+)(?::([a-z0-9,-]+))?=(.+)", re.DOTALL)
@@ -404,11 +402,17 @@ def postgres_lanes(root, final_checks):
                                   for index, test in enumerate(cargo_failures(log), 1)}))
         return lanes
 
-    store = [Lane(f"postgres-{name.replace('_', '-').removeprefix('project-command-')}", with_postgres(
-        root, "cargo", "test", "--workspace", "--all-features", "--test", name, "--", "--ignored", "--nocapture"),
-        after=("build",), env=storage) for name in ("project_scope", "project_command_challenge")]
-    return [*store, Lane("postgres-plan", ["cargo", "test", "--workspace", "--all-targets", "--all-features", "--no-run",
-                                           "--message-format=json"], after=("build",), passed=plan)]
+    def store(name, binary, *tests):
+        """A lane of a test binary of the store. With `tests`, only these tests run."""
+        exact = ("--exact", *tests) if tests else ()
+        return Lane(name, with_postgres(
+            root, "cargo", "test", "--workspace", "--all-features", "--test", binary, "--", "--ignored", "--nocapture",
+            *exact), after=("build",), env=storage, passed=one_test_passed(name), failed=lambda log: {} if tests else {
+                test: store(f"{name}-again-{index}", binary, test) for index, test in enumerate(cargo_failures(log), 1)})
+
+    return [store("postgres-project-scope", "project_scope"), store("postgres-challenge", "project_command_challenge"),
+            Lane("postgres-plan", ["cargo", "test", "--workspace", "--all-targets", "--all-features", "--no-run",
+                                   "--message-format=json"], after=("build",), passed=plan)]
 
 
 def compare_postgres_counts(root, shards, listed):
@@ -437,27 +441,39 @@ def package_lane():
     return Lane("package", ["python3", "scripts/package-release.py"])
 
 
+def package_tests_lane(root, files):
+    return vitest_lane(root, "package-tests", "node-contract", files, after=("package",))
+
+
 def whole_lanes(root, final_checks):
+    # A test runs a copy of this file without the module, so only the functions that need it import it.
+    from check_area import PACKAGE_TESTS
+
     tools = [path.relative_to(root).as_posix() for path in (root / "scripts").glob("*-tests.py")]
     return [*tool_lanes(root, tools), package_lane(), build_lane(), *browser_source_lanes(root),
-            vitest_lane(root, "package-tests", "node-contract", PACKAGE_TESTS, after=("package",)), phases_lane(root),
-            *postgres_lanes(root, final_checks), documentation_lane(), *project_scope_lanes(root)]
+            package_tests_lane(root, PACKAGE_TESTS), phases_lane(root), *postgres_lanes(root, final_checks),
+            documentation_lane(), *project_scope_lanes(root)]
 
 
 def area_lanes(root, area, final_checks):
+    from check_area import PACKAGE_TESTS
+
     web = {Path(file).relative_to("apps/web").as_posix() for file in area.web}
 
     def of(*directories):
-        return sorted(file for file in web if file.split("/")[1] in directories)
+        """The files of these directories. Each file gets out of `web`, so that a file with no lane is an error."""
+        files = sorted(file for file in web if file.split("/")[1] in directories)
+        web.difference_update(files)
+        return files
 
-    package_tests = sorted(web & set(PACKAGE_TESTS))
     lanes = tool_lanes(root, area.tools)
     if area.crates:
         lanes.append(build_lane())
     if source := of("browser-source"):
         lanes += browser_source_lanes(root, source)
-    if package_tests:
-        lanes.append(vitest_lane(root, "package-tests", "node-contract", package_tests, after=("package",)))
+    # The steps of make check-fast run the other files of this directory.
+    if package_tests := [file for file in of("node-contract") if file in PACKAGE_TESTS]:
+        lanes.append(package_tests_lane(root, package_tests))
     if http := of("node-postgresql", "node-process-cut"):
         lanes.append(phases_lane(root, files=http))
     if STORE_CRATE in area.crates:
@@ -467,6 +483,8 @@ def area_lanes(root, area, final_checks):
     if journeys := of("browser-exact-dist"):
         lanes += [journey_lane(root, f"journeys-{index + 1}", files)
                   for index, files in enumerate(journey_shards(journeys))]
+    if web:
+        raise ValueError(f"no lane runs these selected files: {', '.join(sorted(web))}")
     return [package_lane(), *lanes] if any("package" in lane.after for lane in lanes) else lanes
 
 
@@ -478,21 +496,18 @@ def write_evidence(root, text):
 
 def changed_lanes(root, base, more_tests, final_checks):
     """Print the changed area, write it for the Check Evidence Line, and return its lanes."""
-    # Only this command needs the module. A test runs a copy of this file without it.
     import check_area
 
     area = check_area.changed_area(root, base, more_tests)
     for title, files in (("crates", area.crates), ("focused Web test files", area.focused),
                          ("changed Web test files", area.changed), ("named Web test files", area.named),
-                         ("tool tests", area.tools), ("files that no rule places, so each test runs", area.unplaced)):
+                         ("tool tests", area.tools), ("files that no relation places, so each test runs", area.unplaced),
+                         ("changed Web files that no test of the run reaches", area.untested)):
         if files:
             print(f"check-lanes: {len(files)} {title}: {', '.join(sorted(files))}", flush=True)
     parts = [f"{name}:{len(files)}" for name, files in (
         ("crates", area.crates), ("focused", area.focused), ("changed", area.changed), ("named", area.named),
-        ("tools", area.tools)) if files]
-    if area.web_product and not area.web:
-        print("check-lanes: a product file of the Web Client changed, and no Web test file is selected", flush=True)
-        parts.append("web:NO-TEST")
+        ("tools", area.tools), ("no-test", area.untested)) if files]
     text = "whole" if area.unplaced else ",".join(parts) or "none"
     write_evidence(root, f" area={text} base={area.base[:12]}")
     return whole_lanes(root, final_checks) if area.unplaced else area_lanes(root, area, final_checks)
@@ -799,6 +814,7 @@ def run_lanes(root, lanes, final_checks, started):
                 file = next(iter(again))
                 pending.append(again.pop(file))
                 print(f"check-lanes: second run of {file}", flush=True)
+                write_evidence(root, f" second-run={file}")
             ready = [lane for lane in pending
                      if all(dependency in {done.name for done in finished} for dependency in lane.after)]
             if not running and not ready:
@@ -844,7 +860,6 @@ def run_lanes(root, lanes, final_checks, started):
                     print(f"Lane {lane.name}: FAIL after {round(lane.duration)} s ({reason}). These test files failed, "
                           f"and each one runs again alone after the other lanes: {', '.join(files)}. The log: "
                           f"{lane.log.name}", flush=True)
-                    write_evidence(root, "".join(f" second-run={file}" for file in files))
                     continue
                 stop(started, token)
                 print_failure(lane, reason)
@@ -879,7 +894,7 @@ def main():
     final_checks = []
     try:
         lanes = parse(root, sys.argv[1:], final_checks)
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
         print(f"check-lanes: {error}", file=sys.stderr)
         return 1
     return run(root, lanes, final_checks)

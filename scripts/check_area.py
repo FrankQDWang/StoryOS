@@ -1,12 +1,15 @@
 """The changed area of `make check` (ADR 0162): the crates, the Web test files, and the tool tests of a change.
 
-The change is the diff from the merge base of the base to HEAD. The tools give the relations: Cargo gives the crates
-that depend on a crate, and Vitest gives the files that a test file imports (scripts/web-test-graph.mjs). A file that
-no tool relates is found by its name in the files that can read it.
+The change is the diff from the merge base of the base to HEAD. A changed file gets a place only from a relation that a
+tool gives:
+- a file in the directory of a crate: the crate, and the crates that depend on it by the data of Cargo;
+- a file of the module graph of Vitest (scripts/web-test-graph.mjs), or a file of the Web Client: the Web tests;
+- a self-test of the check tools: itself;
+- a document: the tests that read it, by its name in them.
+Each other file, for example a script, a fixture, or a lockfile, is in `unplaced`, and then each test runs.
 A flow test opens the whole page, or it needs the packaged Server. The import of the page root shows the first kind,
 and the directory shows the second kind. A flow test runs only when its file changed or when the caller names it. Each
 other Web test file is focused, and it also runs when it reaches a changed file.
-A changed file that code names and that no rule gives to a test is in `unplaced`, and then each test runs.
 """
 
 import json
@@ -16,18 +19,21 @@ import subprocess
 
 PAGE_ROOT = "apps/web/src/stage1-view.tsx"
 PRODUCT = "apps/web/src/"
+WEB_TESTS = "apps/web/test/"
+WEB = "apps/web/"
 # The tests of the packaged Server, and the tests of the generated client. make check-fast runs the second group in
-# each check, but not its two files that need the release package.
-NOT_FOCUSED = ("apps/web/test/node-postgresql/", "apps/web/test/node-process-cut/",
-               "apps/web/test/browser-exact-dist/", "apps/web/test/node-contract/")
+# each check, but not PACKAGE_TESTS.
+FAST_TESTS = "apps/web/test/node-contract/"
+NOT_FOCUSED = ("apps/web/test/node-postgresql/", "apps/web/test/node-process-cut/", "apps/web/test/browser-exact-dist/",
+               FAST_TESTS)
+# These test files read the release package. The Makefile has the same list, and a self-test compares them.
+PACKAGE_TESTS = ("test/node-contract/protocol-http.integration.test.ts", "test/node-contract/production-build.test.ts")
 # A change of the configuration changes the run of each test.
 WEB_CONFIG = "apps/web/vitest.config.ts"
-# No code names these files, and they change the build or the run of each test.
-WHOLE_NAMES = {"package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"}
-CARGO_FILES = {"Cargo.toml", "Cargo.lock"}
-CODE = ("Makefile", "crates", "apps", "scripts", "deploy", ".github")
-# A check starts from one of these files. A script that no path of names connects to them is a tool of a person.
-CHECK_STARTS = ("Makefile", "crates/", "apps/", ".github/")
+# The text of these files is data of tests, also in a Markdown file.
+DATA = ("fixtures/", "skill-packages/")
+# A command of the selection that does not end in this time fails the check. The graph takes approximately 5 s.
+COMMAND_SECONDS = 120
 
 
 class Area:
@@ -35,47 +41,33 @@ class Area:
         self.crates, self.tools = set(), set()
         # The Web test files that the graph, the change, and the caller select.
         self.focused, self.changed, self.named = set(), set(), set()
+        # The changed Web files that no test of the run reaches.
+        self.untested = []
         self.unplaced, self.base = [], ""
-        # True when a product file of the Web Client changed.
-        self.web_product = False
 
     @property
     def web(self):
         return self.focused | self.changed | self.named
 
 
-def output(root, *command):
-    return subprocess.run(command, cwd=root, check=True, capture_output=True, text=True).stdout
+def output(root, *command, codes=(0,)):
+    try:
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=COMMAND_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"{' '.join(command[:2])} did not end in {COMMAND_SECONDS} s") from None
+    if result.returncode not in codes:
+        raise ValueError(f"{' '.join(command[:2])} failed with the status {result.returncode}: {result.stderr.strip()}")
+    return result.stdout
 
 
-def grep(root, pattern, *paths):
-    """The tracked files under `paths` that have a line with the extended regular expression."""
-    found = subprocess.run(["git", "grep", "-l", "-I", "-E", "-e", pattern, "--", *paths], cwd=root,
-                           capture_output=True, text=True)
-    if found.returncode > 1:
-        raise ValueError(f"git grep failed: {found.stderr.strip()}")
-    return found.stdout.splitlines()
+def is_document(path):
+    return path.startswith("docs/") or path.endswith((".md", ".mdc")) and not path.startswith(DATA)
 
 
-def named_by(root, path, *paths):
-    """The files under `paths` that name the file `path`. A document counts only as a text value, because comments name
-    documents that no code reads."""
-    if path.endswith((".md", ".mdc")):
-        pattern = re.escape(path) + "[\"'`]"
-    else:
-        pattern = "(^|[^A-Za-z0-9_-])" + re.escape(Path(path).name)
-    return [file for file in grep(root, pattern, *paths) if file != path and not file.endswith((".md", ".mdc"))]
-
-
-def read_by_a_check(root, path):
-    seen, waiting = {path}, [path]
-    while waiting:
-        names = set(named_by(root, waiting.pop(), *CODE)) - seen
-        if any(name.startswith(CHECK_STARTS) for name in names):
-            return True
-        seen |= names
-        waiting += names
-    return False
+def readers(root, document):
+    """The files that have the path of the document as a text value. A comment names documents that no code reads."""
+    return output(root, "git", "grep", "-l", "-I", "-E", "-e", re.escape(document) + "[\"'`]", "--", "Makefile", "crates",
+                  "apps", "scripts", "deploy", ".github", ":!*.md", codes=(0, 1)).splitlines()
 
 
 def packages(root):
@@ -87,18 +79,8 @@ def packages(root):
     } for package in metadata["packages"]}
 
 
-def crates_of(root, path, crates):
-    """The crates that have the file, or that name it or a directory above it by a path of the repository."""
-    if path in CARGO_FILES:
-        return set(crates)
-    own = {name for name, crate in crates.items() if path.startswith(crate["directory"] + "/")}
-    if own:
-        # A document of a crate is not code.
-        return set() if path.endswith(".md") else own
-    above = [parent.as_posix() for parent in Path(path).parents if parent != Path(".")]
-    names = "|".join(re.escape(name) for name in (path, *above))
-    files = grep(root, f"(\"|\\.\\./)({names})\"", "crates")
-    return {name for name, crate in crates.items() for file in files if file.startswith(crate["directory"] + "/")}
+def crates_of(path, crates):
+    return {name for name, crate in crates.items() if path.startswith(crate["directory"] + "/")}
 
 
 def with_dependents(changed, crates):
@@ -109,31 +91,15 @@ def with_dependents(changed, crates):
     return used | {name for name, crate in crates.items() if crate["tests_use"] & used}
 
 
+def tool_test(path):
+    return path.startswith("scripts/") and path.endswith("-tests.py")
+
+
 def focused_tests(graph):
     if not any(PAGE_ROOT in files for files in graph["tests"].values()):
         raise ValueError(f"no Web test file imports the page root {PAGE_ROOT}")
     return {test for test, files in graph["tests"].items()
             if PAGE_ROOT not in files and not test.startswith(NOT_FOCUSED)}
-
-
-def web_tests_of(root, path, graph):
-    """The Web test files that reach the file: by an import, or by a file that has its name, for example a style sheet."""
-    if path in graph["config"]:
-        return set(graph["tests"])
-    modules = set(graph["tests"]).union(*graph["tests"].values())
-    found, seen, waiting = set(), set(), [path]
-    while waiting:
-        file = waiting.pop()
-        # A name in the configuration does not tell which test reads the file.
-        if file in seen or file in graph["config"]:
-            continue
-        seen.add(file)
-        reached = {test for test, files in graph["tests"].items() if file == test or file in files}
-        found |= reached
-        if not reached:
-            # A style sheet has its rules in a page through another style sheet.
-            waiting += [name for name in named_by(root, file, "apps/web") if name in modules or name.endswith(".css")]
-    return found
 
 
 def changed_area(root, base, more_tests=()):
@@ -146,22 +112,33 @@ def changed_area(root, base, more_tests=()):
 
 def select(root, area, paths, more_tests=()):
     crates, graph = packages(root), json.loads(output(root, "node", "scripts/web-test-graph.mjs"))
-    changed_crates, focused = set(), focused_tests(graph)
-    for path in paths:
-        own_crates = crates_of(root, path, crates)
-        tools = {path} if path.startswith("scripts/") and path.endswith("-tests.py") and (root / path).exists() \
-            else {file for file in named_by(root, path, "scripts") if file.endswith("-tests.py")}
-        web = set() if path.startswith("crates/") else web_tests_of(root, path, graph)
-        changed_crates |= own_crates
-        area.tools |= tools
-        area.focused |= web & focused
+    changed_crates, focused, web_files = set(), focused_tests(graph), set()
+
+    def tests_of(path):
+        return {test for test, files in graph["tests"].items() if path == test or path in files}
+
+    def place(path):
+        """Add the tests of the file to the area. Return False when no relation gives a place."""
+        if is_document(path):
+            # The tests of the files that read it. No test needs a document that no code reads.
+            return any([place(file) for file in readers(root, path)] or [True])
+        crate, reached = crates_of(path, crates), tests_of(path)
+        # The configuration of Vitest imports the commands of the browser tests, so each test can use this file.
+        for_each_test = path in graph["config"] and path != WEB_CONFIG
+        # The files that used a deleted file are also in the change.
+        exists = (root / path).exists()
+        web = reached or for_each_test or path.startswith(PRODUCT) or path.startswith(WEB_TESTS) and not exists
+        changed_crates.update(crate)
+        area.focused |= focused if for_each_test else reached & focused
         if path in graph["tests"]:
             area.changed.add(path)
-        product = path.startswith(PRODUCT)
-        area.web_product |= product
-        placed = own_crates or tools or web or product or not (root / path).exists()
-        if path == WEB_CONFIG or Path(path).name in WHOLE_NAMES or (not placed and read_by_a_check(root, path)):
-            area.unplaced.append(path)
+        elif path.startswith(WEB) and web and exists:
+            web_files.add(path)
+        if tool_test(path) and exists:
+            area.tools.add(path)
+        return bool(crate or web or tool_test(path)) and path != WEB_CONFIG
+
+    area.unplaced = [path for path in paths if not place(path)]
     for test in more_tests:
         path = test if test.startswith("apps/web/") else f"apps/web/{test}"
         if path not in graph["tests"]:
@@ -169,5 +146,8 @@ def select(root, area, paths, more_tests=()):
         area.named.add(path)
     area.focused -= area.changed
     area.named -= area.changed | area.focused
+    package_tests = {f"apps/web/{test}" for test in PACKAGE_TESTS}
+    in_run = area.web | {test for test in graph["tests"] if test.startswith(FAST_TESTS)} - package_tests
+    area.untested = sorted(path for path in web_files if not tests_of(path) & in_run)
     area.crates = with_dependents(changed_crates, crates) if changed_crates else set()
     return area

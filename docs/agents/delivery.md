@@ -117,18 +117,20 @@ The three tiers of the `Makefile`:
 | Command | When |
 |---|---|
 | `make check-fast` | After each edit. The GitHub `verify` check runs it. |
-| `make check` | On the head of each pull request. It also runs the tests of the changed area. |
+| `make check` | On the head of each pull request. It adds the tests of the changed area. |
 | `make check-full` | One time before an install on the personal instance, and when a ticket requires it. It runs each test. |
 
-Each tier prints one line at the end:
+Each tier ends with one line:
 
 ```text
 Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result=PASS time=<UTC time> duration=<seconds>s area=crates:2,focused:30,changed:4,named:1 base=<SHA> second-run=<test file>
 ```
 
-- `area` counts what the change since `base` selected: the crates, the focused Web test files, the changed ones, the named ones, and the tool tests. `area=whole` is a change that the rule cannot place: each test ran.
-- A flow test opens the whole page or needs the packaged Server. It runs only when its file changed or when you name it. When the line has `web:NO-TEST`, or when only flow tests reach a changed file, the executor names the flow tests of the area, `make check TESTS="test/browser-source/<file>"`. The pull request body lists them, and the review reads the list.
-- `second-run` names each test file that failed and then ran alone one more time. A file that fails two times fails the check.
+- `area` counts what the change since `base` selected: the crates, the focused, changed, and named Web test files, and the tool tests. `area=whole`: no rule places a changed file, for example a script, so each test ran.
+- For a pull request into an integration branch, run `make check BASE=origin/<branch>`.
+- A flow test opens the whole page or needs the packaged Server. It runs only when its file changed or when the executor names it: `make check TESTS="test/browser-source/<file>"`.
+- `no-test` counts the changed Web files that no test of the run reaches, and the output names them. For each one, the pull request body gives its flow tests or the reason for none.
+- `second-run` names each test file that failed and then ran one more time, alone. A second failure fails the check.
 - A line with `tree=DIRTY` is not evidence.
 - Copy the line into the pull request body exactly.
 - Each new tree needs a new line, also after a merge of the base branch.
@@ -157,8 +159,8 @@ The coordinator runs one cross review on the head of the review line, also for a
    Read the diff, the changed files, and the code around the change. An order of events that needs two or more coincidences is a NOTE. Answer with a list of findings. For each finding give the file and line, what is wrong, why it is wrong, and one of: MUST FIX, SHOULD FIX, NOTE. Say it plainly when you find nothing. Do not repeat the content of the pull request. The Check Evidence Line comes after the review, so its absence is not a finding.
    ```
 
-4. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. An order of events that needs two or more coincidences gets no fix. It is a recorded Limit. A fix that adds a mechanism says what it deletes. Then the coordinator sends the comment to the executor.
-5. After the final report, the coordinator examines each fix on the new head and posts the acceptance comment, which names the head.
+4. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. An order of events that needs two or more coincidences is a recorded Limit, with no fix. A fix that adds a mechanism says what it deletes. Then the coordinator sends the comment to the executor.
+5. After the final report, the coordinator examines each fix on the new head and posts the acceptance comment. The comment names the head and answers each `no-test` file.
 
 ## Merge gate
 
@@ -166,7 +168,7 @@ A pull request merges only when:
 
 1. The GitHub `verify` check of the head passes.
 2. A Check Evidence Line of `make check` or `make check-full` with `result=PASS` names the head or its tree.
-3. The acceptance comment of the coordinator names the head. For an aggregate pull request: each batch of the integration branch had one cross review, and each finding that the coordinator decided to fix has a merged fix.
+3. The acceptance comment of the coordinator names the head, and it gives a flow test that ran or a reason for each `no-test` file. For an aggregate pull request: each batch of the integration branch had one cross review, and each finding that the coordinator decided to fix has a merged fix.
 
 ## Templates
 
@@ -206,7 +208,7 @@ Each worktree owns its source, `target/`, `node_modules/`, release package, and 
 
 Before `make check` or `make check-full`, take the one slot. Run `mkdir -p <main checkout>/target/verify-slots`, then `mkdir <main checkout>/target/verify-slots/slot-1`. When `mkdir` fails, the slot is in use: wait. Put an owner file with your session and the command in the slot. After the run, remove the slot with `rm <owner file>`, then `rmdir <slot>`, each as one command.
 
-When `make check-full` fails before an install, fix the cause in a pull request that names the failed files in `TESTS`. The whole check does not run again for that install.
+When `make check-full` fails before an install, fix the cause in a pull request. Only the failed tests run again, so the installed commit can be later than the commit of the whole check. Name a Web test file in `TESTS`. The change of a crate runs its Rust tests. Run a tool self-test or a drill with its script, and put the result in the body.
 
 With more than one chain, each heavy run waits for the `TURN` of the coordinator to `HEAVY REQUEST <command> head <SHA>`. The answer to a `HOLD` is `ACK HOLD`. Each of these messages names the head.
 
