@@ -1067,6 +1067,13 @@ function ProjectEditorView({
           setSwitchWaiting(undefined);
           return writing.runAfterQuiesce("settled", async (settled) => {
             if (generation !== switchGenerationRef.current) return;
+            // An Author Undo that waits after a rate limit is not sent. The editor part of after the switch does its press.
+            writing.abandonUndo("command");
+            // The Undo before the switch took this Chapter away, so the selection waits for the open of the next one.
+            if (undoOpensRef.current !== undefined) {
+              waitingStore.current = { chapterId: goal(), contents, place, leaves };
+              return;
+            }
             // The switch writes the settled base of the Chapter that the tab leaves.
             copies.write(currentChapterId, { title: selectedChapter.chapter.title,
               revisionId: settled.authoritative_revision_id, blocks: editorParagraphs(settled.blocks) });
@@ -1353,6 +1360,11 @@ function ProjectEditorView({
       try {
         const quiet = await runWhenQuiet("settled", async () => {
           if (generation !== switchGenerationRef.current) return;
+          // A rate limit put an Undo from before the command back to "not sent".
+          if (writing?.undoInProgress() === true) {
+            writing.abandonUndo("command");
+            histories.waiting.end();
+          }
           const latestTree = await getManuscriptTree({
             baseUrl,
             projectId: state.project.project.project_id,

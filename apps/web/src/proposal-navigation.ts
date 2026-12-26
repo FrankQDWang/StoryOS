@@ -66,7 +66,7 @@ export function navigateProposal(options: {
       const moved = options.writing !== undefined && navigation.movedBy === options.writing;
       const quiet = moved
         ? options.writing!.hasIncompleteInput() ? { kind: "refused", reason: undefined } as const : { kind: "ran" } as const
-        : await options.writing?.runAfterQuiesce("settled", async () => undefined);
+        : await options.writing?.runAfterQuiesce("settled", async () => { options.writing!.abandonUndo("command"); });
       if (!latest()) return;
       if (quiet?.kind === "refused" && (quiet.reason === "decision_runs" || quiet.reason === "decision_unconfirmed")) {
         throw new Error(chapterSwitchRecoveryMessage(quiet.reason));

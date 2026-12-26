@@ -970,7 +970,9 @@ export function BlockProposalDisplay({
   }
 
   // An Author Undo that goes through the Server, to the end of its reads. An Undo of a step in the page has none of the two.
-  const undoAtServer = writing?.undoing === true || writing?.undone !== undefined;
+  const undoAtServer = writing?.undoing === true || writing?.undone !== undefined
+    // New input ends `undoing`, and the Undo that went out still runs.
+    || editorProps.writing?.undoInProgress() === true;
   const undoRuns = undoAtServer || pressWaits;
   const runs = accepting !== undefined || shownHeld.length > 0 || undoAtServer;
   const ended = (card: BlockProposalProjection) => endedInRead(card,

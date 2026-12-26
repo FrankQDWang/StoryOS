@@ -276,7 +276,7 @@ it("keeps the earlier editor during an IME composition, and the quiet step refus
   expect(during).toEqual({ connected: true, steps: [] });
 });
 
-it("keeps the earlier editor during an Author Undo, so a switch that does not reach the editor keeps the Undo", async () => {
+it("keeps the earlier editor during an Author Undo, and the switch goes on after the Undo", async () => {
   const workspace = await openWorkspace((server) => { server.undo = true; });
   await workspace.copy(CHAPTER_B);
   const editor = workspace.editor();
@@ -289,18 +289,18 @@ it("keeps the earlier editor during an Author Undo, so a switch that does not re
 
   workspace.button(CHAPTER_B).click();
 
+  // Time for a request that must not go out yet.
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
   // The editor takes no input until the Undo of an old change ends.
-  await expect.poll(workspace.shown).toEqual({ title: "Chapter A", body: "Base", editable: false,
-    alert: "无法打开这一章：快照已过期。" });
+  expect(workspace.shown()).toEqual({ title: "Chapter A", body: "Base", editable: false, alert: undefined });
   const connected = editor.isConnected;
-  const before = workspace.server.requests.length;
-  const switchSteps = workspace.server.requests.slice(selected);
+  const during = workspace.server.requests.slice(selected);
   workspace.server.release(SESSION_READ);
-  // From the selection to the end, the switch sends the requests of today. The Undo continues after the end of the
-  // switch: it sends its command, and the refusal of its only request ends it.
-  await expect.poll(() => workspace.shown().alert).toBe("这次没有撤销，请稍后再试。");
-  expect(workspace.server.requests.slice(before)).toEqual([UNDO]);
-  expect({ connected, switchSteps }).toEqual({ connected: true, switchSteps: [READ_B] });
+  // The refusal of the only request ends the Undo, and then the switch fails too.
+  await expect.poll(workspace.shown).toEqual({ title: "Chapter A", body: "Base", editable: true,
+    alert: "无法打开这一章：快照已过期。" });
+  expect({ connected, during, steps: workspace.server.requests.slice(selected) })
+    .toEqual({ connected: true, during: [], steps: [UNDO, READ_B] });
 });
 
 it("sends no message to the assistant during the arrival", async () => {

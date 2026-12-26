@@ -439,6 +439,19 @@ it("takes a letter back at the press while the undo from before it still runs", 
   await expect.poll(() => [body(workspace), workspace.saveState()]).toEqual([`${OLD}x`, "saved"]);
 });
 
+// A 接受 opens the page again, and the undo needs its editor part until its result (ADR 0160).
+it("keeps 接受 disabled after a letter until the undo from before it has its result", async () => {
+  const workspace = await renamed();
+  workspace.server.holdAnswer(UNDO);
+  await undo();
+  await held(workspace, UNDO);
+  await letter(workspace, 2, "q");
+  expect(buttons()).toEqual(WAITING);
+  workspace.server.release(UNDO);
+  await expect.poll(buttons).toEqual(READY);
+  await rests(workspace, { text: `${OLD}xq`, undos: 1 });
+});
+
 it("shows the undo of an old change that went out before a command of the tree", async () => {
   const workspace = await beforeLoad();
   workspace.server.holdAnswer(UNDO);

@@ -35,6 +35,10 @@ export type CommandSend<Request> = {
 type SentCommand<Request> = Omit<CommandSend<Request>, "antiForgery">;
 
 export type OwnedCommand<Request extends { command_schema: string }, Response> = CommandIntent<Request> & {
+  method: "POST" | "PATCH" | "PUT" | "DELETE";
+  routeTemplate: string;
+  /** The command name in the error when a Challenge gives no nonce. */
+  name: string;
   digest: (request: Request, cryptoImpl: Crypto) => Promise<DigestValue>;
   send: (command: CommandSend<Request>) => Promise<Response>;
 };
@@ -53,10 +57,6 @@ type CommandIntent<Request extends { command_schema: string }> = {
   flights: Map<string, CommandFlight>;
   /** The key of the intent in `flights`. */
   identity: string;
-  method: "POST" | "PATCH" | "PUT" | "DELETE";
-  routeTemplate: string;
-  /** The command name in the error when a Challenge gives no nonce. */
-  name: string;
   request: (envelope: CommandEnvelope) => Request;
   /** Whether `error` ends the command without the one retry. The default is `endsWithoutRetry`. */
   endsCommand?: (error: unknown) => boolean;

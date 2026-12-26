@@ -93,7 +93,7 @@ export interface EditorSessionWritingController {
   /**
    * Abandons an Author Undo in progress. The editor calls it at new input and when it closes. An Author Undo that the page
    * already shows goes on. When its command did not go out, its press is the next one in `waiting` again. A `command` of the
-   * page abandons only such an Undo, because the page needs the text of one that went out.
+   * page abandons only such an Undo, because each step that closes or moves the editor part waits for one that went out.
    */
   abandonUndo(by?: "command"): void;
   /** Shows input that is not captured yet, for example an IME composition, as `saving`. */
@@ -107,6 +107,7 @@ export interface EditorSessionWritingController {
    * saved at the end. Input after the call does not make the wait longer.
    */
   flush(): Promise<boolean>;
+  /** Waits for the saves that run, and for an Author Undo, but not for its wait after a rate limit (ADR 0160). */
   whenIdle(): Promise<void>;
   /**
    * Starts one Author Undo. Does nothing while an Undo is in progress (`waiting` keeps the press).
@@ -170,7 +171,7 @@ export interface EditorSessionWritingController {
   listAgain(): void;
   /** The wait for the answer of an Author Undo that the page already shows. `undefined` with none. */
   undoAnswer(): Promise<void> | undefined;
-  /** True from the start of an Author Undo to its end. A closed editor abandons it. */
+  /** True from the start of an Author Undo to its end, also when input came after its request. */
   undoInProgress(): boolean;
   /** False while an Author Undo can have changed the text at the Server, and the page does not have that text. */
   textRests(): boolean;
@@ -383,6 +384,18 @@ export function createEditorSessionWritingController({
     state = { ...state, undone: { cards, text: text !== undefined, answered: false }, textsGiven: state.textsGiven + 1 };
     showLocal(blocks, 0);
   };
+  // From the start of an Author Undo to its end. Its wait after a rate limit is no part of it: the Undo is not sent then.
+  let undoRun: { readonly wait: Promise<void>; readonly end: () => void } | undefined;
+  const startUndoRun = (): void => {
+    if (undoRun !== undefined) return;
+    let end = () => {};
+    undoRun = { wait: new Promise((resolve) => { end = resolve; }), end };
+  };
+  const endUndoRun = (): void => {
+    undoRun?.end();
+    undoRun = undefined;
+  };
+  let closeUndoPauses = () => {};
   const endAnswer = (): void => {
     if (history !== undefined) history.acts.shownBack = undefined;
     undoAnswer?.end();
@@ -953,16 +966,17 @@ export function createEditorSessionWritingController({
   const flush = async (): Promise<boolean> =>
     await settleRecords() && (stopped || state.projection.save_state === "saved");
 
-  /** Resolves when the queue is empty and no request is in flight. */
+  /** Resolves when the queue is empty and no request is in flight. An Author Undo itself never waits for this. */
   const whenIdle = async (): Promise<void> => {
-    if (undoAnswer !== undefined) await undoAnswer.wait;
+    await undoAnswer?.wait;
     await Promise.resolve();
     let current: Promise<void>;
     do {
+      await undoRun?.wait;
       current = queue;
       await current;
       await inFlight;
-    } while (current !== queue || inFlight !== undefined);
+    } while (current !== queue || inFlight !== undefined || undoRun !== undefined);
   };
 
   /**
@@ -1100,6 +1114,8 @@ export function createEditorSessionWritingController({
       let applied = false;
       const isCurrent = () => !abandoned && !stopped;
       const pauses = createRetryPauses({ setTimeoutImpl, clearTimeoutImpl });
+      closeUndoPauses = pauses.close;
+      startUndoRun();
       const work = shownWork?.start();
       undoWork = work;
       // Input abandons the Undo, so its state no longer shows. The close of the editor part ends it first.
@@ -1167,7 +1183,7 @@ export function createEditorSessionWritingController({
         const frontierIs = history?.acts.readFrontier();
         try {
           const settled = await undoOwnedLatestAuthorAction({ workspace, projection: journal, baseUrl, fetchImpl,
-            cryptoImpl, isCurrent, pauses, isGone: () => stopped && waiting.tell === undefined,
+            cryptoImpl, isCurrent, pauses, isGone: () => stopped,
             // A save of this press moved the frontier.
             after: captured === capturedBefore ? after : undefined,
             onFrontier: (frontier) => {
@@ -1183,6 +1199,7 @@ export function createEditorSessionWritingController({
             onSend: () => {
               sent = true;
               undoOut = true;
+              startUndoRun();
               textRests = false;
             },
             // The Server gives the undo of a tree command a commit and no Revision (`undo_latest_author_action.rs`).
@@ -1199,14 +1216,20 @@ export function createEditorSessionWritingController({
             onRateLimit: () => {
               sent = false;
               undoOut = false;
+              endUndoRun();
               textRests = true;
               if (!waited) showLocal(undefined, 0);
               waited = true;
-            } });
+            } }).finally(async () => {
+            // The wait after a rate limit showed the page as saving, and an Undo with no effect has no save that shows the
+            // state again. The text of an open composition is not captured, so its end shows the state.
+            if (waited && !stopped && !composing) await refresh();
+          });
           textRests = true;
           if (!isCurrent()) {
             if (settled !== undefined && "unchanged" in settled) failsLate(new AuthorUndoUnchangedError(false));
             else if (settled?.effect.kind === "unavailable") failsLate(new AuthorUndoUnavailableError(settled.effect.reason));
+            else if (sent && !applied && !stopped) fails(new Error("Author Undo did not compensate"));
             return undefined;
           }
           const frontier = workspace.session.author_undo_frontier_sequence;
@@ -1231,15 +1254,12 @@ export function createEditorSessionWritingController({
             return reason === undefined ? undefined : stops(BigInt(frontier), reason);
           }
           if ("unchanged" in settled) {
-            // The wait after a rate limit showed the projection as saving.
-            if (waited) await refresh();
-            if (isCurrent()) fails(new AuthorUndoUnchangedError(settled.earlierBase));
+            fails(new AuthorUndoUnchangedError(settled.earlierBase));
             return undefined;
           }
           const proposalId = "proposal_id" in settled ? settled.proposal_id ?? undefined : undefined;
           switch (settled.effect.kind) {
             case "reversal_required":
-              if (waited) await refresh();
               return { proposalId };
             case "compensated":
               if (shown) history!.decisions.delete(String(act));
@@ -1255,9 +1275,6 @@ export function createEditorSessionWritingController({
                 || !leavesChapter(settled, workspace.session.base_snapshot.chapter_id) ? undefined
                 : settled.project.open.kind === "empty" ? null : settled.project.open.current_chapter_id };
             case "unavailable":
-              // The wait after a rate limit showed the projection as saving. Nothing changed, so show it again.
-              if (waited) await refresh();
-              if (!isCurrent()) return undefined;
               if (frontier != null) history?.noWayBack.set(frontier, settled.effect.reason);
               return stops(frontier == null ? undefined : BigInt(frontier), settled.effect.reason);
             default:
@@ -1265,16 +1282,18 @@ export function createEditorSessionWritingController({
               return undefined;
           }
         } catch (error) {
-          // A command of the tree during the wait has no save that shows the state again.
-          if (waited && !stopped) await refresh().catch(() => {});
-          if (isCurrent()) fails(error);
-          else if (!applied) failsLate(new AuthorUndoUnchangedError(false));
+          // With new input, only an Undo that went out and gave no result still has something to tell.
+          if (isCurrent() || sent && !applied && !stopped) fails(error);
           return undefined;
         }
       })().finally(async () => {
-        undoOut = false;
+        pauses.close();
         if (undoAnswer !== undefined && !stopped) await land(false);
         if (failure !== undefined && !stopped) onFailure(failure.error);
+        undoOut = false;
+        endUndoRun();
+        // With no owner, nothing else tells the views that the Undo ended.
+        if (abandoned && sent && !stopped) publish({});
       }).then((result) => {
         if (undoingOwner === abandon) publish({ textUndone: false });
         const passed = result === "passed" || result !== undefined && "after" in result;
@@ -1338,7 +1357,7 @@ export function createEditorSessionWritingController({
     placeInput,
     listAgain() { if (failed || attention) listAfterQueue(); },
     undoAnswer: () => undoAnswer?.wait,
-    undoInProgress: () => abandonUndo !== undefined && !undoShows,
+    undoInProgress: () => undoOut || abandonUndo !== undefined && !undoShows,
     textRests: () => textRests,
     chapterTextWaits: textWaits,
     proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,
@@ -1362,6 +1381,10 @@ export function createEditorSessionWritingController({
       if (value && nextRetryPause === undefined) clearIdle();
       else if (!value && pendingIntentCount > 0) scheduleIdle();
       if (value) return;
+      // The editor captures the confirmed text in this task. A composition with no text has no save that shows the state.
+      queueMicrotask(() => {
+        if (state.local && unwritten.length === 0 && !composing && !stopped) void refresh().catch(() => {});
+      });
       // A waiter runs after the end of the composition, so the editor first captures the confirmed text.
       const waiters = composedWaiters;
       composedWaiters = [];
@@ -1372,6 +1395,7 @@ export function createEditorSessionWritingController({
       undoWork?.("not_saved");
       // The next editor part does a press whose command did not go out.
       abandonRun();
+      closeUndoPauses();
       endAnswer();
       clearIdle();
       cancelWait();

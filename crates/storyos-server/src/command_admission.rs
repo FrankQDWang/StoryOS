@@ -266,17 +266,28 @@ fn bound_session<'a>(
     Ok((session_handle, session))
 }
 
-/// The idempotency key, the anti-forgery nonce that the request has, and the Command Challenge secret.
+/// Where the Command Challenge nonce of an admitted request comes from.
+enum ChallengeNonce<'a> {
+    Sent(&'a str),
+    /// The Server issues the Command Challenge in this request (ADR 0160).
+    IssuedHere,
+    /// The command consumes no Command Challenge.
+    NotUsed,
+}
+
+/// The idempotency key, the source of the nonce, and the Command Challenge secret of the request.
 fn challenge_headers<'a>(
     state: &'a ServerState,
     headers: &'a HeaderMap,
     anti_forgery: &AntiForgery,
-) -> Result<(&'a str, Option<&'a str>, &'a [u8]), ApiError> {
+) -> Result<(&'a str, ChallengeNonce<'a>, &'a [u8]), ApiError> {
     let idempotency_key = exact_header(headers, "idempotency-key")?;
     let nonce = match anti_forgery {
-        AntiForgery::Required => Some(exact_nonce(headers)?),
-        AntiForgery::IssuedWhenAbsent => optional_nonce(headers)?,
-        AntiForgery::Absent => None,
+        AntiForgery::Required => ChallengeNonce::Sent(exact_nonce(headers)?),
+        AntiForgery::IssuedWhenAbsent => {
+            optional_nonce(headers)?.map_or(ChallengeNonce::IssuedHere, ChallengeNonce::Sent)
+        }
+        AntiForgery::Absent => ChallengeNonce::NotUsed,
     };
     if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
@@ -411,12 +422,13 @@ pub(super) async fn admit_body<
         canonical_command_digest: format!("sha256:{}:{digest_hex}", route.digest_profile),
         idempotency_key: idempotency_key.to_owned(),
     };
-    let nonce_digest = match (nonce, anti_forgery) {
+    let nonce_digest = match nonce {
+        ChallengeNonce::Sent(nonce) => plain_digest(nonce.as_bytes()),
         // Each check of the request comes before the issue, so a malformed request writes no row.
-        (None, AntiForgery::IssuedWhenAbsent) => {
+        ChallengeNonce::IssuedHere => {
             issue_in_the_request(&store, secret, &challenge_binding).await?
         }
-        (nonce, _) => plain_digest(nonce.unwrap_or_default().as_bytes()),
+        ChallengeNonce::NotUsed => plain_digest(b""),
     };
     let envelope = ProjectCommandEnvelope {
         project_scope: scope,

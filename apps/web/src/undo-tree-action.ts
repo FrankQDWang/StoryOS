@@ -16,19 +16,21 @@ export async function undoOwnedTreeAction(options: {
   cryptoImpl: Crypto;
   projectId: string;
   frontier: string;
+  /** False after the end of the view. A refused Undo then does not go again. */
+  isLive: () => boolean;
 }): Promise<UndoLatestAuthorActionResponse> {
   return sendCommandInOneRequest({
     ...options,
     flights: inFlightUndos,
     identity: `${options.projectId}\n${options.frontier}`,
-    method: RELEASE_1_OPERATIONS.undoLatestAuthorAction.method,
-    routeTemplate: RELEASE_1_OPERATIONS.undoLatestAuthorAction.routeTemplate,
-    name: "Author Undo",
     request: (envelope) => ({
       command_schema: RELEASE_1_OPERATIONS.undoLatestAuthorAction.requestSchema,
       undo_latest_author_action_input: { expected_author_undo_frontier_sequence: options.frontier, ...envelope },
     }),
     send: undoLatestAuthorAction,
-    beforeRetry: waitAfterRateLimit,
+    beforeRetry: async (error, flight) => {
+      await waitAfterRateLimit(error, flight);
+      if (!options.isLive()) throw error;
+    },
   });
 }

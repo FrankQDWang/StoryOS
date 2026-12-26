@@ -6,7 +6,7 @@ import {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import { isNoAnswer } from "./no-answer.ts";
-import { challengeRefused, refusedByStoryOS } from "./refused-command.ts";
+import { challengeRefused, commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
 import type { RetryPauses } from "./retry-pauses.ts";
 import type {
   EditorBaseSnapshot,
@@ -82,7 +82,7 @@ export interface AuthorUndo {
   cryptoImpl: Crypto;
   /** False when input, or the end of the editor part, ended the wait for this Undo. */
   isCurrent: () => boolean;
-  /** True when no view shows the Project now. An Undo with no result then ends. */
+  /** True after the close of the editor part. An Undo with no result then ends. */
   isGone?: () => boolean;
   pauses: RetryPauses;
   /** The Server refused the only request of the Undo with a rate limit, so the Undo waits and is not sent now. */
@@ -139,11 +139,12 @@ export async function undoOwnedLatestAuthorAction(options: AuthorUndo):
     if (historicalAcknowledgementUnavailable(error) || !refusedByStoryOS(error)) throw error;
     return UNCHANGED;
   }
+  options.pauses.restart();
   options.onAnswer?.(settled);
   if (settled.effect.kind === "conflicted") return { unchanged: true, earlierBase: true };
   // The reopen at another Chapter installs its own base, so the page keeps the base of its Chapter until then.
-  if (settled.effect.kind === "reversal_required"
-    || settled.effect.kind === "compensated" && !leavesChapter(settled, base.chapter_id)) {
+  if (options.isCurrent() && (settled.effect.kind === "reversal_required"
+    || settled.effect.kind === "compensated" && !leavesChapter(settled, base.chapter_id))) {
     await refreshSessionAfterCompensation(options);
   }
   return settled;
@@ -171,10 +172,13 @@ async function refreshSessionAfterCompensation(options: AuthorUndo): Promise<voi
   options.workspace.session = canonical;
 }
 
+/** An earlier request of the Undo is lost, and the Server refuses each later one, so no answer tells what the Undo did. */
+class UnknownUndoError extends Error {}
+
 /**
- * Sends the Undo until an answer tells what it did, each time with the same idempotency key (ADR 0160). A refusal ends it
- * only while no earlier request is lost, because a lost one can still apply. A refused Command Challenge ends it for
- * each request of the key.
+ * Sends the Undo until an answer tells what it did, each time with the same idempotency key (ADR 0160). A refusal proves
+ * that it changed nothing only while no earlier request is lost. A refused Command Challenge proves it for each request
+ * of the key.
  */
 async function sendUndo(options: AuthorUndo, frontier: string, expectedHead: string): Promise<UndoLatestAuthorActionResponse> {
   const idempotencyKey = uuidV7(options.cryptoImpl);
@@ -194,13 +198,19 @@ async function sendUndo(options: AuthorUndo, frontier: string, expectedHead: str
     } catch (error) {
       if (historicalAcknowledgementUnavailable(error) || challengeRefused(error)
         || !(error instanceof StoryOSProtocolError) && !isNoAnswer(error)) throw error;
-      const retryAfterSeconds = error instanceof StoryOSProtocolError && error.status === 429
-        ? error.retryAfterSeconds ?? 1 : undefined;
-      if (!lost && refusedByStoryOS(error)) {
-        if (retryAfterSeconds === undefined || !options.isCurrent()) throw error;
+      if (!refusedByStoryOS(error)) {
+        lost = true;
+        await options.pauses.wait();
+        continue;
+      }
+      if (commandRefusalCode(error) !== "challenge_rate_limited") {
+        throw lost ? new UnknownUndoError("The result of the Author Undo is not known", { cause: error }) : error;
+      }
+      if (!lost) {
+        if (!options.isCurrent()) throw error;
         options.onRateLimit?.();
-      } else lost = true;
-      await options.pauses.wait(retryAfterSeconds);
+      }
+      await options.pauses.wait((error as StoryOSProtocolError).retryAfterSeconds ?? 1);
     }
   }
 }

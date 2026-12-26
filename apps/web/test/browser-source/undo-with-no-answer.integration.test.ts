@@ -1,10 +1,13 @@
 import { expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
+import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
+import { applyImeComposition } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, SESSION_READ, UNDO, openWorkspace, useArrivalWorkspace }
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, SESSION_READ, SWITCH, UNDO, openWorkspace, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
-import { jsonResponse } from "./scenario.ts";
-import { count, rename, undo } from "./undo-decision-page.ts";
+import { CHAPTER, jsonResponse } from "./scenario.ts";
+import { count, end, opens, rename, undo } from "./undo-decision-page.ts";
 
 // ADR 0160: an Author Undo has no Command Challenge request. The page sends it again with the same key until an answer
 // tells what it did, and the editor does not stop.
@@ -62,7 +65,8 @@ it.each<[string, ...(() => Response)[]]>([
   ["an answer that is no JSON", proxy(200, "<html></html>")],
   ["a refusal with no problem", proxy(400, "Bad request")],
   ["a refusal with a code that is not of StoryOS", proxy(408, '{"code":"timeout"}')],
-  ["a lost answer, and then a refusal of StoryOS", lost, problem(404, "resource_unavailable")],
+  // Only the Retry-After of a StoryOS rate limit counts.
+  ["a rate limit of another sender", () => new Response("Slow down", { status: 429, headers: { "retry-after": "60" } })],
 ])("sends the Undo again with its key until an answer tells its result: %s", async (_name, ...answers) => {
   const workspace = await oldLetter();
   const { server } = workspace;
@@ -103,6 +107,57 @@ it("reads the Editor Session again, and does not send the Undo again, when the r
   expect(workspace.server.undoKeys.length).toBe(1);
 });
 
+// Input after the request ends only the wait for the Undo. The page still tells what the answer tells.
+it.each([
+  ["a historical acknowledgement", problem(409, "historical_acknowledgement_unavailable"),
+    { alert: "原始回复无法恢复。请刷新后查看当前结果。" }, "saved"],
+  ["JSON that the page does not know", () => jsonResponse({ status: "ok" }), { editable: false, footer: "需要处理" }, "needs_attention"],
+  ["an effect that the page does not know", () => jsonResponse({ ...undoFixture, effect: { kind: "later" } }),
+    { editable: false, footer: "需要处理" }, "needs_attention"],
+] as const)("does not say after new input that %s changed nothing", async (_name, answer, end, save) => {
+  const workspace = await renamed();
+  workspace.server.routes.set(UNDO, answer);
+  workspace.server.undoEdits = false;
+  workspace.server.hold(UNDO);
+  await undo();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  await workspace.typeAtEnd("q");
+  await expect.poll(workspace.saveState).toBe("saved");
+  workspace.server.release(UNDO);
+  await shows(workspace, { body: "Baseq", renamed: true, ...end });
+  expect(workspace.saveState()).toBe(save);
+});
+
+// A cancelled composition has no text, so no save shows the state after the wait of the Undo.
+it.each(["the wait after a rate limit", "the second request", "the answer of the second request"])(
+  "shows the save state again after a composition with no text during %s", async (time) => {
+  const workspace = await renamed();
+  const { server } = workspace;
+  server.limited = true;
+  const again = time !== "the wait after a rate limit";
+  await undo();
+  await expect.poll(() => workspace.waits.length).toBe(1);
+  if (again) {
+    server.hold(UNDO);
+    workspace.waits[0]!();
+    await expect.poll(() => server.isHeld(UNDO)).toBe(true);
+    server.routes.set(UNDO, problem(404, "resource_unavailable"));
+    server.undoEdits = false;
+  }
+  await end(0);
+  await applyImeComposition({ text: "ni", replacementStart: 4, replacementEnd: 4, selectionStart: 2, selectionEnd: 2 });
+  if (time === "the answer of the second request") {
+    server.release(UNDO);
+    await expect.poll(() => workspace.shown().alert).toBe("这次没有撤销，请稍后再试。");
+    expect(workspace.saveState()).toBe("saving");
+  }
+  await applyImeComposition({ operation: "cancel" });
+  if (time === "the second request") server.release(UNDO);
+  await expect.poll(() => [workspace.saveState(), workspace.footer(), page(workspace).body]).toEqual(["saved", "", "Base"]);
+  // The press that was not sent goes on after the composition.
+  expect([server.undoKeys.length, keys(workspace)]).toEqual([2, again ? 1 : 2]);
+});
+
 it("reads the tree and shows no sentence when the lost answer after new input was of an Undo that applied", async () => {
   const workspace = await renamed();
   workspace.stopIdle();
@@ -134,12 +189,71 @@ it("ends an Undo that waits after a rate limit at new input, and then does each 
 
 it("ends an Undo with no result when the page of the Project ends", async () => {
   const workspace = await oldLetter();
+  workspace.stopIdle();
   workspace.server.refuse.add(UNDO);
   await undo();
   await expect.poll(() => workspace.server.undoKeys.length).toBe(1);
   await workspace.reload();
-  const sent = workspace.server.undoKeys.length;
-  // Longer than the next pause.
-  await new Promise((resolve) => { setTimeout(resolve, 700); });
-  expect(workspace.server.undoKeys.length).toBe(sent);
+  // The network comes back, and each timer of the earlier page that still waits runs.
+  comesBack(workspace);
+  workspace.runIdle();
+  await shows(workspace, { body: "Basex" });
+  expect(workspace.server.undoKeys.length).toBe(1);
+});
+
+/** Time for a request that must not go out yet. */
+const moment = () => new Promise((resolve) => { setTimeout(resolve, 300); });
+const order = ({ server }: Workspace) => server.requests.filter((name) => name === UNDO || name === SWITCH);
+
+it.each([["old text", oldLetter], ["a rename with a letter after it", renamed]])("opens another Chapter only after the result of a lost Undo: %s", async (name, prepare) => {
+  const workspace = await prepare();
+  workspace.stopIdle();
+  // The Undo applied, and only its answer is lost.
+  workspace.server.lostUndo = 1;
+  await undo();
+  await expect.poll(() => workspace.server.undoKeys.length).toBe(1);
+  const typed = name !== "old text";
+  if (typed) await workspace.typeAtEnd("q");
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await moment();
+  expect(order(workspace)).toEqual([UNDO]);
+  comesBack(workspace);
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable,
+    workspace.button(CHAPTER_B).textContent]).toEqual(["Chapter B", false, true, "Chapter B"]);
+  expect([order(workspace), workspace.server.texts[CHAPTER]!.body, workspace.shown().alert, workspace.footer()])
+    .toEqual([[UNDO, UNDO, SWITCH], typed ? "Baseq" : "Base", undefined, ""]);
+  await opens(workspace, "Chapter A");
+  await shows(workspace, { body: typed ? "Baseq" : "Base" });
+});
+
+it("does the press of an Undo that waits after a rate limit in the Chapter that the author opens", async () => {
+  const workspace = await renamed();
+  workspace.server.limited = true;
+  await undo();
+  await expect.poll(() => workspace.waits.length).toBe(1);
+  await opens(workspace, "Chapter B");
+  await expect.poll(() => [order(workspace), workspace.button(CHAPTER_B).textContent, workspace.footer(), workspace.shown().alert])
+    .toEqual([[UNDO, SWITCH, UNDO], "Chapter B", "", undefined]);
+  expect(keys(workspace)).toBe(2);
+});
+
+it("opens the selected Chapter after a lost Undo that took the open one away", async () => {
+  const workspace = await openWorkspace((server) => {
+    Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true });
+  });
+  await userEvent.click(document.querySelector("[data-add-chapter]")!);
+  await userEvent.click(document.querySelector('[data-chapter-placement="append"]')!);
+  await userEvent.keyboard("Chapter D{Enter}");
+  await expect.poll(() => [workspace.ready().title, workspace.shown().editable, workspace.footer()]).toEqual(["Chapter D", true, ""]);
+  await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
+  workspace.stopIdle();
+  workspace.server.refuse.add(UNDO);
+  await undo();
+  await expect.poll(() => workspace.server.undoKeys.length).toBe(1);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await moment();
+  comesBack(workspace);
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable, workspace.shown().alert])
+    .toEqual(["Chapter B", false, true, undefined]);
+  expect([keys(workspace), workspace.server.undoKeys.length]).toEqual([1, 2]);
 });
