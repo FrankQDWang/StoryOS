@@ -36,7 +36,6 @@ const WATCH = `${RUN_READ}/watch`;
 const activityOf = (snapshotId: string) =>
   `GET ${P}/activity?snapshot_id=${snapshotId}&protocol_release=storyos.public.release.1`;
 const TREE = `GET ${P}/manuscript/tree`;
-const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 const CREATE = `POST ${P}/agent-runs`;
 const NEW_RUN_READ = `GET ${P}/agent-runs/${NEW_RUN}`;
 const OPEN = (conversationId: string) => `GET ${P}/conversations/${conversationId}`;
@@ -78,7 +77,6 @@ const DONE_NEW = { ...DONE, run_id: NEW_RUN };
 const treeRead = { ...tree, project_scope: scope, snapshot: { ...tree.snapshot, project_scope: scope } };
 const admitted = { ...created, project_scope: scope, conversation_id: CONVERSATION,
   effect: { ...created.effect, run_id: NEW_RUN, conversation_id: CONVERSATION } };
-const challenge = fixture<object>("create-project-command-challenge.json");
 const NOT_FOUND = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "No." };
 /** The Activity of a Snapshot with the creation of the Run `runId` for the record `correlationId`. */
 const activity = (correlationId: string, runId: string) => `data: ${JSON.stringify({ event_kind: "agent_run_created",
@@ -162,7 +160,7 @@ type Storage = ReturnType<typeof fakeStorage>;
 const KEY = `prose_request:${scope.owner_user_id}:${scope.project_id}`;
 const stored = (storage: Storage) => JSON.parse(storage.items.get(KEY) ?? "null") as RequestReference | null;
 
-/** Fake timers. The follow and the Command Challenge wait use them. */
+/** Fake timers. The follow uses them. */
 function fakeTimers() {
   const pending = new Map<number, { callback: () => void; timeout: number }>();
   let next = 0;
@@ -301,7 +299,6 @@ const UNSETTLED: { [name: string]: (server: Server) => Promise<Unsettled> } = {
   },
   "a send after its admission": async (server) => {
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     server.serve(CREATE, accepted);
     const held = server.hold(NEW_RUN_READ);
     const record = begin(server);
@@ -587,13 +584,8 @@ describe("a send", () => {
     "refuses a Conversation selection, `新对话`, and a new send %s", async (step) => {
       const server = fakeServer();
       const record = await settled(server);
-      server.serve(TREE, treeRead);
-      let held: ReturnType<typeof gate>;
-      if (step === "before its record") held = server.hold(CHALLENGE);
-      else {
-        server.serve(CHALLENGE, challenge);
-        held = server.hold(CREATE);
-      }
+      if (step === "after its record") server.serve(TREE, treeRead);
+      const held = server.hold(step === "before its record" ? TREE : CREATE);
       record.send();
       await until(() => held.state.asked);
       const before = { view: record.view(), served: [...server.served] };
@@ -606,19 +598,18 @@ describe("a send", () => {
         view: { ...before.view, status: OPEN_FAILED }, served: before.served, sent: false, unexpected: [] });
     });
 
-  it.each([["the Challenge", CHALLENGE], ["the command", CREATE]])(
+  it.each([["the tree read", TREE], ["the command", CREATE]])(
     "reads the Run of a send only at `pageshow` when `pagehide` comes before %s answers", async (_, late) => {
       const server = fakeServer();
       const record = begin(server);
-      server.serve(TREE, treeRead);
-      if (late === CREATE) server.serve(CHALLENGE, challenge);
       const held = server.hold(late!);
-      if (late === CHALLENGE) server.serve(CREATE, accepted);
+      if (late === CREATE) server.serve(TREE, treeRead);
+      else server.serve(CREATE, accepted);
       record.send();
       await until(() => held.state.asked);
 
       record.page("pagehide");
-      if (late === CHALLENGE) held.give(challenge);
+      if (late === TREE) held.give(treeRead);
       else held.give(admitted, 202);
       await until(() => stored(record.storage)?.runId === NEW_RUN);
       await quiet();
@@ -629,26 +620,25 @@ describe("a send", () => {
 
       expect({ hidden, view: record.view(), unexpected: server.unexpected }).toEqual({
         hidden: { view: { runId: NEW_RUN, conversationId: CONVERSATION, run: undefined, status: "", sending: true,
-          opening: undefined }, stored: NEW_RUN, served: [TREE, CHALLENGE, CREATE] },
+          opening: undefined }, stored: NEW_RUN, served: [TREE, CREATE] },
         view: { runId: NEW_RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
           opening: undefined },
         unexpected: [] });
     });
 
-  it.each([["the Challenge", CHALLENGE], ["the command", CREATE]])(
+  it.each([["the tree read", TREE], ["the command", CREATE]])(
     "opens one Run Watch after the Run read at `pageshow` for a working Run of a send when `pagehide` comes before %s "
     + "answers", async (_, late) => {
       const server = fakeServer();
       const record = begin(server);
-      server.serve(TREE, treeRead);
-      if (late === CREATE) server.serve(CHALLENGE, challenge);
       const held = server.hold(late!);
-      if (late === CHALLENGE) server.serve(CREATE, accepted);
+      if (late === CREATE) server.serve(TREE, treeRead);
+      else server.serve(CREATE, accepted);
       record.send();
       await until(() => held.state.asked);
 
       record.page("pagehide");
-      if (late === CHALLENGE) held.give(challenge);
+      if (late === TREE) held.give(treeRead);
       else held.give(admitted, 202);
       await until(() => stored(record.storage)?.runId === NEW_RUN);
       await quiet();
@@ -661,66 +651,28 @@ describe("a send", () => {
 
       expect({ hidden, again: server.served.slice(hidden.served), open: server.watch.open,
         status: record.module.snapshot().status, unexpected: server.unexpected }).toEqual({
-        hidden: { served: 3, open: 0 }, again: [NEW_RUN_READ, `${NEW_RUN_READ}/watch`], open: 1, status: "",
+        hidden: { served: 2, open: 0 }, again: [NEW_RUN_READ, `${NEW_RUN_READ}/watch`], open: 1, status: "",
         unexpected: [] });
     });
-
-  it("sends no command when the module ends during the wait of a Challenge rate limit", async () => {
-    const server = fakeServer();
-    const record = begin(server);
-    server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, () => new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
-      code: "challenge_rate_limited", message: "Later." }), { status: 429,
-      headers: { "content-type": "application/json", "retry-after": "38" } }));
-    record.send();
-    await until(() => record.timers.pending.size === 1);
-    const waits = [...record.timers.pending.values()].map((timer) => timer.timeout);
-
-    record.close();
-    await quiet();
-
-    expect({ waits, pending: record.timers.pending.size, served: server.served, stored: stored(record.storage),
-      unexpected: server.unexpected }).toEqual({ waits: [38_000], pending: 0, served: [TREE, CHALLENGE],
-      stored: null, unexpected: [] });
-  });
-
-  it("sends no command when the Challenge answers after the end of the module", async () => {
-    const server = fakeServer();
-    const record = begin(server);
-    server.serve(TREE, treeRead);
-    const held = server.hold(CHALLENGE);
-    record.send();
-    await until(() => held.state.asked);
-
-    record.close();
-    held.give(challenge);
-    await until(() => held.state.answered);
-    await quiet();
-
-    expect({ served: server.served, stored: stored(record.storage), unexpected: server.unexpected })
-      .toEqual({ served: [TREE, CHALLENGE], stored: null, unexpected: [] });
-  });
 
   // Issue 2623: the composer and the panel each end the module at a change of the view.
   it.each(["send", "hold"] as const)("tells one time at its end that a message of %s has no command", async (step) => {
     const server = fakeServer();
     const record = begin(server);
     const held = server.hold(TREE);
-    server.serve(CHALLENGE, challenge);
     record[step]();
-    if (step === "send") await until(() => held.state.asked && server.served.includes(CHALLENGE));
+    if (step === "send") await until(() => held.state.asked);
 
     record.close();
     expect([record.closing.waits, record.module.close()]).toEqual([true, false]);
   });
 
-  it("sends no command when the tree read answers after the Challenge and after the end of the module", async () => {
+  it("sends no command when the tree read answers after the end of the module", async () => {
     const server = fakeServer();
     const record = begin(server);
     const held = server.hold(TREE);
-    server.serve(CHALLENGE, challenge);
     record.send();
-    await until(() => held.state.asked && server.served.includes(CHALLENGE));
+    await until(() => held.state.asked);
     await quiet();
 
     record.close();
@@ -728,8 +680,8 @@ describe("a send", () => {
     await until(() => held.state.answered);
     await quiet();
 
-    expect({ served: [...server.served].sort(), stored: stored(record.storage), unexpected: server.unexpected })
-      .toEqual({ served: [TREE, CHALLENGE].sort(), stored: null, unexpected: [] });
+    expect({ served: server.served, stored: stored(record.storage), unexpected: server.unexpected })
+      .toEqual({ served: [TREE], stored: null, unexpected: [] });
   });
 
   // ADR 0123: the exchange shows at the click, and the record is stored later, at the same moment as before.
@@ -740,7 +692,6 @@ describe("a send", () => {
     const record = await settled(server, storage, { onNewExchange: () => seen.push({
       shown: record.module.snapshot().shownSend?.message, stored: stored(storage)?.message }) });
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     const held = server.hold(CREATE);
     record.send();
     await until(() => held.state.asked);
@@ -765,30 +716,21 @@ const lostAnswer = () => { throw new TypeError("Failed to fetch"); };
 const RETURNS: [string, (server: Server) => void, Partial<SendInput>, string][] = [
   ["a failed tree read", (server) => {
     server.serve(TREE, lostAnswer);
-    server.serve(CHALLENGE, challenge);
-  }, {}, SEND_FAILED],
-  ["a failed Command Challenge", (server) => {
-    server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, lostAnswer);
   }, {}, SEND_FAILED],
   ["a refusal of the command", (server) => {
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     server.serve(CREATE, commandProblem("conversation_busy", 422));
   }, {}, REFUSED],
   ["a refusal of the Skills", (server) => {
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     server.serve(CREATE, commandProblem("skill_selection_unavailable", 422));
   }, { selected: SKILL_SELECTION }, "所选技能现在不可用，消息没有发送。请重新选择技能，或直接发送。"],
   ["no answer of the command", (server) => {
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     server.serve(CREATE, lostAnswer);
   }, {}, "无法确认请求结果，请稍后检查。"],
   ["the sentence of an acknowledgement that cannot come again", (server) => {
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     server.serve(CREATE, commandProblem("historical_acknowledgement_unavailable", 409));
   }, {}, "原始回复无法恢复。请刷新后查看当前结果。"],
 ];
@@ -812,7 +754,7 @@ describe("the end of a send for the composer (ADR 0123)", () => {
   it("keeps the record of a send with the sentence of a `409` acknowledgement, and gives the message back", async () => {
     const server = fakeServer();
     const record = await settled(server);
-    RETURNS[5]![1](server);
+    RETURNS[4]![1](server);
     const end = ends();
 
     record.send(end.fields);
@@ -823,14 +765,13 @@ describe("the end of a send for the composer (ADR 0123)", () => {
       stored: stored(record.storage)?.message, served: server.served, unexpected: server.unexpected }).toEqual({
       ends: ["returned"], view: { runId: undefined, conversationId: CONVERSATION, run: undefined,
         status: "原始回复无法恢复。请刷新后查看当前结果。", sending: false, opening: undefined },
-      message: "Next.", stored: "Next.", served: [RUN_READ, TREE, CHALLENGE, CREATE], unexpected: [] });
+      message: "Next.", stored: "Next.", served: [RUN_READ, TREE, CREATE], unexpected: [] });
   });
 
   it("calls `onAdmitted` one time and never `onReturned` after the admission of a send", async () => {
     const server = fakeServer();
     const record = await settled(server);
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     server.serve(CREATE, accepted);
     server.serve(NEW_RUN_READ, DONE_NEW);
     const end = ends();
@@ -848,7 +789,6 @@ describe("the end of a send for the composer (ADR 0123)", () => {
       const server = fakeServer();
       const record = await settled(server);
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       let fail = () => {};
       const failed = new Promise<void>((resolve) => { fail = resolve; });
       server.serve(CREATE, async () => {
@@ -902,7 +842,6 @@ describe("a message that waits for the automatic save (`hold`, ADR 0123)", () =>
       const server = fakeServer();
       const { record, calls, onReturned } = await holding(server);
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       const command = server.hold(CREATE);
       const release = record.hold({ onReturned });
 
@@ -951,8 +890,7 @@ describe("a message that waits for the automatic save (`hold`, ADR 0123)", () =>
     }, {}],
     ["a send", async (server: Server) => {
       const record = await settled(server);
-      server.serve(TREE, treeRead);
-      server.hold(CHALLENGE);
+      server.hold(TREE);
       record.send();
       return record;
     }, {}],
@@ -980,7 +918,6 @@ describe("a send whose command answers after the end of the module", () => {
     const first = await settled(server, storage);
     if (fresh) first.module.newConversation();
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     const command = server.hold(CREATE);
     // The callbacks of the send, and of the open module of `reopened`, in the order of their calls.
     const calls: string[] = [];
@@ -1061,7 +998,6 @@ describe("a send whose command answers after the end of the module", () => {
   /** Serves a send of `open` after its record, and gives the Conversation of the command. */
   async function sendAgain(server: Server, open: Handle) {
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     let body: unknown;
     server.serve(CREATE, (init: RequestInit | undefined) => {
       body = JSON.parse(String(init?.body));
@@ -1362,7 +1298,6 @@ describe("a send whose command answers after the end of the module", () => {
       const first = earlier === "first" ? begin(server, { storage }) : await settled(server, storage);
       if (earlier === "new") first.module.newConversation();
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       const command = server.hold(CREATE);
       first.send();
       await until(() => command.state.asked);
@@ -1557,7 +1492,6 @@ describe("a send whose command answers after the end of the module", () => {
       const storage = fakeStorage();
       const first = begin(server, { storage });
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       const command = server.hold(CREATE);
       first.send();
       await until(() => command.state.asked);
@@ -1711,7 +1645,6 @@ describe("a send whose command answers after the end of the module", () => {
       shown.module.newConversation();
       const reload = reloaded ? begin(server, { storage: shown.storage }) : shown;
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       server.serve(CREATE, () => json(problem("unavailable"), 503));
       reload.send();
       await until(() => !reload.view().sending);
@@ -1730,7 +1663,6 @@ describe("a send whose command answers after the end of the module", () => {
       const storage = fakeStorage();
       const record = await settled(server, storage);
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       server.serve(CREATE, () => { throw new TypeError("Failed to fetch"); });
       record.send();
       await until(() => !record.view().sending);
@@ -1751,7 +1683,7 @@ describe("a send whose command answers after the end of the module", () => {
         notFound: { message: "Next.", runId: undefined, conversationId: CONVERSATION, run: undefined,
           status: NOT_FOUND_SENTENCE, unresolved: true, sending: false, exitsLocked: false, stored: lost.correlationId },
         sent: true, conversation: { kind: "new" },
-        served: [RUN_READ, TREE, CHALLENGE, CREATE, activityOf(lost.snapshotId!), TREE, CHALLENGE, CREATE,
+        served: [RUN_READ, TREE, CREATE, activityOf(lost.snapshotId!), TREE, CREATE,
           NEW_RUN_READ],
         unexpected: [] });
     });
@@ -2061,7 +1993,6 @@ describe("a send whose command answers after the end of the module", () => {
       const server = fakeServer();
       const record = begin(server);
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       const command = server.hold(CREATE);
       record.send();
       await until(() => command.state.asked);
@@ -2180,7 +2111,6 @@ describe("a send whose command answers after the end of the module", () => {
       const storage = fakeStorage();
       const record = await settled(server, storage);
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       const command = server.hold(CREATE);
       record.send();
       await until(() => command.state.asked);
@@ -2305,7 +2235,6 @@ describe("a send whose command answers after the end of the module", () => {
         const storage = fakeStorage();
         const first = await settled(server, storage);
         server.serve(TREE, treeRead);
-        server.serve(CHALLENGE, challenge);
         const command = server.hold(CREATE);
         first.send({ references: { references: [{ kind: "proposal_candidate_text", chapter_id: CHAPTER,
           proposal_id: id("e01"), operation_id: id("e02"), revision_id: id("e03"),
@@ -2463,7 +2392,6 @@ describe("the read of a Proposal source", () => {
     }, [PROPOSAL]],
     ["a new send", (record, server) => {
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       const held = server.hold(CREATE);
       record.send();
       return () => held.state.asked;
@@ -2524,7 +2452,6 @@ const outcome = (record: Handle, server: Server) => {
 async function sendStep(server: Server, mode: Mode, place: string) {
   const record = await settled(server);
   server.serve(TREE, treeRead);
-  server.serve(CHALLENGE, challenge);
   server.serve(CREATE, accepted);
   server.serve(NEW_RUN_READ, DONE_NEW);
   const act = acting(mode, () => record);
@@ -2590,7 +2517,6 @@ async function openStep(server: Server, mode: Mode, place: string) {
 async function refusalStep(server: Server, mode: Mode, place: string, code: string) {
   const record = await settled(server);
   server.serve(TREE, treeRead);
-  server.serve(CHALLENGE, challenge);
   server.serve(CREATE, () => json({ schema_id: "storyos.problem.v1", code, message: "No." }, 422));
   const act = acting(mode, () => record);
   const refusals: string[] = [];
@@ -2644,7 +2570,7 @@ async function changeStep(server: Server, mode: Mode) {
     stored: stored(record.storage)?.conversationChoice };
 }
 
-const SENT = [RUN_READ, TREE, CHALLENGE, CREATE];
+const SENT = [RUN_READ, TREE, CREATE];
 const ADMITTED = { runId: NEW_RUN, conversationId: CONVERSATION, run: "completed", status: "", opening: undefined,
   stored: NEW_RUN, served: [...SENT, NEW_RUN_READ] };
 const ANSWERED = { ...SETTLED_VIEW, sending: undefined, opening: undefined, stored: RUN, served: [RUN_READ] };
@@ -2658,14 +2584,15 @@ const COMMAND = REFUSAL(REFUSED, "command");
 // stores, and sends when the callback throws and when it ends the module. A callback comes after the result of its
 // step and after the requests that the step starts, so its error or the end of the module undoes none of them. After
 // the end, the memory stays, and only the stored record gets a late admission (rule 3).
+// The tree read of a send goes before its callback.
 const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, object, object][] = [
   ["a subscriber at the start of a send", (server, mode) => sendStep(server, mode, "subscriber at the start"),
-    ADMITTED, ANSWERED],
+    ADMITTED, { ...ANSWERED, served: [RUN_READ, TREE] }],
   ["a subscriber at the record of a send", (server, mode) => sendStep(server, mode, "subscriber at the record"),
     ADMITTED, { ...ADMITTED, runId: undefined, run: undefined, served: SENT }],
   // The panel shows the exchange of a send at its start (ADR 0123).
   ["`onNewExchange` at the start of a send", (server, mode) => sendStep(server, mode, "onNewExchange"),
-    ADMITTED, ANSWERED],
+    ADMITTED, { ...ANSWERED, served: [RUN_READ, TREE] }],
   ["`onRecorded`", (server, mode) => sendStep(server, mode, "onRecorded"),
     ADMITTED, { ...ADMITTED, runId: undefined, run: undefined, served: SENT }],
   ["a subscriber at the admission", (server, mode) => sendStep(server, mode, "subscriber at the admission"),
@@ -2711,7 +2638,7 @@ const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, objec
   ...RETURNS.map(([place, , , status]): typeof CALLBACKS[number] => {
     const lost = place === "no answer of the command" || place.startsWith("the sentence");
     const result = { ...ANSWERED, status, returned: 1, served: place.startsWith("a failed ")
-      ? [RUN_READ, TREE, CHALLENGE] : SENT, ...lost ? { runId: undefined, run: undefined, stored: undefined } : {} };
+      ? [RUN_READ, TREE] : SENT, ...lost ? { runId: undefined, run: undefined, stored: undefined } : {} };
     return [`\`onReturned\` of ${place}`, (server, mode) => returnStep(server, mode, place), result, result];
   }),
   ["`onNewExchange` of a held message", (server, mode) => holdStep(server, mode, "onNewExchange"),
@@ -2802,7 +2729,6 @@ describe("the checks after a callback (rule 6)", () => {
       const server = fakeServer();
       const record = await settled(server);
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       server.serve(CREATE, accepted);
       const calls: string[] = [];
       record.hooks.onNewExchange = () => { calls.push("onNewExchange"); };
@@ -2845,7 +2771,6 @@ describe("a full browser storage", () => {
       const server = fakeServer();
       const record = begin(server, { storage: fakeStorage((written) => written.runId !== undefined) });
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       server.serve(CREATE, accepted);
       const held = server.hold(NEW_RUN_READ);
       let admittedCalls = 0;
@@ -2862,7 +2787,6 @@ describe("a full browser storage", () => {
     const server = fakeServer();
     const record = await settled(server, fakeStorage((written) => written.correlationId === STORED.correlationId));
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     server.serve(CREATE, () => json({ schema_id: "storyos.problem.v1", code: "conversation_busy", message: "Busy." }, 422));
     const refusals: string[] = [];
     record.hooks.onRefused = async (_, cause) => { refusals.push(cause); };
@@ -2891,12 +2815,11 @@ describe("a full browser storage", () => {
     const server = fakeServer();
     const record = await settled(server, fakeStorage((written) => written.correlationId !== STORED.correlationId));
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     record.send();
     await until(() => !record.view().sending);
 
     expect({ view: record.view(), served: server.served, unexpected: server.unexpected }).toEqual({
-      view: { ...SETTLED_VIEW, status: SEND_FAILED }, served: [RUN_READ, TREE, CHALLENGE], unexpected: [] });
+      view: { ...SETTLED_VIEW, status: SEND_FAILED }, served: [RUN_READ, TREE], unexpected: [] });
   });
 });
 
@@ -3035,7 +2958,6 @@ describe("the versions of a turn", () => {
   /** Serves the steps of a command up to its answer, and gives the body of the command. */
   function command(server: Server, answer: Answer) {
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     const sent: { body?: { create_agent_run_input: Record<string, unknown> } } = {};
     server.serve(CREATE, (init: RequestInit | undefined) => {
       sent.body = JSON.parse(String(init?.body)) as { create_agent_run_input: Record<string, unknown> };
@@ -3150,7 +3072,6 @@ describe("the versions of a turn", () => {
     const first = await settled(server);
     const held = server.hold(CREATE);
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     first.send();
     await until(() => held.state.asked);
     first.close();
@@ -3465,7 +3386,6 @@ describe("a branch of a Conversation", () => {
   /** Serves the steps of a command up to `reply`, and gives the body of the command. */
   function command(server: Server, reply: Answer) {
     server.serve(TREE, treeRead);
-    server.serve(CHALLENGE, challenge);
     const sent: { input?: Record<string, unknown> } = {};
     server.serve(CREATE, (init: RequestInit | undefined) => {
       sent.input = (JSON.parse(String(init?.body)) as { create_agent_run_input: Record<string, unknown> })
@@ -3547,7 +3467,7 @@ describe("a branch of a Conversation", () => {
       requests: server.served.slice(before), shown: shape(record.module.snapshot().reference),
       unexpected: server.unexpected }).toEqual({
       started: true, conversation: { kind: "branch", run_id: PRIOR }, message: { text: "Next." },
-      requests: [TREE, CHALLENGE, CREATE, NEW_RUN_READ],
+      requests: [TREE, CREATE, NEW_RUN_READ],
       shown: { newIdentity: true, key: expect.stringMatching(/^[0-9a-f-]{36}$/), snapshot: treeRead.snapshot.snapshot_id,
         runId: NEW_RUN, conversationId: BRANCH, choice: undefined, shownRun: undefined,
         branchedFrom: { conversationId: CONVERSATION, runId: PRIOR }, turns: [`${PRIOR}@${CONVERSATION}`] },
@@ -3700,9 +3620,8 @@ describe("a branch of a Conversation", () => {
     });
 
   // A failure of the send before its command shows its own sentence too.
-  it.each([["the tree read", TREE], ["the Challenge", CHALLENGE]])(
-    "shows the sentence of a failed send of the first message of a view after its Run read failed, at %s",
-    async (_, failing) => {
+  it("shows the sentence of a failed tree read of the first message of a view after its Run read failed",
+    async () => {
       const server = fakeServer();
       const record = await settled(server);
       record.module.branch(PRIOR);
@@ -3711,10 +3630,7 @@ describe("a branch of a Conversation", () => {
       const reloaded = begin(server, { storage: record.storage });
       await until(() => reloaded.view().status !== "");
       const failed = reloaded.view().status;
-      // The tree read and the Challenge go at the same time.
-      if (failing === CHALLENGE) server.serve(TREE, treeRead);
-      else server.serve(CHALLENGE, challenge);
-      server.serve(failing, UNAVAILABLE);
+      server.serve(TREE, UNAVAILABLE);
 
       reloaded.send();
       await until(() => !reloaded.view().sending);
@@ -3724,7 +3640,7 @@ describe("a branch of a Conversation", () => {
     });
 
   // A read that started before the command fails during the send: the sentence of the send shows.
-  it.each([["a refusal", "refused"], ["a failed Challenge", "failed"]] as const)(
+  it.each([["a refusal", "refused"], ["a failed tree read", "failed"]] as const)(
     "shows the sentence of the first message of a view when its Run read fails during the send, with %s",
     async (_, end) => {
       const server = fakeServer();
@@ -3734,8 +3650,7 @@ describe("a branch of a Conversation", () => {
       const reading = server.hold(read(PRIOR));
       const reloaded = begin(server, { storage: record.storage });
       await until(() => reading.state.asked);
-      server.serve(TREE, treeRead);
-      const waiting = server.hold(CHALLENGE);
+      const waiting = server.hold(TREE);
       if (end === "refused") server.serve(CREATE, () => json(problem("run_not_completed"), 422));
 
       reloaded.send();
@@ -3743,7 +3658,7 @@ describe("a branch of a Conversation", () => {
       reading.give(NOT_FOUND, 404);
       await until(() => server.served.includes(read(PRIOR)));
       await quiet();
-      if (end === "refused") waiting.give(challenge);
+      if (end === "refused") waiting.give(treeRead);
       else waiting.give(problem("project_store_unavailable"), 503);
       await until(() => !reloaded.view().sending);
 
@@ -3784,7 +3699,7 @@ describe("a branch of a Conversation", () => {
 
   // A send of the author, also a message that waits for the save, is a choice of the author too: the read of the branch
   // point ends during its wait or after it, and the address does not open.
-  it.each(["a send that the Server admits", "a send whose Challenge fails", "a message that waits for the save"] as const)(
+  it.each(["a send that the Server admits", "a send whose tree read fails", "a message that waits for the save"] as const)(
     "opens no address after %s of the first message of a stored view before its Run read ended", async (order) => {
       const server = fakeServer();
       const record = await settled(server);
@@ -3794,8 +3709,7 @@ describe("a branch of a Conversation", () => {
       const reloaded = begin(server, { storage: record.storage });
       reloaded.module.openAddressed(ADDRESSED);
       await until(() => reading.state.asked);
-      server.serve(TREE, treeRead);
-      const waiting = server.hold(CHALLENGE);
+      const waiting = server.hold(TREE);
       if (order === "a send that the Server admits") {
         server.serve(CREATE, () => json(branchAdmitted, 202));
         server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
@@ -3804,13 +3718,13 @@ describe("a branch of a Conversation", () => {
 
       if (order === "a message that waits for the save") reloaded.hold();
       else reloaded.send();
-      if (order !== "a send whose Challenge fails") {
+      if (order !== "a send whose tree read fails") {
         if (order === "a send that the Server admits") await until(() => waiting.state.asked);
         reading.give(answer(PRIOR, CONVERSATION));
         await until(() => server.served.includes(read(PRIOR)));
         await quiet();
         if (order === "a send that the Server admits") {
-          waiting.give(challenge);
+          waiting.give(treeRead);
           await until(() => reloaded.view().runId === NEW_RUN && reloaded.view().run === "completed");
         }
       } else {
@@ -3828,12 +3742,12 @@ describe("a branch of a Conversation", () => {
       status: reloaded.view().status, unexpected: server.unexpected }).toEqual(
         order === "a send that the Server admits"
           ? { runId: NEW_RUN, view: false, held: false, status: "", unexpected: [] }
-          : order === "a send whose Challenge fails"
+          : order === "a send whose tree read fails"
             ? { runId: PRIOR, view: true, held: false, status: SEND_FAILED, unexpected: [] }
             : { runId: PRIOR, view: true, held: true, status: "", unexpected: [] });
     });
 
-  // The read of the branch point after a reload answers while the first message waits for its Challenge.
+  // The read of the branch point after a reload answers while the first message waits for its tree read.
   it.each([["refused", 422], ["admitted", 202]])(
     "keeps the newest Run of the branch point that the page read when the first message is %s", async (_, code) => {
       const server = fakeServer();
@@ -3843,8 +3757,7 @@ describe("a branch of a Conversation", () => {
       const reading = server.hold(read(PRIOR));
       const reloaded = begin(server, { storage: record.storage });
       await until(() => reading.state.asked);
-      server.serve(TREE, treeRead);
-      const waiting = server.hold(CHALLENGE);
+      const waiting = server.hold(TREE);
       server.serve(CREATE, () => code === 422 ? json(problem("run_not_completed"), 422) : json(branchAdmitted, 202));
       if (code === 202) server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
       const newer = answer(PRIOR, CONVERSATION, "Newer.");
@@ -3853,7 +3766,7 @@ describe("a branch of a Conversation", () => {
       await until(() => waiting.state.asked);
       reading.give(newer);
       await until(() => JSON.stringify(reloaded.module.snapshot().run?.results) === JSON.stringify(newer.results));
-      waiting.give(challenge);
+      waiting.give(treeRead);
       await until(() => !reloaded.view().sending && (code === 422 || reloaded.view().runId === NEW_RUN));
 
       const saved = stored(reloaded.storage);
@@ -3868,7 +3781,6 @@ describe("a branch of a Conversation", () => {
       first.module.branch(RUN);
       const held = server.hold(CREATE);
       server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
       first.send();
       await until(() => held.state.asked);
       first.close();

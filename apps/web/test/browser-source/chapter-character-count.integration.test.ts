@@ -70,10 +70,6 @@ it.each(Object.keys(STATISTICS_READS))(
       statisticsReads += 1;
       return STATISTICS_READS[read]!((resolve) => { answerStatistics = resolve; });
     }
-    if (route === `POST ${P}/anti-forgery-challenges`) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-11-29T09:00:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (route === `POST ${P}/editor-sessions`) return jsonResponse(scenario.session);
     if (route === `GET ${P}/editor-sessions/${SESSION}`) {
       const base = undone ? { ...scenario.session.base_snapshot, authoritative_head_revision_id: UNDONE_REVISION,

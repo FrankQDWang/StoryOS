@@ -80,10 +80,6 @@ function fakeServer({ switches = false, empty = false }:
           { chapter_id: CHAPTER_B, title: "Chapter B", order: "2" },
         ] }] });
     }
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (path.endsWith("/editor-sessions")) return jsonResponse(session());
     if (path.endsWith(`/editor-sessions/${SESSION}`)) {
       return jsonResponse({ ...session(), schema_id: "storyos.query.editor-session.response.v2" });

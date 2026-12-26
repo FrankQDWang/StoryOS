@@ -117,7 +117,7 @@ export function nativeFetch(serve: (request: Request) => Promise<Response>): typ
 }
 
 /**
- * The content type of a Challenge or a decision command is the exact value that the Web Client sends. The Server
+ * The content type of a decision command is the exact value that the Web Client sends. The Server
  * refuses a malformed value, such as `application/json; charset`, with 415
  * (crates/storyos-server/src/project_command_challenge.rs:14-37, project_command_challenge_tests.rs:171).
  */

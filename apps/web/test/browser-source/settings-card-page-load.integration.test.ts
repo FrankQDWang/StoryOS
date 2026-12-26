@@ -61,10 +61,6 @@ it.each([
             description: "铃声。", text: "铜铃会再响。", origin: "chapter", changed_at: "2026-11-17T08:30:00.000Z",
             source: { kind: "chapter", chapter_id: CHAPTER, title: "渡口", availability: "available" } })) });
       }
-      if (path === `${P}/anti-forgery-challenges`) {
-        return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-          limit_profile_revision: "storyos.foundation.absolute.v1" });
-      }
       if (path === `${P}/memory-entries/${ENTRY}` && method === "DELETE") {
         const key = new Headers(init?.headers).get("idempotency-key") ?? "";
         return new Promise<Response>((resolve) => {

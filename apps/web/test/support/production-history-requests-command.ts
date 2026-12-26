@@ -245,7 +245,7 @@ async function openTab(context: BrowserContext, errors: string[]) {
 async function chapterShown(page: Page, title: string) {
   await expect(page.locator(".editor-panel h2").first()).toHaveText(title);
   await page.locator(EDITOR).waitFor();
-  await page.locator(`${SAVED}[data-arrival-no-open-suggestion=""][data-chapter-switch-waiting=""]`
+  await page.locator(`${SAVED}[data-arrival-no-open-suggestion=""]`
     + '[data-editor-failure=""]').waitFor();
 }
 

@@ -84,8 +84,6 @@ it("keeps the editor editable and the caret in place while the Proposal checks r
       return jsonResponse({ ...proposalFixture, project_scope: scenario.project.project_scope,
         proposal: reads === 1 ? proposal : await rereadResult });
     }
-    if (path.endsWith("/anti-forgery-challenges")) return jsonResponse({ nonce: "a".repeat(64),
-      expires_at: new Date(Date.now() + 60_000).toISOString(), limit_profile_revision: "storyos.foundation.absolute.v1" });
     if (path.includes("/editor-sessions/")) return jsonResponse(canonical);
     if (!path.endsWith("/manuscript/author-edits")) throw new Error(`No request handler: ${path}`);
     // Subsequent input stays in the Journal. This test monitors only the first settlement.
@@ -142,8 +140,6 @@ it("keeps the editor read-only after an Acceptance with an unknown result until 
     if (path.endsWith(`/proposals/${proposal.proposal_id}`)) {
       return jsonResponse({ ...proposalFixture, project_scope: scenario.project.project_scope, proposal });
     }
-    if (path.endsWith("/anti-forgery-challenges")) return jsonResponse({ nonce: "a".repeat(64),
-      expires_at: new Date(Date.now() + 60_000).toISOString(), limit_profile_revision: "storyos.foundation.absolute.v1" });
     if (path.endsWith(`/proposals/${proposal.proposal_id}/acceptances`)) throw new TypeError("Failed to fetch");
     throw new Error(`No request handler: ${path}`);
   };
@@ -183,8 +179,6 @@ it("accepts input in a candidate during and after its own settlement and keeps t
       if (reads > 1) { rereadStarted(); await rereadGate; }
       return jsonResponse({ ...proposalFixture, project_scope: scenario.project.project_scope, proposal: current });
     }
-    if (path.endsWith("/anti-forgery-challenges")) return jsonResponse({ nonce: "a".repeat(64),
-      expires_at: new Date(Date.now() + 60_000).toISOString(), limit_profile_revision: "storyos.foundation.absolute.v1" });
     if (path.includes("/editor-sessions/")) return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
     if (!path.endsWith("/manuscript/author-edits")) throw new Error(`No request handler: ${path}`);
     const request = JSON.parse(String(init?.body));
@@ -307,8 +301,6 @@ it("keeps each line break character of a candidate after typing in it", async ()
     if (request === `GET ${projectPath}/proposals/${proposal.proposal_id}`) {
       return jsonResponse({ ...proposalFixture, project_scope: scenario.project.project_scope, proposal });
     }
-    if (request === `POST ${projectPath}/anti-forgery-challenges`) return jsonResponse({ nonce: "a".repeat(64),
-      expires_at: new Date(Date.now() + 60_000).toISOString(), limit_profile_revision: "storyos.foundation.absolute.v1" });
     if (request === `GET ${projectPath}/editor-sessions/${SESSION}`) {
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
     }

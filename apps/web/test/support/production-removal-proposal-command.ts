@@ -157,8 +157,8 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
   const project = "/api/v1/projects/{project}";
   const edit = sent.indexOf(`POST ${project}/manuscript/author-edits`);
   // The reads of the reopen run in parallel, so their order is free.
-  expect({ decision: sent.slice(0, 2), reopen: sent.slice(2, accepted).sort(), key: sent.slice(accepted, edit + 1) })
-    .toEqual({ decision: [`POST ${project}/anti-forgery-challenges`, `POST ${project}/proposals/{id}/acceptances`],
+  expect({ decision: sent.slice(0, 1), reopen: sent.slice(1, accepted).sort(), key: sent.slice(accepted, edit + 1) })
+    .toEqual({ decision: [`POST ${project}/proposals/{id}/acceptances`],
       reopen: [`GET ${project}/activity`, `GET ${project}/chapters/{chapter}/open-proposals`,
         `GET ${project}/manuscript/statistics`, `GET ${project}/manuscript/tree`, `GET ${project}/proposals/{id}`],
       key: [`POST ${project}/manuscript/author-edits`] });

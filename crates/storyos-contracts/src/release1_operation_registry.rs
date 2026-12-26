@@ -89,8 +89,6 @@ pub(super) enum ClientOverride {
     NoDigest,
     /// `createEditorSession`: the request digest covers only these request fields.
     DigestFields(&'static [&'static str]),
-    /// `applyAuthorEdit` and `undoLatestAuthorAction`: a command with no Command Challenge request sends none (ADR 0160).
-    OptionalAntiForgery,
     /// `getAgentRun`, `getStatistics`: one optional query parameter.
     OptionalQueryParameter(&'static str),
     /// `getApplyAuthorEditOutcome`, `activityStream`: header and query bindings that no path gives.

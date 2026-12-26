@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { page as testPage, userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, READ_B, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, READ_B, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, ROUTES, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 
@@ -180,26 +180,6 @@ it("has 撤销 in an arriving Chapter with no change, because the press waits th
   await shows(true, false);
   workspace.server.release(READ_B);
   await expect.poll(() => "arriving" in workspace.ready()).toBe(false);
-});
-
-it("keeps 撤销 in an open menu while a switch waits for the rate limit", async () => {
-  const workspace = await start();
-  await typeAtEnd("a");
-  await saved(workspace, "Basea");
-  await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter B", false]);
-  await workspace.copy(CHAPTER);
-  // The Chapter arrives with its step. Then the Server refuses the Challenge of the switch.
-  workspace.server.hold(CHALLENGE);
-  await userEvent.click(workspace.button(CHAPTER));
-  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter A", true]);
-  await click(MORE);
-  await follows(true, false);
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
-  workspace.server.limited = true;
-  workspace.server.release(CHALLENGE);
-  await expect.poll(() => workspace.shown().editable).toBe(false);
-  await follows(true, false);
 });
 
 it("keeps the selected words after a choice, and gives the focus to the manuscript from the assistant", async () => {

@@ -36,28 +36,8 @@ async function createThenBlur(options: {
   title: string;
 }): Promise<Created[]> {
   const created: Created[] = [];
-  let digests = 0;
   let input: HTMLInputElement | undefined;
   let blurAfterRefresh = false;
-  const subtle = new Proxy(crypto.subtle, {
-    get: (target, key) => {
-      if (key === "digest") {
-        return (algorithm: AlgorithmIdentifier, data: BufferSource) => {
-          digests += 1;
-          return target.digest(algorithm, data);
-        };
-      }
-      const value: unknown = Reflect.get(target, key);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  const cryptoImpl = new Proxy(crypto, {
-    get: (target, key) => {
-      if (key === "subtle") return subtle;
-      const value: unknown = Reflect.get(target, key);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
   const fetchImpl: typeof fetch = async (request, init) => {
     const path = new URL(request instanceof Request ? request.url : request).pathname;
     const method = init?.method ?? "GET";
@@ -99,13 +79,6 @@ async function createThenBlur(options: {
     if (path === `/api/v1/projects/${PROJECT}/manuscript/tree`) {
       return jsonResponse(manuscriptTree(options.withVolume || created.length > 0));
     }
-    if (path === `/api/v1/projects/${PROJECT}/anti-forgery-challenges`) {
-      return jsonResponse({
-        nonce: "a".repeat(64),
-        expires_at: "2026-09-12T00:00:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1",
-      });
-    }
     if (path === options.createPath && method === "POST") {
       const body = JSON.parse(String(init?.body)) as Record<string, { expected_tree_revision?: unknown }>;
       created.push({
@@ -129,7 +102,7 @@ async function createThenBlur(options: {
       documentImpl: document,
       locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
       fetchImpl,
-      cryptoImpl,
+      cryptoImpl: crypto,
     });
     mountStage1View(loaded.root, loaded);
     await options.begin(loaded.root);
@@ -139,7 +112,9 @@ async function createThenBlur(options: {
     input.value = options.title;
     input.form.requestSubmit();
     await expect.poll(() => loaded.root.querySelector(options.inputSelector)).toBeNull();
-    await expect.poll(() => created.length).toBe(digests);
+    // A second command would go in the task of its blur.
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
     return created;
   } finally {
     document.body.replaceChildren();

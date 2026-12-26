@@ -30,7 +30,6 @@ type Fixture = { version: number; stores: { name: string; keyPath: string | stri
 const ACTIVE_KEY = `active_session:${OWNER}:${PROJECT}`;
 const SESSION_READ = `GET /api/v1/projects/${PROJECT}/editor-sessions/${SESSION}`;
 const SESSION_CREATE = `POST /api/v1/projects/${PROJECT}/editor-sessions`;
-const CHALLENGE = `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`;
 const AUTHOR_EDIT = `POST /api/v1/projects/${PROJECT}/manuscript/author-edits`;
 const OUTCOME = `GET /api/v1/projects/${PROJECT}/manuscript/author-edit-outcomes/`;
 const V2 = "storyos.command.apply-author-edit.request.v2";
@@ -71,7 +70,7 @@ function rows(fixture: Fixture, store: string) {
 
 /**
  * A fake Server that serves only the `allowed` requests of a test and throws on each other request. It serves the read
- * and the creation of an Editor Session, a Command Challenge, an Author Edit, and an outcome Query, and records each
+ * and the creation of an Editor Session, an Author Edit, and an outcome Query, and records each
  * request. A read of a created Editor Session gives the response of its creation.
  * It holds the Author Edit response. It holds the outcome Query response, or it answers that the Server rejected the
  * command (`rejected`). A `missing` Session read answers 404. With `later`, each creation gives a new Editor Session, first
@@ -115,10 +114,6 @@ function fakeServer(allowed: readonly string[],
     const read = created.get(name.slice(`GET /api/v1/projects/${PROJECT}/editor-sessions/`.length));
     if (name.startsWith("GET ") && read !== undefined) {
       return jsonResponse({ ...read as object, schema_id: "storyos.query.editor-session.response.v2" });
-    }
-    if (name === CHALLENGE) {
-      return jsonResponse({ nonce: "b".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: scenario.profile.limit_profile_revision });
     }
     if (name === AUTHOR_EDIT) {
       edits.push({ body: requireRequestBody(init), key: requestHeaders(init).get("idempotency-key") });
@@ -215,11 +210,11 @@ it("keeps the text of the author that has the partition identifier", async () =>
 it("opens the Session of the version 5 rows in a tab that has no stored Editor Session", async () => {
   // A new tab, or a browser that started again, has no Editor Session in its session storage.
   await restore(unsentFixture as Fixture);
-  const first = fakeServer([CHALLENGE, SESSION_READ]);
+  const first = fakeServer([SESSION_READ]);
 
   const state = await openStored(first, null);
   expect({ body: state.openedProjection.body, active: sessionStorage.getItem(ACTIVE_KEY), requests: first.requests })
-    .toEqual({ body: "Base!?", active: SESSION, requests: [CHALLENGE, SESSION_READ] });
+    .toEqual({ body: "Base!?", active: SESSION, requests: [SESSION_READ] });
 
   // The same tab opens its Session again, as at a reload.
   closeTrackedDatabases(databases);
@@ -241,12 +236,12 @@ it.each([["no stored Editor Session", null], ["the same stored Editor Session", 
   const fixture = otherSession(unsentFixture as Fixture);
   await restore(fixture);
   const release = await holdInOtherPage(OTHER_SESSION);
-  const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+  const server = fakeServer([SESSION_CREATE]);
   try {
     const state = await openStored(server, stored);
 
     expect({ body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
-      requests: server.requests }).toEqual({ body: "Base", session: NEW_SESSION, requests: [CHALLENGE, SESSION_CREATE] });
+      requests: server.requests }).toEqual({ body: "Base", session: NEW_SESSION, requests: [SESSION_CREATE] });
     // Only the open of this client writes a seen mark, so the rows of the earlier client have none (#2261).
     expect((await readStore("metadata")).filter((row) => String(row.key).startsWith("partition_seen:"))
       .map((row) => String(row.key).includes(NEW_SESSION))).toEqual([true]);
@@ -257,13 +252,13 @@ it.each([["no stored Editor Session", null], ["the same stored Editor Session", 
 
 it("puts the text of the Session of the version 5 rows in local recovery when that Session does not open", async () => {
   await restore(unsentFixture as Fixture);
-  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { session: "missing" });
+  const server = fakeServer([SESSION_READ, SESSION_CREATE], { session: "missing" });
 
   const state = await openStored(server, null);
 
   expect({ body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
     requests: server.requests }).toEqual({ body: "Base", session: NEW_SESSION,
-    requests: [CHALLENGE, SESSION_READ, CHALLENGE, SESSION_CREATE] });
+    requests: [SESSION_READ, SESSION_CREATE] });
   expect(await recoveryItems(state, 1)).toEqual([["正文修改 · 未能保存", "Base!?"]]);
   // The mark keeps a later load from a second retain of that partition (#2261).
   expect((await readStore("metadata")).filter((row) => String(row.key).startsWith("partition_closed:"))
@@ -272,9 +267,9 @@ it("puts the text of the Session of the version 5 rows in local recovery when th
   // The next new tab does not read that Session again.
   closeTrackedDatabases(databases);
   sessionStorage.removeItem(ACTIVE_KEY);
-  const next = fakeServer([CHALLENGE, SESSION_CREATE]);
+  const next = fakeServer([SESSION_CREATE]);
   await openStored(next, null);
-  expect(next.requests).toEqual([CHALLENGE, SESSION_CREATE]);
+  expect(next.requests).toEqual([SESSION_CREATE]);
 
   // A tab that has that Session stored opens it when the Server reads it again. The recovery text does not stop it,
   // and the open keeps the rows of the upgrade: only the rows of a scan go (#2261).
@@ -292,13 +287,13 @@ it("puts the text of the stored Session of the version 5 rows in local recovery 
   async () => {
     // The session storage of the tab names the Session of the version 5 rows, as at a reload after the upgrade.
     await restore(unsentFixture as Fixture);
-    const server = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE], { session: "missing" });
+    const server = fakeServer([SESSION_READ, SESSION_CREATE], { session: "missing" });
 
     const state = await openStored(server);
 
     expect({ body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
       active: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests }).toEqual({ body: "Base",
-      session: NEW_SESSION, active: NEW_SESSION, requests: [SESSION_READ, CHALLENGE, SESSION_CREATE] });
+      session: NEW_SESSION, active: NEW_SESSION, requests: [SESSION_READ, SESSION_CREATE] });
     expect(await recoveryItems(state, 1)).toEqual([["正文修改 · 未能保存", "Base!?"]]);
   });
 
@@ -307,11 +302,11 @@ it("puts the text of the version 5 rows in one Author Edit when a second tab ope
     // Another tab saved the Chapter, so the Session of the version 5 rows has an earlier base. Tab 1 claims that
     // Session and puts its text on the later Revision in a new Editor Session.
     await restore(unsentFixture as Fixture);
-    const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE, AUTHOR_EDIT], { later: LATER_CHAPTER });
+    const server = fakeServer([SESSION_READ, SESSION_CREATE, AUTHOR_EDIT], { later: LATER_CHAPTER });
     const first = await openStored(server, null, LATER_CHAPTER);
     expect({ body: first.openedProjection.body, session: first.session.editor_session.editor_session_id,
       requests: server.requests }).toEqual({ body: "Base!?\nLater", session: NEW_SESSION,
-      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE] });
+      requests: [SESSION_READ, SESSION_CREATE] });
 
     // Tab 2 is a new tab in another page. Tab 1 keeps its Session open, so an iframe holds the lock of that Session
     // in the place of the page of tab 1. Tab 2 does not claim the Session whose text tab 1 copied, and it does not
@@ -323,7 +318,7 @@ it("puts the text of the version 5 rows in one Author Edit when a second tab ope
       const second = await openStored(server, null, LATER_CHAPTER);
       expect({ body: second.openedProjection.body, session: second.session.editor_session.editor_session_id,
         requests: server.requests }).toEqual({ body: "Base\nLater", session: OTHER_SESSION,
-        requests: [CHALLENGE, SESSION_READ, SESSION_CREATE, CHALLENGE, SESSION_CREATE] });
+        requests: [SESSION_READ, SESSION_CREATE, SESSION_CREATE] });
       await expect(submitOnePendingAuthorEdit({ workspace: second, baseUrl: location.origin,
         fetchImpl: server.fetchImpl, cryptoImpl: crypto })).rejects.toThrow("One pending Author Edit is required");
     } finally {
@@ -334,7 +329,7 @@ it("puts the text of the version 5 rows in one Author Edit when a second tab ope
       cryptoImpl: crypto });
     await expect.poll(() => server.edits.length).toBe(1);
     expect({ requests: server.requests, editor: server.edits[0]!.body.editor_session_id }).toEqual({
-      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE, CHALLENGE, SESSION_CREATE, AUTHOR_EDIT],
+      requests: [SESSION_READ, SESSION_CREATE, SESSION_CREATE, AUTHOR_EDIT],
       editor: NEW_SESSION });
   });
 
@@ -343,11 +338,11 @@ it("puts the text of the version 5 rows in one Author Edit when a second tab ope
 it("goes on in the new Session when the session storage still names the Session whose text a catch-up copied",
   async () => {
     await restore(unsentFixture as Fixture);
-    const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE, NEW_SESSION_READ], { later: LATER_CHAPTER });
+    const server = fakeServer([SESSION_READ, SESSION_CREATE, NEW_SESSION_READ], { later: LATER_CHAPTER });
     const first = await openStored(server, null, LATER_CHAPTER);
     expect({ body: first.openedProjection.body, session: first.session.editor_session.editor_session_id,
       requests: [...server.requests] }).toEqual({ body: "Base!?\nLater", session: NEW_SESSION,
-      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE] });
+      requests: [SESSION_READ, SESSION_CREATE] });
     closeTrackedDatabases(databases);
 
     const again = await openStored(server, SESSION, LATER_CHAPTER);
@@ -355,7 +350,7 @@ it("goes on in the new Session when the session storage still names the Session 
     expect({ body: again.openedProjection.body, session: again.session.editor_session.editor_session_id,
       active: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests }).toEqual({ body: "Base!?\nLater",
       session: NEW_SESSION, active: NEW_SESSION,
-      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE, NEW_SESSION_READ] });
+      requests: [SESSION_READ, SESSION_CREATE, NEW_SESSION_READ] });
   });
 
 // A tab with no stored Session claimed the Session of the version 5 rows and copied its text to a new Session. The page
@@ -363,11 +358,11 @@ it("goes on in the new Session when the session storage still names the Session 
 it("opens the new Session in a tab with no stored Session after a stop before the tab stored the new Session",
   async () => {
     await restore(unsentFixture as Fixture);
-    const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE, NEW_SESSION_READ], { later: LATER_CHAPTER });
+    const server = fakeServer([SESSION_READ, SESSION_CREATE, NEW_SESSION_READ], { later: LATER_CHAPTER });
     const first = await openStored(server, null, LATER_CHAPTER);
     expect({ body: first.openedProjection.body, session: first.session.editor_session.editor_session_id,
       requests: [...server.requests] }).toEqual({ body: "Base!?\nLater", session: NEW_SESSION,
-      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE] });
+      requests: [SESSION_READ, SESSION_CREATE] });
     closeTrackedDatabases(databases);
     sessionStorage.removeItem(ACTIVE_KEY);
     releaseEarlierEditorSessions("");
@@ -377,17 +372,17 @@ it("opens the new Session in a tab with no stored Session after a stop before th
     expect({ body: again.openedProjection.body, session: again.session.editor_session.editor_session_id,
       active: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests }).toEqual({ body: "Base!?\nLater",
       session: NEW_SESSION, active: NEW_SESSION,
-      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE, CHALLENGE, NEW_SESSION_READ] });
+      requests: [SESSION_READ, SESSION_CREATE, NEW_SESSION_READ] });
   });
 
 // The same tab after that stop still has the source Session stored, and the Server refuses the read of the new Session.
 it("puts the text of the new Session in local recovery when the Server refuses its read after a transfer", async () => {
   await restore(unsentFixture as Fixture);
-  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE, NEW_SESSION_READ], { later: LATER_CHAPTER });
+  const server = fakeServer([SESSION_READ, SESSION_CREATE, NEW_SESSION_READ], { later: LATER_CHAPTER });
   const first = await openStored(server, null, LATER_CHAPTER);
   expect({ body: first.openedProjection.body, session: first.session.editor_session.editor_session_id,
     requests: [...server.requests] }).toEqual({ body: "Base!?\nLater", session: NEW_SESSION,
-    requests: [CHALLENGE, SESSION_READ, SESSION_CREATE] });
+    requests: [SESSION_READ, SESSION_CREATE] });
   closeTrackedDatabases(databases);
   releaseEarlierEditorSessions("");
   server.refused.add(NEW_SESSION_READ);
@@ -397,7 +392,7 @@ it("puts the text of the new Session in local recovery when the Server refuses i
   expect({ body: again.openedProjection.body, session: again.session.editor_session.editor_session_id,
     active: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests }).toEqual({ body: "Base\nLater",
     session: OTHER_SESSION, active: OTHER_SESSION,
-    requests: [CHALLENGE, SESSION_READ, SESSION_CREATE, NEW_SESSION_READ, CHALLENGE, SESSION_CREATE] });
+    requests: [SESSION_READ, SESSION_CREATE, NEW_SESSION_READ, SESSION_CREATE] });
   expect(await recoveryItems(again, 1)).toEqual([["正文修改 · 未能保存", "Base!?\nLater"]]);
   expect(await copiedRecoveryText(again)).toBe("Base!?\nLater");
   });
@@ -405,10 +400,10 @@ it("puts the text of the new Session in local recovery when the Server refuses i
 // A transfer record is only for a Session of the version 5 rows (#1965). A version 6 Session keeps its open.
 it("records no transfer for a Session that is not a Session of the version 5 rows", async () => {
   await restore(unsentFixture as Fixture);
-  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE, NEW_SESSION_READ], { session: "missing" });
+  const server = fakeServer([SESSION_READ, SESSION_CREATE, NEW_SESSION_READ], { session: "missing" });
   expect({ session: (await openStored(server, null)).session.editor_session.editor_session_id,
     requests: [...server.requests] }).toEqual({ session: NEW_SESSION,
-    requests: [CHALLENGE, SESSION_READ, CHALLENGE, SESSION_CREATE] });
+    requests: [SESSION_READ, SESSION_CREATE] });
   closeTrackedDatabases(databases);
   const database = await requestResult(indexedDB.open(scenario.journalName));
   try {
@@ -421,13 +416,13 @@ it("records no transfer for a Session that is not a Session of the version 5 row
   const again = await openStored(server, NEW_SESSION);
 
   expect({ session: again.session.editor_session.editor_session_id, requests: server.requests })
-    .toEqual({ session: NEW_SESSION, requests: [CHALLENGE, SESSION_READ, CHALLENGE, SESSION_CREATE, NEW_SESSION_READ] });
+    .toEqual({ session: NEW_SESSION, requests: [SESSION_READ, SESSION_CREATE, NEW_SESSION_READ] });
 });
 
 it("does not claim a Session of the version 5 rows that another tab transferred after this tab read the Sessions",
   async () => {
     await restore(unsentFixture as Fixture);
-    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const server = fakeServer([SESSION_CREATE]);
     // The lock request of this tab comes after another tab copied the text of the Session and ended its lock.
     const request = navigator.locks.request.bind(navigator.locks);
     const spy = vi.spyOn(navigator.locks, "request").mockImplementation(async (...args: unknown[]) => {
@@ -447,7 +442,7 @@ it("does not claim a Session of the version 5 rows that another tab transferred 
 
       expect({ body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
         requests: server.requests }).toEqual({ body: "Base", session: NEW_SESSION,
-        requests: [CHALLENGE, SESSION_CREATE] });
+        requests: [SESSION_CREATE] });
     } finally {
       spy.mockRestore();
     }
@@ -662,7 +657,7 @@ it("puts the text of a version 5 group that the Server rejected in a new Author 
   await restore(fixture);
   const [sent] = rows(fixture, "submission_groups");
   const query = `${OUTCOME}${String(sent!.idempotency_key)}`;
-  const server = fakeServer([SESSION_READ, query, CHALLENGE, SESSION_CREATE], { outcome: "rejected" });
+  const server = fakeServer([SESSION_READ, query, SESSION_CREATE], { outcome: "rejected" });
   const first = await openStored(server);
   await submitOnePendingAuthorEdit({ workspace: first, baseUrl: location.origin, fetchImpl: server.fetchImpl,
     cryptoImpl: crypto });
@@ -672,7 +667,7 @@ it("puts the text of a version 5 group that the Server rejected in a new Author 
 
   expect(state.openedProjection).toMatchObject({ body: "Base!", save_state: "saving" });
   expect((await freezeOneIntentSubmission(state)).idempotency_key).not.toBe(sent!.idempotency_key);
-  expect(server.requests).toEqual([SESSION_READ, query, SESSION_READ, CHALLENGE, SESSION_CREATE]);
+  expect(server.requests).toEqual([SESSION_READ, query, SESSION_READ, SESSION_CREATE]);
 });
 
 // The unsent group "!" of the recording is changed, and the record "?" follows it. The groups of the partition do not
@@ -708,7 +703,7 @@ it("keeps a version 5 partition when a stored partition has its version 6 identi
     .replace(`:${SESSION}:1:`, `:${SESSION}:`) };
   await restore({ ...fixture, stores: fixture.stores.map((store) => store.name !== "partitions" ? store
     : { ...store, rows: [partition!, blocking] }) });
-  const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+  const server = fakeServer([SESSION_CREATE]);
 
   const state = await openStored(server, null);
 
@@ -716,7 +711,7 @@ it("keeps a version 5 partition when a stored partition has its version 6 identi
   expect({ partitions: (await readStore("partitions")).filter((row) => row.editor_session_id === SESSION),
     rows: await partitionRows(String(partition!.journal_partition_id)), requests: server.requests })
     .toEqual({ partitions: [partition, blocking], rows: [rows(fixture, "intents"), rows(fixture, "submission_groups")],
-      requests: [CHALLENGE, SESSION_CREATE] });
+      requests: [SESSION_CREATE] });
 });
 
 // A Session of the version 5 rows that no tab has open is not the work of a closed tab: the claim of the next load
@@ -724,9 +719,9 @@ it("keeps a version 5 partition when a stored partition has its version 6 identi
 it("retains nothing of a Session of the version 5 rows when no tab has it open, and the next new tab opens it",
   async () => {
     await restore(unsentFixture as Fixture);
-    const first = fakeServer([CHALLENGE, SESSION_READ]);
+    const first = fakeServer([SESSION_READ]);
     await openStored(first, null);
-    expect(first.requests).toEqual([CHALLENGE, SESSION_READ]);
+    expect(first.requests).toEqual([SESSION_READ]);
     closeTrackedDatabases(databases);
     releaseEditorSession(SESSION);
     sessionStorage.removeItem(ACTIVE_KEY);
@@ -738,12 +733,12 @@ it("retains nothing of a Session of the version 5 rows when no tab has it open, 
     const kept = (await readStore("metadata")).map((row) => String(row.key))
       .filter((key) => key.startsWith("partition_closed:") || key.startsWith("local_retained_recovery:"));
     closeTrackedDatabases(databases);
-    const next = fakeServer([CHALLENGE, SESSION_READ]);
+    const next = fakeServer([SESSION_READ]);
     const state = await openStored(next, null);
 
     expect({ kept, body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
       requests: next.requests }).toEqual({ kept: [], body: "Base!?", session: SESSION,
-      requests: [CHALLENGE, SESSION_READ] });
+      requests: [SESSION_READ] });
   });
 
 // #2261, part 2: a new tab opens the Session of the version 5 rows, so it takes over no closed tab. The closed tab of
@@ -753,19 +748,19 @@ it("takes over no closed tab when a new tab opens the Session of the version 5 r
   for (const session of [SESSION, NEW_SESSION, OTHER_SESSION]) releaseEditorSession(session);
   await restore(unsentFixture as Fixture);
   const release = await holdInOtherPage(SESSION);
-  const closed = await openStored(fakeServer([CHALLENGE, SESSION_CREATE]), null);
+  const closed = await openStored(fakeServer([SESSION_CREATE]), null);
   await appendAuthorEdit(closed, FIRST_APPEND_EDIT);
   closeTrackedDatabases(databases);
   releaseEditorSession(NEW_SESSION);
   sessionStorage.removeItem(ACTIVE_KEY);
   release();
 
-  const next = fakeServer([CHALLENGE, SESSION_READ]);
+  const next = fakeServer([SESSION_READ]);
   const state = await openStored(next, null);
 
   expect({ session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
     requests: next.requests, kept: (await readStore("metadata")).map((row) => String(row.key))
       .filter((key) => key.startsWith("partition_closed:") || key.startsWith("local_retained_recovery:")) }).toEqual({
-    session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], kept: [] });
+    session: SESSION, body: "Base!?", requests: [SESSION_READ], kept: [] });
   releaseEditorSession(SESSION);
 });

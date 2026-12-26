@@ -63,20 +63,13 @@ pub(super) struct OperationRow {
 
 pub(super) type Declaration = fn(&Config) -> String;
 
-/// The anti-forgery header parameter of an operation.
-#[derive(Clone, Copy)]
-pub(super) enum AntiForgery {
-    None,
-    Optional,
-    Required,
-}
-
 /// The header parameters of an operation, and the headers of its responses.
 #[derive(Clone, Copy)]
 pub(super) struct Headers {
     pub(super) origin: bool,
     pub(super) idempotency_key: bool,
-    pub(super) anti_forgery: AntiForgery,
+    /// The optional header of the Command Challenge. No Web Client sends it (ADR 0165).
+    pub(super) optional_anti_forgery: bool,
     /// The 429 response declares the Retry-After header.
     pub(super) retry_after: bool,
     /// Each response declares `Cache-Control: no-store`.
@@ -87,7 +80,7 @@ impl Headers {
     pub(super) const NONE: Self = Self {
         origin: false,
         idempotency_key: false,
-        anti_forgery: AntiForgery::None,
+        optional_anti_forgery: false,
         retry_after: false,
         no_store: false,
     };
@@ -96,7 +89,7 @@ impl Headers {
     pub(super) const COMMAND: Self = Self::NONE
         .origin()
         .idempotency_key()
-        .anti_forgery()
+        .optional_anti_forgery()
         .retry_after();
 
     pub(super) const fn origin(self) -> Self {
@@ -113,16 +106,9 @@ impl Headers {
         }
     }
 
-    pub(super) const fn anti_forgery(self) -> Self {
-        Self {
-            anti_forgery: AntiForgery::Required,
-            ..self
-        }
-    }
-
     pub(super) const fn optional_anti_forgery(self) -> Self {
         Self {
-            anti_forgery: AntiForgery::Optional,
+            optional_anti_forgery: true,
             ..self
         }
     }

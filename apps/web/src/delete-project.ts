@@ -1,6 +1,5 @@
 import {
   deleteProject,
-  digestDeleteProject,
   listProjects,
   RELEASE_1_OPERATIONS,
   StoryOSProtocolError,
@@ -45,14 +44,10 @@ export async function deleteOwnedProject(options: {
       ...options,
       flights: inFlightDeletes,
       identity: `${options.projectId}\n${options.expectedProjectRevision}`,
-      method: RELEASE_1_OPERATIONS.deleteProject.method,
-      routeTemplate: RELEASE_1_OPERATIONS.deleteProject.routeTemplate,
-      name: "Delete Project",
       request: (envelope) => ({
         command_schema: RELEASE_1_OPERATIONS.deleteProject.requestSchema,
         delete_project_input: { expected_project_revision: options.expectedProjectRevision, ...envelope },
       }),
-      digest: digestDeleteProject,
       send: deleteProject,
     });
     return response.effect.kind === "deleted" ? "deleted" : "stale";

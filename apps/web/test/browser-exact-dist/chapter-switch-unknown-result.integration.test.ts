@@ -19,8 +19,7 @@ import {
 } from "../support/exact-dist-frame.ts";
 
 // A Set Current Chapter command whose response and the response of its repeat are lost, with the real Server (#1925,
-// ADR 0105). The journey sends 5 Shared Command Challenges: the Project, the Volume, two Chapters, and one
-// Set Current Chapter command. The repeat uses the same Challenge.
+// ADR 0105).
 
 afterEach(async () => {
   await updateAuthorEditSubmissionHold({ action: "release" });

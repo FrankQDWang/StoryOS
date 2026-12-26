@@ -46,7 +46,6 @@ export const VOLUME = "018f0000-0000-7001-8000-000000000815";
 export const P = `/api/v1/projects/${PROJECT}`;
 export const READ_B = `GET ${P}/chapters/${CHAPTER_B}`;
 export const READ_C = `GET ${P}/chapters/${CHAPTER_C}`;
-export const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 export const SWITCH = `PUT ${P}/current-chapter`;
 export const AUTHOR_EDITS = `POST ${P}/manuscript/author-edits`;
 export const ACTIVITY = `GET ${P}/activity`;
@@ -92,7 +91,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * the Server refuses the Undo, or answers it with `undoAnswer`, which can be a function that also changes the fake.
  * `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
  * list. The Server does not find the Proposal itself. `effect` is the effect of each switch, which then changes nothing.
- * With `limited`, the Server refuses the next Challenge, the next save, or the next Undo with a Challenge rate limit.
+ * With `limited`, the Server refuses the next save or the next Undo with a rate limit.
  * With `emptyAfterSwitch`, the switch response names its Chapter, and each later
  * read of the Project gives a Project with no Current Chapter. With `truncated`, each list of open suggestions is not
  * complete.
@@ -114,8 +113,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
  * gives `requires_reconfirmation`. The responses of the next `lostUndo` Undos of `undoEdits` do not arrive. A repeat
  * with the same idempotency key gets the response of the first one. With no Chapter, the tree read has the Author Undo
- * Frontier, and only then an Undo with no Editor Session applies, to a command of the tree (ADR 0155). A name in `refuse` of an Undo, the Activity read, the Project read, the Editor Session read, or the Command
- * Challenge has no answer. `search` has the matches of each search of the manuscript scope.
+ * Frontier, and only then an Undo with no Editor Session applies, to a command of the tree (ADR 0155). A name in `refuse` of an Undo, the Activity read, the Project read, or the Editor Session read
+ * has no answer. `search` has the matches of each search of the manuscript scope.
  * With `sessionBases`, the fake keeps one base and one identity for each Editor Session, as the Server does: a creation
  * gives a new identity on the Current Chapter, and an applied Author Edit or switch moves only the base of its own Editor Session
  * (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs:352`). An Author Edit applies to the
@@ -168,8 +167,6 @@ export function arrivalServer() {
     editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false,
-    // The idempotency key of each Command Challenge that the fake issued.
-    challengeKeys: new Set<string>(),
     /** The idempotency key of each send of a save, also of one with no answer. */
     saveKeys: [] as string[],
     /** The answer of each save, in place of its effect. */
@@ -214,7 +211,7 @@ export function arrivalServer() {
     firstLine: "indented" as FirstLine,
     otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
       revision: string; open: { kind: "empty" }; archived: boolean }[],
-    reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
+    reconfirmEdits: false, acceptRuns: false, admitRuns: false, watch: runWatchFake(),
     /** The identity of each next Run that `admitRuns` admits. With no item, the Run is `RUN`. */
     runIds: [] as string[],
     /** The Proposals of Chapter A, with their Revisions, that an Undo of an Acceptance made. */
@@ -457,7 +454,6 @@ export function arrivalServer() {
       server.saveKeys.push(requestHeaders(init).get("idempotency-key") ?? "");
       editDigest = await saveDigest(init);
     }
-    if (name === CHALLENGE && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (name === AUTHOR_EDITS && server.saveAnswer !== undefined) return server.saveAnswer();
     if (name === AUTHOR_EDITS && server.closes.some(({ key }) => key === server.saveKeys.at(-1))) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
@@ -475,16 +471,9 @@ export function arrivalServer() {
       };
       return server.closeAnswer === undefined ? read() : server.closeAnswer(read);
     }
-    if ([CHALLENGE, AUTHOR_EDITS, UNDO].includes(name) && server.limited) {
+    if ([AUTHOR_EDITS, UNDO].includes(name) && server.limited) {
       server.limited = false;
       return rateLimitedAnswer();
-    }
-    if (name === CHALLENGE) {
-      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      if (request.command_schema === "storyos.command.create-agent-run.request.v2") server.runChallenges += 1;
-      if (typeof request.idempotency_key === "string") server.challengeKeys.add(request.idempotency_key);
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
     if (name === `POST ${P}/editor-sessions` && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (name === `POST ${P}/editor-sessions` && server.sessionBases) {
@@ -944,10 +933,8 @@ export function arrivalServer() {
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     server.requests.push(name);
-    // A save, the read of its outcome, and an Undo have no nonce, because the page asks for no Challenge of them (ADR 0160).
-    if ((name === AUTHOR_EDITS || name === UNDO || name.includes("/author-edit-outcomes/")) && requestHeaders(init).has("x-storyos-anti-forgery")) {
-      server.unexpected.push(`${name} with a nonce`);
-    }
+    // No request has the header of a Command Challenge (ADR 0165).
+    if (requestHeaders(init).has("x-storyos-anti-forgery")) server.unexpected.push(`${name} with a nonce`);
     if (name === AUTHOR_EDITS) sentKeys.add(requestHeaders(init).get("idempotency-key") ?? "");
     if (server.silent?.(name) === true) {
       // A request of no known route is unexpected also here. A route of `routes` can have an effect, so it does not run.
@@ -1100,7 +1087,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   // After `holdPauses()`, the typing pause of the search ends only when the test calls `pause()`.
   let pausesHeld = false;
   const pauses: Timer[] = [];
-  // The wait for the Retry-After of a Challenge rate limit, which the test ends.
+  // The wait for the Retry-After of a rate limit, which the test ends.
   const waits: (() => void)[] = [];
   // After `stopIdle()`, an idle timer of the Author Edit batch, and the timer of the next try of a save, run only when the test calls `runIdle()`. Then the
   // writing controller reads the outcome of a refused Author Edit no second time while a test examines the requests of

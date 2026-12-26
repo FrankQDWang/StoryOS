@@ -4,7 +4,7 @@ import { applyImeComposition, applyTrustedInput } from "../support/browser-comma
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
 import { BLOCK, CHAPTER, REVISION } from "./scenario.ts";
 import {
-  CHAPTER_B, CHAPTER_C, READ_B, READ_C, CHALLENGE, SWITCH, SESSION_READ, AUTHOR_EDITS, type Text, searchMatch,
+  CHAPTER_B, CHAPTER_C, READ_B, READ_C, SWITCH, SESSION_READ, AUTHOR_EDITS, type Text, searchMatch,
   useArrivalWorkspace,
   journalFaults, openWorkspace, openProposals, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
@@ -214,24 +214,21 @@ it("opens the Chapter of a later result of another Chapter during the open, and 
   expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C]]);
 });
 
-it("selects the match of a result that waits for a switch with Arrival Input after a Challenge rate limit", async () => {
+it("selects the match of a result that waits for a switch with Arrival Input", async () => {
   const workspace = await openWorkspace((server) => {
     server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
     server.search = [searchMatch(CHAPTER_C, BLOCK, 5, 7)];
   });
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
-  workspace.server.limited = true;
-  workspace.server.hold(CHALLENGE);
+  workspace.server.hold(SWITCH);
   workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
   await workspace.typeAtEnd("?");
-  workspace.server.release(CHALLENGE);
-  await expect.poll(() => workspace.waits.length).toBe(1);
 
   (await resultIn(workspace, CHAPTER_C)).click();
   workspace.server.acceptEdits = true;
-  workspace.waits[0]!();
+  workspace.server.release(SWITCH);
 
   await expect.poll(() => workspace.shown().title).toBe("Chapter C");
   await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 5, to: 7, text: "星辰" });
@@ -249,19 +246,16 @@ it("selects no match of a result that waits for a switch with Arrival Input when
   });
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
-  workspace.server.limited = true;
-  workspace.server.hold(CHALLENGE);
+  workspace.server.hold(SWITCH);
   workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
   await workspace.typeAtEnd("?");
-  workspace.server.release(CHALLENGE);
-  await expect.poll(() => workspace.waits.length).toBe(1);
 
   (await resultIn(workspace, CHAPTER_C)).click();
   const message = document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
   message.focus();
   workspace.server.acceptEdits = true;
-  workspace.waits[0]!();
+  workspace.server.release(SWITCH);
 
   await expect.poll(() => [workspace.shown().title, workspace.shown().editable]).toEqual(["Chapter C", true]);
   await new Promise(requestAnimationFrame);

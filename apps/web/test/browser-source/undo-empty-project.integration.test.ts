@@ -1,8 +1,8 @@
-import { beforeAll, expect, it, vi } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHALLENGE, CHAPTER_B, CHAPTER_C, P, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, P, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 
 // Issue 2589 (ADR 0155): ⌘Z and the ⋯ in a Project with no Chapter take the commands of the tree back.
@@ -80,33 +80,24 @@ it.each(["the key", "the key after a reload", "the ⋯"])("gives the deleted onl
   await expect.poll(workspace.shown).toMatchObject({ title: "Chapter C", body: "Gamma", editable: true });
   expect(page()).toEqual({ ...EMPTY, chapters: ["Chapter C"], empty: false });
   await rests();
-  // No Command Challenge request goes out for the Undo (ADR 0160).
-  expect(workspace.server.requests.slice(before).filter((name) => name === UNDO || name === CHALLENGE)).toEqual([UNDO]);
+  expect(workspace.server.requests.slice(before).filter((name) => name === UNDO)).toEqual([UNDO]);
   // The request has no Editor Session and no expected Head.
   expect(workspace.server.undoInputs.map((input) => Object.keys(input).sort())).toEqual([["client_contract_revision",
     "correlation_id", "expected_author_undo_frontier_sequence", "security_policy_revision"]]);
 });
 
-it.each(["the end of the wait", "the end of the page"])("sends an Undo again after a rate limit, but not after the end of the page: %s", async (way) => {
+it.each(["the answer", "the end of the page"])("sends an Undo again after no answer, but not after the end of the page: %s", async (way) => {
   const workspace = await emptied();
-  const setTimer = globalThis.setTimeout;
-  const waits: (() => void)[] = [];
-  // Retry-After is 7 s, and the page waits one second more.
-  const clock = vi.spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, timeout?: number) =>
-    timeout === 8_000 ? waits.push(callback) : setTimer(callback, timeout)) as typeof setTimeout);
-  try {
-    workspace.server.limited = true;
-    await key();
-    await expect.poll(() => waits.length).toBe(1);
-    if (way === "the end of the page") await workspace.reload();
-    waits[0]!();
-    if (way === "the end of the page") await shows({});
-    else await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
-    await rests();
-    expect([undos(workspace), new Set(workspace.server.undoKeys).size]).toEqual([way === "the end of the page" ? 1 : 2, 1]);
-  } finally {
-    clock.mockRestore();
-  }
+  workspace.server.lostUndo = 1;
+  workspace.server.hold(UNDO);
+  await key();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  if (way === "the end of the page") await workspace.reload();
+  workspace.server.release(UNDO);
+  if (way === "the end of the page") await shows({});
+  else await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
+  await rests();
+  expect([undos(workspace), new Set(workspace.server.undoKeys).size]).toEqual([way === "the end of the page" ? 1 : 2, 1]);
 });
 
 it("deletes the only Chapter after the result of a lost Undo", async () => {

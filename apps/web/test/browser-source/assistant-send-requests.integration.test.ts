@@ -4,13 +4,12 @@ import { userEvent } from "vitest/browser";
 import "../support/short-poll.ts";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
-import { digestCreateAgentRun, RELEASE_1_OPERATIONS }
+import { RELEASE_1_OPERATIONS }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunRequest, SkillCatalogEntry }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -30,7 +29,6 @@ const P = `/api/v1/projects/${PROJECT}`;
 const ASSISTANCE = `GET ${P}/assistance`;
 const SKILLS = `GET ${P}/skills`;
 const TREE = `GET ${P}/manuscript/tree`;
-const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 const CREATE = `POST ${P}/agent-runs`;
 const RUN = `GET ${P}/agent-runs/${createFixture.effect.run_id}`;
 const ACTIVITY = `GET ${P}/activity`;
@@ -71,14 +69,13 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
   answers?: Record<string, (init: RequestInit | undefined, url: URL) => Response | undefined>;
   held?: string[]; skills?: SkillCatalogEntry[] } = {}) {
   const requests: string[] = [];
-  // Each request after the open: its method, its URL, its body, and its command headers.
-  const sent: Array<{ method: string; url: string; body: unknown; headers: Record<string, string | null> }> = [];
+  // Each request after the open: its method, its URL, its body, and its idempotency key.
+  const sent: Array<{ method: string; url: string; body: unknown; key: string | null }> = [];
   const unexpected: string[] = [];
   // The held requests of each route, in the order of the requests.
   const releases = new Map<string, Array<() => void>>();
   // The routes whose answer the panel read.
   const read = new Set<string>();
-  const timers: Array<{ callback: () => void; timeout: number; cleared: boolean }> = [];
   let opened = false;
   const watch = runWatchFake();
   const routes: Record<string, (init: RequestInit | undefined, url: URL) => Response> = {
@@ -86,7 +83,6 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills }),
     [TREE]: () => jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } }),
-    [CHALLENGE]: () => jsonResponse(challengeFixture),
     [CREATE]: admission,
     // The admitted Run of the fake stays queued.
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id }),
@@ -102,7 +98,7 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
     const headers = new Headers(init?.headers);
     if (opened) sent.push({ method: init?.method ?? "GET", url: `${url.pathname}${url.search}`,
       body: init?.body === undefined ? null : JSON.parse(String(init.body)) as unknown,
-      headers: { key: headers.get("idempotency-key"), antiForgery: headers.get("x-storyos-anti-forgery") } });
+      key: headers.get("idempotency-key") });
     const answer = served(route);
     if (answer === undefined) {
       unexpected.push(route);
@@ -139,10 +135,6 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
   const element = createElement(WritingAssistantPanel, {
       collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-      challengeTimers: {
-        setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
-        clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
-      },
     });
   await act(async () => { panelHost.root.render(element); });
   const shown = () => host.querySelector("[data-writing-assistant]")!;
@@ -152,7 +144,7 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
   read.clear();
   opened = true;
   return {
-    requests, sent, timers, watch,
+    requests, sent, watch,
     send: async () => {
       await userEvent.type(host.querySelector("textarea")!, MESSAGE);
       await userEvent.click(host.querySelector("button.send-button")!);
@@ -197,15 +189,15 @@ async function openPanel({ answers = {}, held = [], skills = [] }: {
   };
 }
 
-it("sends the tree read and the Challenge request, then the command, then the Run read and the Run Watch, and no "
+it("sends the tree read, then the command, then the Run read and the Run Watch, and no "
   + "assistance read", async () => {
     const panel = await openPanel();
     await panel.send();
     await expect.poll(() => panel.view().dispatch).toBe("queued");
-    await expect.poll(() => panel.requests.length).toBe(5);
+    await expect.poll(() => panel.requests.length).toBe(4);
 
-    expect({ pair: panel.requests.slice(0, 2).sort(), rest: panel.requests.slice(2) })
-      .toEqual({ pair: [TREE, CHALLENGE].sort(), rest: [CREATE, RUN, `${RUN}/watch`] });
+    expect({ first: panel.requests[0], rest: panel.requests.slice(1) })
+      .toEqual({ first: TREE, rest: [CREATE, RUN, `${RUN}/watch`] });
   });
 
 // ADR 0112: a Run read after the send that gets no answer gives P1, and the panel reads again after 1 s. The
@@ -231,7 +223,7 @@ it.each([
   await act(async () => { vi.advanceTimersByTime(later - 999); });
   await drained();
 
-  expect({ shown: shown.slice(2), early: early.slice(2), later: panel.requests.slice(2), status: panel.view().status })
+  expect({ shown: shown.slice(1), early: early.slice(1), later: panel.requests.slice(1), status: panel.view().status })
     .toEqual({ shown: [CREATE, RUN], early: [CREATE, RUN], later: requests, status });
 });
 
@@ -248,72 +240,28 @@ it("reads the admitted Run one time and opens one Run Watch at the admission of 
 
   await panel.release(CREATE);
   await drained();
-  await expect.poll(() => panel.requests.slice(2)).toEqual([CREATE, RUN, WATCH]);
+  await expect.poll(() => panel.requests.slice(1)).toEqual([CREATE, RUN, WATCH]);
   await drained();
 
-  expect({ requests: panel.requests.slice(2), open: panel.watch.open, status: panel.view().status })
+  expect({ requests: panel.requests.slice(1), open: panel.watch.open, status: panel.view().status })
     .toEqual({ requests: [CREATE, RUN, WATCH], open: 1, status: null });
-});
-
-it("opens the tree read and the Challenge request at the same time", async () => {
-  const panel = await openPanel({ held: [TREE, CHALLENGE] });
-  await panel.send();
-
-  await expect.poll(() => [panel.isHeld(TREE), panel.isHeld(CHALLENGE)]).toEqual([true, true]);
-  await panel.release(CHALLENGE);
-  await panel.release(TREE);
-  await expect.poll(() => panel.view().dispatch).toBe("queued");
 });
 
 it("sends the command only after the tree answer, with the Snapshot of that tree in the request record", async () => {
   const panel = await openPanel({ held: [TREE] });
   await panel.send();
-  await panel.handled(CHALLENGE);
+  await drained();
   const held = { requests: [...panel.requests].sort(), recorded: panel.recorded(), view: panel.view() };
   await panel.release(TREE);
   await expect.poll(() => panel.view().dispatch).toBe("queued");
 
   expect({ held, sent: panel.requests.filter((route) => route === CREATE).length, recorded: panel.recorded() }).toEqual({
     // The exchange shows at the click, before the record exists (ADR 0123).
-    held: { requests: [TREE, CHALLENGE].sort(), recorded: undefined, view: { availability: "available",
+    held: { requests: [TREE], recorded: undefined, view: { availability: "available",
       dispatch: "sending", text: "", references: 0, exchange: true, status: null } },
     sent: 1,
     recorded: treeFixture.snapshot.snapshot_id,
   });
-});
-
-const FAILED = { availability: "available", dispatch: "idle", text: MESSAGE, references: 1, exchange: false,
-  status: "无法提交请求，请稍后再试。" };
-
-it("ends the send when the tree read fails before the Challenge answer, and sends no command after that answer",
-  async () => {
-    const panel = await openPanel({ answers: { [TREE]: () => problem("project_store_unavailable", 503) },
-      held: [CHALLENGE] });
-    await panel.send();
-    await expect.poll(panel.view).toEqual(FAILED);
-    const held = panel.isHeld(CHALLENGE);
-    await panel.release(CHALLENGE);
-    await panel.handled(CHALLENGE);
-
-    expect({ held, requests: [...panel.requests].sort(), view: panel.view() })
-      .toEqual({ held: true, requests: [TREE, CHALLENGE].sort(), view: FAILED });
-  });
-
-it("ends the send and its Challenge rate-limit wait when the tree read fails during that wait", async () => {
-  const panel = await openPanel({ held: [TREE], answers: { [TREE]: () => problem("project_store_unavailable", 503),
-    [CHALLENGE]: () => new Response(JSON.stringify({ schema_id: "storyos.problem.v1", code: "challenge_rate_limited",
-      message: "The command challenge rate limit is exceeded." }),
-    { status: 429, headers: { "content-type": "application/json", "retry-after": "38" } }) } });
-  await panel.send();
-  await expect.poll(() => panel.timers.map((timer) => timer.timeout)).toEqual([38_000]);
-  await panel.release(TREE);
-  await expect.poll(panel.view).toEqual(FAILED);
-  // The timer callback of a cleared wait does nothing.
-  panel.timers[0]!.callback();
-  await drained();
-
-  expect({ cleared: panel.timers.map((timer) => timer.cleared), requests: [...panel.requests].sort() })
-    .toEqual({ cleared: [true], requests: [TREE, CHALLENGE].sort() });
 });
 
 it.each([
@@ -332,10 +280,10 @@ it.each([
   await panel.release(ASSISTANCE);
   await expect.poll(() => panel.view().dispatch).toBe("idle");
 
-  expect({ reading, pair: panel.requests.slice(0, 2).sort(), rest: panel.requests.slice(2), view: panel.view() }).toEqual({
+  expect({ reading, first: panel.requests[0], rest: panel.requests.slice(1), view: panel.view() }).toEqual({
     reading: { availability: "available", dispatch: "sending", text: MESSAGE, references: 1, exchange: false,
       status: UNAVAILABLE },
-    pair: [TREE, CHALLENGE].sort(),
+    first: TREE,
     rest: [CREATE, ASSISTANCE],
     view: { availability: "unavailable", dispatch: "idle", text: MESSAGE, references: 1, exchange: false,
       status: UNAVAILABLE },
@@ -586,14 +534,13 @@ const SHOWN = { message: MESSAGE, labels: [REFERENCE_LABEL, SKILL_LABEL], proces
 const BEFORE = { current: null, history: [], text: MESSAGE, chips: [REFERENCE_LABEL, SKILL.reference.name],
   status: null };
 
-it("shows the message, its labels, and 正在处理… at the click while the tree read and the Challenge are held, and "
+it("shows the message, its labels, and 正在处理… at the click while the tree read is held, and "
   + "keeps the composer empty to the admission", async () => {
-  const panel = await openPanel({ skills: [SKILL], held: [TREE, CHALLENGE] });
+  const panel = await openPanel({ skills: [SKILL], held: [TREE] });
   await panel.sendWithSkill();
-  await expect.poll(() => [panel.isHeld(TREE), panel.isHeld(CHALLENGE)]).toEqual([true, true]);
+  await expect.poll(() => panel.isHeld(TREE)).toBe(true);
   const clicked = { ...seen(), dispatch: panel.view().dispatch, recorded: panel.recorded() };
   await panel.release(TREE);
-  await panel.release(CHALLENGE);
   await expect.poll(() => panel.view().dispatch).toBe("queued");
 
   expect({ clicked, admitted: seen() }).toEqual({
@@ -636,8 +583,6 @@ it("shows the earlier exchange above the new message at the click in a Conversat
 // available.
 it.each([
   ["the tree read fails", TREE, { [TREE]: () => problem("project_store_unavailable", 503) }, SEND_FAILED, BEFORE],
-  ["the Command Challenge fails", CHALLENGE, { [CHALLENGE]: () => problem("project_store_unavailable", 503) },
-    SEND_FAILED, BEFORE],
   ["the Server refuses the command", CREATE, { [CREATE]: () => problem("conversation_busy", 422),
     [ASSISTANCE]: () => assistance("available") }, "本次请求未被接收。请检查当前章节和写作助手状态。", BEFORE],
   ["the Server refuses the Skill", CREATE, { [CREATE]: () => problem("skill_selection_unavailable", 422),
@@ -725,26 +670,19 @@ it("shows the page from before the click after a reload between the click and th
 });
 
 // ADR 0123 rule 3: the display at the click changes no request of a send.
-it("sends the same requests as on main: their order, methods, URLs, bodies, and command headers", async () => {
+it("sends the exact requests of a send: their order, methods, URLs, bodies, and keys", async () => {
   const panel = await openPanel({ skills: [SKILL] });
   await panel.sendWithSkill();
   await expect.poll(() => panel.view().dispatch).toBe("queued");
-  await expect.poll(() => panel.sent.length).toBe(5);
+  await expect.poll(() => panel.sent.length).toBe(4);
   const command = panel.sent.find((request) => request.url === `${P}/agent-runs`)!;
   const body = command.body as CreateAgentRunRequest;
 
-  expect({ key: /^[0-9a-f]{8}-[0-9a-f]{4}-7/.test(command.headers.key ?? ""),
-    pair: panel.sent.slice(0, 2), rest: panel.sent.slice(2) }).toEqual({ key: true,
-    pair: [
-      { method: "GET", url: `${P}/manuscript/tree`, headers: { key: null, antiForgery: null }, body: null },
-      { method: "POST", url: `${P}/anti-forgery-challenges`, headers: { key: null, antiForgery: null }, body: {
-        method: "POST", route_template: "/api/v1/projects/{project_id}/agent-runs",
-        command_schema: "storyos.command.create-agent-run.request.v2",
-        canonical_command_digest: await digestCreateAgentRun(body, crypto), idempotency_key: command.headers.key } },
-    ],
-    rest: [
-      { method: "POST", url: `${P}/agent-runs`,
-        headers: { key: command.headers.key, antiForgery: challengeFixture.nonce }, body: {
+  expect({ key: /^[0-9a-f]{8}-[0-9a-f]{4}-7/.test(command.key ?? ""),
+    sent: panel.sent }).toEqual({ key: true,
+    sent: [
+      { method: "GET", url: `${P}/manuscript/tree`, key: null, body: null },
+      { method: "POST", url: `${P}/agent-runs`, key: command.key, body: {
         command_schema: "storyos.command.create-agent-run.request.v2",
         create_agent_run_input: {
           conversation: { kind: "new" }, author_message: { text: MESSAGE },
@@ -758,8 +696,8 @@ it("sends the same requests as on main: their order, methods, URLs, bodies, and 
           security_policy_revision: "storyos.web-security-policy.release-1.v1",
           correlation_id: body.create_agent_run_input.correlation_id,
         } } },
-      { method: "GET", url: RUN.slice(4), headers: { key: null, antiForgery: null }, body: null },
-      { method: "GET", url: `${RUN.slice(4)}/watch`, headers: { key: null, antiForgery: null }, body: null },
+      { method: "GET", url: RUN.slice(4), key: null, body: null },
+      { method: "GET", url: `${RUN.slice(4)}/watch`, key: null, body: null },
     ],
   });
 });

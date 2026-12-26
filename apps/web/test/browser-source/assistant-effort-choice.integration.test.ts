@@ -2,7 +2,6 @@ import { act, createElement } from "react";
 import { afterEach, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -72,7 +71,6 @@ async function openPanel(first: Assistance = { model: MODEL },
       skills: setup.skills ?? [SKILL] });
     if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    if (route === `POST ${project}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
     // The admitted Run of the fake stays queued.
     if (route === `GET ${project}/agent-runs/${createFixture.effect.run_id}`) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id });

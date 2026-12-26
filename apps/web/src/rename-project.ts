@@ -1,4 +1,4 @@
-import { digestUpdateProject, RELEASE_1_OPERATIONS, updateProject } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { RELEASE_1_OPERATIONS, updateProject } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { FirstLine, UpdateProjectResponse }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
@@ -35,9 +35,6 @@ export async function renameOwnedProject(options: {
     flights: inFlightRenames,
     identity: `${options.projectId}\n${options.expectedProjectRevision}\n${options.title}\n${options.archived ?? ""}\n${
       options.paragraphFirstLine ?? ""}`,
-    method: RELEASE_1_OPERATIONS.updateProject.method,
-    routeTemplate: RELEASE_1_OPERATIONS.updateProject.routeTemplate,
-    name: "Update Project",
     request: (envelope) => ({
       command_schema: RELEASE_1_OPERATIONS.updateProject.requestSchema,
       update_project_input: {
@@ -48,7 +45,6 @@ export async function renameOwnedProject(options: {
         ...envelope,
       },
     }),
-    digest: digestUpdateProject,
     send: updateProject,
   });
 }

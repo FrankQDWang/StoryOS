@@ -21,7 +21,7 @@ import {
 } from "./assistant-request-record.ts";
 import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./assistant-versions.ts";
 import { shownPreview } from "./assistant-run-preview.ts";
-import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
+import type { TimerHandle } from "./challenge-admission-wait.ts";
 import {
   answered, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun, type ShownRun,
 } from "./assistant-run-outcome.ts";
@@ -153,7 +153,7 @@ export const CONVERSATION_BUSY_SENTENCE = "现在不能打开这段对话，请�
 export type ConversationOpener = (conversationId: string) => OpenResult;
 
 export function WritingAssistantPanel({
-  collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers, onOpener, onReveal,
+  collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, onOpener, onReveal,
   onRequestRecord,
 }: {
   /** Gets the request record of the panel, and `undefined` when it goes. */
@@ -162,8 +162,6 @@ export function WritingAssistantPanel({
   onReveal?: (() => void) | undefined;
   /** Gets the function that opens a Conversation in this panel, and `undefined` when the panel goes. */
   onOpener?: ((open: ConversationOpener | undefined) => void) | undefined;
-  /** The timers of the Retry-After wait of a Command Challenge rate limit. Tests inject their own clock. */
-  challengeTimers?: ChallengeAdmissionTimers | undefined;
   /** The Conversation that the workspace address names. The panel opens it one time, when it first gets it. */
   requestedConversationId?: string | undefined;
   onNavigateProposal?: ((destination: ProposalDestination) => void) | undefined;
@@ -202,7 +200,7 @@ export function WritingAssistantPanel({
   // a key of its Project.
   const [requests] = useState(() => context === undefined ? undefined : createAssistantRequestRecord({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
-    timers: PAGE_TIMERS, challengeTimers, page: globalThis, onAnswer: answers.give,
+    timers: PAGE_TIMERS, page: globalThis, onAnswer: answers.give,
     onOpenedProposal: (locator, state) => openedProposal.current?.(locator, state),
     onMessageBack: (message) => keepCardText(context.scope, message, { edit: false }),
     onNewExchange: (cause) => {

@@ -19,24 +19,26 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
     const proposalRevisionId = "018f0000-0000-7001-8000-000000000103";
     const validationReceiptId = "018f0000-0000-7001-8000-000000000104";
     const authoritativeRevisionId = workspace.session.base_snapshot.authoritative_head_revision_id;
-    const sent: { body: string; key: string; nonce: string }[] = [];
+    const sent: { body: string; key: string }[] = [];
     let denyNext = false;
     let corruptNext = false;
     let terminalNext = false;
     const ambiguousProposalId = "018f0000-0000-7001-8000-000000000113";
     let ambiguousPosts = 0;
+    // The page sends an Acceptance of these Proposals, and nothing else.
+    const routes = ["101", "110", "111", "112", "113"].map((last) => `POST /api/v1/projects/${
+      workspace.partition.project_scope.project_id}/proposals/018f0000-0000-7001-8000-000000000${last}/acceptances`);
+    const unexpected: string[] = [];
     const fetchImpl: typeof fetch = async (input, init) => {
       const path = new URL(input instanceof Request ? input.url : input).pathname;
-      if (path.endsWith("/anti-forgery-challenges")) {
-        return jsonResponse({ nonce: "b".repeat(64),
-          expires_at: "2026-12-13T08:05:00.000Z" });
+      if (!routes.includes(`${init?.method} ${path}`)) {
+        unexpected.push(`${init?.method} ${path}`);
+        throw new Error(`Unexpected request: ${path}`);
       }
-      if (!path.endsWith("/acceptances")) throw new Error(`Unexpected request: ${path}`);
       const headers = new Headers(init?.headers);
       const body = String(init?.body);
       const key = headers.get("idempotency-key") ?? "";
-      const nonce = headers.get("x-storyos-anti-forgery") ?? "";
-      sent.push({ body, key, nonce });
+      sent.push({ body, key });
       if (path.split("/").at(-2) === ambiguousProposalId) {
         ambiguousPosts += 1;
         if (ambiguousPosts === 1) throw new TypeError("Connection lost");
@@ -185,6 +187,7 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
     expect(ambiguousGroup?.acceptance_delivery).toBe("delivery_unknown");
     expect((await acceptanceJournalProposals(workspace)).unresolvedIds)
       .toContain(ambiguousProposalId);
+    expect(unexpected).toEqual([]);
   } finally {
     await test.close();
   }

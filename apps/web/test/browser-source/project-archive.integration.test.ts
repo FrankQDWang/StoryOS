@@ -6,7 +6,6 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { beginTreeAction, nothingWaits } from "../support/inline-chapter-creation.ts";
-import { challenge } from "./historical-acknowledgement-fixture.ts";
 import { jsonResponse } from "./scenario.ts";
 
 // #2225: the home page archives a Project from the menu of its row, shows the archived Projects in a collapsed
@@ -58,9 +57,6 @@ function fakeServer(projects: Row[]) {
       return response;
     }
     const project = projects.find((each) => path.startsWith(`/api/v1/projects/${each.id}`));
-    if (project !== undefined && method === "POST" && path === `/api/v1/projects/${project.id}/anti-forgery-challenges`) {
-      return jsonResponse(challenge());
-    }
     if (project !== undefined && method === "PATCH" && path === `/api/v1/projects/${project.id}`) {
       const { title, archived, expected_project_revision } = (JSON.parse(String(init?.body)) as {
         update_project_input: { title: string; archived?: boolean; expected_project_revision: string };

@@ -47,7 +47,7 @@ export async function withCards(control: Control, check: (view: View) => Promise
       operation_id: OTHER_OPERATION, manuscript_block_id: SECOND_BLOCK })) } as Proposal;
   const fake = server(test.workspace, main, options.answers ?? [control === "accept" ? accepted({ kind: "applied" })
     : control === "withdraw" ? withdrawn({ kind: "resolved" }) : rejected({ kind: "resolved" })],
-  bundle === undefined ? [other] : [], [],
+  bundle === undefined ? [other] : [],
   { holdAnswers: true, holdEdits: true, revisions: options.revisions ?? [R2], ...options.holdDecisions ? { holdDecisions: true } : {},
     ...options.refuseEdits ? { refuseEdits: true } : {} });
   if (options.holdFirstReads) fake.holdProposalRead();

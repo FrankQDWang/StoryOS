@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER, requestResult } from "./scenario.ts";
 
 // Issue 2628: a save of the page is one request, and the Server issues its Challenge to itself (ADR 0160). The harness
@@ -33,7 +33,7 @@ async function savesOnce(workspace: Workspace, keys = 1) {
   expect([server.texts[CHAPTER]!.body, server.editRequests.length, new Set(server.saveKeys).size, rows()]).toEqual(["Basea", 1, keys, []]);
 }
 
-it("saves with one request, and asks for the Challenge of a Chapter switch as before", async () => {
+it("saves with one request, and switches the Chapter with one request", async () => {
   const workspace = await open();
   const { server } = workspace;
   const commands = (from: number) => server.requests.slice(from).filter((name) => !name.startsWith("GET"));
@@ -43,7 +43,7 @@ it("saves with one request, and asks for the Challenge of a Chapter switch as be
   expect(commands(before)).toEqual([AUTHOR_EDITS]);
   const saved = server.requests.length;
   workspace.button(CHAPTER_B).click();
-  await expect.poll(() => commands(saved)).toEqual([CHALLENGE, SWITCH]);
+  await expect.poll(() => commands(saved)).toEqual([SWITCH]);
 });
 
 // The Server gives these answers before it issues the Challenge, so the one copy of the save changed nothing.

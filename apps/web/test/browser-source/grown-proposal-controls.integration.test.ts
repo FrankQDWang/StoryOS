@@ -30,9 +30,6 @@ it.each([
   const transport = proposalTransport(test.workspace, proposal, { proposals: [proposal], completeness: "complete" },
     async (input, init) => {
       const path = new URL(input instanceof Request ? input.url : input).pathname;
-      if (path.endsWith("/anti-forgery-challenges")) {
-        return jsonResponse({ nonce: "b".repeat(64), expires_at: "2026-12-13T08:05:00.000Z" });
-      }
       if (path.endsWith(route)) decisions.push(String(init?.body));
       return jsonResponse({ code: "service_unavailable" }, 503);
     });
@@ -63,9 +60,6 @@ it("rejects all parts of a grown Proposal from the Reject control of a part whos
   const transport = proposalTransport(test.workspace, proposal, { proposals: [proposal], completeness: "complete" },
     async (input, init) => {
       const path = new URL(input instanceof Request ? input.url : input).pathname;
-      if (path.endsWith("/anti-forgery-challenges")) {
-        return jsonResponse({ nonce: "b".repeat(64), expires_at: "2026-12-13T08:05:00.000Z" });
-      }
       if (path.endsWith("/rejections")) rejections.push(String(init?.body));
       return jsonResponse({ code: "service_unavailable" }, 503);
     });

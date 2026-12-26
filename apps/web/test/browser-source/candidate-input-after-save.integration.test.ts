@@ -88,10 +88,6 @@ async function fakeServer(firstLine?: FirstLine) {
     if (route === `GET ${P}/chapters/${CHAPTER}`) {
       return jsonResponse({ ...scenario.chapter, chapter: { ...scenario.chapter.chapter, current_revision: BASE } });
     }
-    if (route === `POST ${P}/anti-forgery-challenges`) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: scenario.profile.limit_profile_revision });
-    }
     if (route === `POST ${P}/editor-sessions`) return jsonResponse(created);
     if (route === `GET ${P}/editor-sessions/${SESSION}`) return jsonResponse(session);
     if (route === `GET ${P}/chapters/${CHAPTER}/open-proposals`) {

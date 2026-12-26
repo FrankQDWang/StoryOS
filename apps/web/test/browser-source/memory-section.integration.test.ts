@@ -48,7 +48,7 @@ function held() {
   return { answer, give };
 }
 
-type Sent = { method: string; path: string; key: string | null; nonce: string | null; body: unknown };
+type Sent = { method: string; path: string; key: string | null; body: unknown };
 
 /** The record of the requests of one fake Server. Each test has its own. */
 type ServerRecord = {
@@ -67,19 +67,18 @@ const deletePaths = () => servers.at(-1)?.deletePaths ?? [];
 
 /**
  * A fake Server whose answer to each read of the Memory Entries is the next item of `reads`, whose answer to each
- * delete is the next item of `deletes`, and whose answer to each change is the next item of `updates`. An item of
- * `challenges` is the answer to the next Command Challenge in place of a nonce. The fake serves only the exact method,
+ * delete is the next item of `deletes`, and whose answer to each change is the next item of `updates`. The
+ * fake serves only the exact method,
  * Project, and target of each request of the page: a change or a delete goes only to an entry of a read that it served.
  * Each other request, and each request after the end of the test, throws and goes into `unexpected`.
  */
 function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Promise<Answer>)[] = [],
   updates: (Answer | Promise<Answer>)[] = [],
-  { challenges = [], instructionSaves = [] }: { challenges?: Answer[]; instructionSaves?: Promise<Answer>[] } = {}) {
+  { instructionSaves = [] }: { instructionSaves?: Promise<Answer>[] } = {}) {
   const paths: string[] = [];
   const sent: Sent[] = [];
   // The number of deletes whose answer the fake gave.
   const answered = { deletes: 0 };
-  const nonces = new Map<string, string>();
   const record: ServerRecord = { unexpected: [], deletePaths: [], open: 0, closed: false };
   servers.push(record);
   // The entries of the reads that the fake served.
@@ -102,18 +101,8 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
     };
     if (method !== "GET") {
       const headers = new Headers(init?.headers);
-      sent.push({ method, path, key: headers.get("idempotency-key"), nonce: headers.get("x-storyos-anti-forgery"),
+      sent.push({ method, path, key: headers.get("idempotency-key"),
         body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
-    }
-    if (method === "POST" && path === `/api/v1/projects/${PROJECT}/anti-forgery-challenges`) {
-      const refused = challenges.shift();
-      if (refused !== undefined) return give(refused, "challenge");
-      // As the Server, one nonce for each idempotency key: "a" * 64 for the first key, then "b" * 64.
-      const key = (JSON.parse(String(init?.body)) as { idempotency_key: string }).idempotency_key;
-      if (!nonces.has(key)) nonces.set(key, String.fromCharCode(97 + nonces.size).repeat(64));
-      const nonce = nonces.get(key)!;
-      return jsonResponse({ nonce, expires_at: "2026-11-17T12:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
     if (method === "PUT" && entryTarget(path)) return give(await updates.shift(), "update");
     if (method === "DELETE" && entryTarget(path)) {
@@ -153,9 +142,6 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
 const PROJECT_ANSWER = { scope: SCOPE, title: "渡口" };
 const deleted = (effect: Record<string, unknown> & { kind: string }) =>
   memoryCommandAnswer("deleteMemoryEntry", effect, PROJECT_ANSWER);
-
-const challengeRefused = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
-  message: "The challenge is invalid." }, 422);
 
 const applied = (memoryEntryId: string) => deleted({ kind: "authoritative_applied", memory_entry_id: memoryEntryId,
   version: "2", memory_revision: "9", project_activity_position: "7" });
@@ -270,7 +256,7 @@ const sectionText = () => [...section()?.querySelectorAll("p:not([data-memory-so
   .map((element) => element.textContent);
 
 // The end of a test removes the page, and then waits until no request of a fake Server is open. A request after that
-// is a failure of the test. A request can come later still (after the answer of a Command Challenge, before its
+// is a failure of the test. A request can come later still (after the answer of a command, before its
 // delete), so the records stay, and the end of the file examines each of them again.
 const ended: { test: string | undefined; record: ServerRecord }[] = [];
 afterEach(async () => {
@@ -459,27 +445,10 @@ it("keeps the entry after a failed delete with one sentence, and the next send h
   expect(titles()).toEqual(["语气", "林舟", "阿青", "旧事"]);
   await deleteAndSend(4);
   await expect.poll(titles).toEqual(["林舟", "阿青", "旧事"]);
-  // One Command Challenge, and one idempotency key for the delete intent.
+  // One idempotency key for the delete intent.
   const sent = server.sent.map((item) => [item.method, item.key]);
-  const key = sent[1]?.[1];
-  expect([typeof key, sent]).toEqual(["string", [["POST", null], ["DELETE", key], ["DELETE", key]]]);
-});
-
-it("sends the next delete with a new idempotency key and a new Challenge after a refused Challenge", async () => {
-  const first = ENTRIES[0]!.memory_entry_id;
-  const server = fakeServer([listed(ENTRIES)], [challengeRefused(), applied(first)]);
-  await settingsPage(server.fetchImpl);
-  await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await deleteAndSend(4);
-  await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
-  await deleteAndSend(4);
-  await expect.poll(titles).toEqual(["林舟", "阿青", "旧事"]);
-  await deletesSent(server, 2);
-  const sent = server.sent.map((item) => [item.method, item.key, item.nonce]);
-  const [refusedKey, retryKey] = [sent[1]?.[1], sent[3]?.[1]];
-  expect([typeof refusedKey, typeof retryKey, refusedKey === retryKey, sent]).toEqual(["string", "string", false,
-    [["POST", null, null], ["DELETE", refusedKey, "a".repeat(64)], ["POST", null, null],
-      ["DELETE", retryKey, "b".repeat(64)]]]);
+  const key = sent[0]?.[1];
+  expect([typeof key, sent]).toEqual(["string", [["DELETE", key], ["DELETE", key]]]);
 });
 
 it("keeps the step and the key of each entry apart when the author deletes two entries", async () => {
@@ -534,7 +503,7 @@ it("does not show again a deleted entry when an earlier read gives it later", as
 });
 
 // ADR 0133: at 删除, the entry leaves the list, and the hide of the card sends the delete. It stays away while the
-// Command Challenge waits (ADR 0123). At `changed` or `failed` it is in its place again with the sentence of `main`.
+// command waits (ADR 0123). At `changed` or `failed` it is in its place again with the sentence of `main`.
 const ALL = ["语气", "林舟", "阿青", "旧事"];
 const AWAY = ["林舟", "阿青", "旧事"];
 it.each([
@@ -543,20 +512,19 @@ it.each([
     end: ["删除", "这条记忆已经改变，没有删除。"] },
   { name: "a failed request", answer: (): Answer => new TypeError("Failed to fetch"), reads: 1,
     end: ["删除", "无法删除这条记忆，请稍后再试。"] },
-  { name: "a refused Challenge", answer: challengeRefused, reads: 1, end: ["删除", "无法删除这条记忆，请稍后再试。"] },
 ])("takes the entry away at the click of 删除, and shows the page of $name after the answer of its send", async ({
   answer, reads, end }) => {
   const server = fakeServer([listed(ENTRIES), listed(ENTRIES)], [answer()]);
-  const challenge = heldRequests(server.fetchImpl);
-  await settingsPage(challenge.fetchImpl);
+  const commands = heldRequests(server.fetchImpl);
+  await settingsPage(commands.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   const pages = recordPages(titles);
   await remove(4);
   expect(server.sent).toEqual([]);
   await sendHeld();
-  await expect.poll(challenge.held).toBe(1);
+  await expect.poll(commands.held).toBe(1);
   expect(titles()).toEqual(AWAY);
-  challenge.release();
+  commands.release();
   await deletesSent(server, 1);
   await expect.poll(() => ({ actions: actions(4), reads: server.paths.filter((path) => path === MEMORY).length }))
     .toEqual({ actions: end, reads });
@@ -1141,10 +1109,10 @@ function leavePrompt(): boolean {
   globalThis.dispatchEvent(event);
   return event.defaultPrevented;
 }
-/** Each request that the page sent, with the Challenge and the delete in their places. */
+/** Each request that the page sent, with the delete in its place. */
 const pageRequests = (server: { paths: string[] }) => server.paths;
 const DELETE_REQUESTS = (entryId: string) => [`/api/v1/projects/${PROJECT}/instruction`, MEMORY,
-  `/api/v1/projects/${PROJECT}/anti-forgery-challenges`, `${MEMORY}/${entryId}`];
+  `${MEMORY}/${entryId}`];
 
 // When a close ends because a delete that it sent failed, the card shows again at the section of the delete, so that
 // its sentence is visible. After a new open by the author, the section does not change.
@@ -1335,6 +1303,7 @@ it("shows a change at the click of 保存 as a change of the author, and the nex
 it.each([["gives the list", false], ["fails", true]] as const)(
   "reads the list again when 保存 applies while the read of 重新读取 is open, and the new read %s", async (_end, fails) => {
     const answer = held();
+    const deleting = held();
     const late = held();
     const readFailed = () => document.querySelector("[data-memory-read-failed]")?.textContent ?? null;
     const again = () => document.querySelector<HTMLButtonElement>("[data-memory-read-again]")!.click();
@@ -1345,14 +1314,17 @@ it.each([["gives the list", false], ["fails", true]] as const)(
     // The delete of entry 3 finds a newer version, so the page reads again, and that read fails.
     const server = fakeServer([listed(ENTRIES), new TypeError("Failed to fetch"), late.answer,
       ...fails ? [new TypeError("Failed to fetch")] : [], list()],
-    [deleted({ kind: "conflicted", reason: "entry_changed" })], [answer.answer]);
+    [deleting.answer], [answer.answer]);
     await settingsPage(server.fetchImpl);
     await expect.poll(() => actions(4)).toEqual(["删除"]);
     await remove(3);
     await change(4, "语调", "克制。");
     save();
     await expect.poll(() => changes(server).length).toBe(1);
+    // The card knows the save after the next frame. Before issue 2669, the Challenge request gave it that time.
+    await frames(1);
     await sendHeld();
+    deleting.give(deleted({ kind: "conflicted", reason: "entry_changed" }));
     await expect.poll(readFailed).not.toBeNull();
     const sentence = readFailed();
     again();
@@ -1408,15 +1380,11 @@ it.each([
     sentence: GONE, save: "disabled", titles: AWAY },
   { name: "a 404 of the change", answer: () => refusal("resource_unavailable", 404), read: WITHOUT_FIRST,
     sentence: GONE, save: "disabled", titles: AWAY },
-  { name: "a 404 of the Challenge", answer: undefined, read: ENTRIES, sentence: UNKNOWN,
-    // The Server gives this 404 problem for the Challenge of a Project that is not there (`challenge_error`).
-    challenge: () => refusal("resource_unavailable", 404) },
   { name: "a failed request", answer: (): Answer => new TypeError("Failed to fetch"), read: ENTRIES, sentence: UNKNOWN },
-  { name: "a refused Challenge", answer: () => refusal("challenge_invalid"), read: ENTRIES, sentence: UNKNOWN },
 ])("opens the fields again with the text of the author and one sentence after $name",
-  async ({ answer, read, sentence, save: saveState = "enabled", titles: listedTitles = ALL, challenge }) => {
+  async ({ answer, read, sentence, save: saveState = "enabled", titles: listedTitles = ALL }) => {
     const server = fakeServer([listed(ENTRIES), ...read === undefined ? [] : [listed(read)]], [],
-      answer === undefined ? [] : [answer()], { challenges: challenge === undefined ? [] : [challenge()] });
+      [answer()]);
     await settingsPage(server.fetchImpl);
     await expect.poll(() => actions(4)).toEqual(["删除"]);
     await change(4, "语调", "克制。");
@@ -1425,7 +1393,7 @@ it.each([
     // The sentence shows at the answer, before the list of the second read and the focus of the fields (issue 2313).
     await expect.poll(() => [fields(), titles(), focused(), changes(server).length])
       .toEqual([{ title: "语调", text: "克制。", save: saveState, notice: sentence, current: null }, listedTitles,
-        "edit-text", answer === undefined ? 0 : 1]);
+        "edit-text", 1]);
   });
 
 it("sends the same idempotency key at the next 保存 after a failed request, and sends while that change is kept",
@@ -1447,9 +1415,8 @@ it("sends the same idempotency key at the next 保存 after a failed request, an
     await expect.poll(() => changes(server).length).toBe(3);
     await expect.poll(fields).toBeNull();
     const [first, second, third] = changes(server);
-    expect([typeof first![4], first![4] === second![4], second![4] === third![4], third!.slice(1, 4),
-      server.sent.filter((item) => item.method === "POST").length]).toEqual(
-      ["string", true, false, ["1", "语气", "克制。\n不用感叹号。"], 2]);
+    expect([typeof first![4], first![4] === second![4], second![4] === third![4], third!.slice(1, 4)]).toEqual(
+      ["string", true, false, ["1", "语气", "克制。\n不用感叹号。"]]);
   });
 
 it("disables 保存 after entry_changed until a read gives the entry, then shows it below the fields", async () => {
@@ -2268,32 +2235,22 @@ it("ends a delete whose send throws as a failure, and shows the card again with 
 });
 
 // `404 resource_unavailable` of the delete itself: the Server does not have the entry, so the page shows no sentence and
-// reads the list again. A 404 of the Challenge is not about the entry, and stays a failure.
-it.each([
-  { name: "the delete", failure: false },
-  { name: "the Challenge", failure: true },
-])("takes a 404 of $name", async ({ failure }) => {
+// reads the list again.
+it("takes a 404 of the delete", async () => {
   const missing = jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." },
     404);
   // The new open after the close reads the list again when the card unmounted in the meantime.
-  const server = fakeServer([listed(ENTRIES), ...failure ? [] : [listed(WITHOUT_FIRST), listed(WITHOUT_FIRST)]],
-    failure ? [] : [missing],
-    [], { challenges: failure ? [missing] : [] });
+  const server = fakeServer([listed(ENTRIES), listed(WITHOUT_FIRST), listed(WITHOUT_FIRST)], [missing]);
   const events = await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await remove(4);
   closeCard();
-  if (failure) {
-    await expect.poll(() => events).toEqual(["close card", "show again"]);
-    await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
-  } else {
-    await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
-    await openAgain();
-    await showSection("memory");
-    await expect.poll(titles).toEqual(["林舟", "阿青", "旧事"]);
-    expect([events, section()!.querySelector("[role=alert]"), shownCard!.failures.count])
-      .toEqual([["close card"], null, 0]);
-  }
+  await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
+  await openAgain();
+  await showSection("memory");
+  await expect.poll(titles).toEqual(["林舟", "阿青", "旧事"]);
+  expect([events, section()!.querySelector("[role=alert]"), shownCard!.failures.count])
+    .toEqual([["close card"], null, 0]);
 });
 
 // 撤销 goes by the identity of the entry. With the fields of another entry open, the entry comes back at its place with

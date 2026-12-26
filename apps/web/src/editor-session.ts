@@ -1,16 +1,12 @@
 import { createJournalWorkingIndexes } from "./journal-working-set.ts";
 import {
   createEditorSession,
-  createProjectCommandChallenge,
-  digestCreateEditorSession,
   getEditorSession,
   getManuscriptTree,
   RELEASE_1_OPERATIONS,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   AcceptProposalResponse,
-  CreateEditorSessionRequest,
-  CreateProjectCommandChallengeResponse,
   GetChapterResponse,
   GetEditorSessionResponse,
   GetManuscriptTreeResponse,
@@ -209,50 +205,15 @@ type SessionCreationOptions = {
   cryptoImpl: Crypto;
 };
 
-/** An Editor Session creation and its Challenge request, which starts at once (#1899). */
-type SessionCreation = {
-  request: CreateEditorSessionRequest;
-  idempotencyKey: string;
-  challenge: Promise<CreateProjectCommandChallengeResponse>;
-  /** True after the creation request went out with the Challenge, so that no other creation uses it. */
-  sent?: boolean;
-};
-
-function prepareSessionCreation({ baseUrl, project, profile, fetchImpl, cryptoImpl }: SessionCreationOptions):
-  SessionCreation {
-  const request: CreateEditorSessionRequest = {
-    command_schema: RELEASE_1_OPERATIONS.createEditorSession.requestSchema,
-    client_contract_revision: profile.release_identity.web_client_contract_revision,
-    security_policy_revision: SECURITY_POLICY_REVISION,
-    correlation_id: uuidV7(cryptoImpl),
-  };
-  const idempotencyKey = uuidV7(cryptoImpl);
-  const challenge = digestCreateEditorSession(request, cryptoImpl).then((canonicalCommandDigest) =>
-    createProjectCommandChallenge({
-      baseUrl,
-      projectId: project.project.project_id,
-      request: {
-        method: RELEASE_1_OPERATIONS.createEditorSession.method,
-        route_template: RELEASE_1_OPERATIONS.createEditorSession.routeTemplate,
-        command_schema: request.command_schema,
-        canonical_command_digest: canonicalCommandDigest,
-        idempotency_key: idempotencyKey,
-      },
-      fetchImpl,
-    }));
-  // An open that stops before the creation does not use the Challenge.
-  challenge.catch(() => {});
-  return { request, idempotencyKey, challenge };
-}
-
-async function createSession(creation: SessionCreation, options: SessionCreationOptions):
+function createSession({ baseUrl, project, profile, fetchImpl, cryptoImpl }: SessionCreationOptions):
   Promise<GetEditorSessionResponse> {
-  const challenge = await creation.challenge;
-  creation.sent = true;
-  return createEditorSession({
-    baseUrl: options.baseUrl, projectId: options.project.project.project_id, request: creation.request,
-    idempotencyKey: creation.idempotencyKey, antiForgery: challenge.nonce, fetchImpl: options.fetchImpl,
-  });
+  return createEditorSession({ baseUrl, projectId: project.project.project_id, fetchImpl,
+    idempotencyKey: uuidV7(cryptoImpl), request: {
+      command_schema: RELEASE_1_OPERATIONS.createEditorSession.requestSchema,
+      client_contract_revision: profile.release_identity.web_client_contract_revision,
+      security_policy_revision: SECURITY_POLICY_REVISION,
+      correlation_id: uuidV7(cryptoImpl),
+    } });
 }
 
 async function validateSession(
@@ -341,12 +302,8 @@ type EditorWorkspaceOptions = {
   fetchImpl?: typeof fetch;
   indexedDBImpl?: IDBFactory;
   cryptoImpl?: Crypto;
-  /** False keeps the Challenge of a Session creation until `finish`. */
-  earlyChallenge?: boolean;
   /** True for an open that takes over a closed tab when no Session is stored (ADR 0122). */
   takeOver?: boolean;
-  /** The creation of an earlier start of the same load that no request used. */
-  creation?: SessionCreation | undefined;
   /** The text that the page of the reopen shows of its Chapter. */
   shown?: ShownText | undefined;
   /** The tree read of the same open. */
@@ -394,7 +351,7 @@ export interface EditorWorkspaceOpening {
   taken(): Promise<TakeOver | undefined>;
   /**
    * Ends a take-over that did not open, by the class of `error` (`endTakeOver`), and gives the open of the same load
-   * with no take-over. That open uses the creation Challenge of this open when no request used it.
+   * with no take-over.
    */
   leave(error: unknown): Promise<EditorWorkspaceOpening>;
 }
@@ -409,15 +366,15 @@ export interface OpenedEditorWorkspace {
 
 type EditorSessionStart =
   | { kind: "started"; database: IDBDatabase; active: string | null | undefined; sessionValue: unknown;
-    creation: SessionCreation | undefined; claimed?: Version5Session; taken?: TakeOver }
+    claimed?: Version5Session; taken?: TakeOver }
   | { kind: "failed"; database: IDBDatabase | undefined; error: unknown; claimed?: Version5Session;
-    taken?: TakeOver; creation?: SessionCreation | undefined };
+    taken?: TakeOver };
 
 /** Opens the Journal and reads the stored Editor Session at once, so that the read is in flight with the Chapter read. */
 export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWorkspaceOpening {
   const {
     baseUrl, project, profile, fetchImpl = globalThis.fetch,
-    indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto, earlyChallenge = true, takeOver = false,
+    indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto, takeOver = false,
   } = options;
   const scope = project.project_scope;
   const currentChapterId = project.project.open.kind === "current_chapter" ? project.project.open.current_chapter_id
@@ -457,14 +414,10 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
     let database: IDBDatabase | undefined;
     let claimed: Version5Session | undefined;
     let taken: TakeOver | undefined;
-    let creation: SessionCreation | undefined;
     try {
       const sessionKey = activeSessionKey(scope);
       const stored = globalThis.sessionStorage
         ? globalThis.sessionStorage.getItem(sessionKey) : undefined;
-      // The creation waits for the Chapter read (#1884), and its Challenge starts with that read (#1899).
-      creation = options.creation ?? (!stored && earlyChallenge
-        ? prepareSessionCreation({ baseUrl, project, profile, fetchImpl, cryptoImpl }) : undefined);
       database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl, profile.max_json_string_utf8_bytes);
       // A tab with no stored Editor Session opens a Session of the rows of an upgraded version 5 Journal.
       const choice = await claimVersion5Session(database, stored);
@@ -542,10 +495,10 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         active = null;
         sessionValue = undefined;
       }
-      return { kind: "started", database, active, sessionValue, creation, ...(claimed ? { claimed } : {}),
+      return { kind: "started", database, active, sessionValue, ...(claimed ? { claimed } : {}),
         ...(taken ? { taken } : {}) };
     } catch (error) {
-      return { kind: "failed", database, error, creation, ...(claimed ? { claimed } : {}), ...(taken ? { taken } : {}) };
+      return { kind: "failed", database, error, ...(claimed ? { claimed } : {}), ...(taken ? { taken } : {}) };
     }
   })();
   return {
@@ -616,8 +569,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
           cryptoImpl, max);
         globalThis.sessionStorage?.removeItem(activeSessionKey(scope));
       }
-      const creation = start.creation?.sent !== true ? start.creation : undefined;
-      return startEditorWorkspace({ ...options, takeOver: false, creation });
+      return startEditorWorkspace({ ...options, takeOver: false });
     },
   };
 }
@@ -997,9 +949,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   }
   if (start.kind === "started" && !start.active) {
     try {
-      const options = { baseUrl, project, profile, fetchImpl, cryptoImpl };
-      start = { ...start, sessionValue: await createSession(start.creation ?? prepareSessionCreation(options),
-        options) };
+      start = { ...start, sessionValue: await createSession({ baseUrl, project, profile, fetchImpl, cryptoImpl }) };
       // A save of another tab between the Chapter read and the creation gives the new Editor Session a later base.
       chapter = chapterAtLaterBase(chapter, start.sessionValue);
     } catch (error) {

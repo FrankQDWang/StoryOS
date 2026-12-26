@@ -65,10 +65,6 @@ it.each([
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
-    if (request === `POST ${projectPath}/anti-forgery-challenges`) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (request === `POST ${projectPath}/editor-sessions`) return jsonResponse(scenario.session);
     if (request === `GET ${projectPath}/editor-sessions/${SESSION}`) {
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });

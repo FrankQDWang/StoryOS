@@ -35,7 +35,6 @@ export async function beginAcceptanceAttempt(workspace: EditorReadyState,
     || JSON.stringify((group as { frozen_request_body?: unknown })?.frozen_request_body)
       !== JSON.stringify(flight.request)
     || (group as { idempotency_key?: string })?.idempotency_key !== flight.idempotencyKey
-    || flight.nonce === undefined || flight.challengeExpiresAt === undefined
     || capsules.length > 1
     || (attempts.length > 0 && capsule === undefined)
     || attempts.some((attempt, index) => attempt.attempt_ordinal !== index + 1
@@ -61,10 +60,7 @@ export async function beginAcceptanceAttempt(workspace: EditorReadyState,
         || capsule.digest_profile !== decisionDigestProfile(flight.command_kind)
         || capsule.exact_client_controlled_headers["Idempotency-Key"]
           !== flight.idempotencyKey
-        || capsule.exact_client_controlled_headers["X-StoryOS-Anti-Forgery"]
-          !== flight.nonce
         || capsule.exact_client_controlled_headers["Content-Type"] !== "application/json"
-        || capsule.challenge_expires_at !== flight.challengeExpiresAt
         || JSON.stringify(capsule.canonical_command_digest)
           !== JSON.stringify(flight.frozen_request_digest)))) {
     transaction.abort();
@@ -86,8 +82,7 @@ export async function beginAcceptanceAttempt(workspace: EditorReadyState,
       canonical_command_digest: flight.frozen_request_digest,
       digest_profile: decisionDigestProfile(flight.command_kind),
       exact_client_controlled_headers: { "Idempotency-Key": flight.idempotencyKey,
-        "X-StoryOS-Anti-Forgery": flight.nonce, "Content-Type": "application/json" },
-      challenge_expires_at: flight.challengeExpiresAt,
+        "Content-Type": "application/json" },
       committed_before_send_at: new Date().toISOString(),
       disposition: { kind: "available" },
     };

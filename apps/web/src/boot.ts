@@ -202,13 +202,11 @@ export async function reopenControlledProject(options: ReopenOptions):
   const queryOptions = { baseUrl, fetchImpl, signal } as StoryOSQueryOptions;
   const open = opened.project.project.open;
   const chapterId = options.chapterId ?? (open.kind === "current_chapter" ? open.current_chapter_id : undefined);
-  // The early open requests no Challenge: when the open discards it, its replacement requests one, and one open
-  // requests at most one Challenge (#1899).
   const early = chapterId === undefined ? undefined : { chapterId,
     chapter: settle(options.chapter?.chapter.chapter_id === chapterId ? Promise.resolve(options.chapter)
       : readCurrentChapter(queryOptions, scope.project_id, chapterId, scope.owner_user_id)),
     opening: startEditorWorkspace({ baseUrl, project: opened.project, profile: opened.profile, fetchImpl,
-      indexedDBImpl, cryptoImpl, earlyChallenge: false, shown: options.shown }) };
+      indexedDBImpl, cryptoImpl, shown: options.shown }) };
   // The early open can put `shown` into the recovery list, so the caller waits for its end.
   const endEarly = async () => {
     const ended = early?.opening.abandon();

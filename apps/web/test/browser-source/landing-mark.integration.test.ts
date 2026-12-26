@@ -30,7 +30,7 @@ it("marks the target of a jump for 1.8 s, with no change of the document and no 
   const marked = () => workspace.editor().children[12]!.classList.contains("landing-mark");
   const shown = marked();
   await expect.poll(marked, { timeout: 3_000 }).toBe(false);
-  // A save sends a Challenge and an Author Edit, which are POST requests.
+  // A save sends an Author Edit, which is a POST request.
   expect({ shown, text: workspace.editor().textContent, saveState: workspace.saveState(),
     posts: workspace.server.requests.slice(before.requests).filter((request) => request.startsWith("POST")),
     unexpected: workspace.server.unexpected })

@@ -35,7 +35,7 @@ async function withCard(control: Control, check: (view: View) => Promise<void>,
       condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } } : {},
   } as Proposal;
   const fake = server(test.workspace, proposal, [control === "accept" ? accepted({ kind: "applied" })
-    : control === "withdraw" ? withdrawn({ kind: "resolved" }) : rejected({ kind: "resolved" })], [], [],
+    : control === "withdraw" ? withdrawn({ kind: "resolved" }) : rejected({ kind: "resolved" })], [],
   { holdAnswers: true, ...options.fake });
   let writing: ReturnType<typeof createEditorSessionWritingController>;
   await withActEnvironment(async () => {
@@ -176,9 +176,9 @@ it.each<{ control: Control; key: Key; across: boolean }>([
       ...control === "copy" ? [candidate] : []];
     await expect.poll(view.text).toEqual(text);
     await view.saved();
-    expect({ clicked, commands: view.fake.commands.map(({ route }) => route), challenges: view.fake.challengeKeys.length,
+    expect({ clicked, commands: view.fake.commands.map(({ route }) => route), keys: view.fake.keys.length,
       edits: view.fake.edits, text: view.text(), refused: view.refused() }).toEqual({ clicked: [true],
-      commands: ROUTE[control], challenges: ROUTE[control].length, edits: [], text, refused: false });
+      commands: ROUTE[control], keys: ROUTE[control].length, edits: [], text, refused: false });
   });
 });
 

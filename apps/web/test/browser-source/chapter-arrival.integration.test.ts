@@ -1,7 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import { createChapterCopies } from "../../src/chapter-copies.ts";
-import { CHAPTER_SWITCH_WAITING_SENTENCE } from "../../src/chapter-navigation.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
@@ -11,7 +10,7 @@ import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario,
 } from "./scenario.ts";
 import {
-  CHAPTER_B, CHAPTER_C, CHAPTER_D, P, READ_B, READ_C, CHALLENGE, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
+  CHAPTER_B, CHAPTER_C, CHAPTER_D, P, READ_B, READ_C, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace,
   RUN, RETURN_C, seedRun,
   refusedActivity,
@@ -55,7 +54,7 @@ function watchTitles(root: HTMLElement) {
   return { titles, stop: () => observer.disconnect() };
 }
 
-it("reads a Chapter and its open suggestions when the pointer stays on it, with no command and no Challenge", async () => {
+it("reads a Chapter and its open suggestions when the pointer stays on it, with no command", async () => {
   const workspace = await openWorkspace();
   const before = workspace.server.requests.length;
 
@@ -194,7 +193,7 @@ it.each([
   // The reopen reads the Chapter, the Project, the list, and the Editor Session at the same time. Then the panels of
   // the new editor part read with no order between them: the Activity read starts after a read of the Journal.
   const steps = () => workspace.server.requests.slice(before);
-  await expect.poll(() => [...steps().slice(0, 7), ...steps().slice(7).sort()]).toEqual([READ_B, CHALLENGE, SWITCH,
+  await expect.poll(() => [...steps().slice(0, 6), ...steps().slice(6).sort()]).toEqual([READ_B, SWITCH,
     READ_B, `GET ${P}`, "GET /api/v1/projects", `GET ${P}/editor-sessions/${SESSION}`,
     ...[openProposals(CHAPTER_B), `GET ${P}/manuscript/tree`, ACTIVITY, `GET ${P}/manuscript/statistics`].sort()]);
 });
@@ -205,12 +204,12 @@ it("replaces the shown text and the copy when the Chapter read of the switch giv
   workspace.server.texts[CHAPTER_B] = { revision: "018f0000-0000-7001-8000-000000000807", title: "Chapter B",
     body: "Beta two" };
   workspace.server.refuse.add(SWITCH);
-  workspace.server.hold(CHALLENGE);
+  workspace.server.hold(SWITCH);
 
   workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
   const replaced = workspace.shown();
-  workspace.server.release(CHALLENGE);
+  workspace.server.release(SWITCH);
   await expect.poll(workspace.shown).toEqual({ title: "Chapter A", body: "Base", editable: true,
     alert: "无法打开这一章。" });
   // The next selection shows the newer Revision from the copy before its Chapter read answers.
@@ -235,7 +234,7 @@ it.each([
     steps: ["outcome"] },
   // The command of today sends its request again one time after the refusal.
   { end: "the command is refused", refuse: SWITCH, body: "Base", alert: "无法打开这一章。",
-    steps: [READ_B, CHALLENGE, SWITCH, SWITCH] },
+    steps: [READ_B, SWITCH, SWITCH] },
   { end: "the Chapter read fails", refuse: READ_B, body: "Base", alert: "无法打开这一章：快照已过期。", steps: [READ_B] },
 ])("shows the earlier Chapter editable again with the sentence and the requests of today when $end", async ({
   refuse, body, alert, steps }) => {
@@ -552,7 +551,7 @@ function withoutBase(records: Record<string, unknown[]>) {
     !String((record as { key: string }).key).startsWith("active_base:")) };
 }
 
-const SWITCH_STEPS = [READ_B, CHALLENGE, SWITCH];
+const SWITCH_STEPS = [READ_B, SWITCH];
 // The reopen reads the Chapter, the Project, the list, and the Editor Session at the same time. Then the panels of the
 // new editor part read with no order between them.
 const REOPEN_STEPS = [READ_B, `GET ${P}`, "GET /api/v1/projects", SESSION_READ];
@@ -771,16 +770,16 @@ it("sends no Author Edit of the Arrival Input when the base Revision of the edit
   async () => {
     const workspace = await openWorkspace();
     await workspace.copy(CHAPTER_B);
-    workspace.server.hold(CHALLENGE);
+    workspace.server.hold(SWITCH);
     const before = workspace.server.requests.length;
     workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+    await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
     await workspace.typeAtEnd("?");
     // The Chapter changes after the Chapter read of the switch, so the reopen reads a newer Revision.
     workspace.server.texts[CHAPTER_B] = { revision: "018f0000-0000-7001-8000-000000000810", title: "Chapter B",
       body: "Beta three" };
 
-    workspace.server.release(CHALLENGE);
+    workspace.server.release(SWITCH);
 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text }))
       .toEqual({ ...READY, body: "Beta three", save: "saved", notice: "Beta?" });
@@ -1000,7 +999,7 @@ it("shows the Arrival Input in a notice when the author removes a Chapter while 
   await expect.poll(() => workspace.server.answered.includes(openProposals(CHAPTER_B))).toBe(true);
   // The page reads the tree after the refused removal. No Author Edit goes out.
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    [CHALLENGE, remove, `GET ${P}/manuscript/tree`]);
+    [remove, `GET ${P}/manuscript/tree`]);
 });
 
 it("opens no Chapter for a Proposal navigation that started before a selection, and hands the input over", async () => {
@@ -1077,16 +1076,16 @@ it.each([
   // The first read of the list of each editor part also reads the Proposal of the Run, and that read fails. The tests
   // are not about it. After a complete list, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
-  await expectRequests(workspace.server, before, [READ_B, READ_C, CHALLENGE, SWITCH, ...REOPEN_STEPS],
+  await expectRequests(workspace.server, before, [READ_B, READ_C, SWITCH, ...REOPEN_STEPS],
     [...PANEL_READS, ACTIVITY, proposal], [AUTHOR_EDITS],
     { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] },
-    [`GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
+    [`GET ${P}/chapters/${CHAPTER}`, SWITCH, ...reopenSteps(CHAPTER)],
     { anyOrder: [...panelReads(CHAPTER), proposal] });
   expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({
     stored: "Beta?", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] });
 });
 
-it("sends no command of a Proposal navigation whose Command Challenge answers after a waiting selection", async () => {
+it("sends no command of a Proposal navigation whose Chapter read answers after a waiting selection", async () => {
   const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
   await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
   await workspace.copy(CHAPTER_B);
@@ -1096,31 +1095,29 @@ it("sends no command of a Proposal navigation whose Command Challenge answers af
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await workspace.typeAtEnd("?");
-  // The navigation to Chapter C starts during the switch, and its Command Challenge waits.
-  workspace.server.hold(CHALLENGE);
+  // The navigation to Chapter C starts during the switch, and its Chapter read waits.
+  workspace.server.hold(READ_C);
   workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
   workspace.server.hold(openProposals(CHAPTER_B));
   workspace.server.release(READ_B);
   await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
 
   workspace.button(CHAPTER).click();
-  workspace.server.release(CHALLENGE);
-  await expect.poll(() => workspace.server.answered.filter((name) => name === CHALLENGE).length).toBe(2);
+  workspace.server.release(READ_C);
+  await expect.poll(() => workspace.server.answered.includes(READ_C)).toBe(true);
   workspace.server.acceptEdits = true;
   workspace.server.release(openProposals(CHAPTER_B));
 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
     .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved", notice: undefined });
-  // The navigation reads Chapter C and opens the Project, and its Command Challenge answers with no command after it.
+  // The navigation reads Chapter C, and sends nothing after it.
   // The first read of the list of each editor part also reads the Proposal of the Run, and that read fails. The tests
   // are not about it. After a complete list, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
-  await expectRequests(workspace.server, before, [READ_B, READ_C, "GET /api/v1/protocol", `GET ${P}`,
-    "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, CHALLENGE, CHALLENGE, SWITCH,
-    ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY, proposal], [AUTHOR_EDITS],
+  await expectRequests(workspace.server, before, [READ_B, READ_C, SWITCH, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY, proposal], [AUTHOR_EDITS],
     { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] },
-    [`GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
+    [`GET ${P}/chapters/${CHAPTER}`, SWITCH, ...reopenSteps(CHAPTER)],
     { anyOrder: [...panelReads(CHAPTER), proposal] });
   expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({
     stored: "Beta?", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] });
@@ -1167,7 +1164,7 @@ it("shows the Arrival Input in a notice and ends a waiting selection when a Prop
   // The last open of the navigation starts the tree read and the statistics read with its Chapter read (#1937).
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS],
     [...PANEL_READS, ACTIVITY, proposal],
-    [READ_C, ...open, READ_B, SESSION_READ, CHALLENGE, SWITCH, ...open, `GET ${P}/manuscript/tree`,
+    [READ_C, ...open, READ_B, SESSION_READ, SWITCH, ...open, `GET ${P}/manuscript/tree`,
       `GET ${P}/manuscript/statistics`, READ_C, SESSION_READ],
     { anyOrder: [openProposals(CHAPTER_C), proposal, ACTIVITY] });
 });
@@ -1277,7 +1274,7 @@ it.each([
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
       .toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved", notice: undefined });
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...saves, [READ_C, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
+      ...saves, [READ_C, SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
     expect({ waiting, stored: [workspace.server.texts[CHAPTER_B]!.body, workspace.server.texts[CHAPTER_C]!.body],
       switches: workspace.server.switches }).toEqual({
       waiting: { ...READY, body: `Beta?${key}`, arriving: "true", save: "saving", notice: undefined },
@@ -1286,7 +1283,7 @@ it.each([
 
 it.each([
   { later: "Chapter A", chapter: CHAPTER, shown: { title: "Chapter A", body: "Base", editable: true, alert: undefined },
-    idle: false, after: [[`GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
+    idle: false, after: [[`GET ${P}/chapters/${CHAPTER}`, SWITCH, ...reopenSteps(CHAPTER)],
       { anyOrder: panelReads(CHAPTER) }], switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] },
   // A selection of the Chapter of the hand-over ends the waiting selection. Then the idle timer sends the Author Edit.
   { later: "Chapter B", chapter: CHAPTER_B, shown: { ...READY, body: "Beta?" }, idle: true, after: [],
@@ -1316,7 +1313,7 @@ it.each([
 
 it.each([
   { later: "no later selection", chapters: [CHAPTER_C],
-    shown: { ...ARRIVING_C, arriving: undefined }, steps: [READ_C, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER_C)],
+    shown: { ...ARRIVING_C, arriving: undefined }, steps: [READ_C, SWITCH, ...reopenSteps(CHAPTER_C)],
     panels: panelReads(CHAPTER_C), switches: [[CHAPTER, CHAPTER_C]] },
   // A selection of the Arriving Chapter ends the waiting selection, so the failed switch is not sent again.
   { later: "a later selection of the Arriving Chapter", chapters: [CHAPTER_C, CHAPTER_B],
@@ -1522,7 +1519,7 @@ it.each([
 ])("accepts input in an Arriving Chapter with no copy when both reads answered, %s first", async (_, first, second) => {
   const workspace = await openWorkspace();
   workspace.stopIdle();
-  for (const name of [READ_B, openProposals(CHAPTER_B), CHALLENGE]) workspace.server.hold(name);
+  for (const name of [READ_B, openProposals(CHAPTER_B), SWITCH]) workspace.server.hold(name);
   const before = workspace.server.requests.length;
 
   workspace.button(CHAPTER_B).click();
@@ -1532,17 +1529,17 @@ it.each([
   await expect.poll(() => workspace.server.answered.slice(answered)).toEqual([first]);
   const afterFirst = workspace.shown().editable;
   workspace.server.release(second);
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
   await expect.poll(() => workspace.shown().editable).toBe(true);
   await workspace.typeAtEnd("?");
   workspace.server.acceptEdits = true;
-  workspace.server.release(CHALLENGE);
+  workspace.server.release(SWITCH);
   await expect.poll(workspace.runIdle).toBe(true);
 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
     .toEqual({ ...READY, body: "Beta?", save: "saved" });
   await expectRequests(workspace.server, before, [], [READ_B, openProposals(CHAPTER_B)],
-    [CHALLENGE, SWITCH, ...REOPEN_STEPS], { anyOrder: [...PANEL_READS, ACTIVITY] }, ...SAVE_B);
+    [SWITCH, ...REOPEN_STEPS], { anyOrder: [...PANEL_READS, ACTIVITY] }, ...SAVE_B);
   expect({ afterFirst, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ afterFirst: false,
     stored: "Beta?" });
 });
@@ -1721,8 +1718,8 @@ it("keeps the focus and the caret of a click when a newer Revision replaces the 
     body: "Beta two" };
   workspace.server.hold(READ_B);
   workspace.server.hold(openProposals(CHAPTER_B));
-  // The Challenge waits, so that the switch with no Arrival Input does not end before the checks.
-  workspace.server.hold(CHALLENGE);
+  // The command waits, so that the switch with no Arrival Input does not end before the checks.
+  workspace.server.hold(SWITCH);
   const before = workspace.server.requests.length;
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => [READ_B, openProposals(CHAPTER_B)].every(workspace.server.isHeld)).toBe(true);
@@ -1731,8 +1728,8 @@ it("keeps the focus and the caret of a click when a newer Revision replaces the 
   const earlier = workspace.editor();
 
   workspace.server.release(READ_B);
-  await expect.poll(() => ({ body: workspace.shown().body, challenge: workspace.server.isHeld(CHALLENGE) }))
-    .toEqual({ body: "Beta two", challenge: true });
+  await expect.poll(() => ({ body: workspace.shown().body, command: workspace.server.isHeld(SWITCH) }))
+    .toEqual({ body: "Beta two", command: true });
   const replaced = { editable: workspace.shown().editable, newEditor: !earlier.isConnected,
     focus: workspace.editor().contains(document.activeElement) };
   delete workspace.server.lists[CHAPTER_B];
@@ -1742,7 +1739,7 @@ it("keeps the focus and the caret of a click when a newer Revision replaces the 
   const caret = getSelection()!.anchorOffset;
   await applyTrustedInput({ operation: "insert_text", text: "?" });
   workspace.server.acceptEdits = true;
-  workspace.server.release(CHALLENGE);
+  workspace.server.release(SWITCH);
   await expect.poll(workspace.runIdle).toBe(true);
 
   const body = `${"Beta two".slice(0, offset)}?${"Beta two".slice(offset)}`;
@@ -1754,66 +1751,6 @@ it("keeps the focus and the caret of a click when a newer Revision replaces the 
     newEditor: true, focus: true }, caret: offset, stored: body });
 });
 
-it("accepts no new input while the switch waits for a Challenge rate limit", async () => {
-  const workspace = await openWorkspace();
-  await workspace.copy(CHAPTER_B);
-  workspace.server.limited = true;
-  const before = workspace.server.requests.length;
-
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.waits.length).toBe(1);
-  await workspace.typeAtEnd("?");
-  const waiting = { ...workspace.shown(), save: workspace.saveState(),
-    status: workspace.root.querySelector('.manuscript-notice > [role="status"]')?.textContent };
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.waits[0]!();
-  // With no Arrival Input, no hand-over waits for the read of the open suggestions of the editor.
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-  const listing = { ...workspace.ready(), save: workspace.saveState() };
-  workspace.server.release(openProposals(CHAPTER_B));
-
-  await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice() })).toEqual({ ...READY,
-    notice: undefined });
-  await expectRequests(workspace.server, before, [READ_B, CHALLENGE, CHALLENGE, SWITCH, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY]);
-  expect({ waiting, listing }).toEqual({
-    waiting: { ...READY, editable: false, save: "saved", status: CHAPTER_SWITCH_WAITING_SENTENCE },
-    listing: { ...READY, save: "saved" } });
-});
-
-it("keeps the Arrival Input from before a wait for a Challenge rate limit at a selection, and runs the selection after the switch",
-  async () => {
-    const workspace = await openWorkspace();
-    await workspace.copy(CHAPTER_B);
-    workspace.stopIdle();
-    workspace.server.limited = true;
-    workspace.server.hold(CHALLENGE);
-    const before = workspace.server.requests.length;
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
-    await workspace.typeAtEnd("?");
-    workspace.server.release(CHALLENGE);
-    await expect.poll(() => workspace.waits.length).toBe(1);
-
-    workspace.button(CHAPTER).click();
-    // The Arriving Chapter accepts no new input during the wait.
-    await workspace.typeAtEnd("!");
-    const waiting = { ...workspace.ready(), notice: workspace.notice(),
-      status: workspace.root.querySelector('.manuscript-notice > [role="status"]')?.textContent };
-    workspace.server.acceptEdits = true;
-    workspace.waits[0]!();
-
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-      .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved", notice: undefined });
-    await expectRequests(workspace.server, before, [READ_B, CHALLENGE, CHALLENGE, SWITCH, ...REOPEN_STEPS],
-      [...PANEL_READS, ACTIVITY], ...SAVE_B, [`GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
-      { anyOrder: panelReads(CHAPTER) });
-    expect({ waiting, stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches })
-      .toEqual({ waiting: { ...READY, body: "Beta?", editable: false, arriving: "true", notice: undefined,
-        status: CHAPTER_SWITCH_WAITING_SENTENCE }, stored: "Beta?", switches: [[CHAPTER, CHAPTER_B],
-        [CHAPTER_B, CHAPTER]] });
-  });
-
 it("accepts no more input when the Chapter read of the switch gives another Revision", async () => {
   const workspace = await openWorkspace();
   await workspace.copy(CHAPTER_B);
@@ -1821,18 +1758,18 @@ it("accepts no more input when the Chapter read of the switch gives another Revi
   workspace.server.texts[CHAPTER_B] = { revision: "018f0000-0000-7001-8000-000000000808", title: "Chapter B",
     body: "Beta two" };
   workspace.server.hold(READ_B);
-  workspace.server.hold(CHALLENGE);
+  workspace.server.hold(SWITCH);
   const before = workspace.server.requests.length;
 
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await workspace.typeAtEnd("?");
   workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
   await workspace.typeAtEnd("!");
   // The text of the Arrival Input stays on the screen.
   const stopped = { ...workspace.shown(), save: workspace.saveState(), footer: workspace.footer() };
-  workspace.server.release(CHALLENGE);
+  workspace.server.release(SWITCH);
 
   await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice()?.text })).toEqual({ ...READY,
     body: "Beta two", notice: "Beta?" });
@@ -1932,17 +1869,17 @@ it.each([
 ])("keeps the notice on the failure screen when the reopen fails, when $first answers first", async ({ first, second }) => {
   const workspace = await openWorkspace();
   await workspace.copy(CHAPTER_B);
-  workspace.server.hold(CHALLENGE);
+  workspace.server.hold(SWITCH);
   const before = workspace.server.requests.length;
   workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
   await workspace.typeAtEnd("?");
   // The Chapter read of the reopen fails, so the open of today shows its failure screen.
   workspace.server.refuse.add(READ_B);
   workspace.server.hold(READ_B);
   workspace.server.hold(SESSION_READ);
 
-  workspace.server.release(CHALLENGE);
+  workspace.server.release(SWITCH);
   await expect.poll(() => [READ_B, SESSION_READ].every((name) => workspace.server.isHeld(name))).toBe(true);
   const answered = workspace.server.answered.length;
   workspace.server.release(first);
@@ -2017,7 +1954,7 @@ it("keeps the text of an IME composition that ends after another Revision in the
     workspace.server.texts[CHAPTER_B] = { revision: "018f0000-0000-7001-8000-000000000809", title: "Chapter B",
       body: "Beta two" };
     workspace.server.hold(READ_B);
-    workspace.server.hold(CHALLENGE);
+    workspace.server.hold(SWITCH);
     const before = workspace.server.requests.length;
     workspace.button(CHAPTER_B).click();
     await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
@@ -2030,11 +1967,11 @@ it("keeps the text of an IME composition that ends after another Revision in the
     await expect.poll(() => manuscriptBody(editor)).toBe("Beta中");
 
     workspace.server.release(READ_B);
-    await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+    await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
     // The stop makes the editor read-only, and the browser ends the composition in the editor.
     await expect.poll(() => ({ editable: workspace.shown().editable, ends })).toEqual({ editable: false,
       ends: ["中"] });
-    workspace.server.release(CHALLENGE);
+    workspace.server.release(SWITCH);
 
     await expect.poll(() => ({ ...workspace.ready(), notices: workspace.noticeTexts() })).toEqual({ ...READY,
       body: "Beta two", notices: ["Beta中"] });
@@ -2090,7 +2027,7 @@ it("runs a waiting selection from the Current Chapter of the Server when the reo
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notices: workspace.noticeTexts() }))
       .toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved", notices: ["Beta?"] });
     await expectRequests(workspace.server, before, SWITCH_STEPS, [...REOPEN_STEPS, READ_C],
-      [CHALLENGE, SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
+      [SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
     expect({ failed, switches: workspace.server.switches }).toEqual({ failed: { ...ARRIVING_C, editable: false,
       alert: "无法打开这一章。", notices: ["Beta?"] }, switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
   });
@@ -2153,21 +2090,18 @@ it("asks before the tab unloads while the Journal append of a captured input did
 
 it.each([
   // No command of Chapter B goes out, and the command of Chapter C expects Chapter A.
-  { order: "before the command of Chapter B goes out", hold: READ_B, steps: [READ_B, READ_C, CHALLENGE, SWITCH],
+  { order: "before the command of Chapter B goes out", hold: READ_B, steps: [READ_B, READ_C, SWITCH],
     switches: [[CHAPTER, CHAPTER_C]] },
-  // The Command Challenge of Chapter B completes, and its command does not go out.
-  { order: "while the Command Challenge of Chapter B is in flight", hold: CHALLENGE,
-    steps: [READ_B, CHALLENGE, READ_C, CHALLENGE, SWITCH], switches: [[CHAPTER, CHAPTER_C]] },
   // The command of Chapter B completes, and the command of Chapter C expects Chapter B.
   { order: "while the command of Chapter B is in flight", hold: SWITCH,
-    steps: [READ_B, CHALLENGE, SWITCH, READ_C, CHALLENGE, SWITCH], switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
+    steps: [READ_B, SWITCH, READ_C, SWITCH], switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
   // The reopen of Chapter B completes, and no editor of Chapter B mounts.
   { order: "while the reopen of Chapter B is in flight", hold: SESSION_READ,
-    steps: [READ_B, CHALLENGE, SWITCH, ...REOPEN_STEPS, READ_C, CHALLENGE, SWITCH],
+    steps: [READ_B, SWITCH, ...REOPEN_STEPS, READ_C, SWITCH],
     switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
   // With no copy of Chapter C, the earlier text shows read-only until the read of the switch writes the copy.
   { order: "before a copy of Chapter C exists", hold: READ_B, noCopy: true,
-    steps: [READ_B, openProposals(CHAPTER_C), READ_C, CHALLENGE, SWITCH],
+    steps: [READ_B, openProposals(CHAPTER_C), READ_C, SWITCH],
     switches: [[CHAPTER, CHAPTER_C]], second: { title: "Chapter A", body: "Base", editable: false, alert: undefined },
     titles: ["Chapter B", "Chapter A", "Chapter C"] },
 ])("shows a second selection with no Arrival Input at once, and opens an editor only for it, when it comes $order",
@@ -2198,7 +2132,7 @@ it.each([
 it.each([
   // The command back to Chapter A expects Chapter B, the result of the command in flight. Chapter C gets no step.
   { end: "Chapter A after the command of Chapter B", hold: SWITCH, last: CHAPTER,
-    steps: [READ_B, CHALLENGE, SWITCH, `GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
+    steps: [READ_B, SWITCH, `GET ${P}/chapters/${CHAPTER}`, SWITCH, ...reopenSteps(CHAPTER)],
     panels: panelReads(CHAPTER), switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]],
     shown: { title: "Chapter A", body: "Base" } },
   // Chapter A is the Current Chapter of the Server, so no command goes out, and the editor of Chapter A stays.
@@ -2206,7 +2140,7 @@ it.each([
     shown: { title: "Chapter A", body: "Base" } },
   // Chapter B is the result of the command in flight, so the last selection needs no command.
   { end: "Chapter B after its command", hold: SWITCH, last: CHAPTER_B,
-    steps: [READ_B, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER_B)], panels: panelReads(CHAPTER_B),
+    steps: [READ_B, SWITCH, ...reopenSteps(CHAPTER_B)], panels: panelReads(CHAPTER_B),
     switches: [[CHAPTER, CHAPTER_B]], shown: { title: "Chapter B", body: "Beta" } },
 ])("ends three fast selections with no Arrival Input at the last one, with at most two commands, for $end",
   async ({ hold, last, steps, panels, switches, shown }) => {
@@ -2230,11 +2164,6 @@ it.each([
   });
 
 it.each([
-  // A click during the wait for a Command Challenge rate limit ends the wait (#1679).
-  { end: "waits for a Command Challenge rate limit", steps: [READ_C, CHALLENGE], prepare: (workspace: Workspace) => {
-    workspace.server.limited = true; }, ended: async (workspace: Workspace) => {
-    await expect.poll(() => workspace.waits.length).toBe(1); }, shown: { title: "Chapter C", body: "Gamma",
-    editable: false, alert: undefined, arriving: "true" } },
   // The editor of Chapter A accepts no input, because the Server moved the Editor Session to Chapter B.
   { end: "fails at the read of Chapter C", steps: [READ_C], prepare: (workspace: Workspace) => {
     workspace.server.refuse.add(READ_C); }, ended: async (workspace: Workspace) => {
@@ -2242,7 +2171,7 @@ it.each([
     shown: { title: "Chapter A", body: "Base", editable: false, alert: "无法打开这一章：快照已过期。" } },
 ].flatMap((row) => [
   // A command back to Chapter A expects Chapter B.
-  { ...row, last: CHAPTER, name: "Chapter A", after: [`GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
+  { ...row, last: CHAPTER, name: "Chapter A", after: [`GET ${P}/chapters/${CHAPTER}`, SWITCH, ...reopenSteps(CHAPTER)],
     switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]], ready: { title: "Chapter A", body: "Base" } },
   // Chapter B is the Current Chapter of the Server, so its editor opens with no command.
   { ...row, last: CHAPTER_B, name: "Chapter B", after: reopenSteps(CHAPTER_B), switches: [[CHAPTER, CHAPTER_B]],
@@ -2266,7 +2195,7 @@ it.each([
 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...ready,
       editable: true, alert: undefined, save: "saved" });
-    await expectRequests(workspace.server, before, [READ_B, CHALLENGE, SWITCH, ...steps, ...after], panelReads(last));
+    await expectRequests(workspace.server, before, [READ_B, SWITCH, ...steps, ...after], panelReads(last));
     expect(workspace.server.switches).toEqual(switches);
   });
 
@@ -2287,7 +2216,7 @@ it("repeats a command whose response did not arrive with its key after a newer s
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ title: "Chapter C",
       body: "Gamma", editable: true, alert: undefined, save: "saved" });
     // The repeat of the command of Chapter B gets the response of the Server, so the command of Chapter C expects B.
-    await expectRequests(workspace.server, before, [READ_B, CHALLENGE, SWITCH, SWITCH, READ_C, CHALLENGE, SWITCH,
+    await expectRequests(workspace.server, before, [READ_B, SWITCH, SWITCH, READ_C, SWITCH,
       ...reopenSteps(CHAPTER_C)], panelReads(CHAPTER_C));
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_B], [CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]]);
   });
@@ -2311,7 +2240,7 @@ it("runs a second selection during an IME composition with no text after the swi
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
     .toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved", notice: undefined });
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    [READ_C, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
+    [READ_C, SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
   expect({ composing, switches: workspace.server.switches }).toEqual({ composing: { ...READY, arriving: "true" },
     switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
 });
@@ -2335,55 +2264,6 @@ it("replaces a waiting selection with a selection after an IME composition with 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
     .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved", notice: undefined });
   await expectRequests(workspace.server, before, [READ_B], []);
-  expect(workspace.server.switches).toEqual([]);
-});
-
-it("replaces a waiting selection with a selection that ends the wait for a rate limit with no Arrival Input", async () => {
-  const workspace = await openWorkspace();
-  await workspace.copy(CHAPTER_B);
-  await workspace.copy(CHAPTER_C);
-  workspace.server.limited = true;
-  workspace.server.hold(CHALLENGE);
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
-  workspace.editor().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
-  workspace.button(CHAPTER_C).click();
-  workspace.server.release(CHALLENGE);
-  await expect.poll(() => workspace.waits.length).toBe(1);
-  workspace.editor().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
-  // The selection of Chapter A ends the wait and the waiting selection of Chapter C.
-  workspace.button(CHAPTER).click();
-  await expect.poll(() => workspace.ready()).toEqual({ title: "Chapter A", body: "Base", editable: true,
-    alert: undefined });
-
-  workspace.button(CHAPTER_B).click();
-
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
-    .toEqual({ ...READY, save: "saved", notice: undefined });
-  await expectRequests(workspace.server, before, [READ_B, CHALLENGE, ...SWITCH_STEPS, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY]);
-  expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_B]]);
-});
-
-it("skips a replaced command whose repeated Command Challenge waits after a rate limit, and sends no command", async () => {
-  const workspace = await openWorkspace();
-  await workspace.copy(CHAPTER_B);
-  workspace.server.limited = true;
-  const before = workspace.server.requests.length;
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.waits.length).toBe(1);
-  workspace.server.hold(CHALLENGE);
-  workspace.waits[0]!();
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
-  // The flight of the command of Chapter B exists, but its command did not go out.
-  workspace.button(CHAPTER).click();
-  await expect.poll(() => workspace.ready().title).toBe("Chapter A");
-  workspace.server.release(CHALLENGE);
-
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ title: "Chapter A",
-    body: "Base", editable: true, alert: undefined, save: "saved" });
-  await expectRequests(workspace.server, before, [READ_B, CHALLENGE, CHALLENGE], []);
   expect(workspace.server.switches).toEqual([]);
 });
 
@@ -2413,7 +2293,7 @@ it("keeps the editor of Chapter A read-only when the command back to it applied 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ title: "Chapter A",
       body: "Base", editable: true, alert: undefined, save: "saved" });
     // The Server is at Chapter A with a new base, so the selection opens it with no command.
-    await expectRequests(workspace.server, before, [READ_B, CHALLENGE, SWITCH, `GET ${P}/chapters/${CHAPTER}`, CHALLENGE,
+    await expectRequests(workspace.server, before, [READ_B, SWITCH, `GET ${P}/chapters/${CHAPTER}`,
       SWITCH, READ_C, ...reopenSteps(CHAPTER)], panelReads(CHAPTER));
     expect({ stopped, switches: workspace.server.switches }).toEqual({ stopped: { title: "Chapter A", body: "Base",
       editable: false, alert: "无法打开这一章：快照已过期。" }, switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] });
@@ -2423,7 +2303,7 @@ it("keeps the editor of Chapter A read-only when the command back to it applied 
 
 // The requests of the open of the workspace, and of the Run of `seedRun`.
 const OPEN_REQUESTS = ["GET /api/v1/protocol", `GET ${P}`, "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`,
-  CHALLENGE, `POST ${P}/editor-sessions`, openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`,
+  `POST ${P}/editor-sessions`, openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`,
   `GET ${P}/manuscript/tree`, ACTIVITY, `GET ${P}/manuscript/statistics`];
 const RUN_REQUESTS = [`GET ${P}/agent-runs/${RUN}`, openProposals(CHAPTER), `GET ${P}/proposals/${PROPOSAL}`];
 /** The reads of `copy(chapterId)`. */
@@ -2512,7 +2392,7 @@ it.each([
 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
       .toEqual({ ...shown, save: "saved", notice: undefined });
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, READ_C, CHALLENGE, SWITCH, ...after], panels);
+    await expectRequests(workspace.server, before, [...SWITCH_STEPS, READ_C, SWITCH, ...after], panels);
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_B], [CHAPTER, CHAPTER_C]]);
     expectSetup(workspace.server, before, ...copyReads(CHAPTER_B), ...copyReads(CHAPTER_C));
   });
@@ -2537,7 +2417,7 @@ it("reopens the Chapter that an applied command of a stale Proposal navigation g
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY_C, save: "saved" });
     // The navigation moved the Current Chapter to Chapter C, so the selection needs no command and reopens Chapter C.
     await expectRequests(workspace.server, before, [READ_C, "GET /api/v1/protocol", `GET ${P}`, "GET /api/v1/projects",
-      `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, CHALLENGE, SWITCH, READ_C, ...reopenSteps(CHAPTER_C)],
+      `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, SWITCH, READ_C, ...reopenSteps(CHAPTER_C)],
       [...panelReads(CHAPTER_C), `GET ${P}/proposals/${PROPOSAL}`]);
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C]]);
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_C));
@@ -2566,8 +2446,8 @@ it("sends the command of a selection back to the earlier Chapter from the result
       .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved" });
     // The navigation moved the Current Chapter to Chapter C, so the command of Chapter A expects Chapter C.
     await expectRequests(workspace.server, before, [READ_B, READ_C, "GET /api/v1/protocol", `GET ${P}`,
-      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, CHALLENGE, SWITCH, `GET ${P}/chapters/${CHAPTER}`,
-      CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)], [...panelReads(CHAPTER), `GET ${P}/proposals/${PROPOSAL}`]);
+      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, SWITCH, `GET ${P}/chapters/${CHAPTER}`,
+      SWITCH, ...reopenSteps(CHAPTER)], [...panelReads(CHAPTER), `GET ${P}/proposals/${PROPOSAL}`]);
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER]]);
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
   });
@@ -2593,8 +2473,8 @@ it("sends the command of the newest selection from the Current Chapter of the re
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() }))
       .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved" });
     // The read shows Chapter B, so the command of the newest selection, Chapter A, expects Chapter B.
-    await expectRequests(workspace.server, before, [...SWITCH_STEPS, READ_C, CHALLENGE, SWITCH, SWITCH,
-      ...learnReads(CHAPTER, CHAPTER_B), `GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
+    await expectRequests(workspace.server, before, [...SWITCH_STEPS, READ_C, SWITCH, SWITCH,
+      ...learnReads(CHAPTER, CHAPTER_B), `GET ${P}/chapters/${CHAPTER}`, SWITCH, ...reopenSteps(CHAPTER)],
       panelReads(CHAPTER));
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]]);
     expectSetup(workspace.server, before, ...copyReads(CHAPTER_B), ...copyReads(CHAPTER_C));
@@ -2610,20 +2490,16 @@ it("sends the command of a selection from the Current Chapter that the applied c
     const before = workspace.server.requests.length;
     workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
     await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
-    // The selection makes the navigation stale. Its command waits for the end of the navigation command, and the
-    // test holds its Command Challenge.
-    workspace.server.hold(CHALLENGE);
+    // The selection makes the navigation stale. Its command waits for the end of the navigation command.
     const reads = workspace.server.answered.length;
     workspace.button(CHAPTER_B).click();
     await expect.poll(() => workspace.server.answered.slice(reads).includes(READ_B)).toBe(true);
     workspace.server.release(SWITCH);
-    await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
-    workspace.server.release(CHALLENGE);
 
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, save: "saved" });
     // The command of Chapter B expects Chapter C, so the Server refuses no command.
     await expectRequests(workspace.server, before, [READ_C, "GET /api/v1/protocol", `GET ${P}`,
-      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, CHALLENGE, SWITCH, ...SWITCH_STEPS,
+      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, SWITCH, ...SWITCH_STEPS,
       ...REOPEN_STEPS], [...panelReads(CHAPTER_B), `GET ${P}/proposals/${PROPOSAL}`]);
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER_B]]);
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
@@ -2708,9 +2584,9 @@ it("reads the Project and ends with the ready editor of the selected Chapter whe
 const learnReads = (goal: string, current: string) => [...reopenSteps(goal), `GET ${P}/chapters/${current}`,
   SESSION_READ];
 const UNKNOWN_NO_EFFECT_READS = learnReads(CHAPTER_B, CHAPTER);
-// After the unknown result of a navigation command, the selection sends no Command Challenge before the read of the
+// After the unknown result of a navigation command, the selection sends no command before the read of the
 // Project. The read shows Chapter C, and the command of Chapter B expects Chapter C.
-const NAVIGATION_RACE_STEPS = [...learnReads(CHAPTER_B, CHAPTER_C), CHALLENGE, SWITCH, ...REOPEN_STEPS];
+const NAVIGATION_RACE_STEPS = [...learnReads(CHAPTER_B, CHAPTER_C), SWITCH, ...REOPEN_STEPS];
 const STOPPED_UNKNOWN = { title: "Chapter A", body: "Base", editable: true, alert: "无法打开这一章。" };
 
 it("shows the earlier Chapter with the sentence of today and an editor that accepts input when the command and its repeat do not reach the Server",
@@ -2723,21 +2599,13 @@ it("shows the earlier Chapter with the sentence of today and an editor that acce
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
       .toEqual({ ...STOPPED_UNKNOWN, save: "saved", notice: undefined });
     const stopped = workspace.server.requests.length;
-    // The Command Challenge and its repeat get no answer. No command went out, so the result is known, and the tab
-    // reads no Project.
-    workspace.server.refuse.add(CHALLENGE);
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => ({ ...workspace.ready(), challenges: workspace.server.requests.slice(stopped)
-      .filter((name) => name === CHALLENGE).length })).toEqual({ ...STOPPED_UNKNOWN, challenges: 2 });
-    workspace.server.refuse.delete(CHALLENGE);
-    // The read of the Project showed Chapter A, so the tab forgot the command, and a later selection of Chapter B sends
-    // a new Command Challenge.
+    // The read of the Project showed Chapter A, so a later selection of Chapter B is a new command.
     workspace.button(CHAPTER_B).click();
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, save: "saved" });
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, SWITCH, ...UNKNOWN_NO_EFFECT_READS], [],
-      [READ_B, CHALLENGE, CHALLENGE], [], [...SWITCH_STEPS, ...REOPEN_STEPS], { anyOrder: panelReads(CHAPTER_B) });
+      [...SWITCH_STEPS, ...REOPEN_STEPS], { anyOrder: panelReads(CHAPTER_B) });
     expect({ stopped: stopped - before, switches: workspace.server.switches }).toEqual({
-      stopped: 4 + UNKNOWN_NO_EFFECT_READS.length, switches: [[CHAPTER, CHAPTER_B]] });
+      stopped: 3 + UNKNOWN_NO_EFFECT_READS.length, switches: [[CHAPTER, CHAPTER_B]] });
     expectSetup(workspace.server, before, ...copyReads(CHAPTER_B));
   });
 
@@ -2774,9 +2642,9 @@ it.each([
     // The command of the later selection expects the Current Chapter that the read of the Project shows.
     const current = applied ? CHAPTER_B : CHAPTER;
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, SWITCH], REOPEN_STEPS,
-      learnReads(later, current), [`GET ${P}/chapters/${later}`, CHALLENGE, SWITCH, ...reopenSteps(later)],
+      learnReads(later, current), [`GET ${P}/chapters/${later}`, SWITCH, ...reopenSteps(later)],
       { anyOrder: panelReads(later) });
-    expect({ stopped: stopped - before, switches: workspace.server.switches }).toEqual({ stopped: 8,
+    expect({ stopped: stopped - before, switches: workspace.server.switches }).toEqual({ stopped: 7,
       switches: [...applied ? [[CHAPTER, CHAPTER_B], [CHAPTER, CHAPTER_B]] : [], [current, later]] });
     expectSetup(workspace.server, before, ...copyReads(CHAPTER_B), ...copyReads(CHAPTER_C));
   });
@@ -2841,10 +2709,10 @@ it("keeps the editor read-only after an unknown result of the command of a Propo
       save: "saved", send: true });
     // The read of the Project shows Chapter C, so the command of Chapter B expects Chapter C.
     await expectRequests(workspace.server, before, [READ_C, "GET /api/v1/protocol", `GET ${P}`,
-      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, CHALLENGE, SWITCH, SWITCH], [],
+      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, SWITCH, SWITCH], [],
       learnReads(CHAPTER_B, CHAPTER_C), [...SWITCH_STEPS, ...REOPEN_STEPS],
       { anyOrder: [...panelReads(CHAPTER_B), `GET ${P}/proposals/${PROPOSAL}`] });
-    expect({ stopped: stopped - before, switches: workspace.server.switches }).toEqual({ stopped: 9,
+    expect({ stopped: stopped - before, switches: workspace.server.switches }).toEqual({ stopped: 8,
       switches: [[CHAPTER, CHAPTER_C], [CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER_B]] });
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
   });
@@ -2939,32 +2807,7 @@ it.each([
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, save: "saved" });
     // The read of the Project shows Chapter C, so the command of Chapter B expects Chapter C.
     await expectRequests(workspace.server, before, [READ_C, "GET /api/v1/protocol", `GET ${P}`,
-      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, CHALLENGE, SWITCH, READ_B, SWITCH], [],
-      NAVIGATION_RACE_STEPS, { anyOrder: [...panelReads(CHAPTER_B), `GET ${P}/proposals/${PROPOSAL}`] });
-    expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C], [CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER_B]]);
-    expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
-  });
-
-it("sends no command of a selection after a Proposal navigation command that went out during its Command Challenge",
-  async () => {
-    const workspace = await openWorkspace((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
-    await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
-    await workspace.copy(CHAPTER_B);
-    workspace.server.lostSwitch = 2;
-    workspace.server.hold(CHALLENGE);
-    const before = workspace.server.requests.length;
-    workspace.button(CHAPTER_B).click();
-    await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
-    // The Server applies the command of the navigation to Chapter C, and the two responses do not arrive.
-    workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
-    await expect.poll(() => workspace.server.requests.filter((name) => name === SWITCH).length).toBe(2);
-    workspace.server.release(CHALLENGE);
-
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState() })).toEqual({ ...READY, save: "saved" });
-    // The command of the selection does not go out after its Command Challenge. The read of the Project shows Chapter
-    // C, so the next command of Chapter B expects Chapter C.
-    await expectRequests(workspace.server, before, [READ_B, CHALLENGE, READ_C, "GET /api/v1/protocol", `GET ${P}`,
-      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, CHALLENGE, SWITCH, SWITCH], [],
+      "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, SWITCH, READ_B, SWITCH], [],
       NAVIGATION_RACE_STEPS, { anyOrder: [...panelReads(CHAPTER_B), `GET ${P}/proposals/${PROPOSAL}`] });
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C], [CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER_B]]);
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
@@ -3071,9 +2914,9 @@ async function sendDuringSave(prepare: (server: ReturnType<typeof arrivalServer>
   return { workspace, message, send, saving };
 }
 
-/** The command requests of a send to the assistant: its Command Challenges and its requests of a new AgentRun. */
+/** The command requests of a send to the assistant: its requests of a new AgentRun. */
 const sendSteps = (server: ReturnType<typeof arrivalServer>["server"]) =>
-  ({ challenges: server.runChallenges, runs: server.runRequests.length });
+  ({ runs: server.runRequests.length });
 
 /** The number of Author Edit responses that the fake gave before each request of a new AgentRun, and its message. */
 const runStarts = (server: ReturnType<typeof arrivalServer>["server"]) => server.runRequests.map((run) => ({
@@ -3105,7 +2948,7 @@ it.each([
     await expect.poll(workspace.saveState).toBe("saved");
     expect({ saving, waiting, runs: runStarts(workspace.server), body: manuscriptBody(workspace.editor()) }).toEqual({
       saving: { save: "saving", send: true },
-      waiting: { challenges: 0, runs: 0 },
+      waiting: { runs: 0 },
       runs: [{ edits, message: "Help." }],
       body,
     });
@@ -3184,7 +3027,7 @@ it("sends no message of a send whose wait a switch of the Chapter ends, and send
   await expect.poll(() => runStarts(workspace.server).length).toBe(1);
   const run = workspace.server.runRequests[0]!.body.create_agent_run_input as { working_target: { chapter_id: string } };
   expect({ switched, target: run.working_target.chapter_id }).toEqual({
-    switched: { steps: { challenges: 0, runs: 0 }, message: "Help." }, target: CHAPTER_B });
+    switched: { steps: { runs: 0 }, message: "Help." }, target: CHAPTER_B });
 });
 
 // A stop and a steering input with no Selection Reference have no Chapter and no revision, so they do not wait for
@@ -3232,7 +3075,7 @@ it("sends no message of a send whose wait a new Conversation ends, and sends a n
   await expect.poll(() => runStarts(workspace.server).length).toBe(1);
   const run = workspace.server.runRequests[0]!.body.create_agent_run_input as { conversation: { kind: string } };
   expect({ ended, conversation: run.conversation.kind }).toEqual({
-    ended: { steps: { challenges: 0, runs: 0 }, message: "Help." }, conversation: "new" });
+    ended: { steps: { runs: 0 }, message: "Help." }, conversation: "new" });
 });
 
 // ADR 0123: the chip of a reference of the send does not show from the click, and the reference stays in the stored

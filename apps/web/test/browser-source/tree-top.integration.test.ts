@@ -2,7 +2,7 @@ import { beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { CHAPTER, OWNER } from "./scenario.ts";
-import { CHALLENGE, CHAPTER_B, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 
 // The top row of the manuscript tree and the menus of the tree (docs/design/ui-standards.md, "Manuscript tree").
 
@@ -84,16 +84,16 @@ it("shows the last list at the next click, and the answer of the new read replac
 
 it("closes the Project menu when a failed rename opens the form again, and keeps it closed after the form", async () => {
   const workspace = await openWorkspace();
-  workspace.server.hold(CHALLENGE);
-  workspace.server.refuse.add(CHALLENGE);
+  workspace.server.hold(`PATCH ${P}`);
+  workspace.server.routes.set(`PATCH ${P}`, () => { throw new TypeError("Failed to fetch"); });
   await userEvent.click(document.querySelector("[data-project-menu]")!);
   await userEvent.click(document.querySelector("[data-begin-rename-project]")!);
   await userEvent.fill(document.querySelector<HTMLInputElement>("form[data-rename] input")!, "Project Z");
   await userEvent.keyboard("{Enter}");
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(`PATCH ${P}`)).toBe(true);
   await userEvent.click(document.querySelector("[data-project-menu]")!);
   const waiting = document.querySelector("[data-project-choices]") !== null;
-  workspace.server.release(CHALLENGE);
+  workspace.server.release(`PATCH ${P}`);
   await expect.poll(() => document.querySelector("form[data-rename]")).not.toBeNull();
   const failed = document.querySelector("[data-project-choices]") !== null;
   await userEvent.click(document.querySelector("form[data-rename] input")!);

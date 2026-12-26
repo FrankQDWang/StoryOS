@@ -1,10 +1,8 @@
 // Acceptance tests of issue 1758: a closed group leaves the working set with the collected prefix (ADR 0036).
 import { expect, it, vi } from "vitest";
 
-import type {
-  DigestValue,
-  GetEditorSessionResponse,
-} from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { digestSetCurrentChapter, type GetEditorSessionResponse, type SetCurrentChapterRequest }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import statisticsFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-statistics.json";
 import openProposalsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-chapter-open-proposals.json";
@@ -39,7 +37,6 @@ import {
   jsonResponse,
   requestHeaders,
   requestResult,
-  requireDigestValue,
   requireRequestBody,
   trackDatabase,
   saveDigest,
@@ -47,7 +44,6 @@ import {
 } from "./scenario.ts";
 
 const AUTHOR_EDIT_SCHEMA = "storyos.command.apply-author-edit.request.v2";
-const SET_CURRENT_CHAPTER_SCHEMA = "storyos.command.set-current-chapter.request.v1";
 // Chapter B and its head are the ones of the golden response of Set Current Chapter.
 const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 const REVISION_B = "018f0000-0000-7001-8000-000000000805";
@@ -95,7 +91,6 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
   let position = 0;
   let sends = 0;
   const effects: string[] = [];
-  let chapterDigest: DigestValue | undefined;
   let current = CHAPTER;
   const bodies: Record<string, string> = { [CHAPTER]: body, [CHAPTER_B]: "B" };
   const unexpected: string[] = [];
@@ -157,8 +152,9 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
     }
     if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (route === `PUT ${project}/current-chapter` && current === CHAPTER && chapterDigest !== undefined) {
-      const input = requireRequestBody(init).set_current_chapter_input as { correlation_id: string };
+    if (route === `PUT ${project}/current-chapter` && current === CHAPTER) {
+      const request = requireRequestBody(init) as SetCurrentChapterRequest;
+      const input = request.set_current_chapter_input;
       await openChapterB();
       // The answer names the base that the switch installs, and the receipt names the command of the request and
       // the Author Action Sequence of the Chapter selection.
@@ -167,7 +163,7 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
         effect: { ...setCurrentChapterFixture.effect, base_snapshot_id: session.base_snapshot.snapshot_id,
           project_activity_position: String(position) },
         receipt: { ...setCurrentChapterFixture.receipt, project_scope: scenario.project.project_scope,
-          author_action_sequence: String(position), command_digest: chapterDigest,
+          author_action_sequence: String(position), command_digest: await digestSetCurrentChapter(request, crypto),
           idempotency_key: requestHeaders(init).get("idempotency-key") ?? "" } });
     }
     if (route === `GET ${project}/manuscript/tree`) {
@@ -178,14 +174,6 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
         volumes: [{ volume_id: "018f0000-0000-7001-8000-000000000815", title: "Volume A", order: "1",
           chapters: [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" },
             { chapter_id: CHAPTER_B, title: "Chapter B", order: "2" }] }] });
-    }
-    if (route === `POST ${project}/anti-forgery-challenges`) {
-      const request = requireRequestBody(init);
-      if (request.command_schema === SET_CURRENT_CHAPTER_SCHEMA) {
-        chapterDigest = requireDigestValue(request.canonical_command_digest, "command digest");
-      }
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 600_000).toISOString(),
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
     if (route === `POST ${project}/editor-sessions`) {
       return jsonResponse({ ...session, schema_id: scenario.session.schema_id,

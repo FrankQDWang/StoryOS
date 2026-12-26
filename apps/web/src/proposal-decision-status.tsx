@@ -1,6 +1,6 @@
 import type { AcceptProposalRefusalReason, BlockProposalInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { recoveryStatus, type SessionPosture } from "./proposal-recovery-surface.ts";
+import { ACCEPTANCE_REFUSED_SENTENCE, recoveryStatus, type SessionPosture } from "./proposal-recovery-surface.ts";
 import { NO_EFFECT_PROBLEM_CODES } from "./proposal-card-controls.ts";
 
 /** The Core refusal of the latest Acceptance of a Proposal Revision. `earlier` marks a refusal that the Local Edit Journal kept from an earlier page. */
@@ -12,11 +12,8 @@ export function refusalText(refusal: AcceptanceRefusalStatus): string {
       : `${refusal.earlier ? "上次" : "此次"}接受已被拒绝，候选文字仍保留。`;
 }
 
-/** The status while a decision waits after a 429 of its Command Challenge (#2188). */
-export const WAIT_MESSAGE = "操作有些频繁，稍等片刻会自动继续。";
-
 export function ProposalDecisionStatus({
-  proposalId, proposal, reload, waiting, problem, rejectionResult, sessionOpen, sessionBlocked,
+  proposalId, proposal, reload, problem, rejectionResult, sessionOpen, sessionBlocked,
   pendingRejection, pendingWithdraw, pendingAcceptance, away, accepted, decisionMessage, acceptanceRefusal,
   refusedClick, acceptanceChecked, retryDisabled, onRetryPending, onRetryRejection, onRetryWithdraw,
 }: {
@@ -24,8 +21,6 @@ export function ProposalDecisionStatus({
   proposal: BlockProposalInspect | undefined;
   /** The message to reload after an applied Acceptance whose reopen failed. It shows before each other status. */
   reload: string | undefined;
-  /** A decision of this Proposal waits after a 429 of its Command Challenge (#2188). It shows after `reload`. */
-  waiting: boolean;
   problem: { status: number; code: string; message: string } | undefined;
   rejectionResult: "resolved" | "conflicted" | "refused" | "pre_admission_problem" | undefined;
   sessionOpen: boolean;
@@ -35,10 +30,10 @@ export function ProposalDecisionStatus({
   pendingAcceptance: boolean;
   /**
    * A click on Accept, Reject, or Withdraw took each pending candidate of the Proposal away (ADR 0123). Then the status
-   * shows only the reload sentence, the sentence of a wait, the sentence of the Accept, or the sentence of the text check.
+   * shows only the reload sentence, the sentence of the Accept, or the sentence of the text check.
    */
   away: boolean;
-  /** An Acceptance shows its accepted form until the install of the new state (ADR 0123). It shows after a wait. */
+  /** An Acceptance shows its accepted form until the install of the new state (ADR 0123). */
   accepted: boolean;
   decisionMessage: string | undefined;
   /** Only a refusal of the current Proposal Revision. */
@@ -61,12 +56,12 @@ export function ProposalDecisionStatus({
   // The sentence of the last click takes the place of the result of an earlier decision (#2541).
   const clicked = refusedClick !== undefined;
   if (away) {
-    const shown = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (accepted ? "已接受，正文已更新。" : undefined)
+    const shown = reload ?? (accepted ? "已接受，正文已更新。" : undefined)
       ?? (!acceptanceChecked && proposal !== undefined
         && proposal.operations.every((operation) => operation.resolution !== "pending") ? "正在同步正文。" : undefined);
     return shown === undefined ? null : <p data-proposal-decision={proposalId} role="status">{shown}</p>;
   }
-  const message = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (pendingRejection
+  const message = reload ?? (pendingRejection
     ? "拒绝结果尚未确认。请重试同一操作。"
     : rejectionResult === "conflicted" && !noEffect && !clicked ? "正文已变化，拒绝结果请检查。"
       : (rejectionResult === "refused" || rejectionResult === "pre_admission_problem") && !noEffect && !clicked
@@ -74,7 +69,7 @@ export function ProposalDecisionStatus({
         : pendingWithdraw
           ? "撤回结果尚未确认。请重试同一操作。"
           : noEffect && !clicked
-            ? "上次接受请求已被拒绝，候选文字仍保留。"
+            ? ACCEPTANCE_REFUSED_SENTENCE
             : pendingAcceptance
               ? proposal?.operation_resolution === "applied"
                 ? "正文已变化；此次接受结果尚未确认。请重试同一操作。"

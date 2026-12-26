@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, READY, RECOVERY, ROUTES, buttons, cards, click, count, lostAnswer, open, page, reroute, sends, takesInput,
   useDecisionPage, type Control, type Workspace } from "./decision-page.ts";
 
@@ -48,18 +48,17 @@ const shows = (workspace: Workspace, control: Control) => ({ cards: cards(),
   editable: workspace.shown().editable, save: workspace.saveState() });
 const retry = (control: Control) => userEvent.click(buttons(RETRY[control], "status line")[0]!);
 
-it.each(CONTROLS.flatMap((control) => (["the Challenge", "the command"] as const).map((place) => [control, place] as const)))(
-  "shows the retry of %s when no request gets an answer from %s on", async (control, place) => {
+it.each(CONTROLS)(
+  "shows the retry of %s when no request gets an answer from the command on", async (control) => {
     const workspace = await start(control);
-    workspace.server.silent = (name) => place === "the Challenge" || name !== CHALLENGE;
+    workspace.server.silent = () => true;
     const started = shortLimits();
     await click(`[data-proposal-${control}]`);
     await expect.poll(() => cards()).toEqual([]);
     await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
-    // The sends of the page have the short limit: the Challenge, and each send of the command.
-    const commands = place === "the Challenge" ? 0 : SENDS[control];
-    expect([sends(workspace, ROUTES[control]), started]).toEqual([commands,
-      Array.from({ length: commands + 1 }, () => DECISION_SEND_LIMIT_MS)]);
+    // Each send of the page has the short limit.
+    expect([sends(workspace, ROUTES[control]), started]).toEqual([SENDS[control],
+      Array.from({ length: SENDS[control] }, () => DECISION_SEND_LIMIT_MS)]);
     workspace.server.silent = undefined;
     await retry(control);
     await takesInput(workspace);
@@ -179,8 +178,8 @@ it.each(["accept", "reject"] as const)("shows the retry of %s after a lost conne
   await click(`[data-proposal-${control}]`);
   await expect.poll(() => sends(workspace, PROJECT_READ)).toBe(2);
   await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
-  // The limit of a send of the page also ends the reopen: the Challenge, the two sends, and the reopen.
-  expect(started).toEqual(Array.from({ length: 4 }, () => DECISION_SEND_LIMIT_MS));
+  // The limit of a send of the page also ends the reopen: the two sends, and the reopen.
+  expect(started).toEqual(Array.from({ length: 3 }, () => DECISION_SEND_LIMIT_MS));
   // The open that ended changes nothing later, and the retry does its work.
   server.silent = undefined;
   loses = false;

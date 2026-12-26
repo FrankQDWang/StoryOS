@@ -2,7 +2,6 @@ import { act, createElement } from "react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
@@ -99,7 +98,6 @@ async function openPanel({ stored, earlier = [], runs = [], held = [], saving: s
     }
     if (route === "GET /manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    if (route === "POST /anti-forgery-challenges") return jsonResponse(challengeFixture);
     if (route === "GET /conversations") return jsonResponse({ ...listFixture, project_scope: scope, completeness: "complete",
       conversations: [{ conversation_id: A, label: "A first", first_run_created_at: "2026-11-29T09:00:00.000Z",
         newest_run_created_at: "2026-11-29T09:30:00.000Z", newest_run_status: "completed" }] });
@@ -266,16 +264,16 @@ it("shows the author message at the bottom after a send, and follows the result 
 // ADR 0123: the sent message shows at the click, so the panel goes to the bottom then, and the store of the record
 // keeps a place that the author took after the click.
 it("shows the sent message at the bottom at the click, and keeps the place that the author took while the send "
-  + "waited for its Challenge", async () => {
-  const challenge = "POST /anti-forgery-challenges";
-  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [challenge, NEW_READ] });
+  + "waited for its tree read", async () => {
+  const tree = "GET /manuscript/tree";
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [tree, NEW_READ] });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
   await panel.send("A fifth");
-  await expect.poll(() => panel.reached(challenge)).toBe(true);
+  await expect.poll(() => panel.reached(tree)).toBe(true);
   await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
   const sent = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
   await panel.scroll(0);
-  panel.release(challenge);
+  panel.release(tree);
   await expect.poll(() => panel.reached(NEW_READ)).toBe(true);
   const recorded = panel.view().scrollTop;
   panel.release(NEW_READ);
@@ -401,17 +399,17 @@ it("opens the menu of `历史对话` in the window and keeps the place of the co
 // bottom again.
 it("shows a message that waits for the save at the bottom at the click, and keeps the place that the author took "
   + "during the wait, at the send, at the store, and when the result arrives", async () => {
-  const challenge = "POST /anti-forgery-challenges";
-  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [challenge, NEW_READ], saving: true });
+  const tree = "GET /manuscript/tree";
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [tree, NEW_READ], saving: true });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
   await panel.send("A fifth");
   await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
   const held = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
   await panel.scroll(0);
   await panel.saved();
-  await expect.poll(() => panel.reached(challenge)).toBe(true);
+  await expect.poll(() => panel.reached(tree)).toBe(true);
   const sent = panel.view().scrollTop;
-  panel.release(challenge);
+  panel.release(tree);
   await expect.poll(() => panel.reached(NEW_READ)).toBe(true);
   const recorded = panel.view().scrollTop;
   panel.release(NEW_READ);

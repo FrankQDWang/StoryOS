@@ -5,15 +5,13 @@ import { userEvent } from "vitest/browser";
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { TimerHandle } from "../../src/challenge-admission-wait.ts";
 import type { EditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
-import { WAIT_MESSAGE } from "../../src/proposal-decision-status.tsx";
 import { addDraftReferences, clearDraftReferences, draftEntries, removeDraftReference }
   from "../../src/selection-reference-draft.ts";
-import { applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { accepted, rejected, server, withdrawn, type Answer, type ChallengeAnswer, type FakeOptions, type Planned }
+import { accepted, rejected, server, withdrawn, type Answer, type FakeOptions, type Planned }
   from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { SECOND_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
@@ -82,9 +80,9 @@ type View = Awaited<ReturnType<typeof shown>>;
 /** Waits until the page has read the Proposal after the last command of `route`. */
 async function ended(fake: Fake, route: Route) {
   await expect.poll(() => {
-    const sent = fake.requests.flatMap((request, index) => request.endsWith(`/${route}`) ? [index] : []);
-    return sent.length > 0 && fake.requests.slice(sent.at(-1)! + 1)
-      .some((request) => request.startsWith("GET") && request.endsWith(`/proposals/${ID}`));
+    const last = fake.events.map((event) => event.startsWith("command")).lastIndexOf(true);
+    return fake.commands.at(-1)?.route === route
+      && fake.events.slice(last + 1).some((event) => event.startsWith("read"));
   }).toBe(true);
 }
 
@@ -108,19 +106,18 @@ async function typeInCandidate(view: View, fake: Fake, operation: string, text: 
 }
 
 /**
- * Runs `check` with the display of a new workspace and the fake of `decision-page-fake.ts`, whose decision Challenges
+ * Runs `check` with the display of a new workspace and the fake of `decision-page-fake.ts`, whose decision commands
  * wait until `release`. Each test ends with no request that the fake does not serve.
  */
 async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, answers: Planned[],
   check: (view: View, fake: Fake, workspace: EditorReadyState) => Promise<void>,
-  options: { two?: true; firstLines?: FirstLine[]; challenges?: ChallengeAnswer[]; fake?: FakeOptions;
+  options: { two?: true; firstLines?: FirstLine[]; fake?: FakeOptions;
     props?: Parameters<typeof renderTab>[4]; references?: true; onAccepted?: Parameters<typeof renderTab>[3];
     others?: (workspace: EditorReadyState) => Proposal[] } = {}) {
   const test = options.two ? await openBlocksWorkspace(2, undefined, options.firstLines)
     : await openJournalAppendTestWorkspace();
   const shownProposal = proposal(test.workspace);
   const fake = server(test.workspace, shownProposal, answers, options.others?.(test.workspace) ?? [],
-    options.challenges ?? [],
     { holdDecisions: true, ...options.fake });
   await withActEnvironment(async () => {
     // As the app does (stage1-view.tsx), the editor tracks the references of the message draft.
@@ -136,7 +133,7 @@ async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, 
       await check(view, fake, test.workspace);
       expect({ unexpected: fake.unexpected, failures: view.tab.failures }).toEqual({ unexpected: [], failures: [] });
     } finally {
-      // A held Challenge keeps the decision lock of the Proposal, which a later test of this file needs.
+      // A held command keeps the decision lock of the Proposal, which a later test of this file needs.
       await view.unmount(); fake.releaseEdits(); fake.release(); fake.releaseAnswers(); await test.close();
     }
   });
@@ -370,33 +367,6 @@ it.each([
     }, { two: true });
 });
 
-/** Timers that keep each callback until `fire`. */
-function heldTimers() {
-  const callbacks: (() => void)[] = [];
-  return { fire: () => { for (const callback of callbacks.splice(0)) callback(); },
-    setTimeoutImpl: (callback: () => void): TimerHandle => { callbacks.push(callback); return callbacks.length; },
-    clearTimeoutImpl: () => {} };
-}
-
-it("shows only the sentence of the wait while the candidate of a reject is away after a copy and a 429", async () => {
-  await updateClipboardPermission({ action: "grant" });
-  const timers = heldTimers();
-  await withDisplay((workspace) => withdrawable(candidateFor(workspace)), [rejected({ kind: "resolved" })],
-    async (view, fake) => {
-      // A trusted click gives the page the focus that a write to the clipboard needs.
-      await userEvent.click(view.card()!.querySelector<HTMLButtonElement>("button[data-proposal-copy]")!);
-      await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, `${RECOVERY}已复制候选文字。`, []]]);
-      await view.click("reject");
-      await expect.poll(() => page(view.tab.host)).toMatchObject({ cards: [], statuses: [[ID, WAIT_MESSAGE, []]] });
-      await act(async () => { timers.fire(); });
-      await expect.poll(fake.held).toBe(1);
-      fake.release();
-      await ended(fake, "rejections");
-      // The read after the command ends the status of the checks a render later, and then the input shows (issue 2313).
-      await expect.poll(() => page(view.tab.host)).toMatchObject({ cards: [], statuses: [], editable: "true" });
-    }, { challenges: ["429 1"], props: { challengeTimers: timers } });
-});
-
 // A candidate reference of the message draft stays while the candidate is away, and at the end it is the reference of
 // `main`. These tests also pass with the product code of `main`, where the candidate stays during the wait.
 const referenceOf = (workspace: EditorReadyState, revisionId = proposalFixture.proposal.revision_id) => ({
@@ -514,8 +484,7 @@ it.each(["rejections", "withdrawals"] as const)("sends the requests of main for 
     await expect.poll(fake.held).toBe(1);
     fake.release();
     await ended(fake, route);
-    await expect.poll(() => fake.requests.slice(from)).toEqual([`POST ${project}/anti-forgery-challenges`,
-      `POST ${project}/proposals/${ID}/${route}`,
+    await expect.poll(() => fake.requests.slice(from)).toEqual([`POST ${project}/proposals/${ID}/${route}`,
       `GET ${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`,
       `GET ${project}/proposals/${ID}`]);
   });
@@ -698,7 +667,6 @@ it.each([
           view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
         });
       }
-      // A retry sends the stored command with no new Challenge.
       expect(acceptPage(view)).toMatchObject({ cards: [], controls: [], editable: "false",
         statuses: [[ID, ACCEPTED, []]], texts: [CANDIDATE, "Second"] });
       await expect.poll(fake.heldAnswers).toBe(1);
