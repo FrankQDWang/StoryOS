@@ -41,7 +41,7 @@ export function ManuscriptTree({
   selectedChapterId,
   onSelectChapter,
   onChapterPointer,
-  onChapterCreated,
+  createsChapter,
   onVolumeUpdated,
   onRemoveChapter,
   onRemoveVolume,
@@ -59,7 +59,8 @@ export function ManuscriptTree({
   selectedChapterId?: string;
   onSelectChapter?: (chapterId: string) => void;
   onChapterPointer?: ((chapterId: string, inside: boolean) => void) | undefined;
-  onChapterCreated: (chapterId: string) => void;
+  /** Runs at the Enter of a new Chapter, and gives the function that opens it. */
+  createsChapter: () => (chapterId: string) => void;
   onVolumeUpdated: () => void;
   onRemoveChapter?: (chapterId: string) => void;
   onRemoveVolume?: (volumeId: string) => void;
@@ -87,11 +88,12 @@ export function ManuscriptTree({
   const submit = ({ key, place, failure }: CreateForm, typed: string) => {
     close(key);
     const title = typed.trim();
+    const opens = createsChapter();
     changes.add({ ...place, target: key, title }, (end) => {
       if (end.kind !== "applied") {
         const failed = { sentence: createSentence(place.kind, end.kind), title: typed, focus: focusIsFree(), lost: end.lost };
         setForms((now) => [...now, { key, place, failure: failed }]);
-      } else if (place.kind === "create-chapter") onChapterCreated(end.id!);
+      } else if (place.kind === "create-chapter") opens(end.id!);
       else onVolumeUpdated();
     }, failure?.title.trim() === title ? failure.lost : undefined);
   };

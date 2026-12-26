@@ -106,6 +106,20 @@ it.each(["before", "after"])("goes to the Chapter of a click during the open of 
     chapters: ["Chapter A", "Chapter B", "Chapter C", "First", "Second"], sentences: [] }]);
 });
 
+it("stays in the Chapter that the author chose after the Enter of a new Chapter, when that one lands after the switch", async () => {
+  const workspace = await open();
+  workspace.server.hold(CREATE);
+  await newChapter();
+  await userEvent.keyboard("First{Enter}");
+  await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: "Chapter B", editable: true });
+  workspace.server.release(CREATE);
+  await rests();
+  await frames(20);
+  expect([workspace.shown().title, page().chapters.at(-1)]).toEqual(["Chapter B", "First"]);
+});
+
 it("takes no letter during the Undo of the second of two deletes, because the Server opens its Chapter", async () => {
   const workspace = await open();
   workspace.server.hold(deletes(CHAPTER));

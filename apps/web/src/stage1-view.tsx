@@ -360,7 +360,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl,
     chapterTitles: new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) =>
       [chapter.chapter_id, chapter.title]))),
-    currentChapterId: status.selectedChapterId, onSelectMatch: (place) => editor.current?.showPlace(place),
+    currentChapterId: status.selectedChapterId, onSelectMatch: (place) => { choices.current += 1; editor.current?.showPlace(place); },
     timers: props.searchTimers });
 
   // The number of the open of each state. A tree read of an earlier open never takes the place of a later open.
@@ -386,7 +386,12 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     if (shownTree !== undefined) relabelDraftReferences(state.project.project_scope, shownTree);
   }, [shownTree, state.project.project_scope]);
 
-  const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
+  // The count of the Chapters that the author chose. It stays when the editor part starts again.
+  const choices = useRef(0);
+  const selectChapter = (chapterId: string, contents?: boolean) => {
+    choices.current += 1;
+    return editor.current?.selectChapter(chapterId, contents) ?? Promise.resolve(false);
+  };
   // The state that a click of 导出 shows: the end of each work that the page shows and of each change of the default
   // first line (#2366), then the save of the input of the editor part that is present at that time (#2342). The
   // changes of the default first line are the ones at the click: a change that fails during the wait for a work
@@ -396,11 +401,16 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     return await shownWork.ended() && await firstLine && await (editor.current?.saved() ?? true);
   };
   // A new Chapter opens with the caret at its start (#1991). The tree is read at once, so the new Chapter is in
-  // the tree also when it does not open, or when a later click or a failure ends its switch.
-  const openCreatedChapter = (chapterId: string) => {
-    caretStore.current = { chapterId, selection: CHAPTER_START };
-    void readTree();
-    editor.current?.openCreatedChapter(chapterId);
+  // the tree also when it does not open, or when a later click or a failure ends its switch. A Chapter that the author
+  // chose after the Enter is the later choice, so the new Chapter does not open.
+  const createsChapter = () => {
+    const atEnter = choices.current;
+    return (chapterId: string) => {
+      void readTree();
+      if (choices.current !== atEnter) return;
+      caretStore.current = { chapterId, selection: CHAPTER_START };
+      editor.current?.openCreatedChapter(chapterId);
+    };
   };
   const canChangeCurrentChapter = state.editor.kind === "editor-ready";
   // A source link of the settings card opens its Chapter as a click in the contents does, with the caret at its start.
@@ -416,7 +426,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         chooseJump(selection);
         caretStore.current = { chapterId, selection };
       }
-      void editor.current.selectChapter(chapterId, true);
+      void selectChapter(chapterId, true);
       return { opened: true };
     };
     sources.current.chapter = open;
@@ -458,9 +468,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               tree={shownTree}
               changes={changes}
               selectedChapterId={status.selectedChapterId}
-              onSelectChapter={(chapterId) => { void editor.current?.selectChapter(chapterId, true); }}
+              onSelectChapter={(chapterId) => { void selectChapter(chapterId, true); }}
               onChapterPointer={canChangeCurrentChapter ? copies.pointer : undefined}
-              onChapterCreated={openCreatedChapter}
+              createsChapter={createsChapter}
               onVolumeUpdated={readTree}
               onRemoveChapter={(chapterId) => editor.current?.removeChapter(chapterId)}
               onRemoveVolume={(volumeId) => editor.current?.removeVolume(volumeId)}
@@ -1325,14 +1335,21 @@ function ProjectEditorView({
     })();
   };
 
-  // A new Chapter has no copy, so its own selection has no Arriving Chapter. During the open of an earlier new Chapter, it
-  // opens after that one. A click of the author wins: during another switch, and when a click waits, the new Chapter does
-  // not open. It also does not open during a deletion. The tree shows it, and one click opens it (#1991).
+  // A new Chapter has no copy, so its own selection has no Arriving Chapter. During a switch in the contents with no
+  // Arrival Input, the new Chapter is the newest selection of that switch, as a later click is (ADR 0105).
+  // During the open of an earlier new Chapter, the new Chapter opens after it.
+  // During a deletion, a switch with Arrival Input, or a switch that keeps the earlier editor, the new Chapter does not
+  // open: the tree shows it, and one click opens it (a known limit of #1991).
   const openCreatedChapter = (chapterId: string) => {
-    const waiting = waitingStore.current;
-    if (waiting !== undefined && waiting.leaves === undefined) return;
     if (!structureWorks()) void selectChapter(chapterId, false, undefined, selectedChapterIdRef.current);
     else if (opensMade() !== undefined) void waitFor({ chapterId, contents: false, leaves: opensMade() }, undefined);
+    else if (newestRef.current !== undefined && !arrivalInputExists()) {
+      waitingStore.current = undefined;
+      madeRef.current = { from: newestRef.current, to: chapterId };
+      newestRef.current = chapterId;
+      proposalNavigation.sequence += 1;
+      setArrival(chapterId);
+    }
   };
   const arrivalInputExists = () => inputRef.current?.hasInput() === true || inputRef.current?.composing() === true;
   // A later selection replaces a waiting selection. A selection of the Chapter that the tab goes to ends it. The
@@ -1956,7 +1973,7 @@ function EmptyProjectReadyView({
             tree={changes.shown}
             changes={changes}
             empty
-            onChapterCreated={() => {}}
+            createsChapter={() => () => {}}
             onVolumeUpdated={() => {}}
             onRemoveChapter={(target) => { remove("chapter", target); }}
             onRemoveVolume={(target) => { remove("volume", target); }}
