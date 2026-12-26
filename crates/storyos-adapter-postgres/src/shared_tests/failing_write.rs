@@ -83,12 +83,17 @@ pub(crate) async fn with_trigger<T>(
 ) -> T {
     // The drop of the function also drops its trigger.
     let remove = format!("DROP FUNCTION IF EXISTS public.{name}() CASCADE");
+    let kind = if event.contains("DEFERRABLE") {
+        "CONSTRAINT TRIGGER"
+    } else {
+        "TRIGGER"
+    };
     admin
         .batch_execute(&format!(
             "{remove};
              CREATE FUNCTION public.{name}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
              AS $$ BEGIN {action} END $$;
-             CREATE TRIGGER {name} {event}
+             CREATE {kind} {name} {event}
              FOR EACH ROW WHEN ({when}) EXECUTE FUNCTION public.{name}();"
         ))
         .await

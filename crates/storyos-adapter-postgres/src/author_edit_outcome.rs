@@ -11,7 +11,7 @@ use super::*;
 use crate::author_edit::read_settled_author_edit;
 use crate::command_replay::{ReplayFault, read_snapshot};
 use crate::command_sequence::{
-    KeyState, NOT_IN_PROGRESS, close_key, key_state, replay_problem, unavailable,
+    KeyState, SAVE_IN_PROGRESS, close_key, key_state, replay_problem, unavailable,
 };
 use crate::project_command_transaction::TransactionKind;
 use crate::statement_cache::Client;
@@ -104,7 +104,7 @@ async fn outcome_of(
 ) -> Result<Option<ApplyAuthorEditOutcome>, ReplayFault> {
     Ok(match key {
         KeyState::FirstUse => None,
-        KeyState::InProgress => return Err(ReplayFault::Unavailable(NOT_IN_PROGRESS.into())),
+        KeyState::InProgress => return Err(ReplayFault::Unavailable(SAVE_IN_PROGRESS.into())),
         KeyState::Closed => Some(ApplyAuthorEditOutcome::Closed),
         KeyState::Settled { receipt_id } => Some(ApplyAuthorEditOutcome::Committed(Box::new(
             read_settled_author_edit(client, binding, &receipt_id).await?,

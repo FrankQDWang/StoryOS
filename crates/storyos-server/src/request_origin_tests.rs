@@ -130,3 +130,35 @@ fn configured_and_header_origins_require_origin_only_shape() {
         );
     }
 }
+
+/// The table of `smoke-check-http` sends the requests of another site to each operation of the Route
+/// Catalog. So each route of the router names the method of one of these operations.
+#[test]
+fn each_route_of_the_router_is_an_operation_of_the_route_catalog() {
+    let catalog: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json"
+    ))
+    .unwrap();
+    let operations = catalog["operations"].as_array().unwrap().iter();
+    let mut expected: Vec<String> = operations
+        .map(|operation| operation["operation_id"].as_str().unwrap().to_lowercase())
+        .collect();
+    let source = include_str!("lib.rs");
+    let calls = source.split("method_filter(").skip(1);
+    let mut routed: Vec<String> = calls
+        .filter(|call| !call.starts_with("method: &str"))
+        .map(|call| {
+            let name = call.trim_start().strip_prefix("contracts::");
+            let name = name.and_then(|name| name.split_once("_METHOD"));
+            let (name, _) = name.expect("a route names its contract method");
+            name.replace('_', "").to_lowercase()
+        })
+        .collect();
+    expected.sort_unstable();
+    routed.sort_unstable();
+    assert_eq!(routed, expected);
+    // Each other way to add a route has no contract method.
+    for other in ["post(", "put(", "patch(", "delete(", "any("] {
+        assert!(!source.contains(&format!("routing::{other}")), "{other}");
+    }
+}

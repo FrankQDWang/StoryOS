@@ -13,21 +13,21 @@ const server: TestServer = serverForFile();
 const TITLES = { volume_title: "第一卷", chapter_title: "第一章" };
 
 /** One new Project. `send` sends the same command again with each call, and gives the answer and its text. */
-function creation(title: string, first: { first_chapter?: client.FirstChapterInput } = { first_chapter: TITLES }) {
-  const keys = new TestProject(server, "", "session-a");
+function creation(title: string, first: { first_chapter?: client.FirstChapterInput } = { first_chapter: TITLES },
+  projectId = uuidV7(), session = "session-a") {
+  const keys = new TestProject(server, "", session);
   const key = keys.key();
   const input: client.CreateProjectInput = { title, ...first, ...keys.binding() };
   const command_schema = "storyos.command.create-project.request.v1";
   const options = () => {
     const sent = { body: "" };
     const fetchImpl: typeof fetch = async (request, init) => {
-      const response = await server.fetch("session-a")(request, init);
+      const response = await server.fetch(session)(request, init);
       sent.body = await response.clone().text();
       return response;
     };
     return { baseUrl: server.baseUrl, fetchImpl, sent };
   };
-  const projectId = uuidV7();
   return { input, projectId, send: async (sentInput = input) => {
     const { sent, ...call } = options();
     const response = await client.createProject({ ...call, idempotencyKey: key, antiForgery: UNUSED_NONCE, request: {
@@ -97,6 +97,18 @@ test("Create Project refuses a first title that is empty or too long, and makes 
     }
   }
   assert.equal(await projects(), before);
+});
+
+test("Create Project refuses a Project ID that is no UUID v7, and the Project ID of another User", async () => {
+  const taken = creation("Taken Novel");
+  await taken.send();
+  for (const [projectId, expected] of [
+    ["7b0f4c1e-2d6a-4c55-9f0e-3a1b2c3d4e5f", [400, "invalid_request"]],
+    [taken.projectId, [409, "project_exists"]],
+  ] as const) {
+    const refused = await problemOf(creation("Second Novel", {}, projectId, "session-b").send());
+    assert.deepEqual([refused.status, refused.code], expected);
+  }
 });
 
 type Act = (story: TestStory, chapterId: string, editorSessionId: string) => Promise<unknown>;

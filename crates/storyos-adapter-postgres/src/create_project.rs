@@ -310,7 +310,7 @@ async fn persist_create_project(
     )
     .await
     .map_err(create_project_database_error)?;
-    client
+    let command_settled = client
         .execute(
             "UPDATE storyos.command_idempotency
                 SET outcome_kind = 'settled', result_reference = $3
@@ -338,7 +338,7 @@ async fn persist_create_project(
         )
         .await
         .map_err(create_project_database_error)?;
-    if settled != 1 {
+    if (command_settled, settled) != (1, 1) {
         return Err(CreateProjectError::Unavailable(
             "the key of a new Project did not settle".into(),
         ));

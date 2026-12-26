@@ -43,16 +43,24 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
     changed_digest.canonical_command_digest =
         "sha256:storyos.command.createProject.jcs.v1:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
             .to_owned();
-    // The key has another body, and another key has the Project ID.
+    // The key has another body, and a key of the User or of another User has the Project ID.
     let taken = create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000404", "0401");
+    let taken_by_another_user =
+        create_project_issue(USER_B, "018f0000-0000-7001-8000-000000000404", "0401");
     let refusals = [
         create_project(&store, &create_project_command(changed_digest, "0403")).await,
         create_project(&store, &create_project_command(taken, "0404")).await,
+        create_project(
+            &store,
+            &create_project_command(taken_by_another_user, "0404"),
+        )
+        .await,
     ];
     assert!(matches!(
         refusals,
         [
             Err(CreateProjectError::BindingConflict),
+            Err(CreateProjectError::ExistingProject),
             Err(CreateProjectError::ExistingProject)
         ]
     ));

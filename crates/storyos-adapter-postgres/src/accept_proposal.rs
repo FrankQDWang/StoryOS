@@ -1,6 +1,5 @@
 //! `acceptProposal`: one Acceptance of selected pending Proposal Operations through the command
-//! sequence (ADR 0076). A refusal before Admission retains its Pre-Admission Refusal Record
-//! (ADR 0013).
+//! sequence (ADR 0076). A refusal before Admission writes no row (ADR 0165).
 
 use crate::statement_cache::Client;
 use storyos_application::{

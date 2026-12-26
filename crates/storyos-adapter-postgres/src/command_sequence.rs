@@ -42,8 +42,7 @@ pub(crate) use authoritative_revision::{
 };
 pub(crate) use chapter_selection::{ChapterSelection, ChapterSelectionWrite};
 pub(crate) use contention::CommandError;
-use contention::contended;
-pub(crate) use idempotency_key::{KeyState, NOT_IN_PROGRESS, claim_key, close_key, key_state};
+pub(crate) use idempotency_key::{KeyState, SAVE_IN_PROGRESS, claim_key, close_key, key_state};
 pub(crate) use one_transaction::{ReadsWithItsKey, settle_in_one_transaction};
 pub(crate) use profile::{
     PersistFacts, PersistInput, SelectsRecords, SettlementProfile, SingleRecordSet,
@@ -140,11 +139,6 @@ pub(crate) struct LockedProject {
     pub(crate) paragraph_first_line: storyos_core::FirstLine,
 }
 
-/// The most runs of one command that loses a serialization race with another command or with the
-/// Worker. The rollback of a lost run leaves the key with no effect, and the next run sees the
-/// committed state.
-const MOST_RUNS: usize = 3;
-
 #[tracing::instrument(skip_all, fields(
     command_kind = C::SPEC.kind.diagnostic(),
     project_id = envelope.project_scope.project_id.diagnostic(),
@@ -165,16 +159,7 @@ pub(crate) async fn settle_project_command<C: ProjectCommand>(
         );
     }
     let settled = async {
-        let mut runs = 1;
-        let used = loop {
-            match use_key(store, envelope, &Settle(command)).await {
-                Err(error) if runs < MOST_RUNS && error.sequence_error().is_some_and(contended) => {
-                    runs += 1;
-                }
-                used => break used?,
-            }
-        };
-        match used {
+        match use_key(store, envelope, &Settle(command)).await? {
             KeyUse::Committed(settled) => Ok(settled),
             KeyUse::Settled(receipt_id) => {
                 replay_receipt(store, envelope, command, &receipt_id).await

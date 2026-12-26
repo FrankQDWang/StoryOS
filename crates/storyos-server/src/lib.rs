@@ -400,7 +400,10 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
         )
         .route(
             contracts::STEER_AGENT_RUN_PATH,
-            routing::on(method_filter("POST"), steer_agent_run),
+            routing::on(
+                method_filter(contracts::STEER_AGENT_RUN_METHOD),
+                steer_agent_run,
+            ),
         )
         .route(
             contracts::PAUSE_AGENT_RUN_PATH,

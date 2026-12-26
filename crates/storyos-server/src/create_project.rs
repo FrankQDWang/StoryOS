@@ -38,10 +38,9 @@ pub(super) async fn create_project(
         return Err(invalid_request());
     }
     valid_titles(&body.create_project_input)?;
-    valid_uuid(&body.prospective_project_id)?;
     valid_uuid(&body.create_project_input.correlation_id)?;
     let idempotency_key = exact_header(&headers, "idempotency-key")?;
-    if !valid_uuid_v7(idempotency_key) {
+    if !valid_uuid_v7(idempotency_key) || !valid_uuid_v7(&body.prospective_project_id) {
         return Err(invalid_request());
     }
     let client_binding = client_binding(&state, &headers)?;

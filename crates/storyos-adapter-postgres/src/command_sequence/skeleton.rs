@@ -48,20 +48,38 @@ pub(super) enum KeyUse<T> {
     InProgress,
 }
 
+/// The most runs of one command that loses a race with another command or with the Worker.
+const MOST_RUNS: usize = 3;
+
 /// Claims the key of one command and runs its first use in one Serializable transaction. Commits a
 /// first use that succeeded, and rolls back every other path. A repeat of a settled command records
 /// `replayed` on the command span.
+///
+/// The snapshot of the transaction comes before its locks, so a command that waited for another one
+/// can fail to serialize. Its rollback leaves the key with no effect, and it then runs again in a
+/// new transaction that sees the committed state (#1484).
 pub(super) async fn use_key<F: FirstUse>(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,
     first_use: &F,
 ) -> Result<KeyUse<F::Output>, F::Error> {
-    // The snapshot of the transaction comes before its locks, so a claim that waited for another
-    // command can fail to serialize. It then runs one more time and sees the committed state.
-    let (transaction, project, key) = match Box::pin(claim(store, envelope)).await {
-        Err(error) if contended(&error) => Box::pin(claim(store, envelope)).await?,
-        claimed => claimed?,
-    };
+    let mut runs = 1;
+    loop {
+        match Box::pin(use_key_once(store, envelope, first_use)).await {
+            Err(error) if runs < MOST_RUNS && error.sequence_error().is_some_and(contended) => {
+                runs += 1;
+            }
+            used => return used,
+        }
+    }
+}
+
+async fn use_key_once<F: FirstUse>(
+    store: &PostgresProjectReader,
+    envelope: &ProjectCommandEnvelope,
+    first_use: &F,
+) -> Result<KeyUse<F::Output>, F::Error> {
+    let (transaction, project, key) = claim(store, envelope).await?;
     let used = match key {
         KeyState::FirstUse => {
             // A boxed first use keeps the future of each command small on the stack.

@@ -100,5 +100,8 @@ mod chapter_capture_due;
 // The rollback test support names this private type alias of the command sequence.
 pub(crate) use super::surface::Effect;
 
+#[path = "command_sequence_tests/race_tests.rs"]
+mod race;
+
 #[path = "command_sequence_tests/wait_tests.rs"]
 mod wait;

@@ -298,15 +298,14 @@ Origin. CORS is not anti-forgery or authorization.
 
 `GET /api/v1/protocol` is the project-free public contract query.
 `CreateProject` is the only state-changing exception to an existing Project
-row: its challenge allocates one prospective `ProjectId` under the
-authenticated User and idempotency record, after which every check and durable
-fact binds that exact prospective `ProjectScope`.
+row: its request names one prospective `ProjectId`, a UUID v7, and every check and
+durable fact binds that exact prospective `ProjectScope`.
 
 ### 5.2 State-changing requests
 
 CSRF resistance is the compound admission of exact Host, exact first-party
-Origin, current Client Session Binding generation, non-simple content type,
-and the command-bound anti-forgery challenge below. No one input substitutes
+Origin, current Client Session Binding generation, and non-simple content type.
+No one input substitutes
 for the others, and CORS remains only a browser response-sharing policy.
 
 Every state-changing request must carry exactly one Origin header field. The
@@ -318,8 +317,8 @@ origin from Referer.
 
 No command has a Command Challenge
 ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)).
-The two routes below stay for a page of an earlier release, until a later change
-removes them with the header:
+The two routes below stay for a page that still asks for one, until a later
+change removes them with the header:
 
 ```text
 POST /api/v1/anti-forgery-challenges
@@ -385,7 +384,7 @@ Every state-changing request:
 The claim, the Admission, and the business writes are one PostgreSQL transaction,
 so they commit together, or a rollback leaves no row. An exact retry gives the
 in-progress or immutable prior result of the same record, key, and digest, and
-it cannot start another admission. Another body or target with the same key
+it cannot start another admission. Another body with the same key
 conflicts. A cookie is one validated input to the Server-created Author Command
 Admission.
 

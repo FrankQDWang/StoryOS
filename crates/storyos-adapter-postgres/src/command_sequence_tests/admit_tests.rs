@@ -6,10 +6,11 @@ use crate::statement_cache::Client;
 use storyos_application::{
     AdmittedProjectCommand, ArchiveExportOperation, ArchiveExportRefusal, ArchiveExportWorkStore,
     ClaimedArchiveExport, ClaimedReadableExport, CompleteArchiveExport, CompleteReadableExport,
-    DeleteChapterInput, ExportHumanReadableManuscriptError, ExportHumanReadableManuscriptInput,
-    ExportProjectArchiveInput, PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE,
-    ProjectCommandEnvelope, ProjectCommandError, ReadableExportExtent, ReadableExportOperation,
-    ReadableExportSelectionChanged, ReadableExportWorkStore, RefusableCommandError,
+    CreateProjectError, DeleteChapterInput, ExportHumanReadableManuscriptError,
+    ExportHumanReadableManuscriptInput, ExportProjectArchiveInput,
+    PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectCommandEnvelope,
+    ProjectCommandError, ReadableExportExtent, ReadableExportOperation,
+    ReadableExportSelectionChanged, ReadableExportWorkStore, RefusableCommandError, create_project,
 };
 use storyos_core::ProjectArchiveBuildRefusal;
 use uuid::Uuid;
@@ -18,12 +19,13 @@ use crate::PostgresProjectReader;
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_structure::{
-    DELETE_CHAPTER, delete_chapter, new_chapter, new_volume,
+    DELETE_CHAPTER, create_volume_call, delete_chapter, new_chapter, new_volume,
 };
 use crate::shared_tests::command_sequence_support::{
-    CommandCall, Route, SequenceError, issued, run_without_foreign_keys, seed_project, stores,
-    with_new_request_ids,
+    CommandCall, Route, SequenceError, create_project_command, create_project_issue, issued,
+    run_without_foreign_keys, seed_project, stores, with_new_request_ids,
 };
+use crate::shared_tests::failing_write::with_skipped_update;
 
 /// The result of one Worker settlement of an admitted export.
 #[derive(Debug, PartialEq)]
@@ -659,4 +661,48 @@ async fn the_admit_step_of_a_readable_export_on_a_warm_connection_waits_11_times
 
     admitted.unwrap();
     assert_eq!(waits, 11);
+}
+
+/// A key row that does not change rolls the command back: a new Volume, an export, and each of the
+/// two keys of a new Project.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_key_that_does_not_settle_leaves_no_admission() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let volume = create_volume_call(&store, /*base*/ 0x1ae0).await;
+    let call = export_call::<ExportHumanReadableManuscriptInput>(&store, /*base*/ 0x1d40).await;
+    let project = |suffix| {
+        let id = format!("018f0000-0000-7001-8000-00000000{suffix}");
+        let issue = create_project_issue("018f0000-0000-7001-8000-000000000001", &id, suffix);
+        create_project_command(issue, suffix)
+    };
+    let projects = ["1d60", "1d61"].map(project);
+    let keys = [
+        &volume.envelope.challenge_binding.idempotency_key,
+        &call.envelope.challenge_binding.idempotency_key,
+        &projects[0].challenge_binding.idempotency_key,
+        &projects[1].challenge_binding.idempotency_key,
+    ];
+    let when = keys.map(|key| format!("NEW.idempotency_key = '{key}'::uuid"));
+    let command_keys = "storyos.command_idempotency";
+    let project_keys = "storyos.create_project_idempotency";
+    let volume = store.create_volume(&volume.envelope, &volume.input);
+    let volume = with_skipped_update(&admin, command_keys, &when[0], volume).await;
+    let work = with_skipped_update(&admin, command_keys, &when[1], export(&store, &call)).await;
+    let first = create_project(&store, &projects[0]);
+    let first = with_skipped_update(&admin, command_keys, &when[2], first).await;
+    let second = create_project(&store, &projects[1]);
+    let second = with_skipped_update(&admin, project_keys, &when[3], second).await;
+    assert!(matches!(volume, Err(ProjectCommandError::Unavailable(_))));
+    assert!(matches!(
+        work.map_err(SequenceError::sequence),
+        Err(ProjectCommandError::Unavailable(_))
+    ));
+    assert!(matches!(first, Err(CreateProjectError::Unavailable(_))));
+    assert!(matches!(second, Err(CreateProjectError::Unavailable(_))));
+    let admissions = "SELECT count(*) FROM storyos.author_command_admissions
+                       WHERE idempotency_key = ANY ($1::text[]::uuid[])";
+    let admissions = admin.query_one(admissions, &[&keys.to_vec()]).await;
+    assert_eq!(admissions.unwrap().get::<_, i64>(/*idx*/ 0), 0);
 }

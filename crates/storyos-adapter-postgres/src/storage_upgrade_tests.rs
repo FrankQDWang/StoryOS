@@ -379,9 +379,9 @@ async fn a_failing_new_file_keeps_the_earlier_state(
     assert_eq!(probe, None);
 }
 
-/// Writes the rows with the store of this package. The database has the proof of this package for
-/// that time, and it does not require the Command Challenge that a file before `0023` requires. The
-/// Admissions of the Project get one after that.
+/// Writes the rows with the store of this package, so the database has its proof for that time. A
+/// schema before `0023` requires a Command Challenge. It does not for that time, and then each
+/// Admission of the Project gets one.
 async fn write_as_earlier_package(
     admin: &Client,
     admin_url: &str,
@@ -399,24 +399,24 @@ async fn write_as_earlier_package(
         .await
         .unwrap()
         .get(/*idx*/ 0);
+    let [relax, restore] = if shape.contains("challenge_consumed_at IS NOT NULL") {
+        [
+            format!("{admissions} DROP {SHAPE}; {admissions} DISABLE {TRIGGER}"),
+            format!(
+                "UPDATE storyos.author_command_admissions
+                    SET challenge_consumed_at = issued_at,
+                        challenge_expires_at = issued_at + interval '5 minutes'
+                  WHERE command_kind <> 'createProject';
+                 {admissions} ADD {SHAPE} {shape}; {admissions} ENABLE {TRIGGER}"
+            ),
+        ]
+    } else {
+        ["SELECT 1", "SELECT 1"].map(str::to_owned)
+    };
     write_proof(admin, &packaged_identity()).await.unwrap();
-    admin
-        .batch_execute(&format!(
-            "{admissions} DROP {SHAPE}; {admissions} DISABLE {TRIGGER}"
-        ))
-        .await
-        .unwrap();
+    admin.batch_execute(&relax).await.unwrap();
     let written = write_project_with_chapter(admin, admin_url).await;
-    let challenge = "UPDATE storyos.author_command_admissions
-        SET challenge_consumed_at = issued_at, challenge_expires_at = issued_at + interval '5 minutes'
-        WHERE command_kind <> 'createProject'";
-    run_without_foreign_keys(admin, challenge).await;
-    admin
-        .batch_execute(&format!(
-            "{admissions} ADD {SHAPE} {shape}; {admissions} ENABLE {TRIGGER}"
-        ))
-        .await
-        .unwrap();
+    run_without_foreign_keys(admin, &restore).await;
     write_proof(admin, earlier).await.unwrap();
     written
 }

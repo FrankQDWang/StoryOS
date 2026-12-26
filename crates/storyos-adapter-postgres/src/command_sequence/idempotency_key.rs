@@ -8,7 +8,7 @@ use super::unavailable;
 use crate::statement_cache::Client;
 
 /// The fault of a stored key of a save in progress: a save settles in the transaction of its claim.
-pub(crate) const NOT_IN_PROGRESS: &str = "the idempotency key of a save is in progress";
+pub(crate) const SAVE_IN_PROGRESS: &str = "the idempotency key of a save is in progress";
 
 /// What the row of an idempotency key permits its command to do.
 pub(crate) enum KeyState {

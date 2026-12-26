@@ -13,11 +13,11 @@ The exact controlled StoryOS Web application build whose immutable asset set, cl
 _Avoid_: Any browser page, browser as author, trusted human gesture, local editor authority
 
 **Client Session Binding**:
-The opaque server-held request-authentication binding established by a trusted local bootstrap or a future identity flow for one server-derived User, exact allowed Host and first-party Origin, current session generation, accepted Protected Web Client contract and security-policy identities, bounded lifetime, and browser session handle. Every state-changing request also consumes a non-reusable anti-forgery nonce bound to that Binding, exact Project Scope, method, command kind, idempotency record, and canonical command digest; the Binding is an authenticated input to Author Command Admission.
-_Avoid_: Login session as User identity, client-asserted role, URL access token, reusable command nonce
+The opaque server-held request-authentication binding established by a trusted local bootstrap or a future identity flow for one server-derived User, exact allowed Host and first-party Origin, current session generation, accepted Protected Web Client contract and security-policy identities, bounded lifetime, and browser session handle. The Binding is an authenticated input to Author Command Admission.
+_Avoid_: Login session as User identity, client-asserted role, URL access token
 
 **Command Challenge**:
-The value of the anti-forgery header that a page of an earlier release asked for before each command. No command reads it ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)). The two routes that give it answer with a constant value until a later change removes them.
+The value of the anti-forgery header that a page asks for before a command. No command reads it ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)). The two routes that give it answer with a constant value until a later change removes them.
 _Avoid_: Reusable token, author confirmation step, CSRF cookie
 
 **Trusted Local Session Bootstrap**:

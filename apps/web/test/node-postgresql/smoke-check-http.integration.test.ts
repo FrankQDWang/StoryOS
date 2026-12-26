@@ -15,15 +15,16 @@ import { UNUSED_NONCE, queryStoryOSPostgres } from "../support/node-integration.
 import { uuidV7 } from "../../src/client-identity.ts";
 
 // The Smoke Check table. Each row proves only that its route answers: the route exists, a request with no
-// session is refused, a project command of another User is refused, and the response has the declared schema. A row expects a declared refusal only when a Profile Probe or a kept file proves the success path. A read that
-// is bound to the latest Project Snapshot also proves its expired-Snapshot answer. Each state-changing route also refuses
-// the requests that another site can make a browser send, and a repeat of a command gives its stored answer (ADR 0165).
+// session is refused, a project command of another User is refused, and the response has the declared schema. A row
+// expects a declared refusal only when a Profile Probe or a kept file proves the success path. A read that is bound to
+// the latest Project Snapshot also proves its expired-Snapshot answer. Each state-changing route also refuses the
+// requests that another site can make a browser send, and a repeat of a command gives its stored answer (ADR 0165).
 const server = serverForFile();
 afterAll(() => drainLeftoverWork());
 
 const CATALOG = (JSON.parse(readFileSync(new URL(
   "../../../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json", import.meta.url), "utf8")) as {
-  operations: { operation_id: string; kind: string; method: string; schemas: { response: string } }[];
+  operations: { operation_id: string; method: string; schemas: { response: string } }[];
 }).operations;
 const RESPONSE_SCHEMA = new Map(CATALOG.map((operation) => [operation.operation_id, operation.schemas.response]));
 /** Each route that is no GET changes state, but the search, which is a query with a body. */

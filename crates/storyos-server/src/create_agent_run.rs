@@ -46,8 +46,9 @@ pub(super) async fn create_agent_run(
     let input = match &admitted.input {
         RequestedRun::Message(input) => (**input).clone(),
         RequestedRun::Version(version) => {
+            // This read comes before the transaction of the command, so it asks for the proof itself.
             form::version_input(
-                &admitted.store,
+                &project_reader(&state).await?,
                 &admitted.envelope.project_scope,
                 version,
                 destination,
