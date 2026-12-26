@@ -1535,7 +1535,9 @@ function ProjectEditorView({
         },
         onOpened: (next, focus, notice) => {
           keepUndoSentence(); onProposalOpened(next, focus, notice);
-        }, onFailure: setSwitchRecovery, onLocator: openedProposal,
+        },
+        // It makes a new object also for an equal sentence, and a press that waits goes on at this draw.
+        onFailure: setSwitchRecovery, onLocator: openedProposal,
       });
     },
   };
