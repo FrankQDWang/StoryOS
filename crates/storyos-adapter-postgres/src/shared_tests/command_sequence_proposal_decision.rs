@@ -125,7 +125,7 @@ pub(crate) async fn reject_proposal_operations_call(
     issued(store, &scope, base + 9, &REJECT_PROPOSAL_OPERATIONS, input).await
 }
 
-/// Adds a second pending Operation to the Proposal of the call, and selects it first.
+/// Adds one more pending Operation to the Proposal of the call, and selects it first.
 pub(crate) async fn select_a_later_operation_first(
     admin: &Client,
     call: &mut CommandCall<RejectProposalOperationsInput>,
