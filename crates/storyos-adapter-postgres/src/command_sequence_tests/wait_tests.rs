@@ -105,20 +105,19 @@ async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
         } else {
             [names[1], names[0]]
         };
-        let (second_starts, start) = tokio::sync::watch::channel(false);
-        let turn = async |is_first: bool| {
-            if !is_first {
-                start.clone().wait_for(|starts| *starts).await.unwrap();
-            }
-        };
+        let start = tokio::sync::Notify::new();
 
         let (saved, renamed, ()) = tokio::join!(
             async {
-                turn(save_is_first).await;
+                if !save_is_first {
+                    start.notified().await;
+                }
                 save_store.apply_author_edit(&save).await
             },
             async {
-                turn(!save_is_first).await;
+                if save_is_first {
+                    start.notified().await;
+                }
                 rename_store
                     .update_chapter(&rename.envelope, &rename.input)
                     .await
@@ -127,23 +126,19 @@ async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
                 let counters = "storyos.scope_counters";
                 let holder = gate_pid.get(/*idx*/ 0);
                 let first_pid = wait_for_row_lock_of(&admin, first, holder, counters).await;
-                second_starts.send(true).unwrap();
+                start.notify_one();
                 wait_for_row_lock_of(&admin, second, first_pid, "storyos.projects").await;
                 gate.batch_execute("ROLLBACK").await.unwrap();
             },
         );
 
-        assert!(
-            matches!(
-                saved.unwrap().effect,
-                AuthorEditSettlementEffect::AuthoritativeApplied { .. }
-            ),
-            "the save, first: {save_is_first}"
-        );
-        assert!(
-            matches!(renamed.unwrap().outcome, TransitionOutcome::Applied(_)),
-            "the rename, save first: {save_is_first}"
-        );
+        assert!(matches!(
+            (saved.unwrap().effect, renamed.unwrap().outcome),
+            (
+                AuthorEditSettlementEffect::AuthoritativeApplied { .. },
+                TransitionOutcome::Applied(_)
+            )
+        ));
     }
 }
 

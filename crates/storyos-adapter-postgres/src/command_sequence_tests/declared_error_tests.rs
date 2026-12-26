@@ -194,13 +194,13 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
         (CommandKind::CancelAgentRun, None, None),
         (CommandKind::CreateAgentRun, Some("conversation_busy"), None),
         (CommandKind::SteerAgentRun, None, None),
-        (CommandKind::AcceptProposal, None, Some("invalid_challenge")),
+        (CommandKind::AcceptProposal, None, Some("session_changed")),
         (
             CommandKind::RejectProposalOperations,
             None,
             Some("invalid_challenge"),
         ),
-        (CommandKind::AcceptProposal, None, Some("invalid_challenge")),
+        (CommandKind::AcceptProposal, None, Some("session_changed")),
         (
             CommandKind::UndoLatestAuthorAction,
             None,

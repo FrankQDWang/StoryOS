@@ -140,6 +140,11 @@ pub(crate) struct LockedProject {
     pub(crate) paragraph_first_line: storyos_core::FirstLine,
 }
 
+/// The most runs of one command that loses a serialization race with another command or with the
+/// Worker. The rollback of a lost run leaves the key with no effect, and the next run sees the
+/// committed state.
+const MOST_RUNS: usize = 3;
+
 #[tracing::instrument(skip_all, fields(
     command_kind = C::SPEC.kind.diagnostic(),
     project_id = envelope.project_scope.project_id.diagnostic(),
@@ -160,7 +165,16 @@ pub(crate) async fn settle_project_command<C: ProjectCommand>(
         );
     }
     let settled = async {
-        match use_key(store, envelope, &Settle(command)).await? {
+        let mut runs = 1;
+        let used = loop {
+            match use_key(store, envelope, &Settle(command)).await {
+                Err(error) if runs < MOST_RUNS && error.sequence_error().is_some_and(contended) => {
+                    runs += 1;
+                }
+                used => break used?,
+            }
+        };
+        match used {
             KeyUse::Committed(settled) => Ok(settled),
             KeyUse::Settled(receipt_id) => {
                 replay_receipt(store, envelope, command, &receipt_id).await
@@ -171,29 +185,6 @@ pub(crate) async fn settle_project_command<C: ProjectCommand>(
     .await;
     record_result(&settled);
     settled
-}
-
-/// Settles one command as `settle_project_command` does. When its transaction loses a
-/// serialization race, for example with the Worker at the closing RunStep, the command settles
-/// again in a new transaction, at most `settlements` times, and classifies the committed state
-/// (#1484). The rollback of the lost transaction leaves the key with no effect.
-pub(crate) async fn settle_project_command_after_contention<C: ProjectCommand>(
-    store: &PostgresProjectReader,
-    envelope: &ProjectCommandEnvelope,
-    command: &C,
-    settlements: usize,
-) -> Result<SettledCommand<C>, C::Error> {
-    let mut settled = 1;
-    loop {
-        match settle_project_command(store, envelope, command).await {
-            Err(error)
-                if settled < settlements && error.sequence_error().is_some_and(contended) =>
-            {
-                settled += 1;
-            }
-            result => return result,
-        }
-    }
 }
 
 /// The first use of a command that settles in the transaction of its claim.

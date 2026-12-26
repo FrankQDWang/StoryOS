@@ -45,7 +45,7 @@ test("a refused Acceptance writes no row, and a refusal row of an earlier releas
     }
     assert.deepEqual((await getProposal(options)).proposal, revised.proposal);
 
-    // The row that the Server wrote before ADR 0165.
+    // The row that the Server wrote before ADR 0165, with the Command Challenge that it binds.
     const refusal = { kind: "present", refusal_id: id("e153"), correlation_id: id("e151"), reason: "session_changed",
       boundary: "writer_session", command_schema: request.command_schema,
       refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1", ...BINDING,
@@ -54,9 +54,18 @@ test("a refused Acceptance writes no row, and a refusal row of an earlier releas
       recorded_at: "2026-12-01T00:00:00.000Z" };
     const { kind: _kind, ...columns } = refusal;
     const row = { owner_user_id: USER_A, project_id: project.projectId, proposal_id: options.proposalId,
-      idempotency_key: id("e152"), command_kind: "acceptProposal", ...columns };
-    await queryStoryOSPostgres(`INSERT INTO storyos.acceptance_refusals
-      SELECT * FROM json_populate_record(NULL::storyos.acceptance_refusals, '${JSON.stringify(row)}')`);
+      idempotency_key: id("e154"), command_kind: "acceptProposal", ...columns };
+    const scope = `'${USER_A}', '${project.projectId}'`;
+    const policy = `'${refusal.challenge_rate_policy_revision}'`;
+    await queryStoryOSPostgres(`BEGIN;
+      INSERT INTO storyos.project_command_challenge_rate_guards VALUES (${scope}, 1, ${policy});
+      INSERT INTO storyos.project_command_challenge_rate_windows VALUES (${scope}, 1, ${policy}, '2026-12-01Z', 1);
+      INSERT INTO storyos.command_idempotency VALUES (${scope}, 'acceptProposal', '${id("e154")}', 'digest');
+      INSERT INTO storyos.project_command_challenges VALUES (${scope}, 'acceptProposal', '${id("e154")}', 'session', 1,
+        'client', 'policy', 'limit', ${policy}, '2026-12-01Z', 'POST', 'route', 'schema', 'digest', 'nonce');
+      INSERT INTO storyos.acceptance_refusals
+      SELECT * FROM json_populate_record(NULL::storyos.acceptance_refusals, '${JSON.stringify(row)}');
+      COMMIT`);
     const retained = { ...revised.proposal, latest_acceptance_refusal: refusal };
     assert.deepEqual((await getProposal(options)).proposal, retained);
     await stopStoryOSServer(started.server);
@@ -66,7 +75,7 @@ test("a refused Acceptance writes no row, and a refusal row of an earlier releas
     assert.equal((await acceptProposal({ ...reloaded, request, idempotencyKey: id("e152"),
       antiForgery: UNUSED_NONCE })).effect.kind, "applied");
     assert.deepEqual((await getProposal(reloaded)).proposal.latest_acceptance_refusal, refusal);
-    assert.deepEqual(await state(), { admissions: 1, receipts: 1, refusals: 1, keys: 1 });
+    assert.deepEqual(await state(), { admissions: 1, receipts: 1, refusals: 1, keys: 2 });
     const story = new TestProject(TestServer.at(started.baseUrl), project.projectId, "session-a");
     const stored = JSON.parse(await queryStoryOSPostgres(`SELECT json_agg(refusal)::text
       FROM storyos.acceptance_refusals AS refusal WHERE project_id = '${project.projectId}'`)) as unknown;

@@ -16,12 +16,11 @@ use storyos_core::{
 };
 
 use crate::PostgresProjectReader;
-use crate::agent_run_control::CONTROL_SETTLEMENTS;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActivityOnly, ActivitySequences, ActivityWrite, AppliedVariant, Classification,
     CommandResponse, CommandSpec, CommandWrite, LockedProject, ProjectCommand, ReplayEffect,
-    settle_project_command_after_contention, unavailable,
+    settle_project_command, unavailable,
 };
 use crate::memory_entries::{
     VersionSource, last_entry_version, lock_memory_head, write_memory_version,
@@ -36,7 +35,7 @@ impl PostgresProjectReader {
         envelope: &ProjectCommandEnvelope,
         input: &DeleteMemoryEntryInput,
     ) -> Result<DeleteMemoryEntrySettlement, DeleteMemoryEntryError> {
-        settle_project_command_after_contention(self, envelope, input, CONTROL_SETTLEMENTS).await
+        settle_project_command(self, envelope, input).await
     }
 }
 

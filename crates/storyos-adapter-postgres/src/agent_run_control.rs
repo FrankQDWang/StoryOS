@@ -9,9 +9,6 @@ use storyos_core::{AgentRunKind, AgentRunStatus};
 
 use crate::command_sequence::unavailable;
 
-/// The most settlements of one control command that loses a serialization race with the Worker.
-pub(crate) const CONTROL_SETTLEMENTS: usize = 3;
-
 /// The AgentRun row that a control command locked.
 pub(crate) struct LockedAgentRun {
     pub lifecycle: AgentRunStatus,

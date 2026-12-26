@@ -562,6 +562,7 @@ const READS: Record<string, ReadRow> = {
         idempotency_key: story.key(),
       } }),
     shape: (challenge) => assert.match((challenge as { nonce: string }).nonce, NONCE),
+    access: "user",
   },
   listProjects: {
     call: async (_, fetchImpl) => {

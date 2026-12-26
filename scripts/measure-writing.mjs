@@ -274,38 +274,39 @@ async function scenario(page, baseUrl) {
   result.quiet = await measure(writing);
   if (conversation) {
     writeFileSync(hold, "");
-    result.busy = await measure(async () => {
-      // Cancel before the Tool executes. The synthetic Block IDs are only for the response of the fake.
-      const targets = Array.from({ length: 100 }, (_, i) => id(`24275${i}`));
-      const message = "SCRIPT:propose_block " + targets.join(" ");
-      await page.locator('textarea[name="assistant-message"]').fill(message);
-      const response = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/agent-runs"));
-      await page.locator(".composer .send-button").click();
-      const received = await response;
-      assert.equal(received.status(), 202);
-      const run = await received.json();
-      assert.equal(run.conversation_id, conversation.conversation_id);
-      const runId = run.effect.run_id;
-      const active = await readUntil(runId, (r) => r.status === "claimed" && r.items.length > 0);
-      const responseBytes = Buffer.byteLength(active.items[0].arguments);
-      assert.deepEqual(JSON.parse(active.items[0].arguments).changes.map((change) => change.block_id), targets);
-      const burst = (allowed = ["claimed"]) => Promise.all(Array.from({ length: 12 }, async () => {
-        const r = await inspectRun(baseUrl, project, runId);
-        assert.ok(allowed.includes(r.status));
-      }));
-      const times = await writing(burst);
-      const cancel = async () => {
-        const start = now();
-        await page.locator("[data-cancel-agent-run]").click();
-        await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="cancelled"]`).waitFor();
-        return now() - start;
-      };
-      const [stop] = await Promise.all([cancel(), burst(["claimed", "cancelled"])]);
-      rmSync(hold);
-      const final = await readUntil(runId, (r) => r.status === "cancelled");
-      assert.equal(final.decision.kind, "absent");
-      return { ...times, stop, responseBytes };
-    });
+    result.busy = await measure(
+      async () => {
+        // Cancel before the Tool executes. The synthetic Block IDs are only for the response of the fake.
+        const targets = Array.from({ length: 100 }, (_, i) => id(`24275${i}`));
+        const message = "SCRIPT:propose_block " + targets.join(" ");
+        await page.locator('textarea[name="assistant-message"]').fill(message);
+        const response = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/agent-runs"));
+        await page.locator(".composer .send-button").click();
+        const received = await response;
+        assert.equal(received.status(), 202);
+        const run = await received.json();
+        assert.equal(run.conversation_id, conversation.conversation_id);
+        const runId = run.effect.run_id;
+        const active = await readUntil(runId, (r) => r.status === "claimed" && r.items.length > 0);
+        const responseBytes = Buffer.byteLength(active.items[0].arguments);
+        assert.deepEqual(JSON.parse(active.items[0].arguments).changes.map((change) => change.block_id), targets);
+        const burst = (allowed = ["claimed"]) => Promise.all(Array.from({ length: 12 }, async () => {
+          const r = await inspectRun(baseUrl, project, runId);
+          assert.ok(allowed.includes(r.status));
+        }));
+        const times = await writing(burst);
+        const cancel = async () => {
+          const start = now();
+          await page.locator("[data-cancel-agent-run]").click();
+          await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="cancelled"]`).waitFor();
+          return now() - start;
+        };
+        const [stop] = await Promise.all([cancel(), burst(["claimed", "cancelled"])]);
+        rmSync(hold);
+        const final = await readUntil(runId, (r) => r.status === "cancelled");
+        assert.equal(final.decision.kind, "absent");
+        return { ...times, stop, responseBytes };
+      });
     const released = now();
     while (await sql(`SELECT count(*) FROM storyos.agent_runs WHERE project_id = '${projectId}' AND wakeup_pending`) !== "0") {
       assert.ok(now() - released < 15000, "The Worker did not settle the cancelled Run.");

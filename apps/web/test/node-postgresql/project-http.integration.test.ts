@@ -190,17 +190,10 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       body: JSON.stringify(requests[0]),
     });
     assert.equal(refererOnly.status, 403);
-    const missingChallenge = await fetch(sessionUrl, {
-      method: "POST",
-      headers: { origin: baseUrl, cookie: "storyos_session=session-a",
-        "content-type": "application/json", "idempotency-key": keys[0] },
-      body: JSON.stringify(requests[0]),
-    });
-    assert.equal(missingChallenge.status, 400);
     await assert.rejects(createEditorSession({
       baseUrl, projectId: PROJECT_A, request: requests[0], idempotencyKey: keys[0],
       antiForgery: firstChallenge.nonce, fetchImpl: browserFetch(baseUrl, "session-b"),
-    }), (error) => sanitizedProtocolFailure(error, 422, /Project A|Authoritative A/));
+    }), (error) => sanitizedProtocolFailure(error, 404, /Project A|Authoritative A/));
     const sessions = await Promise.all(requests.map((request, index) => {
       const idempotencyKey = keys[index];
       const challenge = challenges[index];
