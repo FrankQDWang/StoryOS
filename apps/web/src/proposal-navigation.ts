@@ -53,7 +53,7 @@ export function navigateProposal(options: {
   onOpened: (state: ControlledProjectState, focus?: ProposalFocus, notice?: string) => void;
   onLocator: (locator: ProposalLocator) => void;
   onFailure: (message: string) => void;
-  /** The navigation does not run any more. */
+  /** Runs after the end of each navigation. */
   onEnded: () => void;
 }): void {
   const { navigation, destination, state, baseUrl, fetchImpl, cryptoImpl } = options;
