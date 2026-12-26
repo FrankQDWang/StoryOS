@@ -356,7 +356,7 @@ def documentation_lane():
 
 
 def postgres_lanes(root, final_checks):
-    """The tests that need a database: the two test binaries of the store, and the ignored library tests. A plan lane builds the list of the ignored tests; then one lane for each shard runs its part."""
+    """The tests that need a database: the test binary of the store, and the ignored library tests. A plan lane builds the list of the ignored tests; then one lane for each shard runs its part."""
     shards = []
     # The build lane makes this program, so these lanes do not need the release package.
     storage = {"STORYOS_STORAGE_BIN": str(root / "target/debug/storyos-storage")}

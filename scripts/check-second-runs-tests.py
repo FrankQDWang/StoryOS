@@ -124,7 +124,7 @@ class SecondRunTests(unittest.TestCase):
     def test_each_lane_of_store_tests_gives_its_failed_test_one_second_run(self):
         module = runner_module()
         log = "failures:\n    one\n\ntest result: FAILED. 1 passed; 1 failed;\nerror: test failed, to rerun pass `-p x`\n"
-        for lane in module.postgres_lanes(ROOT, [])[:2]:
+        for lane in module.postgres_lanes(ROOT, [])[:1]:
             with self.subTest(lane.name):
                 again = lane.failed(log)["one"]
                 self.assertEqual((again.name, again.command), (f"{lane.name}-again-1", [*lane.command, "--exact", "one"]))
