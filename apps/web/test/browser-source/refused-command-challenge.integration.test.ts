@@ -20,7 +20,7 @@ import { requestOwnedHumanReadableExport } from "../../src/export-human-readable
 import { rejectDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
 import { renameOwnedProject } from "../../src/rename-project.ts";
 import { setOwnedCurrentChapter } from "../../src/set-current-chapter.ts";
-import { sendTreeCommand, type TreeRequest } from "../../src/tree-command.ts";
+import { type SendTries, sendTreeCommand, type TreeRequest } from "../../src/tree-command.ts";
 import { withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposal.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
@@ -319,14 +319,14 @@ describe.each(TREE_COMMANDS)("$request.kind of the queue", ({ digest, request })
   const start = (script: Script) => {
     const projectId = nextProject();
     const server = fakeServer({ digest }, script);
-    return { server, send: (last: boolean) => sendTreeCommand({ baseUrl: location.origin, fetchImpl: server.fetchImpl,
-      cryptoImpl: crypto }, { ...request, projectId }, KEY, last) };
+    return { server, send: (tries: SendTries) => sendTreeCommand({ baseUrl: location.origin, fetchImpl: server.fetchImpl,
+      cryptoImpl: crypto }, { ...request, projectId }, KEY, tries) };
   };
 
   it("sends the same command with the same key again, also in a later call", async () => {
     const { server, send } = start((sent) => sent < 3 ? "unavailable" : "accepted");
-    await expect(send(false)).rejects.toMatchObject({ status: 503 });
-    expect(await send(true)).toEqual(server.accepted[0]);
+    await expect(send("twice")).rejects.toMatchObject({ status: 503 });
+    expect(await send("once")).toEqual(server.accepted[0]);
     expect({ sent: server.sent, correlations: new Set(server.correlations).size }).toEqual({ sent: [
       { step: "challenge", key: 1, nonce: null },
       { step: "command", key: 1, nonce: FIRST_NONCE },
@@ -338,7 +338,7 @@ describe.each(TREE_COMMANDS)("$request.kind of the queue", ({ digest, request })
 
   it("sends nothing again after a refused Challenge", async () => {
     const { server, send } = start(refusesFirstKey);
-    await expect(send(false)).rejects.toMatchObject({ status: 422 });
+    await expect(send("twice")).rejects.toMatchObject({ status: 422 });
     expect(server.sent.map(({ step }) => step)).toEqual(["challenge", "command"]);
   });
 });

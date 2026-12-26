@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { type ActEnd, type AuthorQueue, type SentRequest, shownWith, type ViewSteps } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, type QueueView, shownWith } from "./author-queue.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { type AuthorAct, isCreate, type NewTreeItem, type Tree } from "./tree-acts.ts";
 
@@ -43,19 +43,29 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
 };
 
 /**
- * `shown` gets each act as work of the page (#2342). A failure whose tree read failed leaves the tree unknown, so a tree
- * read that starts after it is work too: `read` starts it. `begins` runs at the press of each act, and `failed` at its
- * failure, with "told" when the page tells the author already. `applied` runs at its answer with the Author Action.
+ * What the page does with each act. `shown` gets each act as work of the page (#2342). A failure whose tree read failed
+ * leaves the tree unknown, so a tree read that starts after it is work too: `read` starts it. `begins` runs at the press
+ * of each act, and `failed` at its failure, with "told" when the page tells the author already. `applied` runs at its
+ * answer with the Author Action. The view that shows at the end of an act does this for it, also for an act of a press in
+ * an earlier view.
  */
-type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void; failed: (told?: "told") => void;
-  applied: (act: AuthorAct, end: Extract<ActEnd, { kind: "applied" }>) => void };
+type TreeWork = { steps: QueueView["steps"]; failed: (told?: "told") => void } & (
+  | { shown?: undefined }
+  | { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void;
+    applied: (act: AuthorAct, end: Extract<ActEnd, { kind: "applied" }>) => void });
 
-export function useTreeChanges(queue: AuthorQueue, steps: ViewSteps, initial: Tree): TreeChanges<Tree>;
-export function useTreeChanges(queue: AuthorQueue, steps: ViewSteps, initial: undefined, work: TreeWork): TreeChanges;
-export function useTreeChanges(queue: AuthorQueue, steps: ViewSteps, initial?: Tree, work?: TreeWork): TreeChanges {
+export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial: Tree): TreeChanges<Tree>;
+export function useTreeChanges(queue: AuthorQueue, work: TreeWork): TreeChanges;
+export function useTreeChanges(queue: AuthorQueue, work: TreeWork, initial?: Tree): TreeChanges {
   const { started } = queue;
   const { confirmed: tree = initial, entries } = useSyncExternalStore(queue.subscribe, queue.snapshot);
-  useLayoutEffect(() => queue.around(steps));
+  // The end of the shown work of each entry, by its key.
+  const works = useRef(new Map<string, (end: WorkEnd) => void>());
+  const startWorks = () => {
+    for (const { key } of queue.snapshot().entries) {
+      if (work.shown !== undefined && !works.current.has(key)) works.current.set(key, work.shown.start());
+    }
+  };
   // The tree read after a failure with no tree: a read that starts after `after` ends it.
   const unknown = useRef<{ after: number; end: (end: WorkEnd) => void } | undefined>(undefined);
   const [onCreated] = useState(() => {
@@ -67,7 +77,7 @@ export function useTreeChanges(queue: AuthorQueue, steps: ViewSteps, initial?: T
     return Object.assign(subscribe, { listeners });
   });
   const readAgain = () => {
-    if (work !== undefined && unknown.current === undefined) {
+    if (work.shown !== undefined && unknown.current === undefined) {
       unknown.current = { after: started(), end: work.shown.start(work.read) };
     }
   };
@@ -77,6 +87,22 @@ export function useTreeChanges(queue: AuthorQueue, steps: ViewSteps, initial?: T
     unknown.current = undefined;
     return true;
   };
+  const ended: QueueView["ended"] = ({ act, key }, end) => {
+    if (end.kind === "applied") {
+      if (work.shown !== undefined) work.applied(act, end);
+      // The work that waits for this act can need the id before the page shows the new row.
+      if (end.id !== undefined) for (const listener of [...onCreated.listeners]) listener(act.target, end.id);
+    }
+    works.current.get(key)?.(end.kind === "applied" ? "saved" : "not_saved");
+    works.current.delete(key);
+    if (end.kind === "applied") return;
+    // The Server refused the command, so a press that waited for it has nothing to take back.
+    work.failed(act.kind === "delete" ? "told" : undefined);
+    if (!end.treeRead) readAgain();
+  };
+  useLayoutEffect(() => queue.around({ steps: work.steps, ended }));
+  // The acts of an earlier view are work of this one too.
+  useLayoutEffect(startWorks, []);
   return {
     tree,
     shown: useMemo(() => tree === undefined ? tree : shownWith(tree, entries), [tree, entries]),
@@ -84,29 +110,16 @@ export function useTreeChanges(queue: AuthorQueue, steps: ViewSteps, initial?: T
     waits: () => queue.snapshot().runs,
     refuses: () => false,
     onCreated,
-    add: (act: AuthorAct, ended: (end: ActEnd) => void, lost?: SentRequest) => {
-      let own: ((end: WorkEnd) => void) | undefined;
-      const added = queue.add(act, (end) => {
-        if (end.kind === "applied") {
-          work?.applied(act, end);
-          // The work that waits for this act can need the id before the page shows the new row.
-          if (end.id !== undefined) for (const listener of [...onCreated.listeners]) listener(act.target, end.id);
-        }
-        own?.(end.kind === "applied" ? "saved" : "not_saved");
-        if (end.kind !== "applied") {
-          work?.failed(act.kind === "delete" ? "told" : undefined);
-          if (!end.treeRead) readAgain();
-        }
-        ended(end);
-      }, lost);
-      if (!added) return false;
-      work?.begins();
-      own = work?.shown.start();
+    add: (act, pressEnded, lost) => {
+      if (!queue.add(act, pressEnded, lost)) return false;
+      if (work.shown !== undefined) work.begins();
+      startWorks();
       return true;
     },
     take: (sequence, read) => {
       const taken = queue.take(sequence, read);
-      if (taken) readEnds(sequence, "saved");
+      // A read that the queue does not take is older than its state, or than the state after the request in flight.
+      readEnds(sequence, "saved");
       return taken;
     },
     readFailed: (sequence) => { if (readEnds(sequence, "not_saved")) readAgain(); },

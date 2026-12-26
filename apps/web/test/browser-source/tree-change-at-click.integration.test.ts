@@ -92,8 +92,8 @@ function applied(volumes: Volume[], { schema, id }: Command, input: Input): Volu
   });
 }
 
-/** The answer of `command` that ends with `end`. `volumes` is the Server tree after it. */
-function answer(command: Command, input: Input, end: End, volumes: Volume[], moves: boolean): Response {
+/** The answer of `command` that is not applied and ends with `end`. `volumes` is the Server tree. */
+function answer(command: Command, end: End, volumes: Volume[], moves: boolean): Response {
   if (end === "historical") return historicalProblem("The original acknowledgement cannot be recovered.");
   if (end === "failure") return jsonResponse({ schema_id: "storyos.problem.v1", code: "unavailable", message: "no" }, 503);
   if (end === "no answer") throw new TypeError("Failed to fetch");
@@ -101,10 +101,16 @@ function answer(command: Command, input: Input, end: End, volumes: Volume[], mov
   if (end === "refused") {
     const reason = { "update-chapter": moves ? "invalid_order" : "invalid_title",
       "update-volume": moves ? "invalid_order" : "invalid_title", "create-volume": "invalid_title",
-      "create-chapter": "invalid_placement", "delete-chapter": "invalid_chapter_join", "delete-volume": "nonempty_volume",
+      "create-chapter": volumes.some((volume) => volume.volume_id === command.id) ? "invalid_placement" : "invalid_volume_join",
+      "delete-chapter": "invalid_chapter_join", "delete-volume": "nonempty_volume",
     }[command.schema];
     return jsonResponse({ effect: { kind: "refused", reason } });
   }
+  throw new Error(`The command ${command.schema} has no end ${end}`);
+}
+
+/** The answer of an applied command. `volumes` and `revision` are the Server tree after it. */
+function appliedAnswer(command: Command, input: Input, volumes: Volume[], revision: number): object {
   const order = (id: string) => volumes.flatMap((volume) => [volume, ...volume.chapters]).find((item) => idOf(item) === id)?.order;
   const effect = {
     "update-chapter": { ...updateChapterFixture.effect, chapter_id: command.id, title: input.title, order: input.order },
@@ -115,13 +121,11 @@ function answer(command: Command, input: Input, end: End, volumes: Volume[], mov
     "delete-chapter": { ...deleteChapterFixture.effect, chapter_id: command.id, volume_id: VOLUME },
     "delete-volume": { ...deleteVolumeFixture.effect, volume_id: command.id },
   }[command.schema];
-  return jsonResponse({ receipt: updateChapterFixture.receipt, effect: { ...effect, tree_revision: "4" } });
+  return { receipt: updateChapterFixture.receipt, effect: { ...effect, tree_revision: String(revision) } };
 }
 
 const TREE_SENTENCES = "[data-rename-chapter-error], [data-rename-volume-error], [data-create-chapter-error], [data-create-volume-error]";
 let cleanup: (() => Promise<void>) | undefined;
-// A command that fails can keep its keys in the module for a new Enter, so each such test has its own tree revision.
-let unanswered = 100;
 afterEach(async () => { await cleanup?.(); cleanup = undefined; });
 
 /**
@@ -130,8 +134,10 @@ afterEach(async () => { await cleanup?.(); cleanup = undefined; });
  * Challenge waits for `gate.release`. `holdTree` holds the first tree read after the first command, and with `failTree`
  * each tree read after it fails. `ends` gives the end of each command in order; a command after them ends with `end`.
  * With `deleteVolumeB`, the other tab also deletes the Volume B after an applied command. With `applyLost`, a command
- * with no answer applies, and a command with a known idempotency key applies no second time, as on the Server. With
- * `holdChallenge`, that Challenge waits in place of the first one.
+ * with no answer applies. As on the Server, the tree revision goes up at each applied command, and at the change of
+ * another tab that gives a conflict, and a command with the idempotency key of an applied one gets the stored answer. The
+ * rename of the other tab has no tree revision of its own: it shows that a tree read came. With `holdChallenge`, that
+ * Challenge waits in place of the first one.
  */
 async function open(end: End = "applied",
   options: { holdTree?: boolean; failTree?: boolean; ends?: End[]; deleteVolumeB?: boolean; applyLost?: boolean;
@@ -144,7 +150,7 @@ async function open(end: End = "applied",
       { chapter_id: CHAPTER_C, title: "C", order: "3" }] },
     { volume_id: VOLUME_B, title: "Volume B", order: "2", chapters: [] },
   ];
-  const revision = end === "applied" || end === "unopened" ? "3" : String(unanswered += 1);
+  let revision = 3;
   const gate = held();
   const treeGate = held();
   const sent: string[] = [];
@@ -157,7 +163,7 @@ async function open(end: End = "applied",
   // The client read the body of a tree read after a command.
   const readAnswered = held();
   const keys: string[] = [];
-  const appliedKeys = new Set<string>();
+  const stored = new Map<string, object>();
   const base = openedChapterRoute(scenario, "3", [], () => undefined);
   const reads: Record<string, () => unknown> = {
     [`GET ${API}/assistance`]: () => ({ ...assistanceFixture, project_scope: scope }),
@@ -185,7 +191,7 @@ async function open(end: End = "applied",
       if (commanded && options.holdTree === true) { options.holdTree = false; treeGate.arrive(); await treeGate.wait; }
       if (commanded && options.failTree === true) throw new TypeError("Failed to fetch");
       const response = jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1", correlation_id: CREATED,
-        project_scope: scope, tree_revision: commanded ? "4" : revision,
+        project_scope: scope, tree_revision: String(revision),
         snapshot: { snapshot_id: CREATED, project_scope: scope }, volumes: read });
       if (!commanded) return response;
       const text = response.text.bind(response);
@@ -207,14 +213,16 @@ async function open(end: End = "applied",
         .some((item) => idOf(item) === command.id && item.title === given.title);
       const key = String(new Headers(init?.headers).get("idempotency-key"));
       keys.push(`${command.schema} ${key}`);
-      const repeat = options.applyLost === true && appliedKeys.has(key);
-      if (!repeat && (ended === "applied" || ended === "unopened" || (options.applyLost === true && ended === "no answer"))) {
-        appliedKeys.add(key);
+      const applies = ended === "applied" || ended === "unopened";
+      if (!stored.has(key) && (applies || (options.applyLost === true && ended === "no answer"))) {
         volumes = applied(volumes, command, given).map((volume) => ({ ...volume, chapters: volume.chapters.map((chapter) =>
           chapter.chapter_id === CHAPTER_C ? { ...chapter, title: "C2" } : chapter) }))
           .filter((volume) => options.deleteVolumeB !== true || volume.volume_id !== VOLUME_B);
+        revision += 1;
+        stored.set(key, appliedAnswer(command, given, volumes, revision));
       }
-      return answer(command, given, ended, volumes, moves);
+      if (ended === "conflicted") revision += 1;
+      return applies ? jsonResponse(stored.get(key)) : answer(command, ended, volumes, moves);
     }
     if (reads[route] !== undefined) return jsonResponse(reads[route]());
     // The switch to a new or another Chapter is not about these tests, so its Chapter read ends it.
@@ -505,17 +513,19 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
     expect(page.outline()).toEqual(BEFORE);
   });
 
-  it("shows the tree from before the click and the sentence when the quiet step of a delete refuses", async () => {
-    const page = await open();
+  it("sends a delete after the end of the composition that is open at its click", async () => {
+    const page = await open("refused");
     const editor = page.root.querySelector<HTMLElement>(MANUSCRIPT_EDITOR_SELECTOR)!;
     focusManuscriptEnd(editor, window);
     editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
     await action("a delete of a Chapter").act(page);
-    const clicked = page.outline();
-    await expect.poll(() => page.sentence()).toBe("无法删除章节：请先完成当前输入。");
-    expect({ clicked, outline: page.outline(), commands: page.commands() })
-      .toEqual({ clicked: action("a delete of a Chapter").outline, outline: BEFORE, commands: 0 });
+    await new Promise((resolve) => { requestAnimationFrame(resolve); });
+    expect({ outline: page.outline(), sentence: page.sentence(), challenges: page.challenges() })
+      .toEqual({ outline: action("a delete of a Chapter").outline, sentence: undefined, challenges: 0 });
     editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+    await page.gate.reached;
+    page.gate.release();
+    await expect.poll(() => page.sentence()).toBe("无法删除章节。");
   });
 
   it("shows the blocked page, as before, when the open after an applied delete fails", async () => {
@@ -636,19 +646,19 @@ describe("a create form while another change of the tree waits (#2308)", () => {
       failTree: true, requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T", "T", "T", "T", "T"],
       sentences: ["目录已改变，请取消后重新选择位置。"], after: RENAMED("R", ["C", "✎N 2"]) },
     { name: "Chapter, conflicted change", form: "chapter", title: "N 3", ends: ["conflicted", "conflicted"],
-      requests: ["C", PATCH("*"), "T", "C", POST("chapter", "4"), "T"],
+      requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T"],
       sentences: ["目录已改变，请刷新后重试。", "目录已改变，请取消后重新选择位置。"], after: RENAMED("✎R", ["C", "✎N 3"]) },
     { name: "Volume, refused change", form: "volume", title: "N 4", ends: ["refused", "applied"],
-      requests: ["C", PATCH("*"), "T", "C", POST("volume", "4"), "T"], sentences: ["无法重命名章节。"],
+      requests: ["C", PATCH("3"), "T", "C", POST("volume", "3"), "T"], sentences: ["无法重命名章节。"],
       after: [...RENAMED("✎R", ["C2"]), ["N 4", []]] },
     { name: "Chapter, change with a 503", form: "chapter", title: "N 5", ends: ["failure", "failure", "failure", "applied"],
-      requests: ["C", PATCH("*"), PATCH("*"), "T", "C", PATCH("*"), "C", POST("chapter", "4"), "T"],
+      requests: ["C", PATCH("3"), PATCH("3"), "T", "C", PATCH("3"), "C", POST("chapter", "3"), "T"],
       sentences: ["重命名未确认，标题已保留。请按 Enter 重试。"], after: RENAMED("✎R", ["C2", "N 5"]) },
     { name: "Volume, change with no answer", form: "volume", title: "N 6", ends: ["no answer", "no answer", "no answer", "applied"],
-      requests: ["C", PATCH("*"), PATCH("*"), "T", "C", PATCH("*"), "C", POST("volume", "4"), "T"],
+      requests: ["C", PATCH("3"), PATCH("3"), "T", "C", PATCH("3"), "C", POST("volume", "3"), "T"],
       sentences: ["重命名未确认，标题已保留。请按 Enter 重试。"], after: [...RENAMED("✎R", ["C2"]), ["N 6", []]] },
     { name: "Chapter, change with historical", form: "chapter", title: "N 7", ends: ["historical", "applied"],
-      requests: ["C", PATCH("*"), "T", "C", POST("chapter", "4"), "T"], sentences: [HISTORICAL_ACKNOWLEDGEMENT_MESSAGE],
+      requests: ["C", PATCH("3"), "T", "C", POST("chapter", "3"), "T"], sentences: [HISTORICAL_ACKNOWLEDGEMENT_MESSAGE],
       after: RENAMED("✎R", ["C2", "N 7"]) },
     { name: "Chapter refused after the wait", form: "chapter", title: "N 8", ends: ["applied", "refused"],
       requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T"], sentences: ["无法在此位置创建章，请检查目录。"],
@@ -665,11 +675,7 @@ describe("a create form while another change of the tree waits (#2308)", () => {
       await type(page, title);
       const atSubmit = { outline: page.outline(), commands: page.commands() };
       page.gate.release();
-      // A failed change keeps the tree revision of the open, which is new for each such test.
-      await expect.poll(() => page.sent.find((entry) => entry.startsWith("PATCH"))).toBeDefined();
-      const revision = /"expected_tree_revision":"([^"]*)"/.exec(page.sent.find((entry) => entry.startsWith("PATCH"))!)![1]!;
-      await expect.poll(() => flow(page), { timeout: 6_000 })
-        .toEqual(requests.map((entry) => entry.replace("*", revision)));
+      await expect.poll(() => flow(page), { timeout: 6_000 }).toEqual(requests);
       await expect.poll(() => ({ outline: page.outline(), sentences: page.sentences() }))
         .toEqual({ outline: after, sentences });
       expect(atSubmit).toEqual({ outline: FORMS[form].row(title), commands: 0 });
@@ -867,6 +873,20 @@ describe("the rename of a Chapter in the queue of the page (ADR 0164)", () => {
     await expect.poll(() => page.readsAfter()).toBe(2);
     await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "B", "C"]], ["Volume B", []]]);
     expect({ sentences: page.sentences(), commands: page.commands() }).toEqual({ sentences: [], commands: 1 });
+  });
+
+  it("sends the same rename at an Enter after no answer at all, and sends a second title with a new key", async () => {
+    const page = await open("applied", { ends: ["no answer", "no answer"], applyLost: true, failTree: true });
+    await rename(page, CHAPTER_B, "R");
+    page.gate.release();
+    await expect.poll(() => page.sentences(), { timeout: 5_000 }).toEqual(["重命名未确认，标题已保留。请按 Enter 重试。"]);
+    page.input()!.form!.requestSubmit();
+    await expect.poll(() => page.commands()).toBe(3);
+    await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "R", "C"]], ["Volume B", []]]);
+    expect({ sentences: page.sentences(), keys: new Set(page.keys()).size }).toEqual({ sentences: [], keys: 1 });
+    await rename(page, CHAPTER_B, "S");
+    await expect.poll(() => page.commands()).toBe(4);
+    expect(new Set(page.keys()).size).toBe(2);
   });
 
   it.each([

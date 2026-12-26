@@ -1,7 +1,7 @@
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
 import { type AuthorAct, kindOf, type Tree } from "./tree-acts.ts";
-import { refusedByServer, type TreeEffect, type TreeRequest, type TreeResponse } from "./tree-command.ts";
+import { refusedByServer, type SendTries, type TreeEffect, type TreeRequest, type TreeResponse } from "./tree-command.ts";
 
 /** A request that the page sent, with its idempotency key. */
 export interface SentRequest { key: string; request: TreeRequest }
@@ -12,7 +12,7 @@ export interface QueueEntry {
   key: string;
   /** The keys of the earlier entries that it was made on. */
   needs: readonly string[];
-  /** The request of an earlier act with no known result, which this act repeats. */
+  /** The request of an earlier act with no known result, which this act repeats. It always goes: only the Server knows its result. */
   request?: TreeRequest | undefined;
 }
 
@@ -40,11 +40,16 @@ export interface QueueState {
   runs: boolean;
 }
 
-/**
- * The steps of a view around a command. `go` sends the command and gives its end. The next command goes after these
- * steps. When they do not call `go`, the act is refused.
- */
-export type ViewSteps = (act: AuthorAct, go: () => Promise<ActEnd>) => Promise<unknown>;
+/** What the view that shows the page gives to the queue. The queue asks for it at the time of use, and not at the press. */
+export interface QueueView {
+  /**
+   * The steps around a command. `go` sends the command and gives its end. The next command goes after these steps. When
+   * they fail or do not call `go`, the act is refused. A step waits only for work that is not in the queue.
+   */
+  steps: (act: AuthorAct, go: () => Promise<ActEnd>) => Promise<unknown>;
+  /** Takes the end of each act for the page, before the function of its press gets it. */
+  ended: (entry: QueueEntry, end: ActEnd) => void;
+}
 
 /** The one queue for the acts of the author on the Project of the page (ADR 0164). One request is in flight at a time. */
 export interface AuthorQueue {
@@ -55,13 +60,13 @@ export interface AuthorQueue {
    * answer: it goes again with its key. False when the page shows the result of the act already.
    */
   add: (act: AuthorAct, ended: (end: ActEnd) => void, lost?: SentRequest) => boolean;
-  /** The view that shows the page now gives its steps. Gives the end of it. */
-  around: (steps: ViewSteps) => () => void;
+  /** `view` shows the page now. Gives the end of it. */
+  around: (view: QueueView) => () => void;
   /** The number of the last tree read that started. */
   started: () => number;
   /**
-   * Takes the tree read number `sequence`. False for a read from before the last landing or the last taken read, and for
-   * a read that started during a request, because it can have the result of that request already.
+   * Takes the tree read number `sequence`. False for a read from before the last landing or the last taken read, and
+   * during a request, because the read can have the result of that request already.
    */
   take: (sequence: number, tree: Tree) => boolean;
 }
@@ -69,40 +74,46 @@ export interface AuthorQueue {
 export function createAuthorQueue({ started, read, send, newKey }: {
   started: () => number;
   read: (projectId: string) => TreeRead;
-  /** Sends one request with its key, and again with the same key after no answer. With `last`, it sends one time. */
-  send: (request: TreeRequest, key: string, last: boolean) => Promise<TreeResponse>;
+  /** Sends one request with its key. `twice`: again with the same key after no answer. */
+  send: (request: TreeRequest, key: string, tries: SendTries) => Promise<TreeResponse>;
   newKey: () => string;
 }): AuthorQueue {
   let state: QueueState = { confirmed: undefined, entries: [], runs: false };
   let taken = 0;
-  // The number of the last tree read before the request in flight.
-  let sentAt: number | undefined;
-  let steps: ViewSteps | undefined;
-  const ends = new Map<string, (end: ActEnd) => void>();
+  let inFlight = false;
+  let view: QueueView | undefined;
+  const presses = new Map<string, (end: ActEnd) => void>();
   const listeners = new Set<() => void>();
   const tell = () => { for (const listener of [...listeners]) listener(); };
 
   /**
    * Ends `head` on the state `confirmed`, and with it each later entry that is done or cannot go on: the new state with the
    * entries before it has the act, an entry that it needs failed, or it does not fit. The `apply` of one that does not fit
-   * would show what the author did not make, so it ends before the page shows the new state.
+   * would show what the author did not make, so it ends before the page shows the new state. A kept request goes on.
    */
   const end = (head: QueueEntry, result: ActEnd, confirmed: Tree) => {
-    const results = new Map([[head.key, result]]);
-    const failed = (key: string) => results.has(key) && results.get(key)!.kind !== "applied";
+    const results = new Map([[head, result]]);
+    // The lost request of a failed entry is not the one of the entry that needs it.
+    const failures = new Map<string, ActEnd>();
+    const ends = (entry: QueueEntry, each: ActEnd) => {
+      results.set(entry, each);
+      if (each.kind !== "applied") failures.set(entry.key, { kind: each.kind, treeRead: each.treeRead });
+    };
+    ends(head, result);
     let shown = confirmed;
     for (const entry of state.entries.filter((each) => each !== head)) {
-      const lost = entry.needs.find(failed);
+      const failure = entry.needs.map((key) => failures.get(key)).find((each) => each !== undefined);
       const kind = kindOf(entry.act);
-      if (kind.done(shown, entry.act)) results.set(entry.key, APPLIED);
-      else if (lost !== undefined) results.set(entry.key, results.get(lost)!);
-      else if (!kind.fits(shown, entry.act)) results.set(entry.key, { kind: "conflicted", treeRead: true });
+      if (entry.request === undefined && kind.done(shown, entry.act)) ends(entry, APPLIED);
+      else if (failure !== undefined) ends(entry, failure);
+      else if (entry.request === undefined && !kind.fits(shown, entry.act)) ends(entry, { kind: "conflicted", treeRead: true });
       else shown = kind.apply(shown, entry.act);
     }
-    state = { ...state, confirmed, entries: state.entries.filter(({ key }) => !results.has(key)) };
-    for (const [key, each] of results) {
-      const ended = ends.get(key)!;
-      ends.delete(key);
+    state = { ...state, confirmed, entries: state.entries.filter((entry) => !results.has(entry)) };
+    for (const [entry, each] of results) {
+      const ended = presses.get(entry.key)!;
+      presses.delete(entry.key);
+      view?.ended(entry, each);
       ended(each);
     }
     tell();
@@ -118,10 +129,10 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     return { now, treeRead: true };
   };
   type Answer = { applied: { effect?: TreeEffect; action: string | null } } | { failure: ActFailure; lost: boolean };
-  const ask = async ({ key, request }: SentRequest, last: boolean): Promise<Answer> => {
-    sentAt = started();
+  const ask = async ({ key, request }: SentRequest, tries: SendTries): Promise<Answer> => {
+    inFlight = true;
     try {
-      const { effect, receipt } = await send(request, key, last);
+      const { effect, receipt } = await send(request, key, tries);
       if (effect.kind === "no_effect") return { applied: { action: null } };
       if (effect.kind !== "authoritative_applied") return { failure: effect.kind, lost: false };
       taken = Math.max(taken, started());
@@ -130,7 +141,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       return historicalAcknowledgementUnavailable(error) ? { failure: "historical", lost: false }
         : { failure: "unconfirmed", lost: !refusedByServer(error) };
     } finally {
-      sentAt = undefined;
+      inFlight = false;
     }
   };
 
@@ -138,24 +149,26 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     const { act, key } = head;
     const kind = kindOf(act);
     const confirmed = state.confirmed!;
-    if (kind.done(confirmed, act)) return end(head, APPLIED, confirmed);
-    if (head.request === undefined && !kind.fits(confirmed, act)) {
-      return end(head, { kind: "conflicted", treeRead: true }, confirmed);
+    if (head.request === undefined) {
+      if (kind.done(confirmed, act)) return end(head, APPLIED, confirmed);
+      if (!kind.fits(confirmed, act)) return end(head, { kind: "conflicted", treeRead: true }, confirmed);
     }
     const sent = { key, request: head.request ?? kind.request(confirmed, act) };
-    let answer = await ask(sent, false);
+    let answer = await ask(sent, "twice");
     let known = { now: state.confirmed!, treeRead: true };
     if ("failure" in answer) {
       known = await readAgain(sent.request.projectId);
       // The read came, so the Server answers again: the same request tells whether it was applied, and its Author Action.
-      if (answer.lost && known.treeRead) answer = await ask(sent, true);
+      if (answer.lost && known.treeRead) answer = await ask(sent, "once");
     }
     const { now, treeRead } = known;
     if ("applied" in answer) {
       const { effect, action } = answer.applied;
       const id = act.kind === "create-chapter" && effect !== undefined && "chapter_id" in effect ? effect.chapter_id
         : act.kind === "create-volume" && effect !== undefined && "volume_id" in effect ? effect.volume_id : undefined;
-      return end(head, { kind: "applied", action, id }, effect === undefined ? kind.apply(now, act) : kind.land(now, act, effect));
+      // The tree can have the act already, from the read or from later acts when the answer is a stored one.
+      return end(head, { kind: "applied", action, id }, effect === undefined ? kind.apply(now, act)
+        : BigInt(effect.tree_revision) > BigInt(now.tree_revision) ? kind.land(now, act, effect) : now);
     }
     // An act that the read shows as done leaves with no sentence.
     return end(head, kind.done(now, act) ? APPLIED
@@ -167,7 +180,11 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     for (let [head] = state.entries; head !== undefined; [head] = state.entries) {
       const entry = head;
       const go = () => settle(entry);
-      await (steps === undefined ? go() : steps(entry.act, go));
+      try {
+        await (view === undefined ? go() : view.steps(entry.act, go));
+      } catch {
+        // The act ends here, and the next one goes on.
+      }
       if (state.entries.includes(entry)) end(entry, { kind: "refused", treeRead: true }, state.confirmed!);
     }
     state = { ...state, runs: false };
@@ -182,10 +199,10 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     add: (act, ended, lost) => {
       if (state.confirmed === undefined) return false;
       const kind = kindOf(act);
-      if (kind.done(shownWith(state.confirmed, state.entries), act)) return false;
+      if (lost === undefined && kind.done(shownWith(state.confirmed, state.entries), act)) return false;
       const key = lost?.key ?? newKey();
-      ends.set(key, ended);
-      const needs = state.entries.filter((entry) => kind.needs(act, entry.act)).map((entry) => entry.key);
+      presses.set(key, ended);
+      const needs = lost !== undefined ? [] : state.entries.filter((entry) => kind.needs(act, entry.act)).map((entry) => entry.key);
       const { runs } = state;
       state = { ...state, runs: true, entries: [...state.entries, { act, key, needs, request: lost?.request }] };
       tell();
@@ -193,12 +210,12 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       return true;
     },
     around: (next) => {
-      steps = next;
-      return () => { if (steps === next) steps = undefined; };
+      view = next;
+      return () => { if (view === next) view = undefined; };
     },
     started,
     take: (sequence, tree) => {
-      if (sequence <= taken || sentAt !== undefined && sequence > sentAt) return false;
+      if (sequence <= taken || inFlight) return false;
       taken = sequence;
       state = { ...state, confirmed: tree };
       tell();

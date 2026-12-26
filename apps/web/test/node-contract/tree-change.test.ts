@@ -79,8 +79,8 @@ describe("the kinds of the queue (ADR 0164)", () => {
     expect({ fits: kind.fits(TREE, act), done: kind.done(TREE, act), shown: outline(applied), request: requestOf(act) })
       .toEqual({ fits: true, done: false, shown, request });
     expect([applied.tree_revision, result.tree_revision, outline(result)]).toEqual(["7", "8", landed]);
-    // The state of the answer can have the act already, for example from a tree read.
-    expect([outline(kind.apply(applied, act)), outline(kind.land(result, act, effectOf(act)))]).toEqual([shown, landed]);
+    // The state can have the act already, for example from a tree read.
+    expect(outline(kind.apply(applied, act))).toBe(shown);
     // A create has no id before its answer, so no state tells that it is done.
     expect(kind.done(result, act)).toBe(landed === shown);
     expect(JSON.stringify(TREE)).toBe(before);

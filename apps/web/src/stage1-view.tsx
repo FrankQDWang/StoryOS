@@ -24,7 +24,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { type ActEnd, type AuthorQueue, createAuthorQueue, type ViewSteps } from "./author-queue.ts";
+import { type ActEnd, type AuthorQueue, createAuthorQueue, type QueueView } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedProjectState, hasStoredDecision } from "./editor-session.ts";
 import {
@@ -334,11 +334,12 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
     return end;
   }, [commandBegins, onDecisionPhase]);
-  const steps: ViewSteps = async (act, go) => {
+  const steps: QueueView["steps"] = async (act, go) => {
+    if (act.kind === "delete" && editor.current !== undefined) return editor.current.deleteSteps(act, go);
     await editor.current?.undoAnswer();
-    await (act.kind === "delete" && editor.current !== undefined ? editor.current.deleteSteps(act, go) : go());
+    return go();
   };
-  const changes = useTreeChanges(props.authorQueue, steps, undefined, { shown: shownWork, read: () => { void readTree(); },
+  const changes = useTreeChanges(props.authorQueue, { steps, shown: shownWork, read: () => { void readTree(); },
     begins: commandBegins, failed: (told) => { histories.waiting.end(told); },
     applied: (act, { action, id }) => {
       histories.treeChanged(action, act.kind === "create-chapter" ? id
@@ -524,8 +525,9 @@ function ProjectEditorView({
   const switchGenerationRef = useRef(0);
   // The steps of a delete run in this part.
   const deleteRunsRef = useRef(false);
-  // The current Chapter changes, or a delete waits in the queue or runs.
+  // The current Chapter changes.
   const structureInFlightRef = useRef(false);
+  // That, or a delete waits in the queue or runs.
   const structureRuns = () => structureInFlightRef.current || deleteRunsRef.current
     || authorQueue.snapshot().entries.some(({ act }) => act.kind === "delete");
   // Set while the page opens the Chapter that an Author Undo gave: from the answer to the end of the reopen. With
@@ -1321,10 +1323,15 @@ function ProjectEditorView({
 
   // A new Chapter has no copy, so its own selection has no Arriving Chapter. During a switch in the contents with no
   // Arrival Input, the new Chapter is the newest selection of that switch, as a later click is (ADR 0105).
+  // During the open of an earlier new Chapter, the new Chapter opens after it.
   // During a deletion, a switch with Arrival Input, or a switch that keeps the earlier editor, the new Chapter does not
   // open: the tree shows it, and one click opens it (a known limit of #1991).
   const openCreatedChapter = (chapterId: string) => {
     if (structureWorks()) {
+      if (newestRef.current === undefined && structureInFlightRef.current && madeRef.current !== undefined) {
+        void waitFor({ chapterId, contents: false, place: undefined, leaves: madeRef.current.to }, undefined);
+        return;
+      }
       if (newestRef.current === undefined || arrivalInputExists()) return;
       waitingStore.current = undefined;
       madeRef.current = { from: newestRef.current, to: chapterId };
@@ -1373,7 +1380,8 @@ function ProjectEditorView({
     let replaced = false;
     deleteRunsRef.current = true;
     try {
-      const quiet = await runWhenQuiet("settled", async () => {
+      await writing?.undoAnswer();
+      const remove = () => runWhenQuiet("settled", async () => {
         // A rate limit put an Undo from before the command back to "not sent".
         if (writing?.abandonUndo("command") === true) histories.waiting.endNext();
         const end = await go();
@@ -1391,6 +1399,15 @@ function ProjectEditorView({
         // The next command of the queue finds the new part.
         flushSync(() => { onReopened(next); });
       });
+      // The author can type on while the delete waits for its turn. As at the front check, it waits for that input, but
+      // not for a save that gets no answer.
+      await writing?.whenComposed();
+      let quiet = await remove();
+      while (writing?.waitsForAnswer() === false && quiet.kind === "refused" && quiet.reason === "incomplete_semantic_intent") {
+        await writing.whenIdle();
+        await writing.whenComposed();
+        quiet = await remove();
+      }
       if (quiet.kind === "refused") {
         // A save found a later Revision: the tab catches up, and the author deletes again on the later Revision. The
         // sentence stays in the new editor part, as a sentence of an Undo does.
@@ -1904,7 +1921,7 @@ function EmptyProjectReadyView({
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view. The open after a command also gives the Author Undo Frontier,
   // and it can end this view, so the next command goes after it.
-  const steps: ViewSteps = async (act, go) => {
+  const steps: QueueView["steps"] = async (act, go) => {
     const end = await go();
     if (end.kind === "applied") await onApplied(act);
     else if (act.kind === "delete") {
@@ -1912,7 +1929,7 @@ function EmptyProjectReadyView({
         : act.item === "chapter" ? "无法删除章节。" : "无法删除卷。");
     }
   };
-  const ownChanges = useTreeChanges(authorQueue, steps, openedTree);
+  const ownChanges = useTreeChanges(authorQueue, { steps, failed: (told) => { heldPresses.end(told); } }, openedTree);
   const remove = (item: TreeItem, target: string) => { changes.add({ kind: "delete", item, target }, () => {}); };
   useLayoutEffect(() => { ownChanges.take(treeSequence, openedTree); }, [openedTree]);
   const undo = useEmptyProjectUndo({ projectId: project.project.project_id, opened: openedTree, changes: ownChanges,
@@ -2256,7 +2273,7 @@ function Stage1View({
     started: lastTreeRead,
     read: (projectId) => startTreeRead({ baseUrl, projectId,
       fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}) }),
-    send: (request, key, last) => sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }, request, key, last),
+    send: (request, key, tries) => sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }, request, key, tries),
     newKey: () => uuidV7(cryptoImpl),
   }));
   // The next workspace of this Project starts with the caret at the start of its Chapter.

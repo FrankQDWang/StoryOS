@@ -24,6 +24,8 @@ export type TreeResponse = CreateChapterResponse | CreateVolumeResponse | Update
   | DeleteChapterResponse | DeleteVolumeResponse;
 export type TreeEffect = Extract<TreeResponse["effect"], { kind: "authoritative_applied" }>;
 
+export type SendTries = "once" | "twice";
+
 /** A 4xx answer. A rate limit (status 429) tells nothing about the command. */
 export const refusedByServer = (error: unknown): boolean => commandRefusalCode(error) !== undefined
   && (error as StoryOSProtocolError).status !== 429;
@@ -31,12 +33,12 @@ export const refusedByServer = (error: unknown): boolean => commandRefusalCode(e
 /**
  * Sends one entry of the queue of the page (ADR 0164). `key` is its idempotency key and its correlation, so each send of it
  * has the same digest: the Server refuses a key with another digest. After no answer, the same request
- * goes one more time, with the longer time limit, because the Server can drop the work of a stopped request. With `last`,
+ * goes one more time, with the longer time limit, because the Server can drop the work of a stopped request. With "once",
  * it goes one time, with the longer limit.
  */
 export function sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }: { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto },
-  request: TreeRequest, key: string, last = false): Promise<TreeResponse> {
-  let limit = last ? DECISION_RETRY_LIMIT_MS : DECISION_SEND_LIMIT_MS;
+  request: TreeRequest, key: string, tries: SendTries = "twice"): Promise<TreeResponse> {
+  let limit = tries === "once" ? DECISION_RETRY_LIMIT_MS : DECISION_SEND_LIMIT_MS;
   const send = <Request extends { command_schema: string }, Response>(name: string,
     operation: { method: string; routeTemplate: string },
     command: Pick<OwnedCommand<Request, Response>, "request" | "digest" | "send">): Promise<Response> => sendOwnedCommand({
@@ -45,7 +47,7 @@ export function sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }: { baseUrl: s
     fetchImpl: (input, init) => limitedFetch(fetchImpl, limit, () => {})(input, init),
     flights: new Map([[key, { idempotencyKey: key, correlationId: key }]]),
     identity: key,
-    endsCommand: (error) => last || refusedByServer(error),
+    endsCommand: (error) => tries === "once" || refusedByServer(error),
     beforeRetry: (error, flight) => {
       limit = DECISION_RETRY_LIMIT_MS;
       return waitAfterRateLimit(error, flight);

@@ -5,7 +5,7 @@ import { Menu, placeOf, type MenuOpening, type MenuRow } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { givesKeyToComposition } from "./composing.ts";
 import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveUpSymbol, RenameSymbol } from "./ui-symbols.tsx";
-import type { ActFailure } from "./author-queue.ts";
+import type { ActFailure, SentRequest } from "./author-queue.ts";
 import type { AuthorAct } from "./tree-acts.ts";
 import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 
@@ -77,31 +77,33 @@ export function TreeItemActions({
   };
   const [pendingRemoval, setPendingRemoval] = useState(false);
   // A failed rename gives the typed text back to the form (ADR 0123).
-  const [failure, setFailure] = useState<{ sentence: string; title?: string; focus: boolean }>();
+  const [failure, setFailure] = useState<{ sentence: string; title?: string; focus: boolean; lost?: SentRequest | undefined }>();
   // The last act of each kind. A later one that ends with no sentence makes the sentence of an earlier one false.
   const last = useRef<{ rename?: object; move?: object }>({});
   const closeForm = () => { setFailure(undefined); setEditing(false); setMenu(undefined); };
-  const failRename = (sentence: string, typed: string) => {
-    setFailure({ sentence, title: typed, focus: focusIsFree() });
-    setEditing(true);
-  };
-  const send = (act: Extract<AuthorAct, { kind: "rename" | "move" }>, fail: (sentence: string) => void) => {
+  const send = (act: Extract<AuthorAct, { kind: "rename" | "move" }>, typed?: string) => {
     const own = {};
+    // An Enter with the same title sends the same request again, so the page gets the Author Action of a lost answer.
+    const lost = act.kind === "rename" && failure?.title?.trim() === act.after ? failure.lost : undefined;
     if (changes.add(act, (end) => {
       if (end.kind === "applied") onUpdated();
-      else if (last.current[act.kind] === own) fail(failureSentence(act.kind, text.noun, end.kind));
-    })) last.current[act.kind] = own;
+      else if (last.current[act.kind] === own) {
+        setFailure({ sentence: failureSentence(act.kind, text.noun, end.kind), focus: focusIsFree(), lost: end.lost,
+          ...typed === undefined ? {} : { title: typed } });
+        if (typed !== undefined) setEditing(true);
+      }
+    }, lost)) last.current[act.kind] = own;
   };
   const submitTitle = (typed: string) => {
     const after = typed.trim();
     if (!after || changes.refuses()) return;
     closeForm();
-    send({ kind: "rename", item: kind, target: itemId, before: title, after }, (sentence) => { failRename(sentence, typed); });
+    send({ kind: "rename", item: kind, target: itemId, before: title, after }, typed);
   };
   const move = (side: "before" | "after", of: string) => {
     if (changes.refuses()) return;
     closeForm();
-    send({ kind: "move", item: kind, target: itemId, side, of }, (sentence) => { setFailure({ sentence, focus: focusIsFree() }); });
+    send({ kind: "move", item: kind, target: itemId, side, of });
   };
   const content = <>
     {editing ? (

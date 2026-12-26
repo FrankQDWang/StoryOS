@@ -2,13 +2,11 @@ import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef
 import { flushSync } from "react-dom";
 
 import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { ActEnd, SentRequest } from "./author-queue.ts";
 import type { ControlledProjectState } from "./editor-types.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { HeldPresses } from "./held-presses.ts";
 import type { HistoryControls } from "./manuscript-more.tsx";
 import { fieldsOf } from "./project-fields.ts";
-import type { AuthorAct } from "./tree-acts.ts";
 import type { TreeChanges } from "./tree-change.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
@@ -139,16 +137,12 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     controls,
     /** The changes of the tree. During an Undo the view takes none, held or sent. */
     changes: { ...changes, refuses, waits: () => refuses() || changes.waits(),
-      add: (act: AuthorAct, ended: (end: ActEnd) => void, lost?: SentRequest) => {
-        if (refuses()) return false;
+      add: (...press: Parameters<TreeChanges["add"]>) => {
+        if (refuses() || !changes.add(...press)) return false;
         setSentence(undefined);
         // A press that waits goes before a later command, and the page has no tree for that command.
         waiting.end();
-        return changes.add(act, (end) => {
-          // The Server refused the command, so a press that waited for it has nothing to take back.
-          if (end.kind !== "applied") waiting.end(act.kind === "delete" ? "told" : undefined);
-          ended(end);
-        }, lost);
+        return true;
       } },
   };
 }

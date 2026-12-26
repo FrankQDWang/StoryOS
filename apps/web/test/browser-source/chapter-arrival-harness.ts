@@ -13,6 +13,7 @@ import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
+import updateVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-volume.json";
 import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -833,6 +834,17 @@ export function arrivalServer() {
       return jsonResponse({ ...createVolumeFixture, receipt: { ...createVolumeFixture.receipt, author_action_sequence },
         effect: { ...createVolumeFixture.effect, volume_id: created.id, title, order: String(server.laterVolumes.length + 1),
           tree_revision: String(treeRevision) } });
+    }
+    if (name === `PATCH ${P}/volumes/${VOLUME}` && server.undoEdits) {
+      const { title, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
+        update_volume_input: { title: string; expected_tree_revision: string } }).update_volume_input;
+      if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
+      const prior = server.volumeTitle;
+      const author_action_sequence = treeAction(() => { server.volumeTitle = prior; });
+      server.volumeTitle = title;
+      treeRevision += 1;
+      return jsonResponse({ ...updateVolumeFixture, receipt: { ...updateVolumeFixture.receipt, author_action_sequence },
+        effect: { ...updateVolumeFixture.effect, volume_id: VOLUME, title, order: "1", tree_revision: String(treeRevision) } });
     }
     const deleted = Object.keys(texts).find((id) => name === `DELETE ${P}/chapters/${id}`);
     if (deleted !== undefined && server.deleteChapter) {

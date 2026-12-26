@@ -35,6 +35,7 @@ interface Kind<Act> {
   /** True when the act was made on the result of `earlier`, so that it ends when `earlier` fails. */
   needs(act: Act, earlier: AuthorAct): boolean;
   request(tree: Tree, act: Act): TreeRequest;
+  /** The state after the act. The state is from before the effect. */
   land(tree: Tree, act: Act, effect: TreeEffect): Tree;
 }
 
@@ -114,8 +115,7 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     needs: never,
     request: (tree, { volumeId, placement, title }) => ({ ...base(tree), kind: "create-chapter", volumeId, placement, title }),
     land: (tree, { volumeId, placement, title }, effect) => landed({ ...tree, volumes: tree.volumes.map((volume) => {
-      if (volume.volume_id !== volumeId || !("chapter_id" in effect)
-        || volume.chapters.some((chapter) => chapter.chapter_id === effect.chapter_id)) return volume;
+      if (volume.volume_id !== volumeId || !("chapter_id" in effect)) return volume;
       const chapters = [...volume.chapters];
       chapters.splice(placeOf(chapters.map((chapter) => chapter.chapter_id), placement), 0,
         { chapter_id: effect.chapter_id, title, order: "" });
@@ -128,8 +128,8 @@ const KINDS: { [Name in AuthorAct["kind"]]: Kind<Extract<AuthorAct, { kind: Name
     fits: () => true,
     needs: never,
     request: (tree, { title }) => ({ ...base(tree), kind: "create-volume", title }),
-    land: (tree, { title }, effect) => landed(!("volume_id" in effect) || rowOf(tree, { item: "volume", target: effect.volume_id }) !== undefined
-      ? tree : { ...tree, volumes: numbered([...tree.volumes, { volume_id: effect.volume_id, title, order: "", chapters: [] }]) }, effect),
+    land: (tree, { title }, effect) => landed(!("volume_id" in effect) ? tree
+      : { ...tree, volumes: numbered([...tree.volumes, { volume_id: effect.volume_id, title, order: "", chapters: [] }]) }, effect),
   },
 };
 export const kindOf = (act: AuthorAct): Kind<AuthorAct> => KINDS[act.kind];

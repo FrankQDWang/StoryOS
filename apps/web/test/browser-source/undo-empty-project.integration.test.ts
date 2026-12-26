@@ -462,7 +462,11 @@ it.each([["a Barrier", "barrier"], ["a late save or a rejection of another tab",
   await workspace.reload();
   await key();
   await shows({ sentence: "无法继续撤销：更早的操作不能撤销。" });
-  // The next command of the tree ends the sentence.
+  // A rename to the same name is no command. The next command of the tree ends the sentence.
+  await click(`[data-create-chapter-menu="${VOLUME}"]`);
+  await click('[data-menu-row="rename"]');
+  await userEvent.keyboard("{Enter}");
+  await shows({ sentence: "无法继续撤销：更早的操作不能撤销。" });
   await rests();
   workspace.server.hold(VOLUMES);
   await createVolume("Later");
