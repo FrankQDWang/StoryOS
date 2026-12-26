@@ -96,35 +96,48 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     tell();
     return true;
   };
-  /** Ends `head`, and after a failure also each entry that needs it. */
-  const end = (head: QueueEntry, result: ActEnd, confirmed = state.confirmed) => {
-    const leaves = state.entries.filter((entry) => entry === head
-      || result.kind !== "applied" && entry.needs.includes(head.key));
-    state = { confirmed, entries: state.entries.filter((entry) => !leaves.includes(entry)) };
-    for (const { key } of leaves) {
-      ends.get(key)!(result);
+  const has = (tree: Tree, act: AuthorAct) => KINDS[act.kind].apply(tree, act) === tree;
+  /**
+   * Ends `head` on the state `confirmed`. After a failure, each entry that needs it ends too. A later entry that does not
+   * fit the new state ends before the page shows that state, because its `apply` would show what the author did not make.
+   */
+  const end = (head: QueueEntry, result: ActEnd, confirmed: Tree) => {
+    const results = new Map([[head.key, result]]);
+    let shown = confirmed;
+    for (const entry of state.entries.filter((each) => each !== head)) {
+      const failed = result.kind !== "applied" && entry.needs.includes(head.key);
+      if (failed) results.set(entry.key, result);
+      else if (!has(shown, entry) && !KINDS[entry.kind].fits(shown, entry)) results.set(entry.key, { kind: "conflicted" });
+      else shown = KINDS[entry.kind].apply(shown, entry);
+    }
+    state = { confirmed, entries: state.entries.filter(({ key }) => !results.has(key)) };
+    for (const [key, each] of results) {
+      ends.get(key)!(each);
       ends.delete(key);
     }
     tell();
   };
-  const readAgain = async (projectId: string) => {
+  /** The state of a tree read that starts now. After a failed read the page keeps its tree. */
+  const readAgain = async (projectId: string): Promise<Tree> => {
     const { sequence, tree } = read(projectId);
-    // After a failed read the page keeps its tree.
-    await tree.then((now) => { take(sequence, now); }, () => {});
+    const now = await tree.catch(() => undefined);
+    if (now === undefined || sequence <= taken) return state.confirmed!;
+    taken = sequence;
+    return now;
   };
-  const has = (act: AuthorAct) => KINDS[act.kind].apply(state.confirmed!, act) === state.confirmed;
 
   const settle = async (entry: QueueEntry) => {
     const kind = KINDS[entry.kind];
-    if (has(entry)) return end(entry, { kind: "applied", action: null });
-    if (!kind.fits(state.confirmed!, entry)) return end(entry, { kind: "conflicted" });
-    const sent = kind.request(state.confirmed!, entry);
+    const confirmed = state.confirmed!;
+    if (has(confirmed, entry)) return end(entry, { kind: "applied", action: null }, confirmed);
+    if (!kind.fits(confirmed, entry)) return end(entry, { kind: "conflicted" }, confirmed);
+    const sent = kind.request(confirmed, entry);
     const head = { ...entry, sent };
     state = { ...state, entries: state.entries.map((each) => each === entry ? head : each) };
     let failure: ActFailure;
     try {
       const { effect, receipt } = await send(sent, head.key);
-      if (effect.kind === "no_effect") return end(head, { kind: "applied", action: null });
+      if (effect.kind === "no_effect") return end(head, { kind: "applied", action: null }, state.confirmed!);
       if (effect.kind === "authoritative_applied") {
         taken = Math.max(taken, started());
         return end(head, { kind: "applied", action: receipt.author_action_sequence }, kind.land(state.confirmed!, effect));
@@ -133,9 +146,9 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     } catch (error) {
       failure = historicalAcknowledgementUnavailable(error) ? "historical" : "unconfirmed";
     }
-    // The read tells the result of an act with no answer, and gives the state for the next act.
-    await readAgain(sent.projectId);
-    end(head, has(head) ? { kind: "applied", action: null } : { kind: failure });
+    const now = await readAgain(sent.projectId);
+    // An act that the read shows as done leaves with no sentence.
+    end(head, has(now, head) ? { kind: "applied", action: null } : { kind: failure }, now);
   };
   const run = async () => {
     if (runs) return;

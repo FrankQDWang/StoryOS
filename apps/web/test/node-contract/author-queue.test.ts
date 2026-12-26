@@ -10,11 +10,12 @@ import { type ChapterUpdate, sendQueuedChapterUpdate } from "../../src/update-ch
 
 // The queue of the acts of the author (ADR 0164): each state of an entry against each answer of the Server.
 
-type Titles = { a: string; b: string };
-const tree = ({ a, b }: Titles, revision: string): GetManuscriptTreeResponse => ({
+type Titles = { a: string; b: string; c?: string };
+const tree = ({ a, b, c }: Titles, revision: string): GetManuscriptTreeResponse => ({
   ...treeFixture, snapshot: { ...treeFixture.snapshot, snapshot_kind: "canonical" }, tree_revision: revision,
   volumes: [{ volume_id: "V", title: "V", order: "1", chapters: [
-    { chapter_id: "a", title: a, order: "1" }, { chapter_id: "b", title: b, order: "2" }] }],
+    { chapter_id: "a", title: a, order: "1" }, { chapter_id: "b", title: b, order: "2" },
+    ...(c === undefined ? [] : [{ chapter_id: "c", title: c, order: "3" }])] }],
 });
 const titles = (shown: GetManuscriptTreeResponse) => shown.volumes[0]!.chapters.map((chapter) => chapter.title).join(" ");
 const problem = (status: number, code: string) => Object.assign(new StoryOSProtocolError(), { code: "command_http_error",
@@ -131,6 +132,25 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     look();
     expect(moments).toEqual([["AA B", 0, [false, false, false]], ["AA B", 1, [true, false, false]],
       ["AA B", 2, [true, false]], ["AA B", 3, [true]], ["AA B", 3, []]]);
+  });
+
+  it("ends an entry that does not fit at the read after a refusal, before the entry in front of it goes", async () => {
+    const at = page({ answers: ["refused"], holds: true });
+    at.queue.landed(1, tree({ a: "a", b: "b", c: "c" }, "3"));
+    at.rename("a", "a", "A");
+    at.rename("b", "b", "B");
+    at.rename("c", "c", "C");
+    // Another browser renames the third target. The read after the refusal shows it.
+    at.change({ c: "X" });
+    const shown = new Set<string>();
+    at.queue.subscribe(() => { shown.add(at.shown()); });
+    await at.release();
+    await vi.waitUntil(() => at.sent.length === 2);
+    expect({ ends: at.ends, shown: [...shown], sent: at.sent })
+      .toEqual({ ends: { A: "refused", C: "conflicted" }, shown: ["a B X"], sent: GOES_AT(4) });
+    await at.release();
+    await at.rest();
+    expect(at.shown()).toBe("a B X");
   });
 
   it("adds nothing for a title that shows already", async () => {
