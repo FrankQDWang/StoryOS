@@ -25,6 +25,10 @@ export const REVISION = "018f0000-0000-7001-8000-000000000004";
 export const SESSION = "018f0000-0000-7001-8000-000000000021";
 export const EDITOR_SNAPSHOT = "018f0000-0000-7001-8000-000000000022";
 export const BLOCK = "018f0000-0000-7001-8000-0000000000b1";
+/** A search of a Run with no known result. */
+export const UNKNOWN_CALL = { call: { kind: "search", outcome: "unknown", query: "harbour log of 1890" },
+  decision_id: "018f0000-0000-7001-8000-000000000d0a", late_result: false,
+  tool_call_id: "018f0000-0000-7001-8000-000000000d09" };
 
 /** A Revision of one paragraph. `firstLine` is its first line, which the Server keeps at each edit of its text. */
 export function chapterRevision(revisionId: string, body: string, blockId = BLOCK, firstLine?: FirstLine) {

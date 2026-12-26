@@ -10,7 +10,6 @@ import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { RELEASE_1_OPERATIONS } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
@@ -79,7 +78,6 @@ async function openPanel(current: object = answered(SECOND, "Second answer."),
   // Each request of the panel, by its method and its path, in its order.
   const asked: string[] = [];
   const bodies: Record<string, unknown>[] = [];
-  const sourceReads: string[] = [];
   const serve = (name: string, ...answers: (Answer | object)[]) => queues.set(name, [...queues.get(name) ?? [],
     ...answers.map((answer) => typeof answer === "function" ? answer as Answer : () => jsonResponse(answer))]);
   /** Holds the next answer of `name` until the test gives it. */
@@ -96,15 +94,7 @@ async function openPanel(current: object = answered(SECOND, "Second answer."),
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const name = `${init?.method ?? "GET"} ${url.pathname}${url.search}`;
-    // The current turn of a settled Run reads its research sources one time; these Runs have none.
-    const sources = [EARLIER, FIRST, SECOND, LATER, NEWEST, NEW, BRANCH_RUN].find((runId) =>
-      name === `GET ${P}/agent-runs/${runId}/research-sources`);
     asked.push(name);
-    if (sources !== undefined && !sourceReads.includes(sources)) {
-      sourceReads.push(sources);
-      return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: sources, snapshots: [], gaps: [],
-        unknown_calls: [] });
-    }
     const answer = queues.get(name)?.shift();
     if (answer === undefined) {
       unexpected.push(name);

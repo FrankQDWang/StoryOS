@@ -35,7 +35,7 @@ ROUTINE_COMMANDS = {
     "admitted", "replayed", "authoritative_applied", "proposal_revised",
     "proposal_closure_changed", "proposal_operations_resolved", "no_effect",
     "already_cancelled", "already_current", "already_deleted", "already_paused", "already_removed",
-    "closure_not_open", "steering_retained", "terminal_supersession", "unsupported_cause",
+    "closure_not_open", "steering_retained", "terminal_supersession",
     "unchanged", "availability_unchanged", "content_unchanged", "text_unchanged", "title_unchanged",
 }
 

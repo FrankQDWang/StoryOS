@@ -25,7 +25,6 @@ pub(crate) mod command_sequence_agent_run;
 pub(crate) mod command_sequence_background_run;
 pub(crate) mod command_sequence_damaged_evidence;
 pub(crate) mod command_sequence_memory_entry;
-pub(crate) mod command_sequence_producer_withdrawal_undo;
 pub(crate) mod command_sequence_project_session;
 pub(crate) mod command_sequence_proposal_decision;
 pub(crate) mod command_sequence_proposal_undo_chain;

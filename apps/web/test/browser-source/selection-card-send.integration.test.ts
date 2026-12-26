@@ -8,7 +8,6 @@ import conversationFixture from "../../../../generated/golden-wire/storyos-publi
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import type { AssistantRequestRecord } from "../../src/assistant-request-record.ts";
@@ -103,9 +102,6 @@ async function openPanel({ active = false, steer: firstSteer = "retained", later
         decision: { kind: "absent" }, results: [], unknown_create_successor: { kind: "absent" } }] });
     if (request === `GET ${PREFIX}/agent-runs/${OTHER_RUN}`) return jsonResponse({ ...agentRunFixture,
       project_scope: scope, run_id: OTHER_RUN, conversation_id: OTHER, status: "completed", decision: { kind: "absent" } });
-    const run = [RUN, NEXT_RUN, OTHER_RUN].find((id) => request === `GET ${PREFIX}/agent-runs/${id}/research-sources`);
-    if (run !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: run, snapshots: [],
-      gaps: [], unknown_calls: [] });
     if (request === `GET ${PREFIX}/agent-runs/${RUN}` && heldRead !== undefined && settled) {
       const first = heldRead;
       heldRead = undefined;

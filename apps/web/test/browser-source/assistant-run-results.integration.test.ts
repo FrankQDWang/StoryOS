@@ -109,7 +109,6 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
     const run = runs.find(item => path.endsWith(`/agent-runs/${item.run_id}`));
     if (run !== undefined && run.run_id === held?.runId) await held.released;
     if (run !== undefined) return jsonResponse(run);
-    if (path.endsWith("/research-sources")) return jsonResponse({ code: "resource_unavailable" }, 404);
     if (path.endsWith(`/research-artifacts/${ARTIFACT}`)) return jsonResponse({ ...artifactFixture, project_scope: scope });
     unexpected.push(`${method} ${path}`);
     throw new Error(`Unexpected request ${path}`);

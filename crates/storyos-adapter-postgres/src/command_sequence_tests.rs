@@ -82,9 +82,6 @@ mod rejection_undo;
 #[path = "command_sequence_tests/rejection_undo_base_tests.rs"]
 mod rejection_undo_base;
 
-#[path = "command_sequence_tests/producer_withdrawal_undo_tests.rs"]
-mod producer_withdrawal_undo;
-
 #[path = "command_sequence_tests/author_edit_tests.rs"]
 mod author_edit;
 

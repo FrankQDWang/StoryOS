@@ -117,7 +117,7 @@ const REASONS: Record<Route, Record<string, readonly string[]>> = {
     "not_eligible", "operation_not_pending", "duplicate_identities", "missing_required_dependencies",
     "incomplete_bundle_closure"] },
   withdrawals: { conflicted: ["changed_head"], refused: ["wrong_scope", "wrong_admission", "stale_proposal_revision"],
-    no_effect: ["unsupported_cause", "terminal_supersession", "closure_not_open"] },
+    no_effect: ["terminal_supersession", "closure_not_open"] },
 };
 const AUTHOR_EDIT = RELEASE_1_OPERATIONS.applyAuthorEdit;
 /** The Validation Receipt of the Proposal Revision `revisionId` that an Author Edit or another source made. */

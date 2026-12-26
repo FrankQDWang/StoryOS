@@ -175,7 +175,7 @@ impl SettlementProfile for Structural {
                         .resulting_manuscript_tree_revision,
                     resulting_revision_id: authority.resulting_revision_id.clone(),
                 }),
-                None => StructureAuthorityEvidence::BeforeAuthorityHistoryFloor,
+                None => StructureAuthorityEvidence::Absent,
             },
         })
     }

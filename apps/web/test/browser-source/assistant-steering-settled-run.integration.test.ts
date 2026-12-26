@@ -5,7 +5,6 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
@@ -73,8 +72,6 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     const request = `${init?.method ?? "GET"} ${path}`;
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (request === `GET ${PREFIX}/agent-runs/${RUN}/research-sources`) return jsonResponse({ ...sourcesFixture,
-      project_scope: scope, run_id: RUN, snapshots: [], gaps: [], unknown_calls: [] });
     if (request === `POST ${PREFIX}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
     if (request === `GET ${PREFIX}/manuscript/tree` && holdTree && steered()) return new Promise<Response>(() => {});
     if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
@@ -106,7 +103,8 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
       if (interruption === "edit-before-reply") await edited;
       if (steering === "unknown") throw new TypeError("Failed to fetch");
       if (steering === "refused") return jsonResponse({ code: "project_command_refused" }, 403);
-      return jsonResponse({ ...steerFixture, project_scope: scope, receipt: { ...steerFixture.receipt, project_scope: scope },
+      return jsonResponse({ ...steerFixture, project_scope: scope,
+        receipt: { ...steerFixture.receipt, project_scope: scope, result: "conflicted" },
         effect: { kind: "conflicted", reason: "terminal_run" } });
     }
     if (held === "create") return new Promise<Response>(() => {});

@@ -414,7 +414,6 @@ async fn a_cut_after_the_commit_resolves_through_the_outcome_query_and_keeps_the
     for table in [
         "project_activity_events",
         "author_action_entries",
-        "author_command_admission_outcome_unknown_observations",
         "author_command_admission_reconfirmations",
         "author_command_admission_settlements",
         "domain_receipts",

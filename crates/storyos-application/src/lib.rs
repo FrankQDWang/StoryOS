@@ -259,9 +259,7 @@ pub use reject_proposal_operations::{
     ProposalOperationsRejected, RejectProposalOperationsInput, RejectProposalOperationsSettlement,
     RejectionNote,
 };
-pub use research_source::{
-    ResearchArtifactReadStore, ResearchSourceReadStore, ResearchSourceText, ResearchSources,
-};
+pub use research_source::ResearchArtifactReadStore;
 pub use run_timeline::{
     CallPlace, PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, RunTimelineItem,
     run_timeline,
@@ -289,8 +287,7 @@ pub use update_project_instruction::{
     UpdateProjectInstructionInput, UpdateProjectInstructionSettlement,
 };
 pub use withdraw_proposal::{
-    CurrentProducerWithdrawal, CurrentProducerWithdrawalSettlement, ProposalWithdrawn,
-    WithdrawProposalInput, WithdrawProposalSettlement, WithdrawalNote,
+    ProposalWithdrawn, WithdrawProposalInput, WithdrawProposalSettlement, WithdrawalNote,
 };
 
 pub use editor_session::{

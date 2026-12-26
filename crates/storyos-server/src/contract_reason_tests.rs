@@ -285,10 +285,6 @@ fn every_withdrawal_reason_maps_to_its_public_reason() {
     ]);
     assert_maps(vec![
         (
-            WithdrawProposalNoEffect::UnsupportedCause,
-            contracts::WithdrawProposalNoEffectReason::UnsupportedCause,
-        ),
-        (
             WithdrawProposalNoEffect::TerminalSupersession,
             contracts::WithdrawProposalNoEffectReason::TerminalSupersession,
         ),

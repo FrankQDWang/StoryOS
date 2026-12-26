@@ -60,13 +60,11 @@
   },
   "functions": [
     "delete_project()",
-    "ensure_authority_history_floor()",
     "keep_undo_acceptance_receipt_immutable()",
     "normalize_acceptance_receipt_selection()",
     "notify_storyos_run()",
     "notify_storyos_work()",
     "pass_recovery_visibility_proof(p_recovery_copy_id uuid, p_restore_proof_id uuid, p_visibility_proof_id uuid, p_isolated_target_identity text, p_chain_sha256 text, p_required_wal_member text, p_recovery_target_lsn text, p_method text, p_catalog_identity text)",
-    "prepare_author_command_outcome_unknown_observation()",
     "record_agent_run_end()",
     "reject_receipt_after_reconfirmation()",
     "reject_reconfirmation_after_receipt()",
@@ -906,112 +904,6 @@
       },
       "triggers": {}
     },
-    "author_command_admission_outcome_unknown_observations": {
-      "columns": {
-        "author_command_admission_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "canonical_command_digest": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "command_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "command_kind": {
-          "default": null,
-          "nullable": false,
-          "type": "storyos.command_kind"
-        },
-        "idempotency_key": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "last_provable_boundary": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "observation_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "observation_sequence": {
-          "default": null,
-          "nullable": false,
-          "type": "numeric(20,0)"
-        },
-        "observed_at": {
-          "default": "clock_timestamp()",
-          "nullable": false,
-          "type": "timestamp with time zone"
-        },
-        "owner_user_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "project_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "reason": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "reconciliation_required": {
-          "default": "true",
-          "nullable": false,
-          "type": "boolean"
-        }
-      },
-      "constraints": {
-        "author_command_admission_outc_owner_user_id_project_id_aut_fkey": "FOREIGN KEY (owner_user_id, project_id, author_command_admission_id, command_id, command_kind, canonical_command_digest, idempotency_key) REFERENCES storyos.author_command_admissions(owner_user_id, project_id, author_command_admission_id, command_id, command_kind, canonical_command_digest, idempotency_key) MATCH FULL",
-        "author_command_admission_outc_owner_user_id_project_id_auth_key": "UNIQUE (owner_user_id, project_id, author_command_admission_id, observation_sequence)",
-        "author_command_admission_outcome__reconciliation_required_check": "CHECK (reconciliation_required)",
-        "author_command_admission_outcome_u_last_provable_boundary_check": "CHECK ((last_provable_boundary = 'admission_committed'::text))",
-        "author_command_admission_outcome_unk_observation_sequence_check": "CHECK (((observation_sequence >= (1)::numeric) AND (observation_sequence <= '18446744073709551615'::numeric)))",
-        "author_command_admission_outcome_unknown_observati_reason_check": "CHECK ((reason = 'acknowledgement_missing'::text))",
-        "author_command_admission_outcome_unknown_observations_pkey": "PRIMARY KEY (owner_user_id, project_id, observation_id)"
-      },
-      "indexes": {
-        "author_command_admission_outc_owner_user_id_project_id_auth_key": "CREATE UNIQUE INDEX author_command_admission_outc_owner_user_id_project_id_auth_key ON storyos.author_command_admission_outcome_unknown_observations USING btree (owner_user_id, project_id, author_command_admission_id, observation_sequence)",
-        "author_command_admission_outcome_unknown_observations_pkey": "CREATE UNIQUE INDEX author_command_admission_outcome_unknown_observations_pkey ON storyos.author_command_admission_outcome_unknown_observations USING btree (owner_user_id, project_id, observation_id)",
-        "author_command_outcome_unknown_admission_fk_idx": "CREATE INDEX author_command_outcome_unknown_admission_fk_idx ON storyos.author_command_admission_outcome_unknown_observations USING btree (owner_user_id, project_id, author_command_admission_id, command_id, command_kind, canonical_command_digest, idempotency_key)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "author_command_outcome_unknown_exact_scope": {
-          "command": "ALL",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "((owner_user_id = (current_setting('storyos.owner_user_id'::text))::uuid) AND (project_id = (current_setting('storyos.project_id'::text))::uuid))",
-          "with_check": "((owner_user_id = (current_setting('storyos.owner_user_id'::text))::uuid) AND (project_id = (current_setting('storyos.project_id'::text))::uuid))"
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=ar/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {
-        "author_command_outcome_unknown_prepare": "CREATE TRIGGER author_command_outcome_unknown_prepare BEFORE INSERT ON storyos.author_command_admission_outcome_unknown_observations FOR EACH ROW EXECUTE FUNCTION storyos.prepare_author_command_outcome_unknown_observation()"
-      }
-    },
     "author_command_admission_reconfirmations": {
       "columns": {
         "author_command_admission_id": {
@@ -1749,61 +1641,6 @@
           ],
           "using": "((owner_user_id = (NULLIF(current_setting('storyos.owner_user_id'::text, true), ''::text))::uuid) AND (project_id = (NULLIF(current_setting('storyos.project_id'::text, true), ''::text))::uuid))",
           "with_check": "((owner_user_id = (NULLIF(current_setting('storyos.owner_user_id'::text, true), ''::text))::uuid) AND (project_id = (NULLIF(current_setting('storyos.project_id'::text, true), ''::text))::uuid))"
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=ar/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {}
-    },
-    "authority_history_floors": {
-      "columns": {
-        "floor_activity_position": {
-          "default": null,
-          "nullable": false,
-          "type": "numeric(20,0)"
-        },
-        "owner_user_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "project_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "snapshot_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        }
-      },
-      "constraints": {
-        "authority_history_floors_floor_activity_position_check": "CHECK (((floor_activity_position >= (0)::numeric) AND (floor_activity_position <= '18446744073709551615'::numeric)))",
-        "authority_history_floors_pkey": "PRIMARY KEY (owner_user_id, project_id)",
-        "authority_history_floors_project_fk": "FOREIGN KEY (owner_user_id, project_id) REFERENCES storyos.projects(owner_user_id, project_id) MATCH FULL",
-        "authority_history_floors_snapshot_fk": "FOREIGN KEY (owner_user_id, project_id, snapshot_id) REFERENCES storyos.project_snapshots(owner_user_id, project_id, snapshot_id) MATCH FULL"
-      },
-      "indexes": {
-        "authority_history_floors_pkey": "CREATE UNIQUE INDEX authority_history_floors_pkey ON storyos.authority_history_floors USING btree (owner_user_id, project_id)",
-        "authority_history_floors_snapshot_fk_idx": "CREATE INDEX authority_history_floors_snapshot_fk_idx ON storyos.authority_history_floors USING btree (owner_user_id, project_id, snapshot_id)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "authority_history_floors_exact_scope": {
-          "command": "ALL",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "((owner_user_id = (current_setting('storyos.owner_user_id'::text))::uuid) AND (project_id = (current_setting('storyos.project_id'::text))::uuid))",
-          "with_check": "((owner_user_id = (current_setting('storyos.owner_user_id'::text))::uuid) AND (project_id = (current_setting('storyos.project_id'::text))::uuid))"
         }
       },
       "privileges": [
@@ -6323,9 +6160,7 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {
-        "project_snapshots_authority_history_floor": "CREATE TRIGGER project_snapshots_authority_history_floor AFTER INSERT ON storyos.project_snapshots FOR EACH ROW EXECUTE FUNCTION storyos.ensure_authority_history_floor()"
-      }
+      "triggers": {}
     },
     "projects": {
       "columns": {
@@ -6407,59 +6242,6 @@
           ],
           "using": "((current_setting('storyos.scope_mode'::text, true) = 'user'::text) AND (owner_user_id = storyos.uuid_setting('storyos.user_id'::text)) AND (storyos.uuid_setting('storyos.project_id'::text) IS NULL) AND (storyos.uuid_setting('storyos.owner_user_id'::text) IS NULL))",
           "with_check": null
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=arw/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {}
-    },
-    "proposal_generation_heads": {
-      "columns": {
-        "generation_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "owner_user_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "project_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "proposal_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        }
-      },
-      "constraints": {
-        "proposal_generation_heads_owner_user_id_project_id_generat_fkey": "FOREIGN KEY (owner_user_id, project_id, generation_id) REFERENCES storyos.proposal_generations(owner_user_id, project_id, generation_id) MATCH FULL",
-        "proposal_generation_heads_owner_user_id_project_id_proposa_fkey": "FOREIGN KEY (owner_user_id, project_id, proposal_id) REFERENCES storyos.proposals(owner_user_id, project_id, proposal_id) MATCH FULL",
-        "proposal_generation_heads_pkey": "PRIMARY KEY (owner_user_id, project_id, proposal_id)"
-      },
-      "indexes": {
-        "proposal_generation_heads_pkey": "CREATE UNIQUE INDEX proposal_generation_heads_pkey ON storyos.proposal_generation_heads USING btree (owner_user_id, project_id, proposal_id)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "proposal_generation_heads_exact_scope": {
-          "command": "ALL",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "((owner_user_id = (NULLIF(current_setting('storyos.owner_user_id'::text, true), ''::text))::uuid) AND (project_id = (NULLIF(current_setting('storyos.project_id'::text, true), ''::text))::uuid))",
-          "with_check": "((owner_user_id = (NULLIF(current_setting('storyos.owner_user_id'::text, true), ''::text))::uuid) AND (project_id = (NULLIF(current_setting('storyos.project_id'::text, true), ''::text))::uuid))"
         }
       },
       "privileges": [
@@ -6593,120 +6375,6 @@
       "triggers": {
         "proposal_heads_storyos_run": "CREATE TRIGGER proposal_heads_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.proposal_heads FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
       }
-    },
-    "proposal_operation_reopenings": {
-      "columns": {
-        "author_action_sequence": {
-          "default": null,
-          "nullable": false,
-          "type": "numeric(20,0)"
-        },
-        "operation_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "owner_user_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "preserved_closure": {
-          "default": null,
-          "nullable": true,
-          "type": "text"
-        },
-        "preserved_generation": {
-          "default": null,
-          "nullable": true,
-          "type": "text"
-        },
-        "prior_resolution": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "project_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "proposal_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "rejection_event_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "reopen_event_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "reopen_receipt_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "resulting_proposal_revision_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "resulting_resolution": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "source_proposal_revision_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        }
-      },
-      "constraints": {
-        "proposal_operation_reopening_owner_user_id_project_id_pro_fkey1": "FOREIGN KEY (owner_user_id, project_id, proposal_id, source_proposal_revision_id) REFERENCES storyos.proposal_revisions(owner_user_id, project_id, proposal_id, revision_id) MATCH FULL",
-        "proposal_operation_reopening_owner_user_id_project_id_pro_fkey2": "FOREIGN KEY (owner_user_id, project_id, proposal_id, resulting_proposal_revision_id) REFERENCES storyos.proposal_revisions(owner_user_id, project_id, proposal_id, revision_id) MATCH FULL",
-        "proposal_operation_reopenings_author_action_sequence_check": "CHECK (((author_action_sequence >= (1)::numeric) AND (author_action_sequence <= '18446744073709551615'::numeric)))",
-        "proposal_operation_reopenings_check": "CHECK ((((preserved_generation IS NULL) AND (preserved_closure IS NULL)) OR ((preserved_generation IS NOT NULL) AND (preserved_closure IS NOT NULL) AND (preserved_generation = ANY (ARRAY['ready'::text])) AND (preserved_closure = ANY (ARRAY['open'::text, 'withdrawn'::text, 'superseded'::text])))))",
-        "proposal_operation_reopenings_owner_user_id_project_id_pro_fkey": "FOREIGN KEY (owner_user_id, project_id, proposal_id, operation_id) REFERENCES storyos.proposal_operations(owner_user_id, project_id, proposal_id, operation_id) MATCH FULL",
-        "proposal_operation_reopenings_owner_user_id_project_id_rej_fkey": "FOREIGN KEY (owner_user_id, project_id, rejection_event_id) REFERENCES storyos.proposal_operation_resolutions(owner_user_id, project_id, resolution_event_id) MATCH FULL",
-        "proposal_operation_reopenings_owner_user_id_project_id_reje_key": "UNIQUE (owner_user_id, project_id, rejection_event_id)",
-        "proposal_operation_reopenings_owner_user_id_project_id_reo_fkey": "FOREIGN KEY (owner_user_id, project_id, reopen_receipt_id) REFERENCES storyos.domain_receipts(owner_user_id, project_id, receipt_id) MATCH FULL",
-        "proposal_operation_reopenings_owner_user_id_project_id_reop_key": "UNIQUE (owner_user_id, project_id, reopen_receipt_id, operation_id)",
-        "proposal_operation_reopenings_pkey": "PRIMARY KEY (owner_user_id, project_id, reopen_event_id)",
-        "proposal_operation_reopenings_prior_resolution_check": "CHECK ((prior_resolution = 'rejected'::text))",
-        "proposal_operation_reopenings_resulting_resolution_check": "CHECK ((resulting_resolution = 'pending'::text))"
-      },
-      "indexes": {
-        "proposal_operation_reopenings_owner_user_id_project_id_reje_key": "CREATE UNIQUE INDEX proposal_operation_reopenings_owner_user_id_project_id_reje_key ON storyos.proposal_operation_reopenings USING btree (owner_user_id, project_id, rejection_event_id)",
-        "proposal_operation_reopenings_owner_user_id_project_id_reop_key": "CREATE UNIQUE INDEX proposal_operation_reopenings_owner_user_id_project_id_reop_key ON storyos.proposal_operation_reopenings USING btree (owner_user_id, project_id, reopen_receipt_id, operation_id)",
-        "proposal_operation_reopenings_pkey": "CREATE UNIQUE INDEX proposal_operation_reopenings_pkey ON storyos.proposal_operation_reopenings USING btree (owner_user_id, project_id, reopen_event_id)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "proposal_operation_reopenings_exact_scope": {
-          "command": "ALL",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "((owner_user_id = (NULLIF(current_setting('storyos.owner_user_id'::text, true), ''::text))::uuid) AND (project_id = (NULLIF(current_setting('storyos.project_id'::text, true), ''::text))::uuid))",
-          "with_check": "((owner_user_id = (NULLIF(current_setting('storyos.owner_user_id'::text, true), ''::text))::uuid) AND (project_id = (NULLIF(current_setting('storyos.project_id'::text, true), ''::text))::uuid))"
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=r/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {}
     },
     "proposal_operation_resolutions": {
       "columns": {
@@ -6987,107 +6655,6 @@
       },
       "triggers": {}
     },
-    "proposal_replans": {
-      "columns": {
-        "author_action_sequence": {
-          "default": null,
-          "nullable": false,
-          "type": "numeric(20,0)"
-        },
-        "owner_user_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "preserved_closure": {
-          "default": null,
-          "nullable": true,
-          "type": "text"
-        },
-        "preserved_generation": {
-          "default": null,
-          "nullable": true,
-          "type": "text"
-        },
-        "project_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "proposal_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "replan_event_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "replan_receipt_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "resulting_proposal_revision_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "source_condition_kind": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "source_condition_ref": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "source_proposal_revision_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        }
-      },
-      "constraints": {
-        "proposal_replans_author_action_sequence_check": "CHECK (((author_action_sequence >= (1)::numeric) AND (author_action_sequence <= '18446744073709551615'::numeric)))",
-        "proposal_replans_check": "CHECK ((((preserved_generation IS NULL) AND (preserved_closure IS NULL)) OR ((preserved_generation IS NOT NULL) AND (preserved_closure IS NOT NULL) AND (preserved_generation = ANY (ARRAY['ready'::text])) AND (preserved_closure = ANY (ARRAY['open'::text, 'withdrawn'::text, 'superseded'::text])))))",
-        "proposal_replans_owner_user_id_project_id_proposal_id_resu_fkey": "FOREIGN KEY (owner_user_id, project_id, proposal_id, resulting_proposal_revision_id) REFERENCES storyos.proposal_revisions(owner_user_id, project_id, proposal_id, revision_id) MATCH FULL",
-        "proposal_replans_owner_user_id_project_id_proposal_id_sour_fkey": "FOREIGN KEY (owner_user_id, project_id, proposal_id, source_proposal_revision_id) REFERENCES storyos.proposal_revisions(owner_user_id, project_id, proposal_id, revision_id) MATCH FULL",
-        "proposal_replans_owner_user_id_project_id_replan_receipt_i_fkey": "FOREIGN KEY (owner_user_id, project_id, replan_receipt_id) REFERENCES storyos.domain_receipts(owner_user_id, project_id, receipt_id) MATCH FULL",
-        "proposal_replans_owner_user_id_project_id_replan_receipt_id_key": "UNIQUE (owner_user_id, project_id, replan_receipt_id)",
-        "proposal_replans_owner_user_id_project_id_source_condition__key": "UNIQUE (owner_user_id, project_id, source_condition_ref)",
-        "proposal_replans_pkey": "PRIMARY KEY (owner_user_id, project_id, replan_event_id)",
-        "proposal_replans_source_condition_kind_check": "CHECK ((source_condition_kind = ANY (ARRAY['proposal_conflict'::text, 'proposal_recovery_conflict'::text])))"
-      },
-      "indexes": {
-        "proposal_replans_owner_user_id_project_id_replan_receipt_id_key": "CREATE UNIQUE INDEX proposal_replans_owner_user_id_project_id_replan_receipt_id_key ON storyos.proposal_replans USING btree (owner_user_id, project_id, replan_receipt_id)",
-        "proposal_replans_owner_user_id_project_id_source_condition__key": "CREATE UNIQUE INDEX proposal_replans_owner_user_id_project_id_source_condition__key ON storyos.proposal_replans USING btree (owner_user_id, project_id, source_condition_ref)",
-        "proposal_replans_pkey": "CREATE UNIQUE INDEX proposal_replans_pkey ON storyos.proposal_replans USING btree (owner_user_id, project_id, replan_event_id)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "proposal_replans_exact_scope": {
-          "command": "ALL",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "((owner_user_id = (NULLIF(current_setting('storyos.owner_user_id'::text, true), ''::text))::uuid) AND (project_id = (NULLIF(current_setting('storyos.project_id'::text, true), ''::text))::uuid))",
-          "with_check": "((owner_user_id = (NULLIF(current_setting('storyos.owner_user_id'::text, true), ''::text))::uuid) AND (project_id = (NULLIF(current_setting('storyos.project_id'::text, true), ''::text))::uuid))"
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=r/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {}
-    },
     "proposal_revisions": {
       "columns": {
         "base_authoritative_revision_id": {
@@ -7351,100 +6918,6 @@
       "privileges": [
         "storyos_owner=arwdDxtm/storyos_owner",
         "storyos_runtime=ar/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {}
-    },
-    "proposal_withdrawal_reopenings": {
-      "columns": {
-        "author_action_sequence": {
-          "default": null,
-          "nullable": false,
-          "type": "numeric(20,0)"
-        },
-        "owner_user_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "preserved_generation": {
-          "default": null,
-          "nullable": true,
-          "type": "text"
-        },
-        "preserved_operation_resolution": {
-          "default": null,
-          "nullable": true,
-          "type": "text"
-        },
-        "project_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "proposal_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "reopen_event_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "reopen_receipt_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "resulting_proposal_revision_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "source_proposal_revision_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "withdrawal_event_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        }
-      },
-      "constraints": {
-        "proposal_withdrawal_reopenin_owner_user_id_project_id_pro_fkey1": "FOREIGN KEY (owner_user_id, project_id, proposal_id, resulting_proposal_revision_id) REFERENCES storyos.proposal_revisions(owner_user_id, project_id, proposal_id, revision_id) MATCH FULL",
-        "proposal_withdrawal_reopening_owner_user_id_project_id_pro_fkey": "FOREIGN KEY (owner_user_id, project_id, proposal_id, source_proposal_revision_id) REFERENCES storyos.proposal_revisions(owner_user_id, project_id, proposal_id, revision_id) MATCH FULL",
-        "proposal_withdrawal_reopening_owner_user_id_project_id_reo_fkey": "FOREIGN KEY (owner_user_id, project_id, reopen_receipt_id) REFERENCES storyos.domain_receipts(owner_user_id, project_id, receipt_id) MATCH FULL",
-        "proposal_withdrawal_reopening_owner_user_id_project_id_reop_key": "UNIQUE (owner_user_id, project_id, reopen_receipt_id)",
-        "proposal_withdrawal_reopening_owner_user_id_project_id_wit_fkey": "FOREIGN KEY (owner_user_id, project_id, withdrawal_event_id) REFERENCES storyos.proposal_withdrawals(owner_user_id, project_id, withdrawal_event_id) MATCH FULL",
-        "proposal_withdrawal_reopenings_author_action_sequence_check": "CHECK (((author_action_sequence >= (1)::numeric) AND (author_action_sequence <= '18446744073709551615'::numeric)))",
-        "proposal_withdrawal_reopenings_check": "CHECK ((((preserved_generation IS NULL) AND (preserved_operation_resolution IS NULL)) OR ((preserved_generation IS NOT NULL) AND (preserved_operation_resolution IS NOT NULL) AND (preserved_generation = ANY (ARRAY['ready'::text])) AND (preserved_operation_resolution = ANY (ARRAY['pending'::text, 'applied'::text, 'rejected'::text])))))",
-        "proposal_withdrawal_reopenings_pkey": "PRIMARY KEY (owner_user_id, project_id, reopen_event_id)"
-      },
-      "indexes": {
-        "proposal_withdrawal_reopening_owner_user_id_project_id_reop_key": "CREATE UNIQUE INDEX proposal_withdrawal_reopening_owner_user_id_project_id_reop_key ON storyos.proposal_withdrawal_reopenings USING btree (owner_user_id, project_id, reopen_receipt_id)",
-        "proposal_withdrawal_reopenings_pkey": "CREATE UNIQUE INDEX proposal_withdrawal_reopenings_pkey ON storyos.proposal_withdrawal_reopenings USING btree (owner_user_id, project_id, reopen_event_id)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "proposal_withdrawal_reopenings_exact_scope": {
-          "command": "ALL",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "((owner_user_id = (NULLIF(current_setting('storyos.owner_user_id'::text, true), ''::text))::uuid) AND (project_id = (NULLIF(current_setting('storyos.project_id'::text, true), ''::text))::uuid))",
-          "with_check": "((owner_user_id = (NULLIF(current_setting('storyos.owner_user_id'::text, true), ''::text))::uuid) AND (project_id = (NULLIF(current_setting('storyos.project_id'::text, true), ''::text))::uuid))"
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=r/storyos_owner"
       ],
       "row_level_security": {
         "enabled": true,
@@ -8957,84 +8430,6 @@
           ],
           "using": "(lifecycle = 'active'::text)",
           "with_check": "(lifecycle <> 'active'::text)"
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=ar/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {}
-    },
-    "tool_registration_tools": {
-      "columns": {
-        "input_contract_digest": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "input_schema_digest": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "output_schema_digest": {
-          "default": null,
-          "nullable": true,
-          "type": "text"
-        },
-        "provenance_digest": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "tool_name": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "tool_registration_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "tool_spec_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        }
-      },
-      "constraints": {
-        "tool_registration_tools_digest_check": "CHECK (((input_schema_digest ~ '^sha256:[0-9a-f]{64}$'::text) AND (input_contract_digest ~ '^sha256:[0-9a-f]{64}$'::text) AND (provenance_digest ~ '^sha256:[0-9a-f]{64}$'::text) AND ((output_schema_digest IS NULL) OR (output_schema_digest ~ '^sha256:[0-9a-f]{64}$'::text))))",
-        "tool_registration_tools_name_check": "CHECK ((((char_length(tool_name) >= 1) AND (char_length(tool_name) <= 128)) AND ((char_length(tool_spec_revision) >= 1) AND (char_length(tool_spec_revision) <= 200))))",
-        "tool_registration_tools_pkey": "PRIMARY KEY (tool_registration_revision, tool_name)",
-        "tool_registration_tools_revision_fkey": "FOREIGN KEY (tool_registration_revision) REFERENCES storyos.tool_registration_revisions(tool_registration_revision)"
-      },
-      "indexes": {
-        "tool_registration_tools_pkey": "CREATE UNIQUE INDEX tool_registration_tools_pkey ON storyos.tool_registration_tools USING btree (tool_registration_revision, tool_name)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "tool_registration_tools_global_read": {
-          "command": "SELECT",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "true",
-          "with_check": null
-        },
-        "tool_registration_tools_revision_insert": {
-          "command": "INSERT",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": null,
-          "with_check": "(EXISTS ( SELECT 1\n   FROM storyos.tool_registration_revisions revision\n  WHERE ((revision.tool_registration_revision = tool_registration_tools.tool_registration_revision) AND (revision.lifecycle = 'active'::text) AND (revision.xmin = (pg_current_xact_id())::xid))))"
         }
       },
       "privileges": [

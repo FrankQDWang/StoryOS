@@ -619,28 +619,13 @@ meaning:
 | `ApplyAuthorEdit` | Manuscript Revision and Proposal State Machine | one `/manuscript/author-edits` ingress | `Committed` or `RequiresReconfirmation`; never `Accepted`; all five Core outcomes remain possible |
 | `AcceptProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/acceptances` | explicit protected editor command; typed Acceptance Receipt stays distinct |
 | `RejectProposalOperations` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/rejections` | exact selected pending operations and rejection events |
-| `WithdrawProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/withdrawals` | author cause or exact current-producer cause only |
+| `WithdrawProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/withdrawals` | explicit protected editor command |
 | `SupersedeProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/supersessions` | exact replacing Proposal and current head; terminal `superseded` closure |
 | `UndoLatestAuthorAction` | Manuscript Revision and Proposal State Machine | `/author-actions/undo` | one unified newest-first frontier; compensation or reversal remains typed |
 
 `SupersedeProposal` is a planned operation of
 [section 7.1.2](#712-planned-operations-of-later-stages). The generated catalog
 does not list it.
-
-`WithdrawProposal` has one public operation and a closed request
-discriminator for its two Core-legal causes. The `author`
-profile is an explicit protected editor command. It requires the current
-Editor Session, an `AuthorCommandAdmission`, its
-idempotency record, and the author-only `RequiresReconfirmation` recovery
-branch.
-
-The `current_producer` profile binds the exact `AgentRunDecision`
-producer cause. For `WithdrawProposal`, this is the producer of the Proposal.
-The profile has no Editor Session or
-`AuthorCommandAdmission` field or requirement. It uses its own producer-cause
-idempotency record. It can settle only with the committed result of the
-producer. The catalog's discriminated request/response schemas encode
-these profiles; it does not duplicate the Core state machine.
 
 All exact retries return the original typed settlement and event identities.
 Every Release 1 editor command in the catalog
@@ -2657,9 +2642,8 @@ The eventual repository verification command must fail when:
   or a registry test of `storyos-contracts` finds a duplicate operation or
   method/path, a missing schema/error/Event/fixture reference, a broken
   semantic-owner source path or heading anchor, an invalid Release 1
-  capability/journey mapping or missing settlement-query operation, an
-  inconsistent conditional-cause profile, or an editor command that exposes
-  `Accepted`;
+  capability/journey mapping or missing settlement-query operation, or an
+  editor command that exposes `Accepted`;
 - a catalog operation's route, operation ID, request/response schema, error
   profile, Project Activity mapping, golden fixture, or generated OpenAPI/
   JSON-Schema/TypeScript coverage is not one-to-one and explicit; and

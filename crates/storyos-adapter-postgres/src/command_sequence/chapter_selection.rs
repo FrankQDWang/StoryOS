@@ -116,7 +116,7 @@ impl SettlementProfile for ChapterSelection {
                     manuscript_tree_revision,
                 })
             }
-            (None, None, _) => AuthorityEvidence::BeforeAuthorityHistoryFloor,
+            (None, None, _) => AuthorityEvidence::Absent,
             (Some(_), None, _) | (None, Some(_), _) | (Some(_), Some(_), None) => {
                 return Err(ReplayFault::Unavailable(
                     "Current Chapter authority evidence is damaged".into(),

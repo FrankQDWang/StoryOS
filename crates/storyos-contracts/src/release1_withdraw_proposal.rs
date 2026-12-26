@@ -46,33 +46,6 @@ pub enum AuthorWithdrawalReason {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum CurrentProducerWithdrawalReason {
-    CurrentProducerWithdrew,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ProposalWithdrawalReason {
-    AuthorWithdrew { note: BoundedAuthorNote },
-    CurrentProducerWithdrew,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentRunDecisionKind {
-    AgentRunDecision,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct AgentRunDecisionProducer {
-    pub kind: AgentRunDecisionKind,
-    pub run_id: String,
-    pub decision_id: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "cause", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WithdrawProposalInput {
     Author {
@@ -81,16 +54,6 @@ pub enum WithdrawProposalInput {
         expected_target_revisions: Vec<String>,
         withdrawal_reason: AuthorWithdrawalReason,
         editor_session_id: String,
-        client_contract_revision: String,
-        security_policy_revision: String,
-        correlation_id: String,
-    },
-    CurrentProducer {
-        producer: AgentRunDecisionProducer,
-        proposal_revision_id: String,
-        expected_closure: String,
-        expected_target_revisions: Vec<String>,
-        withdrawal_reason: CurrentProducerWithdrawalReason,
         client_contract_revision: String,
         security_policy_revision: String,
         correlation_id: String,
@@ -120,8 +83,7 @@ pub struct WithdrawalReceipt {
     pub project_scope: crate::release1::ProjectScope,
     pub command_digest: DigestValue,
     pub idempotency_key: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub author_command_admission_id: Option<String>,
+    pub author_command_admission_id: String,
     pub proposal_id: String,
     pub proposal_revision_id: String,
     pub expected_target_revisions: Vec<String>,
@@ -149,7 +111,6 @@ pub enum WithdrawProposalConflictReason {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum WithdrawProposalNoEffectReason {
-    UnsupportedCause,
     TerminalSupersession,
     ClosureNotOpen,
 }
@@ -159,15 +120,13 @@ pub enum WithdrawProposalNoEffectReason {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WithdrawProposalEffect {
     Resolved {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        author_action_sequence: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        undo_disposition: Option<AuthorUndoDisposition>,
+        author_action_sequence: String,
+        undo_disposition: AuthorUndoDisposition,
         preserved_generation: String,
         preserved_validation: String,
         prior_closure: String,
         resulting_closure: String,
-        withdrawal_reason: ProposalWithdrawalReason,
+        withdrawal_reason: AuthorWithdrawalReason,
         closure_event_refs: Vec<String>,
     },
     Conflicted {
@@ -188,8 +147,7 @@ pub struct WithdrawProposalResponse {
     pub correlation_id: String,
     pub project_scope: crate::release1::ProjectScope,
     pub command_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub author_command_admission_id: Option<String>,
+    pub author_command_admission_id: String,
     pub receipt: WithdrawalReceipt,
     pub project: ControlledProject,
     pub effect: WithdrawProposalEffect,

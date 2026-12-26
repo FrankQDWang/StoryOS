@@ -6,6 +6,27 @@
       ],
       "type": "string"
     },
+    "AuthorWithdrawalReason": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "author_withdrew",
+              "type": "string"
+            },
+            "note": {
+              "$ref": "#/$defs/BoundedAuthorNote"
+            }
+          },
+          "required": [
+            "kind",
+            "note"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "BoundedAuthorNote": {
       "oneOf": [
         {
@@ -136,40 +157,6 @@
       ],
       "type": "object"
     },
-    "ProposalWithdrawalReason": {
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "author_withdrew",
-              "type": "string"
-            },
-            "note": {
-              "$ref": "#/$defs/BoundedAuthorNote"
-            }
-          },
-          "required": [
-            "kind",
-            "note"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "current_producer_withdrew",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "WithdrawProposalConflictReason": {
       "enum": [
         "changed_head"
@@ -182,10 +169,7 @@
           "additionalProperties": false,
           "properties": {
             "author_action_sequence": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             },
             "closure_event_refs": {
               "items": {
@@ -210,21 +194,16 @@
               "type": "string"
             },
             "undo_disposition": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/AuthorUndoDisposition"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "$ref": "#/$defs/AuthorUndoDisposition"
             },
             "withdrawal_reason": {
-              "$ref": "#/$defs/ProposalWithdrawalReason"
+              "$ref": "#/$defs/AuthorWithdrawalReason"
             }
           },
           "required": [
             "kind",
+            "author_action_sequence",
+            "undo_disposition",
             "preserved_generation",
             "preserved_validation",
             "prior_closure",
@@ -289,7 +268,6 @@
     },
     "WithdrawProposalNoEffectReason": {
       "enum": [
-        "unsupported_cause",
         "terminal_supersession",
         "closure_not_open"
       ],
@@ -307,10 +285,7 @@
       "additionalProperties": false,
       "properties": {
         "author_command_admission_id": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "authoritative_commit_ids": {
           "items": {
@@ -366,6 +341,7 @@
         "project_scope",
         "command_digest",
         "idempotency_key",
+        "author_command_admission_id",
         "proposal_id",
         "proposal_revision_id",
         "expected_target_revisions",
@@ -393,10 +369,7 @@
   "properties": {
     "author_command_admission_id": {
       "format": "uuid",
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     },
     "command_id": {
       "format": "uuid",
@@ -428,6 +401,7 @@
     "correlation_id",
     "project_scope",
     "command_id",
+    "author_command_admission_id",
     "receipt",
     "project",
     "effect"

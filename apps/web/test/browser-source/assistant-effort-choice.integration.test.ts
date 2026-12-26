@@ -78,10 +78,6 @@ async function openPanel(first: Assistance = { model: MODEL },
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id });
     }
     if (route === `GET ${project}/agent-runs/${createFixture.effect.run_id}/watch`) return watch.answer(init);
-    // A settled Run reads its research sources. The Run of the fake has none.
-    if (route === `GET ${project}/agent-runs/${createFixture.effect.run_id}/research-sources`) {
-      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
-    }
     if (route === `POST ${project}/agent-runs`) {
       const create = JSON.parse(String(init?.body)) as CreateAgentRunRequest;
       creates.push(create);

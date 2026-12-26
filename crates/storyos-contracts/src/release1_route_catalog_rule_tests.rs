@@ -134,128 +134,34 @@ fn every_event_has_an_owner_a_profile_and_an_operation_mapping() {
 }
 
 #[test]
-fn conditional_commands_bind_the_exact_author_and_producer_causes() {
+fn a_proposal_withdrawal_is_a_protected_command_of_the_author() {
     let catalog = catalog();
+    let withdrawal = array(&catalog["operations"])
+        .iter()
+        .find(|operation| operation["operation_id"] == "withdrawProposal")
+        .expect("withdrawProposal must be registered");
+    assert_eq!(
+        [
+            &withdrawal["action_class"],
+            &withdrawal["admission"],
+            &withdrawal["idempotency"],
+        ],
+        [
+            "explicit_editor_command",
+            "author_command",
+            "header_and_admission_record",
+        ]
+    );
+    assert_eq!(withdrawal["editor"], json!({"session": "required"}));
+    assert_eq!(
+        withdrawal["settlement"]["acknowledgements"],
+        json!(["committed", "requires_reconfirmation"])
+    );
     let owners = owners(&catalog);
-    let conditional = array(&catalog["operations"])
-        .iter()
-        .filter(|operation| operation.get("cause_profiles").is_some())
-        .collect::<Vec<_>>();
-    let ids = conditional
-        .iter()
-        .map(|operation| text(&operation["operation_id"]))
-        .collect::<Vec<_>>();
-    assert_eq!(ids, ["withdrawProposal"]);
-    for operation in conditional {
-        let id = text(&operation["operation_id"]);
-        assert_eq!(
-            operation["cause_discriminator"],
-            json!({
-                "field": "cause",
-                "values": ["author", "current_producer"],
-                "semantic_owner": operation["semantic_owner"],
-            }),
-            "{id}"
-        );
-        let causes = operation["cause_profiles"]
-            .as_object()
-            .expect("cause profiles must be an object");
-        assert_eq!(
-            causes.keys().map(String::as_str).collect::<Vec<_>>(),
-            ["author", "current_producer"],
-            "{id}"
-        );
-        for (name, cause) in causes {
-            assert_ne!(
-                cause["request_schema"], cause["response_schema"],
-                "{id}.{name}"
-            );
-            assert!(
-                owners.contains(text(&cause["request_schema_source"])),
-                "{id}.{name}"
-            );
-            assert!(
-                owners.contains(text(&cause["response_schema_source"])),
-                "{id}.{name}"
-            );
-            let settlement = &cause["settlement"];
-            assert_eq!(
-                settlement["http_statuses"], operation["settlement"]["http_statuses"],
-                "{id}.{name}"
-            );
-            assert_eq!(settlement["mode"], "sync", "{id}.{name}");
-            assert!(settlement["settlement_query"].is_null(), "{id}.{name}");
-            assert!(settlement["operation_ref"].is_null(), "{id}.{name}");
-        }
-        let author = &causes["author"];
-        assert_eq!(
-            (
-                &author["cause_binding"],
-                &author["action_class"],
-                &author["admission"],
-                &author["idempotency"],
-            ),
-            (
-                &json!("protected_author_command_admission"),
-                &json!("explicit_editor_command"),
-                &json!("author_command"),
-                &json!("header_and_admission_record"),
-            ),
-            "{id}"
-        );
-        assert_eq!(author["editor"], json!({"session": "required"}), "{id}");
-        assert_eq!(
-            author["recovery"]["requires_reconfirmation"], "allowed",
-            "{id}"
-        );
-        assert_eq!(
-            author["settlement"]["acknowledgements"],
-            json!(["committed", "requires_reconfirmation"]),
-            "{id}"
-        );
-        let producer = &causes["current_producer"];
-        let binding = if id == "withdrawProposal" {
-            "exact_proposal_producer"
-        } else {
-            "exact_current_proposal_revision_producer"
-        };
-        assert_eq!(
-            (
-                &producer["cause_binding"],
-                &producer["action_class"],
-                &producer["admission"],
-                &producer["idempotency"],
-            ),
-            (
-                &json!(binding),
-                &json!("producer_cause"),
-                &json!("none"),
-                &json!("header_and_producer_cause_record"),
-            ),
-            "{id}"
-        );
-        assert_eq!(
-            producer["editor"],
-            json!({"session": "not-applicable"}),
-            "{id}"
-        );
-        assert_eq!(
-            producer["recovery"]["requires_reconfirmation"], "forbidden",
-            "{id}"
-        );
-        assert_eq!(
-            producer["settlement"]["acknowledgements"],
-            json!(["committed"]),
-            "{id}"
-        );
-        assert_eq!(
-            producer["producer_types"],
-            json!(["AgentRunDecision"]),
-            "{id}"
-        );
+    for source in ["request_source", "response_source", "semantic_source"] {
         assert!(
-            !text(&producer["semantic_cause"]).contains("admission"),
-            "{id}"
+            owners.contains(text(&withdrawal["schemas"][source])),
+            "{source}"
         );
     }
 }

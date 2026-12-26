@@ -46,14 +46,13 @@ const fn permitted(name: &'static str) -> ProjectExportTable {
 }
 
 /// The tables of a Project Export Archive, in the order of the Pinned Export Source.
-pub const PROJECT_EXPORT_TABLES: [ProjectExportTable; 81] = [
+pub const PROJECT_EXPORT_TABLES: [ProjectExportTable; 75] = [
     required("acceptance_receipts"),
     required("undo_acceptance_receipts"),
     permitted("active_context_compactions"),
     required("agent_run_events"),
     required("agent_runs"),
     required("author_action_entries"),
-    required("author_command_admission_outcome_unknown_observations"),
     required("author_command_admission_reconfirmations"),
     required("author_command_admission_settlements"),
     required("author_command_admissions"),
@@ -62,7 +61,6 @@ pub const PROJECT_EXPORT_TABLES: [ProjectExportTable; 81] = [
     required("authoritative_payloads"),
     required("authoritative_revision_envelopes"),
     required("authoritative_revisions"),
-    required("authority_history_floors"),
     required("chapter_removal_decisions"),
     required("command_idempotency"),
     permitted("context_assembly_manifests"),
@@ -109,13 +107,9 @@ pub const PROJECT_EXPORT_TABLES: [ProjectExportTable; 81] = [
     permitted("project_snapshots"),
     required("projects"),
     required("proposal_generations"),
-    required("proposal_generation_heads"),
     required("proposal_heads"),
     required("proposal_operations"),
-    required("proposal_operation_reopenings"),
-    required("proposal_replans"),
     required("proposal_withdrawals"),
-    required("proposal_withdrawal_reopenings"),
     required("proposal_operation_resolutions"),
     required("proposal_rejection_receipts"),
     required("proposal_revisions"),
