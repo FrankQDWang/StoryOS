@@ -1535,7 +1535,7 @@ function ProjectEditorView({
         },
         onOpened: (next, focus, notice) => {
           keepUndoSentence(); onProposalOpened(next, focus, notice);
-        }, onFailure: setSwitchRecovery, onLocator: openedProposal, onEnded: () => { histories.waiting.wake(); },
+        }, onFailure: setSwitchRecovery, onLocator: openedProposal,
       });
     },
   };
