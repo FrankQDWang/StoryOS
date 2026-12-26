@@ -3,7 +3,7 @@ info:
   title: StoryOS Public Release 1
   version: storyos.public.release.1
   x-storyos-contract-revision: release1-wire-catalog-2026-09-27-expiry-rebuild
-  x-storyos-implemented-slice: getProtocolProfile,createProjectChallenge,createProject,createProjectCommandChallenge,listProjects,getProject,updateProject,deleteProject,getProjectAssistance,updateProjectAssistance,getProjectInstruction,updateProjectInstruction,listMemoryEntries,deleteMemoryEntry,updateMemoryEntry,createEditorSession,getEditorSession,createVolume,updateVolume,deleteVolume,createChapter,updateChapter,deleteChapter,setCurrentChapter,applyAuthorEdit,acceptProposal,rejectProposalOperations,withdrawProposal,undoLatestAuthorAction,createAgentRun,getAgentRun,watchAgentRun,getSubrun,listProjectConversations,getProjectConversation,steerAgentRun,pauseAgentRun,cancelAgentRun,listSkills,listResearchSources,getResearchSource,getResearchArtifact,exportProjectArchive,exportHumanReadableManuscript,getManuscriptTree,getChapter,getStatistics,getProposal,listChapterOpenProposals,getApplyAuthorEditOutcome,getSnapshot,activityStream,searchManuscript,getExportOperation,getHumanReadableManuscriptExport
+  x-storyos-implemented-slice: getProtocolProfile,createProjectChallenge,createProject,createProjectCommandChallenge,listProjects,getProject,updateProject,deleteProject,getProjectAssistance,updateProjectAssistance,getProjectInstruction,updateProjectInstruction,listMemoryEntries,deleteMemoryEntry,updateMemoryEntry,createEditorSession,getEditorSession,createVolume,updateVolume,deleteVolume,createChapter,updateChapter,deleteChapter,setCurrentChapter,applyAuthorEdit,acceptProposal,rejectProposalOperations,withdrawProposal,undoLatestAuthorAction,createAgentRun,getAgentRun,watchAgentRun,getSubrun,listProjectConversations,getProjectConversation,steerAgentRun,pauseAgentRun,cancelAgentRun,listSkills,listResearchSources,getResearchSource,getResearchArtifact,exportProjectArchive,exportHumanReadableManuscript,getManuscriptTree,getChapter,getStatistics,getProposal,listChapterOpenProposals,getApplyAuthorEditOutcome,closeAuthorEditKey,getSnapshot,activityStream,searchManuscript,getExportOperation,getHumanReadableManuscriptExport
 paths:
   /api/v1/protocol:
     get:
@@ -1591,7 +1591,7 @@ paths:
             format: uuid
         - name: X-StoryOS-Anti-Forgery
           in: header
-          required: true
+          required: false
           schema:
             type: string
             pattern: '^[0-9a-f]{64}$'
@@ -1632,6 +1632,13 @@ paths:
           description: Precondition required
         '429':
           description: Rate limited
+          headers:
+            Retry-After:
+              required: true
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances:
@@ -3097,7 +3104,7 @@ paths:
             format: uuid
         - name: X-StoryOS-Anti-Forgery
           in: header
-          required: true
+          required: false
           schema:
             type: string
             pattern: '^[0-9a-f]{64}$'
@@ -3202,6 +3209,73 @@ paths:
               schema:
                 type: string
                 const: no-store
+  /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close:
+    post:
+      operationId: closeAuthorEditKey
+      summary: Close the idempotency key of one Apply Author Edit
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: idempotency_key
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uri
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../json-schema/storyos-public-release-1/close-author-edit-key-request.schema.json'
+      responses:
+        '200':
+          description: Apply Author Edit outcome after the close
+          content:
+            application/json:
+              schema:
+                $ref: '../json-schema/storyos-public-release-1/close-author-edit-key-response.schema.json'
+        '400':
+          description: Invalid request
+        '401':
+          description: Authentication required
+        '403':
+          description: Request origin refused
+        '404':
+          description: Resource unavailable
+        '405':
+          description: Method not allowed
+        '409':
+          description: Idempotency binding conflict
+        '413':
+          description: Request too large
+        '415':
+          description: Unsupported content type
+        '422':
+          description: Request refused
+        '428':
+          description: Precondition required
+        '429':
+          description: Rate limited
+          headers:
+            Retry-After:
+              required: true
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 60
+        '503':
+          description: Service unavailable
   /api/v1/projects/{project_id}/snapshots/{snapshot_id}:
     get:
       operationId: getSnapshot

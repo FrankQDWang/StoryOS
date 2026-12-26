@@ -52,7 +52,7 @@ fn outcome_query(
         },
         limit_profile_revision: binding.limit_profile_revision.clone(),
         idempotency_key: binding.idempotency_key.clone(),
-        nonce_digest: nonce_digest.to_owned(),
+        nonce_digest: Some(nonce_digest.to_owned()),
     }
 }
 
@@ -191,7 +191,7 @@ async fn missing_foreign_and_changed_proof_bindings_share_one_unavailable_oracle
     );
     cases.push(foreign);
     let mut wrong_nonce = base.clone();
-    wrong_nonce.nonce_digest = "sha256:wrong".to_owned();
+    wrong_nonce.nonce_digest = Some("sha256:wrong".to_owned());
     cases.push(wrong_nonce);
     let mut wrong_binding = base.clone();
     wrong_binding.client_binding.binding_ref = "binding:wrong".to_owned();

@@ -84,7 +84,10 @@ impl ApplyAuthorEditOutcomeResolver for PostgresProjectReader {
                     | "storyos.command.apply-author-edit.request.v2"
             )
             && arbiter.get::<_, String>(9) == arbiter.get::<_, String>(14)
-            && arbiter.get::<_, String>(10) == query.nonce_digest;
+            && query
+                .nonce_digest
+                .as_ref()
+                .is_none_or(|nonce_digest| arbiter.get::<_, String>(10) == *nonce_digest);
         if !exact_binding {
             return Err(outcome_unavailable());
         }
@@ -133,6 +136,7 @@ impl ApplyAuthorEditOutcomeResolver for PostgresProjectReader {
                     .get::<_, Option<String>>(/*idx*/ 3)
                     .ok_or_else(outcome_unavailable)?,
                 canonical_command_digest: arbiter.get(/*idx*/ 9),
+                nonce_digest: arbiter.get(/*idx*/ 10),
                 method: arbiter.get(/*idx*/ 6),
                 route_template: arbiter.get(/*idx*/ 7),
                 command_schema: arbiter.get(/*idx*/ 8),
@@ -194,6 +198,7 @@ impl ApplyAuthorEditOutcomeResolver for PostgresProjectReader {
                 command_id,
                 author_command_admission_id,
                 canonical_command_digest: arbiter.get(9),
+                nonce_digest: arbiter.get(/*idx*/ 10),
                 method: arbiter.get(6),
                 route_template: arbiter.get(7),
                 command_schema: arbiter.get(8),

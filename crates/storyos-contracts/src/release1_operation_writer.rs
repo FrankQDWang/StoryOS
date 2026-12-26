@@ -12,8 +12,8 @@ use crate::release1_operation_registry::{
     ClientOverride, GeneratedSchema, OpenApiMethod, OperationKind,
 };
 use crate::release1_operation_table::{
-    Fixture, Headers, OPERATION_TABLE, OperationRow, QueryValue, ResponseMedia, SchemaBody,
-    SchemaSource, apply_patches, registered_operations,
+    AntiForgery, Fixture, Headers, OPERATION_TABLE, OperationRow, QueryValue, ResponseMedia,
+    SchemaBody, SchemaSource, apply_patches, registered_operations,
 };
 use crate::release1_route_catalog::route_catalog_bytes;
 use crate::release1_wire::json_bytes;
@@ -208,18 +208,28 @@ fn string_parameter(name: &str, location: &str, requirement: Requirement) -> Str
 }
 
 fn header_parameters(headers: Headers) -> String {
+    let required = |declared: bool| declared.then_some(Requirement::Required);
     [
-        (headers.origin, "Origin", "format: uri"),
-        (headers.idempotency_key, "Idempotency-Key", "format: uuid"),
+        (required(headers.origin), "Origin", "format: uri"),
         (
-            headers.anti_forgery,
+            required(headers.idempotency_key),
+            "Idempotency-Key",
+            "format: uuid",
+        ),
+        (
+            match headers.anti_forgery {
+                AntiForgery::None => None,
+                AntiForgery::Optional => Some(Requirement::Optional),
+                AntiForgery::Required => Some(Requirement::Required),
+            },
             "X-StoryOS-Anti-Forgery",
             "pattern: '^[0-9a-f]{64}$'",
         ),
     ]
     .into_iter()
-    .filter(|(declared, _, _)| *declared)
-    .map(|(_, name, schema)| parameter(name, "header", Requirement::Required, schema))
+    .filter_map(|(requirement, name, schema)| {
+        requirement.map(|requirement| parameter(name, "header", requirement, schema))
+    })
     .collect()
 }
 

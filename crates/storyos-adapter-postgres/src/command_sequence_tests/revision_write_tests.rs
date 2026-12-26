@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorEditError, AuthorEditSettlement, AuthorEditSettlementEffect,
-    EditorSessionId, ProjectCommandError, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
-    UndoLatestAuthorActionSettlement,
+    EditorSessionId, IssueProjectCommandChallenge, ProjectCommandError, ProjectScope, UndoEditor,
+    UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, issue_project_command_challenge,
 };
 use storyos_core::{AuthorEditPrimitive, AuthorEditRefusal, TransitionOutcome};
 use tokio_postgres::error::SqlState;
@@ -230,6 +230,42 @@ async fn a_save_waits_13_times_and_its_author_undo_15_times_on_a_warm_connection
         .await;
 
     assert_eq!([saved, undone], [(40, 13), (34, 15)]);
+}
+
+/// A save with no Command Challenge request has the 13 waits of the save and the waits of the issue.
+/// The Command Challenge request of its own had one more, the Storage Activation proof read.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_that_issues_its_own_challenge_waits_19_times_on_a_warm_connection() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let writer = Writer::with_two_chapters(/*base*/ 0x2c30).await;
+    let mut trips = Vec::new();
+    // The first save prepares each statement on the connection.
+    for (suffix, key, sequence) in [("2c40", "2c41", 1), ("2c42", "2c43", 2)] {
+        let mut command = writer.edit(suffix, sequence).await;
+        command.challenge_binding.idempotency_key =
+            format!("018f0000-0000-7001-8000-00000000{key}");
+        command.nonce_digest = format!("sha256:own-nonce-{key}");
+        let issue = IssueProjectCommandChallenge {
+            binding: command.challenge_binding.clone(),
+            nonce: format!("own-nonce-{key}"),
+            nonce_digest: command.nonce_digest.clone(),
+            earlier_revision_nonces: Vec::new(),
+        };
+        let work = async {
+            issue_project_command_challenge(&writer.store, &issue)
+                .await
+                .unwrap();
+            writer.store.apply_author_edit(&command).await.unwrap();
+        };
+        if sequence == 1 {
+            work.await;
+        } else {
+            trips.push(writer.trips(work).await);
+        }
+    }
+
+    assert_eq!(trips, [(53, 19)]);
 }
 
 /// A statement that fails: a write of a table, a read of a column, or a read of a column after the

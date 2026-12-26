@@ -3,11 +3,13 @@ use sha2::{Digest, Sha256};
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditError, AuthorEditSettlement,
     AuthorEditSettlementEffect, EditorClientBinding, EditorSessionId,
-    ProjectCommandChallengeBinding,
+    ProjectCommandChallengeBinding, issue_project_command_challenge,
 };
 
 use super::editor_session::{exact_header, session_binding_ref};
-use super::project_command_challenge::{plain_digest, valid_uuid_v7, validate_json_content_type};
+use super::project_command_challenge::{
+    challenge_issue, plain_digest, valid_uuid_v7, validate_json_content_type,
+};
 use super::*;
 
 pub(super) struct AuthorEditResponseIdentity {
@@ -47,13 +49,8 @@ pub(super) async fn apply_author_edit(
         return Err(authentication_required());
     }
     let idempotency_key = exact_header(&headers, "idempotency-key")?;
-    let nonce = exact_header(&headers, "x-storyos-anti-forgery")?;
-    if !valid_uuid_v7(idempotency_key)
-        || nonce.len() != 64
-        || !nonce
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
+    let nonce = optional_nonce(&headers)?;
+    if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
     }
     let secret = state
@@ -71,25 +68,18 @@ pub(super) async fn apply_author_edit(
             value
         },
     );
-    let challenge_binding = ProjectCommandChallengeBinding {
-        project_scope: scope.clone(),
-        client_session_binding_digest: binding_ref.clone(),
-        client_session_generation: session_binding.session_generation,
+    let client_binding = EditorClientBinding {
+        binding_ref,
+        session_generation: session_binding.session_generation,
         client_contract_revision: session_binding.client_contract_revision.clone(),
         security_policy_revision: session_binding.security_policy_revision.clone(),
-        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
-        challenge_rate_policy_revision: storyos_application::ChallengeRateClass::AuthorEdit
-            .policy_revision()
-            .to_owned(),
-        method: contracts::APPLY_AUTHOR_EDIT_METHOD.to_owned(),
-        route_template: contracts::APPLY_AUTHOR_EDIT_PATH.to_owned(),
-        command_schema: contracts::APPLY_AUTHOR_EDIT_REQUEST_SCHEMA_ID.to_owned(),
-        command_kind: contracts::CommandKind::ApplyAuthorEdit.as_str().to_owned(),
-        canonical_command_digest: format!(
-            "sha256:storyos.command.applyAuthorEdit.jcs.v1:{digest_hex}"
-        ),
-        idempotency_key: idempotency_key.to_owned(),
     };
+    let challenge_binding = author_edit_challenge_binding(
+        &scope,
+        &client_binding,
+        format!("sha256:storyos.command.applyAuthorEdit.jcs.v1:{digest_hex}"),
+        idempotency_key,
+    );
     let ids = AuthorCommandAdmissionIds {
         command_id: Uuid::now_v7().to_string(),
         author_command_admission_id: Uuid::now_v7().to_string(),
@@ -98,16 +88,23 @@ pub(super) async fn apply_author_edit(
     let author_edit_units =
         storyos_application::author_edit_units_from_wire(&body.author_edit_units);
     let store = project_reader(&state).await?;
+    let nonce_digest = match nonce {
+        Some(nonce) => plain_digest(nonce.as_bytes()),
+        // The client sent no Command Challenge request, so the Server issues the Challenge to itself
+        // in a transaction of its own (ADR 0160).
+        None => {
+            let issue = challenge_issue(secret, challenge_binding.clone());
+            let challenge = issue_project_command_challenge(&store, &issue)
+                .await
+                .map_err(challenge_error)?;
+            plain_digest(challenge.nonce.as_bytes())
+        }
+    };
     let command = ApplyAuthorEditCommand {
         project_scope: scope.clone(),
-        client_binding: EditorClientBinding {
-            binding_ref,
-            session_generation: session_binding.session_generation,
-            client_contract_revision: session_binding.client_contract_revision.clone(),
-            security_policy_revision: session_binding.security_policy_revision.clone(),
-        },
+        client_binding,
         challenge_binding,
-        nonce_digest: plain_digest(nonce.as_bytes()),
+        nonce_digest,
         canonical_command_bytes,
         correlation_id: body.correlation_id.clone(),
         ids,
@@ -154,6 +151,48 @@ pub(super) async fn apply_author_edit(
         },
         settlement,
     )?))
+}
+
+/// The nonce of the anti-forgery header, or `None` when the request has no such header.
+pub(super) fn optional_nonce(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
+    if !headers.contains_key("x-storyos-anti-forgery") {
+        return Ok(None);
+    }
+    let nonce = exact_header(headers, "x-storyos-anti-forgery")?;
+    if nonce.len() != 64
+        || !nonce
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    {
+        return Err(invalid_request());
+    }
+    Ok(Some(nonce))
+}
+
+/// The Command Challenge binding of the Author Edit with this digest and this idempotency key.
+pub(super) fn author_edit_challenge_binding(
+    scope: &ApplicationScope,
+    client: &EditorClientBinding,
+    canonical_command_digest: String,
+    idempotency_key: &str,
+) -> ProjectCommandChallengeBinding {
+    ProjectCommandChallengeBinding {
+        project_scope: scope.clone(),
+        client_session_binding_digest: client.binding_ref.clone(),
+        client_session_generation: client.session_generation,
+        client_contract_revision: client.client_contract_revision.clone(),
+        security_policy_revision: client.security_policy_revision.clone(),
+        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
+        challenge_rate_policy_revision: storyos_application::ChallengeRateClass::AuthorEdit
+            .policy_revision()
+            .to_owned(),
+        method: contracts::APPLY_AUTHOR_EDIT_METHOD.to_owned(),
+        route_template: contracts::APPLY_AUTHOR_EDIT_PATH.to_owned(),
+        command_schema: contracts::APPLY_AUTHOR_EDIT_REQUEST_SCHEMA_ID.to_owned(),
+        command_kind: contracts::CommandKind::ApplyAuthorEdit.as_str().to_owned(),
+        canonical_command_digest,
+        idempotency_key: idempotency_key.to_owned(),
+    }
 }
 
 pub(super) fn author_edit_response(

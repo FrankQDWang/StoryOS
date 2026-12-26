@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use ts_rs::TS;
 
-use crate::release1::{HttpMethod, ProjectScope, QueryOperation};
+use crate::release1::{DigestValue, HttpMethod, ProjectScope, QueryOperation};
 use crate::release1_author_edit::DomainReceipt;
 use crate::release1_author_edit::{ApplyAuthorEditEffect, ApplyAuthorEditResponse};
 
@@ -37,6 +37,52 @@ pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME: QueryOperation = QueryOperation 
 pub const GET_APPLY_AUTHOR_EDIT_OUTCOME_PATH: &str = GET_APPLY_AUTHOR_EDIT_OUTCOME.path;
 pub const GET_APPLY_AUTHOR_EDIT_OUTCOME_METHOD: &str =
     GET_APPLY_AUTHOR_EDIT_OUTCOME.method.as_str();
+
+pub const CLOSE_AUTHOR_EDIT_KEY_RESPONSE_SCHEMA_ID: &str =
+    "storyos.command.close-author-edit-key.response.v1";
+
+pub(super) const CLOSE_AUTHOR_EDIT_KEY: QueryOperation = QueryOperation {
+    operation_id: "closeAuthorEditKey",
+    method: HttpMethod::Post,
+    path: "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close",
+    request_schema: "storyos.command.close-author-edit-key.request.v1",
+    response_schema: CLOSE_AUTHOR_EDIT_KEY_RESPONSE_SCHEMA_ID,
+    responses: &[
+        (200, "Apply Author Edit outcome after the close"),
+        (400, "Invalid request"),
+        (401, "Authentication required"),
+        (403, "Request origin refused"),
+        (404, "Resource unavailable"),
+        (405, "Method not allowed"),
+        (409, "Idempotency binding conflict"),
+        (413, "Request too large"),
+        (415, "Unsupported content type"),
+        (422, "Request refused"),
+        (428, "Precondition required"),
+        (429, "Rate limited"),
+        (503, "Service unavailable"),
+    ],
+    fixture: "storyos.golden.closeAuthorEditKey.positive.v1",
+};
+
+pub const CLOSE_AUTHOR_EDIT_KEY_PATH: &str = CLOSE_AUTHOR_EDIT_KEY.path;
+pub const CLOSE_AUTHOR_EDIT_KEY_METHOD: &str = CLOSE_AUTHOR_EDIT_KEY.method.as_str();
+
+/// The close of the idempotency key of one Author Edit, with the digest of that Author Edit.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct CloseAuthorEditKeyRequest {
+    pub canonical_command_digest: DigestValue,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct CloseAuthorEditKeyResponse {
+    pub schema_id: String,
+    pub correlation_id: String,
+    pub project_scope: ProjectScope,
+    pub outcome: ApplyAuthorEditOutcome,
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]

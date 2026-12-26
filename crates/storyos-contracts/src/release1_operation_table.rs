@@ -63,12 +63,20 @@ pub(super) struct OperationRow {
 
 pub(super) type Declaration = fn(&Config) -> String;
 
+/// The anti-forgery header parameter of an operation.
+#[derive(Clone, Copy)]
+pub(super) enum AntiForgery {
+    None,
+    Optional,
+    Required,
+}
+
 /// The header parameters of an operation, and the headers of its responses.
 #[derive(Clone, Copy)]
 pub(super) struct Headers {
     pub(super) origin: bool,
     pub(super) idempotency_key: bool,
-    pub(super) anti_forgery: bool,
+    pub(super) anti_forgery: AntiForgery,
     /// The 429 response declares the Retry-After header.
     pub(super) retry_after: bool,
     /// Each response declares `Cache-Control: no-store`.
@@ -79,7 +87,7 @@ impl Headers {
     pub(super) const NONE: Self = Self {
         origin: false,
         idempotency_key: false,
-        anti_forgery: false,
+        anti_forgery: AntiForgery::None,
         retry_after: false,
         no_store: false,
     };
@@ -107,7 +115,14 @@ impl Headers {
 
     pub(super) const fn anti_forgery(self) -> Self {
         Self {
-            anti_forgery: true,
+            anti_forgery: AntiForgery::Required,
+            ..self
+        }
+    }
+
+    pub(super) const fn optional_anti_forgery(self) -> Self {
+        Self {
+            anti_forgery: AntiForgery::Optional,
             ..self
         }
     }
@@ -385,6 +400,7 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &generation_rows::GET_PROPOSAL_ROW,
     &generation_rows::LIST_CHAPTER_OPEN_PROPOSALS_ROW,
     &author_edit_rows::GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW,
+    &author_edit_rows::CLOSE_AUTHOR_EDIT_KEY_ROW,
     &stream_rows::GET_SNAPSHOT_ROW,
     &stream_rows::ACTIVITY_STREAM_ROW,
     &query_rows::SEARCH_MANUSCRIPT_ROW,

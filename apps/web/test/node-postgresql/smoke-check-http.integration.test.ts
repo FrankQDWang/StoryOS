@@ -590,6 +590,11 @@ const READS: Record<string, ReadRow> = {
     call: ({ story, edit }, fetchImpl) => client.getApplyAuthorEditOutcome({ ...scope(story), fetchImpl,
       idempotencyKey: edit.key, antiForgery: edit.nonce }),
   },
+  closeAuthorEditKey: {
+    call: ({ story }, fetchImpl) => client.closeAuthorEditKey({ ...scope(story), fetchImpl, idempotencyKey: story.key(),
+      request: { canonical_command_digest: { algorithm: "sha256", profile: "storyos.command.applyAuthorEdit.jcs.v1",
+        value_hex_lowercase: "c".repeat(64) } } }),
+  },
   getSnapshot: {
     call: ({ story, snapshotId }, fetchImpl) => client.getSnapshot({ ...scope(story), fetchImpl, snapshotId }),
   },

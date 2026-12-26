@@ -1985,7 +1985,7 @@
       "idempotency": "header_and_admission_record",
       "kind": "command",
       "method": "POST",
-      "notes": "This is the only author-edit ingress. Core classifies the whole command as AuthoritativeApplied, ProposalRevised, Refused, Conflicted, or NoEffect. The Web Client never chooses an authoritative-vs-Proposal route. A current single match may settle directly; selected multi-match or cross-location replacement remains on this route and is classified as a Core Proposal.",
+      "notes": "This is the only author-edit ingress. Core classifies the whole command as AuthoritativeApplied, ProposalRevised, Refused, Conflicted, or NoEffect. The Web Client never chooses an authoritative-vs-Proposal route. A command with no anti-forgery header gets its Command Challenge from the Server in the same request (ADR 0160). A current single match may settle directly; selected multi-match or cross-location replacement remains on this route and is classified as a Core Proposal.",
       "operation_id": "applyAuthorEdit",
       "path": "/api/v1/projects/{project_id}/manuscript/author-edits",
       "preconditions": [
@@ -3597,7 +3597,7 @@
       "idempotency": "none",
       "kind": "query",
       "method": "GET",
-      "notes": "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key plus the original challenge nonce only as a protected header, never as a URL or response value. Committed reuses the exact Receipt-backed response-v2 settlement; Rejected requires an expired unconsumed challenge under the arbiter locks; RequiresReconfirmation is the terminal no-Receipt settlement for an expired, binding-changed, or unrecoverable open Admission; StillUnknown grants no retry or success and is not the durable Admission outcome_unknown condition. The route is not applyAuthorEdit.settlement_query and creates no Admission, Command, idempotency record, or nonce. When the Query observes a clean open Admission, the Server may complete the already-admitted direct_editor_action or append RequiresReconfirmation.",
+      "notes": "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key plus the original challenge nonce only as a protected header, never as a URL or response value. A command with no Command Challenge request has no nonce in the client, so the Query takes no header and compares only the Client Session binding (ADR 0160). Committed reuses the exact Receipt-backed response-v2 settlement; Rejected requires an expired unconsumed challenge under the arbiter locks; RequiresReconfirmation is the terminal no-Receipt settlement for an expired, binding-changed, or unrecoverable open Admission; StillUnknown grants no retry or success and is not the durable Admission outcome_unknown condition. The route is not applyAuthorEdit.settlement_query and creates no Admission, Command, idempotency record, or nonce. When the Query observes a clean open Admission, the Server may complete the already-admitted direct_editor_action or append RequiresReconfirmation.",
       "operation_id": "getApplyAuthorEditOutcome",
       "path": "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}",
       "preconditions": [
@@ -3646,6 +3646,67 @@
         "settlement_query": null
       },
       "shape": "apply-author-edit-outcome:read-by-idempotency-proof",
+      "wire_owner": "protocol"
+    },
+    {
+      "action_class": "none",
+      "activity": {
+        "no_effect": [],
+        "pre_admission": "none",
+        "success": [],
+        "visibility": "only after the durable transition or async settlement named by the operation"
+      },
+      "admission": "challenge",
+      "editor": {
+        "session": "none"
+      },
+      "error_profile": "challenge",
+      "fixtures": {
+        "positive": "storyos.golden.closeAuthorEditKey.positive.v1"
+      },
+      "idempotency": "path_key_and_challenge",
+      "kind": "challenge",
+      "method": "POST",
+      "notes": "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0160). An unused key gets an expired Command Challenge, so a later arrival of the command is refused and the outcome is Rejected. A used key does not change. The response is the current outcome of getApplyAuthorEditOutcome. The close of a new key counts in the rate window. Creates no Admission or Receipt of its own.",
+      "operation_id": "closeAuthorEditKey",
+      "path": "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close",
+      "preconditions": [
+        "server_derived_project_scope",
+        "strict_origin",
+        "protected_client_session_binding",
+        "idempotency_key",
+        "exact_command_digest"
+      ],
+      "schemas": {
+        "request": "storyos.command.close-author-edit-key.request.v1",
+        "request_source": "protocol",
+        "response": "storyos.command.close-author-edit-key.response.v1",
+        "response_source": "protocol",
+        "semantic_source": "admission"
+      },
+      "semantic_owner": "admission",
+      "settlement": {
+        "acknowledgements": [],
+        "http_statuses": [
+          200,
+          400,
+          401,
+          403,
+          404,
+          405,
+          409,
+          413,
+          415,
+          422,
+          428,
+          429,
+          503
+        ],
+        "mode": "challenge",
+        "operation_ref": null,
+        "settlement_query": null
+      },
+      "shape": "challenge:close-author-edit-key",
       "wire_owner": "protocol"
     },
     {

@@ -484,6 +484,13 @@ pub trait ProjectCommandChallengeStore: Sync {
         &self,
         request: &IssueProjectCommandChallenge,
     ) -> impl Future<Output = Result<ProjectCommandChallenge, ProjectCommandChallengeError>> + Send;
+
+    /// Closes the idempotency key of `request`: an unused Challenge of the key expires now, and a key
+    /// with no Challenge gets one that is expired. A used Challenge does not change (ADR 0160).
+    fn close(
+        &self,
+        request: &IssueProjectCommandChallenge,
+    ) -> impl Future<Output = Result<(), ProjectCommandChallengeError>> + Send;
 }
 
 /// Consumes a challenge inside a caller-owned Project command transaction.
@@ -503,6 +510,13 @@ pub async fn issue_project_command_challenge(
     request: &IssueProjectCommandChallenge,
 ) -> Result<ProjectCommandChallenge, ProjectCommandChallengeError> {
     store.issue(request).await
+}
+
+pub async fn close_project_command_key(
+    store: &impl ProjectCommandChallengeStore,
+    request: &IssueProjectCommandChallenge,
+) -> Result<(), ProjectCommandChallengeError> {
+    store.close(request).await
 }
 
 impl ProjectScope {

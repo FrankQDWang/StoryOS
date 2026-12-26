@@ -1,0 +1,12 @@
+{
+  "correlation_id": "018f0000-0000-7001-8000-000000000082",
+  "outcome": {
+    "outcome_kind": "rejected",
+    "reason": "challenge_expired_unconsumed"
+  },
+  "project_scope": {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "018f0000-0000-7001-8000-000000000002"
+  },
+  "schema_id": "storyos.command.close-author-edit-key.response.v1"
+}

@@ -102,11 +102,28 @@ pub(super) async fn create_project_command_challenge(
         canonical_command_digest: canonical_digest(&request.canonical_command_digest),
         idempotency_key: request.idempotency_key,
     };
+    let challenge =
+        issue_project_command_challenge(&store, &challenge_issue(secret, challenge_binding))
+            .await
+            .map_err(challenge_error)?;
+    Ok(Json(contracts::CreateProjectCommandChallengeResponse {
+        nonce: challenge.nonce,
+        expires_at: challenge.expires_at,
+        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
+    }))
+}
+
+/// The issue of the Command Challenge of `binding`, with its nonce under each accepted rate policy
+/// revision.
+pub(super) fn challenge_issue(
+    secret: &[u8],
+    binding: ProjectCommandChallengeBinding,
+) -> IssueProjectCommandChallenge {
     let nonce_for = |revision: &str| {
         let nonce = secret_digest(
             secret,
             NONCE_HMAC_PROFILE,
-            &binding_parts(&challenge_binding, revision),
+            &binding_parts(&binding, revision),
         );
         RevisionNonce {
             challenge_rate_policy_revision: revision.to_owned(),
@@ -114,29 +131,19 @@ pub(super) async fn create_project_command_challenge(
             nonce,
         }
     };
-    let current = nonce_for(&challenge_binding.challenge_rate_policy_revision);
-    let earlier_revision_nonces = ChallengeRateClass::accepted_for(command_kind)
+    let current = nonce_for(&binding.challenge_rate_policy_revision);
+    let earlier_revision_nonces = ChallengeRateClass::accepted_for(&binding.command_kind)
         .iter()
         .map(|class| class.policy_revision())
         .filter(|revision| *revision != current.challenge_rate_policy_revision)
         .map(nonce_for)
         .collect();
-    let challenge = issue_project_command_challenge(
-        &store,
-        &IssueProjectCommandChallenge {
-            binding: challenge_binding,
-            nonce: current.nonce,
-            nonce_digest: current.nonce_digest,
-            earlier_revision_nonces,
-        },
-    )
-    .await
-    .map_err(challenge_error)?;
-    Ok(Json(contracts::CreateProjectCommandChallengeResponse {
-        nonce: challenge.nonce,
-        expires_at: challenge.expires_at,
-        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
-    }))
+    IssueProjectCommandChallenge {
+        binding,
+        nonce: current.nonce,
+        nonce_digest: current.nonce_digest,
+        earlier_revision_nonces,
+    }
 }
 
 /// The nonce input of the binding under one rate policy revision.
@@ -194,7 +201,7 @@ pub(super) fn hex_bytes(bytes: &[u8]) -> String {
     encoded
 }
 
-fn valid_command_digest(value: &contracts::DigestValue, command_kind: &str) -> bool {
+pub(super) fn valid_command_digest(value: &contracts::DigestValue, command_kind: &str) -> bool {
     matches!(value.algorithm, contracts::DigestAlgorithm::Sha256)
         && value.profile == format!("storyos.command.{command_kind}.jcs.v1")
         && value.value_hex_lowercase.len() == 64
@@ -204,7 +211,7 @@ fn valid_command_digest(value: &contracts::DigestValue, command_kind: &str) -> b
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-fn canonical_digest(value: &contracts::DigestValue) -> String {
+pub(super) fn canonical_digest(value: &contracts::DigestValue) -> String {
     format!(
         "{}:{}:{}",
         "sha256", value.profile, value.value_hex_lowercase
