@@ -5,11 +5,11 @@ import undoFixture from "../../../../generated/golden-wire/storyos-public-releas
 import { CANDIDATE_INPUT_REFUSED } from "../../src/block-proposal-decoration.ts";
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, UNDO, openProposals } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, RETURN_C, SWITCH, UNDO, openProposals, seedRun } from "./chapter-arrival-harness.ts";
 import { THIRD_PART, cards, click, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { NEW, OLD, PART, REMOVE, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, deletesC, eachFrame, end, letter,
+import { NEW, OLD, P2, PART, REMOVE, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, deletesC, eachFrame, end, letter,
   nextUndo, page, pressed, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2659, part 2: a press that shows stays until the Server did it, or it goes back with one sentence that stays. What
@@ -280,4 +280,20 @@ it("keeps a rename behind the save of the last letter when that save has no answ
   workspace.server.refuse.clear();
   dispatchEvent(new Event("online"));
   await expect.poll(() => [serverText(workspace), workspace.button(CHAPTER_B).textContent, workspace.saveState()]).toEqual([OLD, "Chapter B!", "saved"]);
+});
+
+it("opens a candidate of another Chapter after the last press", async () => {
+  const workspace = await decided(["reject", "reject"], "", (server) => {
+    seedRun(server, CHAPTER_C, [RETURN_C]);
+    server.run = JSON.parse(JSON.stringify(server.run).replaceAll(PROPOSAL, P2)) as typeof server.run;
+    server.routes.set(`GET ${P}/proposals/${P2}`, () => jsonResponse(PROBLEM, 404));
+  });
+  const from = workspace.server.answered.length;
+  await pressed(workspace, 2);
+  await click("[data-proposal-return]");
+  await frames(5);
+  expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
+  workspace.server.release(UNDO);
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().alert]).toEqual(["Chapter C", false, undefined]);
+  expect(workspace.server.answered.slice(from).filter((name) => [UNDO, SWITCH].includes(name))).toEqual([UNDO, UNDO, SWITCH]);
 });
