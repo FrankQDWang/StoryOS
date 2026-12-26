@@ -7,7 +7,7 @@ import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SWITCH, UNDO, VOLUME, asksToStay, openWorkspace, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
 import { click } from "./decision-page.ts";
-import { CHAPTER, jsonResponse } from "./scenario.ts";
+import { CHAPTER, jsonResponse, requestResult } from "./scenario.ts";
 
 // Issue 2606: the Server refuses a save to a Chapter that another tab deleted, and the page opens the Project again
 // with the text in the recovery list.
@@ -215,17 +215,23 @@ it("puts no text into the list when the close tells that the Server did the save
 });
 
 // The delete moved the base of the Editor Session, so no base of it has the text of the save.
-it.each([["one of three", "Chapter B", "Beta"], ["one of three, and it came back", "Chapter A", "Base!"]])(
-  "settles a save that the close found, with no row, after a delete of %s", async (name, title, body) => {
+// A letter that comes after the save and is not saved has one row, with the text of the Chapter to that letter.
+it.each([["one of three", "Chapter B", "Beta", ""], ["one of three, and it came back", "Chapter A", "Base!", ""],
+  ["one of three after a later letter", "Chapter B", "Beta", "x"],
+  ["one of three after a later letter, and it came back", "Chapter A", "Base!", "x"]])(
+  "settles a save that the close found, with no row for its text, after a delete of %s", async (name, title, body, later) => {
     const workspace = await openTab(CHAPTER);
     const { server } = workspace;
     Object.assign(server, { lostEdits: 1, hidesOutcomes: true });
     await workspace.typeAtEnd("!");
     await expect.poll(() => server.requests.some((request) => request.includes("author-edit-outcomes"))).toBe(true);
+    if (later !== "") await workspace.typeAtEnd(later);
+    await expect.poll(() => requestResult(workspace.workspace().database.transaction("intents", "readonly")
+      .objectStore("intents").count())).toBe(1 + later.length);
     server.deleteAsAction(CHAPTER);
-    if (name !== "one of three") server.undoElsewhere();
+    if (name.includes("came back")) server.undoElsewhere();
     await workspace.reload(true);
-    await goesOn(workspace, title, body, []);
+    await goesOn(workspace, title, body, later === "" ? [] : ["Base!x"]);
     expect(server.closes.length).toBe(1);
   });
 
