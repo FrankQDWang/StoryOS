@@ -1810,6 +1810,9 @@ it("goes on to the text of the Chapter after 拒绝 of a candidate that the auth
     await view.ended();
     await expect.poll(() => view.card()).toBeNull();
     expect(third()).toBe(`${text}abc`);
+    // A press during these reads changes nothing (ADR 0151, rule 2). The first list without the card starts one more read.
+    await view.readAgain();
+    await view.readAgain();
     await undo();
     expect(third()).toBe(text);
     await allSaved(view);
