@@ -55,12 +55,18 @@ impl ProjectCommand for UpdateMemoryEntryInput {
     /// The Memory revision of the Project before the change, and the version to write.
     type Plan = (u64, MemoryVersionWrite);
     type Settlement = UpdateMemoryEntrySettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, UpdateMemoryEntryError> {
         let scope = &envelope.project_scope;
         lock_memory_head(client, scope).await.map_err(unavailable)?;
@@ -132,6 +138,7 @@ impl ProjectCommand for UpdateMemoryEntryInput {
             .await
             .map_err(unavailable)?;
         Ok(CommandWrite {
+            rows: None,
             profile: ActivityWrite {
                 activity: json!({
                     "memory_entry_id": applied.memory_entry_id,

@@ -4,16 +4,16 @@
 use std::future::Future;
 
 use crate::statement_cache::Client;
-use storyos_application::{ProjectCommandEnvelope, ProjectCommandError, ProjectScope};
+use storyos_application::{ProjectCommandEnvelope, ProjectCommandError};
 
-use super::{AppliedRecord, AppliedVariant, LockedProject};
+use super::{AppliedRecord, AppliedVariant, CommitCounters, LockedProject};
 use crate::command_replay::{CommandReplay, ReplayFault};
 
 /// The authority records that an applied project command allocates and writes (ADR 0076).
 ///
-/// A command names one profile. The sequence allocates the profile sequences through the plan
-/// (`SelectsRecords`) before the Domain Receipt, and calls `persist` after the command effect rows.
-/// On an exact retry, it calls `replay` instead. Implementations never run transaction control
+/// A command names one profile. The plan takes the profile sequences (`SelectsRecords`) from the
+/// counters that the sequence read under their lock, and the sequence calls `persist` after the
+/// command effect rows. On an exact retry, it calls `replay` instead. Implementations never run transaction control
 /// and never write the Admission, Receipt, settlement link, or idempotency rows.
 pub(crate) trait SettlementProfile {
     type Sequences: Send + Sync;
@@ -73,33 +73,22 @@ impl PersistInput for AppliedVariant {
     }
 }
 
-/// A settlement profile of one record set. Every plan allocates its sequences.
+/// A settlement profile of one record set. Every plan takes its sequences.
 pub(crate) trait SingleRecordSet: SettlementProfile {
-    fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> impl Future<Output = Result<Self::Sequences, ProjectCommandError>> + Send;
+    fn allocate(counters: &mut CommitCounters) -> Self::Sequences;
 }
 
-/// Allocates the sequences of the record set of the settlement profile `P` that one applied plan
+/// Takes the next numbers of the counters for the sequences of the record set of the settlement profile `P` that one applied plan
 /// selects.
 ///
 /// A profile of one record set has a blanket implementation for every plan. A profile of more
 /// than one record set selects the set from the plan.
 pub(crate) trait SelectsRecords<P: SettlementProfile> {
-    fn allocate_records(
-        &self,
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> impl Future<Output = Result<P::Sequences, ProjectCommandError>> + Send;
+    fn allocate_records(&self, counters: &mut CommitCounters) -> P::Sequences;
 }
 
 impl<P: SingleRecordSet, T> SelectsRecords<P> for T {
-    fn allocate_records(
-        &self,
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> impl Future<Output = Result<P::Sequences, ProjectCommandError>> + Send {
-        P::allocate(client, scope)
+    fn allocate_records(&self, counters: &mut CommitCounters) -> P::Sequences {
+        P::allocate(counters)
     }
 }

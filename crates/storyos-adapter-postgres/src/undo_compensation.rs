@@ -11,6 +11,7 @@ use storyos_application::{
 use storyos_core::AuthorUndoFrontierKind;
 
 use crate::command_replay::ReplayFault;
+use crate::command_sequence::CommitCounters;
 
 /// The request facts of one Author Undo that the compensation adapters read.
 pub(crate) struct UndoRequest {
@@ -64,11 +65,8 @@ pub(crate) trait CompensationAdapter {
 
     fn frontier_kind(evidence: &Self::Evidence) -> AuthorUndoFrontierKind;
 
-    /// Allocates the scope sequences of one Compensation before the Undo Receipt.
-    fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> impl Future<Output = Result<Self::Sequences, ProjectCommandError>> + Send;
+    /// Takes the scope sequences of one Compensation before the Undo Receipt.
+    fn allocate(counters: &mut CommitCounters) -> Self::Sequences;
 
     /// The Authoritative Commit identities that the Undo Receipt binds.
     fn commit_ids(_sequences: &Self::Sequences) -> Vec<String> {
@@ -104,30 +102,14 @@ pub(crate) struct CompensationAction {
     pub(crate) project_activity_position: u64,
 }
 
-/// Allocates the Author Action Sequence position of one Compensation without a Commit.
-pub(crate) async fn allocate_compensation_action(
-    client: &Client,
-    scope: &ProjectScope,
-) -> Result<CompensationAction, ProjectCommandError> {
-    let row = client
-        .query_one(
-            "UPDATE storyos.scope_counters
-                SET author_action_sequence = author_action_sequence + 1
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-          RETURNING author_action_sequence::text, project_activity_position::text",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await
-        .map_err(crate::command_sequence::unavailable)?;
-    let sequence = |index: usize| {
-        row.get::<_, String>(index)
-            .parse()
-            .map_err(crate::command_sequence::unavailable)
-    };
-    Ok(CompensationAction {
-        author_action_sequence: sequence(/*index*/ 0)?,
-        project_activity_position: sequence(/*index*/ 1)?,
-    })
+impl CompensationAction {
+    /// The next Author Action Sequence position, and the current Project Activity position.
+    pub(crate) fn new(counters: &mut CommitCounters) -> Self {
+        Self {
+            author_action_sequence: counters.next_action(),
+            project_activity_position: counters.project_activity_position,
+        }
+    }
 }
 
 /// The stored evidence of a settled Compensation that an exact retry of Author Undo reads.

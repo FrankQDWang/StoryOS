@@ -54,12 +54,18 @@ impl ProjectCommand for CreateChapterInput {
     type Applied = CreateChapterApplied;
     type Plan = LiveChapters;
     type Settlement = CreateChapterSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let volume_join = match client
@@ -175,6 +181,7 @@ impl ProjectCommand for CreateChapterInput {
             ),
         };
         Ok(CommandWrite {
+            rows: None,
             profile: StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
                 identity: StructureIdentity::ChapterInitialRevision {

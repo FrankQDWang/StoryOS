@@ -56,8 +56,38 @@ async fn in_turn<A, B>(
     tokio::join!(first, second)
 }
 
+/// Runs `body` and gives the count of the inserts of a row of the Project into `table`, also of
+/// those that a rollback took back: a sequence keeps its value after a rollback.
+async fn counting(
+    admin: &Client,
+    table: &str,
+    scope: &ProjectScope,
+    body: impl Future<Output = ()>,
+) -> i64 {
+    admin
+        .batch_execute("CREATE SEQUENCE public.storyos_inserts MINVALUE 0 START 0")
+        .await
+        .unwrap();
+    let trigger = [
+        "storyos_count_inserts",
+        &format!("BEFORE INSERT ON {table}"),
+        &format!("NEW.project_id = '{}'::uuid", scope.project_id.as_ref()),
+        "PERFORM nextval('public.storyos_inserts'); RETURN NEW;",
+    ];
+    with_trigger(admin, trigger, body).await;
+    let inserts = admin
+        .query_one("SELECT nextval('public.storyos_inserts')", &[])
+        .await
+        .unwrap();
+    admin
+        .batch_execute("DROP SEQUENCE public.storyos_inserts")
+        .await
+        .unwrap();
+    inserts.get(/*idx*/ 0)
+}
+
 /// A rename and a save of one Project run at the same time, in each order. Each one applies: the one
-/// that waited runs again on the committed state.
+/// that waited runs again on the committed state, and the other one runs one time.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
@@ -100,12 +130,17 @@ async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
                 AuthorEditSettlementEffect::AuthoritativeApplied { .. }
             )
         };
-        let applied = if save_is_first {
-            in_turn(&admin, &scope, [names[1], names[0]], save, rename).await
-        } else {
-            in_turn(&admin, &scope, names, rename, save).await
-        };
-        assert_eq!(applied, (true, true));
+        // Each run claims its key.
+        let runs = counting(&admin, "storyos.command_idempotency", &scope, async {
+            let applied = if save_is_first {
+                in_turn(&admin, &scope, [names[1], names[0]], save, rename).await
+            } else {
+                in_turn(&admin, &scope, names, rename, save).await
+            };
+            assert_eq!(applied, (true, true));
+        })
+        .await;
+        assert_eq!(runs, 3);
     }
 }
 

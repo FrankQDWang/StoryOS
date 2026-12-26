@@ -51,12 +51,18 @@ impl ProjectCommand for SetCurrentChapterInput {
     type Applied = String;
     type Plan = ChapterHead;
     type Settlement = SetCurrentChapterSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let row = client
@@ -154,6 +160,7 @@ impl ProjectCommand for SetCurrentChapterInput {
         chapter_id: String,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         Ok(CommandWrite {
+            rows: None,
             profile: ChapterSelectionWrite {
                 effect: CurrentChapterSelected {
                     current_chapter_id: chapter_id.clone(),

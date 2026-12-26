@@ -2,13 +2,13 @@
 //! Edit through the `AuthoritativeRevision` profile (ADR 0076).
 
 use crate::statement_cache::Client;
-use storyos_application::{ProjectCommandError, ProjectScope, UndoRecords};
+use storyos_application::{ProjectCommandError, UndoRecords};
 use storyos_core::AuthorUndoFrontierKind;
 
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{
-    ActionDisposition, AuthoritativeRevision, RevisionBase, RevisionMembers, RevisionSequences,
-    RevisionWrite, SettlementProfile, SingleRecordSet, write_revision,
+    ActionDisposition, AuthoritativeRevision, CommitCounters, RevisionBase, RevisionMembers,
+    RevisionSequences, RevisionWrite, SettlementProfile, SingleRecordSet, write_revision,
 };
 use crate::manuscript_block::{blocks_from_stored_payload, display_body_from_stored};
 use crate::undo_compensation::{CompensationAdapter, CompensationReplay, UndoRequest};
@@ -73,11 +73,8 @@ impl CompensationAdapter for ProseCompensation {
         }
     }
 
-    async fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<RevisionSequences, ProjectCommandError> {
-        AuthoritativeRevision::allocate(client, scope).await
+    fn allocate(counters: &mut CommitCounters) -> RevisionSequences {
+        AuthoritativeRevision::allocate(counters)
     }
 
     fn commit_ids(sequences: &RevisionSequences) -> Vec<String> {

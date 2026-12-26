@@ -84,12 +84,18 @@ impl ProjectCommand for AcceptProposal {
     type Plan = AcceptedRevision;
     type Applied = ();
     type Settlement = AcceptProposalSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, Self::Error> {
         let input = &self.input;
         let loaded = load_proposal(client, &envelope.project_scope, input)
@@ -288,6 +294,7 @@ impl ProjectCommand for AcceptProposal {
             return Err(ProjectCommandError::BindingConflict);
         }
         Ok(CommandWrite {
+            rows: None,
             profile: RevisionWrite {
                 effect: plan.resolution,
                 chapter_id: plan.chapter_id,

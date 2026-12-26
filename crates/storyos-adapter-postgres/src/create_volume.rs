@@ -53,12 +53,18 @@ impl ProjectCommand for CreateVolumeInput {
     type Applied = CreateVolumeApplied;
     type Plan = NewVolumeOrder;
     type Settlement = CreateVolumeSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let classified = classify_create_volume(&CoreCreateVolume {
             expected_tree_revision: self.expected_tree_revision,
@@ -124,6 +130,7 @@ impl ProjectCommand for CreateVolumeInput {
             .await
             .map_err(unavailable)?;
         Ok(CommandWrite {
+            rows: None,
             profile: StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
                 identity: StructureIdentity::Volume(volume_id.clone()),

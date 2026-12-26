@@ -53,12 +53,18 @@ impl ProjectCommand for UpdateVolumeInput {
     type Applied = UpdateVolumeApplied;
     type Plan = LiveVolumes;
     type Settlement = UpdateVolumeSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let volumes = client
             .query(
@@ -157,6 +163,7 @@ impl ProjectCommand for UpdateVolumeInput {
                 .map_err(ProjectCommandError::Unavailable)?;
         }
         Ok(CommandWrite {
+            rows: None,
             profile: StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
                 identity: StructureIdentity::Volume(self.volume_id.as_ref().to_owned()),

@@ -26,15 +26,24 @@ use crate::{PostgresProjectCommandTransaction, PostgresProjectReader};
 pub(super) trait FirstUse: Sync {
     type Output: Send;
     type Error: CommandError;
+    /// The answers of the reads that go with the claim.
+    type Reads: Send;
     /// The refusal of a serialization failure, a unique violation, or a deadlock from the first
     /// write of the command to the commit. `None` keeps such a failure a store fault.
     const REFUSAL_ON_CONTENTION: Option<fn() -> Self::Error> = None;
+
+    fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> impl Future<Output = Self::Reads> + Send;
 
     fn write(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: LockedProject,
+        reads: Self::Reads,
     ) -> impl Future<Output = Result<Self::Output, Self::Error>> + Send;
 }
 
@@ -79,11 +88,11 @@ async fn use_key_once<F: FirstUse>(
     envelope: &ProjectCommandEnvelope,
     first_use: &F,
 ) -> Result<KeyUse<F::Output>, F::Error> {
-    let (transaction, project, key) = claim(store, envelope).await?;
+    let (transaction, project, key, reads) = Box::pin(claim(store, envelope, first_use)).await?;
     let used = match key {
         KeyState::FirstUse => {
             // A boxed first use keeps the future of each command small on the stack.
-            Box::pin(first_use.write(&transaction.client, envelope, project)).await
+            Box::pin(first_use.write(&transaction.client, envelope, project, reads)).await
         }
         KeyState::Settled { receipt_id } => {
             transaction.rollback().await.map_err(unavailable)?;
@@ -110,30 +119,41 @@ async fn use_key_once<F: FirstUse>(
     .map_err(refused_on_contention::<F>)
 }
 
-/// Begins the transaction of one command, locks its Project, and claims its key, in one group. The
-/// lock of the Project comes first: the insert of a key takes a key share of the Project, and two
-/// commands that both hold one cannot both lock the row. A save claims its key first, because it
-/// never locks the row, so its key share stops this lock only until the save ends.
-async fn claim(
+/// Begins the transaction of one command, locks its Project, claims its key, and reads the facts of
+/// its first use, in one group. The lock of the Project comes first: the insert of a key takes a key
+/// share of the Project, and two commands that both hold one cannot both lock the row. A save claims
+/// its key first, because it never locks the row, so its key share stops this lock only until the
+/// save ends.
+async fn claim<F: FirstUse>(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,
-) -> Result<(PostgresProjectCommandTransaction, LockedProject, KeyState), ProjectCommandError> {
+    first_use: &F,
+) -> Result<
+    (
+        PostgresProjectCommandTransaction,
+        LockedProject,
+        KeyState,
+        F::Reads,
+    ),
+    ProjectCommandError,
+> {
     let transaction = store.unstarted_transaction().await.map_err(unavailable)?;
     let client = &transaction.client;
     // The results come in the order of the statements, so the first problem is the answer.
-    let (begun, proof, project, key) = tokio::join!(
+    let (begun, proof, project, key, reads) = tokio::join!(
         biased;
         store.begin(client, &envelope.project_scope, TransactionKind::AuthorCommand),
         require_release1_storage_activation_proof_on(client),
         read_project(client, envelope, ProjectRead::Locked),
         claim_key(client, &envelope.challenge_binding),
+        first_use.read(client, envelope),
     );
     let claimed = begun
         .map_err(unavailable)
         .and_then(|()| proof.map_err(unavailable))
         .and_then(|()| Ok((project?, key?)));
     match claimed {
-        Ok((project, key)) => Ok((transaction, project, key)),
+        Ok((project, key)) => Ok((transaction, project, key, reads)),
         Err(error) => {
             transaction.rollback().await.map_err(unavailable)?;
             Err(error)

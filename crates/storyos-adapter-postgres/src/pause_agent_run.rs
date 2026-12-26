@@ -42,12 +42,18 @@ impl ProjectCommand for PauseAgentRunInput {
     type Applied = ();
     type Plan = ();
     type Settlement = PauseAgentRunSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, PauseAgentRunError> {
         let run = lock_agent_run(client, &envelope.project_scope, &self.run_id).await?;
         Ok(Classification {
@@ -75,6 +81,7 @@ impl ProjectCommand for PauseAgentRunInput {
         )
         .await?;
         Ok(CommandWrite {
+            rows: None,
             profile: ActivityWrite {
                 activity: serde_json::json!({
                     "run_id": self.run_id,

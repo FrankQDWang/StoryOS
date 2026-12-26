@@ -39,10 +39,10 @@ pub(crate) enum ResponseValue {
     None,
 }
 
-/// The refusal of a response record that the admit step does not record.
 /// The fault of a write of the key row that changed no row, or more than one.
 const KEY_NOT_WRITTEN: &str = "the idempotency key did not change";
 
+/// The refusal of a response record that the admit step does not record.
 const ADMIT_RESPONSE: &str = "the admit step records only the Command-response Project";
 
 impl CommandResponse {

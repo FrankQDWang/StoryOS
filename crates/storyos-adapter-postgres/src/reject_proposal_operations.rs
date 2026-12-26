@@ -10,6 +10,7 @@ use storyos_core::{
     RejectProposalOperations as CoreReject, classify_proposal_selection,
     reject_proposal_operations,
 };
+use tokio_postgres::types::ToSql;
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
@@ -41,6 +42,12 @@ pub(crate) struct RejectedRevision {
     generation: String,
     validation: String,
     closure: String,
+}
+
+/// The Proposal with its current Revision, and its Operations.
+pub(crate) struct RejectionReads {
+    proposal: Option<tokio_postgres::Row>,
+    operations: Vec<tokio_postgres::Row>,
 }
 
 /// The outcome that one rejection record keeps.
@@ -102,6 +109,71 @@ async fn insert_rejection_record(
     Ok(())
 }
 
+/// Resolves the selected Operations as rejected.
+async fn resolve_operations(
+    client: &Client,
+    envelope: &ProjectCommandEnvelope,
+    input: &RejectProposalOperationsInput,
+) -> Result<(), ProjectCommandError> {
+    let scope = &envelope.project_scope;
+    let updated = client
+        .execute(
+            "UPDATE storyos.proposal_operations
+                SET resolution = 'rejected', reservation_state = 'resolved'
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND proposal_id = $3::text::uuid
+                AND operation_id = ANY($4::text[]::uuid[])
+                AND resolution = 'pending'",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &input.proposal_id,
+                &input.selected_pending_operation_ids,
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
+    if usize::try_from(updated).ok() != Some(input.selected_pending_operation_ids.len()) {
+        return Err(ProjectCommandError::BindingConflict);
+    }
+    Ok(())
+}
+
+/// Inserts one resolution event for each selected Operation, in the order of the selection.
+async fn insert_resolutions(
+    client: &Client,
+    envelope: &ProjectCommandEnvelope,
+    input: &RejectProposalOperationsInput,
+    event_ids: &[String],
+    author_action_sequence: &str,
+) -> Result<(), ProjectCommandError> {
+    let scope = &envelope.project_scope;
+    client
+        .execute(
+            "INSERT INTO storyos.proposal_operation_resolutions
+               (owner_user_id, project_id, resolution_event_id, proposal_id,
+                proposal_revision_id, operation_id, prior_resolution,
+                resulting_resolution, rejection_receipt_id, author_action_sequence)
+             SELECT $1::text::uuid, $2::text::uuid, resolved.event_id::uuid, $3::text::uuid,
+                    $4::text::uuid, resolved.operation_id::uuid, 'pending', 'rejected',
+                    $5::text::uuid, $6::text::numeric
+               FROM unnest($7::text[], $8::text[]) AS resolved(event_id, operation_id)",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &input.proposal_id,
+                &input.proposal_revision_id,
+                &envelope.ids.receipt_id,
+                &author_action_sequence,
+                &event_ids,
+                &input.selected_pending_operation_ids,
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
+    Ok(())
+}
+
 impl ProjectCommand for RejectProposalOperationsInput {
     const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::RejectProposalOperations,
@@ -135,16 +207,23 @@ impl ProjectCommand for RejectProposalOperationsInput {
     type Applied = ();
     type Plan = RejectedRevision;
     type Settlement = RejectProposalOperationsSettlement;
+    type Reads = RejectionReads;
+    const IN_ONE_GROUP: bool = true;
 
-    async fn classify(
+    async fn read(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        _project: &LockedProject,
-    ) -> Result<Classification<Self>, ProjectCommandError> {
+    ) -> Result<RejectionReads, ProjectCommandError> {
         let scope = &envelope.project_scope;
-        let row = client
-            .query_opt(
+        let proposal: [&(dyn ToSql + Sync); 3] = [
+            &scope.owner_user_id.as_ref(),
+            &scope.project_id.as_ref(),
+            &self.proposal_id,
+        ];
+        let (proposal, operations) = tokio::join!(
+            biased;
+            client.query_opt(
                 "SELECT head.current_revision_id::text, revision.generation, revision.validation,
                         revision.closure, proposal.chapter_id::text,
                         chapter_head.current_revision_id::text, proposal.bundle_policy
@@ -169,31 +248,34 @@ impl ProjectCommand for RejectProposalOperationsInput {
                   WHERE proposal.owner_user_id = $1::text::uuid
                     AND proposal.project_id = $2::text::uuid
                     AND proposal.proposal_id = $3::text::uuid",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &self.proposal_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?
-            .ok_or(ProjectCommandError::MissingProject)?;
-        let operations = client
-            .query(
+                &proposal,
+            ),
+            client.query(
                 "SELECT operation_id::text, resolution,
                         COALESCE(predecessor_operation_ids::text[], '{}')
                    FROM storyos.proposal_operations
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                     AND proposal_id = $3::text::uuid
                   ORDER BY operation_id",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &self.proposal_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?
+                &proposal,
+            ),
+        );
+        Ok(RejectionReads {
+            proposal: proposal.map_err(unavailable)?,
+            operations: operations.map_err(unavailable)?,
+        })
+    }
+
+    async fn classify(
+        &self,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
+        _project: &LockedProject,
+        reads: RejectionReads,
+    ) -> Result<Classification<Self>, ProjectCommandError> {
+        let row = reads.proposal.ok_or(ProjectCommandError::MissingProject)?;
+        let operations = reads
+            .operations
             .into_iter()
             .map(|operation| ProposalOperationSelection {
                 operation_id: operation.get(/*idx*/ 0),
@@ -234,74 +316,48 @@ impl ProjectCommand for RejectProposalOperationsInput {
 
     async fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         ActionSequence(author_action_sequence): &ActionSequence,
         rejected: RejectedRevision,
         _applied: (),
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let scope = &envelope.project_scope;
-        let updated = client
-            .execute(
-                "UPDATE storyos.proposal_operations
-                    SET resolution = 'rejected', reservation_state = 'resolved'
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND proposal_id = $3::text::uuid
-                    AND operation_id = ANY($4::text[]::uuid[])
-                    AND resolution = 'pending'",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &self.proposal_id,
-                    &self.selected_pending_operation_ids,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        if usize::try_from(updated).ok() != Some(self.selected_pending_operation_ids.len()) {
-            return Err(ProjectCommandError::BindingConflict);
-        }
-        insert_rejection_record(client, envelope, self, RejectionRecord::Applied(&rejected))
-            .await?;
-        let mut resolution_event_id = None;
-        for operation_id in &self.selected_pending_operation_ids {
-            let event_id = Uuid::now_v7().to_string();
-            client
-                .execute(
-                    "INSERT INTO storyos.proposal_operation_resolutions
-                       (owner_user_id, project_id, resolution_event_id, proposal_id,
-                        proposal_revision_id, operation_id, prior_resolution,
-                        resulting_resolution, rejection_receipt_id, author_action_sequence)
-                     VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                             $5::text::uuid, $6::text::uuid, 'pending', 'rejected',
-                             $7::text::uuid, $8::text::numeric)",
-                    &[
-                        &scope.owner_user_id.as_ref(),
-                        &scope.project_id.as_ref(),
-                        &event_id,
-                        &self.proposal_id,
-                        &self.proposal_revision_id,
-                        operation_id,
-                        &envelope.ids.receipt_id,
-                        &author_action_sequence.to_string(),
-                    ],
-                )
-                .await
-                .map_err(unavailable)?;
-            resolution_event_id.get_or_insert(event_id);
-        }
-        let resolution_event_id =
-            resolution_event_id.ok_or(ProjectCommandError::BindingConflict)?;
-        Ok(CommandWrite {
-            profile: ProposalOperationsRejected {
-                preserved_generation: rejected.generation,
-                preserved_validation: rejected.validation,
-                preserved_closure: rejected.closure,
-                resolution_event_id,
+        let event_ids: Vec<String> = self
+            .selected_pending_operation_ids
+            .iter()
+            .map(|_| Uuid::now_v7().to_string())
+            .collect();
+        let resolution_event_id = event_ids
+            .first()
+            .cloned()
+            .ok_or(ProjectCommandError::BindingConflict)?;
+        let profile = ProposalOperationsRejected {
+            preserved_generation: rejected.generation.clone(),
+            preserved_validation: rejected.validation.clone(),
+            preserved_closure: rejected.closure.clone(),
+            resolution_event_id,
+        };
+        let sequence = author_action_sequence.to_string();
+        Ok(CommandWrite::with_rows(
+            profile,
+            move |input: &Self, client, envelope| {
+                Box::pin(async move {
+                    let (resolved, recorded, events) = tokio::join!(
+                        biased;
+                        resolve_operations(client, envelope, input),
+                        insert_rejection_record(
+                            client,
+                            envelope,
+                            input,
+                            RejectionRecord::Applied(&rejected),
+                        ),
+                        insert_resolutions(client, envelope, input, &event_ids, &sequence),
+                    );
+                    resolved.and(recorded).and(events)
+                })
             },
-            after_authority: None,
-        })
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<ProposalOperationsRejected, ReplayFault> {

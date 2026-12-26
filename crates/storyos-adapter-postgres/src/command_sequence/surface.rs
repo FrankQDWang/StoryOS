@@ -85,7 +85,14 @@ pub(crate) struct AppliedReceipt {
     pub(crate) refs: ReceiptRefs,
 }
 
-/// The future of a write that runs after the profile records.
+/// The writes of the effect rows of a command. The sequence sends them before the profile records.
+pub(crate) type RowsWrite<'c, C> = Box<
+    dyn for<'a> FnOnce(&'a C, &'a Client, &'a ProjectCommandEnvelope) -> AuthorityWrite<'a>
+        + Send
+        + 'c,
+>;
+
+/// The future of a write of effect rows.
 pub(crate) type AuthorityWrite<'c> =
     Pin<Box<dyn Future<Output = Result<(), ProjectCommandError>> + Send + 'c>>;
 
@@ -104,12 +111,29 @@ pub(crate) type AfterAuthority<'c, C> = Box<
 
 /// The applied writes that one command returns.
 pub(crate) struct CommandWrite<'c, C: ProjectCommand + ?Sized> {
+    /// The writes of a command that settles `IN_ONE_GROUP`. A command that does not writes its rows
+    /// in `apply`.
+    pub(crate) rows: Option<RowsWrite<'c, C>>,
     /// The writes that the settlement profile records.
     pub(crate) profile: ProfileWrite<C>,
     pub(crate) after_authority: Option<AfterAuthority<'c, C>>,
 }
 
 impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
+    /// The applied writes of a command that sends `rows` before the profile records.
+    pub(crate) fn with_rows(
+        profile: ProfileWrite<C>,
+        rows: impl for<'a> FnOnce(&'a C, &'a Client, &'a ProjectCommandEnvelope) -> AuthorityWrite<'a>
+        + Send
+        + 'c,
+    ) -> Self {
+        Self {
+            rows: Some(Box::new(rows)),
+            profile,
+            after_authority: None,
+        }
+    }
+
     /// The applied writes of a command that runs `write` after the profile records.
     pub(crate) fn after_authority(
         profile: ProfileWrite<C>,
@@ -123,6 +147,7 @@ impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
         + 'c,
     ) -> Self {
         Self {
+            rows: None,
             profile,
             after_authority: Some(Box::new(write)),
         }
@@ -146,14 +171,29 @@ pub(crate) trait ProjectCommand: Sync {
     type Applied: Send;
     /// The settlement type that the application crate declares for the command.
     type Settlement: SettlementShape;
+    /// The facts that `read` gives to `classify`.
+    type Reads: Send;
+    /// The command settles in three round trips: its reads go with the claim of its key, its writes
+    /// go in one group, and the `COMMIT` goes alone. `classify` and `apply` then send no statement
+    /// that each command of the kind needs.
+    const IN_ONE_GROUP: bool = false;
 
-    /// Locks the command facts and classifies them through Core. A refusal before Admission
-    /// rolls back the transaction.
+    /// Reads the facts that need no earlier answer, under their locks, with the claim of the key.
+    /// The sequence does not use the result when the key has an effect or is closed.
+    fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> impl Future<Output = Result<Self::Reads, Self::Error>> + Send;
+
+    /// Classifies the facts through Core. A command that is not `IN_ONE_GROUP` also locks them
+    /// here. A refusal before Admission rolls back the transaction.
     fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        reads: Self::Reads,
     ) -> impl Future<Output = Result<Classification<Self>, Self::Error>> + Send;
 
     /// The error of an Admission insert that inserts no row. It runs in the transaction of the
@@ -176,7 +216,8 @@ pub(crate) trait ProjectCommand: Sync {
         }
     }
 
-    /// Writes the effect rows of an applied outcome after its profile sequences are allocated.
+    /// Gives the writes of an applied outcome after its profile sequences are allocated. A command
+    /// that is not `IN_ONE_GROUP` writes its effect rows here.
     fn apply(
         &self,
         client: &Client,

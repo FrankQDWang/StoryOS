@@ -47,12 +47,18 @@ impl ProjectCommand for UpdateProjectInstructionInput {
     type Applied = ProjectInstructionSaved;
     type Plan = ();
     type Settlement = UpdateProjectInstructionSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, UpdateProjectInstructionError> {
         let current = read_current_revision(client, &envelope.project_scope)
             .await
@@ -109,6 +115,7 @@ impl ProjectCommand for UpdateProjectInstructionInput {
             .await
             .map_err(unavailable)?;
         Ok(CommandWrite {
+            rows: None,
             profile: ActivityWrite {
                 activity: serde_json::json!({
                     "instruction_revision_id": applied.instruction_revision_id,

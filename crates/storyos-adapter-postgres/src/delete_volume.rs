@@ -48,12 +48,18 @@ impl ProjectCommand for DeleteVolumeInput {
     type Applied = DeleteVolumeApplied;
     type Plan = ();
     type Settlement = DeleteVolumeSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let target = client
@@ -156,6 +162,7 @@ impl ProjectCommand for DeleteVolumeInput {
             .await
             .map_err(unavailable)?;
         Ok(CommandWrite {
+            rows: None,
             profile: StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
                 identity: StructureIdentity::Volume(self.volume_id.as_ref().to_owned()),

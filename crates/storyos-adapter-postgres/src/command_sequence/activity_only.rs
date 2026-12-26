@@ -2,13 +2,11 @@
 //! Commit, Author Action, Snapshot, or Manuscript Tree Revision change (ADR 0076).
 
 use crate::statement_cache::Client;
-use storyos_application::{
-    ActivityApplied, ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
-};
+use storyos_application::{ActivityApplied, ProjectCommandEnvelope, ProjectCommandError};
 use uuid::Uuid;
 
 use super::records::insert_applied_activity;
-use super::{PersistFacts, PersistInput, SettlementProfile, SingleRecordSet, unavailable};
+use super::{CommitCounters, PersistFacts, PersistInput, SettlementProfile, SingleRecordSet};
 use crate::command_replay::{CommandReplay, ReplayFault};
 
 /// The applied writes that one `ActivityOnly` command returns.
@@ -36,28 +34,11 @@ impl PersistInput for ActivityKind {
 }
 
 impl SingleRecordSet for ActivityOnly {
-    async fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<ActivitySequences, ProjectCommandError> {
-        let position = client
-            .query_one(
-                "INSERT INTO storyos.scope_counters AS counters
-                   (owner_user_id, project_id, project_activity_position)
-                 VALUES ($1::text::uuid, $2::text::uuid, 1)
-                 ON CONFLICT (owner_user_id, project_id)
-                 DO UPDATE SET
-                   project_activity_position = counters.project_activity_position + 1
-                 RETURNING counters.project_activity_position::text",
-                &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-            )
-            .await
-            .map_err(unavailable)?
-            .get::<_, String>(/*idx*/ 0);
-        Ok(ActivitySequences {
-            project_activity_position: position.parse().map_err(unavailable)?,
+    fn allocate(counters: &mut CommitCounters) -> ActivitySequences {
+        ActivitySequences {
+            project_activity_position: counters.next_activity(),
             project_activity_event_id: Uuid::now_v7().to_string(),
-        })
+        }
     }
 }
 

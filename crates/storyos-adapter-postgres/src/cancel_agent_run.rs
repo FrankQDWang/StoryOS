@@ -115,12 +115,18 @@ impl ProjectCommand for CancelAgentRunInput {
     type Applied = ();
     type Plan = ();
     type Settlement = CancelAgentRunSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, CancelAgentRunError> {
         let run = lock_agent_run(client, &envelope.project_scope, &self.run_id).await?;
         Ok(Classification {
@@ -148,6 +154,7 @@ impl ProjectCommand for CancelAgentRunInput {
             cancel_run(client, scope, &subrun).await?;
         }
         Ok(CommandWrite {
+            rows: None,
             profile: ActivityWrite {
                 activity: serde_json::json!({
                     "run_id": self.run_id,

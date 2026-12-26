@@ -13,9 +13,11 @@ use crate::shared_tests::command_sequence_structure::{
     create_volume_call, set_current_chapter_call, update_chapter_call,
 };
 use crate::shared_tests::command_sequence_support::{
-    create_project_command, create_project_issue, issued, seed_project, stores,
+    create_project_command, create_project_issue, issued, seed_project, settlement_rows, stores,
 };
-use crate::shared_tests::failing_write::{FAILED_WRITE, sqlstate, with_failing_write};
+use crate::shared_tests::failing_write::{
+    FAILED_WRITE, sqlstate, with_failing_write, with_skipped_update,
+};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
 use crate::statement_cache::waits::counted;
@@ -52,7 +54,49 @@ async fn a_command_on_a_warm_connection_has_a_fixed_number_of_waits() {
     }
 
     // The change of the Current Chapter, the Acceptance, the Rejection, and the rename.
-    assert_eq!(waits, [11, 13, 11, 13]);
+    assert_eq!(waits, [10, 12, 3, 12]);
+}
+
+/// Each write of a group goes before the answers of the group, and the `COMMIT` comes after them.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_rejection_with_a_failed_or_skipped_write_gives_its_error_and_writes_no_row() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = reject_proposal_operations_call(&store, &admin, /*base*/ 0x2040).await;
+    let receipt_id = &call.envelope.ids.receipt_id;
+    let proposal = format!("NEW.proposal_id = '{}'::uuid", call.input.proposal_id);
+    let key = &call.envelope.challenge_binding.idempotency_key;
+    let key = format!("NEW.idempotency_key = '{key}'::uuid");
+    let reject = || store.reject_proposal_operations(&call.envelope, &call.input);
+
+    let table = "storyos.proposal_rejection_receipts";
+    let failed = with_failing_write(&admin, table, "INSERT", &proposal, reject()).await;
+    let mut rows = vec![settlement_rows(&admin, receipt_id).await];
+    let table = "storyos.proposal_operations";
+    let skipped_operation = with_skipped_update(&admin, table, &proposal, reject()).await;
+    rows.push(settlement_rows(&admin, receipt_id).await);
+    let table = "storyos.command_idempotency";
+    let skipped_key = with_skipped_update(&admin, table, &key, reject()).await;
+    rows.push(settlement_rows(&admin, receipt_id).await);
+    let settled = reject().await;
+
+    assert!(
+        matches!(&failed, Err(ProjectCommandError::Unavailable(source))
+            if sqlstate(source.as_ref()) == Some(FAILED_WRITE)),
+        "{failed:?}"
+    );
+    assert!(
+        matches!(skipped_operation, Err(ProjectCommandError::BindingConflict)),
+        "{skipped_operation:?}"
+    );
+    assert!(
+        matches!(&skipped_key, Err(ProjectCommandError::Unavailable(source))
+            if source.to_string() == "the idempotency key did not change"),
+        "{skipped_key:?}"
+    );
+    assert_eq!(rows, vec![[0; 5]; 3]);
+    assert!(settled.is_ok(), "{settled:?}");
 }
 
 /// A pending key of an old page had a Command Challenge and has no effect, so its command applies.

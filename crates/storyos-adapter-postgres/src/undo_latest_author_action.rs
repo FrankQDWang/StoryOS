@@ -71,12 +71,18 @@ impl ProjectCommand for UndoLatestAuthorAction {
     type Plan = UndoPlan;
     type Applied = ();
     type Settlement = UndoLatestAuthorActionSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let request = UndoRequest::new(envelope, &self.input);
         let observed = load_observed_frontier(client, &request).await?;
@@ -172,6 +178,7 @@ impl ProjectCommand for UndoLatestAuthorAction {
         (): (),
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         Ok(CommandWrite {
+            rows: None,
             profile: UndoWrite {
                 effect: (),
                 request: UndoRequest::new(envelope, &self.input),

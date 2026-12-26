@@ -9,7 +9,7 @@ use super::takes_back::{NamedActions, named_actions};
 use super::uses_versioned_payload;
 use crate::author_edit_proposal::{LoadedProposalHeads, load_chapter_proposal_heads};
 use crate::chapter_capture_schedule::chapter_due_at;
-use crate::command_sequence::{CommitCounters, read_commit_counters, unavailable};
+use crate::command_sequence::unavailable;
 use crate::manuscript_block::load_revision_member_ids;
 use crate::statement_cache::Client;
 
@@ -20,8 +20,6 @@ pub(crate) struct AuthorEditReads {
     pub(super) blocks: Option<BlockReads>,
     /// The open Author Actions from the one that the save takes back. `None` for another save.
     pub(super) named_actions: Option<NamedActions>,
-    /// The last used numbers of the Project, under their lock.
-    pub(super) counters: CommitCounters,
 }
 
 /// The Authoritative Head of the Chapter, under its lock.
@@ -37,13 +35,13 @@ pub(super) struct BlockReads {
     pub(super) capture_due_at: SystemTime,
 }
 
-/// The statements go in the order of the locks: the Head, and then the counters.
+/// The Head comes first, because the read locks it.
 pub(super) async fn read_author_edit(
     client: &Client,
     command: &ApplyAuthorEditCommand,
 ) -> Result<AuthorEditReads, ProjectCommandError> {
     let scope = &command.project_scope;
-    let (head, proposals, blocks, named_actions, counters) = tokio::join!(
+    let (head, proposals, blocks, named_actions) = tokio::join!(
         biased;
         read_head(client, scope, &command.chapter_id),
         load_chapter_proposal_heads(client, command),
@@ -54,14 +52,12 @@ pub(super) async fn read_author_edit(
             }
         },
         named_actions(client, command),
-        read_commit_counters(client, scope),
     );
     Ok(AuthorEditReads {
         head: head?,
         proposals: proposals?,
         blocks: blocks?,
         named_actions: named_actions?,
-        counters: counters?,
     })
 }
 

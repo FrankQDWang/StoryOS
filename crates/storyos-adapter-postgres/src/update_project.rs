@@ -43,12 +43,18 @@ impl ProjectCommand for UpdateProjectInput {
     type Applied = UpdateProjectApplied;
     type Plan = ();
     type Settlement = UpdateProjectSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let row = client
             .query_one(
@@ -128,6 +134,7 @@ impl ProjectCommand for UpdateProjectInput {
             return Err(unavailable("Project revision changed under FOR UPDATE"));
         }
         Ok(CommandWrite {
+            rows: None,
             profile: ActivityWrite {
                 activity: serde_json::json!({
                     "title": applied.title,

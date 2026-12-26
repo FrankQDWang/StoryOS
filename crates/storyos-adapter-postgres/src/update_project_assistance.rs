@@ -45,12 +45,18 @@ impl ProjectCommand for UpdateProjectAssistanceInput {
     type Applied = UpdateProjectAssistanceApplied;
     type Plan = ();
     type Settlement = UpdateProjectAssistanceSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let current = read_assistance_record(client, &envelope.project_scope)
             .await
@@ -120,6 +126,7 @@ impl ProjectCommand for UpdateProjectAssistanceInput {
             }
         };
         Ok(CommandWrite {
+            rows: None,
             profile: ActivityWrite {
                 effect: applied,
                 activity: serde_json::json!({

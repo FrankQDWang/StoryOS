@@ -6,14 +6,13 @@ use std::time::SystemTime;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AuthoritativeAppliedIds, ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
-    RevisionApplied,
+    AuthoritativeAppliedIds, ProjectCommandEnvelope, ProjectCommandError, RevisionApplied,
 };
 use storyos_core::ManuscriptBlock;
 use uuid::Uuid;
 
 use super::revision_write::write_revision;
-use super::{CommitCounters, SettlementProfile, SingleRecordSet, allocate_commit_counters};
+use super::{CommitCounters, SettlementProfile, SingleRecordSet};
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::manuscript_block::{blocks_from_stored_payload, display_body_from_stored};
 
@@ -88,12 +87,12 @@ pub(crate) struct RevisionWrite<E> {
 }
 
 impl RevisionSequences {
-    /// New identities, and the numbers `counters` that the command took.
-    pub(crate) fn new(counters: CommitCounters) -> Self {
+    /// New identities, and the next numbers of `counters`.
+    fn new(counters: &mut CommitCounters) -> Self {
         Self {
-            author_action_sequence: counters.author_action_sequence,
-            authoritative_commit_sequence: counters.authoritative_commit_sequence,
-            project_activity_position: counters.project_activity_position,
+            author_action_sequence: counters.next_action(),
+            authoritative_commit_sequence: counters.next_commit(),
+            project_activity_position: counters.next_activity(),
             ids: AuthoritativeAppliedIds {
                 revision_id: Uuid::now_v7().to_string(),
                 payload_id: Uuid::now_v7().to_string(),
@@ -107,13 +106,8 @@ impl RevisionSequences {
 pub(crate) struct AuthoritativeRevision;
 
 impl SingleRecordSet for AuthoritativeRevision {
-    async fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<RevisionSequences, ProjectCommandError> {
-        allocate_commit_counters(client, scope)
-            .await
-            .map(RevisionSequences::new)
+    fn allocate(counters: &mut CommitCounters) -> RevisionSequences {
+        RevisionSequences::new(counters)
     }
 }
 

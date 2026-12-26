@@ -56,12 +56,18 @@ impl ProjectCommand for UpdateChapterInput {
     type Applied = UpdateChapterApplied;
     type Plan = LiveSiblings;
     type Settlement = UpdateChapterSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let chapters = client
             .query(
@@ -171,6 +177,7 @@ impl ProjectCommand for UpdateChapterInput {
                 .map_err(unavailable)?;
         }
         Ok(CommandWrite {
+            rows: None,
             profile: StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
                 identity: StructureIdentity::Chapter(self.chapter_id.as_ref().to_owned()),

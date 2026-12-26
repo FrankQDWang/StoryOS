@@ -51,12 +51,18 @@ impl ProjectCommand for DeleteChapterInput {
     type Applied = DeleteChapterApplied;
     type Plan = ParentVolume;
     type Settlement = DeleteChapterSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let target = client
@@ -176,6 +182,7 @@ impl ProjectCommand for DeleteChapterInput {
             DeleteChapterCurrent::Empty => (CurrentChapterChange::Clear, None),
         };
         Ok(CommandWrite {
+            rows: None,
             profile: StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
                 identity: StructureIdentity::Chapter(self.chapter_id.as_ref().to_owned()),

@@ -24,9 +24,9 @@ use crate::author_edit_proposal::ProposalEditContext;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActionDisposition, Admission, AppliedReceipt, AppliedVariant, Classification, CommandResponse,
-    CommandSpec, CommandWrite, CommitCounters, DirectEditorAdmission, LockedProject,
-    ProfileSequences, ProjectCommand, ReadsWithItsKey, ReceiptHeads, ReceiptRefs, ReplayEffect,
-    RevisionBase, RevisionMembers, RevisionWrite, ZeroAuthority, ZeroReceipt,
+    CommandSpec, CommandWrite, DirectEditorAdmission, LockedProject, ProfileSequences,
+    ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase, RevisionMembers,
+    RevisionWrite, ZeroAuthority, ZeroReceipt,
 };
 use crate::undo_compensation::{AuthorEditVariant, ForwardCommand};
 
@@ -55,8 +55,7 @@ pub(crate) struct AuthorEditZeroEffect {
 /// The locked facts of an applied Author Edit that `apply` and the profile reuse.
 pub(crate) struct AuthorEditPlan {
     kind: AuthorEditSelector,
-    /// The last used numbers of the Project, and the due time of the capture of the Chapter.
-    counters: CommitCounters,
+    /// The due time of the capture of the Chapter.
     capture_due_at: Option<SystemTime>,
     current_revision_id: String,
     successor: Option<StoredChapter>,
@@ -68,10 +67,6 @@ impl AuthorEditPlan {
     /// The record set that the plan selects.
     pub(super) fn kind(&self) -> AuthorEditSelector {
         self.kind
-    }
-
-    pub(super) fn counters(&self) -> CommitCounters {
-        self.counters
     }
 }
 
@@ -145,15 +140,149 @@ impl ProjectCommand for AuthorEdit<'_> {
         AuthorEditProfileApplied<AuthorEditEffect>,
         AuthorEditZeroEffect,
     >;
+    type Reads = AuthorEditReads;
+    const IN_ONE_GROUP: bool = true;
+
+    async fn read(
+        &self,
+        client: &Client,
+        _envelope: &ProjectCommandEnvelope,
+    ) -> Result<AuthorEditReads, ProjectCommandError> {
+        read_author_edit(client, self.command).await
+    }
 
     async fn classify(
         &self,
         client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        reads: AuthorEditReads,
     ) -> Result<Classification<Self>, ProjectCommandError> {
-        let reads = self.read_with_key(client).await?;
-        self.classify_reads(client, reads).await
+        let command = self.command;
+        let (expected_member_ids, capture_due_at) = match reads.blocks {
+            Some(blocks) => (
+                Some(blocks.expected_member_ids),
+                Some(blocks.capture_due_at),
+            ),
+            None => (None, None),
+        };
+        let current_revision_id = reads.head.revision_id;
+        let ClassifiedAuthorEdit {
+            result,
+            successor,
+            proposal_context,
+            candidate_text,
+        } = match storyos_core::removed_chapter_refusal(
+            reads.head.chapter_removed,
+            &command.expected_authoritative_revision_id,
+            &current_revision_id,
+        ) {
+            Some(refusal) => ClassifiedAuthorEdit {
+                result: TransitionOutcome::Refused(refusal),
+                successor: None,
+                proposal_context: None,
+                candidate_text: None,
+            },
+            None => {
+                classify_author_edit(
+                    client,
+                    command,
+                    &current_revision_id,
+                    reads.head.body,
+                    reads.proposals,
+                    expected_member_ids,
+                )
+                .await?
+            }
+        };
+        let candidate = proposal_context.as_ref().zip(candidate_text);
+        let disposition = match (reads.named_actions, &successor, &candidate) {
+            (Some(named), Some(chapter), _) => named.of_chapter(&chapter.blocks),
+            (Some(named), None, Some((_, text))) => named.of_candidate(text),
+            _ => ActionDisposition::Forward,
+        };
+        // An edit and its deletion are two open actions, and the text after them is the text before
+        // them. The Compensation writes its Revision also then, as an Author Undo does, so the
+        // lineage of the Head (ADR 0067, ADR 0068) goes to the text before the edit.
+        let result = match (result, disposition) {
+            (TransitionOutcome::NoEffect(reason), ActionDisposition::Compensation { .. }) => {
+                match (&successor, candidate) {
+                    (Some(chapter), _) => {
+                        TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
+                            body: chapter_display_body(&chapter.blocks),
+                        })
+                    }
+                    (None, Some((_, candidate_text))) => {
+                        TransitionOutcome::Applied(AuthorEditApplied::ProposalRevised {
+                            candidate_text,
+                        })
+                    }
+                    (None, None) => TransitionOutcome::NoEffect(reason),
+                }
+            }
+            (result, _) => result,
+        };
+        let heads = ReceiptHeads {
+            expected: vec![command.expected_authoritative_revision_id.clone()],
+            prior: vec![current_revision_id.clone()],
+            resulting: vec![current_revision_id.clone()],
+        };
+        let mut fields = serde_json::Map::new();
+        let outcome = match result {
+            TransitionOutcome::Applied(applied) => {
+                let kind = match &applied {
+                    AuthorEditApplied::AuthoritativeApplied { .. } => AuthorEditSelector::Revision,
+                    AuthorEditApplied::ProposalRevised { .. } => {
+                        if proposal_context.is_none() {
+                            return Err(ProjectCommandError::BindingConflict);
+                        }
+                        AuthorEditSelector::Proposal
+                    }
+                };
+                TransitionOutcome::Applied((
+                    applied,
+                    AuthorEditPlan {
+                        kind,
+                        capture_due_at,
+                        current_revision_id: current_revision_id.clone(),
+                        successor,
+                        disposition,
+                        proposal_context,
+                    },
+                ))
+            }
+            TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
+            TransitionOutcome::Conflicted(reason) => {
+                fields.insert(
+                    "current_authoritative_revision_id".to_owned(),
+                    current_revision_id.clone().into(),
+                );
+                TransitionOutcome::Conflicted(reason)
+            }
+            TransitionOutcome::Refused(reason) => TransitionOutcome::Refused(reason),
+        };
+        let effect = AuthorEditZeroEffect {
+            record: self.record(),
+            current_authoritative_revision_id: current_revision_id,
+        };
+        Ok(Classification {
+            outcome,
+            admission: self.direct_editor_admission(),
+            heads,
+            zero_receipt: ZeroReceipt::Observed {
+                fields,
+                refs: ReceiptRefs::default(),
+                effect,
+            },
+        })
+    }
+    /// The Admission of a save names its Editor Session, its Revision, and its head.
+    async fn diagnose_missing_admission(
+        &self,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
+    ) -> ProjectCommandError {
+        ProjectCommandError::BindingConflict
     }
 
     fn applied_receipt(
@@ -245,6 +374,7 @@ impl ProjectCommand for AuthorEdit<'_> {
             }
         };
         Ok(CommandWrite {
+            rows: None,
             profile,
             after_authority: None,
         })
@@ -294,138 +424,5 @@ impl<'a> ZeroAuthority<AuthorEdit<'a>> for AuthorEdit<'a> {
         replay: &CommandReplay,
     ) -> Result<Option<AuthorEditZeroEffect>, ReplayFault> {
         replayed_zero_effect(replay).map(Some)
-    }
-}
-
-impl ReadsWithItsKey for AuthorEdit<'_> {
-    type Reads = AuthorEditReads;
-
-    async fn read_with_key(&self, client: &Client) -> Result<AuthorEditReads, ProjectCommandError> {
-        read_author_edit(client, self.command).await
-    }
-
-    async fn classify_reads(
-        &self,
-        client: &Client,
-        reads: AuthorEditReads,
-    ) -> Result<Classification<Self>, ProjectCommandError> {
-        let command = self.command;
-        let (expected_member_ids, capture_due_at) = match reads.blocks {
-            Some(blocks) => (
-                Some(blocks.expected_member_ids),
-                Some(blocks.capture_due_at),
-            ),
-            None => (None, None),
-        };
-        let current_revision_id = reads.head.revision_id;
-        let ClassifiedAuthorEdit {
-            result,
-            successor,
-            proposal_context,
-            candidate_text,
-        } = match storyos_core::removed_chapter_refusal(
-            reads.head.chapter_removed,
-            &command.expected_authoritative_revision_id,
-            &current_revision_id,
-        ) {
-            Some(refusal) => ClassifiedAuthorEdit {
-                result: TransitionOutcome::Refused(refusal),
-                successor: None,
-                proposal_context: None,
-                candidate_text: None,
-            },
-            None => {
-                classify_author_edit(
-                    client,
-                    command,
-                    &current_revision_id,
-                    reads.head.body,
-                    reads.proposals,
-                    expected_member_ids,
-                )
-                .await?
-            }
-        };
-        let candidate = proposal_context.as_ref().zip(candidate_text);
-        let disposition = match (reads.named_actions, &successor, &candidate) {
-            (Some(named), Some(chapter), _) => named.of_chapter(&chapter.blocks),
-            (Some(named), None, Some((_, text))) => named.of_candidate(text),
-            _ => ActionDisposition::Forward,
-        };
-        // An edit and its deletion are two open actions, and the text after them is the text before
-        // them. The Compensation writes its Revision also then, as an Author Undo does, so the
-        // lineage of the Head (ADR 0067, ADR 0068) goes to the text before the edit.
-        let result = match (result, disposition) {
-            (TransitionOutcome::NoEffect(reason), ActionDisposition::Compensation { .. }) => {
-                match (&successor, candidate) {
-                    (Some(chapter), _) => {
-                        TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
-                            body: chapter_display_body(&chapter.blocks),
-                        })
-                    }
-                    (None, Some((_, candidate_text))) => {
-                        TransitionOutcome::Applied(AuthorEditApplied::ProposalRevised {
-                            candidate_text,
-                        })
-                    }
-                    (None, None) => TransitionOutcome::NoEffect(reason),
-                }
-            }
-            (result, _) => result,
-        };
-        let heads = ReceiptHeads {
-            expected: vec![command.expected_authoritative_revision_id.clone()],
-            prior: vec![current_revision_id.clone()],
-            resulting: vec![current_revision_id.clone()],
-        };
-        let mut fields = serde_json::Map::new();
-        let outcome = match result {
-            TransitionOutcome::Applied(applied) => {
-                let kind = match &applied {
-                    AuthorEditApplied::AuthoritativeApplied { .. } => AuthorEditSelector::Revision,
-                    AuthorEditApplied::ProposalRevised { .. } => {
-                        if proposal_context.is_none() {
-                            return Err(ProjectCommandError::BindingConflict);
-                        }
-                        AuthorEditSelector::Proposal
-                    }
-                };
-                TransitionOutcome::Applied((
-                    applied,
-                    AuthorEditPlan {
-                        kind,
-                        counters: reads.counters,
-                        capture_due_at,
-                        current_revision_id: current_revision_id.clone(),
-                        successor,
-                        disposition,
-                        proposal_context,
-                    },
-                ))
-            }
-            TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
-            TransitionOutcome::Conflicted(reason) => {
-                fields.insert(
-                    "current_authoritative_revision_id".to_owned(),
-                    current_revision_id.clone().into(),
-                );
-                TransitionOutcome::Conflicted(reason)
-            }
-            TransitionOutcome::Refused(reason) => TransitionOutcome::Refused(reason),
-        };
-        let effect = AuthorEditZeroEffect {
-            record: self.record(),
-            current_authoritative_revision_id: current_revision_id,
-        };
-        Ok(Classification {
-            outcome,
-            admission: self.direct_editor_admission(),
-            heads,
-            zero_receipt: ZeroReceipt::Observed {
-                fields,
-                refs: ReceiptRefs::default(),
-                effect,
-            },
-        })
     }
 }
