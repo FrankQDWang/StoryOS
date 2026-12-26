@@ -206,11 +206,17 @@ def phases_lane(root, name="phases", files=()):
     needs before it."""
     web, report = root / "apps/web", root / "target/check" / name
 
+    def reports():
+        return sorted(report.parent.glob(f"{name}.*.json"))
+
+    for earlier in reports():
+        earlier.unlink()
+
     def failed(log):
         # Without this line, a phase did not run each of its files.
         if PHASES_END not in log:
             return {}
-        return second_runs(name, report_failures(web, sorted(report.parent.glob(f"{name}.*.json")), None, log),
+        return second_runs(name, report_failures(web, reports(), None, log),
                            lambda again, file: phases_lane(root, again, file))
 
     return Lane(name, with_postgres(root, "python3", str(root / "scripts/check-phases.py"), *files), after=("package",),
@@ -325,7 +331,7 @@ def cargo_failures(log):
     for line in COLORS.sub("", log).splitlines():
         if line == "failures:":
             listed = []
-        elif listed is not None and (name := re.fullmatch(r"    (\S+)", line)):
+        elif name := re.fullmatch(r"    (\S+)", line):
             listed.append(name.group(1))
         elif line.startswith("test result: FAILED."):
             failed += listed
