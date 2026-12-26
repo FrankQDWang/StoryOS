@@ -849,6 +849,17 @@ describe("the rename of a Chapter in the queue of the page (ADR 0164)", () => {
       .toEqual({ sentences: ["无法重命名章节。"], items: ["Volume A", "S", "B", "C2", "Volume B"], commands: 2 });
   });
 
+  it("shows no sentence when a refused rename leaves the Chapter with the name that the author gave back", async () => {
+    const page = await open("applied", { ends: ["refused"] });
+    await rename(page, CHAPTER_B, "R");
+    await page.gate.reached;
+    await rename(page, CHAPTER_B, "B");
+    page.gate.release();
+    await expect.poll(() => page.readsAfter()).toBe(2);
+    await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "B", "C"]], ["Volume B", []]]);
+    expect({ sentences: page.sentences(), commands: page.commands() }).toEqual({ sentences: [], commands: 1 });
+  });
+
   it.each([
     { name: "the second answer arrives", ends: ["no answer"] },
     { name: "no answer arrives, and the tree read shows the name", ends: ["no answer", "no answer"] },

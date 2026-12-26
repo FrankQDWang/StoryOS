@@ -39,6 +39,8 @@ function page({ answers = [], other, readFails = false, holds = false }: {
   const change = (next: Partial<Titles>) => { now = { ...now, ...next }; revision += 1; };
   const sent: string[] = [];
   const ends: Record<string, ActEnd["kind"] | string> = {};
+  /** The titles whose end says that no tree came after the failure. */
+  const unread: string[] = [];
   const gates: (() => void)[] = [];
   const send = async (request: ChapterUpdate, key: string): Promise<UpdateChapterResponse> => {
     sent.push(`${key} ${request.chapterId}=${request.title} at ${request.expectedTreeRevision}`);
@@ -66,10 +68,11 @@ function page({ answers = [], other, readFails = false, holds = false }: {
     return titles(shownWith(confirmed!, entries));
   };
   return {
-    queue, sent, ends, shown, change,
+    queue, sent, ends, unread, shown, change,
     rename: (target: string, before: string, after: string) =>
       queue.add({ kind: "rename-chapter", target, before, after }, (end) => {
         ends[after] = end.kind === "applied" ? `applied ${end.action}` : end.kind;
+        if (end.kind !== "applied" && !end.treeRead) unread.push(after);
       }),
     release: async () => { await vi.waitUntil(() => gates.length > 0); gates.shift()!(); },
     rest: () => vi.waitUntil(() => queue.snapshot().entries.length === 0),
@@ -120,8 +123,8 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     at.rename("a", "a", "A");
     at.rename("b", "b", "B");
     at.rename("a", "A", "AA");
-    const moments: [string, number, boolean[]][] = [];
-    const look = () => moments.push([at.shown(), at.sent.length, at.queue.snapshot().entries.map(({ sent }) => sent !== undefined)]);
+    const moments: [string, number, number][] = [];
+    const look = () => moments.push([at.shown(), at.sent.length, at.queue.snapshot().entries.length]);
     look();
     for (const count of [1, 2, 3]) {
       await vi.waitUntil(() => at.sent.length === count);
@@ -130,8 +133,43 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     }
     await at.rest();
     look();
-    expect(moments).toEqual([["AA B", 0, [false, false, false]], ["AA B", 1, [true, false, false]],
-      ["AA B", 2, [true, false]], ["AA B", 3, [true]], ["AA B", 3, []]]);
+    expect(moments).toEqual([["AA B", 0, 3], ["AA B", 1, 3], ["AA B", 2, 2], ["AA B", 3, 1], ["AA B", 3, 0]]);
+  });
+
+  it("ends an entry with no failure when the state after a refusal of the entry that it needs has it", async () => {
+    const at = page({ answers: ["refused"] });
+    at.rename("a", "a", "A");
+    at.rename("a", "A", "a");
+    await at.rest();
+    expect({ ends: at.ends, sent: at.sent, shown: at.shown() })
+      .toEqual({ ends: { A: "refused", a: "applied null" }, sent: ["k1 a=A at 3"], shown: "a b" });
+  });
+
+  it("ends an entry that needs an entry which does not fit the read after a failure", async () => {
+    const at = page({ answers: ["refused"], other: { b: "X" } });
+    at.rename("a", "a", "A");
+    at.rename("b", "b", "B");
+    // The other browser made the name of the third entry, so the last one fits, but it needs the second one.
+    at.rename("b", "B", "X");
+    at.rename("b", "X", "Y");
+    await at.rest();
+    expect({ ends: at.ends, sent: at.sent, shown: at.shown() }).toEqual({
+      ends: { A: "refused", B: "conflicted", X: "applied null", Y: "conflicted" }, sent: ["k1 a=A at 3"], shown: "a X" });
+  });
+
+  it.each([{ readFails: false, unread: [] }, { readFails: true, unread: ["A"] }])(
+    "tells that no tree came after a failure only when the read fails: $readFails", async ({ readFails, unread }) => {
+      const at = page({ answers: ["refused"], readFails });
+      at.rename("a", "a", "A");
+      await at.rest();
+      expect({ ends: at.ends, unread: at.unread }).toEqual({ ends: { A: "refused" }, unread });
+    });
+
+  it("ends an entry that the Server says changed nothing, with no Author Action", async () => {
+    const at = page({ answers: ["no_effect"], other: { a: "A" } });
+    at.rename("a", "a", "A");
+    await at.rest();
+    expect({ ends: at.ends, sent: at.sent }).toEqual({ ends: { A: "applied null" }, sent: ["k1 a=A at 3"] });
   });
 
   it("ends an entry that does not fit at the read after a refusal, before the entry in front of it goes", async () => {
@@ -198,7 +236,11 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
 });
 
 describe("the requests of one entry", () => {
-  afterEach(() => { vi.useRealTimers(); });
+  const unexpected: string[] = [];
+  afterEach(() => {
+    vi.useRealTimers();
+    expect(unexpected.splice(0)).toEqual([]);
+  });
   const REQUEST: ChapterUpdate = { projectId: "p", chapterId: "a", title: "A", order: "1", expectedTreeRevision: "3" };
   const json = (body: unknown, status = 200, headers = {}) => new Response(JSON.stringify(body), { status,
     headers: { "content-type": "application/json", ...headers } });
@@ -206,7 +248,12 @@ describe("the requests of one entry", () => {
   const sends = (answers: (Response | "hangs")[]) => {
     const commands: { key: string | null; body: string; at: number }[] = [];
     const fetchImpl: typeof fetch = (input, init) => {
-      if (String(input).endsWith("/anti-forgery-challenges")) return Promise.resolve(json({ nonce: "n" }));
+      const name = `${init?.method} ${new URL(String(input)).pathname}`;
+      if (name === "POST /api/v1/projects/p/anti-forgery-challenges") return Promise.resolve(json({ nonce: "n" }));
+      if (name !== "PATCH /api/v1/projects/p/chapters/a") {
+        unexpected.push(name);
+        throw new Error(`Unexpected request: ${name}`);
+      }
       commands.push({ key: new Headers(init?.headers).get("idempotency-key"), body: String(init?.body), at: Date.now() });
       const answer = answers.shift()!;
       return answer === "hangs" ? new Promise(() => {}) : Promise.resolve(answer);

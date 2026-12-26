@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { type ActEnd, type AuthorAct, type AuthorQueue, shownWith } from "./author-queue.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
@@ -186,8 +186,8 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
    */
   onCreated: (listener: (key: string, id: string) => void) => () => void;
   begin: (change: TreeChange) => TreeChangeEnd | undefined;
-  /** Shows the new title at once. `ended` does not run when the tree shows this title already. */
-  renameChapter: (rename: Omit<AuthorAct, "kind">, ended: (end: ActEnd) => void) => void;
+  /** Shows the new title at once. False when the tree shows this title already, and `ended` then does not run. */
+  renameChapter: (rename: Omit<AuthorAct, "kind">, ended: (end: ActEnd) => void) => boolean;
   /** Gives false for a read older than the taken one. */
   take: (sequence: number, read: Tree) => boolean;
   readFailed: (sequence: number) => void;
@@ -228,7 +228,6 @@ export function useTreeChanges(queue: AuthorQueue, initial?: Tree, work?: TreeWo
     setRecord(next);
     if (next === undefined) recordEnds.current?.();
   };
-  useEffect(() => () => { recordEnds.current?.(); }, []);
   // The tree read after a change that the Server did not apply: a read that starts after `after` ends it.
   const unknown = useRef<{ after: number; end: (end: WorkEnd) => void } | undefined>(undefined);
   // The ends of the work that the change that waits now took over.
@@ -254,6 +253,13 @@ export function useTreeChanges(queue: AuthorQueue, initial?: Tree, work?: TreeWo
     queue.landed(answeredAt, changedTree(queue.snapshot().confirmed!, change));
     put(undefined);
   };
+  // The view that comes after this one shows the tree of the queue in its first frame, so an applied change goes there
+  // before the paint (a layout effect).
+  useLayoutEffect(() => () => {
+    const at = current.current;
+    if (at?.answeredAt === undefined) recordEnds.current?.();
+    else keep(at.answeredAt, at.change);
+  }, []);
   const newItem = record === undefined ? undefined : newOf(record.change);
   return {
     tree,
@@ -339,15 +345,16 @@ export function useTreeChanges(queue: AuthorQueue, initial?: Tree, work?: TreeWo
         own?.(end.kind === "applied" ? "saved" : "not_saved");
         if (end.kind !== "applied") {
           work?.failed();
-          readAgain();
+          if (!end.treeRead) readAgain();
         }
         ended(end);
       });
-      if (!added) return;
+      if (!added) return false;
       work?.begins(false);
       own = work?.shown.start();
       const undo = work?.ready();
       if (undo !== undefined) queue.waitFor(undo);
+      return true;
     },
     take: (sequence, read) => {
       if (!queue.take(sequence, read)) return false;

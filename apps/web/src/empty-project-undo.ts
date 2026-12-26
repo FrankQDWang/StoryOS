@@ -158,7 +158,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
       },
       renameChapter: (rename: Parameters<TreeChanges["renameChapter"]>[0], ended: (end: ActEnd) => void) => {
         setSentence(undefined);
-        changes.renameChapter(rename, (end) => {
+        return changes.renameChapter(rename, (end) => {
           if (end.kind !== "applied") waiting.end();
           ended(end);
         });

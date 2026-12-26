@@ -263,6 +263,40 @@ it.each([
     expect(workspace.server.unexpected).toEqual([]);
   });
 
+it.each([
+  { name: "no more tree read after a refused rename whose tree read came", fails: false, reads: 0 },
+  { name: "one more tree read after a refused rename whose tree read failed", fails: true, reads: 1 },
+])("exports with $name", async ({ fails, reads }) => {
+  const TREE = `GET ${P}/manuscript/tree`;
+  const workspace = await openWorkspace((server) => {
+    exportRoutes(server);
+    server.routes.set(`PATCH ${P}/chapters/${CHAPTER_C}`, () => {
+      if (fails) server.refuse.add(TREE);
+      return jsonResponse({ effect: { kind: "refused", reason: "invalid_title" } });
+    });
+  });
+  files = captureDownloads(window);
+  await beginTreeAction(document, `li[data-chapter-id="${CHAPTER_C}"]`, "[data-begin-rename-chapter]");
+  click("[data-begin-rename-chapter]");
+  await expect.poll(() => document.querySelector("form[data-rename-chapter] input")).not.toBeNull();
+  const input = document.querySelector<HTMLInputElement>("form[data-rename-chapter] input")!;
+  input.value = "C!";
+  input.form!.requestSubmit();
+  await expect.poll(() => document.querySelector("[data-rename-chapter-error]"), { timeout: 5_000 }).not.toBeNull();
+  workspace.server.refuse.delete(TREE);
+  // The blur of an open form sends the typed name again.
+  document.querySelector("form[data-rename-chapter] input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await expect.poll(() => document.querySelector("form[data-rename-chapter]")).toBeNull();
+  const before = workspace.server.requests.length;
+  click("[data-export-entry]");
+  await expect.poll(() => document.querySelector("[data-export-start]")).not.toBeNull();
+  click("[data-export-start]");
+  await expect.poll(() => files!.count()).toBe(1);
+  expect({ reads: workspace.server.requests.slice(before).filter((name) => name === TREE).length,
+    file: fileView(await downloaded()).chapters, unexpected: workspace.server.unexpected })
+    .toEqual({ reads, file: ALL, unexpected: [] });
+});
+
 it("sends no command for a click of 导出 whose wait ended with a close of the card", async () => {
   let made: string[] = [];
   const workspace = await openWorkspace((server) => {

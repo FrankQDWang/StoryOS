@@ -14,14 +14,15 @@ export interface QueueEntry extends AuthorAct {
   key: string;
   /** The keys of the earlier entries of its target: its `before` is their `after`. */
   needs: readonly string[];
-  /** The exact request, from its first send. */
-  sent?: ChapterUpdate;
 }
 
 /** `unconfirmed`: no answer or an HTTP refusal, and the tree read after it does not show the act. */
 export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical";
-/** `action` is the Author Action, or null when the page does not know it or when nothing changed. */
-export type ActEnd = { kind: "applied"; action: string | null } | { kind: ActFailure };
+/**
+ * `action` is the Author Action, or null when the page does not know it or when nothing changed. `treeRead` is false when
+ * the tree read after the failure failed, so the page does not know the tree.
+ */
+export type ActEnd = { kind: "applied"; action: string | null } | { kind: ActFailure; treeRead: boolean };
 
 interface Kind {
   /** The state with the act. A state that has the act already comes back itself. */
@@ -98,16 +99,19 @@ export function createAuthorQueue({ started, read, send, newKey }: {
   };
   const has = (tree: Tree, act: AuthorAct) => KINDS[act.kind].apply(tree, act) === tree;
   /**
-   * Ends `head` on the state `confirmed`. After a failure, each entry that needs it ends too. A later entry that does not
-   * fit the new state ends before the page shows that state, because its `apply` would show what the author did not make.
+   * Ends `head` on the state `confirmed`, and with it each later entry that is done or cannot go on: the new state with the
+   * entries before it has the act, an entry that it needs failed, or it does not fit. The `apply` of one that does not fit
+   * would show what the author did not make, so it ends before the page shows the new state.
    */
   const end = (head: QueueEntry, result: ActEnd, confirmed: Tree) => {
     const results = new Map([[head.key, result]]);
+    const failed = (key: string) => results.has(key) && results.get(key)!.kind !== "applied";
     let shown = confirmed;
     for (const entry of state.entries.filter((each) => each !== head)) {
-      const failed = result.kind !== "applied" && entry.needs.includes(head.key);
-      if (failed) results.set(entry.key, result);
-      else if (!has(shown, entry) && !KINDS[entry.kind].fits(shown, entry)) results.set(entry.key, { kind: "conflicted" });
+      const lost = entry.needs.find(failed);
+      if (has(shown, entry)) results.set(entry.key, { kind: "applied", action: null });
+      else if (lost !== undefined) results.set(entry.key, results.get(lost)!);
+      else if (!KINDS[entry.kind].fits(shown, entry)) results.set(entry.key, { kind: "conflicted", treeRead: true });
       else shown = KINDS[entry.kind].apply(shown, entry);
     }
     state = { confirmed, entries: state.entries.filter(({ key }) => !results.has(key)) };
@@ -118,25 +122,24 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     tell();
   };
   /** The state of a tree read that starts now. After a failed read the page keeps its tree. */
-  const readAgain = async (projectId: string): Promise<Tree> => {
+  const readAgain = async (projectId: string): Promise<{ now: Tree; treeRead: boolean }> => {
     const { sequence, tree } = read(projectId);
     const now = await tree.catch(() => undefined);
-    if (now === undefined || sequence <= taken) return state.confirmed!;
+    // A later read can come first.
+    if (now === undefined || sequence <= taken) return { now: state.confirmed!, treeRead: sequence <= taken };
     taken = sequence;
-    return now;
+    return { now, treeRead: true };
   };
 
-  const settle = async (entry: QueueEntry) => {
-    const kind = KINDS[entry.kind];
+  const settle = async (head: QueueEntry) => {
+    const kind = KINDS[head.kind];
     const confirmed = state.confirmed!;
-    if (has(confirmed, entry)) return end(entry, { kind: "applied", action: null }, confirmed);
-    if (!kind.fits(confirmed, entry)) return end(entry, { kind: "conflicted" }, confirmed);
-    const sent = kind.request(confirmed, entry);
-    const head = { ...entry, sent };
-    state = { ...state, entries: state.entries.map((each) => each === entry ? head : each) };
+    if (has(confirmed, head)) return end(head, { kind: "applied", action: null }, confirmed);
+    if (!kind.fits(confirmed, head)) return end(head, { kind: "conflicted", treeRead: true }, confirmed);
+    const request = kind.request(confirmed, head);
     let failure: ActFailure;
     try {
-      const { effect, receipt } = await send(sent, head.key);
+      const { effect, receipt } = await send(request, head.key);
       if (effect.kind === "no_effect") return end(head, { kind: "applied", action: null }, state.confirmed!);
       if (effect.kind === "authoritative_applied") {
         taken = Math.max(taken, started());
@@ -146,9 +149,9 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     } catch (error) {
       failure = historicalAcknowledgementUnavailable(error) ? "historical" : "unconfirmed";
     }
-    const now = await readAgain(sent.projectId);
+    const { now, treeRead } = await readAgain(request.projectId);
     // An act that the read shows as done leaves with no sentence.
-    end(head, has(now, head) ? { kind: "applied", action: null } : { kind: failure }, now);
+    end(head, has(now, head) ? { kind: "applied", action: null } : { kind: failure, treeRead }, now);
   };
   const run = async () => {
     if (runs) return;

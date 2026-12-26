@@ -9,7 +9,7 @@ Each act of the author that shows at the click ([ADR 0123](0123-show-an-action-o
 3. An entry names the entries that it needs. When one of them fails, it ends too. Each other entry goes on.
 4. After a refusal, a conflict, or an act that got no answer, the page reads the Server state, and then the act ends. Each later entry that does not fit that state ends at the same moment, before the page shows it.
 5. After no answer, the same request goes again with the same key and a time limit of 60 s in place of 10 s. After that, an act that is not text leaves the queue: the read tells whether the Server has it. After a failed read, the act ends as not done.
-6. An act that the read shows as done leaves with no sentence, because each sentence would then be false.
+6. An act that the new state has already leaves with no sentence, also when an entry that it needs failed, because each sentence would then be false.
 7. A read that started before the last landing does not replace `confirmed`.
 
 The first kind is the rename of a Chapter. The other commands of the tree keep the wait of ADR 0123 until they are kinds: they start only when the queue is empty, and the queue waits for them and for an Author Undo that shows.
@@ -27,3 +27,6 @@ The first kind is the rename of a Chapter. The other commands of the tree keep t
   - A command that the Server applies after the read of rule 5 shows only at the next read.
   - An act that is not done is lost at a reload, as before.
   - A create that waits for a rename goes after a second rename, until it is a kind.
+  - A landing can put its revision over a later read when another browser changed the tree. The next read corrects it.
+  - `Escape` in the form of a rename does nothing while a move of the same row waits, and a blur then sends the typed name.
+  - A throw in the function that an entry calls at its end stops the queue. No such function throws.

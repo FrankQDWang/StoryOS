@@ -76,7 +76,7 @@ import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { ManuscriptTree } from "./manuscript-tree.tsx";
 import { type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { createShownWork, type ShownWork } from "./shown-work.ts";
-import { countTreeRead, lastTreeRead, startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
+import { lastTreeRead, startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
 import { relabelDraftReferences } from "./selection-reference-draft.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import {
@@ -1896,6 +1896,7 @@ function EmptyProjectReadyView({
   project,
   name,
   tree: openedTree,
+  treeSequence,
   baseUrl,
   fetchImpl,
   cryptoImpl,
@@ -1916,6 +1917,7 @@ function EmptyProjectReadyView({
   /** The title and the revision of the Project, with a waiting rename over them. */
   name: ProjectChange;
   tree: GetManuscriptTreeResponse;
+  treeSequence: number;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -1933,7 +1935,7 @@ function EmptyProjectReadyView({
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view.
   const ownChanges = useTreeChanges(authorQueue, openedTree);
-  useLayoutEffect(() => { ownChanges.take(countTreeRead(), openedTree); }, [openedTree]);
+  useLayoutEffect(() => { ownChanges.take(treeSequence, openedTree); }, [openedTree]);
   const undo = useEmptyProjectUndo({ projectId: project.project.project_id, opened: openedTree, changes: ownChanges,
     open, waiting: heldPresses, baseUrl, fetchImpl, cryptoImpl });
   const { changes } = undo;
@@ -2437,6 +2439,7 @@ function Stage1View({
         searchTimers={searchTimers}
         name={name!}
         tree={current.tree}
+        treeSequence={current.treeSequence}
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}

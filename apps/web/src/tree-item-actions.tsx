@@ -92,6 +92,8 @@ export function TreeItemActions({
   const [pendingRemoval, setPendingRemoval] = useState(false);
   // A failed rename gives the typed text back to the form (ADR 0123).
   const [failure, setFailure] = useState<{ sentence: string; title?: string; focus: boolean }>();
+  // The last rename of this Chapter. A later one that ends with no sentence makes the sentence of an earlier one false.
+  const lastRename = useRef({});
   const currentOrder = Number(order);
   const canMove = Number.isInteger(currentOrder) && currentOrder >= 1;
   const closeForm = () => { setFailure(undefined); setEditing(false); setMenu(undefined); };
@@ -104,10 +106,11 @@ export function TreeItemActions({
     const after = typed.trim();
     if (!after || changes.refuses()) return;
     closeForm();
-    changes.renameChapter({ target: itemId, before: title, after }, (end) => {
+    const own = {};
+    if (changes.renameChapter({ target: itemId, before: title, after }, (end) => {
       if (end.kind === "applied") onUpdated();
-      else failRename(CHAPTER_RENAME_SENTENCES[end.kind], typed);
-    });
+      else if (lastRename.current === own) failRename(CHAPTER_RENAME_SENTENCES[end.kind], typed);
+    })) lastRename.current = own;
   };
   // While another change of the tree waits, a move or the rename of a Volume sends nothing and the form stays open.
   const submitUpdate = (typed: string, nextOrder: string) => {
