@@ -133,6 +133,7 @@ fn configured_and_header_origins_require_origin_only_shape() {
 
 /// The table of `smoke-check-http` sends the requests of another site to each operation of the Route
 /// Catalog. So each route of the router names the method of one of these operations.
+/// This test reads the names only, so it cannot see a `GET` route that writes.
 #[test]
 fn each_route_of_the_router_is_an_operation_of_the_route_catalog() {
     let catalog: serde_json::Value = serde_json::from_str(include_str!(
