@@ -5,6 +5,8 @@ tool gives:
 - a file in the directory of a crate: the crate, and the crates that depend on it by the data of Cargo;
 - a file of the module graph of Vitest (scripts/web-test-graph.mjs), or a file of the Web Client: the Web tests;
 - a self-test of the check tools: itself;
+- a generated file: its source, because `storyos-contracts -- check` in make check-fast and a test of the store fail
+  when the two differ. The source is in a crate of the same change, and it selects the tests;
 - a document: the tests that read it, by its name in them.
 Each other file, for example a script, a fixture, or a lockfile, is in `unplaced`, and then each test runs.
 A flow test opens the whole page, or it needs the packaged Server. The import of the page root shows the first kind,
@@ -21,6 +23,7 @@ PAGE_ROOT = "apps/web/src/stage1-view.tsx"
 PRODUCT = "apps/web/src/"
 WEB_TESTS = "apps/web/test/"
 WEB = "apps/web/"
+GENERATED = "generated/"
 # The tests of the packaged Server, and the tests of the generated client. make check-fast runs the second group in
 # each check, but not PACKAGE_TESTS.
 FAST_TESTS = "apps/web/test/node-contract/"
@@ -138,7 +141,9 @@ def select(root, area, paths, more_tests=()):
             area.tools.add(path)
         return bool(crate or web or tool_test(path)) and path != WEB_CONFIG
 
-    area.unplaced = [path for path in paths if not place(path)]
+    # Without a file of a crate, the change does not have the source of a generated file.
+    source = any(crates_of(path, crates) and not is_document(path) for path in paths)
+    area.unplaced = [path for path in paths if not place(path) and not (path.startswith(GENERATED) and source)]
     for test in more_tests:
         path = test if test.startswith("apps/web/") else f"apps/web/{test}"
         if path not in graph["tests"]:

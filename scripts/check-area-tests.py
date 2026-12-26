@@ -33,7 +33,7 @@ FILES = {
     "scripts/other-tests.py": "# scripts/dev-postgres.sh apps/web/vite.config.ts", "scripts/dev-postgres.sh": "",
     "scripts/verify-project-scope.sh": 'cat "docs/script.md"',
 }
-GRAPH = {"tests": {MENU: ["apps/web/src/menu.ts", "apps/web/src/both.ts"],
+GRAPH = {"tests": {MENU: ["apps/web/src/menu.ts", "apps/web/src/both.ts", "generated/client.mjs"],
                    FLOW: [PAGE, HARNESS, "apps/web/src/menu.ts"], HTTP: ["apps/web/src/menu.ts"],
                    JOURNEY: ["apps/web/src/menu.ts"], FAST: ["apps/web/src/menu.ts", "apps/web/src/both.ts"]},
          "config": ["apps/web/vitest.config.ts", COMMANDS]}
@@ -82,6 +82,9 @@ class SelectTests(unittest.TestCase):
             ("docs/tested.md",): (none, none, none, {"scripts/guard-tests.py"}, []),
             ("docs/web.md",): (none, none, {MENU}, none, []),
             ("docs/comment.md", "crates/server/AGENTS.md"): (none, none, none, none, []),
+            # The source of a generated file is in a crate, and a test file imports the client.
+            ("generated/openapi.yaml", "generated/client.mjs", "crates/tool/src/main.rs"): (
+                {"tool"}, {MENU}, none, none, []),
             # Five test files reach this module, and only one of them is focused.
             ("apps/web/src/menu.ts",): (none, {MENU}, none, none, []),
             ("apps/web/src/menu.ts", MENU): (none, none, {MENU}, none, []),
@@ -115,6 +118,9 @@ class SelectTests(unittest.TestCase):
                      "docs/script.md"):
             with self.subTest(path):
                 self.assertEqual(self.select(path, "crates/core/src/lib.rs", MENU).unplaced, [path])
+        # The change does not have the source of the generated file.
+        generated = "generated/openapi.yaml"
+        self.assertEqual(self.select(generated, "crates/server/AGENTS.md", MENU).unplaced, [generated])
 
     def test_the_caller_names_web_test_files(self):
         area = self.select(PAGE, more=["test/browser-source/flow.test.ts", HTTP])
