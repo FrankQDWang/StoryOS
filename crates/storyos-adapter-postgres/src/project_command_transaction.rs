@@ -48,7 +48,25 @@ impl PostgresProjectReader {
         scope: &ProjectScope,
         kind: TransactionKind,
     ) -> Result<PostgresProjectCommandTransaction, ProjectCommandChallengeError> {
+        let transaction = self.unstarted_transaction().await?;
+        self.begin(&transaction.client, scope, kind).await?;
+        Ok(transaction)
+    }
+
+    /// The transaction of a connection before its `begin`, which can go with the first statements.
+    pub(super) async fn unstarted_transaction(
+        &self,
+    ) -> Result<PostgresProjectCommandTransaction, ProjectCommandChallengeError> {
         let client = self.connect_challenge().await?;
+        Ok(PostgresProjectCommandTransaction { client })
+    }
+
+    pub(super) async fn begin(
+        &self,
+        client: &PooledClient,
+        scope: &ProjectScope,
+        kind: TransactionKind,
+    ) -> Result<(), ProjectCommandChallengeError> {
         let begin = match kind {
             TransactionKind::Project => client.batch_execute("BEGIN"),
             TransactionKind::Serializable | TransactionKind::AuthorCommand => {
@@ -64,15 +82,14 @@ impl PostgresProjectReader {
             tokio::join!(
                 biased;
                 begin,
-                set_scope(&client, scope, settings),
-                self.set_embedding_registration(&client),
+                set_scope(client, scope, settings),
+                self.set_embedding_registration(client),
             )
         })
         .await;
         begun.map_err(challenge_error)?;
         scoped?;
-        registered?;
-        Ok(PostgresProjectCommandTransaction { client })
+        registered
     }
 
     pub(super) async fn connect_challenge(

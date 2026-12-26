@@ -44,11 +44,14 @@ pub(crate) use chapter_selection::{ChapterSelection, ChapterSelectionWrite};
 pub(crate) use contention::CommandError;
 use contention::contended;
 pub(crate) use idempotency_key::{KeyState, close_key, key_state};
-pub(crate) use one_transaction::settle_in_one_transaction;
+pub(crate) use one_transaction::{ReadsWithItsKey, settle_in_one_transaction};
 pub(crate) use profile::{
     PersistFacts, PersistInput, SelectsRecords, SettlementProfile, SingleRecordSet,
 };
-pub(crate) use records::{CommitCounters, allocate_commit_counters, insert_author_action};
+pub(crate) use records::{
+    CommitCounters, allocate_commit_counters, insert_author_action, read_commit_counters,
+    write_commit_counters,
+};
 use records::{ProjectRead, ReceiptRecord, insert_activity_payload, insert_receipt};
 pub(crate) use response::CommandResponse;
 pub(crate) use revision_write::write_revision;
@@ -213,30 +216,38 @@ impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
             &envelope.ids.author_command_admission_id,
         );
         let command = self.0;
-        let Classification {
-            outcome,
-            admission,
-            heads,
-            zero_receipt: zero,
-        } = command.classify(client, envelope, &project).await?;
-        if !insert_admission(client, envelope, C::SPEC.kind, &admission).await? {
+        let classified = command.classify(client, envelope, &project).await?;
+        if !insert_admission(client, envelope, C::SPEC.kind, &classified.admission).await? {
             return Err(command.diagnose_missing_admission(client, envelope).await);
         }
-        settle_classified(client, envelope, command, &project, outcome, heads, zero).await
+        let admission = AdmissionWrite::Done;
+        settle_classified(client, envelope, command, &project, classified, admission).await
     }
 }
 
+/// The write of the Admission of a classified command.
+enum AdmissionWrite {
+    Done,
+    /// The Admission goes in one group with the Receipt.
+    WithTheReceipt,
+}
+
 /// Writes the Domain Receipt, the profile or zero-authority records, and the fence of one
-/// classified command whose Admission exists.
+/// classified command.
 async fn settle_classified<C: ProjectCommand>(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
     command: &C,
     project: &LockedProject,
-    classified: Classified<C>,
-    heads: ReceiptHeads,
-    zero_receipt: ZeroReceipt<ZeroEffect<C>>,
+    classification: Classification<C>,
+    admission_write: AdmissionWrite,
 ) -> Result<SettledCommand<C>, C::Error> {
+    let Classification {
+        outcome: classified,
+        admission,
+        heads,
+        zero_receipt,
+    } = classification;
     let (mut zero_fields, zero_refs, observed_effect) = match zero_receipt {
         ZeroReceipt::Reason => (serde_json::Map::new(), ReceiptRefs::default(), None),
         ZeroReceipt::Observed {
@@ -271,6 +282,27 @@ async fn settle_classified<C: ProjectCommand>(
     // A zero-authority outcome records its reason code, and an applied variant its result kind.
     let recorded = classified.reason_code().unwrap_or(receipt.result);
     tracing::Span::current().record("outcome", recorded.diagnostic());
+    // The rows that use no answer of the command go with the Receipt.
+    let write_receipt = async |receipt: &ReceiptRecord, commit_ids: &[String]| {
+        let (admitted, receipt_created_at, settled) = tokio::join!(
+            biased;
+            async {
+                match admission_write {
+                    AdmissionWrite::Done => Ok(true),
+                    AdmissionWrite::WithTheReceipt => {
+                        insert_admission(client, envelope, C::SPEC.kind, &admission).await
+                    }
+                }
+            },
+            insert_receipt(client, envelope, receipt, commit_ids),
+            C::SPEC.response.settle_with_the_receipt(client, envelope, C::SPEC.kind.as_str()),
+        );
+        if !admitted? {
+            return Err(ProjectCommandError::BindingConflict);
+        }
+        let receipt_created_at = receipt_created_at?;
+        settled.map(|()| receipt_created_at)
+    };
     let (receipt_created_at, outcome) = match classified {
         TransitionOutcome::Applied((
             applied,
@@ -317,7 +349,7 @@ async fn settle_classified<C: ProjectCommand>(
             };
             let (receipt_created_at, applied) = tokio::join!(
                 biased;
-                insert_receipt(client, envelope, &receipt, &commit_ids),
+                write_receipt(&receipt, &commit_ids),
                 applied_rows,
             );
             let receipt_created_at = receipt_created_at?;
@@ -325,15 +357,15 @@ async fn settle_classified<C: ProjectCommand>(
             (receipt_created_at, TransitionOutcome::Applied(applied))
         }
         TransitionOutcome::NoEffect(reason) => (
-            insert_receipt(client, envelope, &receipt, &[]).await?,
+            write_receipt(&receipt, &[]).await?,
             TransitionOutcome::NoEffect(reason),
         ),
         TransitionOutcome::Conflicted(reason) => (
-            insert_receipt(client, envelope, &receipt, &[]).await?,
+            write_receipt(&receipt, &[]).await?,
             TransitionOutcome::Conflicted(reason),
         ),
         TransitionOutcome::Refused(reason) => (
-            insert_receipt(client, envelope, &receipt, &[]).await?,
+            write_receipt(&receipt, &[]).await?,
             TransitionOutcome::Refused(reason),
         ),
     };

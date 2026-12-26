@@ -15,6 +15,7 @@ use crate::shared_tests::command_sequence_secondary_operation::{
 };
 use crate::shared_tests::command_sequence_support::{run_without_foreign_keys, stores};
 use crate::statement_cache::Client;
+use crate::statement_cache::waits::counted;
 
 /// The index of the first part of the group and of the second one.
 const FIRST: usize = 0;
@@ -488,4 +489,27 @@ async fn an_exact_retry_of_the_undo_in_a_candidate_gives_the_first_answer() {
         author.page.action(saved(&settled)).await,
         compensation(letter)
     );
+}
+
+/// The two reads of the current Revision of the Proposal need the answer of the first group, so a
+/// save of a candidate has one more round trip than a save of the Chapter (ADR 0163).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_of_a_candidate_takes_four_round_trips_on_a_warm_connection() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfc70).await;
+    let mut waits = [0; 2];
+    // The first pass prepares each statement on the connection.
+    for _ in 0..2 {
+        let letter = author.command(FIRST, (0, 0, "a"), None).await;
+        let (settled, letter_waits) = counted(store.apply_author_edit(&letter)).await;
+        let named = saved(&settled.unwrap());
+        let back = author.command(FIRST, (0, 1, ""), Some(named)).await;
+        let (settled, back_waits) = counted(store.apply_author_edit(&back)).await;
+        let back = saved(&settled.unwrap());
+        assert_eq!(author.page.action(back).await, compensation(named));
+        waits = [letter_waits, back_waits];
+    }
+    assert_eq!(waits, [4, 4]);
 }

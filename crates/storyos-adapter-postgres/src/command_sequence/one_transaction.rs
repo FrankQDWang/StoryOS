@@ -1,25 +1,37 @@
-//! One command in one Serializable transaction with no Command Challenge (ADR 0163).
+//! One command in one Serializable transaction with no Command Challenge, in three round trips to
+//! the database: the reads, the writes, and the `COMMIT` (ADR 0163).
 
+use crate::statement_cache::Client;
 use storyos_application::{
     CommandCorrelation, DiagnosticField as _, ProjectCommandEnvelope, ProjectCommandError,
 };
 
-use super::admission::insert_admission;
 use super::contention::contended;
 use super::idempotency_key::{KeyState, claim_key};
 use super::records::{ProjectRead, read_project};
-use super::skeleton::{begin_command_transaction, challenge_problem, record_ids, record_result};
+use super::skeleton::{challenge_problem, record_ids, record_result};
 use super::{
-    Classification, CommandError as _, ProjectCommand, SettledCommand, replay_receipt,
-    settle_classified, unavailable,
+    AdmissionWrite, Classification, CommandError as _, ProjectCommand, SettledCommand,
+    replay_receipt, settle_classified, unavailable,
 };
 use crate::PostgresProjectReader;
-use crate::statement_cache::Client;
+use crate::project_command_transaction::TransactionKind;
 use crate::storage_activation_proof::require_release1_storage_activation_proof_on;
 
+/// A command whose reads need no earlier answer, so they go with the claim of its key.
+pub(crate) trait ReadsWithItsKey: ProjectCommand {
+    /// Reads the facts of the command under their locks and classifies them through Core. The
+    /// sequence does not use the result when the key has an effect or is closed.
+    fn classify_with_key(
+        &self,
+        client: &Client,
+    ) -> impl Future<Output = Result<Classification<Self>, Self::Error>> + Send;
+}
+
 /// Settles one command in one transaction, or replays the Receipt of its key. The snapshot of the
-/// transaction comes before its locks, so a command that waited for another one can fail to
-/// serialize. It then runs one more time and sees the committed state.
+/// transaction comes before the locks of its reads, so a transaction that waited for another
+/// command, or for another request with its key, can fail to serialize. It then runs one more time
+/// and sees the committed state.
 #[tracing::instrument(skip_all, fields(
     command_kind = C::SPEC.kind.diagnostic(),
     project_id = envelope.project_scope.project_id.diagnostic(),
@@ -28,7 +40,7 @@ use crate::storage_activation_proof::require_release1_storage_activation_proof_o
     correlation_id = CommandCorrelation::from(envelope).diagnostic(),
     outcome = tracing::field::Empty,
 ))]
-pub(crate) async fn settle_in_one_transaction<C: ProjectCommand>(
+pub(crate) async fn settle_in_one_transaction<C: ReadsWithItsKey>(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,
     command: &C,
@@ -37,9 +49,10 @@ pub(crate) async fn settle_in_one_transaction<C: ProjectCommand>(
         &envelope.ids.command_id,
         &envelope.ids.author_command_admission_id,
     );
-    let settled = match run_transaction(store, envelope, command).await {
+    // A boxed settlement keeps the future of each command small on the stack.
+    let settled = match Box::pin(claim_and_settle(store, envelope, command)).await {
         Err(error) if error.sequence_error().is_some_and(contended) => {
-            run_transaction(store, envelope, command).await
+            Box::pin(claim_and_settle(store, envelope, command)).await
         }
         settled => settled,
     };
@@ -47,19 +60,57 @@ pub(crate) async fn settle_in_one_transaction<C: ProjectCommand>(
     settled
 }
 
-async fn run_transaction<C: ProjectCommand>(
+async fn claim_and_settle<C: ReadsWithItsKey>(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,
     command: &C,
 ) -> Result<SettledCommand<C>, C::Error> {
-    let transaction = begin_command_transaction(store, envelope).await?;
-    // A boxed settlement keeps the future of each command small on the stack.
-    match Box::pin(claim_and_settle(&transaction.client, envelope, command)).await {
-        Ok(Claimed::Settled(settlement)) => {
+    let transaction = store
+        .unstarted_transaction()
+        .await
+        .map_err(challenge_problem)?;
+    let client = &transaction.client;
+    // The results come in the order of the statements, so the first problem is the answer.
+    let (begun, proof, key, project, classified) = Box::pin(async {
+        tokio::join!(
+            biased;
+            store.begin(client, &envelope.project_scope, TransactionKind::AuthorCommand),
+            require_release1_storage_activation_proof_on(client),
+            claim_key(client, &envelope.challenge_binding),
+            read_project(client, envelope, ProjectRead::Unlocked),
+            command.classify_with_key(client),
+        )
+    })
+    .await;
+    let settled = async {
+        begun.map_err(challenge_problem)?;
+        proof.map_err(unavailable)?;
+        match key? {
+            KeyState::FirstUse => {}
+            KeyState::Settled { receipt_id } => return Ok(Err(receipt_id)),
+            KeyState::Closed => return Err(ProjectCommandError::InvalidChallenge.into()),
+        }
+        let project = project?;
+        let classification = classified?;
+        let admission = AdmissionWrite::WithTheReceipt;
+        Box::pin(settle_classified(
+            client,
+            envelope,
+            command,
+            &project,
+            classification,
+            admission,
+        ))
+        .await
+        .map(Ok)
+    }
+    .await;
+    match settled {
+        Ok(Ok(settlement)) => {
             transaction.commit().await.map_err(challenge_problem)?;
             Ok(settlement)
         }
-        Ok(Claimed::Used { receipt_id }) => {
+        Ok(Err(receipt_id)) => {
             transaction.rollback().await.map_err(challenge_problem)?;
             tracing::Span::current().record("outcome", "replayed");
             replay_receipt(store, envelope, command, &receipt_id).await
@@ -69,40 +120,4 @@ async fn run_transaction<C: ProjectCommand>(
             Err(error)
         }
     }
-}
-
-enum Claimed<T> {
-    Settled(T),
-    /// A command of the key has this Domain Receipt.
-    Used {
-        receipt_id: String,
-    },
-}
-
-async fn claim_and_settle<C: ProjectCommand>(
-    client: &Client,
-    envelope: &ProjectCommandEnvelope,
-    command: &C,
-) -> Result<Claimed<SettledCommand<C>>, C::Error> {
-    require_release1_storage_activation_proof_on(client)
-        .await
-        .map_err(unavailable)?;
-    match claim_key(client, &envelope.challenge_binding).await? {
-        KeyState::FirstUse => {}
-        KeyState::Settled { receipt_id } => return Ok(Claimed::Used { receipt_id }),
-        KeyState::Closed => return Err(ProjectCommandError::InvalidChallenge.into()),
-    }
-    let project = read_project(client, envelope, ProjectRead::Unlocked).await?;
-    let Classification {
-        outcome,
-        admission,
-        heads,
-        zero_receipt: zero,
-    } = command.classify(client, envelope, &project).await?;
-    if !insert_admission(client, envelope, C::SPEC.kind, &admission).await? {
-        return Err(ProjectCommandError::BindingConflict.into());
-    }
-    settle_classified(client, envelope, command, &project, outcome, heads, zero)
-        .await
-        .map(Claimed::Settled)
 }

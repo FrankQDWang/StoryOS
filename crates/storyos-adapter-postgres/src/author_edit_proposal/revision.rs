@@ -10,7 +10,7 @@ use crate::command_sequence::unavailable;
 
 /// Appends `revision_id` with `candidate_text` for the Operation of `context` and gives it a new
 /// Validation Receipt on its own base. The Revision records that Operation and its
-/// candidate before the edit.
+/// candidate before the edit. The two reads go together, and then the writes.
 pub(crate) async fn append_proposal_revision_as(
     client: &Client,
     scope: &ProjectScope,
@@ -20,9 +20,10 @@ pub(crate) async fn append_proposal_revision_as(
 ) -> Result<String, ProjectCommandError> {
     let owner = scope.owner_user_id.as_ref();
     let project = scope.project_id.as_ref();
-    let facts = client
-        .query_one(
-            "SELECT EXISTS (
+    let facts = async {
+        client
+            .query_one(
+                "SELECT EXISTS (
                     SELECT 1
                       FROM storyos.manuscript_revision_members AS member
                      WHERE member.owner_user_id = $1::text::uuid
@@ -39,16 +40,39 @@ pub(crate) async fn append_proposal_revision_as(
                        AND reservation.reservation_state = 'unresolved'
                        AND reservation.proposal_id <> $4::text::uuid
                   )",
-            &[
-                &owner,
-                &project,
-                &context.manuscript_block_id,
-                &context.proposal_id,
-                &context.base_authoritative_revision_id,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
+                &[
+                    &owner,
+                    &project,
+                    &context.manuscript_block_id,
+                    &context.proposal_id,
+                    &context.base_authoritative_revision_id,
+                ],
+            )
+            .await
+    };
+    let edited = async {
+        client
+            .query_opt(
+                "SELECT operation_id::text, candidate_text
+               FROM storyos.proposal_operations
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND proposal_id = $3::text::uuid
+                AND manuscript_block_id = $4::text::uuid
+                AND ($5::text IS NULL OR operation_id = $5::text::uuid)
+                AND resolution = 'pending'
+              FOR UPDATE",
+                &[
+                    &owner,
+                    &project,
+                    &context.proposal_id,
+                    &context.manuscript_block_id,
+                    &context.operation_id,
+                ],
+            )
+            .await
+    };
+    let (facts, edited) = tokio::join!(biased; facts, edited);
+    let facts = facts.map_err(unavailable)?;
     let classification = open_block_proposal(&OpenBlockProposal {
         scope_matches: true,
         target_block_present: facts.get(/*idx*/ 0),
@@ -64,39 +88,20 @@ pub(crate) async fn append_proposal_revision_as(
             return Err(ProjectCommandError::BindingConflict);
         }
     };
-    let edited = client
-        .query_opt(
-            "SELECT operation_id::text, candidate_text
-               FROM storyos.proposal_operations
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid
-                AND manuscript_block_id = $4::text::uuid
-                AND ($5::text IS NULL OR operation_id = $5::text::uuid)
-                AND resolution = 'pending'
-              FOR UPDATE",
-            &[
-                &owner,
-                &project,
-                &context.proposal_id,
-                &context.manuscript_block_id,
-                &context.operation_id,
-            ],
+    let edited = edited.map_err(unavailable)?.map(|row| {
+        (
+            row.get::<_, String>(/*idx*/ 0),
+            row.get::<_, String>(/*idx*/ 1),
         )
-        .await
-        .map_err(unavailable)?
-        .map(|row| {
-            (
-                row.get::<_, String>(/*idx*/ 0),
-                row.get::<_, String>(/*idx*/ 1),
-            )
-        });
+    });
     if context.operation_id.is_some() && edited.is_none() {
         return Err(ProjectCommandError::BindingConflict);
     }
     let (edited_operation_id, prior_operation_candidate_text) = edited.unzip();
     let validation_receipt_id = Uuid::now_v7().to_string();
     // A Compensation keeps the closure of the head and its Run (ADR 0139).
-    client
+    let revision_row = async {
+        client
         .execute(
             "INSERT INTO storyos.proposal_revisions
                (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
@@ -138,49 +143,51 @@ pub(crate) async fn append_proposal_revision_as(
             ],
         )
         .await
-        .map_err(unavailable)?;
-    let head_updates = client
-        .execute(
-            "UPDATE storyos.proposal_heads
+    };
+    let head_updates = async {
+        client
+            .execute(
+                "UPDATE storyos.proposal_heads
                 SET current_revision_id = $4::text::uuid
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND proposal_id = $3::text::uuid AND current_revision_id = $5::text::uuid",
-            &[
-                &owner,
-                &project,
-                &context.proposal_id,
-                &revision_id,
-                &context.prior_revision_id,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    if head_updates != 1 {
-        return Err(ProjectCommandError::BindingConflict);
-    }
-    client
-        .execute(
-            "INSERT INTO storyos.validation_receipts
+                &[
+                    &owner,
+                    &project,
+                    &context.proposal_id,
+                    &revision_id,
+                    &context.prior_revision_id,
+                ],
+            )
+            .await
+    };
+    let receipt_row = async {
+        client
+            .execute(
+                "INSERT INTO storyos.validation_receipts
                (owner_user_id, project_id, validation_receipt_id, proposal_id,
                 proposal_revision_id, result, base_authoritative_revision_id,
                 manuscript_block_id, candidate_text, reservation_state)
              VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
                      $5::text::uuid, $6, $7::text::uuid, $8::text::uuid, $9, 'unresolved')",
-            &[
-                &owner,
-                &project,
-                &validation_receipt_id,
-                &context.proposal_id,
-                &revision_id,
-                &receipt_result,
-                &context.base_authoritative_revision_id,
-                &context.manuscript_block_id,
-                &candidate_text,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    if let Some(operation_id) = &edited_operation_id {
+                &[
+                    &owner,
+                    &project,
+                    &validation_receipt_id,
+                    &context.proposal_id,
+                    &revision_id,
+                    &receipt_result,
+                    &context.base_authoritative_revision_id,
+                    &context.manuscript_block_id,
+                    &candidate_text,
+                ],
+            )
+            .await
+    };
+    let operation_row = async {
+        let Some(operation_id) = &edited_operation_id else {
+            return Ok(0);
+        };
         client
             .execute(
                 "UPDATE storyos.proposal_operations
@@ -196,7 +203,19 @@ pub(crate) async fn append_proposal_revision_as(
                 ],
             )
             .await
-            .map_err(unavailable)?;
+    };
+    let (revision_row, head_updates, receipt_row, operation_row) = tokio::join!(
+        biased;
+        revision_row,
+        head_updates,
+        receipt_row,
+        operation_row,
+    );
+    revision_row.map_err(unavailable)?;
+    if head_updates.map_err(unavailable)? != 1 {
+        return Err(ProjectCommandError::BindingConflict);
     }
+    receipt_row.map_err(unavailable)?;
+    operation_row.map_err(unavailable)?;
     Ok(revision_id)
 }

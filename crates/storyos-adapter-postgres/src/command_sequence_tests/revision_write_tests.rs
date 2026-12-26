@@ -1,6 +1,7 @@
 //! The waits of the commands that write one Authoritative Revision, on a connection that has each
 //! statement prepared, and the error of each group of their statements that go together.
 
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use storyos_application::{
@@ -81,6 +82,25 @@ impl Writer {
         let head = self.head().await;
         let edit = self.named_edit(&head, suffix, sequence);
         named_edit_command(&self.store, &self.scope, edit).await
+    }
+
+    /// The save that removes the `x` of the edit `named`, and names it (ADR 0150).
+    async fn take_back(&self, suffix: &str, sequence: u64, named: u64) -> ApplyAuthorEditCommand {
+        let head = self.head().await;
+        let edit = self.named_edit(&head, suffix, sequence);
+        adjusted_edit_command(&self.store, &self.scope, edit, |command| {
+            let unit = &mut command.author_edit_units[0];
+            let AuthorEditPrimitive::ReplaceBlockSelection { to, text, .. } =
+                &mut unit.normalized_primitives[0]
+            else {
+                panic!("the edit replaces a selection");
+            };
+            *to = 1;
+            text.clear();
+            unit.selection_snapshot.to = 1;
+            command.compensated_source_sequence = Some(named);
+        })
+        .await
     }
 
     async fn undo_of_latest(&self, suffix: u16) -> CommandCall<UndoLatestAuthorActionInput> {
@@ -170,35 +190,53 @@ impl Writer {
     }
 }
 
-/// The round trips of the proxy and the waits of the client. With no groups, the save had 34 waits
-/// and the Undo had 29.
+/// The statements of the command, and its round trips to the database: the waits of the client. A
+/// save has the reads, the writes, and the `COMMIT` (ADR 0163). With no groups, it had 34 waits and
+/// the Undo had 29.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_save_waits_11_times_and_its_author_undo_13_times_on_a_warm_connection() {
+async fn a_save_takes_three_round_trips_on_a_warm_connection() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let writer = Writer::with_two_chapters(/*base*/ 0x1890).await;
-    // The first save and the first Undo prepare each statement on the connection.
-    let command = writer.edit("18a0", 1).await;
-    writer.store.apply_author_edit(&command).await.unwrap();
-    let call = writer.undo_of_latest(0x18a1).await;
-    undo(&writer.store, &call).await.unwrap();
-
-    let command = writer.edit("18a2", 2).await;
-    let saved = writer
-        .trips(async {
-            let settled = writer.store.apply_author_edit(&command).await.unwrap();
-            assert!(settled.editor_session.is_some());
-        })
-        .await;
-    let call = writer.undo_of_latest(0x18a3).await;
-    let undone = writer
-        .trips(async {
-            let settled = undo(&writer.store, &call).await.unwrap();
+    let mut observed = Vec::new();
+    // The first pass prepares each statement on the connection.
+    for (pass, [first, second, third, fourth]) in [
+        [0x18a0, 0x18a1, 0x18a2, 0x18a3],
+        [0x18a4, 0x18a5, 0x18a6, 0x18a7],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let sequence = 4 * pass as u64;
+        let mut measure = async |work: Pin<Box<dyn Future<Output = ()>>>| match pass {
+            0 => work.await,
+            _ => observed.push(writer.trips(work).await),
+        };
+        let save = |command: ApplyAuthorEditCommand| {
+            let store = writer.store.clone();
+            Box::pin(async move {
+                let settled = store.apply_author_edit(&command).await.unwrap();
+                assert!(settled.editor_session.is_some());
+            })
+        };
+        let command = writer.edit(&format!("{first:x}"), sequence + 1).await;
+        measure(save(command)).await;
+        let named = latest_forward(&writer.admin, &writer.scope).await;
+        let suffix = format!("{second:x}");
+        let command = writer.take_back(&suffix, sequence + 2, named).await;
+        measure(save(command)).await;
+        let command = writer.edit(&format!("{third:x}"), sequence + 3).await;
+        measure(save(command)).await;
+        let call = writer.undo_of_latest(fourth).await;
+        let store = writer.store.clone();
+        measure(Box::pin(async move {
+            let settled = undo(&store, &call).await.unwrap();
             assert!(matches!(settled.outcome, TransitionOutcome::Applied(_)));
-        })
+        }))
         .await;
+    }
 
-    assert_eq!([saved, undone], [(33, 11), (32, 13)]);
+    assert_eq!(observed, [(34, 3), (35, 3), (34, 3), (32, 13)]);
 }
 
 /// A statement that fails: a write of a table, a read of a column, or a read of a column after the
@@ -220,16 +258,18 @@ impl Fault {
     }
 }
 
-/// The claim of the key, the reads, and the Admission of a save, in the order of the statements, and
-/// then the settlement of the key.
-const SAVE: [Fault; 7] = [
+/// The claim of the key and the reads of a save, in the order of the statements, and then the writes
+/// that only a save has in its groups.
+const SAVE: [Fault; 9] = [
     Fault::Insert("command_idempotency"),
     Fault::Read("projects", "tree_revision"),
     Fault::Read("chapter_removal_decisions", "chapter_id"),
     Fault::Read("proposal_operations", "candidate_text"),
     Fault::Read("manuscript_revision_members", "block_order"),
+    Fault::Read("scope_counters", "project_activity_position"),
     Fault::Insert("author_command_admissions"),
     Fault::Update("command_idempotency"),
+    Fault::Insert("scope_counters"),
 ];
 
 /// The statements that write a Revision after the Receipt, in their order. The mark of the passage index writes

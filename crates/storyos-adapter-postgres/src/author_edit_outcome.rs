@@ -12,6 +12,7 @@ use super::*;
 use crate::author_edit::sha256_hex;
 use crate::command_replay::{ReplayFault, read_snapshot};
 use crate::command_sequence::{KeyState, close_key, key_state, replay_problem, unavailable};
+use crate::project_command_transaction::TransactionKind;
 
 impl PostgresProjectReader {
     /// The outcome of the Author Edit with this key, or `None` when no Author Edit of the key has an
@@ -62,11 +63,14 @@ impl PostgresProjectReader {
         canonical_command_digest: String,
     ) -> Result<ApplyAuthorEditOutcome, ProjectCommandError> {
         let binding = author_edit_binding(scope, client, canonical_command_digest, idempotency_key);
-        let transaction = self
-            .begin_project_command_transaction(scope)
-            .await
-            .map_err(unavailable)?;
-        let key = close_key(&transaction.client, &binding).await?;
+        let transaction = self.unstarted_transaction().await.map_err(unavailable)?;
+        let (begun, key) = tokio::join!(
+            biased;
+            self.begin(&transaction.client, scope, TransactionKind::Project),
+            close_key(&transaction.client, &binding),
+        );
+        begun.map_err(unavailable)?;
+        let key = key?;
         transaction.commit().await.map_err(unavailable)?;
         match key {
             KeyState::Closed => Ok(ApplyAuthorEditOutcome::Closed),

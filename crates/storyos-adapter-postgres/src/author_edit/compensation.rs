@@ -173,6 +173,7 @@ pub(crate) async fn compensate_revision(
             disposition: ActionDisposition::Compensation { source_sequence },
             editor_session_id: editor.editor_session_id.as_ref().to_owned(),
             session_base: RevisionBase::Required,
+            capture_due_at: None,
             reports_session: false,
         },
     )
