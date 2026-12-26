@@ -182,7 +182,7 @@ it("tells that a later press did nothing when the Server gives a reversal for th
 });
 
 it("keeps 需要处理 when a letter that shows cannot enter the Journal", async () => {
-  const workspace = await decided(["reject", "reject"], "p");
+  const workspace = await decided(["accept", "accept"], "p");
   await pressed(workspace, 3);
   const add = vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(() => { throw new DOMException("Full", "UnknownError"); });
   workspace.server.release(UNDO);
@@ -190,7 +190,8 @@ it("keeps 需要处理 when a letter that shows cannot enter the Journal", async
   add.mockRestore();
   await expect.poll(() => [workspace.saveState(), workspace.failure() !== ""]).toEqual(["needs_attention", true]);
   await frames(10);
-  expect([workspace.saveState(), workspace.failure() !== "", body(workspace)]).toEqual(["needs_attention", true, OLD]);
+  // The text of the page is the one of the first 接受 with no letter, and not the text that the last press showed.
+  expect([workspace.saveState(), workspace.failure() !== "", body(workspace)]).toEqual(["needs_attention", true, NEW]);
 });
 
 it("keeps the sentence of a press that a rename ended at the answers of the presses before it", async () => {
