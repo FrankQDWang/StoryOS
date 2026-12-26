@@ -728,7 +728,7 @@ it("announces each card one time at its first refusal, keeps the reason while it
 function composingSink() {
   const state = { composing: false };
   const sink: ArrivalSink = { capture: () => {}, setComposing: (value) => { state.composing = value; }, fail: () => {},
-    canAcceptInput: () => true, abandonUndo: () => {}, showSaving: () => {}, accepts: () => true, select: () => {},
+    canAcceptInput: () => true, abandonUndo: () => false, showSaving: () => {}, accepts: () => true, select: () => {},
     focus: () => {} };
   return { sink, state };
 }

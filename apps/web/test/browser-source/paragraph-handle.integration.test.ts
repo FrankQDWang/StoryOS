@@ -322,7 +322,7 @@ it("opens with ⌘/ the menu at the line of the caret when the first line is out
 it("shows no handle and opens no menu during the hand-over of an Arriving Chapter", async () => {
   const { editor, render } = await showEditor(blocks("甲。", "乙。"));
   const arrival: ArrivalSink = { capture() {}, setComposing() {}, fail() {}, canAcceptInput: () => true,
-    abandonUndo() {}, showSaving() {}, accepts: () => true, select() {}, focus() {} };
+    abandonUndo: () => false, showSaving() {}, accepts: () => true, select() {}, focus() {} };
   await render({ arrival });
   await hover(blockElement(editor, 0));
   const hovered = handle();

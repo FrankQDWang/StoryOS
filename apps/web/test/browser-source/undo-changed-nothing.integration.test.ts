@@ -5,7 +5,7 @@ import undoFixture from "../../../../generated/golden-wire/storyos-public-releas
 import { createChallengeAdmissionWait } from "../../src/challenge-admission-wait.ts";
 import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action.ts";
-import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { ACTIVITY, AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, journalFaults, openWorkspace,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
@@ -232,14 +232,14 @@ it("catches up with a later Revision of another tab, and keeps the sentence", as
   await expect.poll(() => [server.texts[CHAPTER]!.body, workspace.saveState(), workspace.shown().alert])
     .toEqual(["Basex~y", "saved", undefined]);
 });
-it("takes no composition during the Undo of an old change, and shows the text of the Undo", async () => {
+it("takes no input during the Undo of an old change, and shows the text of the Undo", async () => {
   const workspace = await withLetter((server) => { server.undoEdits = true; server.hold(UNDO); });
   const { server } = workspace;
   await press();
   await expect.poll(() => server.isHeld(UNDO)).toBe(true);
   await expect.poll(() => workspace.shown().editable).toBe(false);
-  await applyImeComposition({ text: "z", replacementStart: 5, replacementEnd: 5, selectionStart: 1, selectionEnd: 1 });
-  await applyImeComposition({ operation: "cancel" });
+  await userEvent.click(workspace.editor());
+  await userEvent.keyboard("z");
   expect(page(workspace).body).toBe("Basex");
   server.release(UNDO);
   await expect.poll(() => page(workspace))
@@ -289,7 +289,7 @@ it("catches up at the next save after an Undo that changed nothing, and keeps th
 });
 
 // Row 7. After the Server applied the rename, it is the latest Author Action.
-it.each(["the manuscript", "the page body"])("takes back no earlier action for ⌘Z in %s while a rename is in flight", async (place) => {
+it.each(["the manuscript", "the page body"])("takes the rename back, and no earlier action, for ⌘Z in %s while it is in flight", async (place) => {
   const workspace = await withLetter((server) => { server.undoEdits = true; server.hold(RENAME_B); });
   const { server } = workspace;
   await userEvent.click(workspace.page().querySelector(`[data-chapter-menu="${CHAPTER_B}"]`)!);
@@ -299,14 +299,8 @@ it.each(["the manuscript", "the page body"])("takes back no earlier action for �
   const reads = sent(workspace, SESSION_READ);
   if (place === "the manuscript") await caretAtEnd();
   await press();
-  const trees = () => server.answered.filter((name) => name === `GET ${P}/manuscript/tree`).length;
-  const before = trees();
+  expect([sent(workspace, SESSION_READ), sent(workspace, UNDO), workspace.footer()]).toEqual([reads, 0, "正在撤销…"]);
   server.release(RENAME_B);
-  // The page reads the tree at the end of the rename.
-  await expect.poll(trees).toBe(before + 1);
-  expect([sent(workspace, SESSION_READ), sent(workspace, UNDO)]).toEqual([reads, 0]);
-  // The key takes back the rename after it, and not the letter.
-  await press();
   await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
   expect([sent(workspace, UNDO), workspace.shown().body, server.texts[CHAPTER]!.body]).toEqual([1, "Basex", "Basex"]);
 });

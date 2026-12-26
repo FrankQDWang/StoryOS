@@ -395,12 +395,8 @@ export function ManuscriptEditor({
         if (!current.view.composing && !composingRef.current) observedBlocksRef.current = nextBlocks;
         return;
       }
-      // New input changes the Author Undo Frontier, so an Undo in progress can only conflict.
-      const dropped = writingRef.current?.abandonUndo(mark) === true;
-      if (mark.move === undefined && heldPresses()?.end() === true || dropped) {
-        // The input ends the sentence of an Undo, so this one comes after it.
-        queueMicrotask(() => { onFailureRef.current?.(new AuthorUndoUnchangedError(false)); });
-      }
+      // A composition gives its text at its end.
+      if (!composingRef.current) endUndoOfInput(mark);
       const candidate = capturedCandidateEditFromTransaction(transaction);
       if (candidate !== undefined) {
         const { proposal, priorText, from, to, text, resultingBody } = candidate;
@@ -493,7 +489,7 @@ export function ManuscriptEditor({
     const { undoing, undone } = current.snapshot();
     if (editor === null || current.waiting.runs?.by === current || undoing || undone?.answered === false) return true;
     const next = history === undefined ? undefined : nextMove(editor.state, history, move, rests);
-    if (next === "waits") return !current.textRests() || candidatesReadRef.current?.() === true;
+    if (next === "waits") return undone !== undefined || !current.textRests() || candidatesReadRef.current?.() === true;
     return undone !== undefined && history !== undefined
       && (next !== "step" || history.next(move)?.candidate === true);
   };
@@ -535,6 +531,13 @@ export function ManuscriptEditor({
     } finally {
       doingRef.current = false;
     }
+  };
+  /** New input changes the Author Undo Frontier, so a press that waits and an Undo whose command did not go out end. */
+  const endUndoOfInput = (mark: InputMark) => {
+    const dropped = writingRef.current?.abandonUndo(mark) === true;
+    if ((mark.move !== undefined || heldPresses()?.end() !== true) && !dropped) return;
+    // The input ends the sentence of an Undo, so this one comes after it.
+    queueMicrotask(() => { onFailureRef.current?.(new AuthorUndoUnchangedError(false)); });
   };
   onHistoryKeyRef.current = (move, repeat, pressed = document.activeElement) => {
     const current = writingRef.current;
@@ -919,6 +922,7 @@ export function ManuscriptEditor({
     /** A composition is an input of a run of typing. */
     const recordComposed = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">): InputMark => {
       const mark: InputMark = {};
+      endUndoOfInput(mark);
       const start = compositionStartRef.current;
       composedAtRef.current = undefined;
       selectedRef.current = selectedPlaces(editor.state.doc, editor.state.selection);

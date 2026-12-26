@@ -72,7 +72,8 @@ it("sends the Undo of a second key after the end of the first, and keeps 正在�
   const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });
   const sent = workspace.server.requests.length;
   await undoWithHeldChallenge(workspace);
-  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  // The editor is read-only during the first Undo, so the focus is on the page.
+  await userEvent.keyboard("{Meta>}z{/Meta}");
   expect(workspace.footer()).toBe(UNDOING);
   workspace.server.release(CHALLENGE);
   await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);

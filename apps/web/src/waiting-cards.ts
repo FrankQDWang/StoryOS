@@ -8,7 +8,9 @@ import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
  * waits shows the same at the same place, with 接受, 拒绝, and 撤回 disabled (ADR 0153).
  */
 export type CardAtClick = { readonly accept: boolean; readonly reject: boolean; readonly withdraw: boolean;
-  readonly copy: boolean; readonly note: boolean };
+  readonly copy: boolean; readonly note: boolean;
+  /** Only a press of ⌘Z waits. The card has its latest text, so the press can take a letter in it back. */
+  readonly pressOnly?: boolean };
 
 type Card = BlockProposalProjection;
 const decides = (card: Pick<Card, "eligible" | "rejectEligible" | "withdrawEligible">) => card.eligible || card.rejectEligible === true || card.withdrawEligible === true;
@@ -22,12 +24,14 @@ export const cardAtClick = (card: Pick<Card, "eligible" | "rejectEligible" | "wi
 
 /**
  * `card` in its waiting form: during a decision or an Author Undo (`runs`), and after it until the card has a button of
- * its own again. A card with 重试接受 or 重试拒绝 does not change.
+ * its own again, or until no press of ⌘Z waits (`pressWaits`). A card with 重试接受 or 重试拒绝 does not change.
  */
-export const waitingCard = (card: Card, shown: CardAtClick | undefined, runs: boolean): Card =>
-  shown === undefined || retries(card) || !runs && decides(card) ? card
+export const waitingCard = (card: Card, shown: CardAtClick | undefined, runs: boolean, pressWaits: boolean): Card => {
+  const current = !runs && decides(card);
+  return shown === undefined || retries(card) || current && !pressWaits ? card
     : { ...card, eligible: false, rejectEligible: false, withdrawEligible: false, copyEligible: shown.copy,
-      earlierBase: shown.note, waits: shown };
+      earlierBase: shown.note, waits: { ...shown, pressOnly: current } };
+};
 
 /** The card of an accepted Operation as its Author Undo gives it back. The Undo makes a new base, so it has no note. */
 export const undoneCard = (card: Card): Card => ({ ...card, retryPending: false, earlierBase: false,
@@ -69,15 +73,15 @@ export const samePart = (left: Card) => (right: Card) => left.blockId === right.
  * cards of a decision that ⌘Z took back (`undone`) show at once. The Server gives no card back while another open
  * candidate has one of its Blocks. It can give a new Proposal with the same Operations (`undo_acceptance_link`).
  */
-export function withKeptCards({ cards, kept, undone, openCandidates, runs, stopped, isGone }: {
+export function withKeptCards({ cards, kept, undone, openCandidates, runs, pressWaits, stopped, isGone }: {
   cards: readonly Card[]; kept: readonly Card[]; undone: readonly Card[];
   openCandidates: readonly { blockId: string; operationId: string }[];
-  runs: boolean; stopped: boolean; isGone: (card: Card) => boolean;
+  runs: boolean; pressWaits: boolean; stopped: boolean; isGone: (card: Card) => boolean;
 }): { cards: Card[]; added: Card[] } {
   const all = [...undone, ...kept].filter((card, at, list) => !isGone(card) && list.findIndex(samePart(card)) === at);
   const waiting = stopped ? cards : cards.map((card) => {
     const shown = all.find(samePart(card));
-    return shown === undefined ? card : waitingCard(card, cardAtClick(shown), runs);
+    return shown === undefined ? card : waitingCard(card, cardAtClick(shown), runs, pressWaits);
   });
   const notRead = all.filter((card) => !cards.some(samePart(card)));
   const taken = notRead.some((card) => openCandidates.some((other) => other.blockId === card.blockId

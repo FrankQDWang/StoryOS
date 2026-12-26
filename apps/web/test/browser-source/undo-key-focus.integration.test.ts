@@ -233,7 +233,7 @@ it.each([
   ["the page body", pageBody],
   ["the manuscript", () => applyTrustedInput({ operation: "click_block_end", block: 0 })],
 ] satisfies [string, Place][])(
-  "opens Chapter A by the Author Undo of its removal, and starts no second one from %s before it", async (_name, place) => {
+  "opens Chapter A by the Author Undo of its removal, and does a second press from %s after it", async (_name, place) => {
   const workspace = await typed((server) => {
     server.undoAnswer = () => { server.moveTo(CHAPTER); server.moveSnapshot(); return structural(inChapterA); };
   });
@@ -248,13 +248,13 @@ it.each([
   await expect.poll(() => workspace.server.isHeld(PROJECT_READ)).toBe(true);
   await place(workspace);
   expect(workspace.shown()).toMatchObject({ title: "Chapter B", editable: false });
-  expect(await undo()).toEqual(NOTHING);
-  workspace.server.release(PROJECT_READ);
-  await expect.poll(() => [workspace.shown().title, seen(workspace)]).toEqual(["Chapter A", { ...UNCHANGED, undos: 1 }]);
-  // The next key has its Author Undo again.
-  await expect.poll(() => workspace.shown().editable).toBe(true);
+  expect(await undo()).toEqual({ cancelled: true, undoing: true });
+  expect(seen(workspace).undos).toBe(1);
   workspace.server.undoAnswer = barrier;
-  await undoesOnce(workspace);
+  workspace.server.release(PROJECT_READ);
+  await expect.poll(() => [workspace.shown().title, workspace.shown().editable, workspace.shown().alert, undoing()])
+    .toEqual(["Chapter A", true, BARRIER, false]);
+  expect(seen(workspace).undos).toBe(2);
 });
 
 it("opens the empty Project after the Author Undo of its first Chapter", async () => {
@@ -374,7 +374,7 @@ const decides = (control: string, name: string): Place => async (workspace) => {
   await click(`[data-proposal-${control}]`);
   await expect.poll(() => workspace.server.isHeld(name)).toBe(true);
 };
-it.each([
+it.each<[string, Place]>([
   ["a menu is open", async () => {
     await click("[data-project-menu]");
     await expect.poll(() => element(".menu")).not.toBeNull();
@@ -385,7 +385,7 @@ it.each([
     await expect.poll(() => element("[data-paragraph-rail-card]")).not.toBeNull();
     focused().blur();
   }],
-] satisfies [string, Place][])("starts no Author Undo while %s", async (_name, enter) => {
+])("starts no Author Undo while %s", async (_name, enter) => {
   const workspace = await typed();
   await enter(workspace);
   const before = workspace.shown().body;

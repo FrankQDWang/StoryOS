@@ -717,7 +717,7 @@ export function BlockProposalDisplay({
       end();
       return false;
     });
-    if (readWaits.current.length > 0 || !checked || runs || !candidatesRest()) return;
+    if (readWaits.current.length > 0 || !checked || runs || pressWaits || !candidatesRest()) return;
     if (keptCards.length > 0) setKeptCards([]);
     if (histories !== undefined) histories.openCards = undefined;
   });
@@ -970,13 +970,13 @@ export function BlockProposalDisplay({
   // An Author Undo that goes through the Server, to the end of its reads. An Undo of a step in the page has none of the two.
   const undoAtServer = writing?.undoing === true || writing?.undone !== undefined;
   const undoRuns = undoAtServer || pressWaits;
-  const runs = accepting !== undefined || shownHeld.length > 0 || undoRuns;
+  const runs = accepting !== undefined || shownHeld.length > 0 || undoAtServer;
   const ended = (card: BlockProposalProjection) => endedInRead(card,
     reads.find(({ proposal }) => proposal?.proposal_id === card.proposalId)?.proposal);
   const shown = withKeptCards({ cards: projections, kept: keptCards, undone: writing?.undone?.cards ?? [], openCandidates,
-    runs,
+    runs, pressWaits,
     // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
-    stopped: !runs && !(editorProps.editable && journalAccepts) && writing?.projection.save_state === "needs_attention",
+    stopped: !runs && !pressWaits && !(editorProps.editable && journalAccepts) && writing?.projection.save_state === "needs_attention",
     isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true) || takenAway.some((entry) => ofDecision(entry)(card))
       // A read from before the Undo has the Rejection that it takes back.
       || ended(card) && writing?.undone?.cards.some(samePart(card)) !== true });

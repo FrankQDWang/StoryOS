@@ -10,6 +10,7 @@ import type { UndoLatestAuthorActionUnavailableReason }
 import { HeldPresses } from "./held-presses.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
+import type { CardAtClick } from "./waiting-cards.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
 /** A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. */
@@ -437,7 +438,7 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
   if (step.candidate) {
     state.doc.forEach((node) => {
       if (node.type.name === "blockProposal" && ownerOf(node) === from[0]!.manuscript_block_id
-        && node.attrs.waits === null) {
+        && (node.attrs.waits === null || (node.attrs.waits as CardAtClick).pressOnly === true)) {
         shown = candidateText(ownerOf(node), node.textContent);
       }
     });

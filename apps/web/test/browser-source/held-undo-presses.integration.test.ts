@@ -149,19 +149,40 @@ it.each<[string, () => Promise<unknown>, object]>([
   expect(sentences()).toHaveLength(1);
 });
 
-const mark = (text: string, from: number) => applyImeComposition({ text, replacementStart: from, replacementEnd: from,
-  selectionStart: text.length, selectionEnd: text.length });
-it("keeps the text of a composition that starts while a press waits, and ends the press with the sentence", async () => {
+/** Opens a composition in the last paragraph, and gives the text of the page with it. */
+const mark = async (workspace: Workspace, text: string) => {
+  await end(2);
+  const selection = getSelection()!;
+  const { focusNode, focusOffset } = selection;
+  selection.setBaseAndExtent(workspace.editor(), 0, focusNode!, focusOffset);
+  const from = selection.toString().length;
+  selection.collapse(focusNode, focusOffset);
+  await applyImeComposition({ text, replacementStart: from, replacementEnd: from, selectionStart: text.length,
+    selectionEnd: text.length });
+  await expect.poll(() => body(workspace)).toMatch(/^Base\nSecond\n.*ni/);
+  return body(workspace);
+};
+/** A press waits for a rename. The author opens a composition, and then the rename ends: no undo cuts the composition. */
+const composesInWait = async () => {
   const workspace = await heldRename();
   await undo();
-  await end(0);
-  await mark("ni", 4);
-  await expect.poll(() => [workspace.footer(), sentences().length]).toEqual(["", 1]);
+  const composed = await mark(workspace, "ni");
   workspace.server.release(RENAME_B);
   await treeRests();
-  expect(body(workspace)).toBe("Baseni\nSecond\nThirdx");
+  expect([body(workspace), workspace.shown().editable, workspace.footer(), count(workspace, UNDO)])
+    .toEqual([composed, true, UNDOING, 0]);
+  return { workspace, composed };
+};
+it("does a press that waits when the author cancels a composition", async () => {
+  const { workspace } = await composesInWait();
+  await applyImeComposition({ operation: "cancel" });
+  await rests(workspace, { text: `${OLD}x`, undos: 1 });
+});
+it("ends a press that waits with the sentence when a composition gives text", async () => {
+  const { workspace, composed } = await composesInWait();
   await applyTrustedInput({ operation: "insert_text", text: "你" });
-  await rests(workspace, { text: "Base你\nSecond\nThirdx", tree: RENAMED, alert: UNCHANGED });
+  await expect.poll(() => sentences().length).toBe(1);
+  await rests(workspace, { text: composed.replace("ni", "你"), tree: RENAMED, alert: UNCHANGED });
 });
 
 it.each([["接受", "accept", ONE], ["拒绝", "reject", ONE], ["撤回", "withdraw", { ...ONE, ...RECOVERY }]] as const)(
@@ -251,7 +272,7 @@ it("does a press during the first checks of a Chapter that opened", async () => 
 const beforeLoad = async () => {
   const workspace = await start();
   await click("[data-proposal-reject]");
-  await expect.poll(() => [cards(), workspace.footer(), workspace.saveState()]).toEqual([[], "", "saved"]);
+  await expect.poll(() => [cards(), workspace.shown().editable, workspace.saveState()]).toEqual([[], true, "saved"]);
   await workspace.reload();
   await expect.poll(() => workspace.shown().editable).toBe(true);
   await end(2);
@@ -273,11 +294,11 @@ it("takes no letter from ⌘Z of an old change until the change is back, and the
 
 it("leaves ⌘Z to the input method in an open composition, also when an old change is next", async () => {
   const workspace = await beforeLoad();
-  await mark("ni", 5);
+  const composed = await mark(workspace, "ni");
   await undo();
-  expect([body(workspace), workspace.shown().editable, workspace.footer()]).toEqual([`${OLD}ni`, true, ""]);
+  expect([body(workspace), workspace.shown().editable, workspace.footer()]).toEqual([composed, true, ""]);
   await applyTrustedInput({ operation: "insert_text", text: "你" });
-  await rests(workspace, { text: `${OLD}你` });
+  await rests(workspace, { text: composed.replace("ni", "你") });
 });
 
 it("takes input again after an undo of an old change that changed nothing", async () => {
