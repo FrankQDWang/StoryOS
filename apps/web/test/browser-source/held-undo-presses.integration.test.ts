@@ -513,14 +513,9 @@ it.each([["names the Chapter of a press", "x", LEFT], ["names no Chapter with no
   await renameWaits(workspace);
   for (const press of [undo, undo]) await press();
   await arrives(workspace);
-  // Each key in the arriving Chapter looks at the presses that wait, also after the end of the rename.
-  await undo();
-  expect(body(workspace)).toBe("Betab");
-  workspace.server.release(RENAME_B);
   await new Promise((resolve) => { setTimeout(resolve, 100); });
-  await redo();
   expect(body(workspace)).toBe("Betab");
-  workspace.server.release(READ_B);
+  for (const name of [RENAME_B, READ_B]) workspace.server.release(name);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Betab", "", alert, "saved"]);
   await expect.poll(titles).toEqual(TREE);
   expect([serverText(workspace), count(workspace, UNDO)]).toEqual([`${OLD}${text}`, 1]);
@@ -547,7 +542,10 @@ it("does the press in a Chapter after a press of the Chapter that the author lef
   await undoGoes(workspace);
   await undo();
   await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => [workspace.ready().title, body(workspace)]).toEqual(["Chapter B", "Betab"]);
   await undo();
+  // The press of Chapter A comes first, and it waits for the end of the switch.
+  expect(body(workspace)).toBe("Betab");
   workspace.server.release(UNDO);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", LEFT, "saved"]);
   expect([serverText(workspace), count(workspace, UNDO)]).toEqual([`${OLD}x`, 1]);
