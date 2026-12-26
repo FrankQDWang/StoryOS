@@ -121,6 +121,24 @@ export interface KeptRun {
   readonly text: string;
 }
 
+/** The runs of adjacent Blocks of `shown` that are new or have other text than in `base`, without a run with no text. */
+export function changedRuns(base: readonly ManuscriptParagraph[], shown: readonly ManuscriptParagraph[]): KeptRun[] {
+  const texts = new Map(base.map((block) => [block.manuscript_block_id, block.text]));
+  const runs: KeptRun[] = [];
+  let run: ManuscriptParagraph[] = [];
+  for (const block of [...shown, undefined]) {
+    if (block !== undefined && texts.get(block.manuscript_block_id) !== block.text) {
+      run.push(block);
+      continue;
+    }
+    if (run.some(({ text }) => text !== "")) {
+      runs.push({ manuscript_block_id: run[0]!.manuscript_block_id, text: run.map((item) => item.text).join("\n") });
+    }
+    run = [];
+  }
+  return runs;
+}
+
 /**
  * The text of a tab that an open candidate stopped (ADR 0135). When the tab has the Blocks of its base (the same IDs,
  * kinds, and order), each Block of `refused` gets the base text, and each such Block with other text in the tab is a
@@ -139,19 +157,7 @@ export function keepCandidateText(text: EarlierBaseText, refused: ReadonlySet<st
       copy(refused.has(block.manuscript_block_id) ? base.get(block.manuscript_block_id)! : block)) },
     runs: kept.map((block) => ({ manuscript_block_id: block.manuscript_block_id, text: block.text })) };
   }
-  const runs: KeptRun[] = [];
-  let run: ManuscriptParagraph[] = [];
-  for (const block of [...text.shown, undefined]) {
-    if (block !== undefined && base.get(block.manuscript_block_id)?.text !== block.text) {
-      run.push(block);
-      continue;
-    }
-    if (run.length > 0) {
-      runs.push({ manuscript_block_id: run[0]!.manuscript_block_id, text: run.map((item) => item.text).join("\n") });
-    }
-    run = [];
-  }
-  return { text: { base: text.base, shown: text.base.map(copy) }, runs };
+  return { text: { base: text.base, shown: text.base.map(copy) }, runs: changedRuns(text.base, text.shown) };
 }
 
 /**

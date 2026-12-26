@@ -1,5 +1,5 @@
 import { earlierJournalKey, openProposalKey, RECOVERY_PAGE_SIZE, removedChapterKey } from "./local-recovery-record.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { openJournalDatabase } from "./editor-session.ts";
 import type { EditorWorkspace } from "./editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -37,11 +37,13 @@ export function StoredRecoveryPanel({ scope, cryptoImpl }: { scope: StoredRecove
   return stored === undefined ? null : <LocalRecoveryPanel workspace={stored} />;
 }
 
-export function LocalRecoveryPanel({ workspace, refreshKey, inputWritten, onContinue }: {
+export function LocalRecoveryPanel({ workspace, refreshKey, listWrites, inputWritten, onContinue }: {
   workspace: EditorWorkspace | StoredRecovery;
   /** The panel reads the Journal again at each new value. */
   refreshKey?: unknown;
-  /** Resolves when the input from before the stop is in the Journal. */
+  /** Changes when the open editor writes input into the list. */
+  listWrites?: number | undefined;
+  /** Resolves when the input from before the stop is in the Journal or in the list. */
   inputWritten?: () => Promise<void>;
   /** The Project of a stored Journal has no row that waits for a choice of the author. */
   onContinue?: () => Promise<void>;
@@ -50,12 +52,30 @@ export function LocalRecoveryPanel({ workspace, refreshKey, inputWritten, onCont
     | OpenProposalText)[]>([]);
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
+  /** Shows the first page, or the page after `after`. A read that ends after `isCurrent` changes nothing. */
+  const show = async (sentence: string, after?: typeof materials[number], isCurrent = () => true) => {
+    try {
+      const next = await readLocalRecovery(workspace, after).catch(async (error: unknown) => {
+        if (!("partition" in workspace)) throw error;
+        // The kept texts are not in the Journal of the editor, so they also show when that Journal does not read.
+        const kept = await readLocalRecovery({ database: workspace.database, project_scope: workspace.partition.project_scope }, after);
+        if (kept.length === 0 && after === undefined) throw error;
+        return kept;
+      });
+      if (!isCurrent()) return;
+      // After a full last page there is no more, so that page stays.
+      if (next.length > 0 || after === undefined) setMaterials(next);
+      setFailure(undefined);
+    } catch {
+      if (isCurrent()) setFailure(sentence);
+    }
+  };
+  const showFirst = useEffectEvent((isCurrent: () => boolean) => show("无法读取本地恢复内容", undefined, isCurrent));
   useEffect(() => {
     let active = true;
-    void readLocalRecovery(workspace).then((next) => { if (active) setMaterials(next); })
-      .catch(() => { if (active) setFailure("无法读取本地恢复内容"); });
+    void showFirst(() => active);
     return () => { active = false; };
-  }, [workspace, refreshKey]);
+  }, [workspace, refreshKey, listWrites]);
   if (materials.length === 0 && !failure) return null;
   return <section className="editor-recovery" aria-label="本地恢复内容" data-local-recovery="">
     <header className="editor-recovery-heading">
@@ -111,8 +131,8 @@ export function LocalRecoveryPanel({ workspace, refreshKey, inputWritten, onCont
       </article>;
     })}
     {materials.filter((item) => item.disposition !== "awaiting_author_choice").length === RECOVERY_PAGE_SIZE
-      ? <button type="button" onClick={() => { void readLocalRecovery(workspace, materials.at(-1)).then(setMaterials).catch(() => setFailure("无法读取更多恢复内容")); }}>更多恢复内容</button> : null}
-    <button type="button" onClick={() => { void readLocalRecovery(workspace).then(setMaterials).catch(() => setFailure("无法读取恢复内容")); }}>返回恢复内容首页</button>
+      ? <button type="button" onClick={() => { void show("无法读取更多恢复内容", materials.at(-1)); }}>更多恢复内容</button> : null}
+    <button type="button" onClick={() => { void show("无法读取恢复内容"); }}>返回恢复内容首页</button>
     {failure ? <p role="alert">{failure}</p> : null}
   </section>;
 }

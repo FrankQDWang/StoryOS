@@ -298,6 +298,8 @@ export interface ShownText {
   readonly blocks: readonly ManuscriptParagraph[];
   /** The text of each candidate with input that is only in memory, by `proposal:operation`. */
   readonly candidates: ReadonlyMap<string, string>;
+  /** The reopen calls it after the commit that puts this text on the Chapter or into the recovery list. */
+  readonly onPlaced?: () => void;
 }
 
 export interface OutcomeQueryAttempt extends Record<string, unknown> {

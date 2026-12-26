@@ -304,8 +304,8 @@ it("Withdrawal: a click during an IME composition shows the condition and then t
 it.each([
   { name: "Acceptance", label: "接受" },
   { name: "Rejection", label: "拒绝" },
-])("$name: a click during an IME composition shows the sentence of the input that is not complete, with the "
-  + "requests and calls of 2e916820", async ({ label }) => {
+])("$name: a click during an IME composition shows the sentence of the input that is not complete, and "
+  + "opens nothing", async ({ label }) => {
   const test = await openBlocksWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
@@ -315,12 +315,10 @@ it.each([
       await compose(tab.host);
       const from = transport.requests.length;
       await scriptClick(await controlOf(tab.host, proposal, label));
-      await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
-        .toEqual({ status: INPUT, requests: [LIST(workspace), READ(workspace, proposal), LIST(workspace)],
-          challenges: 0, commands: 0,
-          calls: ["onAccepted false", "onDecisionEnd"], stored: [], unexpected: [], failures: 0 });
+        .toEqual({ status: INPUT, requests: [LIST(workspace), READ(workspace, proposal)],
+          challenges: 0, commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
     });
   } finally {
     await test.close();

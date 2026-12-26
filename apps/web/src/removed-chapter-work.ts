@@ -62,8 +62,9 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace, { read
     if (target === undefined || next.text !== undefined) rows.set(key, next);
     else rows.delete(key);
   }
-  if (own?.shown !== undefined && removed.includes(base.chapter_id)) {
-    const { blocks, candidates } = own.shown;
+  const shown = removed.includes(base.chapter_id) ? own?.shown : undefined;
+  if (shown !== undefined) {
+    const { blocks, candidates } = shown;
     if (!paragraphsEqual(blocks, base.materialized_revision.blocks)) {
       rows.set(`${base.chapter_id}::`, { ...row(base.chapter_id), text: flattenChapterBody(blocks) });
     }
@@ -92,5 +93,6 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace, { read
   }
   for (const value of rows.values()) transaction.objectStore("metadata").put({ key: removedChapterKey(value), value });
   await completed;
+  shown?.onPlaced?.();
   return true;
 }

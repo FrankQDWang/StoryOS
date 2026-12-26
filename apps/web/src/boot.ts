@@ -208,10 +208,15 @@ export async function reopenControlledProject(options: ReopenOptions):
       : readCurrentChapter(queryOptions, scope.project_id, chapterId, scope.owner_user_id)),
     opening: startEditorWorkspace({ baseUrl, project: opened.project, profile: opened.profile, fetchImpl,
       indexedDBImpl, cryptoImpl, earlyChallenge: false, shown: options.shown }) };
+  // The early open can put `shown` into the recovery list, so the caller waits for its end.
+  const endEarly = async () => {
+    const ended = early?.opening.abandon();
+    if (options.shown !== undefined) await ended;
+  };
   try {
     const read = await readSessionProject(queryOptions, scope.project_id);
     if (read === undefined) {
-      void early?.opening.abandon();
+      await endEarly();
       return projectUnavailable();
     }
     if (read.project.project_scope.owner_user_id !== scope.owner_user_id) throw new Error("Project Scope mismatch");
@@ -220,7 +225,7 @@ export async function reopenControlledProject(options: ReopenOptions):
     return await openProjectWorkspace({ ...options, projectId: scope.project_id }, opened.profile, read.project,
       read.revision, early, options.shown, keepChapter, opened.editor);
   } catch (error) {
-    void early?.opening.abandon();
+    await endEarly();
     return projectUnavailable(error);
   }
 }

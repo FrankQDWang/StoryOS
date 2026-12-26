@@ -1013,6 +1013,8 @@ export function BlockProposalDisplay({
     const now = editorProps.writing?.snapshot();
     const saved = now?.projection.save_state === "saved" && now.projection.unsettled_intent_count === 0;
     const headRevisionId = now?.projection.authoritative_revision_id ?? authoritativeRevisionId;
+    // The click can come before the Journal answers for the last input, so the page asks again here.
+    if (!saved && await editorProps.writing?.allowsDecision() === false) return "请先完成当前输入。";
     // A Withdrawal takes the candidate away, so it does not need the saved text.
     if (!saved && control !== "withdrawEligible") {
       if (editorProps.writing?.chapterTextWaits()) return CHAPTER_NOT_SAVED_SENTENCE;
@@ -1110,6 +1112,10 @@ export function BlockProposalDisplay({
         && item.manuscript_block_id === projection.blockId) === undefined
       || workspace === undefined) {
       refuseAtOnce(target.proposalId, CHANGED_SENTENCE);
+      return;
+    }
+    if (editorProps.writing?.stopsDecision()) {
+      refuseAtOnce(target.proposalId, "请先完成当前输入。");
       return;
     }
     const click = startDecision(target.proposalId);
@@ -1353,6 +1359,10 @@ export function BlockProposalDisplay({
       refuseAtOnce(target.proposalId, CHANGED_SENTENCE);
       return;
     }
+    if (editorProps.writing?.stopsDecision()) {
+      refuseAtOnce(target.proposalId, "请先完成当前输入。");
+      return;
+    }
     const atClick = shownCards.current;
     const click = startDecision(target.proposalId);
     pressesWait(target.proposalId, true);
@@ -1497,9 +1507,7 @@ export function BlockProposalDisplay({
     if (busy()) return;
     const pending = pendingWithdrawals.includes(target.proposalId);
     const eligible = projection?.withdrawEligible === true && !changedSincePress(target);
-    // A failed save does not stop a Withdrawal, so an incomplete input does not stop it then.
-    if (!pending && eligible && editorProps.writing?.hasIncompleteInput()
-      && editorProps.writing.snapshot().projection.save_state !== "needs_attention") {
+    if (!pending && eligible && editorProps.writing?.stopsDecision()) {
       refuseAtOnce(target.proposalId, "请先完成当前输入。");
       return;
     }

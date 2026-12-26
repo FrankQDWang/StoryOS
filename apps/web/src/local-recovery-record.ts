@@ -35,6 +35,11 @@ export interface EarlierJournalText {
   journal_partition_id: string;
   journal_submission_group_id?: string;
   proposal_target?: { proposal_id: string; operation_id: string };
+  /**
+   * The text was only in the memory of one editor part, and not in the Journal (ADR 0159). For a text of the Chapter,
+   * `manuscript_block_id` is its first Block.
+   */
+  memory?: { editor_part_id: string; manuscript_block_id?: string };
   text: string;
 }
 
@@ -86,7 +91,11 @@ export const partitionMarkKey = (partitionId: string) => `partition_closed:${par
 /** The metadata key that the open of this client writes for its partition. Rows of an earlier client have none. */
 export const partitionSeenKey = (partitionId: string) => `partition_seen:${partitionId}`;
 export const recoveryKey = (material: LocalRecoveryMaterial) => recoveryPrefix + material.group.journal_partition_id + ":" + material.group.journal_submission_group_id;
-export const earlierJournalKey = (text: EarlierJournalText) => recoveryPrefix + text.journal_partition_id + ":earlier_journal"
+/** The keys of the rows of the memory of one editor part. No scan of closed tabs and no load removes or replaces them. */
+export const memoryPrefix = (partitionId: string, editorPartId: string) => `${recoveryPrefix}memory:${partitionId}:${editorPartId}:`;
+export const earlierJournalKey = (text: EarlierJournalText) => (text.memory
+  ? memoryPrefix(text.journal_partition_id, text.memory.editor_part_id) + (text.memory.manuscript_block_id ?? "")
+  : recoveryPrefix + text.journal_partition_id + ":earlier_journal")
   + (text.journal_submission_group_id ? `:${text.journal_submission_group_id}` : "")
   + (text.proposal_target ? `:${text.proposal_target.proposal_id}:${text.proposal_target.operation_id}` : "");
 
