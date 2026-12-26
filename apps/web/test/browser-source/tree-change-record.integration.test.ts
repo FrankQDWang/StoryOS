@@ -6,6 +6,7 @@ import treeFixture from "../../../../generated/golden-wire/storyos-public-releas
 import type { GetManuscriptTreeResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { startProjectReads } from "../../src/project-reads.ts";
 import { startTreeRead } from "../../src/manuscript-tree-read.ts";
+import { createAuthorQueue } from "../../src/author-queue.ts";
 import { type TreeChangeEnd, type TreeChanges, useTreeChanges } from "../../src/tree-change.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 
@@ -25,22 +26,26 @@ afterEach(async () => {
 async function record() {
   let reads = 0;
   const view: { changes?: TreeChanges } = {};
-  function Probe() { view.changes = useTreeChanges(() => reads, tree("Old", "1")); return null; }
+  const never = () => new Promise<never>(() => {});
+  const queue = createAuthorQueue({ started: () => reads, send: never, newKey: () => "key",
+    read: () => ({ sequence: 0, tree: never() }) });
+  queue.landed(0, tree("Old", "1"));
+  function Probe() { view.changes = useTreeChanges(queue, tree("Old", "1")); return null; }
   root = createRoot(document.createElement("div"));
   const step = (run: () => void) => withActEnvironment(async () => { await act(async () => { run(); }); });
   await step(() => root!.render(createElement(Probe)));
   const changes = () => view.changes!;
   return {
     changes,
-    /** The Chapter title, the Volume title (the change does not change it), and the revision of the tree read. */
-    shown: () => [changes().shown?.volumes[0]?.chapters[0]?.title, changes().shown?.volumes[0]?.title,
+    /** The Volume title, the Chapter title (the change does not change it), and the revision of the tree read. */
+    shown: () => [changes().shown?.volumes[0]?.title, changes().shown?.volumes[0]?.chapters[0]?.title,
       changes().tree?.tree_revision, changes().waits()],
     start: () => { reads += 1; return reads; },
     arrive: (sequence: number, title: string) => step(() => { changes().take(sequence, tree(title, String(sequence + 1))); }),
     fail: (sequence: number) => step(() => changes().readFailed(sequence)),
     begin: async (title = "New") => {
       let end: TreeChangeEnd | undefined;
-      await step(() => { end = changes().begin({ kind: "rename", item: "chapter", id: "c", title }); });
+      await step(() => { end = changes().begin({ kind: "rename", item: "volume", id: "V", title }); });
       return end!;
     },
     end: (run: () => void) => step(run),

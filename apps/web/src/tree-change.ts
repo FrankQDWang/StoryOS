@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { type ActEnd, type AuthorAct, type AuthorQueue, shownWith } from "./author-queue.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 
 import type {
@@ -10,11 +11,12 @@ import type {
 type Tree = GetManuscriptTreeResponse;
 
 /**
- * A change of the manuscript tree that the Server did not confirm (ADR 0123). A create has no identity of the Server
+ * A change of the manuscript tree that the Server did not confirm (ADR 0123). The rename of a Chapter is an act of the
+ * queue of the page (ADR 0164). A create has no identity of the Server
  * before the answer. Its `key` is the identity of the page from the first show of its row (#2363).
  */
 export type TreeChange =
-  | { kind: "rename"; item: "chapter" | "volume"; id: string; title: string }
+  | { kind: "rename"; item: "volume"; id: string; title: string }
   | { kind: "move"; item: "chapter" | "volume"; id: string; order: string }
   | { kind: "delete"; item: "chapter" | "volume"; id: string }
   | { kind: "create-chapter"; key: string; volumeId: string; placement?: CreateChapterPlacement | undefined;
@@ -46,10 +48,8 @@ export function changedTree(tree: Tree, change: TreeChange): Tree {
   const withVolumes = (next: Tree["volumes"]): Tree => ({ ...tree, volumes: next });
   switch (change.kind) {
     case "rename":
-      return withVolumes(change.item === "volume"
-        ? volumes.map((volume) => volume.volume_id === change.id ? { ...volume, title: change.title } : volume)
-        : volumes.map((volume) => ({ ...volume, chapters: volume.chapters.map((chapter) =>
-          chapter.chapter_id === change.id ? { ...chapter, title: change.title } : chapter) })));
+      return withVolumes(volumes.map((volume) =>
+        volume.volume_id === change.id ? { ...volume, title: change.title } : volume));
     case "move":
       return withVolumes(change.item === "volume"
         ? moved(volumes, volumes.findIndex((volume) => volume.volume_id === change.id), change.order)
@@ -162,20 +162,14 @@ type TreeChangeRecord = {
   answeredAt?: number;
 };
 
-type TreeState = {
-  tree: Tree | undefined;
-  taken: number;
-  record: TreeChangeRecord | undefined;
-};
-
-/** The tree of one Project and its change that the Server did not confirm (ADR 0123). */
+/** The tree of one Project and its changes that the Server did not confirm (ADR 0123). */
 export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   /** The last tree read, with an applied change that no later tree read gave. */
   tree: Read;
   shown: Read;
   /** Only `ManuscriptTree` shows the row of a create with no identity. */
   newItem: NewTreeItem | undefined;
-  /** While a change waits, each other tree command sends nothing (ADR 0123). */
+  /** While a change waits, each other tree command sends nothing (ADR 0123). Only the rename of a Chapter goes behind it. */
   waits: () => boolean;
   /**
    * True while the view takes no change of the tree, also none that waits: the Undo of a Project with no Chapter can
@@ -192,6 +186,8 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
    */
   onCreated: (listener: (key: string, id: string) => void) => () => void;
   begin: (change: TreeChange) => TreeChangeEnd | undefined;
+  /** Shows the new title at once. `ended` does not run when the tree shows this title already. */
+  renameChapter: (rename: Omit<AuthorAct, "kind">, ended: (end: ActEnd) => void) => void;
   /** Gives false for a read older than the taken one. */
   take: (sequence: number, read: Tree) => boolean;
   readFailed: (sequence: number) => void;
@@ -211,18 +207,28 @@ type WaitingRow = { sent: () => void; end: (end: WorkEnd) => void };
  * so a tree read that starts after its end is work too: `read` starts it. `begins` runs at the submit of each change,
  * also of a row that waits, and again with `waited` when the change of that row starts. `failed` runs at the end of a
  * change that the Server did not apply. `ready` gives the wait before its command, or `undefined`.
- * `applied` runs at its answer with the Author Action and the change, which then has the id of a create.
+ * `applied` runs at its answer with the Author Action and the change, which then has the id of a create. The rename of a
+ * Chapter gives no change.
  */
 type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: (waited: boolean) => void; failed: (told?: "told") => void;
   ready: () => Promise<void> | undefined;
-  applied: (action: string | null, change: TreeChange) => void };
+  applied: (action: string | null, change?: TreeChange) => void };
 /** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
-export function useTreeChanges(started: () => number, initial: Tree): TreeChanges<Tree>;
-export function useTreeChanges(started: () => number, initial: undefined, work: TreeWork): TreeChanges;
-export function useTreeChanges(started: () => number, initial?: Tree, work?: TreeWork): TreeChanges {
-  const [state, setState] = useState<TreeState>({ tree: initial, taken: 0, record: undefined });
-  const current = useRef(state);
-  const put = (next: TreeState) => { current.current = next; setState(next); };
+export function useTreeChanges(queue: AuthorQueue, initial: Tree): TreeChanges<Tree>;
+export function useTreeChanges(queue: AuthorQueue, initial: undefined, work: TreeWork): TreeChanges;
+export function useTreeChanges(queue: AuthorQueue, initial?: Tree, work?: TreeWork): TreeChanges {
+  const { started } = queue;
+  const { confirmed: tree = initial, entries } = useSyncExternalStore(queue.subscribe, queue.snapshot);
+  const [record, setRecord] = useState<TreeChangeRecord>();
+  const current = useRef(record);
+  // The queue sends nothing while a record exists.
+  const recordEnds = useRef<(() => void) | undefined>(undefined);
+  const put = (next: TreeChangeRecord | undefined) => {
+    current.current = next;
+    setRecord(next);
+    if (next === undefined) recordEnds.current?.();
+  };
+  useEffect(() => () => { recordEnds.current?.(); }, []);
   // The tree read after a change that the Server did not apply: a read that starts after `after` ends it.
   const unknown = useRef<{ after: number; end: (end: WorkEnd) => void } | undefined>(undefined);
   // The ends of the work that the change that waits now took over.
@@ -241,19 +247,19 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
       unknown.current = { after: started(), end: work.shown.start(work.read) };
     }
   };
-  const { tree, record } = state;
-  const shown = useMemo(() => record === undefined || tree === undefined ? tree : changedTree(record.base, record.change),
-    [tree, record]);
+  const shown = useMemo(() => tree === undefined ? tree
+    : shownWith(record === undefined ? tree : changedTree(record.base, record.change), entries), [tree, record, entries]);
   // A read from before the answer cannot replace an applied change that no later read gave.
-  const kept = (now: TreeState, answeredAt: number, change: TreeChange): TreeState => ({
-    tree: now.tree === undefined ? undefined : changedTree(now.tree, change),
-    taken: Math.max(now.taken, answeredAt), record: undefined });
+  const keep = (answeredAt: number, change: TreeChange) => {
+    queue.landed(answeredAt, changedTree(queue.snapshot().confirmed!, change));
+    put(undefined);
+  };
   const newItem = record === undefined ? undefined : newOf(record.change);
   return {
     tree,
     shown,
     newItem,
-    waits: () => current.current.record !== undefined,
+    waits: () => current.current !== undefined || queue.snapshot().entries.length > 0,
     refuses: () => false,
     shows: (item) => {
       const row = { ...item };
@@ -278,10 +284,11 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
     newRows: newItem === undefined ? waitingRows : [...waitingRows, newItem],
     onCreated,
     begin: (next) => {
-      const now = current.current;
-      if (now.record !== undefined || now.tree === undefined) return undefined;
+      const { confirmed: base = initial, entries: waiting } = queue.snapshot();
+      if (current.current !== undefined || waiting.length > 0 || base === undefined) return undefined;
       const token = {};
-      put({ ...now, record: { token, change: next, base: now.tree, clickedAt: started() } });
+      put({ token, change: next, base, clickedAt: started() });
+      queue.waitFor(new Promise<void>((resolve) => { recordEnds.current = resolve; }));
       work?.begins("key" in next && waitingRows.some((row) => row.key === next.key));
       let phase: "waiting" | "applied" | "ended" = "waiting";
       const own = work?.shown.start();
@@ -291,9 +298,9 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
         if (following.current === ends) following.current = undefined;
         for (const each of ends) each(end);
       };
-      const mine = () => current.current.record?.token === token ? current.current.record : undefined;
+      const mine = () => current.current?.token === token ? current.current : undefined;
       return {
-        revision: now.tree.tree_revision,
+        revision: base.tree_revision,
         send: (command) => work?.ready()?.then(command) ?? command(),
         applied: (id, action = null) => {
           const at = mine();
@@ -308,7 +315,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
           }
           done("saved");
           if (at === undefined) return;
-          put({ ...current.current, record: { ...at, change: answered, answeredAt: started() } });
+          put({ ...at, change: answered, answeredAt: started() });
         },
         end: (told) => {
           const at = mine();
@@ -320,22 +327,37 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
             readAgain();
           }
           if (was === "ended" || at === undefined) return;
-          put(at.answeredAt === undefined ? { ...current.current, record: undefined }
-            : kept(current.current, at.answeredAt, at.change));
+          if (at.answeredAt === undefined) put(undefined);
+          else keep(at.answeredAt, at.change);
         },
       };
     },
+    renameChapter: (rename, ended) => {
+      let own: ((end: WorkEnd) => void) | undefined;
+      const added = queue.add({ kind: "rename-chapter", ...rename }, (end) => {
+        if (end.kind === "applied") work?.applied(end.action);
+        own?.(end.kind === "applied" ? "saved" : "not_saved");
+        if (end.kind !== "applied") {
+          work?.failed();
+          readAgain();
+        }
+        ended(end);
+      });
+      if (!added) return;
+      work?.begins(false);
+      own = work?.shown.start();
+      const undo = work?.ready();
+      if (undo !== undefined) queue.waitFor(undo);
+    },
     take: (sequence, read) => {
-      const now = current.current;
-      if (sequence <= now.taken) return false;
+      if (!queue.take(sequence, read)) return false;
       if (unknown.current !== undefined && sequence > unknown.current.after) {
         unknown.current.end("saved");
         unknown.current = undefined;
       }
-      const at = now.record;
-      put({ tree: read, taken: sequence,
-        record: at === undefined || (at.answeredAt !== undefined && sequence > at.answeredAt) ? undefined
-          : sequence <= at.clickedAt && !newOf(at.change) ? { ...at, base: read } : at });
+      const at = current.current;
+      if (at?.answeredAt !== undefined && sequence > at.answeredAt) put(undefined);
+      else if (at !== undefined && sequence <= at.clickedAt && !newOf(at.change)) put({ ...at, base: read });
       return true;
     },
     readFailed: (sequence) => {
@@ -344,9 +366,8 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
         unknown.current = undefined;
         readAgain();
       }
-      const now = current.current;
-      const at = now.record;
-      if (at?.answeredAt !== undefined && sequence > at.answeredAt) put(kept(now, at.answeredAt, at.change));
+      const at = current.current;
+      if (at?.answeredAt !== undefined && sequence > at.answeredAt) keep(at.answeredAt, at.change);
     },
   };
 }

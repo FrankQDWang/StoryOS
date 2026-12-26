@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef
 import { flushSync } from "react-dom";
 
 import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ActEnd } from "./author-queue.ts";
 import type { ControlledProjectState } from "./editor-types.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { HeldPresses } from "./held-presses.ts";
@@ -154,6 +155,13 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
             if (!applied) waiting.end(told);
             begun.end(told);
           } };
+      },
+      renameChapter: (rename: Parameters<TreeChanges["renameChapter"]>[0], ended: (end: ActEnd) => void) => {
+        setSentence(undefined);
+        changes.renameChapter(rename, (end) => {
+          if (end.kind !== "applied") waiting.end();
+          ended(end);
+        });
       },
       // A press that waits goes before a later command, and the page has no tree for that command.
       shows: (item: NewTreeItem) => {
