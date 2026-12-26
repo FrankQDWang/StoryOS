@@ -1,6 +1,6 @@
 # Delete Each Stored Record and Each Operation That No Code Uses
 
-A count of 2026-12-26 found tables that no product code reads, two Queries that no client sends, and a form of the Proposal Withdrawal for the producer of a Proposal, which no Worker and no client sends. Each change of the store and of the Author Undo had to keep them. The author decided on 2026-12-26 to delete them, and a later need is a new ADR. This record replaces the decision to keep an Authority History Floor for each Project, the decision that Author Undo keeps a Withdrawal by the producer, and the part of [ADR 0098](0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md) that kept the three tables of the removed recovery commands.
+A count of 2026-12-26 found tables that no product code reads, two Queries that no client sends, and a form of the Proposal Withdrawal for the producer of a Proposal, which no Worker and no client sends. Each change of the store and of the Author Undo had to keep them. The author decided on 2026-12-26 to delete them, and a later need is a new ADR. This record replaces ADR 0027 (keep an Authority History Floor for each Project), ADR 0069 (Author Undo keeps a Withdrawal by the producer), and the part of [ADR 0098](0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md) that kept the three tables of the removed recovery commands.
 
 ## Decisions
 

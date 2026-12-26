@@ -144,7 +144,7 @@ pub struct StructureApplied<A> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AuthorityEvidence<T> {
     Settled(T),
-    /// The command has no Author Action.
+    /// A replay found no complete authority records.
     Absent,
 }
 

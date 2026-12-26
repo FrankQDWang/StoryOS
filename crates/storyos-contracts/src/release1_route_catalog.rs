@@ -227,6 +227,7 @@ impl Binding {
         settlement: Settlement::Committed,
         error_profile: ErrorProfile::CommandSync,
     };
+
     const fn query(editor: EditorRule, error_profile: ErrorProfile) -> Self {
         Self {
             action_class: ActionClass::None,

@@ -19,8 +19,7 @@
       "one positive golden fixture",
       "one OpenAPI operation",
       "one TypeScript generated operation",
-      "request/response JSON Schema IDs",
-      "conditional cause profiles when the operation has multiple legal causes"
+      "request/response JSON Schema IDs"
     ],
     "every_public_event_has": [
       "one Event schema ID",
@@ -43,7 +42,7 @@
       "method+path",
       "OpenAPI operation ID",
       "TypeScript operation name",
-      "all request/response/cause JSON Schema IDs",
+      "all request/response JSON Schema IDs",
       "all operation and Event fixture IDs",
       "Event schema ID",
       "event_kind",

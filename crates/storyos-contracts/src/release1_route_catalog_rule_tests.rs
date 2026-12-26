@@ -134,6 +134,39 @@ fn every_event_has_an_owner_a_profile_and_an_operation_mapping() {
 }
 
 #[test]
+fn a_proposal_withdrawal_is_a_protected_command_of_the_author() {
+    let catalog = catalog();
+    let withdrawal = array(&catalog["operations"])
+        .iter()
+        .find(|operation| operation["operation_id"] == "withdrawProposal")
+        .expect("withdrawProposal must be registered");
+    assert_eq!(
+        [
+            &withdrawal["action_class"],
+            &withdrawal["admission"],
+            &withdrawal["idempotency"],
+        ],
+        [
+            "explicit_editor_command",
+            "author_command",
+            "header_and_admission_record",
+        ]
+    );
+    assert_eq!(withdrawal["editor"], json!({"session": "required"}));
+    assert_eq!(
+        withdrawal["settlement"]["acknowledgements"],
+        json!(["committed", "requires_reconfirmation"])
+    );
+    let owners = owners(&catalog);
+    for source in ["request_source", "response_source", "semantic_source"] {
+        assert!(
+            owners.contains(text(&withdrawal["schemas"][source])),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn export_and_volume_capabilities_name_their_exact_operations_and_actions() {
     let catalog = catalog();
     let capability = |id: &str| {

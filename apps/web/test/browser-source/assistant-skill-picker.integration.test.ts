@@ -155,7 +155,8 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       return jsonResponse(challengeFixture);
     }
     if (path.endsWith("/steering-inputs")) return jsonResponse({ ...steerFixture, project_scope: scope,
-      receipt: { ...steerFixture.receipt, project_scope: scope }, effect: { kind: "conflicted", reason: "terminal_run" } });
+      receipt: { ...steerFixture.receipt, project_scope: scope, result: "conflicted" },
+      effect: { kind: "conflicted", reason: "terminal_run" } });
     // Only the createAgentRun route is left.
     if (setup.holdCreate === true && created === 0) await held;
     const reply = replies.shift();

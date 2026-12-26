@@ -56,8 +56,8 @@ test("the Run read gives each result in the order in which the model made them",
 
     // The web search of the Run Timeline names the ToolCall of each source of the search.
     const snapshots = JSON.parse(await queryPostgres(`
-      SELECT json_agg(json_build_object('tool_call_id', tool_call_id, 'kind', snapshot.kind, 'locator', snapshot.locator,
-               'title', snapshot.title) ORDER BY call.decision_position, call.call_position, snapshot.entry_position)
+      SELECT coalesce(json_agg(json_build_object('tool_call_id', tool_call_id, 'kind', snapshot.kind, 'locator', snapshot.locator,
+               'title', snapshot.title) ORDER BY call.decision_position, call.call_position, snapshot.entry_position), '[]')
         FROM storyos.source_snapshots AS snapshot
         JOIN storyos.tool_calls AS call USING (owner_user_id, project_id, tool_call_id)
        WHERE snapshot.run_id = '${created.effect.run_id}'::uuid`)) as { tool_call_id: string; kind: string;

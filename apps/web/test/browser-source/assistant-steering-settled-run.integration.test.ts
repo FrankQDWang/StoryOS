@@ -103,7 +103,8 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
       if (interruption === "edit-before-reply") await edited;
       if (steering === "unknown") throw new TypeError("Failed to fetch");
       if (steering === "refused") return jsonResponse({ code: "project_command_refused" }, 403);
-      return jsonResponse({ ...steerFixture, project_scope: scope, receipt: { ...steerFixture.receipt, project_scope: scope },
+      return jsonResponse({ ...steerFixture, project_scope: scope,
+        receipt: { ...steerFixture.receipt, project_scope: scope, result: "conflicted" },
         effect: { kind: "conflicted", reason: "terminal_run" } });
     }
     if (held === "create") return new Promise<Response>(() => {});
