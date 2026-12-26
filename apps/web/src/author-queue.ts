@@ -2,7 +2,6 @@ import type { GetManuscriptTreeResponse, UpdateChapterEffect, UpdateChapterRespo
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
-import { refusedByServer } from "./refused-command.ts";
 import type { ChapterUpdate } from "./update-chapter.ts";
 
 type Tree = GetManuscriptTreeResponse;
@@ -19,7 +18,7 @@ export interface QueueEntry extends AuthorAct {
   sent?: ChapterUpdate;
 }
 
-/** `unconfirmed`: no answer, and the Server does not have the act. */
+/** `unconfirmed`: no answer or an HTTP refusal, and the tree read after it does not show the act. */
 export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical";
 /** `action` is the Author Action, or null when the page does not know it or when nothing changed. */
 export type ActEnd = { kind: "applied"; action: string | null } | { kind: ActFailure };
@@ -123,7 +122,6 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     const head = { ...entry, sent };
     state = { ...state, entries: state.entries.map((each) => each === entry ? head : each) };
     let failure: ActFailure;
-    let known = true;
     try {
       const { effect, receipt } = await send(sent, head.key);
       if (effect.kind === "no_effect") return end(head, { kind: "applied", action: null });
@@ -133,13 +131,11 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       }
       failure = effect.kind;
     } catch (error) {
-      const historical = historicalAcknowledgementUnavailable(error);
-      failure = historical ? "historical" : "unconfirmed";
-      known = refusedByServer(error) && !historical;
+      failure = historicalAcknowledgementUnavailable(error) ? "historical" : "unconfirmed";
     }
-    if (known) end(head, { kind: failure });
+    // The read tells the result of an act with no answer, and gives the state for the next act.
     await readAgain(sent.projectId);
-    if (!known) end(head, has(head) ? { kind: "applied", action: null } : { kind: failure });
+    end(head, has(head) ? { kind: "applied", action: null } : { kind: failure });
   };
   const run = async () => {
     if (runs) return;

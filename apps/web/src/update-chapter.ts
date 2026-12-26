@@ -1,9 +1,9 @@
-import { digestUpdateChapter, RELEASE_1_OPERATIONS, updateChapter } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { digestUpdateChapter, RELEASE_1_OPERATIONS, StoryOSProtocolError, updateChapter }
+  from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { UpdateChapterRequest, UpdateChapterResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { uuidV7 } from "./client-identity.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { type CommandFlight, type OwnedCommand, sendOwnedCommand, waitAfterRateLimit } from "./owned-command.ts";
-import { refusedByServer } from "./refused-command.ts";
 
 /** The title and the place of a Chapter after an Update Chapter, on one tree revision. */
 export interface ChapterUpdate {
@@ -16,6 +16,10 @@ export interface ChapterUpdate {
 type Destination = { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto };
 
 const inFlightUpdates = new Map<string, CommandFlight>();
+
+/** A 4xx answer. A rate limit (status 429) tells nothing about the command. */
+const refusedByServer = (error: unknown): boolean => error instanceof StoryOSProtocolError
+  && error.status !== undefined && error.status >= 400 && error.status < 500 && error.status !== 429;
 
 const command = (update: ChapterUpdate) => ({
   projectId: update.projectId,

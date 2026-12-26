@@ -14,10 +14,6 @@ export function refusedWith(error: unknown,
   return error instanceof StoryOSProtocolError && error.status === 422 && problemCode(error.responseBody) === code;
 }
 
-/** Whether the Server refused the request: a 4xx answer. A rate limit (status 429) is no answer about the request. */
-export const refusedByServer = (error: unknown): boolean => error instanceof StoryOSProtocolError
-  && error.status !== undefined && error.status >= 400 && error.status < 500 && error.status !== 429;
-
 /** The problem code of a refused command (a 4xx answer), "" when its body has none, or `undefined` for another error. */
 export function commandRefusalCode(error: unknown): string | undefined {
   if (!(error instanceof StoryOSProtocolError) || error.code !== "command_http_error" || error.status === undefined

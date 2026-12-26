@@ -651,23 +651,22 @@ describe("a create form while another change of the tree waits (#2308)", () => {
     { name: "Volume, applied change and read", form: "volume", title: "N 1", ends: ["applied", "applied"],
       requests: ["C", PATCH("3"), "T", "C", POST("volume", "4"), "T"], after: [...RENAMED("R", ["C2"]), ["N 1", []]] },
     { name: "Chapter, applied change, reads fail", form: "chapter", title: "N 2", ends: ["applied", "conflicted"],
-      failTree: true, requests: ["C", PATCH("3"), "T", "T", "T", "C", POST("chapter", "3")],
+      failTree: true, requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T", "T"],
       sentences: ["目录已改变，请取消后重新选择位置。"], after: RENAMED("R", ["C", "✎N 2"]) },
-    // The create goes on the revision of the conflicted rename, with no read between them, so it conflicts also.
     { name: "Chapter, conflicted change", form: "chapter", title: "N 3", ends: ["conflicted", "conflicted"],
-      requests: ["C", PATCH("*"), "C", POST("chapter", "*")],
+      requests: ["C", PATCH("*"), "T", "C", POST("chapter", "4")],
       sentences: ["目录已改变，请刷新后重试。", "目录已改变，请取消后重新选择位置。"], after: RENAMED("✎R", ["C", "✎N 3"]) },
     { name: "Volume, refused change", form: "volume", title: "N 4", ends: ["refused", "applied"],
-      requests: ["C", PATCH("*"), "C", POST("volume", "*"), "T"], sentences: ["无法重命名章节。"],
+      requests: ["C", PATCH("*"), "T", "C", POST("volume", "4"), "T"], sentences: ["无法重命名章节。"],
       after: [...RENAMED("✎R", ["C2"]), ["N 4", []]] },
     { name: "Chapter, change with a 503", form: "chapter", title: "N 5", ends: ["failure", "failure", "applied"],
-      requests: ["C", PATCH("*"), PATCH("*"), "C", POST("chapter", "*"), "T"],
+      requests: ["C", PATCH("*"), PATCH("*"), "T", "C", POST("chapter", "4"), "T"],
       sentences: ["重命名未确认，标题已保留。请按 Enter 重试。"], after: RENAMED("✎R", ["C2", "N 5"]) },
     { name: "Volume, change with no answer", form: "volume", title: "N 6", ends: ["no answer", "no answer", "applied"],
-      requests: ["C", PATCH("*"), PATCH("*"), "C", POST("volume", "*"), "T"],
+      requests: ["C", PATCH("*"), PATCH("*"), "T", "C", POST("volume", "4"), "T"],
       sentences: ["重命名未确认，标题已保留。请按 Enter 重试。"], after: [...RENAMED("✎R", ["C2"]), ["N 6", []]] },
     { name: "Chapter, change with historical", form: "chapter", title: "N 7", ends: ["historical", "applied"],
-      requests: ["C", PATCH("*"), "C", POST("chapter", "*"), "T"], sentences: [HISTORICAL_ACKNOWLEDGEMENT_MESSAGE],
+      requests: ["C", PATCH("*"), "T", "C", POST("chapter", "4"), "T"], sentences: [HISTORICAL_ACKNOWLEDGEMENT_MESSAGE],
       after: RENAMED("✎R", ["C2", "N 7"]) },
     { name: "Chapter refused after the wait", form: "chapter", title: "N 8", ends: ["applied", "refused"],
       requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4")], sentences: ["无法在此位置创建章，请检查目录。"],
@@ -735,16 +734,17 @@ describe("a create form while another change of the tree waits (#2308)", () => {
   // `main`, and sends nothing. The next create form opens.
   it("sends nothing when the Volume of the form leaves the tree during the wait, and opens the next form", async () => {
     const page = await open("applied", { deleteVolumeB: true });
-    await renameWaits(page);
+    await action("a move up of a Chapter").act(page);
+    await page.gate.reached;
     await menu(page, VOLUME_ROW(VOLUME_B), '[data-chapter-placement="append"]');
     await type(page, "Lost");
     const atSubmit = page.outline();
     page.gate.release();
-    await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "R", "C2"]]]);
+    await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "C2", "B"]]]);
     await createVolumeForm(page);
     await expect.poll(() => page.tree().querySelector("form[data-create-volume]") != null).toBe(true);
     expect({ atSubmit, requests: flow(page) }).toEqual({
-      atSubmit: [["Volume A", ["A", "R", "C"]], ["Volume B", ["Lost"]]], requests: ["C", PATCH("3"), "T"] });
+      atSubmit: [["Volume A", ["A", "C", "B"]], ["Volume B", ["Lost"]]], requests: ["C", `PATCH ${CHAPTER_C} 3`, "T"] });
   });
 
   // A create that reached the Server and whose answers did not come back keeps its tree revision. A tree read gives a
