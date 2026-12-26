@@ -17,6 +17,8 @@ import {
   beginOutcomeQueryAttempt,
   completeOutcomeQueryUnavailable,
   readSendCapsule,
+  SEND_STORES,
+  wentOut,
 } from "./protected-transport-capsule.ts";
 import { NoAnswerError } from "./no-answer.ts";
 import { uuidV7 } from "./client-identity.ts";
@@ -174,19 +176,20 @@ function assertMatchingDurableGroup(
 async function commitGroupEvidence(
   workspace: EditorWorkspace,
   group: JournalSubmissionGroup,
-  nextFromDurable: (durable: JournalSubmissionGroup) => JournalSubmissionGroup,
+  nextFromDurable: (durable: JournalSubmissionGroup, transaction: IDBTransaction) =>
+    JournalSubmissionGroup | Promise<JournalSubmissionGroup>,
   activeBase?: EditorBaseSnapshot,
 ): Promise<JournalSubmissionGroup> {
   const stores = [
     ...(activeBase === undefined ? [] : ["metadata"]),
-    "submission_groups",
+    "submission_groups", ...SEND_STORES,
   ];
   const transaction = workspace.database.transaction(stores, "readwrite");
   const groups = transaction.objectStore("submission_groups");
   const durable = await requestResult(groups.get(group.journal_submission_group_id));
   assertMatchingDurableGroup(durable, group, transaction);
   const committed = putStrongerGroup(
-    transaction, durable, nextFromDurable(durable), activeBase, workspace.partition.journal_partition_id,
+    transaction, durable, await nextFromDurable(durable, transaction), activeBase, workspace.partition.journal_partition_id,
   );
   await transactionResult(transaction);
   return committed;
@@ -397,14 +400,18 @@ function reduceStrongest(
   return candidate;
 }
 
+/**
+ * Marks a group that went out as unresolved. The check of its evidence is in the same transaction, because an open can run
+ * while the earlier editor takes the evidence of a refused first send back (`takeBackFirstSend`).
+ */
 export async function markOutcomeQueryUnresolved(
   workspace: EditorWorkspace,
   group: JournalSubmissionGroup,
 ): Promise<JournalSubmissionGroup> {
   // Read the strongest group in the fence transaction. A concurrent outcome must
   // not turn an observed writer fence into a rejected evidence downgrade.
-  return commitGroupEvidence(workspace, group, (durable) => {
-    if (groupEvidenceRank(durable) > 0) return durable;
+  return commitGroupEvidence(workspace, group, async (durable, transaction) => {
+    if (groupEvidenceRank(durable) > 0 || !await wentOut(transaction, group)) return durable;
     return {
       ...durable,
       settlement: { kind: "unsettled" },

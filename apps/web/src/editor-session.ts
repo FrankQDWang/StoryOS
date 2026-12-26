@@ -430,19 +430,25 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
    * Closes the work of the stored Session in its Chapter `chapterId` when the Chapter is deleted (#2606). The Session
    * cannot save there also when the Chapter came back, because the delete moved the base of the Session. A save or a
    * decision with no known result stays open. Then its text goes to local recovery, and `leaves` tells the tab to leave
-   * the Session. `session` is a later read of the Session, after a close that found a saved group.
+   * the Session. `session` is the read of the Session to go on with: with no open work, no group keeps the Journal base,
+   * so it is `served`, the read of the Server, or the later read of a close that found a saved group.
    */
-  const leavesDeletedChapter = async (database: IDBDatabase, value: unknown, chapterId: unknown, moved: boolean) => {
+  const leavesDeletedChapter = async (database: IDBDatabase, value: unknown, { chapterId, moved, served }: {
+    chapterId: unknown; moved: boolean; served: unknown;
+  }) => {
     const stored = await storedWorkspace(database, value, scope, profile, cryptoImpl);
     const works = async () => await journalHasOpenWork(stored) || await hasStoredDecision(stored);
     const read = stored.session;
-    const stays = () => ({ leaves: false, session: stored.session === read ? undefined : stored.session });
-    if (!await works()) return stays();
+    const done = () => ({ leaves: false, session: stored.session === read ? served : stored.session });
+    if (!await works()) return done();
     const currentTree = () => options.tree ?? readTree();
     await closeRemovedChapterWork(stored, { own: { shown: options.shown, left: moved ? chapterId : undefined },
-      readTree: currentTree, closeKey: closeKeyOf(stored, { baseUrl, fetchImpl, cryptoImpl }) });
-    if (!await works() || !moved && (await currentTree()).volumes.some((volume) =>
-      volume.chapters.some((chapter) => chapter.chapter_id === chapterId))) return stays();
+      readTree: currentTree, closeKeys: closeKeysOf(stored, { baseUrl, fetchImpl, cryptoImpl }) });
+    if (!await works()) return done();
+    if (!moved && (await currentTree()).volumes.some((volume) =>
+      volume.chapters.some((chapter) => chapter.chapter_id === chapterId))) {
+      return { leaves: false, session: stored.session === read ? value : stored.session };
+    }
     await scanClosedTabs(database, cryptoImpl, max, { choose: false, revisions: clientRevisions(profile),
       own: stored.partition.editor_session_id });
     return { leaves: true, session: undefined };
@@ -503,7 +509,8 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         ? await getEditorSession({ baseUrl, projectId: scope.project_id,
           editorSessionId: active, fetchImpl })
         : undefined;
-      const moved = chapterId !== (sessionValue as GetEditorSessionResponse | undefined)?.base_snapshot?.chapter_id;
+      let served = sessionValue;
+      const moved = chapterId !== (served as GetEditorSessionResponse | undefined)?.base_snapshot?.chapter_id;
       // At a load, the open asks the outcome of each group that went out with no known result before the Chapter
       // choice and before each command of the Session (#1972). A failed Query keeps the group unknown.
       if (active && loaded) {
@@ -512,7 +519,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         await settleLostGroups(stored, { baseUrl, fetchImpl, cryptoImpl }).catch(() => undefined);
         // A settlement of an applied group reads the Editor Session again. That read is later than the read above,
         // which can come before the Server applied the group.
-        if (stored !== undefined && stored.session !== read) sessionValue = stored.session;
+        if (stored !== undefined && stored.session !== read) sessionValue = served = stored.session;
         // A group that stays unknown keeps the Journal base. The group can have moved the Server base, and that later
         // base drops the records of the group, so the page shows them as saved and does not settle them.
         else if (stored !== undefined && await lostGroupResult(stored).catch(() => undefined) === "unknown") {
@@ -520,9 +527,9 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         }
       }
       if (active && chapterId !== undefined && (moved || chapterId !== currentChapterId)) {
-        const left = await leavesDeletedChapter(database, sessionValue, chapterId, moved).catch(() => undefined);
+        const left = await leavesDeletedChapter(database, sessionValue, { chapterId, moved, served }).catch(() => undefined);
         if (left?.leaves) active = null;
-        if (left?.leaves || left?.session !== undefined) sessionValue = left.session;
+        if (left !== undefined) sessionValue = left.session;
       }
       return { kind: "started", database, active, sessionValue, creation, ...(claimed ? { claimed } : {}),
         ...(taken ? { taken } : {}) };
@@ -618,15 +625,23 @@ export async function keepTextsWithNoChapter({ baseUrl, fetchImpl, project, prof
   const scope = project.project_scope;
   const max = profile.max_json_string_utf8_bytes;
   const database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl, max);
+  const own = globalThis.sessionStorage?.getItem(activeSessionKey(scope));
+  let locked = false;
   try {
-    if (editor?.kind === "editor-ready") {
-      const workspace = { ...editor, database };
+    // A load has no editor, so it reads the stored Session. When that fails, or when another page has the Session open, the
+    // scan takes the text with no proof. The lock ends here, so the next open is a load of the Session.
+    locked = !!own && !holdsEditorSessionLock(own) && await lockStoredEditorSession(own).catch(() => false);
+    const workspace = editor?.kind === "editor-ready" ? { ...editor, database }
+      : own && (locked || holdsEditorSessionLock(own))
+        ? await storedLostWork(database, own, scope, profile, { baseUrl, fetchImpl, cryptoImpl }).catch(() => undefined)
+        : undefined;
+    if (workspace !== undefined) {
       await closeRemovedChapterWork(workspace, { readTree: async () => tree, own: { shown },
-        closeKey: closeKeyOf(workspace, { baseUrl, fetchImpl, cryptoImpl }) }).catch(() => false);
+        closeKeys: closeKeysOf(workspace, { baseUrl, fetchImpl, cryptoImpl }) }).catch(() => false);
     }
-    await scanClosedTabs(database, cryptoImpl, max, { choose: false, revisions: clientRevisions(profile),
-      own: globalThis.sessionStorage?.getItem(activeSessionKey(scope)) });
+    await scanClosedTabs(database, cryptoImpl, max, { choose: false, revisions: clientRevisions(profile), own });
   } finally {
+    if (locked) releaseEditorSession(own!);
     database.close();
   }
 }
@@ -821,33 +836,40 @@ const withWholeRow = (text: LeavingText): LeavingText => ({ ...text, shown: text
 async function settleLostGroups(workspace: EditorWorkspace | undefined, options: OutcomeOptions): Promise<void> {
   if (workspace === undefined) return;
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-  await withinOutcomeWait(options, async (limited) => {
-    for (const group of snapshot.groups) {
-      if (group.settlement.kind === "unsettled" && !await groupNeverSent(workspace, group)) {
-        await queryLostOutcome(workspace, group, limited);
-      }
-    }
-  });
+  await queryLostGroups(workspace, snapshot.groups, options);
 }
 
-type OutcomeOptions = { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto };
+type OutcomeOptions = { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto; close?: true };
 
-/** Runs `step` with requests that stop after `LOAD_OUTCOME_WAIT_MS`. A failure leaves each group as it is. */
-async function withinOutcomeWait(options: OutcomeOptions, step: (limited: OutcomeOptions) => Promise<void>): Promise<void> {
+/** Queries each unsettled group of `groups`. All requests stop after `LOAD_OUTCOME_WAIT_MS`. A failure leaves its group as it is. */
+async function queryLostGroups(workspace: EditorWorkspace, groups: readonly JournalSubmissionGroup[],
+  options: OutcomeOptions): Promise<void> {
   const wait = new AbortController();
   const timer = setTimeout(() => wait.abort(new Error("The outcome Query of the load did not answer")), LOAD_OUTCOME_WAIT_MS);
-  try {
-    await step({ ...options, fetchImpl: stoppedFetch(options.fetchImpl, wait.signal) }).catch(() => undefined);
-  } finally {
-    clearTimeout(timer);
+  const fetchImpl = stoppedFetch(options.fetchImpl, wait.signal);
+  for (const group of groups) {
+    if (group.settlement.kind !== "unsettled") continue;
+    await queryLostOutcome({ ...options, workspace, group, fetchImpl }).catch(() => undefined);
   }
+  clearTimeout(timer);
 }
 
-/** Closes the key of a group that went out, before its text goes to a row of its deleted Chapter (ADR 0160). */
-const closeKeyOf = (workspace: EditorWorkspace, options: OutcomeOptions) => (group: JournalSubmissionGroup) =>
-  withinOutcomeWait(options, async (limited) => {
-    if (!await groupNeverSent(workspace, group)) await queryLostOutcome(workspace, group, limited, true);
-  });
+/** Closes the keys of the groups that went out, before their text goes to a row of their deleted Chapter (ADR 0160). */
+const closeKeysOf = (workspace: EditorWorkspace, options: OutcomeOptions) => (groups: JournalSubmissionGroup[]) =>
+  queryLostGroups(workspace, groups, { ...options, close: true });
+
+/** The stored Editor Session `id` when its Journal has a group with no result. */
+async function storedLostWork(database: IDBDatabase, id: string, scope: ProjectScope, profile: Release1ProtocolProfile, {
+  baseUrl, fetchImpl, cryptoImpl }: OutcomeOptions): Promise<EditorWorkspace | undefined> {
+  const transaction = database.transaction(["partitions", "submission_groups"], "readonly");
+  const partition = (await requestResult(transaction.objectStore("partitions").getAll()) as JournalPartition[])
+    .find((row) => row.editor_session_id === id);
+  const groups = partition && await requestResult(transaction.objectStore("submission_groups").index("working_partition")
+    .getAll(partition.journal_partition_id)) as JournalSubmissionGroup[] | undefined;
+  if (groups?.some((group) => group.settlement.kind === "unsettled") !== true) return undefined;
+  const value = await getEditorSession({ baseUrl, projectId: scope.project_id, editorSessionId: id, fetchImpl });
+  return storedWorkspace(database, value, scope, profile, cryptoImpl);
+}
 
 /**
  * The result of the Author Edit groups of the stored Editor Session that keeps its Chapter: "unknown" for a group that
@@ -1064,7 +1086,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
     // Without the tree, the work of a removed Chapter stays open until the next open.
     const closed = await closeRemovedChapterWork(workspace, { read: snapshot, readTree,
-      closeKey: closeKeyOf(workspace, { baseUrl, fetchImpl, cryptoImpl }) }).catch(() => false);
+      closeKeys: closeKeysOf(workspace, { baseUrl, fetchImpl, cryptoImpl }) }).catch(() => true);
     const pending = await rebuildPendingProjection(workspace, closed ? undefined : snapshot);
     return { editor: { kind: "editor-ready", ...workspace, openedProjection: pending }, chapter,
       ...(atDecision ? { atDecision } : {}) };

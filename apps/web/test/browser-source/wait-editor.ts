@@ -72,8 +72,6 @@ export async function openWaitEditor(options: {
   noAnswer?: () => boolean;
   /** The answer to the read of the outcome of a save, in place of 404 for a save that did not arrive. */
   outcome?: () => Promise<Response>;
-  /** Holds the first save on its way to the Server until it resolves. */
-  sendGate?: Promise<void>;
   authorEditGate?: Promise<void>;
   secondAuthorEditGate?: Promise<void>;
   /** Holds the Editor Session read after the first Author Edit until it resolves. */
@@ -115,8 +113,8 @@ export async function openWaitEditor(options: {
       }
       return jsonResponse(session);
     }
-    if (path.includes("/manuscript/author-edit-outcomes/")) {
-      const key = path.split("/").at(-1)!;
+    const key = sends.find((sent) => path === `/api/v1/projects/${PROJECT}/manuscript/author-edit-outcomes/${sent}`);
+    if (key !== undefined && (init?.method ?? "GET") === "GET") {
       reads.push(key);
       if (options.outcome !== undefined) return options.outcome();
       if (options.noAnswer?.() === true) throw new TypeError("Failed to fetch");
@@ -128,7 +126,6 @@ export async function openWaitEditor(options: {
     if (path.endsWith("/manuscript/author-edits")) {
       sends.push(requestHeaders(init).get("idempotency-key") ?? "");
       if (options.noAnswer?.() === true) throw new TypeError("Failed to fetch");
-      if (sends.length === 1) await options.sendGate;
       if (typeof options.rateLimit === "function" ? options.rateLimit()
         : sends.length === 1 && options.rateLimit !== false) return rateLimitedAnswer();
       const digest = await saveDigest(init);

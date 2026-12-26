@@ -331,9 +331,11 @@ async function scenario(page, baseUrl) {
   clearTimeout(expiry);
   assert.equal(held.request().postDataJSON().command_schema, "storyos.command.apply-author-edit.request.v2");
   assert.ok((await stored()).body === texts[0]);
-  await held.abort();
+  // The page sends a save with no answer again at once, so the save stays held until the reload starts.
   const reload = now();
-  await page.reload();
+  const loading = page.reload();
+  await held.abort().catch(() => {});
+  await loading;
   texts[0] += "灯。";
   await installed(previous);
   await ready(0, texts[0]);

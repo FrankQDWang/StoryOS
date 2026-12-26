@@ -12,6 +12,8 @@ import { requestResult, transactionResult } from "./indexed-db-request.ts";
 const CAPSULE_STORE = "transport_capsules";
 const ATTEMPT_STORE = "transport_attempts";
 const QUERY_ATTEMPT_STORE = "outcome_query_attempts";
+/** The stores of the evidence that a save went out. */
+export const SEND_STORES: readonly string[] = [CAPSULE_STORE, ATTEMPT_STORE];
 
 /** The nonce of a save that an earlier page sent is not read: each save now goes with no Challenge (ADR 0160). */
 function availableCapsule(
@@ -65,10 +67,14 @@ export async function readSendCapsule(
  */
 export async function groupNeverSent(workspace: EditorWorkspace, group: JournalSubmissionGroup): Promise<boolean> {
   if (group.settlement.kind !== "unsettled" || group.reconciliation !== undefined) return false;
-  const transaction = workspace.database.transaction([CAPSULE_STORE, ATTEMPT_STORE], "readonly");
-  const counts = await Promise.all([CAPSULE_STORE, ATTEMPT_STORE].map((store) =>
+  return !await wentOut(workspace.database.transaction([...SEND_STORES], "readonly"), group);
+}
+
+/** Tells if the Journal has evidence of a send of `group`. `transaction` has the `SEND_STORES`. */
+export async function wentOut(transaction: IDBTransaction, group: JournalSubmissionGroup): Promise<boolean> {
+  const counts = await Promise.all(SEND_STORES.map((store) =>
     requestResult(transaction.objectStore(store).index("group").count(group.journal_submission_group_id))));
-  return counts.every((count) => count === 0);
+  return counts.some((count) => count > 0);
 }
 
 export async function commitProtectedTransportSend(
@@ -149,15 +155,14 @@ export async function commitProtectedTransportSend(
  * The group is then a group that never went to the Server. After a second send it changes nothing.
  */
 export async function takeBackFirstSend(workspace: EditorWorkspace, group: JournalSubmissionGroup): Promise<void> {
-  const stores = [CAPSULE_STORE, ATTEMPT_STORE];
-  const transaction = workspace.database.transaction(["submission_groups", ...stores], "readwrite");
+  const transaction = workspace.database.transaction(["submission_groups", ...SEND_STORES], "readwrite");
   const [durable, ...keys] = await Promise.all([
     requestResult(transaction.objectStore("submission_groups").get(group.journal_submission_group_id)),
-    ...stores.map((store) => requestResult(transaction.objectStore(store).index("group")
+    ...SEND_STORES.map((store) => requestResult(transaction.objectStore(store).index("group")
       .getAllKeys(group.journal_submission_group_id)))]) as [JournalSubmissionGroup | undefined, ...IDBValidKey[][]];
   if (durable?.settlement.kind === "unsettled" && durable.reconciliation === undefined
     && keys.every((found) => found.length === 1)) {
-    for (const [index, store] of stores.entries()) transaction.objectStore(store).delete(keys[index]![0]!);
+    for (const [index, store] of SEND_STORES.entries()) transaction.objectStore(store).delete(keys[index]![0]!);
   }
   await transactionResult(transaction);
 }

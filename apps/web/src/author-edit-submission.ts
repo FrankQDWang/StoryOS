@@ -54,6 +54,7 @@ import {
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
 import { finishTransportAttempt } from "./acceptance-transport.ts";
 import { isNoAnswer, NoAnswerError } from "./no-answer.ts";
+import { commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { hasVersion5Request } from "./journal-version.ts";
@@ -71,13 +72,15 @@ const answerOf = <Answer>(request: Promise<Answer>): Promise<Answer> => request.
 
 const RATE_LIMITED = 429;
 const statusOf = (error: unknown): unknown => error instanceof StoryOSProtocolError ? error.status : undefined;
-const REFUSED_BEFORE_ISSUE: readonly unknown[] = [400, 401, 403, 404, 413, 415, RATE_LIMITED];
+const REFUSED_BEFORE_ISSUE: readonly (string | undefined)[] = ["invalid_request", "authentication_required",
+  "request_site_refused", "resource_unavailable", "upgrade_required", "payload_too_large", "unsupported_content_type",
+  "invalid_request_shape", "command_target_refused", "challenge_rate_limited"];
 /**
- * Tells if the Server gave this answer before it issued the Challenge of the save, so this one copy changed nothing (ADR
- * 0160). After a second send, the answer tells nothing about the first. A 422 is also the answer for a closed key.
+ * Tells if StoryOS refused this copy of the save before it issued the Challenge, so this copy changed nothing (ADR 0160).
+ * The answer tells nothing about another copy. A code that the Server also gives after the issue is not in the list.
  */
-const changedNothing = (error: unknown): boolean => REFUSED_BEFORE_ISSUE.includes(statusOf(error))
-  || statusOf(error) === 422 && String((error as StoryOSProtocolError).responseBody).includes('"invalid_request_shape"');
+const changedNothing = (error: unknown): boolean =>
+  refusedByStoryOS(error) && REFUSED_BEFORE_ISSUE.includes(commandRefusalCode(error));
 
 async function canonicalBodyDigest(body: string, cryptoImpl: Crypto): Promise<string> {
   const digest = new Uint8Array(await cryptoImpl.subtle.digest(
@@ -327,7 +330,7 @@ export function sessionWithState(
 
 async function settleAuthorEditResponse({
   workspace, group, response, baseUrl, fetchImpl, cryptoImpl, durableQuery, journalTurn = (step) => step(),
-  onSettled,
+  onSettled, atOpen = false,
 }: {
   workspace: EditorWorkspace;
   group: JournalSubmissionGroup;
@@ -338,6 +341,8 @@ async function settleAuthorEditResponse({
   durableQuery?: DurableOutcomeQuery | undefined;
   journalTurn?: JournalTurn;
   onSettled?: ((group: JournalSubmissionGroup) => void) | undefined;
+  /** No editor shows the text of the group. The base of the Session can then be on another Chapter. */
+  atOpen?: boolean;
 }): Promise<void> {
   const settledResponse = response as ApplyAuthorEditResponse;
   const effect = settledResponse.effect;
@@ -442,10 +447,10 @@ async function settleAuthorEditResponse({
   // Records that follow this group are not in its text.
   const last = group.covered_sequence_range.last;
   const groupBody = await journalTurn(async () => {
-    const pending = await rebuildPendingProjection(workspace);
-    return pending.unsettled_intent_count > group.ordered_coverage.length
-      ? (await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace))).bodyBySequence.get(last)
-      : pending.body;
+    const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
+    const pending = await rebuildPendingProjection(workspace, snapshot);
+    return atOpen || pending.unsettled_intent_count > group.ordered_coverage.length
+      ? snapshot.bodyBySequence.get(last) : pending.body;
   });
   if (receipt.result !== "authoritative_applied"
     || effect.authoritative_revision?.body !== groupBody
@@ -477,6 +482,26 @@ async function settleAuthorEditResponse({
     : sessionWithState(workspace.session, state);
   const freshBase = canonical.base_snapshot;
   const request = group.frozen_request_body;
+  const rest = { ...group };
+  delete rest.reconciliation;
+  const settlement = {
+    kind: "applied_receipt_settled" as const,
+    command_id: settledResponse.command_id,
+    author_command_admission_id: settledResponse.author_command_admission_id,
+    receipt,
+    authoritative_revision: effect.authoritative_revision,
+    authoritative_commit_id: effect.authoritative_commit_id,
+    author_action_sequence: effect.author_action_sequence,
+    project_activity_position: effect.project_activity_position,
+  };
+  // Another tab deleted the Chapter, and that moved the base of the Session. The Receipt proves the save, and the Session
+  // has no base with its text, so the group settles with no installed base (ADR 0160).
+  if (atOpen && durableQuery && UUID.test(freshBase?.chapter_id ?? "") && freshBase.chapter_id !== request.chapter_id
+    && JSON.stringify(canonical.editor_session) === JSON.stringify(workspace.session.editor_session)) {
+    await journalTurn(() => commitOutcomeQueryWithGroup(workspace, { ...durableQuery, next: { ...rest, settlement } }),
+      "settlement");
+    return;
+  }
   const primitive = request.author_edit_units[0]?.normalized_primitives[0];
   // A stored edge insertion of an earlier client next to an inline Proposal settles on the base that the Server
   // shows after it. The Web no longer makes such a record (ADR 0073).
@@ -523,22 +548,7 @@ async function settleAuthorEditResponse({
     || Number.isNaN(Date.parse(freshBase.created_at))) {
     throw new Error("Editor Base Snapshot did not converge");
   }
-  const rest = { ...group };
-  delete rest.reconciliation;
-  const next: JournalSubmissionGroup = {
-    ...rest,
-    settlement: {
-      kind: "applied_receipt_settled",
-      command_id: settledResponse.command_id,
-      author_command_admission_id: settledResponse.author_command_admission_id,
-      receipt,
-      authoritative_revision: effect.authoritative_revision,
-      authoritative_commit_id: effect.authoritative_commit_id,
-      author_action_sequence: effect.author_action_sequence,
-      project_activity_position: effect.project_activity_position,
-      installed_base_snapshot: freshBase,
-    },
-  };
+  const next: JournalSubmissionGroup = { ...rest, settlement: { ...settlement, installed_base_snapshot: freshBase } };
   // An append reads the base of the session, so the base changes in the same step as the Journal.
   await journalTurn(async () => {
     if (durableQuery) {
@@ -555,18 +565,17 @@ async function settleAuthorEditResponse({
  * Sends the protected outcome Query of an Author Edit group that went out with no known result, and settles the group
  * with the answer. After a load, the contract permits only this Query before each other command of the Editor Session
  * (`web-editor-session-synchronization-and-recovery-semantics.md`, `DeliveryUnknown`). A group with no available
- * capsule also becomes unresolved with no Query, so its save does not go again. With `close`, the Query also closes the key:
- * the page does this before it puts the text of the group at another place (ADR 0160).
+ * capsule also becomes unresolved with no Query, so its save does not go again. A group that never went out stays as it is.
+ * With `close`, the Query also closes the key: the page does this before it puts the text of the group at another place (ADR 0160).
  */
-export async function queryLostOutcome(workspace: EditorWorkspace, group: JournalSubmissionGroup, { baseUrl,
-  fetchImpl, cryptoImpl }: { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto }, close?: true): Promise<void> {
-  const unresolved = group.reconciliation?.kind === "outcome_query_unresolved";
-  if (!unresolved && !await readSendCapsule(workspace, group)) {
-    await markOutcomeQueryUnresolved(workspace, group);
-    return;
-  }
-  await reconcileLostAcknowledgement({ workspace, group: unresolved ? group : await markOutcomeQueryUnresolved(workspace,
-    group), baseUrl, fetchImpl, cryptoImpl, settleFromCommandResponse: settleAuthorEditResponse, close });
+export async function queryLostOutcome({ workspace, group, ...options }: {
+  workspace: EditorWorkspace; group: JournalSubmissionGroup; close?: true | undefined;
+  baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto;
+}): Promise<void> {
+  const lost = await markOutcomeQueryUnresolved(workspace, group);
+  if (lost.reconciliation === undefined) return;
+  await reconcileLostAcknowledgement({ ...options, workspace, group: lost,
+    settleFromCommandResponse: (response) => settleAuthorEditResponse({ ...response, atOpen: true }) });
 }
 
 /**
@@ -599,6 +608,7 @@ export async function submitOnePendingAuthorEdit({
       settleFromCommandResponse, journalTurn });
     if (known.kind === "no_answer" || known.kind === "settled") return;
     const group = known.kind === "still_unknown" ? known.group : lost;
+    if (group.reconciliation?.strongest.kind === "admission_committed") return;
     const attemptId = await journalTurn(() => beginExactRetry(workspace, group), "send");
     if (attemptId === undefined) return;
     const end = (outcome: Parameters<typeof finishTransportAttempt>[2]) =>
@@ -611,6 +621,11 @@ export async function submitOnePendingAuthorEdit({
       // The next call reads the outcome first.
       await end({ kind: "delivery_unknown", evidence: error instanceof TypeError ? "connection_lost" : "response_unreadable" });
       if (statusOf(error) === RATE_LIMITED) throw error;
+      // The Server refuses each copy of this save before it issues the Challenge, so no Challenge ends the group. The close does.
+      if (changedNothing(error)) {
+        await reconcileLostAcknowledgement({ workspace, group, baseUrl, fetchImpl, cryptoImpl, settleFromCommandResponse,
+          journalTurn, close: true });
+      }
       return;
     }
     await end({ kind: "response_observed" });
@@ -658,6 +673,7 @@ export async function submitOnePendingAuthorEdit({
       }
       // Persist the unresolved evidence. A refusal does not settle an older command.
       const current = await journalTurn(() => markOutcomeQueryUnresolved(workspace, group));
+      if (statusOf(error) === RATE_LIMITED) throw error;
       if (current.settlement.kind === "unsettled") await recover(current);
       return rebuilt();
     }

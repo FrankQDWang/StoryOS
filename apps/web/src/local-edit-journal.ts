@@ -159,7 +159,10 @@ function followedBase(
   if (before === undefined) return snapshot.workingBoundary === undefined ? "unbound" : "retired";
   const { group } = before;
   if (group === undefined || group.settlement.kind === "unsettled") return "waiting";
-  if (group.settlement.kind === "applied_receipt_settled") return { base: group.settlement.installed_base_snapshot };
+  if (group.settlement.kind === "applied_receipt_settled") {
+    const base = group.settlement.installed_base_snapshot;
+    return base === undefined ? "unbound" : { base };
+  }
   // A no_effect group and a revised Proposal Revision keep the head that the group expected (#2227).
   const kept = group.settlement.kind === "zero_authority_receipt_settled" && group.settlement.effect.kind === "no_effect";
   return kept || proposalSuccessors([group]).size === 1

@@ -221,7 +221,7 @@ export function arrivalServer() {
     derived: [] as (readonly [proposalId: string, revisionId: string])[],
     /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
     reserved: false,
-    listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "not_received" | "challenge_issued" | "rejected",
+    listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "not_received" | "challenge_issued" | "rejected" | "reconfirmation",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
     searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
@@ -466,7 +466,7 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
         message: "The command challenge is invalid or expired." }, 422);
     }
-    const closing = /author-edit-outcomes\/([^/]+)\/close$/.exec(name)?.[1];
+    const closing = [...sentKeys].find((key) => name === `POST ${P}/manuscript/author-edit-outcomes/${key}/close`);
     if (closing !== undefined) {
       const read = async () => {
         server.closes.push({ key: closing, digest: (JSON.parse(String(init?.body)) as Record<string, unknown>).canonical_command_digest });
@@ -588,6 +588,7 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199404", project_scope: scope,
         outcome: server.outcomes === "rejected" ? { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" }
+          : server.outcomes === "reconfirmation" ? RECONFIRMATION
           : { outcome_kind: "still_unknown", observation: { observation_kind: "challenge_issued",
             expires_at: "2026-09-12T00:00:00.000Z" } } });
     }
@@ -760,9 +761,7 @@ export function arrivalServer() {
     if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199401", project_scope: scope,
-        outcome: { outcome_kind: "requires_reconfirmation", command_id: "018f0000-0000-7001-8000-000000199402",
-          author_command_admission_id: "018f0000-0000-7001-8000-000000199403",
-          reconfirmation_reason: "direct_edit_intent_unrecoverable" } });
+        outcome: RECONFIRMATION });
     }
     // With `acceptRuns`, the request of each new AgentRun is recorded with the responses that the fake gave before
     // it. It gets no response. With `admitRuns` also, the fake admits it as the claimed Run of the next item of
@@ -1067,6 +1066,8 @@ export const asksToStay = () => {
   return event.defaultPrevented;
 };
 /** The answer of the Server to a save whose body it cannot read (`invalid_request_shape` of `crates/storyos-server/src/lib.rs`). */
+const RECONFIRMATION = { outcome_kind: "requires_reconfirmation", command_id: "018f0000-0000-7001-8000-000000199402",
+  author_command_admission_id: "018f0000-0000-7001-8000-000000199403", reconfirmation_reason: "direct_edit_intent_unrecoverable" };
 export const refusedSave = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "invalid_request_shape",
   message: "The request does not match its closed schema." }, 422);
 /** The answer to an Activity read of a tab with no login. It stops the editor. */

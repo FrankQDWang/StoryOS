@@ -214,6 +214,21 @@ it("puts no text into the list when the close tells that the Server did the save
   expect(server.closes.map(({ key }) => key)).toEqual(server.saveKeys.slice(0, 1));
 });
 
+// The delete moved the base of the Editor Session, so no base of it has the text of the save.
+it.each([["one of three", "Chapter B", "Beta"], ["one of three, and it came back", "Chapter A", "Base!"]])(
+  "settles a save that the close found, with no row, after a delete of %s", async (name, title, body) => {
+    const workspace = await openTab(CHAPTER);
+    const { server } = workspace;
+    Object.assign(server, { lostEdits: 1, hidesOutcomes: true });
+    await workspace.typeAtEnd("!");
+    await expect.poll(() => server.requests.some((request) => request.includes("author-edit-outcomes"))).toBe(true);
+    server.deleteAsAction(CHAPTER);
+    if (name !== "one of three") server.undoElsewhere();
+    await workspace.reload(true);
+    await goesOn(workspace, title, body, []);
+    expect(server.closes.length).toBe(1);
+  });
+
 // The work of the stored Session at a load, and the Chapters of the Project at that load. The Server keeps the base of a
 // Session on the last Chapter of a Project, and moves it only when a delete has a next Chapter.
 const WORKS = ["text that never went out", "a save with no known result", "a save whose refusal did not arrive",
@@ -247,8 +262,8 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
     const [title, body] = shows === "no Chapter" || shows === "a new first Chapter" ? ["First", ""]
       : shows.endsWith("one of three") ? ["Chapter A", "Base"] : next ? ["Chapter B", "Beta"]
       : ["Chapter C", work === WORKS[0] || work === WORKS[1] ? "Gamma!" : "Gamma"];
-    // The tab leaves the Editor Session, so it first closes the key of the save.
-    if (work === WORKS[1] && next) await expect.poll(() => server.closes.length).toBe(1);
+    // No editor can send the save again, so the tab first closes its key.
+    if (work === WORKS[1] && shows !== "the Chapter that came back") await expect.poll(() => server.closes.length).toBe(1);
     // The page asks for the result of the save again.
     if (body === "Gamma!" && work === WORKS[1]) {
       await expect.poll(() => [page(workspace), workspace.shown().body, workspace.saveState()]).toMatchObject(

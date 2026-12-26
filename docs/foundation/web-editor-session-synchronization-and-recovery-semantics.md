@@ -125,12 +125,17 @@ when the base is on the same Chapter, also when the base is on an earlier
 Revision. An applied Acceptance moves that base only when the base is on the
 prior head. A Delete Chapter that leaves a Current Chapter moves the base of
 each Editor Session on the removed Chapter to the head of that Current Chapter.
-Before the open puts the text of a group with no known result into the recovery
-list because of a Delete Chapter, it closes the key of the group
-(`closeAuthorEditKey`, ADR 0160), also when the Chapter came back. Only a terminal
-answer permits the row of a removed Chapter. The base of each other Editor Session stays, because its Chapter stays and each
+The base of each other Editor Session stays, because its Chapter stays and each
 Editor Session writes (ADR 0107). A Delete Chapter that leaves the Project with
 no Chapter moves no base. A Delete Volume removes no Chapter and moves no base.
+
+Before the open puts the text of a group with no known result into the recovery
+list because of a Delete Chapter, it closes the key of the group
+(`closeAuthorEditKey`, ADR 0160), also when the Chapter came back and when the
+Project has no Chapter. Only a terminal answer permits the row of a removed
+Chapter. `Committed` settles the group and gives no row. When the base of the
+Editor Session is on another Chapter then, the settlement has no
+`installed_base_snapshot`, and a record that follows the group stays unbound.
 
 A page takes a Web Lock with the name of its Editor Session
 (`editorSessionLock`: `storyos-editor-session:<id>`). It ends the lock of an
@@ -258,7 +263,8 @@ before the Chapter choice and before each command of the stored Editor Session
 (#1972), as the `DeliveryUnknown` row of section 6.1 permits. A load is an open in
 a page that did not hold the lock of the Session; a reopen in a page with an
 editor of the Session leaves the Query to the save of that editor. A load waits
-at most 3 seconds for these Queries. A Query with no answer in that time stops,
+at most 3 seconds for these Queries, and at most 3 seconds more for all closes of
+the keys of a deleted Chapter. A Query with no answer in that time stops,
 and its group stays unknown. A group with no available capsule gets no Query and
 becomes `OutcomeQueryUnresolved { NoOutcomeObserved }`, so its save does not go
 again. The answer decides the Chapter:
@@ -825,11 +831,13 @@ For an `ApplyAuthorEdit` initial attempt whose acknowledgement is wholly absent,
 the original `idempotency_key` in the route and sends no nonce. It revalidates the exact protected
 Host, Project Scope, current Client Session binding and generation, and complete
 stored challenge binding. It does not perform `ExactTransportReplay` before this
-read. The one exception is an answer to the first attempt that the Server gives
-before it issues the Challenge: HTTP 400, 401, 403, 404, 413, 415, or 429, or 422
-with `invalid_request_shape`. This one copy changed nothing, so the client removes
-its capsule and its attempt, and the group is a group that was never sent. The
-same answer to a later attempt tells nothing about an earlier one.
+read. The one exception is an answer to the first attempt that is a problem of
+StoryOS with a code of rule 8 of ADR 0160, which the Server gives only before a
+Challenge exists. This one copy changed nothing, so the client removes its capsule
+and its attempt, and the group is a group that was never sent. Each other answer
+leaves the delivery unknown. The same answer to a later attempt tells nothing about
+an earlier one, so the client closes the key (`closeAuthorEditKey`), but at the
+rate limit it waits.
 The read uses `SensitiveSafeReadWithRefererFallback`. Every success and Problem
 response is `Cache-Control: no-store`; a cache is never outcome evidence.
 
@@ -1039,7 +1047,8 @@ client-addressable Admission/refusal/settlement record, or a field absent from
 its protocol variant.
 
 The missing-first-acknowledgement read has a separate append-only attempt and
-observation identity. Each physical GET appends exactly one attempt; each valid
+observation identity. Each physical GET, and each POST that closes the key,
+appends exactly one attempt; each valid
 200 response appends exactly one immutable observation. A repeated GET may have
 a new query correlation and observation while the reducer still creates only
 one lifecycle effect. It does not reinterpret a command response observation:
@@ -1051,9 +1060,11 @@ ApplyAuthorEditOutcomeQueryAttempt =
     journal_submission_group_id
     exact_transport_retry_capsule_id
     request_identity {
-      method: GET
-      route_template: /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}
-      request_schema: storyos.query.apply-author-edit-outcome.request.v1
+      // `getApplyAuthorEditOutcome`, or `closeAuthorEditKey` with its method,
+      // its route, and its schema (ADR 0160).
+      method: GET | POST
+      route_template: /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}[/close]
+      request_schema
       idempotency_key
     }
     started_at
@@ -1078,7 +1089,8 @@ ApplyAuthorEditOutcomeQueryObservation =
     exact_response_payload_digest
     // The Journal record keeps this schema id and the field name below. The
     // nested response is the v2 or v3 response that the outcome Query (v1 or
-    // v2) gave, with no Editor Session state (ADR 0106).
+    // v2) gave, with no Editor Session state (ADR 0106). The answer of a close
+    // has the same outcome forms, so its observation keeps this schema id too.
     schema_id: storyos.query.apply-author-edit-outcome.response.v1
     query_correlation_id
     project_scope
@@ -1148,9 +1160,9 @@ for the original identity. A query transport failure, malformed response, or
 canonical non-200 Problem remains unresolved and records only the exact local
 evidence that is available. No `Rejected` or `StillUnknown` branch releases
 the dependent queue, collects the capsule or payload, or silently succeeds.
-Only `StillUnknown { ChallengeIssued }` and HTTP 404, which tells that the Server
-has no row of the key, permit a replay: the stored request goes again, with its key
-(ADR 0159, ADR 0160). The transaction that writes the attempt first checks that the
+Only `StillUnknown { ChallengeIssued }` and HTTP 404 permit a replay: the stored
+request goes again, with its key (ADR 0159, ADR 0160). The 404 is no proof that the
+save did not arrive. The transaction that writes the attempt first checks that the
 group is still `Unsettled` and that its strongest observation is not
 `AdmissionCommitted`. No other branch invokes or replays the
 command.

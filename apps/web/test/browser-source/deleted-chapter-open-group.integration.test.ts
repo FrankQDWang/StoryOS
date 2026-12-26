@@ -182,8 +182,8 @@ const problem = (status: number, code: string) => () => jsonResponse({ schema_id
 const CLOSES: Record<string, readonly [answer: Workspace["server"]["closeAnswer"], settlement?: string]> = {
   "the proof": [undefined, "outcome_query_rejected_no_admission"],
   "the refusal of the save": [undefined, "refused"],
-  // The Editor Session no longer has a base with the text, so the page cannot install the save.
-  "the save as done": [undefined],
+  // The Editor Session no longer has a base with the text, so the group settles from the Receipt with no installed base.
+  "the save as done": [undefined, "applied_receipt_settled"],
   "404": [problem(404, "resource_unavailable")],
   "409": [problem(409, "idempotency_binding_conflict")],
   "429": [problem(429, "challenge_rate_limited")],
@@ -195,7 +195,8 @@ const CLOSES: Record<string, readonly [answer: Workspace["server"]["closeAnswer"
       command_id: "018f0000-0000-7001-8000-000000262801", author_command_admission_id: "018f0000-0000-7001-8000-000000262802",
       reconciliation_required: true } } })],
 };
-// ADR 0160: only an answer that settles the group gives its text the row of the removed Chapter. After each other answer, the tab leaves the Editor Session, and the text is in the list with no proof.
+// ADR 0160: only an answer that settles the group gives its text the row of the removed Chapter, and a saved text gets none.
+// After each other answer, the tab leaves the Editor Session, and the text is in the list with no proof.
 it.each(Object.keys(CLOSES))("closes the key of a lost save before its text goes to the list, with %s of the close", async (name) => {
   const workspace = await openWorkspace((server) => {
     writer(server);
@@ -212,10 +213,13 @@ it.each(Object.keys(CLOSES))("closes the key of a lost save before its text goes
   server.deleteElsewhere(CHAPTER);
   await workspace.reload(true);
   await expect.poll(() => workspace.ready().title).toBe("Chapter B");
+  const saved = name === "the save as done";
   const old = { session: "session 1", records: 1, groups: [`1-1:A:${settlement ?? "unsettled"}`] };
-  expect(await state(workspace)).toEqual({ screen: shown("Chapter B", "Beta", "saved", "", ["Base!"]),
-    journal: { active: "session 2", partitions: [old, { session: "session 2", records: 0, groups: [] }] } });
-  expect(workspace.page().querySelector("[data-local-recovery]")!.textContent!.includes(REMOVED_CHAPTER_SENTENCE)).toBe(settlement !== undefined);
+  expect(await state(workspace, saved ? 0 : 1)).toEqual({ screen: shown("Chapter B", "Beta", "saved", "", saved ? [] : ["Base!"]),
+    journal: settlement !== undefined ? { active: "session 1", partitions: [old] }
+      : { active: "session 2", partitions: [old, { session: "session 2", records: 0, groups: [] }] } });
+  expect(workspace.page().querySelector("[data-local-recovery]")?.textContent?.includes(REMOVED_CHAPTER_SENTENCE) ?? false)
+    .toBe(settlement !== undefined && !saved);
   expect(server.requests.filter((request) => request === `POST ${P}/manuscript/author-edit-outcomes/${server.saveKeys[0]!}/close`).length).toBe(1);
   expect(server.saveKeys.length).toBe(1);
 }, 60_000);

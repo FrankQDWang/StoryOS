@@ -139,7 +139,8 @@ export type SubmissionSettlement =
       authoritative_commit_id: string;
       author_action_sequence: string;
       project_activity_position: string;
-      installed_base_snapshot: EditorBaseSnapshot;
+      /** Not there when the base of the Session had left the Chapter before the page read the result (ADR 0160). */
+      installed_base_snapshot?: EditorBaseSnapshot;
     })
   | (Record<string, unknown> & {
       kind: "zero_authority_receipt_settled";
