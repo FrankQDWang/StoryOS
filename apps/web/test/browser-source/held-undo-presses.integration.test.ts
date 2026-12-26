@@ -542,13 +542,26 @@ it("does the press in a Chapter after a press of the Chapter that the author lef
   await undoGoes(workspace);
   await undo();
   await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => [workspace.ready().title, body(workspace)]).toEqual(["Chapter B", "Betab"]);
   await undo();
-  // The press of Chapter A comes first, and it waits for the end of the switch.
-  expect(body(workspace)).toBe("Betab");
   workspace.server.release(UNDO);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", LEFT, "saved"]);
   expect([serverText(workspace), count(workspace, UNDO)]).toEqual([`${OLD}x`, 1]);
+});
+
+it("keeps a press of the Chapter that the author left before a press in the arriving one", async () => {
+  const workspace = await typed(fromRun);
+  await opens(workspace, "Chapter B");
+  await letter(workspace, 0, "b");
+  workspace.server.hold(PROPOSAL_READ);
+  await opens(workspace, "Chapter A", false);
+  await undo();
+  workspace.server.hold(READ_B);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => [body(workspace), workspace.shown().editable]).toEqual(["Betab", true]);
+  await undo();
+  expect([body(workspace), "arriving" in workspace.ready()]).toEqual(["Betab", true]);
+  for (const name of [PROPOSAL_READ, READ_B]) workspace.server.release(name);
+  await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", LEFT, "saved"]);
 });
 
 /** The author opens a search result in Chapter B, and the request `name` of the open waits. */
