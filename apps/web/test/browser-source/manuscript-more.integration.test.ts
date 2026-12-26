@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { page as testPage, userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, READ_B, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, ROUTES, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 
@@ -174,12 +174,11 @@ it("follows the state in an open menu", async () => {
 it("has 撤销 in an arriving Chapter with no change, because the press waits there", async () => {
   const workspace = await start();
   await workspace.copy(CHAPTER_B);
-  const read = `GET ${P}/chapters/${CHAPTER_B}`;
-  workspace.server.hold(read);
+  workspace.server.hold(READ_B);
   await userEvent.click(workspace.button(CHAPTER_B));
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable]).toEqual(["Chapter B", true]);
   await shows(true, false);
-  workspace.server.release(read);
+  workspace.server.release(READ_B);
   await expect.poll(() => "arriving" in workspace.ready()).toBe(false);
 });
 

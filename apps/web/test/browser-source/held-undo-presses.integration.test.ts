@@ -6,8 +6,8 @@ import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 import { CHALLENGE, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, UNDO, VOLUME, openProposals } from "./chapter-arrival-harness.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
-import { CHAPTER, createBrowserScenario } from "./scenario.ts";
-import { NEW, OLD, PART, READY, WAITING, body, buttons, count, end, fromRun, heldUndo, redo, serverText, start, undo }
+import { CHAPTER, createBrowserScenario, requestResult } from "./scenario.ts";
+import { NEW, OLD, PART, READY, WAITING, body, buttons, count, end, fromRun, heldUndo, opens, redo, rename, serverText, start, undo }
   from "./undo-decision-page.ts";
 
 // ADR 0152: a press of ⌘Z during an open step of the page waits for the end of that step, and 正在撤销… shows.
@@ -31,24 +31,43 @@ const letter = async (workspace: Workspace, block: number, text: string) => {
   await expect.poll(workspace.saveState).toBe("saved");
 };
 const held = ({ server }: Workspace, name: string) => expect.poll(() => server.isHeld(name)).toBe(true);
-const rename = async (keys = "{End}!") => {
-  await click(`[data-chapter-menu="${CHAPTER_B}"]`);
-  await click('[data-menu-row="rename"]');
-  await userEvent.keyboard(`${keys}{Enter}`);
+const renameEnds = async (workspace: Workspace) => {
+  workspace.server.release(RENAME_B);
+  await treeRests();
 };
 const createVolume = async () => {
   await click("[data-add-chapter]");
   await click("[data-create-volume-action]");
   await userEvent.keyboard("New{Enter}");
 };
-/** A letter in the third paragraph, and then a rename whose answer waits. */
-const heldRename = async (keys?: string) => {
-  const workspace = await start();
+/** A letter in the third paragraph. */
+const typed = async (prepare?: (server: Workspace["server"]) => void) => {
+  const workspace = await start(ONE, prepare);
   await letter(workspace, 2, "x");
+  return workspace;
+};
+/** A rename whose answer waits. */
+const renameWaits = async (workspace: Workspace, keys?: string) => {
   workspace.server.holdAnswer(RENAME_B);
   await rename(keys);
   await held(workspace, RENAME_B);
   return workspace;
+};
+const heldRename = async () => renameWaits(await typed());
+/** The Author Undo of a press goes out, and its request waits. */
+const undoGoes = async (workspace: Workspace) => {
+  workspace.server.hold(UNDO);
+  await undo();
+  await heldUndo(workspace);
+};
+const pressWaits = async (workspace: Workspace) => {
+  await undo();
+  expect(workspace.footer()).toBe(UNDOING);
+};
+const createChapter = async () => {
+  await click("[data-add-chapter]");
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("Chapter D{Enter}");
 };
 
 it("takes a rename back that is on its way at the press, and shows 正在撤销… from the press", async () => {
@@ -74,8 +93,7 @@ it("keeps a rename when ⇧⌘Z takes the press during it away", async () => {
   await undo();
   await redo();
   expect(workspace.footer()).not.toBe(UNDOING);
-  workspace.server.release(RENAME_B);
-  await treeRests();
+  await renameEnds(workspace);
   await rests(workspace, { text: `${OLD}x`, tree: RENAMED });
 });
 
@@ -90,13 +108,10 @@ it("takes the letter from after the click on a rename back, and keeps the rename
 });
 
 it("does a ⇧⌘Z that came during a rename which changes nothing", async () => {
-  const workspace = await start();
-  await letter(workspace, 2, "x");
+  const workspace = await typed();
   await undo();
   await rests(workspace, {});
-  workspace.server.holdAnswer(RENAME_B);
-  await rename("{End}");
-  await held(workspace, RENAME_B);
+  await renameWaits(workspace, "{End}");
   await redo();
   expect([body(workspace), workspace.footer()]).toEqual([OLD, ""]);
   workspace.server.release(RENAME_B);
@@ -109,8 +124,7 @@ it("does a press of a held key during a rename no time", async () => {
   document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", metaKey: true, repeat: true,
     bubbles: true, cancelable: true }));
   expect(workspace.footer()).toBe("");
-  workspace.server.release(RENAME_B);
-  await treeRests();
+  await renameEnds(workspace);
   await rests(workspace, { text: `${OLD}x`, tree: RENAMED });
 });
 
@@ -126,8 +140,7 @@ it("takes a new Volume that waits for a rename back after its command, and keeps
 });
 
 it.each([["⌘Z", ""], ["⇧⌘Z and ⌘Z", "y"]])("ends %s with the sentence when the Server refuses the command", async (_name, undone) => {
-  const workspace = await start();
-  await letter(workspace, 2, "x");
+  const workspace = await typed();
   if (undone !== "") {
     await letter(workspace, 0, undone);
     await undo();
@@ -137,8 +150,7 @@ it.each([["⌘Z", ""], ["⇧⌘Z and ⌘Z", "y"]])("ends %s with the sentence wh
   await createVolume();
   await held(workspace, VOLUMES);
   if (undone !== "") await redo();
-  await undo();
-  expect(workspace.footer()).toBe(UNDOING);
+  await pressWaits(workspace);
   workspace.server.treeElsewhere();
   workspace.server.release(VOLUMES);
   await expect.poll(() => document.querySelector("[data-create-volume-error]")).not.toBeNull();
@@ -153,12 +165,10 @@ it.each<[string, () => Promise<unknown>, object]>([
   ["a new Volume", createVolume, { text: `${OLD}x`, tree: [...RENAMED, "New"] }],
 ])("ends a press during a rename at %s, with a sentence", async (_name, act, expected) => {
   const workspace = await heldRename();
-  await undo();
-  expect(workspace.footer()).toBe(UNDOING);
+  await pressWaits(workspace);
   await act();
   await expect.poll(() => [workspace.footer(), sentences().length]).toEqual(["", 1]);
-  workspace.server.release(RENAME_B);
-  await treeRests();
+  await renameEnds(workspace);
   await rests(workspace, { ...expected, alert: UNCHANGED });
   // The press that the page ended does not run after all.
   for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
@@ -179,27 +189,20 @@ const mark = async (workspace: Workspace, text: string) => {
   await expect.poll(() => body(workspace)).toMatch(/^Base\nSecond\n.*ni/);
   return body(workspace);
 };
-/** A press waits for a rename. The author opens a composition, and then the rename ends: no undo cuts the composition. */
-const composesInWait = async () => {
+it.each([["does a press that waits when the author cancels a composition", ""],
+  ["ends a press that waits with the sentence when a composition gives text", "你"]])("%s", async (_name, text) => {
   const workspace = await heldRename();
   await undo();
   const composed = await mark(workspace, "ni");
-  workspace.server.release(RENAME_B);
-  await treeRests();
+  await renameEnds(workspace);
+  // No undo cuts the composition.
   expect([body(workspace), workspace.shown().editable, workspace.footer(), count(workspace, UNDO)])
     .toEqual([composed, true, UNDOING, 0]);
-  return { workspace, composed };
-};
-it("does a press that waits when the author cancels a composition", async () => {
-  const { workspace } = await composesInWait();
-  await applyImeComposition({ operation: "cancel" });
-  await rests(workspace, { text: `${OLD}x`, undos: 1 });
-});
-it("ends a press that waits with the sentence when a composition gives text", async () => {
-  const { workspace, composed } = await composesInWait();
-  await applyTrustedInput({ operation: "insert_text", text: "你" });
-  await expect.poll(() => sentences().length).toBe(1);
-  await rests(workspace, { text: composed.replace("ni", "你"), tree: RENAMED, alert: UNCHANGED });
+  if (text === "") await applyImeComposition({ operation: "cancel" });
+  else await applyTrustedInput({ operation: "insert_text", text });
+  await expect.poll(() => sentences().length).toBe(text === "" ? 0 : 1);
+  await rests(workspace, text === "" ? { text: `${OLD}x`, undos: 1 }
+    : { text: composed.replace("ni", text), tree: RENAMED, alert: UNCHANGED });
 });
 
 it.each([["接受", "accept", ONE], ["拒绝", "reject", ONE], ["撤回", "withdraw", { ...ONE, ...RECOVERY }]] as const)(
@@ -244,10 +247,7 @@ it("does a press that waits for the read of the card with the next step", async 
 
 it("keeps the press while the page looks in the Journal for a decision of that card", async () => {
   const workspace = await heldCardRead();
-  const database = await new Promise<IDBDatabase>((resolve) => {
-    const request = indexedDB.open(createBrowserScenario().journalName);
-    request.onsuccess = () => { resolve(request.result); };
-  });
+  const database = await requestResult(indexedDB.open(createBrowserScenario().journalName));
   // A transaction that writes keeps each read of its stores waiting.
   const writes = database.transaction([...database.objectStoreNames], "readwrite").objectStore("submission_groups");
   let holds = true;
@@ -281,8 +281,7 @@ it("does a press while the page opens a later text of another tab", async () => 
   document.dispatchEvent(new Event("visibilitychange"));
   await held(workspace, `GET ${P}`);
   expect(workspace.shown().editable).toBe(false);
-  await undo();
-  expect(workspace.footer()).toBe(UNDOING);
+  await pressWaits(workspace);
   server.release(`GET ${P}`);
   await expect.poll(() => body(workspace)).toBe(`${OLD}~`);
   await rests(workspace, { text: `${OLD}~` });
@@ -290,16 +289,10 @@ it("does a press while the page opens a later text of another tab", async () => 
 
 it("does a press during the first checks of a Chapter that opened", async () => {
   // The page knows the Proposal from its Run, so the editor waits for its read.
-  const workspace = await start(ONE, fromRun);
-  await letter(workspace, 2, "x");
-  const opens = async (chapterId: string, title: string, editable: boolean) => {
-    await userEvent.click(workspace.button(chapterId));
-    await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])
-      .toEqual([title, false, editable]);
-  };
-  await opens(CHAPTER_B, "Chapter B", true);
+  const workspace = await typed(fromRun);
+  await opens(workspace, "Chapter B");
   workspace.server.hold(PROPOSAL_READ);
-  await opens(CHAPTER, "Chapter A", false);
+  await opens(workspace, "Chapter A", false);
   await undo();
   expect([body(workspace), workspace.footer()]).toEqual([`${OLD}x`, UNDOING]);
   workspace.server.release(PROPOSAL_READ);
@@ -319,9 +312,7 @@ const beforeLoad = async () => {
 };
 it("takes no letter from ⌘Z of an old change until the change is back, and then types on", async () => {
   const workspace = await beforeLoad();
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
+  await undoGoes(workspace);
   await expect.poll(() => [workspace.shown().editable, workspace.footer()]).toEqual([false, UNDOING]);
   await userEvent.keyboard("q");
   expect(body(workspace)).toBe(OLD);
@@ -342,59 +333,50 @@ it("leaves ⌘Z to the input method in an open composition, also when an old cha
 
 it("takes input again after an undo of an old change that changed nothing", async () => {
   const workspace = await beforeLoad();
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
+  await undoGoes(workspace);
   workspace.server.undoElsewhere();
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.shown().editable, workspace.shown().alert, workspace.footer()]).toEqual([true, UNCHANGED, ""]);
 });
 
 it("goes on in the Chapter that an Undo opened", async () => {
-  const workspace = await start(ONE, (server) => { server.deleteChapter = true; });
-  await letter(workspace, 2, "x");
-  await click("[data-add-chapter]");
-  await click('[data-chapter-placement="append"]');
-  await userEvent.keyboard("Chapter D{Enter}");
+  const workspace = await typed((server) => { server.deleteChapter = true; });
+  await createChapter();
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable, workspace.footer()]).toEqual(["Chapter D", true, ""]);
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
+  await undoGoes(workspace);
   // The Chapter goes away with this undo, so it takes no letter.
   await expect.poll(() => workspace.shown().editable).toBe(false);
-  await undo();
-  expect(workspace.footer()).toBe(UNDOING);
+  await pressWaits(workspace);
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable]).toEqual(["Chapter A", true]);
   await rests(workspace, { undos: 1 });
 });
 
+const CREATE = `POST ${P}/volumes/${VOLUME}/chapters`;
+/** Two presses while the answer of a new Chapter waits. */
+const pressesInCreate = async () => {
+  const workspace = await typed((server) => { server.deleteChapter = true; });
+  workspace.server.holdAnswer(CREATE);
+  await createChapter();
+  await held(workspace, CREATE);
+  for (const press of [undo, undo]) await press();
+  return workspace;
+};
 it("does each press from before the end of a new Chapter, which opens by itself", async () => {
-  const workspace = await start(ONE, (server) => { server.deleteChapter = true; });
-  await letter(workspace, 2, "x");
-  const create = `POST ${P}/volumes/${VOLUME}/chapters`;
-  workspace.server.holdAnswer(create);
-  await click("[data-add-chapter]");
-  await click('[data-chapter-placement="append"]');
-  await userEvent.keyboard("Chapter D{Enter}");
-  await held(workspace, create);
-  await undo();
-  await undo();
-  workspace.server.release(create);
+  const workspace = await pressesInCreate();
+  workspace.server.release(CREATE);
   await rests(workspace, { undos: 1 });
   expect(workspace.ready().title).toBe("Chapter A");
 });
 
 const renamed = async () => {
-  const workspace = await start();
-  await letter(workspace, 2, "x");
+  const workspace = await typed();
   await rename();
   await rests(workspace, { text: `${OLD}x`, tree: RENAMED });
   return workspace;
 };
 it("shows the sentence of a delete that failed, and no second one, for a press during it", async () => {
-  const workspace = await start();
-  await letter(workspace, 2, "x");
+  const workspace = await typed();
   const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
   workspace.server.refuse.add(remove);
   workspace.server.hold(remove);
@@ -402,8 +384,7 @@ it("shows the sentence of a delete that failed, and no second one, for a press d
   await click('[data-menu-row="delete"]');
   await click("[data-confirm-delete-chapter]");
   await held(workspace, remove);
-  await undo();
-  expect(workspace.footer()).toBe(UNDOING);
+  await pressWaits(workspace);
   workspace.server.release(remove);
   await treeRests();
   await rests(workspace, { text: `${OLD}x`, alert: "无法删除章节。" });
@@ -424,9 +405,7 @@ it("sends no undo when a command of the tree comes before its request", async ()
 
 it("takes a letter back at the press while the undo from before it still runs", async () => {
   const workspace = await renamed();
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
+  await undoGoes(workspace);
   await end(2);
   await userEvent.keyboard("q");
   expect(body(workspace)).toBe(`${OLD}xq`);
@@ -449,9 +428,7 @@ it("shows the undo of an old change that went out before a command of the tree",
 
 it("starts no second undo beside the one that a cancelled composition left", async () => {
   const workspace = await renamed();
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
+  await undoGoes(workspace);
   await mark(workspace, "ni");
   await applyImeComposition({ operation: "cancel" });
   await undo();
@@ -463,9 +440,7 @@ it("starts no second undo beside the one that a cancelled composition left", asy
 it.each(["another tab was first", "no answer comes"])(
   "tells the author after a letter that the undo before it changed nothing: %s", async (cause) => {
   const workspace = await renamed();
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
+  await undoGoes(workspace);
   if (cause === "no answer comes") workspace.server.refuse.add(UNDO);
   else workspace.server.undoElsewhere();
   await end(2);
@@ -478,26 +453,16 @@ it.each(["another tab was first", "no answer comes"])(
   await expect.poll(() => [body(workspace), workspace.footer()]).toEqual([`${OLD}x`, ""]);
 });
 
-it.each<[string, () => Promise<HTMLElement>]>([
-  ["the name field of another Chapter", async () => {
-    await click(`[data-chapter-menu="${CHAPTER}"]`);
-    await click('[data-menu-row="rename"]');
-    return document.activeElement as HTMLElement;
-  }],
-  ["the assistant input", async () => {
-    await click('textarea[name="assistant-message"]');
-    return document.querySelector<HTMLElement>('textarea[name="assistant-message"]')!;
-  }],
-])("does the presses that wait, and leaves the focus in %s", async (_name, goes) => {
-  const workspace = await start(ONE, (server) => { server.assistance = true; });
-  await letter(workspace, 2, "x");
-  workspace.server.holdAnswer(RENAME_B);
-  await rename();
-  await held(workspace, RENAME_B);
+it.each([
+  ["the name field of another Chapter", [`[data-chapter-menu="${CHAPTER}"]`, '[data-menu-row="rename"]']],
+  ["the assistant input", ['textarea[name="assistant-message"]']],
+])("does the presses that wait, and leaves the focus in %s", async (_name, clicks) => {
+  const workspace = await renameWaits(await typed((server) => { server.assistance = true; }));
   await undo();
   await undo();
-  const field = await goes();
-  expect(document.activeElement).toBe(field);
+  for (const selector of clicks) await click(selector);
+  const field = document.activeElement;
+  expect(field?.matches("input, textarea")).toBe(true);
   workspace.server.release(RENAME_B);
   await rests(workspace, { undos: 1 });
   expect(document.activeElement).toBe(field);
@@ -512,12 +477,9 @@ const arrives = async (workspace: Workspace) => {
 /** Chapter B has a step, and Chapter A shows. */
 const stepInB = async () => {
   const workspace = await start();
-  await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter B", false]);
+  await opens(workspace, "Chapter B");
   await letter(workspace, 0, "b");
-  await userEvent.click(workspace.button(CHAPTER));
-  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])
-    .toEqual(["Chapter A", false, true]);
+  await opens(workspace, "Chapter A");
   return workspace;
 };
 const inB = (workspace: Workspace) => [workspace.ready().title, body(workspace), workspace.footer(), workspace.shown().alert,
@@ -527,16 +489,12 @@ it.each([["names the Chapter of a press", "x", LEFT], ["names no Chapter with no
   "%s that the author left, and takes nothing back in the next one", async (_name, text, alert) => {
   const workspace = await stepInB();
   if (text !== "") await letter(workspace, 2, text);
-  workspace.server.holdAnswer(RENAME_B);
-  await rename();
-  await held(workspace, RENAME_B);
-  await undo();
-  await undo();
+  await renameWaits(workspace);
+  for (const press of [undo, undo]) await press();
   await arrives(workspace);
   await new Promise((resolve) => { setTimeout(resolve, 100); });
   expect(body(workspace)).toBe("Betab");
-  workspace.server.release(RENAME_B);
-  workspace.server.release(READ_B);
+  for (const name of [RENAME_B, READ_B]) workspace.server.release(name);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Betab", "", alert, "saved"]);
   await expect.poll(titles).toEqual(TREE);
   expect([serverText(workspace), count(workspace, UNDO)]).toEqual([`${OLD}${text}`, 1]);
@@ -544,16 +502,13 @@ it.each([["names the Chapter of a press", "x", LEFT], ["names no Chapter with no
 
 it("keeps the sentence of a letter in an arriving Chapter when its editor takes the letter", async () => {
   const workspace = await stepInB();
-  workspace.server.holdAnswer(RENAME_B);
-  await rename();
-  await held(workspace, RENAME_B);
+  await renameWaits(workspace);
   await undo();
   await arrives(workspace);
   await end(0);
   await userEvent.keyboard("q");
   await expect.poll(() => workspace.shown().alert).toBe(UNCHANGED);
-  workspace.server.release(RENAME_B);
-  workspace.server.release(READ_B);
+  for (const name of [RENAME_B, READ_B]) workspace.server.release(name);
   await expect.poll(() => [...inB(workspace), workspace.server.texts[CHAPTER_B]!.body])
     .toEqual(["Chapter B", "Betabq", "", UNCHANGED, "saved", "Betabq"]);
 });
@@ -563,9 +518,7 @@ it("does the press in a Chapter after a press of the Chapter that the author lef
   await letter(workspace, 2, "x");
   await click("[data-proposal-reject]");
   await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
+  await undoGoes(workspace);
   await undo();
   await userEvent.click(workspace.button(CHAPTER_B));
   await undo();
@@ -576,12 +529,10 @@ it("does the press in a Chapter after a press of the Chapter that the author lef
 
 it("does a ⇧⌘Z from the open of a search result in the Chapter of the result", async () => {
   const workspace = await stepInB();
-  await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter B", false]);
+  await opens(workspace, "Chapter B");
   await undo();
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", undefined, "saved"]);
-  await userEvent.click(workspace.button(CHAPTER));
-  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter A", false]);
+  await opens(workspace, "Chapter A");
   await searchManuscriptFor(document, "Beta");
   workspace.server.hold(SWITCH);
   await click('[data-search-query="Beta"] [data-search-match]');
@@ -592,31 +543,20 @@ it("does a ⇧⌘Z from the open of a search result in the Chapter of the result
 });
 
 it("keeps a press through a switch whose two answers do not come", async () => {
-  const workspace = await start();
-  await letter(workspace, 2, "x");
+  const workspace = await typed();
   workspace.server.lostSwitch = 2;
   workspace.server.hold(`GET ${P}`);
   await userEvent.click(workspace.button(CHAPTER_B));
   await held(workspace, `GET ${P}`);
-  await undo();
-  expect(workspace.footer()).toBe(UNDOING);
+  await pressWaits(workspace);
   workspace.server.release(`GET ${P}`);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", LEFT, "saved"]);
 });
 
 it("gives the presses from before a new Chapter to no Chapter that the author opens then", async () => {
-  const workspace = await start(ONE, (server) => { server.deleteChapter = true; });
-  await letter(workspace, 2, "x");
-  const create = `POST ${P}/volumes/${VOLUME}/chapters`;
-  workspace.server.holdAnswer(create);
-  await click("[data-add-chapter]");
-  await click('[data-chapter-placement="append"]');
-  await userEvent.keyboard("Chapter D{Enter}");
-  await held(workspace, create);
-  await undo();
-  await undo();
+  const workspace = await pressesInCreate();
   await userEvent.click(workspace.button(CHAPTER_B));
-  workspace.server.release(create);
+  workspace.server.release(CREATE);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", LEFT, "saved"]);
   expect([titles(), serverText(workspace), count(workspace, UNDO)]).toEqual([TREE, `${OLD}x`, 1]);
 });

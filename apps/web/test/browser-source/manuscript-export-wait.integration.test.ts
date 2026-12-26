@@ -1,5 +1,4 @@
 import { afterEach, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
 
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
@@ -14,6 +13,7 @@ import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, CHAPTER_D, CHAPTER_E, P,
   VOLUME, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, type AnswerWorkspace } from "./decision-answer-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { rename } from "./undo-decision-page.ts";
 
 // The export of the manuscript that the author sees at the click of 导出 (#2342): the Server fixes the exported version
 // at the command, so the command goes after the end of each work that the click shows. The card is a modal dialog, so
@@ -167,9 +167,7 @@ it.each([
   { name: "an Author Undo that input abandons", held: CHALLENGE, input: "Base!", opened: "Chapter A",
     prepare: (server: Server) => { server.undoEdits = true; server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
-      await userEvent.click(document.querySelector(`[data-chapter-menu="${CHAPTER_B}"]`)!);
-      await userEvent.click(document.querySelector('[data-menu-row="rename"]')!);
-      await userEvent.keyboard("{End}!{Enter}");
+      await rename();
       await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
       workspace.server.release(CHALLENGE);
       await expect.poll(() => [workspace.button(CHAPTER_B).textContent, document.querySelector("[aria-busy]")])

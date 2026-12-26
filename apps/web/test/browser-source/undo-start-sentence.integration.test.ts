@@ -1,6 +1,5 @@
 import { act } from "react";
 import { expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -8,6 +7,7 @@ import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { recordPages } from "./at-click-support.ts";
 import { CHALLENGE, CHAPTER_B, READ_B, UNDO, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
+import { rename, undo } from "./undo-decision-page.ts";
 
 // The sentence `正在撤销…` of an Author Undo shows in the save state line from the key to the end of the Undo
 // (ADR 0123, #2303). Each end shows the page of `main`.
@@ -73,7 +73,7 @@ it("sends the Undo of a second key after the end of the first, and keeps 正在�
   const sent = workspace.server.requests.length;
   await undoWithHeldChallenge(workspace);
   // The editor is read-only during the first Undo, so the focus is on the page.
-  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await undo();
   expect(workspace.footer()).toBe(UNDOING);
   workspace.server.release(CHALLENGE);
   await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);
@@ -84,9 +84,7 @@ it("sends the Undo of a second key after the end of the first, and keeps 正在�
 /** The latest act of the page is a rename, so new input ends its Undo while the command of the Undo is not out yet. */
 async function renameFirst() {
   const workspace = await openWorkspace((server) => { Object.assign(server, { undoEdits: true, acceptEdits: true }); });
-  await userEvent.click(document.querySelector(`[data-chapter-menu="${CHAPTER_B}"]`)!);
-  await userEvent.click(document.querySelector('[data-menu-row="rename"]')!);
-  await userEvent.keyboard("{End}!{Enter}");
+  await rename();
   await expect.poll(() => [workspace.button(CHAPTER_B).textContent, document.querySelector("[aria-busy]")])
     .toEqual(["Chapter B!", null]);
   return workspace;
