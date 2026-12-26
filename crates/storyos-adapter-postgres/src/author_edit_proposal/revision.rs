@@ -186,7 +186,7 @@ pub(crate) async fn append_proposal_revision_as(
     };
     let operation_row = async {
         let Some(operation_id) = &edited_operation_id else {
-            return Ok(1);
+            return Ok(None);
         };
         client
             .execute(
@@ -203,6 +203,7 @@ pub(crate) async fn append_proposal_revision_as(
                 ],
             )
             .await
+            .map(Some)
     };
     let (revision_row, head_updates, receipt_row, operation_row) = tokio::join!(
         biased;
@@ -216,7 +217,10 @@ pub(crate) async fn append_proposal_revision_as(
         return Err(ProjectCommandError::BindingConflict);
     }
     receipt_row.map_err(unavailable)?;
-    if operation_row.map_err(unavailable)? != 1 {
+    if operation_row
+        .map_err(unavailable)?
+        .is_some_and(|updated| updated != 1)
+    {
         return Err(ProjectCommandError::BindingConflict);
     }
     Ok(revision_id)
