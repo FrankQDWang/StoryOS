@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Run the lanes of a check tier at the same time (ADR 0070). Each lane writes target/check/<lane>.log.
+"""Run the lanes of a check tier at the same time (ADR 0162). Each lane writes target/check/<lane>.log.
 
-A lane with AFTER names starts when those lanes passed. COMMAND runs with `sh -ec` in the repository root.
---browser-source adds the lanes of the browser-source Vitest project, one browser process for each lane.
---postgres-shards adds the ignored tests of the library test binaries in shards, each with its own database.
---project-scope adds the parts of `make check-full` after the lanes `build` and `package`: the storage activation
-checks, also on the image of the hosted provider, the exact-dist journeys in shards, the two modes of the recovery
-drill, and the restore drill of the personal instance.
-`scripts/check-lanes.py --browser-start` waits for the start gap of Google Chrome; scripts/browser-vitest.sh runs it
-before each browser Vitest run. `scripts/check-lanes.py --watch-run SCRIPT RUN OUTPUT` stops a run of that script that
-connected to no browser session and does not exit, and `--connected-to-no-browser OUTPUT` examines its output.
-When a lane fails or does not end in LANE_TIME_LIMIT_SECONDS, the runner stops the lanes, prints the log of that
-lane, and exits with 1. At the end, the runner prints the count of the second runs of scripts/browser-vitest.sh.
+`--whole` runs each test: `make check-full`. `--changed BASE [TEST_FILE...]` runs the tests of the changed area, which
+scripts/check_area.py gives, and the named Web test files: `make check`. When that module cannot place a changed file,
+all lanes run. `--lane NAME[:AFTER,...]=COMMAND` adds a lane; it runs with `sh -ec` in the repository root. A lane with
+AFTER names starts when those lanes ended.
+A lane whose test files fail does not stop the other lanes. When the other lanes ended, each failed file runs one more
+time, alone. A file that fails again, or a lane that fails in another way or does not end in LANE_TIME_LIMIT_SECONDS,
+stops the lanes: the runner prints the log and exits with 1. The runner writes the area and the files of a second run
+to target/check/evidence, and scripts/check-evidence.sh puts them in the Check Evidence Line.
+`--browser-start` waits for the start gap of Google Chrome; scripts/browser-vitest.sh runs it before each browser Vitest
+run. `--watch-run SCRIPT RUN OUTPUT` stops a run of that script that connected to no browser session and does not exit,
+and `--connected-to-no-browser OUTPUT` examines its output.
 """
 
 import fcntl
@@ -73,6 +73,8 @@ OTHER_JOURNEY_SECONDS = 3
 PHYSICAL_DRILL_FILE = "test/browser-exact-dist/s2-physical-drill.integration.test.ts"
 RECOVERY_DRILLS = ("mixed", "fixture-only")
 RECOVERY_DRILL_END = "Isolated restore continued writing after Recovery Visibility Proof"
+# The last line of scripts/check-phases.py when each file has a result.
+PHASES_END = "check-phases: each file has a result"
 PERSONAL_INSTANCE_RESTORE_END = "The restore drill of the personal instance read the same Chapter text"
 # The project-scope lanes also wait for the build lane, which gives the PostgreSQL shards. Thus the shards get the
 # lanes first also when the release package is up to date and its lane ends after 4 s. Without this wait, in a run
@@ -89,17 +91,26 @@ RUN_VARIABLE = "STORYOS_CHECK_RUN"
 RUN_LABEL = "storyos.check-run"
 # After SIGKILL, the runner waits this time for the processes to end.
 KILL_SECONDS = 5
-USAGE = ("usage: scripts/check-lanes.py "
-         "[--lane NAME[:AFTER,...]=COMMAND | --browser-source | --postgres-shards AFTER,...| --project-scope]...")
+USAGE = "usage: scripts/check-lanes.py --whole | --changed BASE [TEST_FILE...] | --lane NAME[:AFTER,...]=COMMAND..."
+# scripts/check-evidence.sh reads this file.
+EVIDENCE_FILE = "target/check/evidence"
+STORE_CRATE = "storyos-adapter-postgres"
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 LANE_ARGUMENT = re.compile(r"([a-z0-9-]+)(?::([a-z0-9,-]+))?=(.+)", re.DOTALL)
 
 
 class Lane:
-    """A command with its own log. `passed` reads the log of a passed lane and returns more lanes."""
+    """A command with its own log. `passed` reads the log of a passed lane and returns more lanes.
 
-    def __init__(self, name, command, after=(), env=None, passed=None, browser=False):
+    `failed` reads the log of a failed lane and returns {test file: the lane that runs only this file}. An empty result
+    means that the lane did not fail in a test file, so the run fails. `reports` lists the reports of the lane on the
+    disk. Those of an earlier run are removed at the start of the lane, because they are no result of this run.
+    """
+
+    def __init__(self, name, command, after=(), env=None, passed=None, browser=False, failed=None,
+                 reports=list):
         self.name, self.command, self.after, self.env, self.passed = name, command, tuple(after), env, passed
+        self.failed, self.reports = failed, reports
         # A browser lane gets its own port. scripts/browser-vitest.sh takes the start gap for each start of Chrome.
         self.browser = browser
         self.process = self.log = None
@@ -140,22 +151,71 @@ def free_browser_port(taken):
     raise ValueError(f"no free browser port from {BROWSER_PORTS.start} to {BROWSER_PORTS.stop - 1}")
 
 
-def vitest_lane(root, name, project, files):
-    web = root / "apps/web"
-    output = root / "target/check" / f"{name}.json"
-
-    def passed(_log):
-        suites = json.loads(output.read_text()).get("testResults", [])
-        if (sorted(suite["name"] for suite in suites) != sorted(str(web / file) for file in files)
-                or any(not any(test["status"] == "passed" for test in suite["assertionResults"])
-                       for suite in suites)):
-            raise ValueError(f"{name}: a listed file did not run or has no passing test")
+def report_failures(web, reports, files, log):
+    """The files of the Vitest reports that failed. It is empty when the failure is not one of a test file: a file has
+    no result, or an error outside a test names no file. With `files` None, the files are those of the reports."""
+    suites = {suite["name"]: suite for report in reports if report.exists()
+              for suite in json.loads(report.read_text()).get("testResults", [])}
+    if files is None:
+        files = [Path(name).relative_to(web).as_posix() for name in suites]
+    if set(suites) != {str(web / file) for file in files}:
         return []
+    text = COLORS.sub("", log)
+    failed = {file for file in files if suites[str(web / file)]["status"] != "passed"}
+    named = {file for file in files if f'This error originated in "{file}" test file' in text}
+    if re.search(r"^\s*Errors\s+\d+ error", text, re.MULTILINE) and not named:
+        return []
+    return sorted(failed | named)
 
-    return Lane(name, ["sh", str(root / "scripts/browser-vitest.sh"), "--project", project, *files,
+
+def check_report(name, web, reports, files):
+    suites = [suite for report in reports for suite in json.loads(report.read_text()).get("testResults", [])]
+    if (sorted(suite["name"] for suite in suites) != sorted(str(web / file) for file in files)
+            or any(not any(test["status"] == "passed" for test in suite["assertionResults"]) for suite in suites)):
+        raise ValueError(f"{name}: a listed file did not run one time or has no passing test")
+    return []
+
+
+def second_runs(name, files, lane):
+    """{path: lane} for the second run of each failed file. A second run has no second run of its own."""
+    lanes = {}
+    for index, file in enumerate(files, 1):
+        lanes[file] = lane(f"{name}-again-{index}", [file])
+        lanes[file].failed = None
+    return lanes
+
+
+def vitest_lane(root, name, project, files, after=()):
+    web, report = root / "apps/web", root / "target/check" / f"{name}.json"
+    browser = project != "node-contract"
+    vitest = ["sh", str(root / "scripts/browser-vitest.sh")] if browser else [
+        "pnpm", "--dir", str(web), "exec", "vitest", "run"]
+    return Lane(name, [*vitest, "--project", project, *files,
                        "--passWithNoTests=false", "--allowOnly=false", "--reporter=default", "--reporter=json",
                        "--reporter=./test/support/running-reporter.ts",
-                       f"--outputFile={output}"], passed=passed, browser=True)
+                       f"--outputFile={report}"], after=after, browser=browser, reports=lambda: [report],
+                passed=lambda _log: check_report(name, web, [report], files),
+                failed=lambda log: second_runs(name, report_failures(web, [report], files, log),
+                                               lambda again, file: vitest_lane(root, again, project, file)))
+
+
+def phases_lane(root, name="phases", files=()):
+    """The Web tests of the packaged Server with PostgreSQL. scripts/check-phases.py also runs the files that a file
+    needs before it."""
+    web, report = root / "apps/web", root / "target/check" / name
+
+    def reports():
+        return sorted(report.parent.glob(f"{name}.*.json"))
+
+    def failed(log):
+        # Without this line, a phase did not run each of its files.
+        if PHASES_END not in log:
+            return {}
+        return second_runs(name, report_failures(web, reports(), None, log),
+                           lambda again, file: phases_lane(root, again, file))
+
+    return Lane(name, with_postgres(root, "python3", str(root / "scripts/check-phases.py"), *files), after=("package",),
+                env={"STORYOS_PHASE_REPORT": str(report)}, failed=failed, reports=reports)
 
 
 def test_files(web, directory):
@@ -167,58 +227,56 @@ def test_files(web, directory):
     return sorted(str(path.relative_to(web)) for path in (web / directory).rglob("*.test.ts") if path.is_file())
 
 
-def browser_source_lanes(root):
-    """A lane for each separate file; the other files, in the order of their names, go to the shards in turn."""
-    web = root / "apps/web"
-    files = test_files(web, "test/browser-source")
-    missing = [file for file in SEPARATE_BROWSER_SOURCE_FILES if file not in files]
+def browser_source_lanes(root, files=None):
+    """A lane for each separate file; the other files, in the order of their names, go to the shards in turn. With
+    `files`, only these files run, in as many shards as browser lanes run at the same time."""
+    listed = test_files(root / "apps/web", "test/browser-source")
+    missing = [file for file in SEPARATE_BROWSER_SOURCE_FILES if file not in listed]
     if missing:
         raise ValueError(f"browser-source: a separate file does not exist: {', '.join(missing)}")
-    others = [file for file in files if file not in SEPARATE_BROWSER_SOURCE_FILES]
+    count = BROWSER_SOURCE_SHARDS if files is None else BROWSER_LANE_LIMIT
+    files = listed if files is None else sorted(files)
+    separate = [file for file in SEPARATE_BROWSER_SOURCE_FILES if file in files]
+    others = [file for file in files if file not in separate]
     # With no file, Vitest runs each file of the project, so an empty shard gets no lane.
-    shards = [shard for index in range(BROWSER_SOURCE_SHARDS) if (shard := others[index::BROWSER_SOURCE_SHARDS])]
-    groups = [*([file] for file in SEPARATE_BROWSER_SOURCE_FILES), *shards]
-    if sorted(file for group in groups for file in group) != files:
-        raise ValueError("browser-source: a file of the project is in no lane or in more than one lane")
-    names = [f"browser-{Path(file).name.removesuffix('.test.ts').removesuffix('.integration')}"
-             for file in SEPARATE_BROWSER_SOURCE_FILES]
+    shards = [shard for index in range(count) if (shard := others[index::count])]
+    names = [f"browser-{Path(file).name.removesuffix('.test.ts').removesuffix('.integration')}" for file in separate]
     names += [f"browser-source-{index + 1}" for index in range(len(shards))]
-    return [vitest_lane(root, name, "browser-source", group) for name, group in zip(names, groups)]
+    return [vitest_lane(root, name, "browser-source", group)
+            for name, group in zip(names, [*([file] for file in separate), *shards])]
 
 
-def journey_shards(root):
-    """Give each exact-dist journey file to exactly one shard. Each shard has its files in the order of their names."""
-    web = root / "apps/web"
-    files = test_files(web, "test/browser-exact-dist")
+def journey_files(root):
+    files = test_files(root / "apps/web", "test/browser-exact-dist")
     missing = [file for file in [PHYSICAL_DRILL_FILE, *LONG_JOURNEY_SECONDS] if file not in files]
     if missing:
         raise ValueError(f"journeys: a named file does not exist: {', '.join(missing)}")
     files.remove(PHYSICAL_DRILL_FILE)
+    return files
+
+
+def journey_shards(files):
+    """Give each exact-dist journey file to exactly one shard. Each shard has its files in the order of their names."""
     shards, totals = [[] for _ in range(JOURNEY_SHARDS)], [0] * JOURNEY_SHARDS
     for file in sorted(files, key=lambda file: (-LONG_JOURNEY_SECONDS.get(file, OTHER_JOURNEY_SECONDS), file)):
         index = totals.index(min(totals))
         shards[index].append(file)
         totals[index] += LONG_JOURNEY_SECONDS.get(file, OTHER_JOURNEY_SECONDS)
-    if sorted(file for shard in shards for file in shard) != files:
-        raise ValueError("journeys: a journey file is in no shard or in more than one shard")
-    return [sorted(shard) for shard in shards]
+    return [sorted(shard) for shard in shards if shard]
 
 
-def journey_lane(root, name, files):
+def journey_lane(root, name, files, after=("package",)):
     web, report = root / "apps/web", root / "target/check" / name
 
-    def passed(_log):
-        suites = [suite for output in sorted(report.parent.glob(f"{name}-*.json"))
-                  for suite in json.loads(output.read_text()).get("testResults", [])]
-        if (sorted(suite["name"] for suite in suites) != sorted(str(web / file) for file in files)
-                or any(not any(test["status"] == "passed" for test in suite["assertionResults"])
-                       for suite in suites)):
-            raise ValueError(f"{name}: a journey file did not run one time or has no passing test")
-        return []
+    def reports():
+        return sorted(report.parent.glob(f"{name}-[0-9].json"))
 
     # scripts/verify-project-scope.sh writes the Vitest report of each of its runs to <report>-<run>.json.
-    return Lane(name, [str(root / "scripts/verify-project-scope.sh"), "journeys", *files], after=PROJECT_SCOPE_AFTER,
-                env={"STORYOS_JOURNEY_REPORT": str(report)}, passed=passed, browser=True)
+    return Lane(name, [str(root / "scripts/verify-project-scope.sh"), "journeys", *files], after=after,
+                env={"STORYOS_JOURNEY_REPORT": str(report)}, browser=True, reports=reports,
+                passed=lambda _log: check_report(name, web, reports(), files),
+                failed=lambda log: second_runs(name, report_failures(web, reports(), files, log),
+                                               lambda again, file: journey_lane(root, again, file)))
 
 
 def recovery_drill_lane(root, mode):
@@ -243,7 +301,8 @@ def personal_instance_restore_passed(log):
 def project_scope_lanes(root):
     # The lanes that take more time start first: the drills, then the journey shards.
     lanes = [recovery_drill_lane(root, mode) for mode in RECOVERY_DRILLS]
-    lanes += [journey_lane(root, f"journeys-{index + 1}", files) for index, files in enumerate(journey_shards(root))]
+    lanes += [journey_lane(root, f"journeys-{index + 1}", files, after=PROJECT_SCOPE_AFTER)
+              for index, files in enumerate(journey_shards(journey_files(root)))]
     # The activation checks run ignored tests of the library test binary of the build lane.
     lanes.append(Lane("activation", [str(root / "scripts/verify-project-scope.sh"), "activation"],
                       after=PROJECT_SCOPE_AFTER))
@@ -255,9 +314,57 @@ def project_scope_lanes(root):
     return lanes
 
 
-def postgres_lanes(root, after, final_checks):
-    """A plan lane builds the list of the ignored tests; then one lane for each shard runs its part."""
+def with_postgres(root, *command):
+    return [str(root / "scripts/dev-postgres.sh"), "with", *command]
+
+
+def cargo_failures(log):
+    """The names of the failed tests of a Rust test log. It is empty when a test binary failed in another way."""
+    failed, listed = [], []
+    for line in COLORS.sub("", log).splitlines():
+        if line == "failures:":
+            listed = []
+        elif name := re.fullmatch(r"    (\S+)", line):
+            listed.append(name.group(1))
+        elif line.startswith("test result: FAILED."):
+            failed += listed
+    binaries = log.count("error: test failed, to rerun pass")
+    return sorted(set(failed)) if binaries <= log.count("test result: FAILED.") else []
+
+
+def one_test_passed(name):
+    def passed(log):
+        if sum(int(count) for count in re.findall(r"^test result: ok\. (\d+) passed;", log, re.MULTILINE)) == 0:
+            raise ValueError(f"{name}: the test did not run")
+        return []
+
+    return passed
+
+
+def build_lane():
+    """The Rust tests that need no database, of all crates also for a changed area: all 977 tests take approximately 8 s,
+    and with `-p` Cargo compiles the dependencies again, because the crates of the area select other features."""
+    return Lane("build", ["sh", "-ec", "cargo test --workspace --all-targets --all-features --no-fail-fast"],
+                failed=lambda log: {name: Lane(f"build-again-{index}", ["sh", "-ec", (
+                    f"cargo test --workspace --lib --bins --tests --all-features -- --exact {shlex.quote(name)}")],
+                    passed=one_test_passed(name)) for index, name in enumerate(cargo_failures(log), 1)})
+
+
+def documentation_lane():
+    """The documentation tests. Their compile can take more than one minute, and no other lane waits for it."""
+    return Lane("documentation-tests", ["sh", "-ec", "cargo test --workspace --doc --all-features"], after=("build",))
+
+
+def postgres_lanes(root, final_checks):
+    """The tests that need a database: the two test binaries of the store, and the ignored library tests. A plan lane builds the list of the ignored tests; then one lane for each shard runs its part."""
     shards = []
+    # The build lane makes this program, so these lanes do not need the release package.
+    storage = {"STORYOS_STORAGE_BIN": str(root / "target/debug/storyos-storage")}
+
+    def again(name, test, directory, binary):
+        shards.append(name)
+        command = f"cd {shlex.quote(directory)}; {shlex.quote(binary)} --ignored --nocapture --exact {shlex.quote(test)}"
+        return Lane(name, with_postgres(root, "sh", "-ec", command), env=storage)
 
     def plan(log):
         tests = []
@@ -281,7 +388,7 @@ def postgres_lanes(root, after, final_checks):
         lanes = []
         for index in range(POSTGRES_SHARDS):
             part = tests[index::POSTGRES_SHARDS]
-            commands = []
+            commands, binaries = [], {test: (test_directory, binary) for test_directory, binary, test in part}
             for directory, binary in dict.fromkeys((directory, binary) for directory, binary, _ in part):
                 selected = [name for test_directory, test_binary, name in part
                             if (test_directory, test_binary) == (directory, binary)]
@@ -289,11 +396,23 @@ def postgres_lanes(root, after, final_checks):
                                 f"--exact {shlex.join(selected)}")
             name = f"postgres-{index + 1}"
             shards.append(name)
-            lanes.append(Lane(name, [str(root / "scripts/dev-postgres.sh"), "with", "sh", "-ec", "; ".join(commands)]))
+            lanes.append(Lane(name, with_postgres(root, "sh", "-ec", "; ".join(commands)), env=storage,
+                              failed=lambda log, name=name, binaries=binaries: {
+                                  test: again(f"{name}-again-{index}", test, *binaries[test])
+                                  for index, test in enumerate(cargo_failures(log), 1)}))
         return lanes
 
-    return [Lane("postgres-plan", ["cargo", "test", "--workspace", "--all-targets", "--all-features", "--no-run",
-                                   "--message-format=json"], after=after, passed=plan)]
+    def store(name, binary, *tests):
+        """A lane of a test binary of the store. With `tests`, only these tests run."""
+        exact = ("--exact", *tests) if tests else ()
+        return Lane(name, with_postgres(
+            root, "cargo", "test", "--workspace", "--all-features", "--test", binary, "--", "--ignored", "--nocapture",
+            *exact), after=("build",), env=storage, passed=one_test_passed(name), failed=lambda log: {} if tests else {
+                test: store(f"{name}-again-{index}", binary, test) for index, test in enumerate(cargo_failures(log), 1)})
+
+    return [store("postgres-project-scope", "project_scope"), store("postgres-challenge", "project_command_challenge"),
+            Lane("postgres-plan", ["cargo", "test", "--workspace", "--all-targets", "--all-features", "--no-run",
+                                   "--message-format=json"], after=("build",), passed=plan)]
 
 
 def compare_postgres_counts(root, shards, listed):
@@ -304,27 +423,116 @@ def compare_postgres_counts(root, shards, listed):
     print(f"postgres: {passed} of {listed} listed ignored tests passed", flush=True)
 
 
-def parse(root, arguments, final_checks):
+def tool_lanes(root, files):
+    """A lane for each self-test of the check tools."""
+    def lane(name, file, after):
+        return Lane(name, [sys.executable, str(root / file)], after=after)
+
     lanes = []
+    for file in sorted(files):
+        # This script reads the release package when it starts.
+        after = ("package",) if file == "scripts/verify-project-scope-tests.py" else ()
+        lanes.append(lane(Path(file).stem, file, after))
+        lanes[-1].failed = lambda _log, file=file: {file: lane(f"{Path(file).stem}-again", file, ())}
+    return lanes
+
+
+def package_lane():
+    return Lane("package", ["python3", "scripts/package-release.py"])
+
+
+def package_tests_lane(root, files):
+    return vitest_lane(root, "package-tests", "node-contract", files, after=("package",))
+
+
+def whole_lanes(root, final_checks):
+    # A test runs a copy of this file without the module, so only the functions that need it import it.
+    from check_area import PACKAGE_TESTS
+
+    tools = [path.relative_to(root).as_posix() for path in (root / "scripts").glob("*-tests.py")]
+    return [*tool_lanes(root, tools), package_lane(), build_lane(), *browser_source_lanes(root),
+            package_tests_lane(root, PACKAGE_TESTS), phases_lane(root), *postgres_lanes(root, final_checks),
+            documentation_lane(), *project_scope_lanes(root)]
+
+
+def area_lanes(root, area, final_checks):
+    from check_area import PACKAGE_TESTS
+
+    web = {Path(file).relative_to("apps/web").as_posix() for file in area.web}
+
+    def of(*directories):
+        """The files of these directories. Each file gets out of `web`, so that a file with no lane is an error."""
+        files = sorted(file for file in web if file.split("/")[1] in directories)
+        web.difference_update(files)
+        return files
+
+    lanes = tool_lanes(root, area.tools)
+    if area.crates:
+        lanes.append(build_lane())
+    if source := of("browser-source"):
+        lanes += browser_source_lanes(root, source)
+    # The steps of make check-fast run the other files of this directory.
+    if package_tests := [file for file in of("node-contract") if file in PACKAGE_TESTS]:
+        lanes.append(package_tests_lane(root, package_tests))
+    if http := of("node-postgresql", "node-process-cut"):
+        lanes.append(phases_lane(root, files=http))
+    if STORE_CRATE in area.crates:
+        lanes += postgres_lanes(root, final_checks)
+    if area.crates:
+        lanes.append(documentation_lane())
+    if journeys := of("browser-exact-dist"):
+        lanes += [journey_lane(root, f"journeys-{index + 1}", files)
+                  for index, files in enumerate(journey_shards(journeys))]
+    if web:
+        raise ValueError(f"no lane runs these selected files: {', '.join(sorted(web))}")
+    return [package_lane(), *lanes] if any("package" in lane.after for lane in lanes) else lanes
+
+
+def write_evidence(root, text):
+    (root / EVIDENCE_FILE).parent.mkdir(parents=True, exist_ok=True)
+    with open(root / EVIDENCE_FILE, "a") as file:
+        file.write(text)
+
+
+def changed_lanes(root, base, more_tests, final_checks):
+    """Print the changed area, write it for the Check Evidence Line, and return its lanes."""
+    import check_area
+
+    area = check_area.changed_area(root, base, more_tests)
+    for title, files in (("crates", area.crates), ("focused Web test files", area.focused),
+                         ("changed Web test files", area.changed), ("named Web test files", area.named),
+                         ("tool tests", area.tools), ("files that no relation places, so each test runs", area.unplaced),
+                         ("changed Web files that no test of the run reaches", area.untested)):
+        if files:
+            print(f"check-lanes: {len(files)} {title}: {', '.join(sorted(files))}", flush=True)
+    parts = [f"{name}:{len(files)}" for name, files in (
+        ("crates", area.crates), ("focused", area.focused), ("changed", area.changed), ("named", area.named),
+        ("tools", area.tools), ("no-test", area.untested)) if files]
+    text = "whole" if area.unplaced else ",".join(parts) or "none"
+    write_evidence(root, f" area={text} base={area.base[:12]}")
+    return whole_lanes(root, final_checks) if area.unplaced else area_lanes(root, area, final_checks)
+
+
+def parse(root, arguments, final_checks):
     arguments = list(arguments)
+    if arguments == ["--whole"]:
+        return check_names(whole_lanes(root, final_checks))
+    if arguments[:1] == ["--changed"] and len(arguments) >= 2:
+        return check_names(changed_lanes(root, arguments[1], arguments[2:], final_checks))
+    lanes = []
     while arguments:
-        option = arguments.pop(0)
-        if option == "--browser-source":
-            lanes.extend(browser_source_lanes(root))
-        elif option == "--project-scope":
-            lanes.extend(project_scope_lanes(root))
-        elif option in ("--lane", "--postgres-shards") and arguments:
-            value = arguments.pop(0)
-            if option == "--postgres-shards":
-                lanes.extend(postgres_lanes(root, value.split(","), final_checks))
-                continue
-            match = LANE_ARGUMENT.fullmatch(value)
-            if not match:
-                raise ValueError(f"invalid lane: {value}")
-            name, after, command = match.groups()
-            lanes.append(Lane(name, ["sh", "-ec", command], after=after.split(",") if after else ()))
-        else:
+        if len(arguments) < 2 or arguments.pop(0) != "--lane":
             raise ValueError(USAGE)
+        value = arguments.pop(0)
+        match = LANE_ARGUMENT.fullmatch(value)
+        if not match:
+            raise ValueError(f"invalid lane: {value}")
+        name, after, command = match.groups()
+        lanes.append(Lane(name, ["sh", "-ec", command], after=after.split(",") if after else ()))
+    return check_names(lanes)
+
+
+def check_names(lanes):
     names = [lane.name for lane in lanes]
     if len(set(names)) != len(names):
         raise ValueError("two lanes have the same name")
@@ -337,6 +545,8 @@ def start(root, lane, running, token):
     if lane.browser:
         port = free_browser_port({int(other.env["STORYOS_BROWSER_API_PORT"]) for other in running if other.browser})
         lane.env = {**(lane.env or {}), "STORYOS_BROWSER_API_PORT": str(port)}
+    for report in lane.reports():
+        report.unlink(missing_ok=True)
     lane.log = open(root / "target/check" / f"{lane.name}.log", "w")
     lane.started = time.monotonic()
     lane.process = subprocess.Popen(lane.command, cwd=root,
@@ -554,6 +764,15 @@ def exit_code(lane):
     return result.si_status if result.si_code == os.CLD_EXITED else -result.si_status
 
 
+def failed_files(lane):
+    """The lanes of the second runs of a failed lane, by test file. It is empty when a second run is not permitted."""
+    try:
+        return lane.failed(Path(lane.log.name).read_text(errors="replace")) if lane.failed else {}
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        print(f"check-lanes: the failed files of the lane {lane.name} are not known: {error}", flush=True)
+        return {}
+
+
 def print_failure(lane, reason):
     print(f"Lane {lane.name}: FAIL after {round(lane.duration)} s ({reason}). The other lanes are stopped.")
     print(f"The log {lane.log.name}:")
@@ -580,6 +799,8 @@ def run(root, lanes, final_checks):
 def run_lanes(root, lanes, final_checks, started):
     (root / "target/check").mkdir(parents=True, exist_ok=True)
     pending, running, finished = list(lanes), [], []
+    # The test files that failed, each with the lane of its second run.
+    again = {}
     began = time.monotonic()
     token = uuid.uuid4().hex
     # A signal only sets the flag, so that each started lane is in `started` when the runner stops the lanes.
@@ -587,7 +808,13 @@ def run_lanes(root, lanes, final_checks, started):
     for stop_signal in STOP_SIGNALS:
         signal.signal(stop_signal, lambda number, _frame: interrupted.append(number))
     try:
-        while (pending or running) and not interrupted:
+        while (pending or running or again) and not interrupted:
+            if not pending and not running:
+                # Each second run is alone: no other lane runs.
+                file = next(iter(again))
+                pending.append(again.pop(file))
+                print(f"check-lanes: second run of {file}", flush=True)
+                write_evidence(root, f" second-run={file}")
             ready = [lane for lane in pending
                      if all(dependency in {done.name for done in finished} for dependency in lane.after)]
             if not running and not ready:
@@ -626,6 +853,14 @@ def run_lanes(root, lanes, final_checks, started):
                         continue
                     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
                         reason = str(error)
+                elif code is not None and (files := failed_files(lane)):
+                    lane.process.wait()
+                    finished.append(lane)
+                    again.update(files)
+                    print(f"Lane {lane.name}: FAIL after {round(lane.duration)} s ({reason}). These test files failed, "
+                          f"and each one runs again alone after the other lanes: {', '.join(files)}. The log: "
+                          f"{lane.log.name}", flush=True)
+                    continue
                 stop(started, token)
                 print_failure(lane, reason)
                 for other in started:
@@ -659,7 +894,7 @@ def main():
     final_checks = []
     try:
         lanes = parse(root, sys.argv[1:], final_checks)
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
         print(f"check-lanes: {error}", file=sys.stderr)
         return 1
     return run(root, lanes, final_checks)

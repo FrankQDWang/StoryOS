@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 
 // A tree read of an earlier open never takes the place of a later open, and each open gets its tree revision (#2294).
@@ -56,7 +56,8 @@ it("keeps the open when a tree read of the earlier open arrives after the tree r
   workspace.server.release(TREE);
   await expect.poll(() => titleB(workspace)).toBe("Renamed");
   await frames();
-  expect(count(workspace, STATISTICS) - statistics).toBe(1);
+  // The answer of the rename changes the tree of the earlier open, the open reads its own, and its tree is from the answer.
+  expect(count(workspace, STATISTICS) - statistics).toBe(3);
 });
 
 it("gives the open a tree revision when its tree read arrives after a later read, and reads the statistics again",
@@ -67,8 +68,8 @@ it("gives the open a tree revision when its tree read arrives after a later read
     await frames();
     workspace.server.release(TREE);
     await frames();
-    // The tree of the open is later than its statistics read.
-    expect([titleB(workspace), count(workspace, STATISTICS) - statistics]).toEqual(["Renamed", 2]);
+    // As above: the tree of the open is later than its statistics read.
+    expect([titleB(workspace), count(workspace, STATISTICS) - statistics]).toEqual(["Renamed", 3]);
   });
 
 it("reads the statistics one time for a switch when the tree read of a rename before it arrives first", async () => {
@@ -86,4 +87,24 @@ it("reads the statistics one time for a switch when the tree read of a rename be
   await expect.poll(workspace.ready).toEqual({ title: "Chapter C", body: "Gamma", editable: true, alert: undefined });
   await frames();
   expect(count(workspace, STATISTICS) - statistics).toBe(1);
+});
+
+it("saves a letter while a rename waits for its answer", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  const RENAME = `PATCH ${P}/chapters/${CHAPTER_B}`;
+  workspace.server.holdAnswer(RENAME);
+  workspace.root.querySelector<HTMLButtonElement>(`li[data-chapter-id="${CHAPTER_B}"] [data-chapter-menu]`)!.click();
+  await expect.poll(() => document.querySelector("[data-begin-rename-chapter]") != null).toBe(true);
+  document.querySelector<HTMLButtonElement>("[data-begin-rename-chapter]")!.click();
+  const input = () => workspace.root.querySelector<HTMLInputElement>('nav[aria-label="稿件目录"] form input');
+  await expect.poll(() => input() != null).toBe(true);
+  input()!.value = "Renamed";
+  input()!.form!.requestSubmit();
+  await expect.poll(() => workspace.server.isHeld(RENAME)).toBe(true);
+  await workspace.typeAtEnd("!");
+  await expect.poll(() => count(workspace, AUTHOR_EDITS)).toBe(1);
+  await expect.poll(workspace.saveState).toBe("saved");
+  expect(workspace.server.isHeld(RENAME)).toBe(true);
+  workspace.server.release(RENAME);
+  await expect.poll(() => titleB(workspace)).toBe("Renamed");
 });

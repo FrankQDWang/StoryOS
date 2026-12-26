@@ -110,9 +110,12 @@ def check_linux_package(package, limit=check_limit):
     """Check the package in an Ubuntu 24.04 container with no Rust: the Web root of the Server, the settings of the
     Worker, and storyos-storage against a new PostgreSQL container."""
     container = f"storyos-linux-package-{os.getpid()}"
+    # The label lets scripts/check-lanes.py remove a container that a killed run of this command leaves.
+    run = os.environ.get("STORYOS_CHECK_RUN")
+    label = ["--label", f"storyos.check-run={run}"] if run else []
 
     def in_ubuntu(name, *arguments):
-        return run_limited(["docker", "run", "--rm", "--name", f"{container}-{name}", "--platform", "linux/amd64",
+        return run_limited(["docker", "run", "--rm", "--name", f"{container}-{name}", *label, "--platform", "linux/amd64",
                             "--volume", f"{Path(package).resolve()}:/package:ro", *arguments], limit,
                            capture=True)
 
