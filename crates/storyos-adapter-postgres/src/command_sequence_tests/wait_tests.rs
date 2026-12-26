@@ -10,7 +10,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{ACCEPT_PROPOSAL, acceptable_proposal};
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_structure::{
-    create_volume_call, set_current_chapter_call, update_chapter_call,
+    create_volume_call, set_current_chapter_call,
 };
 use crate::shared_tests::command_sequence_support::{
     create_project_command, create_project_issue, issued, seed_project, settlement_rows, stores,
@@ -28,7 +28,7 @@ async fn a_command_on_a_warm_connection_has_a_fixed_number_of_waits() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     // The first command of each kind prepares each statement on the connection.
-    let mut waits = [0; 4];
+    let mut waits = [0; 2];
     for (at, base) in [0x7e40, 0x7e60].into_iter().enumerate() {
         let call = set_current_chapter_call(&store, base).await;
         let (settled, count) =
@@ -41,20 +41,10 @@ async fn a_command_on_a_warm_connection_has_a_fixed_number_of_waits() {
         let (settled, count) = counted(store.accept_proposal(&call.envelope, &call.input)).await;
         settled.unwrap();
         waits[1] = count;
-        let base = [0x1380, 0x14c0][at];
-        let call = reject_proposal_operations_call(&store, &admin, base).await;
-        let (settled, count) =
-            counted(store.reject_proposal_operations(&call.envelope, &call.input)).await;
-        settled.unwrap();
-        waits[2] = count;
-        let call = update_chapter_call(&store, [0x13e0, 0x14e0][at]).await;
-        let (settled, count) = counted(store.update_chapter(&call.envelope, &call.input)).await;
-        settled.unwrap();
-        waits[3] = count;
     }
 
-    // The change of the Current Chapter, the Acceptance, the Rejection, and the rename.
-    assert_eq!(waits, [10, 12, 3, 12]);
+    // The change of the Current Chapter, and the Acceptance.
+    assert_eq!(waits, [10, 12]);
 }
 
 /// Each write of a group goes before the answers of the group, and the `COMMIT` comes after them.

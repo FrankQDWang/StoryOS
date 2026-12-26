@@ -174,8 +174,10 @@ pub(crate) trait ProjectCommand: Sync {
     /// The facts that `read` gives to `classify`.
     type Reads: Send;
     /// The command settles in three round trips: its reads go with the claim of its key, its writes
-    /// go in one group, and the `COMMIT` goes alone. `classify` and `apply` then send no statement
-    /// that each command of the kind needs.
+    /// go in one group, and the `COMMIT` goes alone. `classify` and `apply` then send no statement,
+    /// and no write waits for the answer of another one: a `CommandResponse::Project` is the last
+    /// statement of the group, and it reads the Project after the writes before it. A save of a
+    /// candidate has a second group of reads (ADR 0163), and its response is no Project.
     const IN_ONE_GROUP: bool = false;
 
     /// Reads the facts that need no earlier answer, under their locks, with the claim of the key.

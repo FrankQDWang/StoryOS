@@ -2,7 +2,7 @@
 
 use storyos_application::{
     ChapterId, CreateChapterInput, CreateVolumeInput, DeleteChapterInput, DeleteVolumeInput,
-    ProjectScope, UpdateChapterInput, UpdateVolumeInput, VolumeId, create_editor_session,
+    ProjectScope, UpdateChapterInput, UpdateVolumeInput, VolumeId,
 };
 use storyos_core::{CreateChapterPlacement, ReceiptResult};
 
@@ -13,9 +13,10 @@ use crate::shared_tests::command_sequence_proposal_decision::{
 };
 use crate::shared_tests::command_sequence_structure::{
     CREATE_CHAPTER, CREATE_VOLUME, DELETE_CHAPTER, DELETE_VOLUME, UPDATE_CHAPTER, UPDATE_VOLUME,
+    new_volume,
 };
 use crate::shared_tests::command_sequence_support::{applied, issued, seed_project, stores};
-use crate::shared_tests::set_current_chapter_authority::open_session_request;
+use crate::shared_tests::set_current_chapter_authority::open_session;
 use crate::shared_tests::test_leads::block_suffix;
 use crate::statement_cache::waits::counted;
 
@@ -61,14 +62,9 @@ async fn waits_of_each_kind(
         CreateVolumeInput { title: title("A") }
     )
     .volume_id;
-    let empty = settle!(
-        tree,
-        "create a second Volume",
-        create_volume,
-        CREATE_VOLUME,
-        CreateVolumeInput { title: title("B") }
-    )
-    .volume_id;
+    // This Volume is only for the later commands.
+    let empty = new_volume(store, &tree.scope, block_suffix(base, 2), tree.revision).await;
+    tree.revision += 1;
     let first = settle!(
         tree,
         "create the first Chapter",
@@ -160,13 +156,8 @@ async fn waits_of_each_kind(
         }
     );
     for session in [0xd, 0xe] {
-        let request = open_session_request(
-            store,
-            &tree.scope,
-            &format!("{:04x}", block_suffix(base, session)),
-        )
-        .await;
-        create_editor_session(store, &request).await.unwrap();
+        let session = format!("{:04x}", block_suffix(base, session));
+        open_session(store, &tree.scope, &session).await;
     }
     settle!(
         tree,
@@ -182,9 +173,7 @@ async fn waits_of_each_kind(
         "delete a Volume",
         delete_volume,
         DELETE_VOLUME,
-        DeleteVolumeInput {
-            volume_id: VolumeId::new(&empty)
-        }
+        DeleteVolumeInput { volume_id: empty }
     );
     tree.waits
 }
@@ -201,7 +190,6 @@ async fn each_kind_of_tree_command_on_a_warm_connection_has_a_fixed_number_of_wa
         waits_of_each_kind(&store, /*base*/ 0x23c0).await,
         [
             ("create a Volume", 12),
-            ("create a second Volume", 12),
             ("create the first Chapter", 18),
             ("create a Chapter at the end", 18),
             ("create a Chapter in the middle", 20),
