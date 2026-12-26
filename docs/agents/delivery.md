@@ -1,6 +1,6 @@
 # Delivery
 
-This document gives the rules to deliver a specification and its tickets. The `Makefile` gives the check tiers ([ADR 0070](../adr/0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md)). The [Issue tracker](issue-tracker.md) gives the `gh` conventions, ticket publication, the Wayfinder map, and the command that starts a workflow skill in each client.
+This document gives the rules to deliver a specification and its tickets. The `Makefile` gives the check tiers ([ADR 0070](../adr/0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md), [ADR 0162](../adr/0162-run-the-tests-of-the-changed-area-for-a-pull-request.md)). The [Issue tracker](issue-tracker.md) gives the `gh` conventions, ticket publication, the Wayfinder map, and the command that starts a workflow skill in each client.
 
 ## Roles
 
@@ -39,8 +39,6 @@ Show the tracer-bullet breakdown, the test seams, and the real blocking edges to
 
 A ticket body has Parent, What to build, and observable acceptance criteria. The native blocking edges are the only record of its blockers, and the body does not list them. Name stable Requirement IDs, authoritative inputs, and interfaces when the parent delegates them. Use an expand-contract sequence only when a wide refactor cannot stay a complete passing vertical slice. A criterion names a status, a problem code, or a state value only from the code that gives it. When it names an earlier Run or pass, it names the outcomes that count.
 
-`make check` does not run the exact-dist browser journeys and the recovery drill. A ticket that changes a browser journey, a file that a journey loads, a panel surface, or a wire form requires `make check-full`, and its body says so.
-
 When a specification changes a request form of a real route, the live run is a ticket after the first slice that sends that form. Do not make it the last ticket, because its findings give more tickets.
 
 ### 2. Dispatch
@@ -65,7 +63,7 @@ Ask the coordinator only for a real decision. A product, contract, number, or wa
 
 - Use the `tdd` skill at the approved public seams.
 - Commit on the ticket branch.
-- Wait for `make check` and `make check-full` in the turn that starts the command, in steps of at most 2 minutes.
+- Wait for `make check` in the turn that starts the command, in steps of at most 2 minutes.
 - When the counted lines will exceed the [change size](../../CODING_STANDARDS.md#change-size) limit, stop and report to the coordinator, which splits the ticket.
 
 ### 5. Open the pull request
@@ -76,11 +74,11 @@ When `make check-fast` and the tests that the ticket adds or changes pass, push 
 
 Before the review line, complete each evidence record that an acceptance criterion requires, except the Check Evidence Line of the tier. For a criterion that says "each", name one test case for each member. A fake obeys the [fake rules](../../CODING_STANDARDS.md#tests). The pull request body has the runtime component table of [Complexity](../../CODING_STANDARDS.md#complexity), or the line `Runtime components: none`.
 
-When the work of the ticket is complete, `make check-fast` and the tests of the ticket pass, and the pull request is open, send the coordinator the review line `#<ticket> READY FOR REVIEW: PR <number> head <full SHA>`, and end the turn. The coordinator runs one [cross review](#cross-review) on that head and sends its findings comment.
+When the work of the ticket is complete, with these checks passed, send the coordinator the review line `#<ticket> READY FOR REVIEW: PR <number> head <full SHA>`, and end the turn. The coordinator runs one [cross review](#cross-review) on that head and sends its findings comment.
 
 Fix each finding whose decision is "fix". When the executor thinks that such a decision is wrong, it sends the line and the reason to the coordinator and waits. The coordinator decides, and it changes the ticket body first when the decision changes the contract. Handle each Sourcery review thread: fix the finding, or reply with the reason. Then resolve the thread.
 
-Then merge the current integration tip into the branch, run the required tier one time on that head, and put its Check Evidence Line in the body. Report the result of `make check-full` to the coordinator before any push, body edit, or comment. There is no second review.
+Then merge the current integration tip into the branch, run `make check` one time on that head, and copy its Check Evidence Line into the body exactly.
 
 ### 7. Final report
 
@@ -98,8 +96,6 @@ Write the hand-over notes for later tickets and a retro. After the report, chang
 
 The coordinator examines the evidence against the [merge gate](#merge-gate), merges the ticket pull request, and posts the [Resolution](#resolution) on the ticket.
 
-After the first ticket that requires `make check-full` merges, and again before the aggregate pull request, the coordinator runs `make check-full` on the integration tip, unless a Check Evidence Line of `make check-full` with `result=PASS` names that tip or its tree.
-
 After each 10 merged tickets and after the last one, the coordinator runs one cross review on the new changes of the integration branch. Each finding that the coordinator decides to fix gets a fix issue.
 
 ### 9. Merge the specification
@@ -116,25 +112,24 @@ A closed ticket and a historical record keep the workflow of their own commit.
 
 ## Check Evidence Line
 
-The three tiers of the `Makefile`:
-
 | Command | When |
 |---|---|
-| `make check-fast` | After each edit, with the Web source guards. The GitHub `verify` check runs it. |
-| `make check` | On the head of each pull request. |
-| `make check-full` | Only when the ticket or a request requires it, in place of `make check`. |
+| `make check-fast` | After each edit. The GitHub `verify` check runs it. |
+| `make check` | On the head of each pull request. It adds the tests of the changed area. |
+| `make check-full` | One time before an install on the personal instance. It runs each test. |
 
-Each tier prints one line at the end:
+Each tier ends with one line:
 
 ```text
-Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result=PASS time=<UTC time> duration=<seconds>s
+Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result=PASS time=<UTC time> duration=<seconds>s area=crates:2,focused:30,changed:4,named:1 base=<SHA> second-run=<test file>
 ```
 
-- `make check` and `make check-full` stop at the start when the working tree has changes. A line with `tree=DIRTY` is not evidence.
-- When each changed file is a document under `docs/` or at the root that no code names, `make check` runs only the `make check-fast` steps, and its line ends with `scope=documents`. Such a line is evidence only for the head that it names.
-- Copy the line into the pull request body exactly.
-- Each new tree needs a new line. A merge of the base branch that changes the tree needs a new line.
-- Start a long tier in the background, and wait for the process to exit. The line, not a step that passed, is the result.
+- `area` counts what the change since `base` selected: the crates, the focused, changed, and named Web test files, and the tool tests. `area=whole`: no rule places a changed file, for example a script, and each test ran.
+- For a pull request into an integration branch, run `make check BASE=origin/<branch>`.
+- A flow test opens the whole page or needs the packaged Server. It runs only when its file changed or the executor names it: `make check TESTS="test/browser-source/<file>"`.
+- `no-test` counts the changed Web files that no test of the run reaches, and the output names them. The pull request body gives the flow tests of each one, or the reason for none.
+- `second-run` names each failed test file, which ran one more time, alone. A second failure fails the check.
+- A line with `tree=DIRTY` is not evidence.
 
 ## Cross review
 
@@ -157,11 +152,11 @@ The coordinator runs one cross review on the head of the review line, also for a
 
    Question: Is it a well and clean implementation?
 
-   Read the diff, the changed files, and the code around the change. Answer with a list of findings. For each finding give the file and line, what is wrong, why it is wrong, and one of: MUST FIX, SHOULD FIX, NOTE. Say it plainly when you find nothing. Do not repeat the content of the pull request. The Check Evidence Line comes after the review, so its absence is not a finding.
+   Read the diff, the changed files, and the code around the change. An order of events that needs two or more coincidences is a NOTE. Answer with a list of findings. For each finding give the file and line, what is wrong, why it is wrong, and one of: MUST FIX, SHOULD FIX, NOTE. Say it plainly when you find nothing. Do not repeat the content of the pull request. The Check Evidence Line comes after the review, so its absence is not a finding.
    ```
 
-4. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. Then it sends the comment to the executor.
-5. After the final report, the coordinator examines each fix on the new head and posts the acceptance comment, which names the head.
+4. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. An order of events that needs two or more coincidences is a recorded Limit, with no fix. A fix that adds a mechanism says what it deletes. Then the coordinator sends the comment to the executor.
+5. After the final report, the coordinator examines each fix on the new head and posts the acceptance comment of the [merge gate](#merge-gate).
 
 ## Merge gate
 
@@ -169,7 +164,7 @@ A pull request merges only when:
 
 1. The GitHub `verify` check of the head passes.
 2. A Check Evidence Line of `make check` or `make check-full` with `result=PASS` names the head or its tree.
-3. The acceptance comment of the coordinator names the head. For an aggregate pull request: each batch of the integration branch had one cross review, and each finding that the coordinator decided to fix has a merged fix.
+3. The acceptance comment of the coordinator names the head, and it gives a flow test that ran or a reason for each `no-test` file. For an aggregate pull request: each batch of the integration branch had one cross review, and each finding that the coordinator decided to fix has a merged fix.
 
 ## Templates
 
@@ -209,6 +204,8 @@ Each worktree owns its source, `target/`, `node_modules/`, release package, and 
 
 Before `make check` or `make check-full`, take the one slot. Run `mkdir -p <main checkout>/target/verify-slots`, then `mkdir <main checkout>/target/verify-slots/slot-1`. When `mkdir` fails, the slot is in use: wait. Put an owner file with your session and the command in the slot. After the run, remove the slot with `rm <owner file>`, then `rmdir <slot>`, each as one command.
 
+When `make check-full` fails before an install, fix the cause in a pull request. Its `make check`, with the failed Web files in `TESTS`, is the evidence, so the installed commit can be later than the commit of the whole check. The whole check runs again only when `area=whole`. Run a failed self-test or drill with its script, and put the result in the body.
+
 With more than one chain, each heavy run waits for the `TURN` of the coordinator to `HEAVY REQUEST <command> head <SHA>`. The answer to a `HOLD` is `ACK HOLD`. Each of these messages names the head.
 
 ### Development PostgreSQL
@@ -220,17 +217,7 @@ With more than one chain, each heavy run waits for the `TURN` of the coordinator
 
 ### One exact-dist journey file
 
-Change `FILE` to the journey under `apps/web/`. They need a clean tree, Docker, and Google Chrome Stable.
-
-```sh
-python3 scripts/package-release.py
-FILE=test/browser-exact-dist/production-host.integration.test.ts sh -ec '
-  repository_root=$PWD; . scripts/lib/exact-dist.sh; container=storyos-journey-$$
-  trap "stop_exact_dist_server; docker rm -fv $container >/dev/null 2>&1 || true" EXIT
-  require_release_package; prepare_server_database "$container"; reset_exact_dist_fixture "$container"
-  if exact_dist_ai_disabled_journey "$FILE"; then start_exact_dist_server ""; else start_exact_dist_server; fi
-  pnpm --dir apps/web exec vitest run --project browser-exact-dist "$FILE"'
-```
+With a clean tree, run `python3 scripts/package-release.py`, then `scripts/verify-project-scope.sh journeys test/browser-exact-dist/<file>`.
 
 ## Live model requests
 

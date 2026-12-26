@@ -4,7 +4,7 @@
 The JSON reports under scripts/fixtures/mutation-rows/ are recorded Vitest runs, with the paths of the host replaced:
 same-name.json of a node-contract file with two tests named "gives one" and one test named "gives two", the others of
 apps/web/test/browser-source/assistant-disclosure-refusal.integration.test.ts.
-make check and make check-full run these tests after the make check-fast steps."""
+make check-full runs these tests, and make check runs them for a change of the script."""
 
 import contextlib
 import importlib.util

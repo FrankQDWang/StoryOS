@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Run the shared Web test phases of `make check` in order; each file declares its phase on its first line."""
+"""Run the shared Web test phases of the check tiers in order; each file declares its phase on its first line.
+
+With file arguments, relative to apps/web, only these files run and the files that they need before them. A phase whose
+tests fail does not stop the next phase, so that scripts/check-lanes.py finds each failed file in the reports
+$STORYOS_PHASE_REPORT.<phase>.json."""
 
 import graphlib
 import json
@@ -48,29 +52,52 @@ def plan(root):
             ready = sorted(sorter.get_ready())
             files.extend(ready)
             sorter.done(*ready)
-        result.append({"name": name, "project": project, "prepare": prepare, "files": files})
+        result.append({"name": name, "project": project, "prepare": prepare, "files": files, "after": graph})
+    return result
+
+
+def only(phases, selected):
+    """The phases with the selected files and the files that these need before them, in the same order."""
+    selected = {f"apps/web/{path}" for path in selected}
+    known = {file for phase in phases for file in phase["files"]}
+    if selected - known:
+        raise ValueError(f"not a file of a shared phase: {', '.join(sorted(selected - known))}")
+    result = []
+    for phase in phases:
+        needed, waiting = set(), [file for file in phase["files"] if file in selected]
+        while waiting:
+            file = waiting.pop()
+            if file not in needed:
+                needed.add(file)
+                waiting += phase["after"][file]
+        if needed:
+            result.append({**phase, "files": [file for file in phase["files"] if file in needed]})
     return result
 
 
 def run(root, phase):
+    """Return False when a test failed."""
     environment = {**os.environ, "repository_root": str(root)}
     if phase["prepare"]:
         subprocess.run(["sh", "-ec", '. "$repository_root/scripts/lib/controlled-postgres.sh"; '
                         '"$1" "$STORYOS_TEST_POSTGRES_CONTAINER"', "prepare", phase["prepare"]],
                        env=environment, check=True)
     files = [path.removeprefix("apps/web/") for path in phase["files"]]
-    output = root / "target/check" / f"{phase['name']}.json"
+    report = os.environ.get("STORYOS_PHASE_REPORT") or root / "target/check/phases"
+    output = Path(f"{report}.{phase['name']}.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.unlink(missing_ok=True)
     print(f"Shared phase {phase['name']}: {len(files)} files", flush=True)
-    subprocess.run(["pnpm", "--dir", "apps/web", "exec", "vitest", "run", "--project", phase["project"], *files,
+    code = subprocess.run(["pnpm", "--dir", "apps/web", "exec", "vitest", "run", "--project", phase["project"], *files,
                     "--passWithNoTests=false", "--allowOnly=false", "--reporter=default", "--reporter=json",
                     f"--outputFile={output}"],
-                   env={**environment, "STORYOS_VITEST_FILE_ORDER": ":".join(files)}, check=True)
+                   env={**environment, "STORYOS_VITEST_FILE_ORDER": ":".join(files)}, check=False).returncode
     suites = json.loads(output.read_text()).get("testResults", [])
     if (sorted(suite["name"] for suite in suites) != sorted(str(root / path) for path in phase["files"])
-            or any(not any(test["status"] == "passed" for test in suite["assertionResults"]) for suite in suites)):
+            or code == 0 and any(not any(test["status"] == "passed" for test in suite["assertionResults"])
+                                 for suite in suites)):
         raise ValueError(f"{phase['name']}: a listed file did not run or has no passing test")
+    return code == 0
 
 
 def main():
@@ -80,11 +107,13 @@ def main():
         if sys.argv[1:] == ["--list"]:
             print(json.dumps([{"name": phase["name"], "files": phase["files"]} for phase in phases], indent=2))
             return 0
-        if sys.argv[1:] or not os.environ.get("STORYOS_TEST_POSTGRES_CONTAINER"):
-            raise ValueError("usage: scripts/dev-postgres.sh with python3 scripts/check-phases.py [--list]")
-        for phase in phases:
-            run(root, phase)
-        return 0
+        if not os.environ.get("STORYOS_TEST_POSTGRES_CONTAINER"):
+            raise ValueError("usage: scripts/dev-postgres.sh with python3 scripts/check-phases.py [--list | FILE...]")
+        if sys.argv[1:]:
+            phases = only(phases, sys.argv[1:])
+        results = [run(root, phase) for phase in phases]
+        print("check-phases: each file has a result", flush=True)
+        return 0 if all(results) else 1
     except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as error:
         print(f"check-phases: {error}", file=sys.stderr)
         return 1
