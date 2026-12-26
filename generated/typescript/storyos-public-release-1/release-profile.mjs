@@ -32,7 +32,7 @@ export const RELEASE_1_PROTOCOL_PROFILE = Object.freeze({
     "public_protocol_release": "storyos.public.release.1",
     "envelope_profile": "storyos.public.envelope.v1",
     "contract_graph_revision": "release1-wire-catalog-2026-09-27-expiry-rebuild",
-    "contract_graph_digest": "sha256:41d957227482c9c84ba17fbf5c7b0220765b9adf7692c67a61b31b0946f73003",
+    "contract_graph_digest": "sha256:c93c3bcae3c61c10415e2f34a2c2eb9ea389b7f292b99d7eb8973c4477f204ea",
     "web_client_contract_revision": "storyos.web-client.release-1.v3",
     "server_contract_revision": "storyos.server.release-1.v7",
     "worker_contract_revision": "storyos.worker.release-1.v6",
@@ -40,7 +40,7 @@ export const RELEASE_1_PROTOCOL_PROFILE = Object.freeze({
     "openapi_digest": "sha256:0c759fdd21156f23572723388c1e87867f73b7e0b224f374ecfe40d6a54eec07",
     "json_schema_catalog_digest": "sha256:644978a47d04f7c7be1ee007a27f2d5fa2c993227dee618bc7b2bfced015a9b9",
     "typescript_artifact_digest": "sha256:a5b6783ad273009ce89a21189e810e1aff2e19e0c3176d5f754028e2e9030c56",
-    "fixture_corpus_digest": "sha256:29cdca0913fc153737ef394e0aabc2846be11cf62d26f6fb430df3a2538f966e",
+    "fixture_corpus_digest": "sha256:083918e29b727c3c8e94531a4d109a33c0b9ff01bcba06d23d56b30e3acaccbf",
     "activity_profile": "storyos.project-activity.v1",
     "limit_profile_revision": "storyos.foundation.absolute.v1"
   }

@@ -70,7 +70,8 @@ impl Tab {
         }
     }
 
-    /// The uses that the rate window counted, the time left of the Challenge, and the Admissions.
+    /// The uses that the rate window counted, whether the Challenge is in time also on a clock that
+    /// steps back 30 minutes, and the Admissions.
     async fn rows(&self, save: &Save) -> (i64, bool, i64) {
         let row = self
             .admin
@@ -78,11 +79,15 @@ impl Tab {
                 "SELECT (SELECT sum(issued_count)::bigint
                            FROM storyos.project_command_challenge_rate_windows
                           WHERE project_id = $1::text::uuid),
-                        (SELECT expires_at > clock_timestamp() FROM storyos.project_command_challenges
+                        (SELECT expires_at > clock_timestamp() - interval '30 minutes'
+                           FROM storyos.project_command_challenges
                           WHERE project_id = $1::text::uuid AND idempotency_key = $2::text::uuid),
                         (SELECT count(*) FROM storyos.author_command_admissions
                           WHERE project_id = $1::text::uuid AND idempotency_key = $2::text::uuid)",
-                &[&self.scope.project_id.as_ref(), &save.issue.binding.idempotency_key],
+                &[
+                    &self.scope.project_id.as_ref(),
+                    &save.issue.binding.idempotency_key,
+                ],
             )
             .await
             .unwrap();
@@ -104,26 +109,34 @@ impl Tab {
             .unwrap();
     }
 
-    /// The statements of this Project that wait for a lock, when they are `count`.
-    async fn wait_for_blocked(&self, count: i64) {
+    /// Waits until `count` sessions wait for the open transaction of `admin`, directly or behind
+    /// another one of them, and gives their process IDs.
+    async fn wait_for_blocked(&self, count: usize) -> Vec<i32> {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let row = self
+                let blocked = self
                     .admin
-                    .query_one(
-                        "SELECT count(DISTINCT pid) FROM pg_catalog.pg_locks WHERE NOT granted",
+                    .query(
+                        "WITH RECURSIVE blocked (pid) AS (
+                           SELECT pg_backend_pid()
+                           UNION
+                           SELECT waiting.pid FROM blocked
+                             JOIN (SELECT DISTINCT pid FROM pg_catalog.pg_locks
+                                    WHERE NOT granted) AS waiting
+                               ON blocked.pid = ANY (pg_blocking_pids(waiting.pid)))
+                         SELECT pid FROM blocked WHERE pid <> pg_backend_pid()",
                         &[],
                     )
                     .await
                     .unwrap();
-                if row.get::<_, i64>(/*idx*/ 0) == count {
-                    break;
+                if blocked.len() == count {
+                    return blocked.iter().map(|row| row.get(/*idx*/ 0)).collect();
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
-        .expect("each statement must wait for its lock");
+        .expect("each statement must wait for its lock")
     }
 }
 
@@ -148,15 +161,24 @@ impl Save {
         })
     }
 
+    /// A close as the Server does it: the two steps, and then the outcome for the answer.
     fn close(
         &self,
         store: &PostgresProjectReader,
-    ) -> JoinHandle<Result<(), ProjectCommandChallengeError>> {
-        let (store, issue) = (store.clone(), self.issue.clone());
-        tokio::spawn(async move { close_project_command_key(&store, &issue).await })
+    ) -> JoinHandle<Result<Option<ApplyAuthorEditOutcome>, ProjectCommandChallengeError>> {
+        let (store, save) = (store.clone(), self.clone());
+        tokio::spawn(async move {
+            close_project_command_key(&store, &save.issue).await?;
+            Ok(save.resolve(&store).await)
+        })
     }
 
     async fn outcome(&self, store: &PostgresProjectReader) -> ApplyAuthorEditOutcome {
+        self.resolve(store).await.unwrap()
+    }
+
+    /// The outcome, or `None` when the store gives none: the 503 of the Server.
+    async fn resolve(&self, store: &PostgresProjectReader) -> Option<ApplyAuthorEditOutcome> {
         let query = ResolveApplyAuthorEditOutcome {
             project_scope: self.command.project_scope.clone(),
             client_binding: self.command.client_binding.clone(),
@@ -164,7 +186,22 @@ impl Save {
             idempotency_key: self.issue.binding.idempotency_key.clone(),
             nonce_digest: None,
         };
-        get_apply_author_edit_outcome(store, &query).await.unwrap()
+        get_apply_author_edit_outcome(store, &query).await.ok()
+    }
+
+    /// The final outcome of a save that met a close. The answer of the close is this outcome, or it
+    /// proves nothing, because the close and the save can complete one Admission at the same time.
+    async fn final_outcome(
+        &self,
+        tab: &Tab,
+        answer: Option<ApplyAuthorEditOutcome>,
+    ) -> ApplyAuthorEditOutcome {
+        let outcome = self.outcome(&tab.store).await;
+        match answer {
+            None | Some(ApplyAuthorEditOutcome::StillUnknown { .. }) => {}
+            Some(answer) => assert_eq!(answer, outcome),
+        }
+        outcome
     }
 }
 
@@ -197,9 +234,9 @@ async fn a_close_ends_each_unused_key_and_a_later_save_with_it_is_refused() {
 
     // Only the close of a new key counts, and a second close does not.
     for (save, counted) in [(&issued, 0), (&issued, 0), (&lost, 1), (&lost, 1)] {
-        save.close(&tab.store).await.unwrap().unwrap();
+        let answer = save.close(&tab.store).await.unwrap().unwrap();
+        assert_eq!(answer, Some(CLOSED));
         assert_eq!(tab.rows(save).await, (before.0 + counted, false, 0));
-        assert_eq!(save.outcome(&tab.store).await, CLOSED);
     }
     let late = lost.send(&tab.store).await.unwrap();
     assert!(matches!(late, Err(AuthorEditError::InvalidChallenge)));
@@ -233,13 +270,17 @@ async fn a_close_waits_for_the_save_that_uses_the_key_and_another_tab_does_not_w
     tab.wait_for_blocked(/*count*/ 2).await;
     tab.admin.batch_execute("COMMIT").await.unwrap();
 
-    saved.await.unwrap().unwrap();
-    closed.await.unwrap().unwrap();
-    assert_eq!(tab.rows(&save).await.2, 1);
+    let saved = saved.await.unwrap();
     assert!(matches!(
-        save.outcome(&tab.store).await,
+        saved,
+        Ok(_) | Err(AuthorEditError::Unavailable(_))
+    ));
+    let answer = closed.await.unwrap().unwrap();
+    assert!(matches!(
+        save.final_outcome(&tab, answer).await,
         ApplyAuthorEditOutcome::Committed(_)
     ));
+    assert_eq!(tab.rows(&save).await.2, 1);
 }
 
 /// The lock on the Challenge row holds the save, and then the close after its issue. So the save
@@ -258,13 +299,17 @@ async fn a_save_that_applies_between_the_two_steps_of_a_close_stays_applied() {
     tab.wait_for_blocked(/*count*/ 2).await;
     tab.admin.batch_execute("COMMIT").await.unwrap();
 
-    saved.await.unwrap().unwrap();
-    closed.await.unwrap().unwrap();
-    assert_eq!(tab.rows(&save).await.2, 1);
+    let saved = saved.await.unwrap();
     assert!(matches!(
-        save.outcome(&tab.store).await,
+        saved,
+        Ok(_) | Err(AuthorEditError::Unavailable(_))
+    ));
+    let answer = closed.await.unwrap().unwrap();
+    assert!(matches!(
+        save.final_outcome(&tab, answer).await,
         ApplyAuthorEditOutcome::Committed(_)
     ));
+    assert_eq!(tab.rows(&save).await.2, 1);
 }
 
 /// The end of its connection stops the close after its issue, as a stop of the Server does.
@@ -278,11 +323,9 @@ async fn a_close_that_stops_between_its_two_steps_leaves_a_key_that_the_next_clo
     let before = tab.rows(&save).await;
 
     let stopped = save.close(&tab.store);
-    tab.wait_for_blocked(/*count*/ 1).await;
+    let blocked = tab.wait_for_blocked(/*count*/ 1).await;
     tab.admin
-        .batch_execute(
-            "SELECT pg_terminate_backend(pid) FROM pg_catalog.pg_locks WHERE NOT granted",
-        )
+        .execute("SELECT pg_terminate_backend($1)", &[&blocked[0]])
         .await
         .unwrap();
     assert!(matches!(
@@ -296,9 +339,9 @@ async fn a_close_that_stops_between_its_two_steps_leaves_a_key_that_the_next_clo
         ApplyAuthorEditOutcome::StillUnknown { .. }
     ));
 
-    save.close(&tab.store).await.unwrap().unwrap();
+    let answer = save.close(&tab.store).await.unwrap().unwrap();
+    assert_eq!(answer, Some(CLOSED));
     assert_eq!(tab.rows(&save).await, (before.0, false, 0));
-    assert_eq!(save.outcome(&tab.store).await, CLOSED);
 }
 
 /// The lock on the Challenge row holds the close, and then the save, which has its snapshot.
@@ -316,7 +359,7 @@ async fn a_save_that_waits_for_the_close_of_its_key_writes_nothing() {
     tab.wait_for_blocked(/*count*/ 2).await;
     tab.admin.batch_execute("COMMIT").await.unwrap();
 
-    closed.await.unwrap().unwrap();
+    assert_eq!(closed.await.unwrap().unwrap(), Some(CLOSED));
     // A serialization failure, and not a deadlock (40P01).
     let refused = saved.await.unwrap().unwrap_err();
     assert!(format!("{refused:?}").contains("40001"), "{refused:?}");
@@ -351,13 +394,12 @@ async fn a_close_and_a_save_that_go_on_together_have_one_final_outcome() {
     tab.wait_for_blocked(/*count*/ 2).await;
     tab.admin.batch_execute("COMMIT").await.unwrap();
 
-    closed.await.unwrap().unwrap();
-    let applied = saved.await.unwrap().is_ok();
-    let outcome = save.outcome(&tab.store).await;
-    assert_eq!(
-        applied,
-        matches!(outcome, ApplyAuthorEditOutcome::Committed(_))
-    );
-    assert_eq!(applied, outcome != CLOSED);
+    let answer = closed.await.unwrap().unwrap();
+    let saved = saved.await.unwrap();
+    let outcome = save.final_outcome(&tab, answer).await;
+    let applied = matches!(outcome, ApplyAuthorEditOutcome::Committed(_));
+    assert!(applied || outcome == CLOSED);
+    assert!(applied || saved.is_err());
+    assert!(!applied || !matches!(saved, Err(AuthorEditError::InvalidChallenge)));
     assert_eq!(tab.rows(&save).await.2, i64::from(applied));
 }

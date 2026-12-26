@@ -9,6 +9,8 @@ use crate::release1_wire::U64_WIRE;
 
 #[path = "release1_operation_rows_agent_run.rs"]
 mod agent_run_rows;
+#[path = "release1_operation_rows_author_edit_outcome.rs"]
+mod author_edit_outcome_rows;
 #[path = "release1_operation_rows_author_edit.rs"]
 mod author_edit_rows;
 #[path = "release1_operation_rows_chapter.rs"]
@@ -399,8 +401,8 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &query_rows::GET_STATISTICS_ROW,
     &generation_rows::GET_PROPOSAL_ROW,
     &generation_rows::LIST_CHAPTER_OPEN_PROPOSALS_ROW,
-    &author_edit_rows::GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW,
-    &author_edit_rows::CLOSE_AUTHOR_EDIT_KEY_ROW,
+    &author_edit_outcome_rows::GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW,
+    &author_edit_outcome_rows::CLOSE_AUTHOR_EDIT_KEY_ROW,
     &stream_rows::GET_SNAPSHOT_ROW,
     &stream_rows::ACTIVITY_STREAM_ROW,
     &query_rows::SEARCH_MANUSCRIPT_ROW,

@@ -1,7 +1,7 @@
 use axum::body::to_bytes;
 use axum::http::HeaderValue;
 use storyos_application::{
-    ApplyAuthorEditOutcome as ApplicationOutcome,
+    ApplyAuthorEditOutcome as ApplicationOutcome, ApplyAuthorEditOutcomeResolveError,
     ApplyAuthorEditRejectionReason as ApplicationRejectionReason,
     ApplyAuthorEditUnknownObservation as ApplicationUnknownObservation, EditorClientBinding,
     ResolveApplyAuthorEditOutcome, close_project_command_key,
@@ -10,7 +10,7 @@ use storyos_application::{
 use super::author_edit::{
     AuthorEditResponseIdentity, author_edit_challenge_binding, author_edit_response, optional_nonce,
 };
-use super::editor_session::session_binding_ref;
+use super::command_admission::client_binding;
 use super::project_command_challenge::{
     canonical_digest, challenge_issue, plain_digest, valid_command_digest, valid_uuid_v7,
     validate_json_content_type,
@@ -65,18 +65,20 @@ async fn resolve_outcome_response(
     }
     let (_, client_binding) = client_binding(state, headers)?;
     let store = project_reader(state).await?;
+    let outcome = resolve_outcome(
+        &store,
+        &scope,
+        client_binding,
+        idempotency_key,
+        nonce.map(|nonce| plain_digest(nonce.as_bytes())),
+    )
+    .await
+    .map_err(|_| resource_unavailable())?;
     Ok(contracts::GetApplyAuthorEditOutcomeResponse {
         schema_id: contracts::GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE_SCHEMA_ID.to_owned(),
         correlation_id: Uuid::now_v7().to_string(),
         project_scope: contract_scope(&scope),
-        outcome: resolve_outcome(
-            &store,
-            &scope,
-            client_binding,
-            idempotency_key,
-            nonce.map(|nonce| plain_digest(nonce.as_bytes())),
-        )
-        .await?,
+        outcome: contract_outcome(&scope, outcome)?,
     })
 }
 
@@ -116,42 +118,25 @@ pub(super) async fn close_author_edit_key(
     close_project_command_key(&store, &challenge_issue(secret, binding))
         .await
         .map_err(challenge_error)?;
+    let outcome = resolve_outcome(
+        &store,
+        &scope,
+        client_binding,
+        &idempotency_key,
+        /*nonce_digest*/ None,
+    )
+    .await
+    // The Project and the key exist now, so this is a fault of the store and not a missing resource.
+    .map_err(|error| {
+        record_unavailable(&error);
+        challenge_store_unavailable()
+    })?;
     Ok(Json(contracts::CloseAuthorEditKeyResponse {
         schema_id: contracts::CLOSE_AUTHOR_EDIT_KEY_RESPONSE_SCHEMA_ID.to_owned(),
         correlation_id: Uuid::now_v7().to_string(),
         project_scope: contract_scope(&scope),
-        outcome: resolve_outcome(
-            &store,
-            &scope,
-            client_binding,
-            &idempotency_key,
-            /*nonce_digest*/ None,
-        )
-        .await?,
+        outcome: contract_outcome(&scope, outcome)?,
     }))
-}
-
-/// The secret of the Command Challenges, and the Client Session binding of the request.
-fn client_binding<'a>(
-    state: &'a ServerState,
-    headers: &HeaderMap,
-) -> Result<(&'a [u8], EditorClientBinding), ApiError> {
-    let session_handle = session_cookie(headers).ok_or_else(authentication_required)?;
-    let session = state
-        .client_session_binding(session_handle)
-        .ok_or_else(authentication_required)?;
-    let secret = state
-        .config
-        .challenge_secret()
-        .filter(|secret| secret.len() >= 32)
-        .ok_or_else(challenge_store_unavailable)?;
-    let binding = EditorClientBinding {
-        binding_ref: session_binding_ref(secret, session_handle),
-        session_generation: session.session_generation,
-        client_contract_revision: session.client_contract_revision.clone(),
-        security_policy_revision: session.security_policy_revision.clone(),
-    };
-    Ok((secret, binding))
 }
 
 async fn resolve_outcome(
@@ -160,8 +145,8 @@ async fn resolve_outcome(
     client_binding: EditorClientBinding,
     idempotency_key: &str,
     nonce_digest: Option<String>,
-) -> Result<contracts::ApplyAuthorEditOutcome, ApiError> {
-    let outcome = storyos_application::get_apply_author_edit_outcome(
+) -> Result<ApplicationOutcome, ApplyAuthorEditOutcomeResolveError> {
+    storyos_application::get_apply_author_edit_outcome(
         store,
         &ResolveApplyAuthorEditOutcome {
             project_scope: scope.clone(),
@@ -172,8 +157,6 @@ async fn resolve_outcome(
         },
     )
     .await
-    .map_err(|_| resource_unavailable())?;
-    contract_outcome(scope, outcome)
 }
 
 fn contract_outcome(

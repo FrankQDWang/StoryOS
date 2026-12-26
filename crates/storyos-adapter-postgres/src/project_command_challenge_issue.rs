@@ -60,7 +60,8 @@ impl ProjectCommandChallengeStore for PostgresProjectReader {
     ) -> Result<(), ProjectCommandChallengeError> {
         self.issue(request).await?;
         // The issue keeps a lock on the key row, and a command locks the Challenge row before the key
-        // row. In one transaction, a close and a command of one key would be a deadlock.
+        // row. In one transaction, a close and a command of one key would be a deadlock. The end is one hour
+        // in the past, so a database clock that steps back does not open the key again.
         let binding = &request.binding;
         let transaction = self
             .begin_project_command_transaction(&binding.project_scope)
@@ -68,10 +69,12 @@ impl ProjectCommandChallengeStore for PostgresProjectReader {
         transaction
             .client
             .execute(
-                "UPDATE storyos.project_command_challenges SET expires_at = clock_timestamp()
+                "UPDATE storyos.project_command_challenges
+                    SET expires_at = clock_timestamp() - interval '1 hour'
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                     AND command_kind = $3 AND idempotency_key = $4::text::uuid
-                    AND consumed_at IS NULL AND expires_at > clock_timestamp()",
+                    AND consumed_at IS NULL
+                    AND expires_at > clock_timestamp() - interval '1 hour'",
                 &[
                     &binding.project_scope.owner_user_id.as_ref(),
                     &binding.project_scope.project_id.as_ref(),

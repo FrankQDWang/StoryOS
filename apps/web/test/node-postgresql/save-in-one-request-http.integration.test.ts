@@ -14,6 +14,7 @@ import { queryStoryOSPostgres, requireStoryOSProtocolError } from "../support/no
 const server = serverForFile();
 afterAll(() => drainLeftoverWork());
 
+const CLOSED = { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" };
 const POLICY = "storyos.project-command-challenge-rate.author-edit.fixed-window.v1";
 
 /** A Project with an Editor Session, and the save of `text` on its first Chapter. */
@@ -92,34 +93,59 @@ test("a save with no header gives the Receipt, the rows, and the Export of a sav
   assert.deepEqual(forms[1], forms[0]);
 });
 
-test("a close of an unused key refuses the late save, and a close of a used key gives its Receipt", async () => {
-  const { story, save } = await writer("Closed Key Novel");
-  const proof = { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" };
-  const [lost, issued, used] = [save("迟到。"), save("等待。"), save("保存。")];
-  const lostKey = story.key();
-  assert.deepEqual(await refusal(outcome(story, lostKey)), [404, "resource_unavailable"]);
-  assert.deepEqual(await close(story, lostKey, lost), proof);
-  assert.deepEqual(await refusal(send(story, lostKey, lost)), [422, "challenge_invalid"]);
-  assert.deepEqual(await outcome(story, lostKey), proof);
+test("a malformed save with no header writes no row and counts nothing", async () => {
+  const { story, save } = await writer("Malformed Save Novel");
+  const mixed = { observed_ownership_partition: "mixed", expected_proposal_head_revision_ids: ["no-id"] };
+  for (const part of [{ local_intent_sequence: "one" }, { compensated_source_sequence: "one" }, mixed,
+    { author_edit_units: save("雨\0落。").author_edit_units }]) {
+    const key = story.key();
+    assert.equal((await problemOf(send(story, key, { ...save("雨落。"), ...part }))).status, 400, JSON.stringify(part));
+    assert.deepEqual(await rows(story, key), { challenge: null, key: null, admission: null, issued: null });
+  }
+});
 
-  // A key that the page before this form of the save issued.
-  const { key: issuedKey } = await story.challenge("applyAuthorEdit", { request: issued });
+test("a close checks the Origin and the digest, refuses the late save, and gives the Receipt of a used key", async () => {
+  const { story, save } = await writer("Closed Key Novel");
+  const [lost, used] = [save("迟到。"), save("保存。")];
+  const lostKey = story.key();
   const wrongOrigin: typeof fetch = (url, init) => {
     const headers = new Headers(init?.headers);
     headers.set("origin", "https://elsewhere.example");
     return fetch(url, { ...init, headers });
   };
-  const digest = { canonical_command_digest: await digestApplyAuthorEdit(issued) };
-  assert.deepEqual(await refusal(closeAuthorEditKey({ ...scope(story), fetchImpl: wrongOrigin, idempotencyKey: issuedKey,
-    request: digest })), [403, "request_site_refused"]);
-  assert.deepEqual(await refusal(close(story, issuedKey, lost)), [409, "idempotency_binding_conflict"]);
-  assert.equal((await outcome(story, issuedKey)).outcome_kind, "still_unknown");
-  assert.deepEqual(await close(story, issuedKey, issued), proof);
+  assert.deepEqual(await refusal(closeAuthorEditKey({ ...scope(story), fetchImpl: wrongOrigin, idempotencyKey: lostKey,
+    request: { canonical_command_digest: await digestApplyAuthorEdit(lost) } })), [403, "request_site_refused"]);
+  assert.deepEqual(await refusal(outcome(story, lostKey)), [404, "resource_unavailable"]);
+  assert.deepEqual(await close(story, lostKey, lost), CLOSED);
+  assert.deepEqual(await refusal(close(story, lostKey, used)), [409, "idempotency_binding_conflict"]);
+  assert.deepEqual(await refusal(send(story, lostKey, lost)), [422, "challenge_invalid"]);
 
-  const { key: usedKey } = await story.challenge("applyAuthorEdit", { request: used });
+  const usedKey = story.key();
   const { editor_session_state: _state, ...receipt } = await send(story, usedKey, used);
   assert.deepEqual(await close(story, usedKey, used), { outcome_kind: "committed", response: receipt });
-  assert.deepEqual(await send(story, usedKey, used), receipt);
+});
+
+test("a close gives 503 when the store fails after its two steps, and the next close gives the outcome", async () => {
+  const { story, save } = await writer("Failed Outcome Novel");
+  const request = save("雨落。");
+  const key = story.key();
+  // The save stops after its Admission, and the close cannot complete it.
+  await queryStoryOSPostgres(`CREATE FUNCTION storyos.test_settle_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.project_id = '${story.projectId}'::uuid THEN
+        RAISE EXCEPTION 'settle fault' USING ERRCODE = 'serialization_failure'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER test_settle_fault BEFORE INSERT ON storyos.domain_receipts
+      FOR EACH ROW EXECUTE FUNCTION storyos.test_settle_fault();`);
+  try {
+    assert.equal((await problemOf(send(story, key, request))).status, 503);
+    const before = server.stderr.length;
+    assert.deepEqual(await refusal(close(story, key, request)), [503, "challenge_store_unavailable"]);
+    assert.match(server.stderr.slice(before), /the store is unavailable.*40001|40001.*the store is unavailable/);
+    assert.deepEqual(await refusal(outcome(story, key)), [404, "resource_unavailable"]);
+  } finally {
+    await queryStoryOSPostgres(`DROP TRIGGER test_settle_fault ON storyos.domain_receipts;
+      DROP FUNCTION storyos.test_settle_fault();`);
+  }
+  assert.equal((await close(story, key, request)).outcome_kind, "committed");
 });
 
 test("a save and a close at the rate limit get the refusal of a Challenge request, and a known key goes on", async () => {
@@ -138,15 +164,15 @@ test("a save and a close at the rate limit get the refusal of a Challenge reques
     ON CONFLICT (owner_user_id, project_id, client_session_generation, policy_revision, window_started_at)
       DO UPDATE SET issued_count = 120`);
   const newKey = story.key();
-  for (const refused of [send(story, newKey, save("第二。")), close(story, newKey, save("第二。"))]) {
-    const error = requireStoryOSProtocolError(await refused.catch((reason: unknown) => reason));
+  for (const refused of [send, close]) {
+    const error = requireStoryOSProtocolError(
+      await refused(story, newKey, save("第二。")).catch((reason: unknown) => reason));
     assert.deepEqual([error.status, problemCode(error)], [429, "challenge_rate_limited"]);
     assert.match(String(error.retryAfterSeconds), /^(?:[1-9]|[1-5][0-9]|60)$/);
   }
   assert.deepEqual(await refusal(outcome(story, newKey)), [404, "resource_unavailable"]);
   const { issued } = await rows(story, lostKey);
-  assert.deepEqual(await close(story, lostKey, lost),
-    { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" });
+  assert.deepEqual(await close(story, lostKey, lost), CLOSED);
   assert.equal((await rows(story, lostKey)).issued, issued);
   assert.equal((await send(story, knownKey, known)).effect.kind, "authoritative_applied");
 });

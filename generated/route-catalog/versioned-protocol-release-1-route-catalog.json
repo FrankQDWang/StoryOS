@@ -3597,7 +3597,7 @@
       "idempotency": "none",
       "kind": "query",
       "method": "GET",
-      "notes": "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key plus the original challenge nonce only as a protected header, never as a URL or response value. A command with no Command Challenge request has no nonce in the client, so the Query takes no header and compares only the Client Session binding (ADR 0160). Committed reuses the exact Receipt-backed response-v2 settlement; Rejected requires an expired unconsumed challenge under the arbiter locks; RequiresReconfirmation is the terminal no-Receipt settlement for an expired, binding-changed, or unrecoverable open Admission; StillUnknown grants no retry or success and is not the durable Admission outcome_unknown condition. The route is not applyAuthorEdit.settlement_query and creates no Admission, Command, idempotency record, or nonce. When the Query observes a clean open Admission, the Server may complete the already-admitted direct_editor_action or append RequiresReconfirmation.",
+      "notes": "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key. After a Command Challenge request it also uses the original challenge nonce, only as a protected header, never as a URL or response value. A command with no Command Challenge request has no nonce in the client, so the Query takes no header and compares only the Client Session binding (ADR 0160). Committed reuses the exact Receipt-backed response-v2 settlement; Rejected requires an expired unconsumed challenge under the arbiter locks; RequiresReconfirmation is the terminal no-Receipt settlement for an expired, binding-changed, or unrecoverable open Admission; StillUnknown grants no success and is not the durable Admission outcome_unknown condition: ChallengeIssued permits the same command again with the same key, and AdmissionCommitted permits only another Query. The route is not applyAuthorEdit.settlement_query and creates no Admission, Command, idempotency record, or nonce. When the Query observes a clean open Admission, the Server may complete the already-admitted direct_editor_action or append RequiresReconfirmation.",
       "operation_id": "getApplyAuthorEditOutcome",
       "path": "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}",
       "preconditions": [
@@ -3605,13 +3605,14 @@
         "sensitive_safe_read_origin",
         "protected_client_session_binding",
         "idempotency_key",
-        "project_command_challenge_proof",
+        "project_command_challenge_proof_of_a_requested_challenge",
         "receipt_first_settlement_validation"
       ],
       "query_proof": {
         "cache_control": "no-store",
         "consumption": "none",
         "header": "X-StoryOS-Anti-Forgery",
+        "header_presence": "only_after_a_challenge_request",
         "identity": "apply_author_edit_idempotency_key",
         "response": "forbidden",
         "source": "original_project_command_challenge_nonce",
@@ -3667,7 +3668,7 @@
       "idempotency": "path_key_and_challenge",
       "kind": "challenge",
       "method": "POST",
-      "notes": "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0160). An unused key gets an expired Command Challenge, so a later arrival of the command is refused and the outcome is Rejected. A used key does not change. The response is the current outcome of getApplyAuthorEditOutcome. The close of a new key counts in the rate window. Creates no Admission or Receipt of its own.",
+      "notes": "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0160). An unused key gets an expired Command Challenge, so a later arrival of the command is refused and the outcome is Rejected. A used key does not change. The response is the current outcome of getApplyAuthorEditOutcome. For a command with no Admission, only Rejected proves that it can never apply; a Problem response or no response proves nothing. The close of a new key counts in the rate window. Creates no Admission or Receipt of its own.",
       "operation_id": "closeAuthorEditKey",
       "path": "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close",
       "preconditions": [

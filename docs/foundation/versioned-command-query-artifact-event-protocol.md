@@ -406,8 +406,9 @@ that command kind.
 Every state-changing request:
 
 - uses a non-safe HTTP method and a non-simple JSON content type;
-- carries `Idempotency-Key` and `X-StoryOS-Anti-Forgery` headers; only
-  `applyAuthorEdit` can omit the second one (ADR 0160);
+- carries `Idempotency-Key` and `X-StoryOS-Anti-Forgery` headers. Two requests
+  are exceptions (ADR 0160): `applyAuthorEdit` can omit the second one, and
+  `closeAuthorEditKey` has its key in the path and carries neither of them;
 - has a closed command schema and canonical command digest;
 - consumes one unguessable anti-forgery nonce bound server-side to the current
   Client Session Binding generation, Project Scope, method, route template,
@@ -436,7 +437,7 @@ start another admission. Another method, target, body, scope, command kind, key,
 or record conflicts. A cookie or nonce is one validated input to the Server-created
 Author Command Admission.
 
-The sole protected exception is `getApplyAuthorEditOutcome`:
+One protected Query names a command attempt by its key, `getApplyAuthorEditOutcome`:
 
 ```text
 GET /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}
@@ -449,10 +450,10 @@ header (ADR 0160). The Server then matches each stored binding except the nonce.
 This exact named Query is available when the first `applyAuthorEdit`
 acknowledgement is absent and the client does not know the Server-assigned
 `CommandId`. The idempotency key is the durable command-attempt identity. The
-original nonce is proof for that identity, not reusable command authority. The
-Server derives Scope and the current Client Session, hashes the nonce, and
-matches every stored challenge binding for the one fixed method, route, schema,
-command kind, digest, key, session generation, and contract revisions. A
+original nonce, when the client has one, is proof for that identity, not reusable
+command authority. The Server derives Scope and the current Client Session,
+hashes a nonce that is present, and matches every other stored challenge binding
+for the one fixed method, route, schema, command kind, digest, key, session generation, and contract revisions. A
 committed result also passes the existing Receipt-first settlement validation.
 The Query does not consume the nonce or create a new Admission, Command,
 idempotency record, or nonce. When it observes one clean open Admission, the
@@ -473,9 +474,10 @@ expired, unconsumed, and pending, with no Admission or Receipt.
 expired, binding-changed, or unrecoverable open Admission.
 `StillUnknown.ChallengeIssued` preserves an unexpired challenge that may still
 be consumed. `StillUnknown.AdmissionCommitted` is returned only when storage
-cannot yet prove Receipt presence or absence. Neither unknown branch permits
-client POST retry or invented success. `StillUnknown` is a read
-observation, not the durable Admission `outcome_unknown` condition. The Web
+cannot yet prove Receipt presence or absence. `ChallengeIssued` permits the same
+command again with the same key, which has one effect. `AdmissionCommitted`
+permits only another Query. Neither branch permits invented success.
+`StillUnknown` is a read observation, not the durable Admission `outcome_unknown` condition. The Web
 Editor Session contract owns when a Local Edit Journal group calls this Query
 and how it records the result.
 
@@ -490,10 +492,12 @@ CloseAuthorEditKeyRequest {
 }
 ```
 
-An unused challenge of the key expires at once, and a key with no challenge gets
-one that is expired. A consumed challenge does not change. The response has the
-same closed outcome union, read after the close. A different digest or Client
-Session conflicts and closes nothing.
+An unused challenge of the key gets an end in the past, and a key with no
+challenge gets one that is expired. A consumed challenge does not change. The
+response has the same closed outcome union, read after the close. For a command
+with no Admission, only `Rejected` proves that it can never apply. A different digest or Client Session conflicts and
+closes nothing. A Problem response (`404`, `409`, `429`, or `503`) or no response
+proves nothing.
 
 ### 5.3 Reads and SSE
 

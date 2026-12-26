@@ -272,28 +272,50 @@ fn challenge_headers<'a>(
 ) -> Result<(&'a str, &'a str, &'a [u8]), ApiError> {
     let idempotency_key = exact_header(headers, "idempotency-key")?;
     let nonce = match anti_forgery {
-        AntiForgery::Required => {
-            let nonce = exact_header(headers, "x-storyos-anti-forgery")?;
-            if nonce.len() != 64
-                || !nonce
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-            {
-                return Err(invalid_request());
-            }
-            nonce
-        }
+        AntiForgery::Required => exact_nonce(headers)?,
         AntiForgery::Absent => "",
     };
     if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
     }
-    let secret = state
+    Ok((idempotency_key, nonce, challenge_secret(state)?))
+}
+
+/// The nonce of the anti-forgery header.
+pub(super) fn exact_nonce(headers: &HeaderMap) -> Result<&str, ApiError> {
+    let nonce = exact_header(headers, "x-storyos-anti-forgery")?;
+    if nonce.len() != 64
+        || !nonce
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    {
+        return Err(invalid_request());
+    }
+    Ok(nonce)
+}
+
+fn challenge_secret(state: &ServerState) -> Result<&[u8], ApiError> {
+    state
         .config
         .challenge_secret()
         .filter(|secret| secret.len() >= 32)
-        .ok_or_else(challenge_store_unavailable)?;
-    Ok((idempotency_key, nonce, secret))
+        .ok_or_else(challenge_store_unavailable)
+}
+
+/// The Command Challenge secret, and the Client Session binding of the request.
+pub(super) fn client_binding<'a>(
+    state: &'a ServerState,
+    headers: &HeaderMap,
+) -> Result<(&'a [u8], EditorClientBinding), ApiError> {
+    let (session_handle, session) = bound_session(state, headers)?;
+    let secret = challenge_secret(state)?;
+    let binding = EditorClientBinding {
+        binding_ref: session_binding_ref(secret, session_handle),
+        session_generation: session.session_generation,
+        client_contract_revision: session.client_contract_revision,
+        security_policy_revision: session.security_policy_revision,
+    };
+    Ok((secret, binding))
 }
 
 /// Binds one parsed project command body to its Command Challenge.
