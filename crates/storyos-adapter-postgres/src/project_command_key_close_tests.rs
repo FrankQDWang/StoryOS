@@ -89,6 +89,21 @@ impl Tab {
         (row.get(/*idx*/ 0), row.get(/*idx*/ 1), row.get(/*idx*/ 2))
     }
 
+    /// Issues the Challenge of `save`, and locks its row until the COMMIT of `admin`.
+    async fn hold_challenge(&self, save: &Save) {
+        issue_project_command_challenge(&self.store, &save.issue)
+            .await
+            .unwrap();
+        self.admin
+            .batch_execute(&format!(
+                "BEGIN; SELECT 1 FROM storyos.project_command_challenges
+                  WHERE idempotency_key = '{}' FOR UPDATE",
+                save.issue.binding.idempotency_key
+            ))
+            .await
+            .unwrap();
+    }
+
     /// The statements of this Project that wait for a lock, when they are `count`.
     async fn wait_for_blocked(&self, count: i64) {
         tokio::time::timeout(Duration::from_secs(10), async {
@@ -227,6 +242,65 @@ async fn a_close_waits_for_the_save_that_uses_the_key_and_another_tab_does_not_w
     ));
 }
 
+/// The lock on the Challenge row holds the save, and then the close after its issue. So the save
+/// applies between the two steps of the close, and the start order is the opposite of the next test.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_that_applies_between_the_two_steps_of_a_close_stays_applied() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let tab = Tab::open(/*base*/ 0x4c40).await;
+    let save = tab.save("4c50", "4c51").await;
+    tab.hold_challenge(&save).await;
+
+    let saved = save.send(&tab.store);
+    tab.wait_for_blocked(/*count*/ 1).await;
+    let closed = save.close(&tab.store);
+    tab.wait_for_blocked(/*count*/ 2).await;
+    tab.admin.batch_execute("COMMIT").await.unwrap();
+
+    saved.await.unwrap().unwrap();
+    closed.await.unwrap().unwrap();
+    assert_eq!(tab.rows(&save).await.2, 1);
+    assert!(matches!(
+        save.outcome(&tab.store).await,
+        ApplyAuthorEditOutcome::Committed(_)
+    ));
+}
+
+/// The end of its connection stops the close after its issue, as a stop of the Server does.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_close_that_stops_between_its_two_steps_leaves_a_key_that_the_next_close_ends() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let tab = Tab::open(/*base*/ 0x4c70).await;
+    let save = tab.save("4c80", "4c81").await;
+    tab.hold_challenge(&save).await;
+    let before = tab.rows(&save).await;
+
+    let stopped = save.close(&tab.store);
+    tab.wait_for_blocked(/*count*/ 1).await;
+    tab.admin
+        .batch_execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_catalog.pg_locks WHERE NOT granted",
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        stopped.await.unwrap(),
+        Err(ProjectCommandChallengeError::Unavailable(_))
+    ));
+    tab.admin.batch_execute("COMMIT").await.unwrap();
+    assert_eq!(tab.rows(&save).await, before);
+    assert!(matches!(
+        save.outcome(&tab.store).await,
+        ApplyAuthorEditOutcome::StillUnknown { .. }
+    ));
+
+    save.close(&tab.store).await.unwrap().unwrap();
+    assert_eq!(tab.rows(&save).await, (before.0, false, 0));
+    assert_eq!(save.outcome(&tab.store).await, CLOSED);
+}
+
 /// The lock on the Challenge row holds the close, and then the save, which has its snapshot.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -234,17 +308,7 @@ async fn a_save_that_waits_for_the_close_of_its_key_writes_nothing() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let tab = Tab::open(/*base*/ 0x2bf0).await;
     let save = tab.save("2c00", "2c01").await;
-    issue_project_command_challenge(&tab.store, &save.issue)
-        .await
-        .unwrap();
-    tab.admin
-        .batch_execute(&format!(
-            "BEGIN; SELECT 1 FROM storyos.project_command_challenges
-              WHERE idempotency_key = '{}' FOR UPDATE",
-            save.issue.binding.idempotency_key
-        ))
-        .await
-        .unwrap();
+    tab.hold_challenge(&save).await;
 
     let closed = save.close(&tab.store);
     tab.wait_for_blocked(/*count*/ 1).await;
@@ -253,10 +317,9 @@ async fn a_save_that_waits_for_the_close_of_its_key_writes_nothing() {
     tab.admin.batch_execute("COMMIT").await.unwrap();
 
     closed.await.unwrap().unwrap();
-    assert!(matches!(
-        saved.await.unwrap(),
-        Err(AuthorEditError::Unavailable(_))
-    ));
+    // A serialization failure, and not a deadlock (40P01).
+    let refused = saved.await.unwrap().unwrap_err();
+    assert!(format!("{refused:?}").contains("40001"), "{refused:?}");
     assert!(matches!(
         save.send(&tab.store).await.unwrap(),
         Err(AuthorEditError::InvalidChallenge)

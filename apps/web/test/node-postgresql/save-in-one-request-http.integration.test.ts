@@ -126,6 +126,8 @@ test("a save and a close at the rate limit get the refusal of a Challenge reques
   const { story, save } = await writer("Full Window Novel");
   const known = save("第一。");
   const { key: knownKey } = await story.challenge("applyAuthorEdit", { request: known });
+  const lost = save("迟到。");
+  const { key: lostKey } = await story.challenge("applyAuthorEdit", { request: lost });
   // The present window and the next one, so that a new minute does not open the limit.
   await queryStoryOSPostgres(`INSERT INTO storyos.project_command_challenge_rate_windows AS windows
       (owner_user_id, project_id, client_session_generation, policy_revision, window_started_at, issued_count)
@@ -142,6 +144,10 @@ test("a save and a close at the rate limit get the refusal of a Challenge reques
     assert.match(String(error.retryAfterSeconds), /^(?:[1-9]|[1-5][0-9]|60)$/);
   }
   assert.deepEqual(await refusal(outcome(story, newKey)), [404, "resource_unavailable"]);
+  const { issued } = await rows(story, lostKey);
+  assert.deepEqual(await close(story, lostKey, lost),
+    { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" });
+  assert.equal((await rows(story, lostKey)).issued, issued);
   assert.equal((await send(story, knownKey, known)).effect.kind, "authoritative_applied");
 });
 
