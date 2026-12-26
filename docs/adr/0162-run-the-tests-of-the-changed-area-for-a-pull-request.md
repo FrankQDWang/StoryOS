@@ -13,7 +13,7 @@ Each pull request ran each test of `make check`: 902 s on 2026-12-26, with the C
 
 ## Why the tests are split by kind
 
-The page root imports almost each module, and 103 of 189 browser-source files open the whole page. So the module graph alone selects almost all browser tests for each change of the page. Seconds are the sum of the test times:
+The page root imports almost each module. On 2026-12-26, 103 browser-source files with 1,225 s of tests opened the whole page, and the 86 focused files had 181 s. So the module graph alone selects almost all browser tests for each change of the page. Seconds are the sum of the test times in the reports of `target/check/`, and `scripts/web-test-graph.mjs` prints the graph:
 
 | Pull request | All browser-source files | The module graph alone | Focused | Changed test files |
 |---|---|---|---|---|
