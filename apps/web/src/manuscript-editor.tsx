@@ -395,8 +395,11 @@ export function ManuscriptEditor({
         if (!current.view.composing && !composingRef.current) observedBlocksRef.current = nextBlocks;
         return;
       }
-      // A composition gives its text at its end.
-      if (!composingRef.current) endUndoOfInput(mark);
+      if (composingRef.current) {
+        // A composition gives its text at its end, and a cancelled one gives none. Until then the Undo waits.
+        const runs = heldPresses()?.runs;
+        if (writingRef.current?.abandonUndo(mark) === true) heldPresses()?.startAgain(runs);
+      } else endUndoOfInput(mark);
       const candidate = capturedCandidateEditFromTransaction(transaction);
       if (candidate !== undefined) {
         const { proposal, priorText, from, to, text, resultingBody } = candidate;

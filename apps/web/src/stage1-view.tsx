@@ -724,7 +724,9 @@ function ProjectEditorView({
   useEffect(() => {
     // A change of only the Undo state or the candidates does not touch the save state or the failure (ADR 0123).
     let shown: { projection: PendingEditProjection; local: boolean } | undefined;
-    let undoing = false;
+    // A held press can start its Undo in an effect of the editor, before this one.
+    let undoing = writing?.snapshot().undoing === true;
+    if (undoing) endUndoSentence();
     let stops = false;
     const take = (paint: (show: () => void) => void) => {
       if (writing === undefined) return;

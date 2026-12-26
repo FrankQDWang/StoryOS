@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
@@ -162,10 +163,18 @@ it.each([
   { name: "an Accept", held: ACCEPT, input: CANDIDATE, opened: "Chapter A",
     prepare: suggestAndApply,
     start: clickAccept },
-  // Input abandons the Undo before its command, so the Undo no longer shows, and the save of the input goes.
+  // Input abandons the Undo of a rename before its command, so the Undo no longer shows, and the save of the input goes.
   { name: "an Author Undo that input abandons", held: CHALLENGE, input: "Base!", opened: "Chapter A",
-    prepare: (server: Server) => { server.undo = true; server.acceptEdits = true; },
+    prepare: (server: Server) => { server.undoEdits = true; server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
+      await userEvent.click(document.querySelector(`[data-chapter-menu="${CHAPTER_B}"]`)!);
+      await userEvent.click(document.querySelector('[data-menu-row="rename"]')!);
+      await userEvent.keyboard("{End}!{Enter}");
+      await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+      workspace.server.release(CHALLENGE);
+      await expect.poll(() => [workspace.button(CHAPTER_B).textContent, document.querySelector("[aria-busy]")])
+        .toEqual(["Chapter B!", null]);
+      workspace.server.hold(CHALLENGE);
       focusManuscriptEnd(workspace.editor(), window);
       await applyTrustedInput({ operation: "undo_latest_author_action" });
       await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);

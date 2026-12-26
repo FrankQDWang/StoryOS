@@ -289,7 +289,8 @@ it("keeps the earlier editor during an Author Undo, so a switch that does not re
 
   workspace.button(CHAPTER_B).click();
 
-  await expect.poll(workspace.shown).toEqual({ title: "Chapter A", body: "Base", editable: true,
+  // The editor takes no input until the Undo of an old change ends.
+  await expect.poll(workspace.shown).toEqual({ title: "Chapter A", body: "Base", editable: false,
     alert: "无法打开这一章：快照已过期。" });
   const connected = editor.isConnected;
   const before = workspace.server.requests.length;
