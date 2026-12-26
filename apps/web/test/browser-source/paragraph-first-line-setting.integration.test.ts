@@ -557,6 +557,8 @@ it.each([{ refused: false, projectReads: 1 }, { refused: true, projectReads: 2 }
     await workspace.typeAtEnd("!");
     await expect.poll(workspace.saveState).toBe("saved");
     await expect.poll(reads).toBe(before + 1);
+    // The page shows the answer of the read some time after the request.
+    if (!refused) await expect.poll(() => shown().manuscript).toBe("flush");
     const afterFirstRead = shown().manuscript;
     if (refused) {
       workspace.server.refuse.delete(`GET ${P}`);

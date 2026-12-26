@@ -31,7 +31,7 @@ scripts/dev-postgres.sh run cargo test -p storyos-adapter-postgres --test projec
 scripts/dev-postgres.sh run pnpm --dir apps/web exec vitest run --project node-postgresql test/node-postgresql/update-project-http.integration.test.ts
 ```
 
-Each `run` uses a new fixture and removes its database when the child exits. Run `verify-project-scope.sh` through `make check-full` only. It owns the input oracles and the file order.
+Each `run` uses a new fixture and removes its database when the child exits. Run the `activation` and `provider` parts of `verify-project-scope.sh` through `make check-full` only. That script owns the input oracles and the file order.
 
 ## Test IDs
 
