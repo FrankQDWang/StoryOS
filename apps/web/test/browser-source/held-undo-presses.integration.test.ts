@@ -307,6 +307,24 @@ it("does a press while the page opens a later text of another tab", async () => 
   await rests(workspace, { text: `${OLD}~` });
 });
 
+it("does a press whose first read waits when the page finds a later text of another tab", async () => {
+  const workspace = await renamed();
+  const { server } = workspace;
+  const read = `GET ${P}/chapters/${CHAPTER}`;
+  server.hold(read);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await held(workspace, read);
+  server.editElsewhere(CHAPTER);
+  server.hold(SESSION_READ);
+  await undo();
+  await held(workspace, SESSION_READ);
+  server.release(read);
+  await expect.poll(() => count(workspace, SESSION_READ)).toBeGreaterThan(1);
+  server.release(SESSION_READ);
+  await expect.poll(() => body(workspace)).toBe(`${OLD}x~`);
+  await rests(workspace, { text: `${OLD}x~`, undos: 1 });
+});
+
 it("does a press during the first checks of a Chapter that opened", async () => {
   // The page knows the Proposal from its Run, so the editor waits for its read.
   const workspace = await typed(fromRun);

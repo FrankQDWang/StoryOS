@@ -3,12 +3,12 @@ import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
-import { AuthorUndoUnavailableError, createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import { AuthorUndoUnavailableError, AuthorUndoUnchangedError, createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import type { EditorReadyState, PendingEditProjection } from "../../src/editor-types.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
-import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
+import { holdJournalStore, openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import {
   CHAPTER,
   PROJECT,
@@ -117,6 +117,8 @@ async function openUndoEditor() {
     leaves, ends, abandonUndo: () => { writing.abandonUndo(); },
     gates, responses, sessionReads: () => sessionReads, refusedUndos, lostUndos, surface, timers, projections, failures, undoKeys,
     pressUndo() { void writing.undo(); },
+    controller: () => writing,
+    holdJournal: () => holdJournalStore(test.workspace.database.name, "intents"),
     // A new Editor Session workspace closes the controller of the earlier one, and that abandons its Undo.
     async replaceWorkspace() {
       writing.close();
@@ -136,9 +138,10 @@ async function openUndoEditor() {
     },
     waitForRetryTimer: () => expect.poll(() => timers.some((timer) => timer.timeout === 7_000)).toBe(true),
     retryTimers: () => timers.filter((timer) => timer.timeout === 7_000),
-    // A Journal transaction created now completes after a base install that started before it.
+    // A write transaction completes after each read and each base install that started before it.
     journalSettled: () => new Promise<void>((resolve) => {
-      test.workspace.database.transaction(["metadata"], "readonly").oncomplete = () => resolve();
+      const { database } = test.workspace;
+      database.transaction([...database.objectStoreNames], "readwrite").oncomplete = () => resolve();
     }),
     unmount: async () => { unmounted = true; await act(async () => { root.unmount(); }); },
     // The workspace view closes the controller when its Editor Session ends.
@@ -228,8 +231,10 @@ it("keeps 保存中 when a composition ends the rate limit wait of an Author Und
   try {
     undo.pressUndo();
     await undo.waitForRetryTimer();
+    const journal = await undo.holdJournal();
     await undo.startComposition();
     await drain();
+    await journal.release();
     await undo.journalSettled();
     await drain();
     expect([undo.projections.at(-1)?.save_state, undo.undoKeys.length, undo.failures]).toEqual(["saving", 1, []]);
@@ -258,6 +263,70 @@ it("starts the pauses of a lost Author Undo again when the network comes back du
     await undo.runTimer(250);
     await expect.poll(() => undo.projections.at(-1)?.save_state).toBe("saved");
     expect([undo.undoKeys.length, new Set(undo.undoKeys).size, undo.failures]).toEqual([5, 1, []]);
+  } finally {
+    await undo.close();
+  }
+});
+
+it.each(["a lost request", "a rate limit after a lost request"])("starts no pause after the close of the editor part at %s", async (end) => {
+  const undo = await openUndoEditor();
+  try {
+    undo.refusedUndos.clear();
+    undo.lostUndos.add(1);
+    if (end === "a lost request") undo.lostUndos.add(2);
+    else undo.refusedUndos.add(2);
+    const second = gate();
+    undo.undoGates.set(2, second);
+    undo.pressUndo();
+    await undo.runTimer(250);
+    await expect.poll(() => undo.undoKeys.length).toBe(2);
+    undo.closeController();
+    second.open();
+    await drain();
+    await drain();
+    expect([undo.timers.filter(({ cleared }) => !cleared), undo.undoKeys.length, undo.failures]).toEqual([[], 2, []]);
+  } finally {
+    await undo.close();
+  }
+});
+
+it("keeps the run of the second Author Undo when the first one, which input ended, gets its read", async () => {
+  const undo = await openUndoEditor();
+  try {
+    undo.refusedUndos.clear();
+    undo.gates.firstRead = gate();
+    undo.gates.undoResponse = gate();
+    undo.pressUndo();
+    await expect.poll(undo.sessionReads).toBe(1);
+    undo.abandonUndo();
+    undo.pressUndo();
+    await expect.poll(() => undo.undoKeys.length).toBe(1);
+    undo.gates.firstRead.open();
+    await drain();
+    await drain();
+    let idle = false;
+    void undo.controller().whenIdle().then(() => { idle = true; });
+    await drain();
+    expect([idle, undo.controller().undoInProgress()]).toEqual([false, true]);
+    undo.gates.undoResponse.open();
+    await expect.poll(() => [idle, undo.controller().undoInProgress()]).toEqual([true, false]);
+  } finally {
+    await undo.close();
+  }
+});
+
+it("keeps the stop of a composition whose text the page cannot take", async () => {
+  const undo = await openUndoEditor();
+  try {
+    const controller = undo.controller();
+    controller.setComposing(true);
+    controller.showSaving();
+    controller.setComposing(false);
+    controller.fail(new Error("Manuscript replacement is not a supported Block edit"));
+    await drain();
+    await undo.journalSettled();
+    await drain();
+    expect([controller.snapshot().local, undo.failures.length]).toEqual([true, 1]);
   } finally {
     await undo.close();
   }
@@ -343,6 +412,20 @@ it("starts no Retry-After wait for an abandoned Author Undo and accepts the next
       .toEqual({ retryTimers: 0, failures: [], saving: 0 });
     undo.pressUndo();
     await expect.poll(() => undo.undoKeys.length).toBe(2);
+  } finally {
+    await undo.close();
+  }
+});
+
+it("says that an Author Undo changed nothing when its rate limit comes after new input", async () => {
+  const undo = await openUndoEditor();
+  try {
+    undo.gates.firstAnswer = gate();
+    undo.pressUndo();
+    await expect.poll(() => undo.undoKeys.length).toBe(1);
+    undo.abandonUndo();
+    await undo.releaseFirstAnswer();
+    expect([undo.failures.map((error) => error instanceof AuthorUndoUnchangedError), undo.retryTimers()]).toEqual([[true], []]);
   } finally {
     await undo.close();
   }

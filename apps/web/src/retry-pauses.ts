@@ -9,7 +9,7 @@ export interface RetryPauses {
   restart(): void;
   /** Ends the pause that runs. */
   end(): void;
-  /** Ends the pause that runs, and no longer listens for the network. */
+  /** Ends the pause that runs and each later one, and no longer listens for the network. */
   close(): void;
 }
 
@@ -18,6 +18,7 @@ export function createRetryPauses({
   clearTimeoutImpl = (timer) => { globalThis.clearTimeout(timer); },
 }: ChallengeAdmissionTimers = {}): RetryPauses {
   let pause = FIRST_RETRY_PAUSE_MS;
+  let closed = false;
   let running: { readonly answered: boolean; readonly end: () => void } | undefined;
   const restart = () => { pause = FIRST_RETRY_PAUSE_MS; };
   const end = () => { running?.end(); };
@@ -28,6 +29,7 @@ export function createRetryPauses({
   globalThis.addEventListener("online", online);
   return {
     async wait(retryAfterSeconds) {
+      if (closed) return;
       const answered = retryAfterSeconds !== undefined;
       const length = answered ? retryAfterSeconds * 1000 : pause;
       pause = answered ? FIRST_RETRY_PAUSE_MS : longerPause(pause);
@@ -43,6 +45,7 @@ export function createRetryPauses({
     restart,
     end,
     close() {
+      closed = true;
       globalThis.removeEventListener("online", online);
       end();
     },
