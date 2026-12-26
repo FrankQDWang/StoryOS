@@ -788,9 +788,10 @@ async fn the_outcome_query_gives_the_receipt_of_each_author_edit() {
     }
 }
 
+/// The outcome Query does not read the stored request, so only the repeat finds a change of it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_query_fails_on_a_changed_command_payload_or_a_corrupt_commit() {
+async fn a_repeat_finds_a_changed_stored_request_and_the_outcome_query_a_corrupt_commit() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
@@ -815,12 +816,24 @@ async fn the_outcome_query_fails_on_a_changed_command_payload_or_a_corrupt_commi
             &damage.replace("{receipt}", &command.ids.receipt_id),
         )
         .await;
-        observed.push(matches!(
-            outcome(&store, &command).await,
-            Err(ProjectCommandError::Unavailable(_))
-        ));
+        observed.push([
+            outcome(&store, &command).await.err(),
+            store.apply_author_edit(&exact_retry(&command)).await.err(),
+        ]);
     }
-    assert_eq!(observed, [true; 2]);
+    assert!(
+        matches!(
+            observed.as_slice(),
+            [
+                [None, Some(ProjectCommandError::BindingConflict)],
+                [
+                    Some(ProjectCommandError::Unavailable(_)),
+                    Some(ProjectCommandError::Unavailable(_))
+                ],
+            ]
+        ),
+        "{observed:?}"
+    );
 }
 
 /// A versioned edit of the Block that an open Block Proposal reserves conflicts and changes
