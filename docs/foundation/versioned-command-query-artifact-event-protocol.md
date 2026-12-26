@@ -370,7 +370,8 @@ outcome Query header defined below, never a URL or log. The
 client performs this automatically; it is not an author setting or
 confirmation step.
 
-An `applyAuthorEdit` request can omit the `X-StoryOS-Anti-Forgery` header
+An `applyAuthorEdit` or `undoLatestAuthorAction` request can omit the
+`X-StoryOS-Anti-Forgery` header
 ([ADR 0160](../adr/0160-send-a-save-in-one-request.md)). The Server then issues
 the challenge of the exact request to itself, in its own earlier transaction and
 with the same admission rate, and consumes it in the same request. Exact Host,
@@ -406,9 +407,9 @@ that command kind.
 Every state-changing request:
 
 - uses a non-safe HTTP method and a non-simple JSON content type;
-- carries `Idempotency-Key` and `X-StoryOS-Anti-Forgery` headers. Two requests
-  are exceptions (ADR 0160): `applyAuthorEdit` can omit the second one, and
-  `closeAuthorEditKey` has its key in the path and carries neither of them;
+- carries `Idempotency-Key` and `X-StoryOS-Anti-Forgery` headers. Three requests
+  are exceptions (ADR 0160): `applyAuthorEdit` and `undoLatestAuthorAction` can
+  omit the second one, and `closeAuthorEditKey` has its key in the path and carries neither of them;
 - has a closed command schema and canonical command digest;
 - consumes one unguessable anti-forgery nonce bound server-side to the current
   Client Session Binding generation, Project Scope, method, route template,

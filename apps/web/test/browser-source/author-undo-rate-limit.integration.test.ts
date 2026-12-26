@@ -15,10 +15,7 @@ import {
   createBrowserScenario,
   jsonResponse,
   requestHeaders,
-  requireRequestBody,
 } from "./scenario.ts";
-
-const UNDO_SCHEMA = "storyos.command.undo-latest-author-action.request.v1";
 
 function gate() {
   let open!: () => void;
@@ -30,41 +27,28 @@ async function openUndoEditor() {
   const test = await openJournalAppendTestWorkspace();
   test.workspace.session.author_undo_frontier_sequence = "1";
   const scenario = createBrowserScenario();
-  const firstChallenge = gate();
+  const firstRead = gate();
+  const firstAnswer = gate();
   const undoResponse = gate();
-  firstChallenge.open();
+  firstRead.open();
+  firstAnswer.open();
   undoResponse.open();
   const sessionRefreshRead = gate();
-  const firstChallengeRead = gate();
-  const refusedChallenges = new Set([1]);
-  const gates = { firstChallenge, undoResponse };
+  const firstAnswerRead = gate();
+  const refusedUndos = new Set([1]);
+  const lostUndos = new Set<number>();
+  const gates = { firstRead, firstAnswer, undoResponse };
   const responses: { undo: unknown } = { undo: { ...undoFixture, project: { ...undoFixture.project,
     open: { kind: "current_chapter", current_chapter_id: CHAPTER } } } };
   let sessionReads = 0;
-  const undoChallengeKeys: string[] = [];
   const undoKeys: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) {
-      const request = requireRequestBody(init);
-      // Author Edits after an abandoned Undo stay in flight; these tests observe only Undo.
-      if (request.command_schema !== UNDO_SCHEMA) return new Promise<Response>(() => {});
-      undoChallengeKeys.push(String(request.idempotency_key));
-      const attempt = undoChallengeKeys.length;
-      if (attempt === 1) await gates.firstChallenge.opened;
-      const response = refusedChallenges.has(attempt)
-        ? new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
-          code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
-        { status: 429, headers: { "content-type": "application/json", "retry-after": "7" } })
-        : jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-10-03T08:05:00.000Z",
-          limit_profile_revision: "storyos.foundation.absolute.v1" });
-      if (attempt !== 1) return response;
-      const text = response.text.bind(response);
-      response.text = async () => { const body = await text(); firstChallengeRead.open(); return body; };
-      return response;
-    }
+    // Author Edits after an abandoned Undo stay in flight; these tests observe only Undo.
+    if (path.endsWith("/manuscript/author-edits")) return new Promise<Response>(() => {});
     if (path.endsWith(`/editor-sessions/${SESSION}`)) {
       sessionReads += 1;
+      if (sessionReads === 1) await gates.firstRead.opened;
       const response = jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
         author_undo_frontier_sequence: "1" });
       if (sessionReads !== 2) return response;
@@ -74,9 +58,19 @@ async function openUndoEditor() {
       return response;
     }
     if (path.endsWith("/author-actions/undo")) {
-      undoKeys.push(requestHeaders(init).get("idempotency-key") ?? "");
-      await gates.undoResponse.opened;
-      return jsonResponse(responses.undo);
+      const attempt = undoKeys.push(requestHeaders(init).get("idempotency-key") ?? "");
+      if (attempt === 1) await gates.firstAnswer.opened;
+      if (lostUndos.has(attempt)) throw new TypeError("Failed to fetch");
+      if (!refusedUndos.has(attempt)) {
+        await gates.undoResponse.opened;
+        return jsonResponse(responses.undo);
+      }
+      const response = new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
+        code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
+      { status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
+      const text = response.text.bind(response);
+      response.text = async () => { const body = await text(); firstAnswerRead.open(); return body; };
+      return response;
     }
     throw new Error(`unexpected fetch ${init?.method ?? "GET"} ${path}`);
   };
@@ -109,7 +103,7 @@ async function openUndoEditor() {
   let unmounted = false;
   return {
     leaves, ends, abandonUndo: () => { writing.abandonUndo(); },
-    gates, responses, sessionRefreshRead, firstChallengeRead, refusedChallenges, surface, timers, projections, failures, undoChallengeKeys, undoKeys,
+    gates, responses, sessionRefreshRead, refusedUndos, lostUndos, surface, timers, projections, failures, undoKeys,
     pressUndo() { void writing.undo(); },
     // A new Editor Session workspace closes the controller of the earlier one, and that abandons its Undo.
     async replaceWorkspace() {
@@ -124,9 +118,9 @@ async function openUndoEditor() {
       await applyImeComposition({ text: "!", replacementStart: offset, replacementEnd: offset,
         selectionStart: 1, selectionEnd: 1 });
     },
-    // Every continuation after the first Challenge response body is read is a microtask.
-    async releaseFirstChallenge() {
-      await act(async () => { gates.firstChallenge.open(); await firstChallengeRead.opened; await drain(); });
+    // Every continuation after the body of the first answer is read is a microtask.
+    async releaseFirstAnswer() {
+      await act(async () => { gates.firstAnswer.open(); await firstAnswerRead.opened; await drain(); });
     },
     waitForRetryTimer: () => expect.poll(() => timers.some((timer) => timer.timeout === 7_000)).toBe(true),
     retryTimers: () => timers.filter((timer) => timer.timeout === 7_000),
@@ -138,8 +132,7 @@ async function openUndoEditor() {
     // The workspace view closes the controller when its Editor Session ends.
     closeController: () => { writing.close(); },
     async close() {
-      gates.firstChallenge.open();
-      gates.undoResponse.open();
+      for (const { open } of Object.values(gates)) open();
       if (!unmounted) await act(async () => { root.unmount(); });
       writing.close();
       host.remove();
@@ -152,36 +145,34 @@ async function openUndoEditor() {
 // One macrotask lets every continuation of an abandoned Undo run.
 const drain = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
-it("keeps the editor editable and ignores another Undo while an Author Undo waits for Challenge admission, then retries it", async () => {
+it("keeps the editor editable and ignores another Undo while an Author Undo waits for a rate limit, then sends it again", async () => {
   const undo = await openUndoEditor();
   try {
-    undo.gates.firstChallenge = gate();
+    undo.gates.firstAnswer = gate();
     undo.pressUndo();
-    await expect.poll(() => undo.undoChallengeKeys.length).toBe(1);
+    await expect.poll(() => undo.undoKeys.length).toBe(1);
     undo.pressUndo();
-    undo.gates.firstChallenge.open();
+    undo.gates.firstAnswer.open();
     await undo.waitForRetryTimer();
     undo.pressUndo();
     await drain();
     expect({ failures: undo.failures, editable: undo.surface.getAttribute("contenteditable"),
       saveState: undo.projections.at(-1)?.save_state, undoRequests: undo.undoKeys.length,
-      challengeKeys: undo.undoChallengeKeys.length, retryTimers: undo.retryTimers().length })
-      .toEqual({ failures: [], editable: "true", saveState: "saving", undoRequests: 0,
-        challengeKeys: 1, retryTimers: 1 });
+      retryTimers: undo.retryTimers().length })
+      .toEqual({ failures: [], editable: "true", saveState: "saving", undoRequests: 1, retryTimers: 1 });
 
     await act(async () => { undo.retryTimers()[0]!.callback(); });
     await expect.poll(() => undo.projections.at(-1)?.save_state).toBe("saved");
 
-    expect({ failures: undo.failures, challengeKeys: undo.undoChallengeKeys.length,
-      undoKeys: undo.undoKeys, editable: undo.surface.getAttribute("contenteditable") })
-      .toEqual({ failures: [], challengeKeys: 2, undoKeys: [undo.undoChallengeKeys[0]], editable: "true" });
-    expect(undo.undoChallengeKeys[1]).toBe(undo.undoChallengeKeys[0]);
+    const [key] = undo.undoKeys;
+    expect({ failures: undo.failures, undoKeys: undo.undoKeys, editable: undo.surface.getAttribute("contenteditable") })
+      .toEqual({ failures: [], undoKeys: [key, key], editable: "true" });
   } finally {
     await undo.close();
   }
 });
 
-it("shows the saved state again when an Author Undo after a Challenge wait is unavailable", async () => {
+it("shows the saved state again when an Author Undo after a rate limit is unavailable", async () => {
   const undo = await openUndoEditor();
   try {
     undo.responses.undo = { ...undoFixture, effect: { kind: "unavailable", reason: "barrier" },
@@ -201,7 +192,7 @@ it("shows the saved state again when an Author Undo after a Challenge wait is un
   }
 });
 
-it.each(["input", "unmount", "close"] as const)("abandons an Author Undo Challenge wait at the editor %s boundary", async (boundary) => {
+it.each(["input", "unmount", "close"] as const)("ends the rate limit wait of an Author Undo at the editor %s boundary", async (boundary) => {
   const undo = await openUndoEditor();
   try {
     undo.pressUndo();
@@ -211,22 +202,47 @@ it.each(["input", "unmount", "close"] as const)("abandons an Author Undo Challen
     else undo.closeController();
     await drain();
 
-    expect({ cleared: undo.retryTimers()[0]!.cleared, challengeKeys: undo.undoChallengeKeys.length,
-      undoRequests: undo.undoKeys.length, failures: undo.failures })
-      .toEqual({ cleared: true, challengeKeys: 1, undoRequests: 0, failures: [] });
+    expect({ cleared: undo.retryTimers()[0]!.cleared, undoRequests: undo.undoKeys.length, failures: undo.failures })
+      .toEqual({ cleared: true, undoRequests: 1, failures: [] });
   } finally {
     await undo.close();
   }
 });
 
-it("keeps new input when the author types while the retried Author Undo request is in flight", async () => {
+it.each(["input", "close"] as const)("sends a lost Author Undo again after a rate limit, but not after the end of the page: %s", async (boundary) => {
+  const undo = await openUndoEditor();
+  const next = async (timeout: number) => {
+    const waiting = () => undo.timers.filter((timer) => timer.timeout === timeout && !timer.cleared);
+    await expect.poll(() => waiting().length).toBe(1);
+    waiting()[0]!.callback();
+  };
+  try {
+    undo.lostUndos.add(1).add(2);
+    undo.refusedUndos.clear();
+    undo.refusedUndos.add(3);
+    undo.pressUndo();
+    for (const pause of [250, 500]) await next(pause);
+    await undo.waitForRetryTimer();
+    if (boundary === "input") await undo.startComposition();
+    else undo.closeController();
+    await next(7_000);
+    await expect.poll(() => undo.undoKeys.length).toBe(boundary === "input" ? 4 : 3);
+    await drain();
+    expect([new Set(undo.undoKeys).size, undo.failures]).toEqual([1, []]);
+    if (boundary === "input") await applyImeComposition({ operation: "cancel" });
+  } finally {
+    await undo.close();
+  }
+});
+
+it("keeps new input when the author types while the second Author Undo request is in flight", async () => {
   const undo = await openUndoEditor();
   try {
     undo.gates.undoResponse = gate();
     undo.pressUndo();
     await undo.waitForRetryTimer();
     await act(async () => { undo.retryTimers()[0]!.callback(); });
-    await expect.poll(() => undo.undoKeys.length).toBe(1);
+    await expect.poll(() => undo.undoKeys.length).toBe(2);
     focusManuscriptEnd(undo.surface, window);
     await applyTrustedInput({ operation: "insert_text", text: "!" });
     await act(async () => {
@@ -244,15 +260,13 @@ it("keeps new input when the author types while the retried Author Undo request 
   }
 });
 
-it("does not send an abandoned Author Undo when its Challenge request completes after new input", async () => {
+it("does not send an abandoned Author Undo when its first read completes after new input", async () => {
   const undo = await openUndoEditor();
   try {
-    undo.refusedChallenges.clear();
-    undo.gates.firstChallenge = gate();
+    undo.gates.firstRead = gate();
     undo.pressUndo();
-    await expect.poll(() => undo.undoChallengeKeys.length).toBe(1);
     await undo.startComposition();
-    await undo.releaseFirstChallenge();
+    await act(async () => { undo.gates.firstRead.open(); await drain(); await drain(); });
 
     expect({ undoRequests: undo.undoKeys.length, failures: undo.failures })
       .toEqual({ undoRequests: 0, failures: [] });
@@ -265,17 +279,17 @@ it("does not send an abandoned Author Undo when its Challenge request completes 
 it("starts no Retry-After wait for an abandoned Author Undo and accepts the next Ctrl/Cmd+Z at once", async () => {
   const undo = await openUndoEditor();
   try {
-    undo.gates.firstChallenge = gate();
+    undo.gates.firstAnswer = gate();
     undo.pressUndo();
-    await expect.poll(() => undo.undoChallengeKeys.length).toBe(1);
+    await expect.poll(() => undo.undoKeys.length).toBe(1);
     await undo.replaceWorkspace();
-    await undo.releaseFirstChallenge();
+    await undo.releaseFirstAnswer();
 
     expect({ retryTimers: undo.retryTimers().length, failures: undo.failures,
       saving: undo.projections.filter((projection) => projection.save_state === "saving").length })
       .toEqual({ retryTimers: 0, failures: [], saving: 0 });
     undo.pressUndo();
-    await expect.poll(() => undo.undoChallengeKeys.length).toBe(2);
+    await expect.poll(() => undo.undoKeys.length).toBe(2);
   } finally {
     await undo.close();
   }
@@ -285,7 +299,7 @@ it("starts no Retry-After wait for an abandoned Author Undo and accepts the next
 it("gives the end of an Undo that is abandoned after its answer left the Chapter", async () => {
   const undo = await openUndoEditor();
   try {
-    undo.refusedChallenges.clear();
+    undo.refusedUndos.clear();
     // The Undo of a command of the tree has a commit and no Revision.
     const { authoritative_revision: _none, ...effect } = undoFixture.effect;
     undo.responses.undo = { ...undoFixture, effect };

@@ -65,7 +65,7 @@ it("explains a historical Undo Latest Author Action acknowledgement and does not
     expect(methods.filter((entry) => entry.endsWith("/editor-sessions"))).toEqual([
       `POST /api/v1/projects/${PROJECT}/editor-sessions`,
     ]);
-    expect(methods.filter((entry) => entry.includes("anti-forgery-challenges"))).toHaveLength(2);
+    expect(methods.filter((entry) => entry.includes("anti-forgery-challenges"))).toHaveLength(1);
   } finally {
     await closeOpenedChapter(scenario, openDatabases);
   }

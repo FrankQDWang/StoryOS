@@ -414,7 +414,7 @@ Client launch and future cloud sessions without requiring account UX now.
 Every state-changing request must use an exact versioned non-simple command,
 reject absent or disallowed Origin and Host at the Server boundary, and bind
 its anti-forgery/session evidence to the trusted User, Project Scope, method,
-and command digest. For an Author Edit with no challenge request, the Server writes this evidence from the
+and command digest. For an Author Edit or an Author Undo with no challenge request, the Server writes this evidence from the
 request itself, and the exact Host, Origin, cookie, and content type refuse another site ([ADR 0160](../adr/0160-send-a-save-in-one-request.md)). The Server uses separate versioned HMAC-SHA256 domains for the opaque session-binding digest and one-use nonce. The Server secret is the HMAC key and never enters the message, durable record, response, diagnostic, or log. CORS is deny-by-default with an exact first-party origin;
 no wildcard credential policy, URL bearer credential, GET mutation, or
 loopback exception is allowed. Cloud transport requires TLS. Local network

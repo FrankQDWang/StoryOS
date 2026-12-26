@@ -423,12 +423,12 @@ it("takes the card away again when the undo changes nothing", async () => {
     .toEqual([[], "这次没有撤销，请稍后再试。", true, "saved"]);
 });
 
-it("stays stopped and takes the card away when the undo has no known result", async () => {
+it("stops and takes the card away when the page does not know the answer of the undo", async () => {
   const workspace = await start();
   await rejected(workspace);
   workspace.server.hold(UNDO);
   workspace.server.undoEdits = false;
-  workspace.server.routes.set(UNDO, lostAnswer);
+  workspace.server.routes.set(UNDO, () => jsonResponse({ status: "ok" }));
   expect(await frameOfUndo(cards)).toEqual(PART);
   await heldUndo(workspace);
   workspace.server.release(UNDO);

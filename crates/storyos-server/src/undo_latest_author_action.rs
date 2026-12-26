@@ -5,7 +5,8 @@ use storyos_application::{
 use storyos_core::{TransitionOutcome, UndoLatestAuthorActionConflict};
 
 use super::command_admission::{
-    Admitted, BodyValidation, ProjectCommandRoute, TargetValidation, admit, controlled_project,
+    Admitted, AntiForgery, BodyValidation, ProjectCommandRoute, TargetValidation, admit_body,
+    controlled_project, read_body,
 };
 use super::contract_reason::contract_reason;
 use super::*;
@@ -26,12 +27,13 @@ pub(super) async fn undo_latest_author_action(
     Path(project_id): Path<String>,
     request: Request,
 ) -> Result<Json<contracts::UndoLatestAuthorActionResponse>, ApiError> {
-    let admitted = admit(
+    let route = &UNDO_LATEST_AUTHOR_ACTION;
+    let read = read_body(&state, &project_id, &[], request, route).await?;
+    let admitted = admit_body(
         &state,
-        &project_id,
-        &[],
-        request,
-        &UNDO_LATEST_AUTHOR_ACTION,
+        read,
+        route,
+        AntiForgery::IssuedWhenAbsent,
         |body: &contracts::UndoLatestAuthorActionRequest| {
             let input = &body.undo_latest_author_action_input;
             let Some(expected_frontier) = input

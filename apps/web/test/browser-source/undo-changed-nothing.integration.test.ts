@@ -2,18 +2,18 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
-import { createChallengeAdmissionWait } from "../../src/challenge-admission-wait.ts";
 import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { createRetryPauses } from "../../src/retry-pauses.ts";
 import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { ACTIVITY, AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, journalFaults, openWorkspace,
+import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, journalFaults, openWorkspace,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2562: an Author Undo that changed nothing at the Server shows a sentence, and the editor takes input. After an
-// Undo whose result is not known, the editor stays stopped.
+// answer that the page does not know, the editor stays stopped.
 
 useArrivalWorkspace();
 
@@ -71,22 +71,16 @@ async function withLetter(prepare: (server: Server) => void) {
 
 const NOTHING: Record<string, (server: Server) => void> = {
   "a first read with no network": (server) => { server.refuse.add(SESSION_READ); },
-  "a Command Challenge with no network": (server) => { server.refuse.add(CHALLENGE); },
-  "a Command Challenge with no network after a rate limit": (server) => { server.limited = true; },
   "a conflict of the Author Undo Frontier": answers(conflicted("frontier_mismatch")),
   "a refusal of StoryOS": answers(problem(404, "resource_unavailable")),
   "a refused Command Challenge": answers(problem(422, "challenge_invalid")),
   "a conflict at the repeat after a lost answer": answers(lost, conflicted("frontier_mismatch")),
+  "a refused Command Challenge at the repeat after a lost answer": answers(lost, problem(422, "challenge_invalid")),
 };
 it.each(Object.keys(NOTHING))("takes input after an Undo that changed nothing: %s", async (name) => {
   const workspace = await withLetter(NOTHING[name]!);
   const { server } = workspace;
   await press();
-  if (name.endsWith("rate limit")) {
-    await expect.poll(() => workspace.waits.length).toBe(1);
-    server.refuse.add(CHALLENGE);
-    workspace.waits[0]!();
-  }
   await expect.poll(() => page(workspace)).toEqual({ body: "Basex", editable: true, alert: UNCHANGED, save: "saved", footer: "" });
   expect(workspace.failure()).toBe("");
   // The next letter saves, and the sentence goes with it. A reload has the text of the Server.
@@ -145,21 +139,10 @@ it("takes input after an Undo that waits for a save with no known result", async
 });
 
 const STOPS: Record<string, (server: Server) => void> = {
-  "an answer that is lost two times": answers(lost),
-  "a 503": answers(problem(503, "project_store_unavailable")),
-  "a refusal with no problem": answers(proxy(400, "Bad request")),
-  "a refusal with a code that is not of StoryOS": answers(proxy(408, '{"code":"timeout"}')),
   "an answer with no effect": answers(proxy(200, '{"status":"ok"}')),
-  "a lost answer, and then a refusal of StoryOS": answers(lost, problem(404, "resource_unavailable")),
   "an effect that the page does not know": answers(() => jsonResponse({ ...undoFixture, effect: { kind: "later" } })),
-  "an applied Undo with no read after it": (server) => {
-    answers(() => {
-      server.refuse.add(SESSION_READ);
-      return jsonResponse({ ...undoFixture, project: inProject(CHAPTER) });
-    })(server);
-  },
 };
-it.each(Object.keys(STOPS))("stays stopped after an Undo whose result is not known: %s", async (name) => {
+it.each(Object.keys(STOPS))("stops after an answer of an Undo that the page does not know: %s", async (name) => {
   const workspace = await withLetter(STOPS[name]!);
   await press();
   await expect.poll(() => page(workspace)).toEqual({ body: "Basex", editable: false, alert: undefined, save: "needs_attention",
@@ -191,8 +174,7 @@ it("gives no result for an Undo after a save that needs attention, and sends not
     const projection = { ...await rebuildPendingProjection(workspace), save_state: "needs_attention" as const };
     const fetchImpl: typeof fetch = async () => { throw new Error("unexpected request"); };
     expect(await undoOwnedLatestAuthorAction({ workspace, projection, baseUrl: location.origin, fetchImpl,
-      cryptoImpl: crypto, isCurrent: () => true, challengeAdmission: createChallengeAdmissionWait(),
-      onChallengeWait: () => {} })).toBeUndefined();
+      cryptoImpl: crypto, isCurrent: () => true, pauses: createRetryPauses() })).toBeUndefined();
   } finally {
     await close();
   }
@@ -278,10 +260,9 @@ it("catches up at the next save after an Undo that changed nothing, and keeps th
   await userEvent.keyboard("x");
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
   await again(workspace);
-  server.refuse.add(CHALLENGE);
+  answers(problem(404, "resource_unavailable"))(server);
   await press();
   await expect.poll(() => workspace.shown().alert).toBe(UNCHANGED);
-  server.refuse.clear();
   server.editElsewhere(CHAPTER);
   await userEvent.keyboard("y");
   await expect.poll(() => [server.texts[CHAPTER]!.body, page(workspace)]).toEqual(["Basexy",

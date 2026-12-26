@@ -9,13 +9,13 @@ import { archivedTables, createStory, drainLeftoverWork, freshNamespace, id, pro
 } from "../support/http-harness.ts";
 import type { TestStory } from "../support/http-harness.ts";
 import { queryStoryOSPostgres, requireStoryOSProtocolError } from "../support/node-integration.ts";
+import { NOTHING_STORED, fillRateWindow, named, storedCommand } from "../support/stored-command.ts";
 
 // ADR 0160: a save with no anti-forgery header gets its Command Challenge from the Server, and a close ends its key.
 const server = serverForFile();
 afterAll(() => drainLeftoverWork());
 
 const CLOSED = { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" };
-const POLICY = "storyos.project-command-challenge-rate.author-edit.fixed-window.v1";
 
 /** A Project with an Editor Session, and the save of `text` on its first Chapter. */
 async function writer(title: string) {
@@ -48,26 +48,6 @@ const refusal = async (response: Promise<unknown>) => {
   return [status, code];
 };
 
-/** The rows of the save in the store. */
-async function rows(story: TestStory, key: string): Promise<Record<string, unknown>> {
-  const of = (table: string) => `(SELECT json_agg(row_to_json(row)) FROM storyos.${table} AS row
-    WHERE project_id = '${story.projectId}'::uuid AND idempotency_key = '${key}'::uuid)`;
-  return JSON.parse(await queryStoryOSPostgres(`SELECT json_build_object('challenge', ${of("project_command_challenges")},
-    'key', ${of("command_idempotency")}, 'admission', ${of("author_command_admissions")},
-    'issued', (SELECT sum(issued_count) FROM storyos.project_command_challenge_rate_windows
-      WHERE project_id = '${story.projectId}'::uuid AND policy_revision = '${POLICY}'))::text`)) as Record<string, unknown>;
-}
-
-/** The value with each ID as its order of appearance, and with no digest and no time. */
-function named(value: unknown): unknown {
-  const ids = new Map<string, string>();
-  return JSON.parse(JSON.stringify(value)
-    .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, (uuid) =>
-      ids.get(uuid) ?? ids.set(uuid, `id ${ids.size}`).get(uuid)!)
-    .replace(/[0-9a-f]{64}/g, "digest")
-    .replace(/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/g, "time"));
-}
-
 test("a save with no header gives the Receipt, the rows, and the Export of a save with a Challenge request", async () => {
   const forms = [];
   for (const form of ["with a Challenge request", "with no header"] as const) {
@@ -78,12 +58,12 @@ test("a save with no header gives the Receipt, the rows, and the Export of a sav
     const again = () => command === undefined ? send(story, key, request) : command.send().then(({ response }) => response);
     const response = await again();
     assert.equal(response.effect.kind, "authoritative_applied");
-    const stored = await rows(story, key);
+    const stored = await storedCommand(story, key);
     assert.ok(Object.values(stored).every((row) => row !== null));
     // The stored Receipt has no Session state (ADR 0106), and the second send counts nothing.
     const { editor_session_state: _state, ...receipt } = response;
     assert.deepEqual(await again(), receipt);
-    assert.deepEqual(await rows(story, key), stored);
+    assert.deepEqual(await storedCommand(story, key), stored);
     assert.deepEqual(await outcome(story, key), { outcome_kind: "committed", response: receipt });
     assert.deepEqual(await refusal(send(story, key, save("雪落。"))), [409, "idempotency_binding_conflict"]);
     const table = await archivedTables(story);
@@ -100,7 +80,7 @@ test("a malformed save with no header writes no row and counts nothing", async (
     { author_edit_units: save("雨\0落。").author_edit_units }]) {
     const key = story.key();
     assert.equal((await problemOf(send(story, key, { ...save("雨落。"), ...part }))).status, 400, JSON.stringify(part));
-    assert.deepEqual(await rows(story, key), { challenge: null, key: null, admission: null, issued: null });
+    assert.deepEqual(await storedCommand(story, key), NOTHING_STORED);
   }
 });
 
@@ -154,15 +134,7 @@ test("a save and a close at the rate limit get the refusal of a Challenge reques
   const { key: knownKey } = await story.challenge("applyAuthorEdit", { request: known });
   const lost = save("迟到。");
   const { key: lostKey } = await story.challenge("applyAuthorEdit", { request: lost });
-  // The present window and the next one, so that a new minute does not open the limit.
-  await queryStoryOSPostgres(`INSERT INTO storyos.project_command_challenge_rate_windows AS windows
-      (owner_user_id, project_id, client_session_generation, policy_revision, window_started_at, issued_count)
-    SELECT owner_user_id, project_id, client_session_generation, policy_revision,
-        to_timestamp(floor(extract(epoch FROM clock_timestamp()) / 60) * 60 + later), 120
-      FROM storyos.project_command_challenge_rate_guards, (VALUES (0), (60)) AS next (later)
-      WHERE project_id = '${story.projectId}'::uuid AND policy_revision = '${POLICY}'
-    ON CONFLICT (owner_user_id, project_id, client_session_generation, policy_revision, window_started_at)
-      DO UPDATE SET issued_count = 120`);
+  await fillRateWindow(story);
   const newKey = story.key();
   for (const refused of [send, close]) {
     const error = requireStoryOSProtocolError(
@@ -171,9 +143,9 @@ test("a save and a close at the rate limit get the refusal of a Challenge reques
     assert.match(String(error.retryAfterSeconds), /^(?:[1-9]|[1-5][0-9]|60)$/);
   }
   assert.deepEqual(await refusal(outcome(story, newKey)), [404, "resource_unavailable"]);
-  const { issued } = await rows(story, lostKey);
+  const { issued } = await storedCommand(story, lostKey);
   assert.deepEqual(await close(story, lostKey, lost), CLOSED);
-  assert.equal((await rows(story, lostKey)).issued, issued);
+  assert.equal((await storedCommand(story, lostKey)).issued, issued);
   assert.equal((await send(story, knownKey, known)).effect.kind, "authoritative_applied");
 });
 

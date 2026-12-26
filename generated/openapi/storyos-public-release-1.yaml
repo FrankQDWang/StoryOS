@@ -1909,7 +1909,7 @@ paths:
             format: uuid
         - name: X-StoryOS-Anti-Forgery
           in: header
-          required: true
+          required: false
           schema:
             type: string
             pattern: '^[0-9a-f]{64}$'

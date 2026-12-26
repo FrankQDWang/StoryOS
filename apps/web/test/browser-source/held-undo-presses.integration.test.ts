@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, VOLUME, openProposals }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals }
   from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, cards, click, keyOf, reroute, useDecisionPage, type Workspace }
@@ -410,15 +410,19 @@ it("shows the sentence of a delete that failed, and no second one, for a press d
   await rests(workspace, { text: `${OLD}x`, alert: "无法删除章节。" });
 });
 
-it("sends no undo when a command of the tree comes before its request", async () => {
+it.each(["before its request", "in its wait after a rate limit"])("sends no undo when a command of the tree comes %s", async (time) => {
   const workspace = await renamed();
-  workspace.server.hold(CHALLENGE);
+  const limited = time !== "before its request";
+  if (limited) workspace.server.limited = true;
+  else workspace.server.hold(SESSION_READ);
   await undo();
-  await held(workspace, CHALLENGE);
+  if (limited) await expect.poll(() => workspace.waits.length).toBe(1);
+  else await held(workspace, SESSION_READ);
   await createVolume();
-  const expected = { text: `${OLD}x`, tree: [...RENAMED, "New"], alert: UNCHANGED };
+  const expected = { text: `${OLD}x`, tree: [...RENAMED, "New"], alert: UNCHANGED, undos: limited ? 1 : 0 };
   await rests(workspace, expected);
-  workspace.server.release(CHALLENGE);
+  if (limited) workspace.waits[0]!();
+  else workspace.server.release(SESSION_READ);
   await treeRests();
   await rests(workspace, expected);
 });
@@ -467,8 +471,13 @@ it.each(["another tab was first", "no answer comes"])(
   await userEvent.keyboard("q");
   expect(body(workspace)).toBe(`${OLD}xq`);
   workspace.server.release(UNDO);
-  await expect.poll(() => [workspace.shown().alert, workspace.footer(), workspace.saveState()]).toEqual([UNCHANGED, "", "saved"]);
-  workspace.server.refuse.clear();
+  if (cause === "no answer comes") {
+    await expect.poll(() => [count(workspace, UNDO) > 1, workspace.saveState()]).toEqual([true, "saved"]);
+    expect(workspace.shown().alert).toBeUndefined();
+    workspace.server.refuse.clear();
+  }
+  await expect.poll(() => [workspace.shown().alert, workspace.footer(), workspace.saveState()], { timeout: 10_000 })
+    .toEqual([UNCHANGED, "", "saved"]);
   await undo();
   await expect.poll(() => [body(workspace), workspace.footer()]).toEqual([`${OLD}x`, ""]);
 });

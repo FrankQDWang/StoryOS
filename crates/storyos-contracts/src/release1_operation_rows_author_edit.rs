@@ -204,10 +204,16 @@ pub(super) const UNDO_LATEST_AUTHOR_ACTION_ROW: OperationRow = OperationRow {
                 editor: EditorRule::Optional,
                 ..Binding::EDITOR_COMMAND
             },
-        ),
-    ),
+        )
+        .notes(UNDO_LATEST_AUTHOR_ACTION_NOTES),
+    )
+    .client(ClientOverride::OptionalAntiForgery),
     summary: "Undo one exact admitted Author Action",
-    headers: Headers::COMMAND,
+    headers: Headers::NONE
+        .origin()
+        .idempotency_key()
+        .optional_anti_forgery()
+        .retry_after(),
     schemas: SchemaSources::new(
         SchemaSource::typed(
             "undo-latest-author-action-request",
@@ -299,6 +305,8 @@ pub(super) const UNDO_LATEST_AUTHOR_ACTION_ROW: OperationRow = OperationRow {
 };
 
 const APPLY_AUTHOR_EDIT_NOTES: &str = "This is the only author-edit ingress. Core classifies the whole command as AuthoritativeApplied, ProposalRevised, Refused, Conflicted, or NoEffect. The Web Client never chooses an authoritative-vs-Proposal route. A command with no anti-forgery header gets its Command Challenge from the Server in the same request (ADR 0160). A current single match may settle directly; selected multi-match or cross-location replacement remains on this route and is classified as a Core Proposal.";
+
+const UNDO_LATEST_AUTHOR_ACTION_NOTES: &str = "A command with no anti-forgery header gets its Command Challenge from the Server in the same request (ADR 0160). The same command again with the same key has one effect and one Receipt.";
 
 const APPLY_AUTHOR_EDIT_REQUEST: &[Patch] = &[Patch(U64, &["/properties/local_intent_sequence"])];
 

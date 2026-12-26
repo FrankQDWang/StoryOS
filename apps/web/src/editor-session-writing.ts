@@ -30,6 +30,7 @@ import { writeRowsOfUnwrittenInput } from "./unwritten-input-rows.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { beforeChange, type DecidedChange } from "./undone-decision.ts";
+import { createRetryPauses } from "./retry-pauses.ts";
 import { givesNoCard, laterChapter, leavesChapter, undoOwnedLatestAuthorAction } from "./undo-latest-author-action.ts";
 import { uuidV7 } from "./client-identity.ts";
 
@@ -1096,15 +1097,17 @@ export function createEditorSessionWritingController({
       }
       let abandoned = false;
       let sent = false;
+      let applied = false;
       const isCurrent = () => !abandoned && !stopped;
-      const undoAdmission = createChallengeAdmissionWait({ setTimeoutImpl, clearTimeoutImpl });
+      const pauses = createRetryPauses({ setTimeoutImpl, clearTimeoutImpl });
       const work = shownWork?.start();
       undoWork = work;
       // Input abandons the Undo, so its state no longer shows. The close of the editor part ends it first.
       const abandon = () => {
         work?.("gone");
         abandoned = true;
-        undoAdmission.cancel();
+        // An Undo with a lost request goes on.
+        if (!sent || applied) pauses.end();
         if (abandonUndo === abandon) abandonUndo = undefined;
         // An Undo that went out holds the next press until its answer.
         if (!sent) waiting.runs = undefined;
@@ -1156,7 +1159,6 @@ export function createEditorSessionWritingController({
         if (!reaches) return stops(act, "barrier");
         let waited = false;
         let read = false;
-        let applied = false;
         /** Input after the send ends the wait for this Undo and not the Undo, so the author learns that it changed nothing. */
         const failsLate = (error: Error) => {
           if (sent && stopped) waiting.tell?.();
@@ -1165,7 +1167,7 @@ export function createEditorSessionWritingController({
         const frontierIs = history?.acts.readFrontier();
         try {
           const settled = await undoOwnedLatestAuthorAction({ workspace, projection: journal, baseUrl, fetchImpl,
-            cryptoImpl, isCurrent, challengeAdmission: undoAdmission,
+            cryptoImpl, isCurrent, pauses, isGone: () => stopped && waiting.tell === undefined,
             // A save of this press moved the frontier.
             after: captured === capturedBefore ? after : undefined,
             onFrontier: (frontier) => {
@@ -1194,7 +1196,10 @@ export function createEditorSessionWritingController({
               if (effect.kind === "compensated" && effect.authoritative_commit_id !== undefined
                 && effect.authoritative_revision === undefined) treeRead = onTreeChanged?.();
             },
-            onChallengeWait: () => {
+            onRateLimit: () => {
+              sent = false;
+              undoOut = false;
+              textRests = true;
               if (!waited) showLocal(undefined, 0);
               waited = true;
             } });
@@ -1226,7 +1231,7 @@ export function createEditorSessionWritingController({
             return reason === undefined ? undefined : stops(BigInt(frontier), reason);
           }
           if ("unchanged" in settled) {
-            // A Challenge wait showed the projection as saving.
+            // The wait after a rate limit showed the projection as saving.
             if (waited) await refresh();
             if (isCurrent()) fails(new AuthorUndoUnchangedError(settled.earlierBase));
             return undefined;
@@ -1250,7 +1255,7 @@ export function createEditorSessionWritingController({
                 || !leavesChapter(settled, workspace.session.base_snapshot.chapter_id) ? undefined
                 : settled.project.open.kind === "empty" ? null : settled.project.open.current_chapter_id };
             case "unavailable":
-              // A Challenge wait showed the projection as saving. Nothing changed, so show it again.
+              // The wait after a rate limit showed the projection as saving. Nothing changed, so show it again.
               if (waited) await refresh();
               if (!isCurrent()) return undefined;
               if (frontier != null) history?.noWayBack.set(frontier, settled.effect.reason);
@@ -1260,6 +1265,8 @@ export function createEditorSessionWritingController({
               return undefined;
           }
         } catch (error) {
+          // A command of the tree during the wait has no save that shows the state again.
+          if (waited && !stopped) await refresh().catch(() => {});
           if (isCurrent()) fails(error);
           else if (!applied) failsLate(new AuthorUndoUnchangedError(false));
           return undefined;

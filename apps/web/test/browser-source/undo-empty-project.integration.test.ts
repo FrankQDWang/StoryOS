@@ -71,6 +71,7 @@ it.each(["the key", "the key after a reload", "the ⋯"])("gives the deleted onl
   const workspace = await emptied();
   if (way === "the key after a reload") await workspace.reload();
   await rests();
+  const before = workspace.server.requests.length;
   if (way === "the ⋯") {
     await menu(true);
     await click('[data-menu-row="undo"]');
@@ -78,6 +79,8 @@ it.each(["the key", "the key after a reload", "the ⋯"])("gives the deleted onl
   await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
   await expect.poll(workspace.shown).toMatchObject({ title: "Chapter C", body: "Gamma", editable: true });
   expect(page()).toEqual({ ...EMPTY, chapters: ["Chapter C"], empty: false });
+  // No Command Challenge request goes out before the Undo (ADR 0160).
+  expect(workspace.server.requests[before]).toBe(UNDO);
   // The request has no Editor Session and no expected Head.
   expect(workspace.server.undoInputs.map((input) => Object.keys(input).sort())).toEqual([["client_contract_revision",
     "correlation_id", "expected_author_undo_frontier_sequence", "security_policy_revision"]]);
