@@ -1,8 +1,8 @@
 import { expect } from "vitest";
 
 import { getManuscriptTree } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { createOwnedChapter } from "../../src/create-chapter.ts";
-import { createOwnedVolume } from "../../src/create-volume.ts";
+import { uuidV7 } from "../../src/client-identity.ts";
+import { sendTreeCommand, type TreeRequest } from "../../src/tree-command.ts";
 import { applyTrustedInput } from "./browser-command-client.ts";
 import { createEmptyProject } from "./empty-project.ts";
 import { beginInlineChapterCreation, beginInlineVolumeCreation, selectTreeChapter } from "./inline-chapter-creation.ts";
@@ -197,15 +197,16 @@ export async function openProjectWithChapters(
   const options = { baseUrl: realm.location.origin, fetchImpl: realm.fetch.bind(realm), cryptoImpl: realm.crypto };
   const projectId = await createEmptyProject(options, projectTitle);
   const tree = await getManuscriptTree({ ...options, projectId });
-  const volume = await createOwnedVolume({ ...options, projectId, title: "Volume A",
-    expectedTreeRevision: tree.tree_revision });
-  if (volume.effect.kind !== "authoritative_applied") throw new Error("the Volume is not created");
-  let revision = volume.effect.tree_revision;
+  const create = async (request: TreeRequest) => {
+    const { effect } = await sendTreeCommand(options, request, uuidV7(options.cryptoImpl));
+    if (effect.kind !== "authoritative_applied" || !("volume_id" in effect)) throw new Error(`no ${request.kind}`);
+    return effect;
+  };
+  const volume = await create({ kind: "create-volume", projectId, title: "Volume A", expectedTreeRevision: tree.tree_revision });
+  let revision = volume.tree_revision;
   for (const title of chapterTitles) {
-    const chapter = await createOwnedChapter({ ...options, projectId, volumeId: volume.effect.volume_id, title,
-      expectedTreeRevision: revision });
-    if (chapter.effect.kind !== "authoritative_applied") throw new Error(`the Chapter ${title} is not created`);
-    revision = chapter.effect.tree_revision;
+    ({ tree_revision: revision } = await create({ kind: "create-chapter", projectId, volumeId: volume.volume_id, title,
+      expectedTreeRevision: revision }));
   }
   await reloadProject(frame, projectId);
   return projectId;

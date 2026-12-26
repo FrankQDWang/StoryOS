@@ -59,7 +59,8 @@ function commandOf(method: string, path: string): Command | undefined {
   if (method === "PATCH" && volume !== undefined) return { schema: "update-volume", id: volume };
   if (method === "DELETE" && chapter !== undefined) return { schema: "delete-chapter", id: chapter };
   if (method === "DELETE" && volume !== undefined) return { schema: "delete-volume", id: volume };
-  if (method === "POST" && sub === `/volumes/${VOLUME}/chapters`) return { schema: "create-chapter", id: VOLUME };
+  const parent = [VOLUME, VOLUME_B].find((id) => sub === `/volumes/${id}/chapters`);
+  if (method === "POST" && parent !== undefined) return { schema: "create-chapter", id: parent };
   if (method === "POST" && sub === "/volumes") return { schema: "create-volume", id: CREATED_VOLUME };
   return undefined;
 }
@@ -559,26 +560,7 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
       expect([page.commands(), page.challenges()]).toEqual([2, 2]);
     });
 
-  it("sends no second change of the tree before the tree read after the answer, and keeps a refused title in its form",
-    async () => {
-      const page = await open("applied", { holdTree: true });
-      await action("a move up of a Chapter").act(page);
-      await page.gate.reached;
-      // During the wait for the answer.
-      await action("a rename of a Volume").act(page);
-      expect(page.input()?.value).toBe("New");
-      page.gate.release();
-      await page.treeGate.reached;
-      // Between the answer and the tree read after it.
-      await action("a delete of a Chapter").act(page);
-      expect({ commands: page.commands(), outline: page.outline() })
-        .toEqual({ commands: 1, outline: [["Volume A", ["A", "C", "B"]], ["✎New", []]] });
-      page.treeGate.release();
-      await expect.poll(() => page.readsAfter()).toBe(1);
-      expect(page.commands()).toBe(1);
-    });
-
-  it.each(ACTIONS)("sends the requests of $name as before the change", async ({ name, act }) => {
+  it.each(ACTIONS)("sends the requests of $name", async ({ name, act }) => {
     const page = await open();
     page.gate.release();
     await act(page);
@@ -642,8 +624,8 @@ describe("a create form while another change of the tree waits (#2308)", () => {
   const PATCH = (revision: string) => `PATCH ${CHAPTER_B} ${revision}`;
   const POST = (form: "chapter" | "volume", revision: string) => form === "chapter" ? `POST chapters ${revision}`
     : `POST volumes ${revision}`;
-  // A failed create keeps its keys in the module for a new Enter, so each row has its own title. The client sends a
-  // command again one time after a 503 or no answer, and tries a failed tree read two more times.
+  // The client sends a command again one time after a 503 or no answer, and one more time after the tree read. It tries a
+  // failed tree read two more times.
   const RENAMED = (title: string, after: string[]) => [["Volume A", ["A", title, ...after]], ["Volume B", []]];
   it.each([
     { name: "Chapter, applied change and read", form: "chapter", title: "N 0", ends: ["applied", "applied"],
@@ -651,28 +633,28 @@ describe("a create form while another change of the tree waits (#2308)", () => {
     { name: "Volume, applied change and read", form: "volume", title: "N 1", ends: ["applied", "applied"],
       requests: ["C", PATCH("3"), "T", "C", POST("volume", "4"), "T"], after: [...RENAMED("R", ["C2"]), ["N 1", []]] },
     { name: "Chapter, applied change, reads fail", form: "chapter", title: "N 2", ends: ["applied", "conflicted"],
-      failTree: true, requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T", "T"],
+      failTree: true, requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T", "T", "T", "T", "T"],
       sentences: ["目录已改变，请取消后重新选择位置。"], after: RENAMED("R", ["C", "✎N 2"]) },
     { name: "Chapter, conflicted change", form: "chapter", title: "N 3", ends: ["conflicted", "conflicted"],
-      requests: ["C", PATCH("*"), "T", "C", POST("chapter", "4")],
+      requests: ["C", PATCH("*"), "T", "C", POST("chapter", "4"), "T"],
       sentences: ["目录已改变，请刷新后重试。", "目录已改变，请取消后重新选择位置。"], after: RENAMED("✎R", ["C", "✎N 3"]) },
     { name: "Volume, refused change", form: "volume", title: "N 4", ends: ["refused", "applied"],
       requests: ["C", PATCH("*"), "T", "C", POST("volume", "4"), "T"], sentences: ["无法重命名章节。"],
       after: [...RENAMED("✎R", ["C2"]), ["N 4", []]] },
-    { name: "Chapter, change with a 503", form: "chapter", title: "N 5", ends: ["failure", "failure", "applied"],
-      requests: ["C", PATCH("*"), PATCH("*"), "T", "C", POST("chapter", "4"), "T"],
+    { name: "Chapter, change with a 503", form: "chapter", title: "N 5", ends: ["failure", "failure", "failure", "applied"],
+      requests: ["C", PATCH("*"), PATCH("*"), "T", "C", PATCH("*"), "C", POST("chapter", "4"), "T"],
       sentences: ["重命名未确认，标题已保留。请按 Enter 重试。"], after: RENAMED("✎R", ["C2", "N 5"]) },
-    { name: "Volume, change with no answer", form: "volume", title: "N 6", ends: ["no answer", "no answer", "applied"],
-      requests: ["C", PATCH("*"), PATCH("*"), "T", "C", POST("volume", "4"), "T"],
+    { name: "Volume, change with no answer", form: "volume", title: "N 6", ends: ["no answer", "no answer", "no answer", "applied"],
+      requests: ["C", PATCH("*"), PATCH("*"), "T", "C", PATCH("*"), "C", POST("volume", "4"), "T"],
       sentences: ["重命名未确认，标题已保留。请按 Enter 重试。"], after: [...RENAMED("✎R", ["C2"]), ["N 6", []]] },
     { name: "Chapter, change with historical", form: "chapter", title: "N 7", ends: ["historical", "applied"],
       requests: ["C", PATCH("*"), "T", "C", POST("chapter", "4"), "T"], sentences: [HISTORICAL_ACKNOWLEDGEMENT_MESSAGE],
       after: RENAMED("✎R", ["C2", "N 7"]) },
     { name: "Chapter refused after the wait", form: "chapter", title: "N 8", ends: ["applied", "refused"],
-      requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4")], sentences: ["无法在此位置创建章，请检查目录。"],
+      requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T"], sentences: ["无法在此位置创建章，请检查目录。"],
       after: RENAMED("R", ["C2", "✎N 8"]) },
-    { name: "Volume with no answer after the wait", form: "volume", title: "N 9", ends: ["applied", "no answer", "no answer"],
-      requests: ["C", PATCH("3"), "T", "C", POST("volume", "4"), POST("volume", "4")],
+    { name: "Volume with no answer after the wait", form: "volume", title: "N 9", ends: ["applied", "no answer", "no answer", "no answer"],
+      requests: ["C", PATCH("3"), "T", "C", POST("volume", "4"), POST("volume", "4"), "T", "C", POST("volume", "4")],
       sentences: ["创建未确认，标题已保留。请按 Enter 重试。"], after: [...RENAMED("R", ["C2"]), ["✎N 9", []]] },
   ] as { name: string; form: "chapter" | "volume"; title: string; ends: End[]; failTree?: boolean; requests: string[];
     sentences?: string[]; after: unknown[] }[])("shows the row of $name at the submit, and sends it one time at the end of the wait",
@@ -712,7 +694,7 @@ describe("a create form while another change of the tree waits (#2308)", () => {
       : { atKey: [["Volume A", ["A", "R", "C"]], ["Volume B", []]], requests: ["C", PATCH("3"), "T"] });
   });
 
-  it("sends one time after an Enter, an Escape, a Tab, and a click on 创建卷 during the wait", async () => {
+  it("sends one time after an Enter, an Escape, and a Tab during the wait, and opens the form of a Volume at the click", async () => {
     const page = await open("applied");
     await renameWaits(page);
     await FORMS.chapter.open(page);
@@ -726,25 +708,21 @@ describe("a create form while another change of the tree waits (#2308)", () => {
     const atClicks = { outline: page.outline(), volumeForm: page.tree().querySelector("form[data-create-volume]") != null };
     page.gate.release();
     await expect.poll(() => page.readsAfter()).toBe(2);
-    expect({ atClicks, requests: flow(page) }).toEqual({ atClicks: { outline: FORMS.chapter.row("N"), volumeForm: false },
+    expect({ atClicks, requests: flow(page) }).toEqual({ atClicks: { outline: [...FORMS.chapter.row("N"), ["✎", []]], volumeForm: true },
       requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T"] });
   });
 
-  // A known limit: when the place of the create leaves the tree during the wait, the form goes away with its row, as on
-  // `main`, and sends nothing. The next create form opens.
-  it("sends nothing when the Volume of the form leaves the tree during the wait, and opens the next form", async () => {
-    const page = await open("applied", { deleteVolumeB: true });
+  it("gives the title back at the end of the list when the Volume of the form leaves the tree during the wait", async () => {
+    const page = await open("applied", { deleteVolumeB: true, ends: ["applied", "refused"] });
     await action("a move up of a Chapter").act(page);
     await page.gate.reached;
     await menu(page, VOLUME_ROW(VOLUME_B), '[data-chapter-placement="append"]');
     await type(page, "Lost");
     const atSubmit = page.outline();
     page.gate.release();
-    await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "C2", "B"]]]);
-    await createVolumeForm(page);
-    await expect.poll(() => page.tree().querySelector("form[data-create-volume]") != null).toBe(true);
-    expect({ atSubmit, requests: flow(page) }).toEqual({
-      atSubmit: [["Volume A", ["A", "C", "B"]], ["Volume B", ["Lost"]]], requests: ["C", `PATCH ${CHAPTER_C} 3`, "T"] });
+    await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "C2", "B"]], ["✎Lost", []]]);
+    expect({ atSubmit, sentences: page.sentences() }).toEqual({
+      atSubmit: [["Volume A", ["A", "C", "B"]], ["Volume B", ["Lost"]]], sentences: ["无法在此位置创建章，请检查目录。"] });
   });
 
   // A create that reached the Server and whose answers did not come back keeps its tree revision. A tree read gives a
@@ -754,7 +732,7 @@ describe("a create form while another change of the tree waits (#2308)", () => {
     { form: "chapter" as const, title: "Kept", post: "POST chapters 3" },
     { form: "volume" as const, title: "Kept V", post: "POST volumes 3" },
   ])("sends the same create of a $form again after an unknown result and a later tree read", async ({ form, title, post }) => {
-    const page = await open("applied", { ends: ["no answer", "no answer", "applied", "applied"], applyLost: true });
+    const page = await open("applied", { ends: ["no answer", "no answer", "no answer", "applied", "applied"], applyLost: true });
     page.gate.release();
     await FORMS[form].open(page);
     await type(page, title);
@@ -765,30 +743,61 @@ describe("a create form while another change of the tree waits (#2308)", () => {
     await expect.poll(() => rename() != null).toBe(true);
     rename()!.value = "R";
     rename()!.form!.requestSubmit();
-    await expect.poll(() => page.readsAfter()).toBe(1);
+    await expect.poll(() => page.readsAfter()).toBe(2);
     const create = page.tree().querySelector<HTMLInputElement>(`form[data-create-${form}] input`)!;
     expect(create.value).toBe(title);
     create.form!.requestSubmit();
-    await expect.poll(() => page.commands()).toBe(4);
-    await expect.poll(() => page.readsAfter()).toBe(2);
+    await expect.poll(() => page.commands()).toBe(5);
+    await expect.poll(() => page.readsAfter()).toBe(3);
     const creates = page.keys().filter((entry) => entry.startsWith(`create-${form}`));
     expect({ keys: new Set(creates).size, creates: creates.length, items: page.items().filter((item) => item === title),
-      requests: flow(page) }).toEqual({ keys: 1, creates: 3, items: [title],
-      requests: ["C", post, post, "C", PATCH("3"), "T", post, "T"] });
+      requests: flow(page) }).toEqual({ keys: 1, creates: 4, items: [title],
+      requests: ["C", post, post, "T", "C", post, "C", PATCH("4"), "T", "C", post, "T"] });
+  });
+});
+
+describe("two commands of the tree in the queue of the page (ADR 0164)", () => {
+  // On `main` before #2676, the second command sent nothing and showed no sentence.
+  it.each(ACTIONS)("shows $name at the press during another command, and sends it after that command", async ({ act, outline }) => {
+    const page = await open();
+    const renamed = (rows: unknown[]) => JSON.parse(JSON.stringify(rows).replace('"A"', '"A1"')) as unknown[];
+    await menu(page, CHAPTER_ROW(CHAPTER), "[data-begin-rename-chapter]");
+    await type(page, "A1");
+    await page.gate.reached;
+    await act(page);
+    const atPress = { outline: page.outline(), commands: page.commands() };
+    page.gate.release();
+    await expect.poll(() => page.commands()).toBe(2);
+    await expect.poll(() => page.outline()).toEqual(read(renamed(outline)));
+    const sent = flow(page).filter((entry) => entry.length > 1);
+    expect({ atPress, sentences: page.sentences(), revisions: sent.map((entry) => entry.split(" ").at(-1)) })
+      .toEqual({ atPress: { outline: renamed(outline), commands: 0 }, sentences: [], revisions: ["3", "4"] });
   });
 
-  it("drops the submit that waits at an unmount, with no request", async () => {
-    const page = await open("applied");
-    await renameWaits(page);
-    await FORMS.chapter.open(page);
-    await type(page, "N");
-    page.unmount();
+  // The create gives the Chapter C another number before the move goes.
+  it("moves a Chapter over the neighbour that the author saw when a create goes before it", async () => {
+    const page = await open();
+    await createChapter(CHAPTER_ROW(CHAPTER), "before")(page);
+    await page.gate.reached;
+    await action("a move up of a Chapter").act(page);
+    const atPress = page.outline();
     page.gate.release();
-    // The tree read after the rename ends the wait. A form that was still there would send its create at that read.
-    await expect.poll(() => page.readsAfter()).toBe(1);
-    await page.treeRead();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    expect({ commands: page.commands(), requests: flow(page) }).toEqual({ commands: 1, requests: ["C", PATCH("3"), "T"] });
+    await expect.poll(() => page.commands()).toBe(2);
+    await expect.poll(() => page.outline()).toEqual([["Volume A", ["New", "A", "C2", "B"]], ["Volume B", []]]);
+    expect({ atPress, orders: page.sent.flatMap((entry) => /"order":"([^"]*)"/.exec(entry)?.[1] ?? []), sentences: page.sentences() })
+      .toEqual({ atPress: [["Volume A", ["New", "A", "C", "B"]], ["Volume B", []]], orders: ["3"], sentences: [] });
+  });
+
+  it("shows no sentence of a refused move when a later move of the same Chapter is applied", async () => {
+    const page = await open("applied", { ends: ["refused"] });
+    await action("a move up of a Chapter").act(page);
+    await page.gate.reached;
+    await action("a move up of a Chapter").act(page);
+    const atPress = page.outline();
+    page.gate.release();
+    await expect.poll(() => page.commands()).toBe(2);
+    await expect.poll(() => page.outline()).toEqual([["Volume A", ["C2", "A", "B"]], ["Volume B", []]]);
+    expect({ atPress, sentences: page.sentences() }).toEqual({ atPress: [["Volume A", ["C", "A", "B"]], ["Volume B", []]], sentences: [] });
   });
 });
 
@@ -861,15 +870,16 @@ describe("the rename of a Chapter in the queue of the page (ADR 0164)", () => {
   });
 
   it.each([
-    { name: "the second answer arrives", ends: ["no answer"] },
-    { name: "no answer arrives, and the tree read shows the name", ends: ["no answer", "no answer"] },
-  ] as { name: string; ends: End[] }[])("sends a rename with no answer again with the same key, and shows no sentence when $name", async ({ ends }) => {
+    { name: "the second answer arrives", ends: ["no answer"], commands: 2 },
+    { name: "the answer after the tree read arrives", ends: ["no answer", "no answer"], commands: 3 },
+    { name: "no answer arrives, and the tree read shows the name", ends: ["no answer", "no answer", "no answer"], commands: 3 },
+  ] as { name: string; ends: End[]; commands: number }[])("sends a rename with no answer again with the same key, and shows no sentence when $name", async ({ ends, commands }) => {
     const page = await open("applied", { ends, applyLost: true });
     await rename(page, CHAPTER_B, "R");
     page.gate.release();
     await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "R", "C2"]], ["Volume B", []]]);
     expect({ sentences: page.sentences(), commands: page.commands(), keys: new Set(page.keys()).size, titles: page.items()[2] })
-      .toEqual({ sentences: [], commands: 2, keys: 1, titles: "R" });
+      .toEqual({ sentences: [], commands, keys: 1, titles: "R" });
   });
 });
 
@@ -898,8 +908,8 @@ const REQUESTS: Record<string, string[]> = {
   "a create before a Chapter": created({ title: "New", placement: { kind: "before", chapter_id: CHAPTER_B } }),
   "a create after a Chapter": created({ title: "New", placement: { kind: "after", chapter_id: CHAPTER_B } }),
   "a create of a Volume": [...sentCommand("POST", "volumes", "volumes", "create-volume", { title: "New" }), TREE_READ],
-  "a delete of a Chapter": [TREE_READ, ...sentCommand("DELETE", "chapters/{chapter_id}", `chapters/${CHAPTER_B}`,
+  "a delete of a Chapter": [...sentCommand("DELETE", "chapters/{chapter_id}", `chapters/${CHAPTER_B}`,
     "delete-chapter", {}), TREE_READ],
-  "a delete of a Volume": [TREE_READ, ...sentCommand("DELETE", "volumes/{volume_id}", `volumes/${VOLUME_B}`,
+  "a delete of a Volume": [...sentCommand("DELETE", "volumes/{volume_id}", `volumes/${VOLUME_B}`,
     "delete-volume", {}), TREE_READ],
 };

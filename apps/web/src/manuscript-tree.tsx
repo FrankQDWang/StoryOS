@@ -2,111 +2,34 @@ import { Fragment, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import type { GetManuscriptTreeResponse, CreateChapterPlacement } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { InlineCreateChapter } from "./inline-create-chapter.tsx";
+import type { ActFailure, SentRequest } from "./author-queue.ts";
+import { exportRows } from "./export-selection.ts";
+import { InlineCreateForm } from "./inline-create-form.tsx";
 import { Menu } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
-import { createOwnedVolume } from "./create-volume.ts";
-import {
-  HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
-  historicalAcknowledgementUnavailable,
-} from "./historical-acknowledgement.ts";
-import { givesKeyToComposition } from "./composing.ts";
+import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement.ts";
+import { newCreateKey } from "./tree-acts.ts";
 import { TreeItemActions } from "./tree-item-actions.tsx";
-import { focusIsFree, leftField, newCreateKey, TREE_CHANGED_SENTENCE, type TreeChanges, useCreateRevision,
-  useSubmitThatWaits } from "./tree-change.ts";
+import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 import {
   ChapterSymbol, CreateAboveSymbol, CreateBelowSymbol, FoldSymbol, PlusSymbol, VolumeSymbol,
 } from "./ui-symbols.tsx";
 
 const PLUS_MENU_WIDTH = 232;
 
-/** The form of a new Volume. At the click it becomes the row of the new Volume (ADR 0123). */
-function CreateVolumeForm({
-  projectId,
-  baseUrl,
-  fetchImpl,
-  cryptoImpl,
-  changes,
-  onCreated,
-  onCancel,
-  onPendingChanged,
-}: {
-  projectId: string;
-  baseUrl: string;
-  fetchImpl: typeof fetch;
-  cryptoImpl: Crypto;
-  changes: TreeChanges;
-  onCreated: () => void;
-  onCancel: () => void;
-  onPendingChanged: (pending: boolean) => void;
-}) {
-  const [failure, setFailure] = useState<{ sentence: string; title: string; focus: boolean }>();
-  const pending = useRef(false);
-  const closed = useRef(false);
-  const revisions = useCreateRevision();
-  // The form creates one Volume, so its row has one key from the first show to the answer.
-  const [key] = useState(newCreateKey);
-  const send = (value: string) => {
-    const title = value.trim();
-    const change = changes.begin({ kind: "create-volume", key, title });
-    if (change === undefined) return false;
-    const revision = revisions.take(change.revision);
-    pending.current = true; onPendingChanged(true); setFailure(undefined);
-    const fail = (sentence: string) => {
-      change.end();
-      setFailure({ sentence, title: value, focus: focusIsFree() });
-    };
-    void change.send(() => createOwnedVolume({
-      baseUrl,
-      fetchImpl,
-      cryptoImpl,
-      projectId,
-      title,
-      expectedTreeRevision: revision,
-    })).then((created) => {
-      if (created.effect.kind === "authoritative_applied") {
-        closed.current = true;
-        change.applied(created.effect.volume_id, created.receipt.author_action_sequence);
-        onCreated();
-      } else fail(created.effect.kind === "conflicted" ? TREE_CHANGED_SENTENCE : "无法创建卷，请检查标题。");
-    }).catch((error: unknown) => {
-      revisions.keep(revision);
-      fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-        : "创建未确认，标题已保留。请按 Enter 重试。");
-    }).finally(() => { pending.current = false; onPendingChanged(false); });
-    return true;
-  };
-  const later = useSubmitThatWaits((title) => ({ kind: "create-volume", key, title }), changes, send,
-    onPendingChanged);
-  const submit = (value: string) => {
-    if (!value.trim() || pending.current || closed.current || changes.refuses()) return;
-    if (!changes.waits()) { send(value); return; }
-    pending.current = true; later.wait(value);
-  };
-  // The row has no identity before the answer, so it has no menu, and its expand button does nothing.
-  const waiting = changes.newItem?.kind === "create-volume" ? changes.newItem.title : later.waiting?.trim();
-  if (waiting !== undefined) {
-    return <li data-new-volume=""><div className="volume-row">
-      <button type="button" data-volume-expand="" aria-hidden="true" tabIndex={-1}><FoldSymbol /></button>
-      <div className="volume-row-actions"><span data-volume-title>{waiting}</span></div>
-    </div></li>;
-  }
-  return (
-    <li className="inline-volume-creation"><form
-      data-create-volume={projectId}
-      onSubmit={(event) => { event.preventDefault(); submit(String(new FormData(event.currentTarget).get("volume-title") ?? "")); }}
-    >
-      <input autoFocus={failure?.focus ?? true} name="volume-title" aria-label="卷标题" placeholder="卷标题" required
-        maxLength={1024} defaultValue={failure?.title}
-        onBlur={(event) => { if (leftField(event.currentTarget)) submit(event.currentTarget.value); }}
-        onKeyDown={(event) => {
-          if (givesKeyToComposition(event)) return;
-          if (event.key === "Escape" && !pending.current) { closed.current = true; onCancel(); }
-        }} />
-      {failure === undefined ? null : <p data-create-volume-error>{failure.sentence}</p>}
-    </form></li>
-  );
+/** A form of a new Chapter or Volume. `key` is the identity of its row. */
+interface CreateForm {
+  key: string;
+  place: { kind: "create-chapter"; volumeId: string; placement?: CreateChapterPlacement } | { kind: "create-volume" };
+  /** A create that failed: its sentence, the typed title, and its request when it got no answer. */
+  failure?: { sentence: string; title: string; focus: boolean; lost: SentRequest | undefined };
 }
+const createSentence = (kind: CreateForm["place"]["kind"], failure: ActFailure): string => ({
+  refused: kind === "create-chapter" ? "无法在此位置创建章，请检查目录。" : "无法创建卷，请检查标题。",
+  conflicted: kind === "create-chapter" ? "目录已改变，请取消后重新选择位置。" : TREE_CHANGED_SENTENCE,
+  unconfirmed: "创建未确认，标题已保留。请按 Enter 重试。",
+  historical: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
+})[failure];
 
 export function ManuscriptTree({
   plusSlot,
@@ -114,9 +37,7 @@ export function ManuscriptTree({
   projectId,
   tree,
   changes,
-  baseUrl,
-  fetchImpl,
-  cryptoImpl,
+  empty = false,
   selectedChapterId,
   onSelectChapter,
   onChapterPointer,
@@ -133,9 +54,8 @@ export function ManuscriptTree({
   /** The tree with the change that the Server did not confirm. */
   tree: GetManuscriptTreeResponse;
   changes: TreeChanges;
-  baseUrl: string;
-  fetchImpl: typeof fetch;
-  cryptoImpl: Crypto;
+  /** The tree is in the view of a Project with no Chapter. */
+  empty?: boolean;
   selectedChapterId?: string;
   onSelectChapter?: (chapterId: string) => void;
   onChapterPointer?: ((chapterId: string, inside: boolean) => void) | undefined;
@@ -144,30 +64,50 @@ export function ManuscriptTree({
   onRemoveChapter?: (chapterId: string) => void;
   onRemoveVolume?: (volumeId: string) => void;
 }) {
-  const pendingCreation = useRef(false);
-  const [creation, setCreation] = useState<{ volumeId: string; placement?: CreateChapterPlacement }>();
+  const [forms, setForms] = useState<readonly CreateForm[]>([]);
   const [plusOpen, setPlusOpen] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
-  const [creatingVolume, setCreatingVolume] = useState(false);
-  // A create form opens while a change of the tree waits (#2308), but not while the read can change the view between
-  // the Project with no Chapter and the workspace: that view has another tree, so the form would go away.
-  const hasChapter = (read: typeof tree | undefined) => read?.volumes.some((volume) => volume.chapters.length > 0);
-  const blocked = () => pendingCreation.current || changes.refuses()
-    || (changes.waits() && hasChapter(tree) !== hasChapter(changes.tree));
-  const begin = (volumeId: string, placement?: CreateChapterPlacement) => {
-    if (blocked()) return;
-    setPlusOpen(false); setCreatingVolume(false);
-    setCreation({ volumeId, ...(placement === undefined ? {} : { placement }) });
-    setCollapsedVolumes((current) => new Set([...current].filter((id) => id !== volumeId)));
-  };
-  const volumeCount = tree.volumes.length;
-  const lastVolume = tree.volumes.at(-1);
+  // A form stays open while a command waits (#2308). No form opens when the view changes between the Project with no
+  // Chapter and the workspace at the end of a command: that view has another tree, so the form would go away.
+  const blocked = () => changes.refuses() || tree.volumes.some((volume) => volume.chapters.length > 0) === empty
+    || (empty && changes.newRows.some((row) => row.kind === "create-chapter"));
   const [collapsedVolumes, setCollapsedVolumes] = useState<ReadonlySet<string>>(() => new Set());
-  const renderCreation = () => creation === undefined ? null : <InlineCreateChapter
-    projectId={projectId} volumeId={creation.volumeId}
-    placement={creation.placement} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} changes={changes}
-    onPendingChanged={(pending) => { pendingCreation.current = pending; }}
-    onCancel={() => setCreation(undefined)} onCreated={(chapterId) => { setCreation(undefined); onChapterCreated(chapterId); }} />;
+  const close = (key: string) => { setForms((open) => open.filter((form) => form.key !== key)); };
+  /** Opens a form in the place of one that the author did not submit. A form with a failure stays. */
+  const open = (place: CreateForm["place"]) => {
+    if (blocked()) return;
+    setPlusOpen(false);
+    setForms((now) => [...now.filter(({ failure }) => failure !== undefined), { key: newCreateKey(), place }]);
+    if (place.kind === "create-chapter") {
+      setCollapsedVolumes((current) => new Set([...current].filter((id) => id !== place.volumeId)));
+    }
+  };
+  const begin = (volumeId: string, placement?: CreateChapterPlacement) =>
+    open({ kind: "create-chapter", volumeId, ...(placement === undefined ? {} : { placement }) });
+  const submit = ({ key, place, failure }: CreateForm, typed: string) => {
+    close(key);
+    const title = typed.trim();
+    changes.add({ ...place, target: key, title }, (end) => {
+      if (end.kind !== "applied") {
+        const failed = { sentence: createSentence(place.kind, end.kind), title: typed, focus: focusIsFree(), lost: end.lost };
+        setForms((now) => [...now, { key, place, failure: failed }]);
+      } else if (place.kind === "create-chapter") onChapterCreated(end.id!);
+      else onVolumeUpdated();
+    }, failure?.title.trim() === title ? failure.lost : undefined);
+  };
+  const formOf = (form: CreateForm) => <InlineCreateForm key={form.key} place={form.place} projectId={projectId}
+    failure={form.failure} refuses={changes.refuses} onSubmit={(title) => { submit(form, title); }}
+    onCancel={() => { close(form.key); }} />;
+  /** The forms at a Chapter, or at the end of a Volume: also the ones whose Chapter is not there now. */
+  const chapterForms = (volume: GetManuscriptTreeResponse["volumes"][number], side?: "before" | "after", chapterId?: string) =>
+    forms.filter(({ place }) => {
+      if (place.kind !== "create-chapter" || place.volumeId !== volume.volume_id) return false;
+      const { placement } = place;
+      return side === undefined ? !volume.chapters.some((chapter) => chapter.chapter_id === placement?.chapter_id)
+        : placement?.kind === side && placement.chapter_id === chapterId;
+    }).map(formOf);
+  const lastVolume = tree.volumes.at(-1);
+  const rows = new Map(exportRows(tree, changes.newRows, new Map()).map((volume) => [volume.volumeId, volume.chapters]));
   return (
     <>
     {/* The plus symbol stands in the top row, and its menu acts on the state of the tree. */}
@@ -187,15 +127,12 @@ export function ManuscriptTree({
             data: { "data-chapter-placement": "append" },
             onChoose: () => { if (lastVolume !== undefined) begin(lastVolume.volume_id); } },
           { key: "volume", label: "创建卷", symbol: <VolumeSymbol />, opensField: true, data: { "data-create-volume-action": "" },
-            onChoose: () => {
-              if (blocked()) return;
-              setCreation(undefined); setCreatingVolume(true);
-            } },
+            onChoose: () => open({ kind: "create-volume" }) },
         ] }]} /> : null}
     </>, plusSlot)}
     <nav aria-label="稿件目录" aria-busy={changes.waits() || undefined} hidden={hidden}>
       <ul className="tree-list soft-edge">
-        {tree.volumes.map((volume) => {
+        {tree.volumes.map((volume, volumeIndex) => {
           const expanded = !collapsedVolumes.has(volume.volume_id);
           return (
             <li
@@ -223,15 +160,11 @@ export function ManuscriptTree({
               </button>
               <TreeItemActions
                   kind="volume"
-                  projectId={projectId}
                   itemId={volume.volume_id}
                   title={volume.title}
                   order={volume.order}
-                  itemCount={volumeCount}
-                  expectedTreeRevision={tree.tree_revision}
-                  baseUrl={baseUrl}
-                  fetchImpl={fetchImpl}
-                  cryptoImpl={cryptoImpl}
+                  above={tree.volumes[volumeIndex - 1]?.volume_id}
+                  below={tree.volumes[volumeIndex + 1]?.volume_id}
                   changes={changes}
                   onUpdated={onVolumeUpdated}
                   creationRows={[{ key: "append", label: "创建章", symbol: <ChapterSymbol />, opensField: true,
@@ -240,26 +173,25 @@ export function ManuscriptTree({
                 />
               </div>
               <ul>
-                {volume.chapters.map((chapter) => (
-                  <Fragment key={chapter.chapter_id}>
-                  {creation?.volumeId === volume.volume_id && creation.placement?.kind === "before"
-                    && creation.placement.chapter_id === chapter.chapter_id ? renderCreation() : null}
+                {rows.get(volume.volume_id)?.map((row) => {
+                  const index = volume.chapters.findIndex((chapter) => chapter.chapter_id === row.chapterId);
+                  const chapter = volume.chapters[index];
+                  // The row has no id before the answer, so it has no menu, and a click on it does nothing.
+                  if (chapter === undefined) return <li key={row.key} data-new-chapter="">
+                    <button type="button" data-chapter-title title={row.title}>{row.title}</button></li>;
+                  return <Fragment key={chapter.chapter_id}>
+                  {chapterForms(volume, "before", chapter.chapter_id)}
                   <TreeItemActions
                     kind="chapter"
-                    key={chapter.chapter_id}
-                    projectId={projectId}
                     itemId={chapter.chapter_id}
                     title={chapter.title}
                     order={chapter.order}
-                    itemCount={volume.chapters.length}
-                    expectedTreeRevision={tree.tree_revision}
+                    above={volume.chapters[index - 1]?.chapter_id}
+                    below={volume.chapters[index + 1]?.chapter_id}
                     selectedChapterId={selectedChapterId}
                     onSelectChapter={onSelectChapter}
                     onChapterPointer={onChapterPointer}
                     onRemove={onRemoveChapter}
-                    baseUrl={baseUrl}
-                    fetchImpl={fetchImpl}
-                    cryptoImpl={cryptoImpl}
                     changes={changes}
                     onUpdated={onVolumeUpdated}
                     creationRows={[
@@ -271,19 +203,23 @@ export function ManuscriptTree({
                         onChoose: () => begin(volume.volume_id, { kind: "after", chapter_id: chapter.chapter_id }) },
                     ]}
                   />
-                  {creation?.volumeId === volume.volume_id && creation.placement?.kind === "after"
-                    && creation.placement.chapter_id === chapter.chapter_id ? renderCreation() : null}
-                  </Fragment>
-                ))}
-                {creation?.volumeId === volume.volume_id && creation.placement === undefined ? renderCreation() : null}
+                  {chapterForms(volume, "after", chapter.chapter_id)}
+                  </Fragment>;
+                })}
+                {chapterForms(volume)}
               </ul>
             </li>
           );
         })}
-        {creatingVolume ? <CreateVolumeForm projectId={projectId}
-          baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
-          changes={changes} onPendingChanged={(pending) => { pendingCreation.current = pending; }}
-          onCancel={() => setCreatingVolume(false)} onCreated={() => { setCreatingVolume(false); onVolumeUpdated(); }} /> : null}
+        {changes.newRows.filter((row) => row.kind === "create-volume").map((row) => (
+          <li key={row.target} data-new-volume=""><div className="volume-row">
+            {/* The expand button does nothing before the answer. */}
+            <button type="button" data-volume-expand="" aria-hidden="true" tabIndex={-1}><FoldSymbol /></button>
+            <div className="volume-row-actions"><span data-volume-title>{row.title}</span></div>
+          </div></li>))}
+        {/* Also the form of a Chapter whose Volume another browser deleted. */}
+        {forms.filter(({ place }) => place.kind === "create-volume"
+          || !tree.volumes.some((volume) => volume.volume_id === place.volumeId)).map(formOf)}
       </ul>
     </nav>
     </>

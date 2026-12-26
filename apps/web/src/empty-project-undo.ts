@@ -2,13 +2,14 @@ import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef
 import { flushSync } from "react-dom";
 
 import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { ActEnd } from "./author-queue.ts";
+import type { ActEnd, SentRequest } from "./author-queue.ts";
 import type { ControlledProjectState } from "./editor-types.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { HeldPresses } from "./held-presses.ts";
 import type { HistoryControls } from "./manuscript-more.tsx";
 import { fieldsOf } from "./project-fields.ts";
-import type { NewTreeItem, TreeChange, TreeChangeEnd, TreeChanges } from "./tree-change.ts";
+import type { AuthorAct } from "./tree-acts.ts";
+import type { TreeChanges } from "./tree-change.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
 import { undoOwnedTreeAction } from "./undo-tree-action.ts";
@@ -103,8 +104,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     runs.current = false;
     setRuns(false);
   };
-  // A new row that waits for its command goes before a press, also when that command ended and the row is not sent yet.
-  const rests = () => !runs.current && !changes.waits() && changes.newRows.length === 0;
+  const rests = () => !runs.current && !changes.waits();
   const ready = () => rests() && opened.author_undo_frontier_sequence != null;
   const press = (move: "undo" | "redo", pressed: Element | null) => {
     if (move === "redo" && !waiting.undoWaits) return;
@@ -139,34 +139,16 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     controls,
     /** The changes of the tree. During an Undo the view takes none, held or sent. */
     changes: { ...changes, refuses, waits: () => refuses() || changes.waits(),
-      begin: (change: TreeChange) => {
-        if (refuses()) return undefined;
-        // The start of a row that waited is no new act of the author.
-        if (!("key" in change) || !changes.newRows.some((row) => row.key === change.key)) setSentence(undefined);
-        const begun = changes.begin(change);
-        let applied = false;
-        return begun === undefined ? undefined : { ...begun,
-          applied: (...options: Parameters<TreeChangeEnd["applied"]>) => {
-            applied = true;
-            begun.applied(...options);
-          },
-          // The Server refused the command, so a press that waited for it has nothing to take back.
-          end: (told?: "told") => {
-            if (!applied) waiting.end(told);
-            begun.end(told);
-          } };
-      },
-      renameChapter: (rename: Parameters<TreeChanges["renameChapter"]>[0], ended: (end: ActEnd) => void) => {
+      add: (act: AuthorAct, ended: (end: ActEnd) => void, lost?: SentRequest) => {
+        if (refuses()) return false;
         setSentence(undefined);
-        return changes.renameChapter(rename, (end) => {
-          if (end.kind !== "applied") waiting.end();
-          ended(end);
-        });
-      },
-      // A press that waits goes before a later command, and the page has no tree for that command.
-      shows: (item: NewTreeItem) => {
+        // A press that waits goes before a later command, and the page has no tree for that command.
         waiting.end();
-        return changes.shows(item);
+        return changes.add(act, (end) => {
+          // The Server refused the command, so a press that waited for it has nothing to take back.
+          if (end.kind !== "applied") waiting.end(act.kind === "delete" ? "told" : undefined);
+          ended(end);
+        }, lost);
       } },
   };
 }

@@ -1,13 +1,12 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import deleteVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-volume.json";
 import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SWITCH, UNDO, VOLUME, asksToStay, openWorkspace, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
 import { click } from "./decision-page.ts";
-import { CHAPTER, jsonResponse, requestResult } from "./scenario.ts";
+import { CHAPTER, requestResult } from "./scenario.ts";
 
 // Issue 2606: the Server refuses a save to a Chapter that another tab deleted, and the page opens the Project again
 // with the text in the recovery list.
@@ -330,17 +329,15 @@ it("keeps the text when the read of the tree fails at the first open after the d
 });
 
 const DELETE_C = `DELETE ${P}/chapters/${CHAPTER_C}`;
-const DELETE_VOLUME = `DELETE ${P}/volumes/${VOLUME}`;
-/** The author deletes Chapter C or the Volume, and the request waits. */
-async function deletes(server: Server, route: string) {
-  server.hold(route);
-  const [menu, noun, id] = route === DELETE_C ? ["chapter", "chapter", CHAPTER_C] : ["create-chapter", "volume", VOLUME];
-  for (const name of [`${menu}-menu`, `delete-${noun}`, `confirm-delete-${noun}`]) await click(`[data-${name}="${id}"]`);
-  await expect.poll(() => server.isHeld(route)).toBe(true);
+/** The author deletes Chapter C, and the request waits. */
+async function deletes(server: Server) {
+  server.hold(DELETE_C);
+  for (const name of ["chapter-menu", "delete-chapter", "confirm-delete-chapter"]) await click(`[data-${name}="${CHAPTER_C}"]`);
+  await expect.poll(() => server.isHeld(DELETE_C)).toBe(true);
 }
 
 /** Ends the command. During the reads of the open after it, the earlier editor takes no input that the list would not have. */
-async function ends(workspace: Workspace, route: string) {
+async function ends(workspace: Workspace, route = DELETE_C) {
   const { server } = workspace;
   server.hold(`GET ${P}`);
   server.release(route);
@@ -352,12 +349,12 @@ async function ends(workspace: Workspace, route: string) {
 it("closes the key of a save that did not arrive when this tab then deletes the only Chapter", async () => {
   const workspace = await openTab(CHAPTER_C, true);
   const { server } = workspace;
-  await deletes(server, DELETE_C);
+  await deletes(server);
   server.refuse.add(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");
   await expect.poll(() => server.requests.some((name) => name.includes("author-edit-outcomes"))).toBe(true);
   server.refuse.delete(AUTHOR_EDITS);
-  await ends(workspace, DELETE_C);
+  await ends(workspace);
   await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: true });
   expect([server.closes.map(({ key }) => key), server.editRequests]).toEqual([server.saveKeys.slice(0, 1), []]);
 });
@@ -365,11 +362,11 @@ it("closes the key of a save that did not arrive when this tab then deletes the 
 it("closes no key of a save that never went out when this tab deletes the only Chapter, and sends it when the Chapter comes back", async () => {
   const workspace = await openTab(CHAPTER_C, true);
   const { server } = workspace;
-  await deletes(server, DELETE_C);
+  await deletes(server);
   server.limited = true;
   await workspace.typeAtEnd("!");
   await expect.poll(() => workspace.waits.length).toBe(1);
-  await ends(workspace, DELETE_C);
+  await ends(workspace);
   await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
   await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
   await userEvent.keyboard("{Meta>}z{/Meta}");
@@ -378,18 +375,12 @@ it("closes no key of a save that never went out when this tab deletes the only C
   expect([page(workspace).kept, server.closes]).toEqual([[], []]);
 });
 
-it.each(["the only Chapter", "one of three", "the only Volume"])("keeps a letter that comes during the delete of %s by this tab", async (item) => {
+it.each(["the only Chapter", "one of three"])("keeps a letter that comes during the delete of %s by this tab", async (item) => {
   const workspace = await openTab(CHAPTER_C, item !== "one of three");
   const { server } = workspace;
-  server.routes.set(DELETE_VOLUME, () => {
-    const author_action_sequence = server.deleteAsAction(CHAPTER_C);
-    return jsonResponse({ ...deleteVolumeFixture, receipt: { ...deleteVolumeFixture.receipt, author_action_sequence },
-      effect: { ...deleteVolumeFixture.effect, volume_id: VOLUME } });
-  });
-  const route = item === "the only Volume" ? DELETE_VOLUME : DELETE_C;
-  await deletes(server, route);
+  await deletes(server);
   await workspace.typeAtEnd("!");
-  await ends(workspace, route);
+  await ends(workspace);
   if (item === "one of three") return goesOn(workspace, "Chapter B", "Beta", ["Gamma!"]);
   await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
   makeFirst(server);
@@ -414,8 +405,8 @@ it("keeps a letter that comes during the open of a new Chapter", async () => {
 
 // The answer "deleted" comes during a command of the tree, and applies at its end. The open of a new Chapter keeps the
 // earlier editor until its end.
-it.each(["a delete of another Chapter", "the open of a new Chapter"].flatMap((command) =>
-  ["applies", "conflicts", "has no answer"].map((result) => [command, result] as const)))(
+it.each([["a delete of another Chapter", "conflicts"], ["a delete of another Chapter", "has no answer"],
+  ["the open of a new Chapter", "applies"], ["the open of a new Chapter", "conflicts"], ["the open of a new Chapter", "has no answer"]])(
   "keeps the text in the list when %s %s", async (command, result) => {
     const workspace = await openTab(CHAPTER);
     const { server } = workspace;
@@ -426,9 +417,8 @@ it.each(["a delete of another Chapter", "the open of a new Chapter"].flatMap((co
       await opensNew(server);
     }
     // The Server refuses a command on an earlier tree with a conflict.
-    if (opens || result !== "conflicts") server.deleteAsAction(CHAPTER);
-    if (!opens) await deletes(server, DELETE_C);
-    if (!opens && result === "conflicts") server.deleteAsAction(CHAPTER);
+    server.deleteAsAction(CHAPTER);
+    if (!opens) await deletes(server);
     await workspace.typeAtEnd("!");
     await expect.poll(() => server.editRequests.length).toBe(1);
     for (let task = 0; task < 20; task += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });

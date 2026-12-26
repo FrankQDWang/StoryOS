@@ -116,6 +116,7 @@ async function createThenBlur(options: {
       });
       blurAfterRefresh = created.length === 1;
       return jsonResponse({
+        receipt: { author_action_sequence: String(created.length) },
         effect: created.length === 1 ? options.appliedEffect : { kind: "conflicted", reason: "stale_tree_revision" },
       });
     }

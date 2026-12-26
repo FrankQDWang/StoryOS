@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { startTreeRead } from "../../src/manuscript-tree-read.ts";
+import { startProjectReads } from "../../src/project-reads.ts";
 import { CHAPTER } from "./scenario.ts";
 
 // A tree read of an earlier open never takes the place of a later open, and each open gets its tree revision (#2294).
@@ -87,6 +89,13 @@ it("reads the statistics one time for a switch when the tree read of a rename be
   await expect.poll(workspace.ready).toEqual({ title: "Chapter C", body: "Gamma", editable: true, alert: undefined });
   await frames();
   expect(count(workspace, STATISTICS) - statistics).toBe(1);
+});
+
+it("numbers the tree read of an open when it starts, not when the view takes it", () => {
+  const options = { baseUrl: location.origin, projectId: "p", fetchImpl: (() => new Promise(() => {})) as typeof fetch };
+  const early = startProjectReads(options);
+  const later = startTreeRead(options);
+  expect(early.takeTree()!.sequence).toBeLessThan(later.sequence);
 });
 
 it("saves a letter while a rename waits for its answer", async () => {

@@ -4,15 +4,16 @@ Each act of the author that shows at the click ([ADR 0123](0123-show-an-action-o
 
 ## Rules
 
-1. One request is in flight at a time. A kind of act gives four functions: `apply`, `fits`, `request`, and `land`. `apply` on a state that has the act changes nothing.
+1. One request is in flight at a time. A kind of act (`apps/web/src/tree-acts.ts`) gives six functions: `apply`, `done`, `fits`, `needs`, `request`, and `land`. `apply` on a state that has the act changes nothing.
 2. A request gets the revision that `confirmed` has directly before its send. An act whose target is not as the author saw it (`fits`) sends nothing and ends with a sentence.
-3. An entry names the entries that it needs. When one of them fails, it ends too. Each other entry goes on.
+3. The kind tells which earlier entries an entry needs (`needs`). When one of them fails, it ends too. Each other entry goes on. Only a rename needs others: the earlier renames of its target.
 4. After a refusal, a conflict, or an act that got no answer, the page reads the Server state, and then the act ends. Each later entry that does not fit that state ends at the same moment, before the page shows it.
-5. After no answer, the same request goes again with the same key and a time limit of 60 s in place of 10 s. After that, an act that is not text leaves the queue: the read tells whether the Server has it. After a failed read, the act ends as not done.
+5. After no answer, the same request goes again with the same key and a time limit of 60 s in place of 10 s. After that, an act that is not text leaves the queue. When the read of rule 4 comes, the same request goes one more time, because only its answer has the Author Action and the id of a new item. With no answer again, the read tells whether the Server has the act (`done`). After a failed read, the act ends as not done.
 6. An act that the new state has already leaves with no sentence, also when an entry that it needs failed, because each sentence would then be false.
-7. A read that started before the last landing does not replace `confirmed`.
+7. A read that started before the last landing does not replace `confirmed`. A read that starts during a request does not replace it too, because it can have a new item that the page also shows as a new row.
+8. The view that shows the page gives the steps around a command: the workspace saves the text before a delete and opens the Project after it. The next entry goes after these steps.
 
-The first kind is the rename of a Chapter. The other commands of the tree keep the wait of ADR 0123 until they are kinds: they start only when the queue is empty, and the queue waits for them and for an Author Undo that shows.
+The kinds are the commands of the manuscript tree: the rename, the move, the delete, and the create of a Chapter or a Volume. A move names its neighbour and not a number, so an earlier act does not change its result. A create gets its id from its answer. Its row shows at the press, and `confirmed` gets the item at the landing. The queue waits for an Author Undo that shows.
 
 ## Considered Options
 
@@ -26,8 +27,10 @@ The first kind is the rename of a Chapter. The other commands of the tree keep t
   - The sentence of a failed rename goes with its row when the read shows that another browser deleted the Chapter.
   - A command that the Server applies after the read of rule 5 shows only at the next read.
   - An act that is not done is lost at a reload, as before.
-  - A create that waits for a rename goes after a second rename, until it is a kind.
+  - The row of a new Chapter or Volume has no menu and opens nothing before its answer.
+  - In a Project with no Chapter, no form of a new Chapter opens during the create of the first one, and the tree takes no command during an Undo.
+  - A delete reads no tree before its command. When another browser changed the tree, the delete fails with its sentence, and the next one goes on the new tree.
+  - The sentence of a command that fails after the change between the workspace and the view with no Chapter is lost, and with it the title of a create. The tree shows the state of the Server.
+  - A click on a Chapter does nothing while a delete waits.
   - A landing can put its revision over a later read when another browser changed the tree. The next read corrects it.
-  - `Escape` in the form of a rename does nothing while a move of the same row waits, and a blur then sends the typed name.
   - A throw in the function that an entry calls at its end stops the queue. No such function throws.
-  - A rename of the first Chapter of a Project that goes before the first tree read of the workspace gets a conflict and shows its sentence, because the landing of the create keeps the tree revision of before the create. A create that is a kind lands with the revision of its answer.

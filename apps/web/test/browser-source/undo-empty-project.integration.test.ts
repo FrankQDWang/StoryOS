@@ -467,6 +467,7 @@ it.each([["a Barrier", "barrier"], ["a late save or a rejection of another tab",
   workspace.server.hold(VOLUMES);
   await createVolume("Later");
   await shows({ volumes: ["Volume A", "Later"] });
+  await expect.poll(() => workspace.server.isHeld(VOLUMES)).toBe(true);
   workspace.server.release(VOLUMES);
   await rests();
 });
