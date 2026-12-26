@@ -126,7 +126,7 @@ export interface EditorSessionWritingController {
    * `show` starts the reads of the result. The state of the Undo shows, and the page moves no other
    * step, until their end, or until new input. After the Undo of a command of the tree, only the read of `onTreeChanged`
    * counts. The Undo ends the work of its press in `waiting.runs`. Gives `passed` when the act of the Server that was next is no longer next, because the input before the
-   * press is later, or the Server has no way back to it. The same press then goes on to the next step or act. Gives
+   * press is later, or the Server has no way back to it. The same press is then the next one in `waiting` again. Gives
    * `goes_on` when the press took an act back that shows nothing. The press is then the next one in `waiting` again, with
    * the Author Undo Frontier of the answer, and takes no other act back: a decision of another tab can come between the
    * two requests.
@@ -396,7 +396,8 @@ export function createEditorSessionWritingController({
   // The results of the presses after it that show. The Server gets them later, one after the other.
   let backs: readonly BackAtPress[] = [];
   // The act that `doShown` starts the Author Undo of. It shows already, so the Undo does not decide that again.
-  let starts: Extract<BackAtPress, { kind: "act" }> | undefined;
+  // With `goes_on`, the controller starts the one of `goesOn`.
+  let starts: Extract<BackAtPress, { kind: "act" }> | "goes_on" | undefined;
   let heldWays: { readonly open: () => readonly OpenCard[]; readonly start: (press: HeldPress, free: FreePlaces) => void } | undefined;
   // The press that showed and goes on with an act whose result the page does not know, until the end of that act.
   let goesOn: HeldPress | undefined;
@@ -430,8 +431,12 @@ export function createEditorSessionWritingController({
   const look = (): void => {
     // Only the open editor part that shows presses owns their count. The page has one list for its editor parts.
     if (heldWays !== undefined && !stopped) {
-      backs = shownBacks(waiting.shown);
+      const { shown } = waiting;
+      backs = shownBacks(shown);
       waiting.show(backs.length);
+      // A press that showed waits behind no command. When its change is not there any more, it ends with the ones after it.
+      const keeps = Math.max(backs.length, goesOn === undefined ? 0 : 1);
+      if (shown > keeps) waiting.endHidden(undefined, keeps);
     }
     const count = (undone?.answered === false ? 1 : 0) + backs.length;
     if (count > shownCount) state = { ...state, acts: state.acts + 1 };
@@ -489,11 +494,19 @@ export function createEditorSessionWritingController({
     undoAnswer = undefined;
   };
   /** The press of the Undo that runs is the next one again, and it shows the change before when the page knows it. */
-  const putBack = (after: string | null): void => {
+  const putBack = (after: string | null | undefined): void => {
     const { runs } = waiting;
     if (runs === undefined) return;
     const press = { ...runs, after };
-    if (waiting.putBack(press, heldWays === undefined ? 0 : waiting.shown + 1) && heldWays !== undefined) goesOn = press;
+    // At an end of the input the next editor part does it.
+    const here = heldWays !== undefined && !isOver();
+    if (waiting.putBack(press, here ? waiting.shown + 1 : 0) && here) goesOn = press;
+  };
+  const isOver = () => stopped || failed || attention || inputEnded;
+  const goingOnEnds = (press: HeldPress | undefined): void => {
+    if (goesOn === undefined || goesOn !== press) return;
+    goesOn = undefined;
+    publish({});
   };
   /**
    * The Author Undo that the page shows has its answer. The page shows the text of the Journal: when it is the text that
@@ -520,7 +533,7 @@ export function createEditorSessionWritingController({
   const doShown = (): void => {
     if (goesOn !== undefined) doGoingOn(goesOn);
     for (let [back] = backs; back !== undefined && undone?.answered !== false; [back] = backs) {
-      if (stopped || failed || attention || inputEnded) return;
+      if (isOver()) return;
       if (state.projection.save_state === "needs_attention") {
         hideShown("tell");
         return;
@@ -544,7 +557,11 @@ export function createEditorSessionWritingController({
       takeInput(edit, edit.kind === "contiguous_replacement" ? "cut" : edit.kind !== "replace_block_selection" ? edit.kind
         : originOfReplacement(edit), blocks, mark);
       press.work?.("gone");
-      void flush().finally(() => { publish({}); });
+      // A save with no answer holds no command: the command then has the answer of each unsaved letter.
+      void flush().then((saved) => {
+        if (!saved) stepsThrough = undefined;
+        publish({});
+      });
     }
   };
   /** Does the press that goes on, also while a command that waits for it stops the editor. Only the editor does a step. */
@@ -552,15 +569,19 @@ export function createEditorSessionWritingController({
     if (waiting.runs !== undefined || abandonUndo !== undefined) return;
     const step = history?.edits.next("undo");
     const act = history?.edits.actBefore(step);
-    const { start } = heldWays!;
-    const free = freeBlock();
     if (waiting.next !== press || act === undefined && step !== undefined) {
-      goesOn = undefined;
-      publish({});
+      goingOnEnds(press);
+      return;
+    }
+    // Only the editor takes a letter and its deletion in a candidate back.
+    if (history?.laterOutside(act ?? 0n) === true) {
+      hideShown("tell");
       return;
     }
     waiting.take();
-    start(press, { blockId: free, candidates: [] });
+    starts = "goes_on";
+    heldWays!.start(press, { blockId: freeBlock(), candidates: [] });
+    starts = undefined;
   };
   /** The presses that show and are not done go back on the page: they end, or they wait for the next editor part. */
   const hideShown = (then: "end" | "tell" | "wait"): void => {
@@ -591,7 +612,7 @@ export function createEditorSessionWritingController({
     if (unwritten.length === 0) chapterTextWaits = projection.chapter_text_unsettled === true;
     installs += 1;
     const local = unwritten.length > 0;
-    const needsAttention = !earlierBase && (attention || state.inputStopped || projection.save_state === "needs_attention");
+    const needsAttention = !earlierBase && (attention || failed || state.inputStopped || projection.save_state === "needs_attention");
     // Newer captured input stays visible over an older Journal projection. A record after the stop does not hide it.
     publish({
       projection: { ...projection, ...(local ? { body: state.projection.body, blocks: state.projection.blocks } : {}),
@@ -1250,11 +1271,11 @@ export function createEditorSessionWritingController({
       takeInput(edit, origin, blocks, mark);
     },
     showHeld(open, start) {
-      if (stopped || failed || attention || inputEnded || view.undone === undefined) return;
+      if (isOver() || view.undone === undefined) return;
       heldWays = { open, start };
       const known = shownBacks(waiting.undosIn(history?.edits.chapterId)).length;
       if (known === backs.length) return;
-      waiting.show(known);
+      if (known > waiting.shown) waiting.show(known);
       publish({});
       doShown();
     },
@@ -1286,6 +1307,7 @@ export function createEditorSessionWritingController({
       if (abandonUndo !== undefined || stopped || inputEnded) return Promise.resolve(undefined);
       // The author did nothing yet, for example in a new Project, so the press does nothing (#2603).
       if (allSaved() && workspace.session.author_undo_frontier_sequence == null && history?.edits.act() === undefined) {
+        goingOnEnds(waiting.runs);
         return Promise.resolve(undefined);
       }
       let abandoned = false;
@@ -1318,8 +1340,10 @@ export function createEditorSessionWritingController({
       };
       abandonUndo = abandon;
       undoingOwner = abandon;
-      const act = starts?.act ?? history?.edits.act();
-      const back = starts ?? textBack(act);
+      const given = typeof starts === "object" ? starts : undefined;
+      const alone = starts === "goes_on";
+      const act = given?.act ?? history?.edits.act();
+      const back = given ?? textBack(act);
       const shown = back !== undefined;
       if (shown) {
         history!.acts.shownBack = act;
@@ -1347,10 +1371,7 @@ export function createEditorSessionWritingController({
           undoShows = false;
           if (noResult !== undefined) waiting.end(noResult === "told" ? noResult : undefined);
         }
-        if (press !== undefined && goesOn === press) {
-          goesOn = undefined;
-          publish({});
-        }
+        goingOnEnds(press);
         endUndoing(abandon);
         if (!shown || undone === undefined) return;
         undone = undefined;
@@ -1496,7 +1517,11 @@ export function createEditorSessionWritingController({
         run.end();
         // With no owner, nothing else tells the views that the Undo ended.
         if (abandoned && sent && !stopped) publish({});
-      }).then((result) => {
+      }).then((outcome) => {
+        // Only the editor has the ways that such a press goes on with.
+        const result = outcome === "passed" && alone ? undefined : outcome;
+        if (result !== outcome) onFailure(new AuthorUndoUnchangedError(false));
+        if (result === "passed") putBack(undefined);
         if (undoingOwner === abandon) publish({ textUndone: false });
         const passed = result === "passed" || result === "goes_on";
         if (!passed) work?.(result === undefined ? "not_saved" : "saved");
@@ -1565,7 +1590,7 @@ export function createEditorSessionWritingController({
     placeInput,
     listAgain() { if (failed || attention) listAfterQueue(); },
     undoAnswer: () => undoAnswer?.wait,
-    undoInProgress: () => undoOut() || abandonUndo !== undefined && !undoShows || backs.length > 0,
+    undoInProgress: () => undoOut() || abandonUndo !== undefined && !undoShows,
     textRests: () => textRests,
     chapterTextWaits: textWaits,
     proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,

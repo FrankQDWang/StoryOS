@@ -97,11 +97,14 @@ export class HeldPresses {
     this.endHidden(told);
   }
 
-  /** As `end`, for the presses that do not show. A command of the page waits for the ones that show. */
-  endHidden(told?: "told"): void {
-    const waited = this.hiddenWaits;
-    for (const { work } of this.#presses.slice(this.#shown)) work?.("not_saved");
-    this.#presses = this.#presses.slice(0, this.#shown);
+  /**
+   * As `end`, for the presses after the first `keeps` ones: the ones that do not show. A command of the page waits for
+   * the ones that show.
+   */
+  endHidden(told?: "told", keeps = this.#shown): void {
+    const ended = this.#presses.splice(keeps);
+    const waited = ended.some(({ move }) => move === "undo");
+    for (const { work } of ended) work?.("not_saved");
     this.#changed();
     // The act that ended them first ends an earlier sentence.
     if (waited && told === undefined) queueMicrotask(() => { this.tell?.(); });

@@ -2,15 +2,14 @@ import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
-import { CANDIDATE_INPUT_REFUSED } from "../../src/block-proposal-decoration.ts";
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, RETURN_C, SWITCH, UNDO, openProposals, seedRun } from "./chapter-arrival-harness.ts";
-import { THIRD_PART, cards, click, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { THIRD_PART, TWO, cards, click, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, P2, PART, REMOVE, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, deletesC, eachFrame, end, letter,
-  nextUndo, page, pressed, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
+  nextUndo, noCardOnce, page, pressed, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2659, part 2: a press that shows stays until the Server did it, or it goes back with one sentence that stays. What
 // waits for the presses goes on after the last one.
@@ -23,15 +22,6 @@ const REVERSAL = { ...undoFixture, receipt: { ...undoFixture.receipt, result: "p
 effect: { kind: "reversal_required", proposal_id: "018f0000-0000-7001-8000-000000000471",
   proposal_revision_id: "018f0000-0000-7001-8000-000000000472", author_action_sequence: "9", source_sequence: "2" } };
 const PROBLEM = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "No." };
-/** The first Undo of a 拒绝 gives no card back. */
-const noCardOnce = (server: Workspace["server"]) => {
-  let first = true;
-  Object.defineProperty(server, "reserved", { configurable: true, get: () => {
-    const now = first;
-    first = false;
-    return now;
-  } });
-};
 /** Opens Chapter B from its copy, so the editor of Chapter A closes before the switch. */
 async function arrives(workspace: Workspace) {
   await workspace.copy(CHAPTER_B);
@@ -74,6 +64,40 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string]>([
   expect(serverText(workspace)).toBe(OLD);
 });
 
+it("ends a press whose change is not the one that showed, and takes no later rename back", async () => {
+  // The page has no record of the act from before its load.
+  const workspace = await decided(["reject", "reject"], "", (server) => { server.act("plain"); });
+  await pressed(workspace, 2);
+  await rename();
+  noCardOnce(workspace.server);
+  workspace.server.release(UNDO);
+  await expect.poll(() => answers(workspace, [UNDO, RENAME_B])).toEqual([UNDO, UNDO, RENAME_B]);
+  await expect.poll(() => page(workspace)).toEqual([...RESTS(OLD, PART).slice(0, -1), UNCHANGED]);
+  await frames(10);
+  expect([workspace.button(CHAPTER_B).textContent, count(workspace, UNDO), workspace.shown().alert]).toEqual(["Chapter B!", 2, UNCHANGED]);
+});
+
+it.each([["does nothing", "nothing is there before it", undefined], ["ends", "a candidate has a letter and its deletion", UNCHANGED]])(
+  "%s with a press that goes on when %s, and then sends the rename", async (_name, before, alert) => {
+  const workspace = await start({ ...TWO, bundle_policy: "independent" });
+  if (alert !== undefined) {
+    await click(`[data-proposal-operation-id="${SECOND_CARD[0]!}"] .block-proposal-text`);
+    for (const key of ["{End}y", "{Backspace}"]) {
+      const edits = answers(workspace, [AUTHOR_EDITS]).length;
+      await userEvent.keyboard(key);
+      await expect.poll(() => [answers(workspace, [AUTHOR_EDITS]).length, workspace.saveState()]).toEqual([edits + 1, "saved"]);
+    }
+  }
+  await click("[data-proposal-reject]");
+  await expect.poll(() => [cards(), workspace.shown().editable]).toEqual([SECOND_CARD, true]);
+  await pressed(workspace, 1);
+  await rename();
+  noCardOnce(workspace.server);
+  workspace.server.release(UNDO);
+  await expect.poll(() => [before, ...page(workspace), answers(workspace, [UNDO, RENAME_B])])
+    .toEqual([before, ...RESTS(OLD, SECOND_CARD).slice(0, -1), alert, [UNDO, RENAME_B]]);
+});
+
 it("shows the change before a card that cannot come back in the frame of the answer", async () => {
   const workspace = await decided(["reject", "reject"], "p");
   await pressed(workspace, 2);
@@ -92,6 +116,9 @@ it("exports after a press that goes on below a card that cannot come back", asyn
   await pressed(workspace, 1);
   await startExport();
   noCardOnce(workspace.server);
+  await nextUndo(workspace);
+  await frames(10);
+  expect(texts).toEqual([]);
   workspace.server.release(UNDO);
   await expect.poll(() => texts[0]).toBe(OLD);
   expect(count(workspace, UNDO)).toBe(2);
@@ -133,7 +160,12 @@ it("sends a rename after the save of a letter that is the last press", async () 
   const from = workspace.server.answered.length;
   await pressed(workspace, 2);
   await rename();
+  workspace.server.hold(AUTHOR_EDITS);
   workspace.server.release(UNDO);
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await frames(10);
+  expect(count(workspace, RENAME_B)).toBe(0);
+  workspace.server.release(AUTHOR_EDITS);
   await expect.poll(() => workspace.server.answered.slice(from).filter((name) => [UNDO, AUTHOR_EDITS, RENAME_B].includes(name)))
     .toEqual([UNDO, AUTHOR_EDITS, RENAME_B]);
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, PART));
@@ -232,8 +264,7 @@ it("does not write a letter that shows into a paragraph that a new candidate too
   await frames(5);
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), cards(), workspace.shown().editable,
-    document.querySelector(`[data-proposal-operation-id="${THIRD_PART.operation_id}"]`)?.textContent?.includes(CANDIDATE_INPUT_REFUSED)])
-    .toEqual([`${OLD}p`, [...TWO_PARTS, THIRD_PART.operation_id], true, true]);
+    workspace.shown().alert]).toEqual([`${OLD}p`, [...TWO_PARTS, THIRD_PART.operation_id], true, UNCHANGED]);
   expect([serverText(workspace), count(workspace, AUTHOR_EDITS)]).toEqual([`${OLD}p`, edits]);
 });
 
@@ -263,23 +294,20 @@ it("deletes a Chapter after the last press, and tells it at a click on another C
   await expect.poll(() => seen(workspace)).toEqual([OLD, TWO_PARTS]);
 });
 
-it("keeps a rename behind the save of the last letter when that save has no answer", async () => {
+it("refuses a switch when the save of the last press has no answer", async () => {
   const workspace = await start();
   await early(workspace);
   await click("[data-proposal-reject]");
   await expect.poll(cards).toEqual([]);
   await rests(workspace);
   await pressed(workspace, 2);
-  await rename();
+  await userEvent.click(workspace.button(CHAPTER_B));
   workspace.server.refuse.add(AUTHOR_EDITS);
-  const before = count(workspace, AUTHOR_EDITS);
   workspace.server.release(UNDO);
-  await expect.poll(() => count(workspace, AUTHOR_EDITS)).toBeGreaterThan(before);
-  await frames(20);
-  expect(count(workspace, RENAME_B)).toBe(0);
+  await expect.poll(() => [workspace.shown().alert, workspace.shown().editable]).toEqual(["无法切换章节：请先完成当前输入。", true]);
   workspace.server.refuse.clear();
   dispatchEvent(new Event("online"));
-  await expect.poll(() => [serverText(workspace), workspace.button(CHAPTER_B).textContent, workspace.saveState()]).toEqual([OLD, "Chapter B!", "saved"]);
+  await expect.poll(() => [serverText(workspace), workspace.saveState()]).toEqual([OLD, "saved"]);
 });
 
 it("opens a candidate of another Chapter after the last press", async () => {

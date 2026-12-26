@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { CANDIDATE_INPUT_REFUSED } from "../../src/block-proposal-decoration.ts";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, UNDO, openProposals } from "./chapter-arrival-harness.ts";
@@ -8,7 +9,7 @@ import { ONE, ROUTES, THIRD, THIRD_PART, TWO, click, suggestOther, useDecisionPa
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, READY, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, eachFrame, end,
-  frameOfUndo, fromRun, heldUndo, letter, nextUndo, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
+  frameOfUndo, fromRun, heldUndo, letter, nextUndo, noCardOnce, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
   from "./undo-decision-page.ts";
 
 // Issue 2659, part 2: ⌘Z ⌘Z shows each result at its press while the Server takes the first one back (ADR 0153).
@@ -178,7 +179,8 @@ it("stops the editor with each change on again when the page does not know the f
   expect([kinds(), count(workspace, UNDO), serverText(workspace)]).toEqual([[[OLD, TWO_PARTS], [last, []]], 1, last]);
 });
 
-it("does a press that showed in the next editor part when the page finds a later text of another tab", async () => {
+it.each([["comes back", TWO_PARTS], ["cannot come back", [TWO_PARTS[0]!]]])(
+  "does a press that showed in the next editor part when the page finds a later text of another tab, and the first card %s", async (name, open) => {
   const workspace = await decided(["reject", "reject"]);
   const read = `GET ${P}/chapters/${CHAPTER}`;
   workspace.server.hold(read);
@@ -188,8 +190,9 @@ it("does a press that showed in the next editor part when the page finds a later
   expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
   workspace.server.editElsewhere(CHAPTER);
   workspace.server.release(read);
+  if (name === "cannot come back") noCardOnce(workspace.server);
   workspace.server.release(UNDO);
-  await expect.poll(() => page(workspace)).toEqual(RESTS(`${OLD}~`, TWO_PARTS));
+  await expect.poll(() => page(workspace)).toEqual(RESTS(`${OLD}~`, open));
   expect(count(workspace, UNDO)).toBe(2);
 });
 
@@ -207,7 +210,9 @@ it.each<[string, string, string]>([["the letter", THIRD, "p"], ["the first decis
     workspace.server.reserved = true;
   }
   workspace.server.release(UNDO);
-  await expect.poll(() => [...page(workspace).slice(0, 6), count(workspace, UNDO)]).toEqual([...RESTS(text, open).slice(0, 6), 2]);
+  // An ordinary press at a paragraph with a card has its sentence on the card.
+  const refused = () => document.body.textContent.includes(CANDIDATE_INPUT_REFUSED);
+  await expect.poll(() => [...page(workspace), count(workspace, UNDO), refused()]).toEqual([...RESTS(text, open), 2, early !== ""]);
 });
 
 it("opens the later text of another tab with the text of the Server, and not with the one of the presses that show", async () => {

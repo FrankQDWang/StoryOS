@@ -167,3 +167,12 @@ export const deletesC = async () => {
   await click("[data-confirm-delete-chapter]");
 };
 export const REMOVE = `DELETE ${P}/chapters/${CHAPTER_C}`;
+/** The first Undo of a 拒绝 gives no card back. */
+export const noCardOnce = (server: Workspace["server"]) => {
+  let first = true;
+  Object.defineProperty(server, "reserved", { configurable: true, get: () => {
+    const now = first;
+    first = false;
+    return now;
+  } });
+};

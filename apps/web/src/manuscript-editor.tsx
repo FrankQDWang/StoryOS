@@ -618,16 +618,16 @@ export function ManuscriptEditor({
       : onCandidateSettledRef.current?.(outcome.proposalId);
     const { waiting } = current;
     waiting.runs = press;
-    void current.undo(() => onUndoTreeRef.current?.(), free, show, press.after).finally(() => {
-      if (waiting.runs === press) waiting.runs = undefined;
-    }).then((outcome) => {
-      if (outcome === "passed") waiting.putBack({ ...press, after: undefined });
-      else if (outcome !== "goes_on") {
+    const ends = () => { if (waiting.runs === press) waiting.runs = undefined; };
+    void current.undo(() => onUndoTreeRef.current?.(), free, show, press.after).then((outcome) => {
+      ends();
+      if (outcome !== "passed" && outcome !== "goes_on") {
         press.work?.("gone");
         onUndoCurrentChapterRef.current?.(outcome?.currentChapterId, press.pressed);
       }
       doWaiting();
     }).finally(() => {
+      ends();
       // The next editor part, or the controller for the next press that shows, waits for this answer.
       if (editor?.isDestroyed !== false || waiting.next !== undefined) waiting.wake();
     });

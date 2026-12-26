@@ -987,7 +987,7 @@ function ProjectEditorView({
           proposalNavigation.sequence += 1;
           setArrival(chapterId);
         }
-      } else if (writing?.undoInProgress() === true && chapterId !== selectedChapterIdRef.current
+      } else if ((writing?.undoInProgress() === true || writing?.undoAnswer() !== undefined) && chapterId !== selectedChapterIdRef.current
         && (earlier === undefined || place === undefined && chapterId !== earlier.chapterId)) {
         // The switch or the deletion waits for the result of an Author Undo, and drops the click. A switch takes the
         // Chapter of a search result.
