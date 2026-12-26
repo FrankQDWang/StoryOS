@@ -11,7 +11,7 @@ const PROJECT = "018f0000-0000-7001-8000-000000000002";
 const KEY = "018f0000-0000-7001-8000-000000000037";
 const NONCE = "a".repeat(64);
 
-it("keeps the generated outcome Query proof header-only", async () => {
+it.each([["with", NONCE], ["with no", undefined]])("sends the generated outcome Query %s proof, only in the header", async (_name, antiForgery) => {
   const expected: GetApplyAuthorEditOutcomeResponse = {
     schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
     correlation_id: "018f0000-0000-7001-8000-000000000081",
@@ -39,25 +39,18 @@ it("keeps the generated outcome Query proof header-only", async () => {
     expect(init?.credentials).toBe("same-origin");
     const headers = new Headers(init?.headers);
     expect(headers.get("accept")).toBe("application/json");
-    expect(headers.get("x-storyos-anti-forgery")).toBe(NONCE);
+    expect(headers.get("x-storyos-anti-forgery")).toBe(antiForgery ?? null);
     return new Response(JSON.stringify(expected), {
       status: 200,
       headers: { "cache-control": "no-store", "content-type": "application/json" },
     });
   };
 
-  const missingProof = Reflect.apply(getApplyAuthorEditOutcome, undefined, [{
-    baseUrl: location.origin,
-    projectId: PROJECT,
-    idempotencyKey: KEY,
-    fetchImpl,
-  }]);
-  await expect(missingProof).rejects.toBeInstanceOf(TypeError);
   await expect(getApplyAuthorEditOutcome({
     baseUrl: location.origin,
     projectId: PROJECT,
     idempotencyKey: KEY,
-    antiForgery: NONCE,
+    ...antiForgery === undefined ? {} : { antiForgery },
     fetchImpl,
   })).resolves.toEqual(expected);
 });
