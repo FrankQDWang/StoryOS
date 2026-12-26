@@ -7,6 +7,7 @@ import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { recordPages } from "./at-click-support.ts";
 import { CHALLENGE, CHAPTER_B, READ_B, UNDO, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
+import { rename, undo } from "./undo-decision-page.ts";
 
 // The sentence `正在撤销…` of an Author Undo shows in the save state line from the key to the end of the Undo
 // (ADR 0123, #2303). Each end shows the page of `main`.
@@ -71,7 +72,8 @@ it("sends the Undo of a second key after the end of the first, and keeps 正在�
   const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });
   const sent = workspace.server.requests.length;
   await undoWithHeldChallenge(workspace);
-  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  // The editor is read-only during the first Undo, so the focus is on the page.
+  await undo();
   expect(workspace.footer()).toBe(UNDOING);
   workspace.server.release(CHALLENGE);
   await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);
@@ -79,10 +81,18 @@ it("sends the Undo of a second key after the end of the first, and keeps 正在�
     .toEqual([CHALLENGE, UNDO, CHALLENGE, UNDO]);
 });
 
+/** The latest act of the page is a rename, so new input ends its Undo while the command of the Undo is not out yet. */
+async function renameFirst() {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { undoEdits: true, acceptEdits: true }); });
+  await rename();
+  await expect.poll(() => [workspace.button(CHAPTER_B).textContent, document.querySelector("[aria-busy]")])
+    .toEqual(["Chapter B!", null]);
+  return workspace;
+}
+
 // Undo A waits, new input abandons it, and Undo B starts. The late end of A does not end the sentence of B.
 it("keeps 正在撤销… of a later Undo at the late end of an abandoned one", async () => {
-  const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated;
-    server.acceptEdits = true; });
+  const workspace = await renameFirst();
   await undoWithHeldChallenge(workspace);
   await applyTrustedInput({ operation: "insert_text", text: "!" });
   await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);
@@ -103,15 +113,14 @@ it("keeps 正在撤销… of a later Undo at the late end of an abandoned one", 
   expect(workspace.server.requests.filter((name) => name === UNDO)).toEqual([UNDO]);
 });
 
-it("ends 正在撤销… at new input, which abandons the Undo", async () => {
-  const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated;
-    server.acceptEdits = true; });
+it("ends 正在撤销… at new input, which abandons the Undo of a command of the tree, and says so", async () => {
+  const workspace = await renameFirst();
   await undoWithHeldChallenge(workspace);
   expect(workspace.footer()).toBe(UNDOING);
   await applyTrustedInput({ operation: "insert_text", text: "!" });
-  await expect.poll(() => workspace.footer()).not.toBe(UNDOING);
+  await expect.poll(() => [workspace.footer(), workspace.shown().alert]).toEqual(["", "这次没有撤销，请稍后再试。"]);
   workspace.server.release(CHALLENGE);
-  await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);
+  await expect.poll(() => [workspace.shown().body, workspace.footer(), workspace.saveState()]).toEqual(["Base!", "", "saved"]);
   expect(workspace.server.requests.filter((name) => name === UNDO)).toEqual([]);
 });
 
@@ -147,8 +156,7 @@ it("keeps 正在撤销… on Chapter A while a switch waits for the Undo, and sh
     { title: "Chapter B", line: "" }]);
 });
 
-// The Undo key in an Arriving Chapter starts no Undo, as on `main`.
-it("shows no 正在撤销… and sends no Undo for the key in an Arriving Chapter", async () => {
+it("shows 正在撤销… for the key in an Arriving Chapter, and sends one Undo after the arrival", async () => {
   const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });
   await workspace.copy(CHAPTER_B);
   workspace.server.hold(READ_B);
@@ -160,6 +168,6 @@ it("shows no 正在撤销… and sends no Undo for the key in an Arriving Chapte
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   workspace.server.release(READ_B);
   await expect.poll(() => (workspace.ready() as { arriving?: string }).arriving).toBeUndefined();
-  expect({ pages: pages.stop(), undos: workspace.server.requests.filter((name) => name === UNDO) })
-    .toEqual({ pages: [""], undos: [] });
+  await expect.poll(() => [workspace.footer(), workspace.server.answered.filter((name) => name === UNDO)]).toEqual(["", [UNDO]]);
+  expect(pages.stop()).toEqual(["", UNDOING, ""]);
 });

@@ -670,6 +670,9 @@ it("takes no input and starts no other decision after an applied Accept whose re
         edits: [] });
       expect(before.page).toMatchObject({ editable: "false", cards: [OTHER_PROPOSAL], controls: [],
         texts: [CANDIDATE, "Second"] });
+      // The editor stays stopped until a reload, so no press of ⌘Z waits for it.
+      await userEvent.keyboard("{Meta>}z{/Meta}");
+      expect(writing!.waiting.next).toBeUndefined();
     }, { two: true, onAccepted: failedReopen, props: (shown) => { writing = shown; return {}; },
       others: otherProposal });
 });

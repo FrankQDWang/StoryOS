@@ -149,7 +149,8 @@ export type TreeChangeEnd = {
   send: <Answer>(command: () => Promise<Answer>) => Promise<Answer>;
   /** The Server applied the change, or it had no effect and gave no Author Action. */
   applied: (id?: string, action?: string | null) => void;
-  end: () => void;
+  /** With `told`, the page shows why the Server did not apply the change. */
+  end: (told?: "told") => void;
 };
 
 type TreeChangeRecord = {
@@ -208,11 +209,13 @@ type WaitingRow = { sent: () => void; end: (end: WorkEnd) => void };
 /**
  * `work` gets each change as work of the page (#2342). A change that the Server did not apply leaves the tree unknown,
  * so a tree read that starts after its end is work too: `read` starts it. `begins` runs at the submit of each change,
- * also of a row that waits, and again when the change starts. `ready` gives the wait before its command, or `undefined`.
- * `applied` runs at its answer with the Author Action.
+ * also of a row that waits, and again with `waited` when the change of that row starts. `failed` runs at the end of a
+ * change that the Server did not apply. `ready` gives the wait before its command, or `undefined`.
+ * `applied` runs at its answer with the Author Action and the change, which then has the id of a create.
  */
-type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void; ready: () => Promise<void> | undefined;
-  applied: (action: string | null) => void };
+type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: (waited: boolean) => void; failed: (told?: "told") => void;
+  ready: () => Promise<void> | undefined;
+  applied: (action: string | null, change: TreeChange) => void };
 /** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
 export function useTreeChanges(started: () => number, initial: Tree): TreeChanges<Tree>;
 export function useTreeChanges(started: () => number, initial: undefined, work: TreeWork): TreeChanges;
@@ -254,7 +257,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
     refuses: () => false,
     shows: (item) => {
       const row = { ...item };
-      work?.begins();
+      work?.begins(false);
       setWaitingRows((rows) => [...rows, row]);
       const end = work?.shown.start();
       const hide = () => { setWaitingRows((rows) => rows.filter((each) => each !== row)); };
@@ -279,7 +282,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
       if (now.record !== undefined || now.tree === undefined) return undefined;
       const token = {};
       put({ ...now, record: { token, change: next, base: now.tree, clickedAt: started() } });
-      work?.begins();
+      work?.begins("key" in next && waitingRows.some((row) => row.key === next.key));
       let phase: "waiting" | "applied" | "ended" = "waiting";
       const own = work?.shown.start();
       const ends = own === undefined ? [] : [own];
@@ -296,9 +299,9 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
           const at = mine();
           if (phase !== "waiting") return;
           phase = "applied";
-          work?.applied(action);
           const answered = id !== undefined && (next.kind === "create-chapter" || next.kind === "create-volume")
             ? { ...next, id } : next;
+          work?.applied(action, answered);
           // The work that waits for this change can need the id before the page shows the new row.
           if ((answered.kind === "create-chapter" || answered.kind === "create-volume") && answered.id !== undefined) {
             for (const listener of [...onCreated.listeners]) listener(answered.key, answered.id);
@@ -307,12 +310,13 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
           if (at === undefined) return;
           put({ ...current.current, record: { ...at, change: answered, answeredAt: started() } });
         },
-        end: () => {
+        end: (told) => {
           const at = mine();
           const was = phase;
           phase = "ended";
           if (was === "waiting") {
             done("not_saved");
+            work?.failed(told);
             readAgain();
           }
           if (was === "ended" || at === undefined) return;

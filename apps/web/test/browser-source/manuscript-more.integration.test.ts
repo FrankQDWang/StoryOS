@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { page as testPage, userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, READ_B, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, ROUTES, SECOND, THIRD, cards, click, suggest, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 
@@ -153,25 +153,36 @@ it("follows the state in an open menu", async () => {
   workspace.server.hold(UNDO);
   await choose("undo");
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
-  // The Author Undo runs, so a press does nothing.
+  // The Author Undo runs, so a press waits.
   await click(MORE);
-  await follows(false, false);
+  await follows(true, false);
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B");
   await userEvent.keyboard("{Escape}");
   await typeAtEnd("a");
   await saved(workspace, "Basea");
-  // A command runs, so a press does nothing. Its answer comes under the open menu.
+  // A command runs, so a press waits. Its answer comes under the open menu.
   workspace.server.hold(RENAME_B);
   await rename();
   await expect.poll(() => workspace.server.isHeld(RENAME_B)).toBe(true);
   await click(MORE);
-  await follows(false, false);
+  await follows(true, false);
   workspace.server.release(RENAME_B);
   await follows(true, false);
 });
 
-it("disables the rows of an open menu when the editor stops its input", async () => {
+it("has 撤销 in an arriving Chapter with no change, because the press waits there", async () => {
+  const workspace = await start();
+  await workspace.copy(CHAPTER_B);
+  workspace.server.hold(READ_B);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => [workspace.ready().title, workspace.shown().editable]).toEqual(["Chapter B", true]);
+  await shows(true, false);
+  workspace.server.release(READ_B);
+  await expect.poll(() => "arriving" in workspace.ready()).toBe(false);
+});
+
+it("keeps 撤销 in an open menu while a switch waits for the rate limit", async () => {
   const workspace = await start();
   await typeAtEnd("a");
   await saved(workspace, "Basea");
@@ -188,7 +199,7 @@ it("disables the rows of an open menu when the editor stops its input", async ()
   workspace.server.limited = true;
   workspace.server.release(CHALLENGE);
   await expect.poll(() => workspace.shown().editable).toBe(false);
-  await follows(false, false);
+  await follows(true, false);
 });
 
 it("keeps the selected words after a choice, and gives the focus to the manuscript from the assistant", async () => {
@@ -313,8 +324,8 @@ it.each<[string, (workspace: Workspace) => Promise<string>, string, boolean]>([
   await click(MORE);
   const menuBox = element("[data-manuscript-menu]");
   expect(menuBox?.contains(document.activeElement)).toBe(true);
-  // While a command waits, the two keys do nothing. The read of a later text stops no undo of the saved letter.
-  await follows(newSession, false);
+  // While a command runs, a press of ⌘Z waits. The read of a later text stops no undo of the saved letter.
+  await follows(true, false);
   workspace.server.release(route);
   await expect.poll(() => [workspace.editor() !== editor, workspace.shown().title, workspace.shown().editable, workspace.saveState()])
     .toEqual([true, title, true, "saved"]);
@@ -326,7 +337,7 @@ it.each<[string, (workspace: Workspace) => Promise<string>, string, boolean]>([
   expect([element("[data-manuscript-menu]"), document.activeElement]).toEqual([null, element(MORE)]);
 });
 
-it("has no row while an Author Undo runs, and while a step waits for the candidates", async () => {
+it("has 撤销 while an Author Undo runs, and while a step waits for the candidates", async () => {
   const workspace = await start((server) => {
     const blocks = [[BLOCK, "Base"], [SECOND, "Second"], [THIRD, "Third"]]
       .map(([id, text]) => ({ manuscript_block_id: id!, text: text! }));
@@ -349,7 +360,7 @@ it("has no row while an Author Undo runs, and while a step waits for the candida
   server.silent = (name) => name === list;
   await click('[data-manuscript-menu] [data-menu-row="undo"]');
   await expect.poll(() => [workspace.shown().body, workspace.footer()]).toEqual(["Base\nSecondv\nThird", ""]);
-  await shows(false, false);
+  await shows(true, false);
   // The text takes a letter. The page still does not know the candidate of the next step.
   await applyTrustedInput({ operation: "click_block_end", block: 2 });
   await userEvent.keyboard("z");
@@ -357,10 +368,10 @@ it("has no row while an Author Undo runs, and while a step waits for the candida
   await shows(true, false);
   await choose("undo");
   await saved(workspace, "Base\nSecondv\nThird");
-  await shows(false, true);
+  await shows(true, true);
 });
 
-it("has no row until the tree shows the undo of a rename", async () => {
+it("has 撤销 until the tree shows the undo of a rename, and then", async () => {
   const workspace = await start();
   const tree = `GET ${P}/manuscript/tree`;
   const titleB = () => element(`[data-chapter-id="${CHAPTER_B}"] [data-chapter-title]`)?.textContent;
@@ -373,7 +384,7 @@ it("has no row until the tree shows the undo of a rename", async () => {
   workspace.server.hold(tree);
   await click('[data-manuscript-menu] [data-menu-row="undo"]');
   await expect.poll(() => workspace.server.isHeld(tree)).toBe(true);
-  await shows(false, false);
+  await shows(true, false);
   workspace.server.release(tree);
   await expect.poll(titleB).toBe("Chapter B");
   await click(MORE);

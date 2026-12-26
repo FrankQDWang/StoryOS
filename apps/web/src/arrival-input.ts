@@ -111,7 +111,7 @@ export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt
     },
     // An Arriving Chapter shows no suggestion, so it has no candidate input and no Author Undo.
     canAcceptInput: () => false,
-    abandonUndo: () => {},
+    abandonUndo: () => false,
     // The end of a composition gives its edit to `capture`, or no edit when the author cancelled it. After a stop,
     // `capture` accepts no edit, so the text of the composition stays in the shown text for the notice.
     setComposing(composing) {

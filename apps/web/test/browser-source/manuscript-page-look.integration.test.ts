@@ -165,7 +165,7 @@ it("leaves a click below the last block of a read-only editor to the browser, so
   async () => {
     const ignore = () => {};
     const arrival: ArrivalSink = { capture: ignore, setComposing: ignore, fail: ignore, canAcceptInput: () => false,
-      abandonUndo: ignore, showSaving: ignore, accepts: () => false, select: ignore, focus: ignore };
+      abandonUndo: () => false, showSaving: ignore, accepts: () => false, select: ignore, focus: ignore };
     const { editor, panel } = await showEditor(paragraphs("第一段。"), { editable: false, arrival });
     await clickBelowBlocks(editor, panel, 10);
     // A text that is not editable shows no caret. The focus of the click is for the caret at the start of input (#1934).

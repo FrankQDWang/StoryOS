@@ -13,6 +13,7 @@ import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, CHAPTER_D, CHAPTER_E, P,
   VOLUME, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, type AnswerWorkspace } from "./decision-answer-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { rename } from "./undo-decision-page.ts";
 
 // The export of the manuscript that the author sees at the click of 导出 (#2342): the Server fixes the exported version
 // at the command, so the command goes after the end of each work that the click shows. The card is a modal dialog, so
@@ -162,10 +163,16 @@ it.each([
   { name: "an Accept", held: ACCEPT, input: CANDIDATE, opened: "Chapter A",
     prepare: suggestAndApply,
     start: clickAccept },
-  // Input abandons the Undo before its command, so the Undo no longer shows, and the save of the input goes.
+  // Input abandons the Undo of a rename before its command, so the Undo no longer shows, and the save of the input goes.
   { name: "an Author Undo that input abandons", held: CHALLENGE, input: "Base!", opened: "Chapter A",
-    prepare: (server: Server) => { server.undo = true; server.acceptEdits = true; },
+    prepare: (server: Server) => { server.undoEdits = true; server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
+      await rename();
+      await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+      workspace.server.release(CHALLENGE);
+      await expect.poll(() => [workspace.button(CHAPTER_B).textContent, document.querySelector("[aria-busy]")])
+        .toEqual(["Chapter B!", null]);
+      workspace.server.hold(CHALLENGE);
       focusManuscriptEnd(workspace.editor(), window);
       await applyTrustedInput({ operation: "undo_latest_author_action" });
       await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);

@@ -233,7 +233,7 @@ it.each([
   ["the page body", pageBody],
   ["the manuscript", () => applyTrustedInput({ operation: "click_block_end", block: 0 })],
 ] satisfies [string, Place][])(
-  "opens Chapter A by the Author Undo of its removal, and starts no second one from %s before it", async (_name, place) => {
+  "opens Chapter A by the Author Undo of its removal, and does a second press from %s after it", async (_name, place) => {
   const workspace = await typed((server) => {
     server.undoAnswer = () => { server.moveTo(CHAPTER); server.moveSnapshot(); return structural(inChapterA); };
   });
@@ -248,13 +248,13 @@ it.each([
   await expect.poll(() => workspace.server.isHeld(PROJECT_READ)).toBe(true);
   await place(workspace);
   expect(workspace.shown()).toMatchObject({ title: "Chapter B", editable: false });
-  expect(await undo()).toEqual(NOTHING);
-  workspace.server.release(PROJECT_READ);
-  await expect.poll(() => [workspace.shown().title, seen(workspace)]).toEqual(["Chapter A", { ...UNCHANGED, undos: 1 }]);
-  // The next key has its Author Undo again.
-  await expect.poll(() => workspace.shown().editable).toBe(true);
+  expect(await undo()).toEqual({ cancelled: true, undoing: true });
+  expect(seen(workspace).undos).toBe(1);
   workspace.server.undoAnswer = barrier;
-  await undoesOnce(workspace);
+  workspace.server.release(PROJECT_READ);
+  await expect.poll(() => [workspace.shown().title, workspace.shown().editable, workspace.shown().alert, undoing()])
+    .toEqual(["Chapter A", true, BARRIER, false]);
+  expect(seen(workspace).undos).toBe(2);
 });
 
 it("opens the empty Project after the Author Undo of its first Chapter", async () => {
@@ -374,28 +374,35 @@ const decides = (control: string, name: string): Place => async (workspace) => {
   await click(`[data-proposal-${control}]`);
   await expect.poll(() => workspace.server.isHeld(name)).toBe(true);
 };
-/** The requests that a state holds. The test releases each one, and the page then ends its work. */
-const HELD = [SWITCH, RENAME_B, REJECT, READ_C];
-const STATES: [string, Place, ((server: Server) => void) | undefined, string?][] = [
+it.each<[string, Place]>([
   ["a menu is open", async () => {
     await click("[data-project-menu]");
     await expect.poll(() => element(".menu")).not.toBeNull();
-  }, undefined],
-  ["a card is open", openCard, undefined],
+  }],
+  ["a card is open", openCard],
   ["the card of the paragraph rail is open", async () => {
     await userEvent.hover(element(".paragraph-rail-place"));
     await expect.poll(() => element("[data-paragraph-rail-card]")).not.toBeNull();
     focused().blur();
-  }, undefined],
-  ["拒绝 runs", decides("reject", REJECT), suggestion],
-  ["a Chapter arrives", async ({ server, button, shown }) => {
+  }],
+])("starts no Author Undo while %s", async (_name, enter) => {
+  const workspace = await typed();
+  await enter(workspace);
+  const before = workspace.shown().body;
+  expect(await undo()).toEqual(NOTHING);
+  expect([workspace.shown().body, seen(workspace).undos, seen(workspace).edits]).toEqual([before, 0, 1]);
+});
+
+/** Each open step of the page holds the request `name`. The page shows the Chapter `title` at the end. */
+const OPEN_STEPS: { step: string; name: string; enter: Place; prepare?: (server: Server) => void; title: string }[] = [
+  { step: "a Chapter arrives", name: SWITCH, title: "Chapter B", enter: async ({ server, button, shown }) => {
     server.hold(SWITCH);
     await userEvent.click(button(CHAPTER_B));
     await expect.poll(() => [server.isHeld(SWITCH), shown().title]).toEqual([true, "Chapter B"]);
     focused().blur();
-  }, undefined, "Chapter B"],
+  } },
   // The editor of the earlier Chapter stays editable during the switch of a search result.
-  ["the switch of a search result runs", async ({ server, shown }) => {
+  { step: "the switch of a search result runs", name: SWITCH, title: "Chapter B", enter: async ({ server, shown }) => {
     await click("[data-search-toggle]");
     await userEvent.keyboard("Beta");
     server.hold(SWITCH);
@@ -403,38 +410,35 @@ const STATES: [string, Place, ((server: Server) => void) | undefined, string?][]
     await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
     expect(shown()).toMatchObject({ title: "Chapter A", editable: true });
     focused().blur();
-  }, undefined, "Chapter B"],
-  ["the page opens the Chapter of a result", async ({ server, shown }) => {
+  } },
+  { step: "the page opens the Chapter of a result", name: READ_C, title: "Chapter C",
+    prepare: (server) => { seedRun(server, CHAPTER_C, [RETURN_C]); }, enter: async ({ server, shown }) => {
     server.hold(READ_C);
     await click("[data-proposal-return]");
     await expect.poll(() => server.isHeld(READ_C)).toBe(true);
     expect(shown()).toMatchObject({ title: "Chapter A", editable: true });
-  }, (server) => { seedRun(server, CHAPTER_C, [RETURN_C]); }, "Chapter C"],
-  ["a rename of a Chapter is in flight", async ({ server }) => {
+  } },
+  { step: "a rename of a Chapter is in flight", name: RENAME_B, title: "Chapter A", enter: async ({ server }) => {
     server.hold(RENAME_B);
     await openRow(`[data-chapter-menu="${CHAPTER_B}"]`, "rename");
     await userEvent.keyboard("{End}!{Enter}");
     await expect.poll(() => server.isHeld(RENAME_B)).toBe(true);
     focused().blur();
-  }, undefined],
+  } },
 ];
-it.each(STATES)("starts no Author Undo while %s", async (_name, enter, prepare, title = "Chapter A") => {
+it.each(OPEN_STEPS)("does a press one time at the end when $step", async ({ name, enter, prepare, title }) => {
   const workspace = await typed((server) => { prepare?.(server); });
   await enter(workspace);
   const before = workspace.shown().body;
-  expect(await undo()).toEqual(NOTHING);
-  expect([workspace.shown().body, seen(workspace).undos, seen(workspace).edits]).toEqual([before, 0, 1]);
-  const held = HELD.filter((name) => workspace.server.isHeld(name));
-  for (const name of held) workspace.server.release(name);
-  if (held.length === 0) return;
-  await expect.poll(() => [workspace.shown().title, workspace.shown().editable, "arriving" in workspace.ready()])
-    .toEqual([title, true, false]);
-  await expect.poll(workspace.saveState).toBe("saved");
-  // The key starts an Author Undo again after the end of the work.
+  expect(await undo()).toEqual({ cancelled: true, undoing: true });
+  expect([workspace.shown().body, seen(workspace).undos]).toEqual([before, 0]);
   treeCommand(workspace);
-  await pageBody(workspace);
   workspace.server.undoAnswer = barrier;
-  await undoesOnce(workspace);
+  workspace.server.release(name);
+  await expect.poll(() => [workspace.shown().title, workspace.shown().editable, workspace.shown().alert, undoing()])
+    .toEqual([title, true, BARRIER, false]);
+  await expect.poll(workspace.saveState).toBe("saved");
+  expect(seen(workspace).undos).toBe(1);
 });
 
 it("starts no Author Undo while 接受 runs, and one after it", async () => {
@@ -473,7 +477,35 @@ it.each([
   workspace.server.release(READ_C);
 });
 
-it("starts no Author Undo in another Chapter until the answer of 撤回 comes", async () => {
+it("does a press one time after the opening of the Chapter of a result that fails again", async () => {
+  const workspace = await typed((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); server.undoAnswer = barrier; });
+  // The second failure shows the sentence of the first one, so it changes no state of the page.
+  workspace.server.refuse.add(READ_C);
+  await click("[data-proposal-return]");
+  await expect.poll(() => workspace.shown().alert).toBe("无法打开候选位置。");
+  workspace.server.refuse.delete(READ_C);
+  workspace.server.hold(READ_C);
+  await click("[data-proposal-return]");
+  await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
+  treeCommand(workspace);
+  expect(await undo()).toEqual({ cancelled: true, undoing: true });
+  workspace.server.refuse.add(READ_C);
+  workspace.server.release(READ_C);
+  await expect.poll(() => [seen(workspace).undos, workspace.shown().alert, undoing()]).toEqual([1, BARRIER, false]);
+});
+
+it("shows only why the editor stopped when a press waited for an opening with no answer", async () => {
+  const workspace = await typed((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); server.lostSwitch = 2; });
+  workspace.server.hold(SWITCH);
+  await click("[data-proposal-return]");
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
+  expect(await undo()).toEqual({ cancelled: true, undoing: true });
+  workspace.server.release(SWITCH);
+  await expect.poll(() => [workspace.shown().alert, workspace.shown().editable, undoing()])
+    .toEqual(["无法打开写作会话。", false, false]);
+});
+
+it("does a press in another Chapter one time, after the answer of 撤回", async () => {
   const workspace = await typed((server) => { withdrawable(server); server.undoAnswer = barrier; });
   workspace.server.holdAnswer(WITHDRAW);
   await click("[data-proposal-withdraw]");
@@ -482,11 +514,11 @@ it("starts no Author Undo in another Chapter until the answer of 撤回 comes", 
   await expect.poll(() => [workspace.shown().title, workspace.shown().editable, "arriving" in workspace.ready()])
     .toEqual(["Chapter B", true, false]);
   await pageBody(workspace);
-  expect([await undo(), seen(workspace).undos]).toEqual([NOTHING, 0]);
-  workspace.server.release(WITHDRAW);
-  await expect.poll(() => workspace.server.answered.includes(WITHDRAW)).toBe(true);
+  expect([await undo(), seen(workspace).undos]).toEqual([{ cancelled: true, undoing: true }, 0]);
   treeCommand(workspace);
-  await expect.poll(async () => (await undo()).undoing || seen(workspace).undos > 0).toBe(true);
+  workspace.server.release(WITHDRAW);
+  await expect.poll(() => [workspace.shown().alert, undoing()]).toEqual([BARRIER, false]);
+  expect(seen(workspace).undos).toBe(1);
 });
 
 it("starts one Author Undo while the card of a selection is not in view", async () => {

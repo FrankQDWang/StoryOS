@@ -25,14 +25,16 @@ test.each([
 test("a waiting card shows what it showed at the click", () => {
   const shown = { ...BOTH, accept: false, withdraw: true, copy: true, note: true };
   const waits = { eligible: false, rejectEligible: false, withdrawEligible: false, copyEligible: true, earlierBase: true,
-    waits: shown };
-  assert.deepEqual(waitingCard(CARD, shown, true), { ...CARD, ...waits });
-  assert.deepEqual(waitingCard(NO_BUTTON, shown, false), { ...NO_BUTTON, ...waits });
+    waits: { ...shown, pressOnly: false } };
+  assert.deepEqual(waitingCard(CARD, shown, true, false), { ...CARD, ...waits });
+  assert.deepEqual(waitingCard(NO_BUTTON, shown, false, false), { ...NO_BUTTON, ...waits });
   // It has buttons of its own again.
-  assert.equal(waitingCard(CARD, shown, false), CARD);
-  assert.equal(waitingCard(NO_BUTTON, undefined, true), NO_BUTTON);
+  assert.equal(waitingCard(CARD, shown, false, false), CARD);
+  assert.equal(waitingCard(NO_BUTTON, undefined, true, true), NO_BUTTON);
+  // During a press of ⌘Z that waits, it shows no button, and the page can still take a letter in it back.
+  assert.deepEqual(waitingCard(CARD, shown, false, true), { ...CARD, ...waits, waits: { ...shown, pressOnly: true } });
   for (const retry of [{ ...NO_BUTTON, retryPending: true }, { ...NO_BUTTON, retryRejection: true }]) {
-    assert.equal(waitingCard(retry, shown, true), retry);
+    assert.equal(waitingCard(retry, shown, true, true), retry);
   }
 });
 
@@ -60,7 +62,7 @@ test("adds each kept card that no read gives one time, and none on a Block with 
   const other = { ...CARD, operationId: "o2", blockId: "b2" };
   const undone = { ...CARD, operationId: "o3", blockId: "b3" };
   const shown = (change: Partial<Parameters<typeof withKeptCards>[0]> = {}) => withKeptCards({ cards: [CARD],
-    kept: [CARD, other, undone], undone: [undone], openCandidates: [CARD], runs: true, stopped: false,
+    kept: [CARD, other, undone], undone: [undone], openCandidates: [CARD], runs: true, pressWaits: false, stopped: false,
     isGone: () => false, ...change });
   const parts = ({ cards, added }: ReturnType<typeof shown>) => [cards, added].map((list) =>
     list.map((card) => [card.operationId, card.waits !== undefined]));

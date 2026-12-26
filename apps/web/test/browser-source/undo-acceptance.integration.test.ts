@@ -11,7 +11,7 @@ import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SESSION, TWO, cards
 import { frames } from "./frames.ts";
 import { CHAPTER, createBrowserScenario, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun,
-  heldUndo, listOther, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
+  heldUndo, listOther, opens, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2577, slice 3: ⌘Z after 接受 shows the earlier text and the card at the press, and the Server follows.
 useDecisionPage();
@@ -364,13 +364,20 @@ it("shows the other Chapter at a click during the wait, and the switch waits for
     .toEqual(["Chapter B", false, true, OLD]);
 });
 
-it("does no press of ⌘Z of the wait after a click on another Chapter", async () => {
+it("names the first Chapter for a press of ⌘Z of the wait after a click on another Chapter, and keeps a letter there", async () => {
   const workspace = await start(ONE, fromRun);
+  await opens(workspace, "Chapter B");
+  await end(0);
+  await userEvent.keyboard("z");
+  await expect.poll(workspace.saveState).toBe("saved");
+  await opens(workspace, "Chapter A");
   await heldAccept(workspace);
   const readsAnswer = await heldReads(workspace);
   await undo();
   await userEvent.click(workspace.button(CHAPTER_B));
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter B", false]);
+  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。");
+  expect(body(workspace)).toBe("Betaz");
   await userEvent.click(workspace.button(CHAPTER));
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])
     .toEqual(["Chapter A", false, true]);

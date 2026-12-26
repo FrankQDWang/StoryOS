@@ -7,8 +7,11 @@ import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type
   from "./manuscript-doc.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { HeldPresses } from "./held-presses.ts";
+import { focusIsFree } from "./tree-change.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
+import type { CardAtClick } from "./waiting-cards.ts";
 
 type Blocks = readonly ManuscriptParagraph[];
 /** A place in a Block, or in the text of a candidate, whose `owner` is `proposalId:operationId`. */
@@ -55,19 +58,32 @@ export interface HistoryStep extends HistoryEdit { readonly anchor: string | und
  * tree, an Acceptance, a Rejection, or a Withdrawal. One list for the page, and it has an action until the Frontier is below it.
  */
 export class ServerActs {
-  #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly at: number; readonly letter: boolean }[] = [];
+  #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly at: number; readonly letter: boolean;
+    readonly leaves: string | true | undefined }[] = [];
   #count = 0;
   #known = 0n;
   /** The act that the page shows as taken back while its Author Undo runs. It is no next act then. */
   shownBack: bigint | undefined;
 
-  /** An act with no `chapterId` belongs to each Chapter. A `letter` is the save of a letter in a candidate that has no card. */
-  add(action: bigint, chapterId?: string, letter = false): void {
+  /**
+   * An act with no `chapterId` belongs to each Chapter. A `letter` is the save of a letter in a candidate that has no card.
+   * The undo of a command of the tree with `leaves` can open another Chapter: from that Chapter, or from each one.
+   */
+  add(action: bigint, chapterId?: string, letter = false, leaves?: string | true): void {
     this.see(action);
-    if (!this.#acts.some((act) => act.action === action)) this.#acts.push({ action, chapterId, at: this.#count++, letter });
+    if (!this.#acts.some((act) => act.action === action)) this.#acts.push({ action, chapterId, at: this.#count++, letter, leaves });
   }
 
   isLetter(action: bigint | undefined): boolean { return this.#acts.some((act) => act.letter && act.action === action); }
+  /** True for a command of the tree. */
+  isOfTree(action: bigint | undefined): boolean {
+    return this.#acts.some((act) => act.chapterId === undefined && act.action === action);
+  }
+  /** True for a command of the tree whose undo keeps the text of `chapterId` on the page. */
+  staysIn(action: bigint | undefined, chapterId: string | undefined): boolean {
+    return this.#acts.some((act) => act.chapterId === undefined && act.action === action && act.leaves !== true
+      && (act.leaves === undefined || act.leaves !== chapterId));
+  }
   dropLetters(): void { this.#acts = this.#acts.filter((act) => !act.letter); }
 
   /** The latest action that the page knows. */
@@ -134,33 +150,23 @@ export function replaced(blocks: Blocks, at: number, from: Blocks, to: Blocks): 
   return [...blocks.slice(0, at), ...to, ...blocks.slice(at + from.length)];
 }
 
-/**
- * The presses of ⌘Z that wait for a result, in the order of the author (ADR 0152). `decision` is true from the click on
- * 接受 or 拒绝 until the editor part that shows its result takes input, so the presses stay when that part opens.
- */
-export interface WaitingPresses { presses: number; decision: boolean;
-  /** The Server runs a press of the editor part `by`. The next press starts when the page has the outcome of this one. */
-  runs?: { readonly by: object } | undefined;
-  /** The Author Undo Frontier that the first waiting press goes on with. */
-  after?: string | null | undefined;
-  /** The element that had the focus at the latest press. */
-  pressed?: Element | null }
-
 /** The undo and redo steps of one Chapter. They live in the memory of the page. */
 export class ChapterEditHistory {
-  readonly waiting: WaitingPresses = { presses: 0, decision: false };
   #undo: HistoryStep[] = [];
   #redo: HistoryStep[] = [];
   #runs = false;
   /** The end of the latest input. */
   #endedAt = 0;
   readonly #acts: ServerActs;
-  readonly #chapterId: string | undefined;
+  readonly chapterId: string | undefined;
   readonly #savesIn: ChapterHistory["savesIn"];
+  readonly waiting: HeldPresses;
 
-  constructor(acts = new ServerActs(), chapterId?: string, savesIn: ChapterHistory["savesIn"] = () => new OpenSaves()) {
+  constructor(acts = new ServerActs(), chapterId?: string, savesIn: ChapterHistory["savesIn"] = () => new OpenSaves(),
+    waiting = new HeldPresses()) {
     this.#acts = acts;
-    this.#chapterId = chapterId;
+    this.chapterId = chapterId;
+    this.waiting = waiting;
     this.#savesIn = savesIn;
   }
 
@@ -170,13 +176,13 @@ export class ChapterEditHistory {
   }
   /** Only the Server takes the letters of a candidate with no card back, as after a reload (ADR 0157). */
   toServer(step: HistoryStep): void {
-    for (const action of this.savesOf(step)?.take() ?? []) this.#acts.add(BigInt(action), this.#chapterId, true);
+    for (const action of this.savesOf(step)?.take() ?? []) this.#acts.add(BigInt(action), this.chapterId, true);
   }
 
   /** The answer of the Server gave `action` to a decision of this Chapter, or no action when nothing changed. */
   decided(action: string | null): void {
     if (action == null) return;
-    this.#acts.add(BigInt(action), this.#chapterId);
+    this.#acts.add(BigInt(action), this.chapterId);
     this.endRedo();
   }
 
@@ -185,8 +191,10 @@ export class ChapterEditHistory {
    * of the step is on its way.
    */
   act(): bigint | undefined { return this.actBefore(this.#undo.at(-1)); }
+  /** True when that act is a command of the tree, which ⌘Z takes back from each Chapter. */
+  nextIsOfTree(): boolean { return this.#acts.isOfTree(this.act()); }
   actBefore(step: HistoryStep | undefined): bigint | undefined {
-    const act = this.#acts.latest(this.#chapterId);
+    const act = this.#acts.latest(this.chapterId);
     const mark = step?.mark;
     if (act === undefined || mark === undefined) return act;
     const { action, after } = mark;
@@ -316,12 +324,13 @@ export interface ChapterHistory {
 }
 
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
-export function createChapterHistories() {
+export function createChapterHistories(waiting = new HeldPresses()) {
   const histories = new Map<string, ChapterHistory>();
   const noWayBack: ChapterHistory["noWayBack"] = new Map();
   const redone: ChapterHistory["redone"] = new Set();
   const acts = new ServerActs();
   return {
+    waiting,
     /** The Chapter of each Proposal that the author decided on. A retry can come in another Chapter. */
     proposalChapters: new Map<string, string>(),
     /** The cards that a decision leaves, for the next display only. It takes them when it shows this Chapter (ADR 0153). */
@@ -335,7 +344,7 @@ export function createChapterHistories() {
           candidates.set(owner, saves);
           return saves;
         };
-        history = { edits: new ChapterEditHistory(acts, chapterId, savesIn), saves: new OpenSaves(), savesIn, acts, noWayBack, redone,
+        history = { edits: new ChapterEditHistory(acts, chapterId, savesIn, waiting), saves: new OpenSaves(), savesIn, acts, noWayBack, redone,
           decisions: new Map() };
         histories.set(chapterId, history);
       }
@@ -352,26 +361,17 @@ export function createChapterHistories() {
         }
       }
     },
-    /** The page shows an editor of `chapterId`. A change of the shown Chapter ends each press that waits in another one. */
-    shows(chapterId: string): void {
-      for (const [id, { edits }] of histories) {
-        if (id !== chapterId) Object.assign(edits.waiting, { presses: 0, decision: false });
-      }
+    /** A click of a command ends each run of typing, so no step has inputs from before and after that command. */
+    endRuns(): void {
+      for (const { edits } of histories.values()) edits.endRun();
     },
     /**
-     * A click of a command ends each run of typing, so no step has inputs from before and after that command. It ends
-     * each waiting press too, so that no press takes the command back.
+     * The answer of the Server gave `action` to a command of the tree, or no action when nothing changed. `leaves` is the
+     * new Chapter, or true for the delete of the open one.
      */
-    endRuns(): void {
-      for (const { edits } of histories.values()) {
-        edits.endRun();
-        edits.waiting.presses = 0;
-      }
-    },
-    /** The answer of the Server gave `action` to a command of the tree, or no action when nothing changed. */
-    treeChanged(action: string | null): void {
+    treeChanged(action: string | null, leaves?: string | true): void {
       if (action === null) return;
-      acts.add(BigInt(action));
+      acts.add(BigInt(action), undefined, false, leaves);
       for (const { edits } of histories.values()) {
         edits.endRun();
         edits.endRedo();
@@ -410,13 +410,14 @@ export const HISTORY_MOVE = "storyos.historyMove";
  * candidate can change that text: then the step leaves, and the step before it is next. It leaves only when `rests` says
  * that the page shows the latest text, or the latest candidates, that it can have. Else the press ends there. A step in a
  * candidate with no card leaves too, and its saves are acts of the Server then. Gives false with no step left, and when an
- * act of the Server is before the next step.
+ * act of the Server is before the next step. The step takes the focus, but not from a place that the author went to after
+ * the press, whose focus was at `pressed`.
  */
 export function moveHistory(editor: Editor, history: ChapterEditHistory, move: HistoryMove,
-  rests: (step: HistoryStep) => boolean): boolean {
+  rests: (step: HistoryStep) => boolean, pressed: Element | null): boolean {
   for (let step = history.next(move); step !== undefined; step = history.next(move)) {
     if (move === "undo" && history.act() !== undefined) return false;
-    if (applyStep(editor, history, move, step) || !rests(step)) return true;
+    if (applyStep(editor, history, move, step, pressed) || !rests(step)) return true;
     if (move === "undo" && !hasCard(editor.state, step)) history.toServer(step);
     history.drop(move);
   }
@@ -451,7 +452,7 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
   if (step.candidate) {
     state.doc.forEach((node) => {
       if (node.type.name === "blockProposal" && ownerOf(node) === from[0]!.manuscript_block_id
-        && node.attrs.waits === null) {
+        && (node.attrs.waits === null || (node.attrs.waits as CardAtClick).pressOnly === true)) {
         shown = candidateText(ownerOf(node), node.textContent);
       }
     });
@@ -462,7 +463,8 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
   return next === undefined ? undefined : { from, to, selected, next };
 }
 
-function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMove, step: HistoryStep): boolean {
+function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMove, step: HistoryStep,
+  pressed: Element | null): boolean {
   const { state } = editor;
   const place = placeOf(state, move, step);
   if (place === undefined || place === "hidden") return place !== undefined;
@@ -495,6 +497,7 @@ function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMov
   editor.view.dispatch(transaction.scrollIntoView());
   if (editor.state === state) return true;
   history.moved(move, { ...step, mark });
-  editor.view.focus();
+  const focused = document.activeElement;
+  if (focusIsFree() || focused === pressed || editor.view.dom.contains(focused)) editor.view.focus();
   return true;
 }

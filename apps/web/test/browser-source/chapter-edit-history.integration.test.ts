@@ -47,13 +47,10 @@ const clickRenameB = async (typedTitle = "{End}!") => {
   await click('[data-menu-row="rename"]');
   await userEvent.keyboard(`${typedTitle}{Enter}`);
 };
-/** The command of the tree ended. A press of ⌘Z before its end does nothing (ADR 0155). */
-const treeRests = () => expect.poll(() => document.querySelector('nav[aria-label="稿件目录"][aria-busy]')).toBeNull();
 async function renameB(workspace: Workspace) {
   await clickRenameB();
   await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
   await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B!");
-  await treeRests();
 }
 const titleB = (workspace: Workspace) => workspace.button(CHAPTER_B).textContent;
 
@@ -1240,6 +1237,7 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string, string]>([
   const workspace = await undoRuns();
   await undo();
   await then(workspace);
+  await expect.poll(() => workspace.shown().alert).toBe(text === "Basexq" ? "这次没有撤销，请稍后再试。" : undefined);
   workspace.server.release(UNDO);
   await rests(workspace, title, text);
   expect(count(workspace, UNDO)).toBe(1);
@@ -1284,7 +1282,7 @@ it("does no press of ⌘Z after an Author Undo that changed nothing", async () =
   expect(body(workspace)).toBe("Basex\nSecond\nThird");
 });
 
-it("does no press of ⌘Z in the Chapter that an Author Undo opened", async () => {
+it("does the second press of ⌘Z in the Chapter that an Author Undo opened", async () => {
   const workspace = await start((server) => { server.deleteChapter = true; });
   await typed(workspace, 0, "x");
   await createD(workspace);
@@ -1295,8 +1293,8 @@ it("does no press of ⌘Z in the Chapter that an Author Undo opened", async () =
   workspace.server.release(UNDO);
   await expect.poll(() => [treeTitles(), shownTitle(workspace), workspace.shown().editable, workspace.footer()])
     .toEqual([FIRST_TREE, "Chapter A", true, ""]);
-  await new Promise(requestAnimationFrame);
-  expect(body(workspace)).toBe("Basex\nSecond\nThird");
+  await saved(workspace, "Base\nSecond\nThird");
+  expect(count(workspace, UNDO)).toBe(1);
 });
 
 it("puts the caret at the end of the paragraph whose first line an Author Undo changed", async () => {
@@ -1554,8 +1552,11 @@ it("knows a new Volume when the read of the Frontier started before it", async (
     .includes(`GET ${P}/manuscript/tree`)).toBe(true);
   await new Promise(requestAnimationFrame);
   workspace.server.release(SESSION_READ);
-  await expect.poll(() => [treeTitles(), workspace.footer()])
-    .toEqual([FIRST_TREE.map((title) => title === "Chapter B" ? "Chapter B!" : title), ""]);
+  // The command ended the Undo that did not go out, so the next press takes the new Volume back.
+  const renamed = FIRST_TREE.map((title) => title === "Chapter B" ? "Chapter B!" : title);
+  await expect.poll(() => [treeTitles(), workspace.footer()]).toEqual([[...renamed, "New"], ""]);
+  await undo();
+  await expect.poll(() => [treeTitles(), workspace.footer()]).toEqual([renamed, ""]);
   await undo();
   await expect.poll(treeTitles).toEqual(FIRST_TREE);
 });
@@ -1813,11 +1814,9 @@ it("goes on to the text of the Chapter after 拒绝 of a candidate that the auth
     await view.ended();
     await expect.poll(() => view.card()).toBeNull();
     expect(third()).toBe(`${text}abc`);
-    // A press during these reads changes nothing (ADR 0151, rule 2). The first list without the card starts one more read.
-    await view.readAgain();
-    await view.readAgain();
+    // The press can wait for the reads of the candidates (ADR 0151, rule 2).
     await undo();
-    expect(third()).toBe(text);
+    await expect.poll(third).toBe(text);
     await allSaved(view);
   }, undefined, { revisions: REVISIONS });
 });

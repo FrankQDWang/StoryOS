@@ -3,7 +3,7 @@ import { expect } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { P, RETURN_C, RUN, UNDO, openWorkspace, seedRun } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, P, RETURN_C, RUN, UNDO, openWorkspace, seedRun } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, cards, click, suggest, type Inspect, type Workspace }
   from "./decision-page.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
@@ -65,6 +65,17 @@ export function eachFrame(seen: () => unknown) {
     watches = false;
     return [...kinds].map((frame) => JSON.parse(frame) as unknown);
   };
+}
+export const rename = async (keys = "{End}!") => {
+  await click(`[data-chapter-menu="${CHAPTER_B}"]`);
+  await click('[data-menu-row="rename"]');
+  await userEvent.keyboard(`${keys}{Enter}`);
+};
+/** Clicks the Chapter `title`, and waits until its own editor shows. */
+export async function opens(workspace: Workspace, title: "Chapter A" | "Chapter B", editable = true) {
+  await userEvent.click(workspace.button(title === "Chapter A" ? CHAPTER : CHAPTER_B));
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])
+    .toEqual([title, false, editable]);
 }
 export const heldUndo = async (workspace: Workspace) => {
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);

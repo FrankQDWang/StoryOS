@@ -33,11 +33,11 @@ const page = () => ({ volumes: text("[data-volume-title]"), chapters: text("[dat
 const EMPTY = { volumes: ["Volume A"], chapters: [], empty: true, sentence: undefined };
 const shows = (expected: object) => expect.poll(page).toEqual({ ...EMPTY, ...expected });
 const rests = () => expect.poll(() => element("[aria-busy]")).toBeNull();
-const menu = async (undo: boolean) => {
+const menu = async (undo: boolean, redo = false) => {
   await click("[data-manuscript-more]");
   const rows = () => [...document.querySelectorAll<HTMLButtonElement>("[data-manuscript-menu] [data-menu-row]")]
     .map((row) => [row.textContent, !row.disabled]);
-  await expect.poll(rows).toEqual([["撤销⌘Z", undo], ["重做⇧⌘Z", false]]);
+  await expect.poll(rows).toEqual([["撤销⌘Z", undo], ["重做⇧⌘Z", redo]]);
 };
 
 /** A Project with the one Chapter C, and `prepare` on its Server. */
@@ -48,11 +48,11 @@ const open = (prepare: (server: Workspace["server"]) => void = () => {}) => open
   Object.assign(server, { deleteChapter: true, undoEdits: true, acceptEdits: true });
   prepare(server);
 });
-const deleteOnly = async () => {
+const deleteOnly = async (volumes = EMPTY.volumes) => {
   await click(`[data-chapter-menu="${CHAPTER_C}"]`);
   await click('[data-menu-row="delete"]');
   await click("[data-confirm-delete-chapter]");
-  await shows({});
+  await shows({ volumes });
   await rests();
 };
 /** The Project after the delete of its one Chapter. */
@@ -120,7 +120,7 @@ it("counts each press during the wait for the answer, and a held key does nothin
   await key();
   await key();
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
-  await menu(false);
+  await menu(true, true);
   await userEvent.keyboard("{Escape}");
   expect([undos(workspace), page().volumes]).toEqual([1, ["Volume A", "One", "Two"]]);
   workspace.server.release(UNDO);
@@ -131,21 +131,37 @@ it("counts each press during the wait for the answer, and a held key does nothin
   expect(undos(workspace)).toBe(2);
 });
 
-it("does nothing at a press during a command of the tree, also when the Server refuses the command", async () => {
+it("ends a press with the sentence when the Server refuses the command that it waits for", async () => {
   const workspace = await emptied();
   workspace.server.hold(VOLUMES);
   await createVolume("Later");
   await expect.poll(() => workspace.server.isHeld(VOLUMES)).toBe(true);
   await key();
-  await menu(false);
+  await menu(true, true);
   await userEvent.keyboard("{Escape}");
   // Another tab changes the tree, so the Server refuses the new Volume.
   workspace.server.treeElsewhere();
   workspace.server.release(VOLUMES);
   await expect.poll(() => element("[data-create-volume-error]")).not.toBeNull();
   await rests();
-  await new Promise(requestAnimationFrame);
-  expect([undos(workspace), page()]).toEqual([0, EMPTY]);
+  expect([undos(workspace), page()]).toEqual([0, { ...EMPTY, sentence: UNCHANGED }]);
+});
+
+it("takes a new Volume back that is on its way at the press, and then the command before it", async () => {
+  const workspace = await emptied();
+  await createVolume("One");
+  await shows({ volumes: ["Volume A", "One"] });
+  await rests();
+  workspace.server.holdAnswer(VOLUMES);
+  await createVolume("Two");
+  await expect.poll(() => workspace.server.isHeld(VOLUMES)).toBe(true);
+  await key();
+  await key();
+  expect([undos(workspace), page().volumes]).toEqual([0, ["Volume A", "One", "Two"]]);
+  workspace.server.release(VOLUMES);
+  await shows({});
+  await rests();
+  expect(undos(workspace)).toBe(2);
 });
 
 const NEW_VOLUME = '[name="volume-title"]';
@@ -219,6 +235,23 @@ it.each([
   await expect.poll(sent).toBe(before + 1);
 });
 
+it("goes on with the second press when the Undo in the editor leaves the Project with no Chapter", async () => {
+  const workspace = await emptied();
+  await createVolume("Later");
+  await rests();
+  await click(`[data-create-chapter-menu="${VOLUME}"]`);
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("First{Enter}");
+  await expect.poll(() => [page().chapters, element("[data-manuscript-editor]") !== null]).toEqual([["First"], true]);
+  await expect.poll(workspace.saveState).toBe("saved");
+  await rests();
+  await key();
+  await key();
+  await shows({});
+  await rests();
+  expect(undos(workspace)).toBe(2);
+});
+
 it("takes a new first Chapter back in its editor, and then the command before it with no Chapter", async () => {
   const workspace = await emptied();
   await createVolume("Later");
@@ -267,11 +300,27 @@ it("does no waiting press after an Undo with no answer, because the new frontier
   await key();
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
   workspace.server.release(UNDO);
-  await shows({});
+  await shows({ sentence: UNCHANGED });
   await rests();
-  await new Promise(requestAnimationFrame);
   // The two requests are the one Undo and its repeat. The delete of the Chapter stays.
-  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size, page()]).toEqual([2, 1, EMPTY]);
+  expect([workspace.server.undoKeys.length, new Set(workspace.server.undoKeys).size]).toEqual([2, 1]);
+});
+
+it("gives no waiting press to the editor that shows after an Undo with no answer", async () => {
+  const workspace = await open();
+  await createVolume("One");
+  await rests();
+  await deleteOnly(["Volume A", "One"]);
+  workspace.server.lostUndo = 2;
+  workspace.server.hold(UNDO);
+  await key();
+  await key();
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  workspace.server.release(UNDO);
+  await expect.poll(() => [page().chapters, element("[data-manuscript-editor]") !== null]).toEqual([["Chapter C"], true]);
+  await rests();
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  expect([page().volumes, new Set(workspace.server.undoKeys).size]).toEqual([["Volume A", "One"], 1]);
 });
 
 it("starts no delete of a Volume while the Undo runs, as during each other command of the tree", async () => {

@@ -7,7 +7,7 @@ import { MoreSymbol, RedoSymbol, UndoSymbol } from "./ui-symbols.tsx";
 
 /** What the editor of the shown Chapter, or a Project with no Chapter, gives to a control outside it. */
 export interface HistoryControls {
-  /** True when a press of the key of `move` now changes something, or shows a sentence. */
+  /** True when a press of the key of `move` now changes something, shows a sentence, or waits for an open step. */
   can(move: HistoryMove): boolean;
   /** Does what one press of the key of `move` does. `pressed` gets the focus after the press. */
   run(move: HistoryMove, pressed: Element | null): void;
