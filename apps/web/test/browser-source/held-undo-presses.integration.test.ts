@@ -576,7 +576,10 @@ it("keeps the sentence of a letter in an arriving Chapter when its editor takes 
 
 it("does the press in a Chapter after a press of the Chapter that the author left", async () => {
   const workspace = await stepInB();
-  await letter(workspace, 2, "x");
+  // The page cannot show the undo of a letter in a candidate before the Undo of the 拒绝 has its answer.
+  await click(".block-proposal-text");
+  await userEvent.keyboard("{End}y");
+  await expect.poll(() => [workspace.saveState(), buttons()]).toEqual(["saved", READY]);
   await click("[data-proposal-reject]");
   await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
   await undoGoes(workspace);
@@ -585,7 +588,7 @@ it("does the press in a Chapter after a press of the Chapter that the author lef
   await undo();
   workspace.server.release(UNDO);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", LEFT, "saved"]);
-  expect([serverText(workspace), count(workspace, UNDO)]).toEqual([`${OLD}x`, 1]);
+  expect([serverText(workspace), count(workspace, UNDO)]).toEqual([OLD, 1]);
 });
 
 it("keeps a press of the Chapter that the author left before a press in the arriving one", async () => {

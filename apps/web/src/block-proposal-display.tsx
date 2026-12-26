@@ -1576,19 +1576,21 @@ export function BlockProposalDisplay({
         heldBlocks={shownHeld.flatMap((item) => item.blocks)}
         openCandidates={openCandidates}
         onCandidateSettled={(proposalId) => {
+          // An arriving Chapter can show, so the last render does not tell the Undo that got its answer.
+          const undone = editorProps.writing?.snapshot().undone;
           // The card of an Undo that already shows does not need the first read of its Proposal, so the editor takes input.
-          if (typeof proposalId === "string" && proposalId.length > 0 && writing?.undone === undefined) {
+          if (typeof proposalId === "string" && proposalId.length > 0 && undone === undefined) {
             setRecoveredProposalIds((current) => current.includes(proposalId)
               ? current : [...current, proposalId]);
           }
           setSettlementRefresh((value) => value + 1);
-          const checks = writing?.undone !== undefined;
+          const checks = undone !== undefined;
           if (checks) {
-            const { cards } = writing.undone!;
-            const undone = cards.map((card) => card.proposalId);
-            dropReads(undone);
+            const { sent: cards } = undone;
+            const proposalIds = cards.map((card) => card.proposalId);
+            dropReads(proposalIds);
             for (const set of [setDecisionMessages, setSettledMessages]) {
-              set((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !undone.includes(id))));
+              set((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !proposalIds.includes(id))));
             }
             setKeptCards((current) => [...current, ...cards]);
           }

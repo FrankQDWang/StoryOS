@@ -3,8 +3,8 @@ import { expect } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { CHAPTER_B, P, RETURN_C, RUN, UNDO, openWorkspace, seedRun } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, cards, click, suggest, type Inspect, type Workspace }
+import { CHAPTER_B, CHAPTER_C, P, RETURN_C, RUN, UNDO, openWorkspace, seedRun } from "./chapter-arrival-harness.ts";
+import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, TWO, cards, click, suggest, type Inspect, type Workspace }
   from "./decision-page.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 
@@ -38,8 +38,8 @@ export async function accepted(workspace: Workspace, text = NEW) {
   await expect.poll(() => [cards(), body(workspace), workspace.saveState(), workspace.shown().editable])
     .toEqual([[], text, "saved", true]);
 }
-/** The page in the first frame after the press of Z. */
-export async function frameOfUndo<Seen>(seen: () => Seen) {
+/** The page in the first frame after the key Z of `press`. */
+export async function frameOfUndo<Seen>(seen: () => Seen, press = undo) {
   const frame = new Promise<Seen>((resolve) => {
     const pressed = ({ key }: KeyboardEvent) => {
       if (key.toLowerCase() !== "z") return;
@@ -48,7 +48,7 @@ export async function frameOfUndo<Seen>(seen: () => Seen) {
     };
     window.addEventListener("keydown", pressed, true);
   });
-  await undo();
+  await press();
   return frame;
 }
 /** What each frame shows until the call of the result. */
@@ -108,4 +108,71 @@ export const fromRun = (server: Workspace["server"]) => {
     sessionStorage.setItem(key, sessionStorage.getItem(key)!.replaceAll(RUN, source));
   }
   server.run = { ...server.run!, run_id: source };
+};
+
+export const UNCHANGED = "这次没有撤销，请稍后再试。";
+export const RENAME_B = `PATCH ${P}/chapters/${CHAPTER_B}`;
+export const SECOND_CARD = [OTHER_PART.operation_id];
+export const seen = (workspace: Workspace) => [body(workspace), cards()];
+export type Decision = "accept" | "reject";
+
+export const rests = (workspace: Workspace) => expect.poll(() => [workspace.saveState(), workspace.shown().editable,
+  body(workspace) === serverText(workspace)]).toEqual(["saved", true, true]);
+/** The letter `text` at the end of the paragraph `block`, and its save. */
+export async function letter(workspace: Workspace, text: string, block = 2) {
+  await end(block);
+  await userEvent.keyboard(text);
+  await rests(workspace);
+}
+/** Two parts of one answer, with a decision on each one, and the acts `between` between them. `before` goes before the two.
+ * `others` has the cards of other answers after them. */
+export async function decided([first, second]: readonly [Decision, Decision], between: string | ((workspace: Workspace) => Promise<void>) = "",
+  prepare?: Parameters<typeof start>[1], block = 2, before = async (_workspace: Workspace) => {},
+  others: readonly string[] = []) {
+  const workspace = await start({ ...TWO, bundle_policy: "independent" }, prepare);
+  await before(workspace);
+  await click(`[data-proposal-${first}]`);
+  await expect.poll(cards).toEqual(SECOND_CARD);
+  await rests(workspace);
+  if (typeof between !== "string") await between(workspace);
+  else if (between !== "") await letter(workspace, between, block);
+  await expect.poll(buttons).toEqual(READY);
+  await click(`[data-proposal-operation-id="${SECOND_CARD[0]}"] [data-proposal-${second}]`);
+  await expect.poll(cards).toEqual(others);
+  await rests(workspace);
+  return workspace;
+}
+/** Presses ⌘Z `presses` times, with the first Author Undo held at the Server. */
+export async function pressed(workspace: Workspace, presses: number) {
+  workspace.server.hold(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  for (let press = 1; press < presses; press += 1) await undo();
+}
+/** Lets the held Author Undo go, and waits until the next one is there. */
+export async function nextUndo(workspace: Workspace) {
+  const before = count(workspace, UNDO);
+  workspace.server.hold(UNDO);
+  workspace.server.release(UNDO);
+  await expect.poll(() => [count(workspace, UNDO), workspace.server.isHeld(UNDO)]).toEqual([before + 1, true]);
+}
+export const page = (workspace: Workspace) => [...seen(workspace), serverText(workspace), workspace.saveState(), workspace.shown().editable,
+  workspace.footer(), workspace.shown().alert];
+export const RESTS = (text: string, open: readonly string[]) => [text, open, text, "saved", true, "", undefined];
+export const answers = ({ server }: Workspace, names: readonly string[]) => server.answered.filter((name) => names.includes(name));
+
+export const deletesC = async () => {
+  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+};
+export const REMOVE = `DELETE ${P}/chapters/${CHAPTER_C}`;
+/** The first Undo of a 拒绝 gives no card back. */
+export const noCardOnce = (server: Workspace["server"]) => {
+  let first = true;
+  Object.defineProperty(server, "reserved", { configurable: true, get: () => {
+    const now = first;
+    first = false;
+    return now;
+  } });
 };

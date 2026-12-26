@@ -91,6 +91,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
       waiting.take();
       if (press.move === "redo") continue;
       const told = await undoOne(frontier.current, press.pressed);
+      press.work?.(told === undefined && live.current ? "saved" : "not_saved");
       if (!live.current) return;
       if (told !== undefined) {
         setSentence(told);

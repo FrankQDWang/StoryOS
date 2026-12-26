@@ -18,6 +18,7 @@ import { landingMark } from "./landing-mark.ts";
 import { markedBlock } from "./marked-block.ts";
 import {
   captureManuscriptChange,
+  originOfReplacement,
   type CapturedManuscriptEdit,
   type ManuscriptParagraph,
   manuscriptBlocksJson,
@@ -94,9 +95,7 @@ export function originFromTransaction(
     || origin === "composition_confirmation") {
     return origin;
   }
-  if (edit.text.length === 0 && edit.to > edit.from) return "deletion";
-  if (edit.to > edit.from) return "selection_replacement";
-  return "typing";
+  return originOfReplacement(edit);
 }
 
 const PARAGRAPH_FIRST_LINE = new PluginKey<FirstLine>("storyosParagraphFirstLine");

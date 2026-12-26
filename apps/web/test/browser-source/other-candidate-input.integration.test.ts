@@ -31,8 +31,9 @@ const typeIn = async (part: number, text: string) => {
     getSelection()!.selectAllChildren(parts()[part]!);
     getSelection()!.collapseToEnd();
     await frames(2);
-    return parts()[part]!.contains(getSelection()!.anchorNode);
-  }).toBe(true);
+    // A card takes no input until the page has read its Proposal.
+    return [parts()[part]!.isContentEditable, parts()[part]!.contains(getSelection()!.anchorNode)];
+  }).toEqual([true, true]);
   await userEvent.keyboard(text);
 };
 const isHeld = ({ server }: Workspace, name = AUTHOR_EDITS) => expect.poll(() => server.isHeld(name)).toBe(true);

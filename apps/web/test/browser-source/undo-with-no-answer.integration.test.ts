@@ -9,7 +9,7 @@ import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, RETUR
 import { click } from "./decision-page.ts";
 import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { count, end, opens, rename, undo } from "./undo-decision-page.ts";
+import { REMOVE, count, deletesC, end, opens, rename, undo } from "./undo-decision-page.ts";
 
 // ADR 0160: an Author Undo has no Command Challenge request. The page sends it again with the same key until an answer
 // tells what it did, and the editor does not stop.
@@ -266,12 +266,6 @@ it("waits again for an Undo that goes out during the last read before a switch",
     .toEqual([[UNDO, UNDO, SWITCH], "Chapter B", "Chapter B"]);
 });
 
-const deletesC = async () => {
-  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
-  await click('[data-menu-row="delete"]');
-  await click("[data-confirm-delete-chapter]");
-};
-const REMOVE = `DELETE ${P}/chapters/${CHAPTER_C}`;
 const DELETE_WAITS = "无法删除章节：请等当前的章节操作完成。";
 const CHAPTER_WAITS = "现在不能打开这个章节，请等当前的章节操作完成。";
 const opensOf = (chapter: string) => ({ button }: Workspace) => userEvent.click(button(chapter));

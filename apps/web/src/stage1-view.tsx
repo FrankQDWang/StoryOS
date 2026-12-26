@@ -310,19 +310,20 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }
   const [shownWork] = useState(createShownWork);
   const [histories] = useState(() => createChapterHistories(props.heldPresses));
+  useLayoutEffect(() => { histories.waiting.shownWork = shownWork; }, [histories, shownWork]);
   // The decision calls of the page. A send waits for the ones that run, as for the save (#2425).
   const [decisionCalls, setDecisionCalls] = useState<readonly PageDecisionCall[]>([]);
   const decisionRuns = decisionCalls.some((call) => call.phase !== "ended");
   const onDecisionPhase = useCallback((end: () => void, phase: PageDecisionCall["phase"]) => {
     setDecisionCalls((calls) => calls.map((call) => call.end === end ? { ...call, phase } : call));
   }, []);
-  // The page can send no command of the tree on the tree of after a press that waits, so the command ends that press. A
-  // row that waited for its turn was there before a press that waits now.
+  // The page can send no command of the tree on the tree of after a press that waits, so the command ends that press. The
+  // command waits for a press that shows (ADR 0153). A row that waited for its turn was there before a press that waits now.
   const commandBegins = useCallback((waited = false) => {
     histories.endRuns();
     if (waited) return;
     editor.current?.endUndo();
-    histories.waiting.end();
+    histories.waiting.endHidden();
   }, [histories]);
   const decisionCall = useCallback((proposalId: string) => {
     commandBegins();
@@ -738,15 +739,16 @@ function ProjectEditorView({
     // A held press can start its Undo in an effect of the editor, before this one.
     let undoing = writing?.snapshot().undoing === true;
     if (undoing) endUndoSentence();
+    // A state that is already there at the start of the subscription is new for the view.
+    let acts = writing === undefined || writing.snapshot().local ? 0 : writing.snapshot().acts;
     let stops = false;
     const take = (paint: (show: () => void) => void) => {
       if (writing === undefined) return;
       if (selectedChapterIdRef.current !== currentChapterId) return;
       const now = writing.snapshot();
-      // Each input gives a new projection, and the end of the Undo gives none. The hand-over is no new act of the author.
-      if (now.local && now.projection !== shown?.projection && !handsOverRef.current || now.undoing && !undoing) {
-        endUndoSentence();
-      }
+      // The hand-over is no new act of the author.
+      if (now.acts !== acts && !handsOverRef.current || now.undoing && !undoing) endUndoSentence();
+      acts = now.acts;
       undoing = now.undoing;
       // A refusal of a click during the stop of the input bound does not show after it.
       if (stops && !now.inputStopped) setSwitchRecovery(undefined);
@@ -985,7 +987,7 @@ function ProjectEditorView({
           proposalNavigation.sequence += 1;
           setArrival(chapterId);
         }
-      } else if (writing?.undoInProgress() === true && chapterId !== selectedChapterIdRef.current
+      } else if ((writing?.undoInProgress() === true || writing?.undoAnswer() !== undefined) && chapterId !== selectedChapterIdRef.current
         && (earlier === undefined || place === undefined && chapterId !== earlier.chapterId)) {
         // The switch or the deletion waits for the result of an Author Undo, and drops the click. A switch takes the
         // Chapter of a search result.
@@ -1615,8 +1617,10 @@ function ProjectEditorView({
   // A message to the assistant targets the Current Chapter, so the author cannot send one during the arrival.
   const sendable = selectedChapterId === currentChapterId && !readOnly && !inputStopped && !resultUnknown && arrival === undefined
     && handOver === undefined;
-  const canSubmit = sendable && saveState === "saved";
-  const waitsForSave = sendable && saveState === "saving";
+  // A message has the text and the decisions of after each press of ⌘Z.
+  const undoRuns = undoing || histories.waiting.undoWaits;
+  const canSubmit = sendable && saveState === "saved" && !undoRuns;
+  const waitsForSave = sendable && (saveState === "saving" || saveState === "saved" && undoRuns);
   // From the selection, the contents mark the Arriving Chapter as the selected Chapter.
   const markedChapterId = arrival ?? selectedChapterId;
   // An Arriving Chapter with no copy does not show its text, so the editor part still shows the selected Chapter.
@@ -1803,7 +1807,7 @@ function ProjectEditorView({
       >
         <SaveStateText state={shownSaveState} revision={authoritativeRevision} settlements={settlements}
           opening={arrival !== undefined && !accepting && !hasArrivalInput}
-          undoing={undoing || histories.waiting.undoWaits} />
+          undoing={undoing || histories.waiting.hiddenWaits} />
       </small>
       <ProjectActivityStatus
         workspace={
