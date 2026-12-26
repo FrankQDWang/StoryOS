@@ -64,7 +64,7 @@ test("setCurrentChapter applies, replays, refuses, and conflicts", async () => {
 
   const changed = select(story, editorSessionId, { ...toB, expectedTargetRevisionId: WRONG_HEAD });
   const { status, code } = await problemOf(applied.command.send({ request: changed.request }));
-  assert.deepEqual({ status, code }, { status: 422, code: "challenge_invalid" });
+  assert.deepEqual({ status, code }, { status: 409, code: "idempotency_binding_conflict" });
 
   const stale = await story.send("setCurrentChapter", select(story, editorSessionId,
     { chapterId: chapterA, expectedCurrentChapterId: chapterA, expectedTargetRevisionId: revisionB }));

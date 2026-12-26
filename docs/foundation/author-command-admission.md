@@ -32,8 +32,8 @@ admission-specific shape without reopening that cross-domain classification.
 Release 1 includes the deployed StoryOS Web Client in the trusted computing
 boundary. StoryOS protects that client with controlled deployment, exact
 application assets, restrictive browser security policy, authenticated Client
-Session Bindings, allowed Host and first-party Origin checks, and
-anti-forgery validation.
+Session Bindings, and allowed Host, first-party Origin, and JSON content type
+checks.
 
 The StoryOS Server creates an `AuthorCommandAdmissionId` only after it has
 derived the authenticated User, validated the exact Project Scope and target,
@@ -76,43 +76,35 @@ One `AuthorCommandAdmission` binds all of these fields:
 - the canonical `command_digest` and `digest_profile`;
 - every target identity and expected Head or Revision covered by that digest;
 - the pre-domain idempotency-record reference and `idempotency_key`;
-- the consumed one-use anti-forgery nonce-record reference, never the nonce
-  value; and
-- Server-clock `issued_at` and `expires_at`, with
-  `issued_at < expires_at`.
+- Server-clock `issued_at`.
 
-An `ApplyAuthorEdit` has no nonce and no expiry
-([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)).
-Its Admission, its Core Transition, and its Receipt are one transaction, so its
+An Admission has no nonce and no expiry
+([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)).
+An earlier Admission can have both, and the rules on expiry below apply only to it.
+
+For an `ApplyAuthorEdit`
+([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)),
+the Admission, the Core Transition, and the Receipt are one transaction, so its
 Admission is never `pending` after a commit. A stop before that commit leaves no
 Admission, and the same request again has one effect. The rules below for a
 `pending` admission and for its recovery do not apply to it.
 
 The admission transaction atomically claims that exact idempotency record,
-consumes its bound nonce, assigns the Command and Admission identities, and
+assigns the Command and Admission identities, and
 appends the issuance record. A crash before this transaction commits leaves no
-admission, nonce consumption, Command, Core effect, or acknowledgement. All
+admission, idempotency record, Command, Core effect, or acknowledgement. All
 issuance fields are immutable after commit.
-
-The shared challenge-consumption seam runs only inside this caller-owned
-PostgreSQL transaction. It never commits before the Admission and protected
-command writes. A failed validation, handler error, or rollback therefore
-leaves the challenge unconsumed and the pre-domain idempotency record pending.
-Later command tickets add their own writes to this transaction; the challenge
-ticket supplies only the compare-and-consume seam and does not create an
-Admission, Command, Receipt, or authoritative effect.
 
 Expiry limits when a pending admission may begin its first Core invocation; it
 may begin only while Server time satisfies
 `issued_at <= now < expires_at`. Expiry never erases the admission, frees its
-key or nonce, invalidates a committed Receipt, or changes terminal settlement.
+key, invalidates a committed Receipt, or changes terminal settlement.
 An exact retry after expiry continues to resolve retained idempotency and
 settlement evidence without executing another Author Action.
 
 `CreateProject` is the only command admitted before its Project row exists.
-The Server allocates a prospective `ProjectId` under the authenticated User's
-idempotency record and challenge, then binds the admission to that exact
-prospective `ProjectScope`. Core either creates that same scoped Project or
+The request names a prospective `ProjectId`, and the Server binds the authenticated
+User's idempotency record and the admission to that exact prospective `ProjectScope`. Core either creates that same scoped Project or
 settles without creation. The client never chooses an owner or reuses the
 prospective Scope for another command.
 

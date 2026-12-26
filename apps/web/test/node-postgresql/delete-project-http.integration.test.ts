@@ -25,7 +25,7 @@ const listed = async (project: TestProject) =>
 test("deleteProject conflicts on a stale revision, deletes, and answers a retry and a read with 404", async () => {
   const story = await createStory(server, { title: "Delete Novel", chapters: ["Chapter A"] });
   const other = await createProject(server, { title: "Kept Novel" });
-  const foreign = await problemOf(story.sendAs("session-b", "deleteProject", remove(story, "1")));
+  const foreign = await problemOf(story.as("session-b").send("deleteProject", remove(story, "1")));
   const stale = await story.send("deleteProject", remove(story, "2"));
   const listedBefore = await listed(story);
 

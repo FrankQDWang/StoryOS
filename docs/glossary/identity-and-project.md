@@ -17,12 +17,8 @@ The opaque server-held request-authentication binding established by a trusted l
 _Avoid_: Login session as User identity, client-asserted role, URL access token, reusable command nonce
 
 **Command Challenge**:
-The single-use anti-forgery nonce that the Server issues for one exact project command and its pre-domain idempotency record. It binds the Client Session Binding generation, Project Scope, command kind, canonical command digest, and the Challenge Rate Class policy revision. An exact retry returns the same Challenge while the command kind accepts its stored revision, also after a rate policy revision. An Author Edit uses no Challenge ([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)). For an Author Undo with no Challenge request, the Server issues the Challenge to itself in the request of the command ([ADR 0160](../adr/0160-send-a-save-in-one-request.md)). A Challenge grants no authority after consumption or expiry.
+The value of the anti-forgery header that a page of an earlier release asked for before each command. No command reads it ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)). The two routes that give it answer with a constant value until a later change removes them.
 _Avoid_: Reusable token, author confirmation step, CSRF cookie
-
-**Challenge Rate Class**:
-The Server-derived class of a project command kind that selects which rate budget a new Command Challenge uses. Release 1 has an `author_edit` class for Author Edit and Author Undo submissions and a `shared` class for all other project commands; each class has its own versioned policy and counter for each User, Project, and session generation.
-_Avoid_: Client-selected class, per-command quota, author-tunable rate limit, one shared writing quota
 
 **Trusted Local Session Bootstrap**:
 The packaged Server issues one Client Session Binding for the single configured User when the author opens the printed Protected Web origin, without a login product or cookie injection as the product path. Local names that single-User path, not a loopback-only transport; the printed origin may be the loopback HTTP origin or the Foundation Validation Public Origin.

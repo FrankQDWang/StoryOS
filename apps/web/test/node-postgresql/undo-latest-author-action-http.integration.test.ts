@@ -78,7 +78,7 @@ test("undoLatestAuthorAction compensates, replays, refuses, and conflicts", asyn
 
   const changed = authorUndoInput(story, options);
   const { status, code } = await problemOf(compensated.command.send({ request: changed.request }));
-  assert.deepEqual({ status, code }, { status: 422, code: "challenge_invalid" });
+  assert.deepEqual({ status, code }, { status: 409, code: "idempotency_binding_conflict" });
   const stale = await story.send("undoLatestAuthorAction", authorUndoInput(story, options));
   assert.deepEqual(stale.response.effect,
     { kind: "conflicted", reason: "frontier_mismatch", current_author_undo_frontier_sequence: "2" });
@@ -288,8 +288,7 @@ test("a save that names an action takes it back, and each answer tells the page 
   const retried = await undone.command.send();
   assert.deepEqual([applied(retried.response), retried.response.editor_session_state ?? null, await sessionFrontier()],
     [own, null, deletion]);
-  const { outcome } = await getApplyAuthorEditOutcome({ ...call, idempotencyKey: undone.command.key,
-    antiForgery: undone.command.nonce });
+  const { outcome } = await getApplyAuthorEditOutcome({ ...call, idempotencyKey: undone.command.key });
   if (outcome.outcome_kind !== "committed") throw new Error("the outcome Query must give the settlement");
   assert.equal(outcome.response.receipt.author_action_sequence, own);
 

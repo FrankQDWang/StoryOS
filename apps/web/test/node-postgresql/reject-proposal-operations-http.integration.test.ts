@@ -74,7 +74,7 @@ test("rejectProposalOperations resolves, replays, refuses, and conflicts", async
 
   const changed = rejection(proposal);
   const { status, code } = await problemOf(rejected.command.send({ request: changed.request }));
-  assert.deepEqual({ status, code }, { status: 422, code: "challenge_invalid" });
+  assert.deepEqual({ status, code }, { status: 409, code: "idempotency_binding_conflict" });
   await assertForeignRefused(story, "rejectProposalOperations", rejection(proposal));
   const wrongAdmission = await problemOf(story.send("rejectProposalOperations",
     rejection(proposal, { editorSessionId: story.key() })));

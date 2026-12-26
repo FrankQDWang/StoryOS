@@ -50,7 +50,7 @@ test("updateProject applies, replays, refuses, and conflicts", async () => {
 
   const changed = rename(project, "Changed Retry", "1");
   const { status, code } = await problemOf(applied.command.send({ request: changed.request }));
-  assert.deepEqual({ status, code }, { status: 422, code: "challenge_invalid" });
+  assert.deepEqual({ status, code }, { status: 409, code: "idempotency_binding_conflict" });
 
   const unchanged = await project.send("updateProject", rename(project, "Renamed Novel", "2"));
   assert.deepEqual(unchanged.response.effect, { kind: "no_effect", reason: "title_unchanged" });

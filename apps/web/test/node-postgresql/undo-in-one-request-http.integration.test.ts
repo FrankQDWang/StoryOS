@@ -5,13 +5,12 @@ import { test } from "vitest";
 import { getEditorSession, getManuscriptTree, undoLatestAuthorAction,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { UndoLatestAuthorActionRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { authorUndoInput, createStory, deleteChapterInput, freshNamespace, id, problemCode, problemOf, serverForFile,
+import { authorUndoInput, createStory, deleteChapterInput, freshNamespace, id, problemOf, serverForFile,
 } from "../support/http-harness.ts";
 import type { TestStory } from "../support/http-harness.ts";
-import { queryStoryOSPostgres, requireStoryOSProtocolError, withChallengeBudget } from "../support/node-integration.ts";
-import { NOTHING_STORED, fillRateWindow, named, storedCommand } from "../support/stored-command.ts";
+import { NOTHING_STORED, named, storedCommand } from "../support/stored-command.ts";
 
-// ADR 0160: an Author Undo with no anti-forgery header gets its Command Challenge from the Server.
+// ADR 0165: an Author Undo is one request with no Command Challenge.
 const server = serverForFile();
 
 const scope = ({ baseUrl, projectId, fetchImpl }: TestStory) => ({ baseUrl, projectId, fetchImpl });
@@ -21,15 +20,6 @@ const refusal = async (response: Promise<unknown>) => {
   const { status, code } = await problemOf(response);
   return [status, code];
 };
-/** One hour goes by for the Challenge of `key`, and for the copy of its times in the Admission. */
-const hourLater = (story: TestStory, key: string) => queryStoryOSPostgres(`WITH admission AS (
-    UPDATE storyos.author_command_admissions SET challenge_consumed_at = challenge_consumed_at - interval '1 hour',
-      challenge_expires_at = challenge_expires_at - interval '1 hour'
-    WHERE project_id = '${story.projectId}'::uuid AND idempotency_key = '${key}'::uuid)
-  UPDATE storyos.project_command_challenges SET consumed_at = consumed_at - interval '1 hour',
-    expires_at = expires_at - interval '1 hour', issued_at = issued_at - interval '1 hour'
-  WHERE project_id = '${story.projectId}'::uuid AND idempotency_key = '${key}'::uuid`);
-
 /** A Project whose latest act is its one Chapter, and the Undo of that act from the editor of the Chapter. */
 async function withEditor(title: string) {
   const story = await createStory(server, { title });
@@ -54,23 +44,18 @@ const changed = (request: UndoLatestAuthorActionRequest, fields: object) => ({ .
 
 // The first Undo of the second row gives the Chapter back, and then an Undo needs an Editor Session (ADR 0155).
 test.each([["an Editor Session", withEditor, "conflicted"], ["no Chapter", withNoChapter, "unavailable"]] as const)(
-  "an Undo with no header gives the Receipts and the rows of an Undo with a Challenge request, with %s", async (_name, prepare, later) => {
+  "an Undo ignores the header of an old page, and each repeat gives its stored Receipt, with %s", async (_name, prepare, later) => {
     const forms = [];
-    for (const form of ["with a Challenge request", "with no header"] as const) {
+    for (const header of [{ antiForgery: "0".repeat(64) }, {}]) {
       const { story, request } = await prepare("One Request Undo Novel");
       const undo = async () => {
-        const command = form === "with no header" ? undefined : await story.challenge("undoLatestAuthorAction", { request });
-        const key = command?.key ?? story.key();
-        const again = () => command === undefined ? send(story, key, request) : command.send().then(({ response }) => response);
-        // The harness sets the count to 0 before each Challenge request.
-        const response = await (command === undefined ? withChallengeBudget(story.projectId, again) : again());
+        const key = story.key();
+        const again = () => undoLatestAuthorAction({ ...scope(story), idempotencyKey: key, request, ...header });
+        const response = await again();
         const stored = await storedCommand(story, key);
-        assert.ok(Object.values(stored).every((row) => row !== null));
-        // The second send gives the stored Receipt and counts nothing, also after the end of the Challenge.
+        assert.ok(stored.key !== null && stored.admission !== null);
         assert.deepEqual(await again(), response);
         assert.deepEqual(await storedCommand(story, key), stored);
-        await hourLater(story, key);
-        assert.deepEqual(await again(), response);
         assert.deepEqual(await refusal(send(story, key, changed(request, { expected_author_undo_frontier_sequence: "9" }))),
           [409, "idempotency_binding_conflict"]);
         return { response, stored };
@@ -82,7 +67,7 @@ test.each([["an Editor Session", withEditor, "conflicted"], ["no Chapter", withN
     assert.deepEqual(forms[1], forms[0]);
   });
 
-test("a malformed Undo writes no row and counts nothing", async () => {
+test("a malformed Undo writes no row", async () => {
   const { story, request } = await withEditor("Malformed Undo Novel");
   for (const fields of [{ expected_author_undo_frontier_sequence: "0" }, { editor_session_id: undefined },
     { expected_authoritative_revision_id: undefined }, { editor_session_id: "no-id" }]) {
@@ -90,35 +75,6 @@ test("a malformed Undo writes no row and counts nothing", async () => {
     assert.deepEqual(await refusal(send(story, key, changed(request, fields))), [400, "invalid_request"], JSON.stringify(fields));
     assert.deepEqual(await storedCommand(story, key), NOTHING_STORED);
   }
-  // A header that is there must be correct.
-  for (const antiForgery of ["", "a".repeat(63), `${"a".repeat(64)}, ${"a".repeat(64)}`]) {
-    const key = story.key();
-    assert.deepEqual(await refusal(undoLatestAuthorAction({ ...scope(story), idempotencyKey: key, antiForgery, request })),
-      [400, "invalid_request"], antiForgery);
-    assert.deepEqual(await storedCommand(story, key), NOTHING_STORED);
-  }
-});
-
-test("an Undo at the rate limit gets the refusal of a Challenge request, and a known key goes on", async () => {
-  const { story, request } = await withEditor("Full Window Undo Novel");
-  // The Challenge of a page from before the change.
-  const { key: known } = await story.challenge("undoLatestAuthorAction", { request });
-  await fillRateWindow(story);
-  const key = story.key();
-  const error = requireStoryOSProtocolError(await send(story, key, request).catch((reason: unknown) => reason));
-  assert.deepEqual([error.status, problemCode(error)], [429, "challenge_rate_limited"]);
-  assert.match(String(error.retryAfterSeconds), /^(?:[1-9]|[1-5][0-9]|60)$/);
-  const { issued, ...refused } = await storedCommand(story, key);
-  assert.deepEqual(refused, { challenge: null, key: null, admission: null });
-  assert.equal((await send(story, known, request)).effect.kind, "compensated");
-  assert.equal((await storedCommand(story, known)).issued, issued);
-});
-
-test("an Undo whose Challenge ended with no use is refused", async () => {
-  const { story, request } = await withEditor("Late Undo Novel");
-  const { key } = await story.challenge("undoLatestAuthorAction", { request });
-  await hourLater(story, key);
-  assert.deepEqual(await refusal(send(story, key, request)), [422, "challenge_invalid"]);
 });
 
 test("an Undo for a Project that is not there or of another User gives 404", async () => {

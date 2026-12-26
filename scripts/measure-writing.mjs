@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 import { BINDING, admitRun, challenged, id, inspectRun, prepare } from "../apps/web/test/support/acceptance.ts";
-import { createEmptyProject, sessionFetch, queryStoryOSPostgres as sql, startStoryOSServer, stopStoryOSServer, withChallengeBudget }
+import { createEmptyProject, sessionFetch, queryStoryOSPostgres as sql, startStoryOSServer, stopStoryOSServer }
   from "../apps/web/test/support/node-integration.ts";
 import { createChapter, digestCreateChapter, createVolume, digestCreateVolume, getChapter }
   from "../generated/typescript/storyos-public-release-1/client.mjs";
@@ -186,7 +186,7 @@ async function scenario(page, baseUrl) {
   await page.goto(address);
   await page.locator(editor).waitFor();
   for (let i = titles.length - 1; i >= 0; --i) {
-    await withChallengeBudget(projectId, () => page.locator(current(i)).click());
+    await page.locator(current(i)).click();
     await ready(i, "");
     const before = await revision();
     await end();
@@ -228,9 +228,9 @@ async function scenario(page, baseUrl) {
 
   if (statistics) {
     const { compareStatistics } = await import("./measure-statistics.mjs");
-    result.statisticsTrial = await withChallengeBudget(projectId, () => compareStatistics({
+    result.statisticsTrial = await compareStatistics({
       mode, page, project, server, texts, measure, settle: settleStatistics, now, editor, ready, revision, installed, end, traffic,
-    }));
+    });
     return;
   }
 
@@ -271,49 +271,47 @@ async function scenario(page, baseUrl) {
     assert.ok((await stored()).body === texts[0]);
     return { input, save, intervals, undo, change };
   };
-  await withChallengeBudget(projectId, async () => { result.quiet = await measure(writing); });
+  result.quiet = await measure(writing);
   if (conversation) {
-    await withChallengeBudget(projectId, async () => {
-      writeFileSync(hold, "");
-      result.busy = await measure(async () => {
-        // Cancel before the Tool executes. The synthetic Block IDs are only for the response of the fake.
-        const targets = Array.from({ length: 100 }, (_, i) => id(`24275${i}`));
-        const message = "SCRIPT:propose_block " + targets.join(" ");
-        await page.locator('textarea[name="assistant-message"]').fill(message);
-        const response = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/agent-runs"));
-        await page.locator(".composer .send-button").click();
-        const received = await response;
-        assert.equal(received.status(), 202);
-        const run = await received.json();
-        assert.equal(run.conversation_id, conversation.conversation_id);
-        const runId = run.effect.run_id;
-        const active = await readUntil(runId, (r) => r.status === "claimed" && r.items.length > 0);
-        const responseBytes = Buffer.byteLength(active.items[0].arguments);
-        assert.deepEqual(JSON.parse(active.items[0].arguments).changes.map((change) => change.block_id), targets);
-        const burst = (allowed = ["claimed"]) => Promise.all(Array.from({ length: 12 }, async () => {
-          const r = await inspectRun(baseUrl, project, runId);
-          assert.ok(allowed.includes(r.status));
-        }));
-        const times = await writing(burst);
-        const cancel = async () => {
-          const start = now();
-          await page.locator("[data-cancel-agent-run]").click();
-          await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="cancelled"]`).waitFor();
-          return now() - start;
-        };
-        const [stop] = await Promise.all([cancel(), burst(["claimed", "cancelled"])]);
-        rmSync(hold);
-        const final = await readUntil(runId, (r) => r.status === "cancelled");
-        assert.equal(final.decision.kind, "absent");
-        return { ...times, stop, responseBytes };
-      });
+    writeFileSync(hold, "");
+    result.busy = await measure(async () => {
+      // Cancel before the Tool executes. The synthetic Block IDs are only for the response of the fake.
+      const targets = Array.from({ length: 100 }, (_, i) => id(`24275${i}`));
+      const message = "SCRIPT:propose_block " + targets.join(" ");
+      await page.locator('textarea[name="assistant-message"]').fill(message);
+      const response = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/agent-runs"));
+      await page.locator(".composer .send-button").click();
+      const received = await response;
+      assert.equal(received.status(), 202);
+      const run = await received.json();
+      assert.equal(run.conversation_id, conversation.conversation_id);
+      const runId = run.effect.run_id;
+      const active = await readUntil(runId, (r) => r.status === "claimed" && r.items.length > 0);
+      const responseBytes = Buffer.byteLength(active.items[0].arguments);
+      assert.deepEqual(JSON.parse(active.items[0].arguments).changes.map((change) => change.block_id), targets);
+      const burst = (allowed = ["claimed"]) => Promise.all(Array.from({ length: 12 }, async () => {
+        const r = await inspectRun(baseUrl, project, runId);
+        assert.ok(allowed.includes(r.status));
+      }));
+      const times = await writing(burst);
+      const cancel = async () => {
+        const start = now();
+        await page.locator("[data-cancel-agent-run]").click();
+        await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="cancelled"]`).waitFor();
+        return now() - start;
+      };
+      const [stop] = await Promise.all([cancel(), burst(["claimed", "cancelled"])]);
+      rmSync(hold);
+      const final = await readUntil(runId, (r) => r.status === "cancelled");
+      assert.equal(final.decision.kind, "absent");
+      return { ...times, stop, responseBytes };
     });
     const released = now();
     while (await sql(`SELECT count(*) FROM storyos.agent_runs WHERE project_id = '${projectId}' AND wakeup_pending`) !== "0") {
       assert.ok(now() - released < 15000, "The Worker did not settle the cancelled Run.");
       await wait(50);
     }
-    await withChallengeBudget(projectId, async () => { result.recovered = await measure(writing); });
+    result.recovered = await measure(writing);
   }
 
   await settleStatistics(page, texts);

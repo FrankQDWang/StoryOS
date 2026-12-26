@@ -20,7 +20,7 @@ import type {
   UpdateProjectRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
-import { PROJECT_A, USER_A, USER_B, UUID_V7, challenged, createEmpty, freshNamespace, id, issueChallenge,
+import { PROJECT_A, USER_A, USER_B, UUID_V7, challenged, createEmpty, freshNamespace, id,
   problemCode, sanitizedProtocolFailure, startServer } from "../support/http-harness.ts";
 import {
   queryStoryOSPostgres as queryPostgres,
@@ -137,89 +137,6 @@ async function projectEffectSnapshot() {
       'chapters', (SELECT count(*) FROM storyos.manuscript_objects)
     )::text`));
 }
-
-test("Project command challenges bind Origin, Scope, nonce, and idempotency on real PostgreSQL", async () => {
-  const { baseUrl, server } = await startServer();
-  const request: CreateProjectCommandChallengeRequest = {
-    method: "PATCH",
-    route_template: "/api/v1/projects/{project_id}",
-    command_schema: "storyos.command.update-project.request.v1",
-    canonical_command_digest: {
-      algorithm: "sha256",
-      profile: "storyos.command.updateProject.jcs.v1",
-      value_hex_lowercase: "d".repeat(64),
-    },
-    idempotency_key: "018f0000-0000-7001-8000-000000000014",
-  };
-  try {
-    const options = {
-      baseUrl, projectId: PROJECT_A, request, fetchImpl: browserFetch(baseUrl, "session-a"),
-    };
-    const first = await createProjectCommandChallenge(options);
-    const retry = await createProjectCommandChallenge(options);
-    assert.deepEqual(retry, first);
-    assert.match(first.nonce, /^[0-9a-f]{64}$/);
-    assert.equal(first.limit_profile_revision, "storyos.foundation.absolute.v1");
-
-    await assert.rejects(
-      createProjectCommandChallenge({
-        ...options,
-        request: {
-          ...request,
-          canonical_command_digest: { ...request.canonical_command_digest, value_hex_lowercase: "e".repeat(64) },
-        },
-      }),
-      (error) => protocolFailure(error, 409),
-    );
-    await assert.rejects(
-      createProjectCommandChallenge({
-        ...options,
-        request: {
-          ...request,
-          idempotency_key: "018f0000-0000-7001-8000-000000000017",
-          canonical_command_digest: { ...request.canonical_command_digest, profile: "storyos.command.other.jcs.v1" },
-        },
-      }),
-      (error) => protocolFailure(error, 400),
-    );
-    const editorSession = await createProjectCommandChallenge({
-      ...options,
-      request: {
-        method: "POST",
-        route_template: "/api/v1/projects/{project_id}/editor-sessions",
-        command_schema: "storyos.command.create-editor-session.request.v1",
-        canonical_command_digest: {
-          algorithm: "sha256",
-          profile: "storyos.command.createEditorSession.jcs.v1",
-          value_hex_lowercase: "f".repeat(64),
-        },
-        idempotency_key: "018f0000-0000-7001-8000-000000000018",
-      },
-    });
-    assert.match(editorSession.nonce, /^[0-9a-f]{64}$/);
-    await assert.rejects(
-      createProjectCommandChallenge({
-        ...options, projectId: PROJECT_B,
-        request: { ...request, idempotency_key: "018f0000-0000-7001-8000-000000000015" },
-      }),
-      (error) => sanitizedProtocolFailure(error, 404, /Project B|secret/),
-    );
-
-    const refererOnly = await fetch(new URL(`/api/v1/projects/${PROJECT_A}/anti-forgery-challenges`, baseUrl), {
-      method: "POST",
-      headers: {
-        referer: `${baseUrl}/projects/${PROJECT_A}`,
-        cookie: "storyos_session=session-a",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ ...request, idempotency_key: "018f0000-0000-7001-8000-000000000016" }),
-    });
-    assert.equal(refererOnly.status, 403);
-
-  } finally {
-    await stopRealServer(server);
-  }
-});
 
 test("each Editor Session settles its own Author Edit and exact retries return one result", async () => {
   const { baseUrl, server } = await startServer({ sessions: {
@@ -444,12 +361,9 @@ test("each Editor Session settles its own Author Edit and exact retries return o
         `018f0000-0000-7001-8000-000000000${String(
           Number(limitCase.suffix) + 30,
         ).padStart(3, "0")}`;
-      const challenge = await issueChallenge(baseUrl, browserFetch(baseUrl, "session-a"), PROJECT_A, "POST",
-        "/api/v1/projects/{project_id}/manuscript/author-edits", request.command_schema,
-        await digestApplyAuthorEdit(request), idempotencyKey);
       await assert.rejects(applyAuthorEdit({
         baseUrl, projectId: PROJECT_A, request, idempotencyKey,
-        antiForgery: challenge.nonce, fetchImpl: browserFetch(baseUrl, "session-a"),
+        fetchImpl: browserFetch(baseUrl, "session-a"),
       }), (error) => protocolFailure(error, limitCase.status) && problemCode(error) === limitCase.code,
       limitCase.name);
       assert.deepEqual(await projectAuthoritySnapshot(), emptyAuthority, limitCase.name);
@@ -795,57 +709,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
   }
 });
 
-test("the real challenge endpoint returns a sanitized rate refusal with retry time", async () => {
-  const { baseUrl, server } = await startServer();
-  const request: CreateProjectCommandChallengeRequest = {
-    method: "PATCH",
-    route_template: "/api/v1/projects/{project_id}",
-    command_schema: "storyos.command.update-project.request.v1",
-    canonical_command_digest: {
-      algorithm: "sha256",
-      profile: "storyos.command.updateProject.jcs.v1",
-      value_hex_lowercase: "a".repeat(64),
-    },
-    idempotency_key: "018f0000-0000-7001-8000-000000000900",
-  };
-  try {
-    const options = {
-      baseUrl, projectId: PROJECT_B, request, fetchImpl: browserFetch(baseUrl, "session-b"),
-    };
-    const results = await Promise.allSettled(Array.from({ length: 21 }, (_, offset) =>
-      createProjectCommandChallenge({
-        ...options,
-        request: {
-          ...request,
-          idempotency_key: `018f0000-0000-7001-8000-${String(900 + offset).padStart(12, "0")}`,
-          canonical_command_digest: {
-            ...request.canonical_command_digest,
-            value_hex_lowercase: (offset % 16).toString(16).repeat(64),
-          },
-        },
-      })));
-    const refusals = results.filter((result) => result.status === "rejected");
-    assert.ok(refusals.length >= 1);
-    for (const refusal of refusals) {
-      const error = refusal.reason;
-      const protocolError = requireStoryOSProtocolError(error);
-      assert.equal(protocolError.status, 429);
-      assert.match(String(protocolError.retryAfterSeconds), /^(?:[1-9]|[1-5][0-9]|60)$/);
-      assert.deepEqual(JSON.parse(protocolError.responseBody ?? "{}"), {
-        schema_id: "storyos.problem.v1",
-        code: "challenge_rate_limited",
-        message: "The command challenge rate limit is exceeded.",
-      });
-      assert.doesNotMatch(
-        protocolError.responseBody ?? "",
-        new RegExp(`${USER_B}|${PROJECT_B}|nonce|sha256`),
-      );
-    }
-  } finally {
-    await stopRealServer(server);
-  }
-});
-
 test("a sensitive Project read accepts same-origin Referer paths and queries", async () => {
   const { baseUrl, server } = await startServer();
   try {
@@ -1059,64 +922,29 @@ test("createProject replays its creation evidence after rename and restart", asy
   }
 });
 
-test("createProjectChallenge replays, conflicts, isolates Users, and creates no Project", async () => {
-  const ns = freshNamespace();
+test("both Challenge routes of an old page answer with an unused value and write no row", async () => {
   const { baseUrl, server } = await startServer();
   const before = await projectEffectSnapshot();
-  const request = createChallengeRequest(id(`${ns}0301`), "Prospective Novel", "018f0000-0000-7001-8000-000000000310");
+  const keys = [id(`${freshNamespace()}0301`), id(`${freshNamespace()}0302`)] as const;
   try {
-    const options = { baseUrl, request, fetchImpl: browserFetch(baseUrl, "session-a") };
-    const first = await createProjectChallenge(options);
-    const retry = await createProjectChallenge(options);
-    assert.deepEqual(retry, first);
-    assert.match(first.prospective_project_id, UUID_V7);
-    assert.equal(first.canonical_command_digest.algorithm, "sha256");
-    assert.equal(first.canonical_command_digest.profile, "storyos.command.createProject.jcs.v1");
-    assert.match(first.canonical_command_digest.value_hex_lowercase, /^[0-9a-f]{64}$/);
-    assert.match(first.nonce, /^[0-9a-f]{64}$/);
-    assert.equal(first.limit_profile_revision, "storyos.foundation.absolute.v1");
-
-    await assert.rejects(
-      createProjectChallenge({
-        ...options,
-        request: createChallengeRequest(id(`${ns}0301`), "Changed Title", "018f0000-0000-7001-8000-000000000310"),
-      }),
-      (error) => protocolFailure(error, 409),
-    );
-
-    const foreign = await createProjectChallenge({
-      baseUrl,
-      request: createChallengeRequest(id(`${ns}0301`), "Prospective Novel", "018f0000-0000-7001-8000-000000000310"),
-      fetchImpl: browserFetch(baseUrl, "session-b"),
-    });
-    assert.notEqual(foreign.prospective_project_id, first.prospective_project_id);
-    assert.notEqual(foreign.nonce, first.nonce);
-    assert.doesNotMatch(JSON.stringify(foreign), new RegExp(first.prospective_project_id));
-    assert.doesNotMatch(JSON.stringify(foreign), new RegExp(first.nonce));
-
+    const session = { baseUrl, fetchImpl: browserFetch(baseUrl, "session-a") };
+    const project = await createProjectChallenge({ ...session,
+      request: createChallengeRequest(keys[0], "Prospective Novel", "018f0000-0000-7001-8000-000000000310") });
+    const digest = { algorithm: "sha256" as const, profile: "storyos.command.updateProject.jcs.v1",
+      value_hex_lowercase: "d".repeat(64) };
+    const command = await createProjectCommandChallenge({ ...session, projectId: PROJECT_A,
+      request: { method: "PATCH", route_template: "/api/v1/projects/{project_id}",
+        command_schema: "storyos.command.update-project.request.v1", canonical_command_digest: digest,
+        idempotency_key: keys[1] } });
+    assert.match(project.prospective_project_id, UUID_V7);
+    assert.match(project.canonical_command_digest.value_hex_lowercase, /^[0-9a-f]{64}$/);
+    assert.deepEqual([project.nonce, project.expires_at], [command.nonce, command.expires_at]);
+    assert.deepEqual(command, { nonce: "0".repeat(64), expires_at: "9999-12-31T23:59:59.000Z",
+      limit_profile_revision: "storyos.foundation.absolute.v1" });
+    assert.equal(await queryPostgres(`SELECT (SELECT count(*) FROM storyos.command_idempotency
+        WHERE idempotency_key = '${keys[1]}'::uuid) + (SELECT count(*) FROM storyos.create_project_idempotency
+        WHERE idempotency_key = '${keys[0]}'::uuid)`), "0");
     assert.deepEqual(await projectEffectSnapshot(), before);
-  } finally {
-    await stopRealServer(server);
-  }
-});
-
-test("createProjectChallenge refuses a missing Origin without disclosing User identity", async () => {
-  const ns = freshNamespace();
-  const { baseUrl, server } = await startServer();
-  try {
-    const response = await fetch(new URL("/api/v1/anti-forgery-challenges", baseUrl), {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        cookie: "storyos_session=session-a",
-        host: new URL(baseUrl).host,
-      },
-      body: JSON.stringify(createChallengeRequest(id(`${ns}0302`), "Prospective Novel", "018f0000-0000-7001-8000-000000000310")),
-    });
-    const body = await response.text();
-    assert.equal(response.status, 403);
-    assert.doesNotMatch(body, new RegExp(USER_A));
-    assert.doesNotMatch(body, /nonce/);
   } finally {
     await stopRealServer(server);
   }

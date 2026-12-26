@@ -24,6 +24,7 @@ import {
   diagnosticLines,
 } from "../support/diagnostic-canary.ts";
 import {
+  UNUSED_NONCE,
   createEmptyProject,
   queryStoryOSPostgres,
   requireStoryOSProtocolError,
@@ -324,14 +325,14 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep verified
     } });
     for (const { response, command } of [steering, paused, cancelled]) {
       assert.deepEqual(response.effect, { kind: "conflicted", reason: "terminal_run" });
-      secrets.push(command.key, command.nonce);
+      secrets.push(command.key);
       expected.set(response.correlation_id, [runId]);
     }
     // A replay reads a receipt. It does not lock the Run of the path.
     const missing = story.key();
     secrets.push(missing);
     const replay = await pauseAgentRun({ baseUrl, projectId, fetchImpl, runId: missing, request: pause,
-      idempotencyKey: paused.command.key, antiForgery: paused.command.nonce });
+      idempotencyKey: paused.command.key, antiForgery: UNUSED_NONCE });
     assert.deepEqual(replay, paused.response);
     expected.set(paused.response.correlation_id, [runId, undefined]);
     for (const target of [missing, childId]) {
@@ -339,7 +340,7 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep verified
       const refusal = await story.challenge("pauseAgentRun", { path: { runId: target }, request: {
         ...pause, pause_agent_run_input: binding,
       } });
-      secrets.push(refusal.key, refusal.nonce);
+      secrets.push(refusal.key);
       await assert.rejects(refusal.send(), (e) => requireStoryOSProtocolError(e).status === 404);
       expected.set(binding.correlation_id, [undefined]);
     }
@@ -348,7 +349,6 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep verified
     } });
     assert.equal(alias.response.effect.kind, "conflicted");
     expected.set(alias.response.correlation_id, [undefined]);
-    secrets.push(alias.command.nonce);
   } finally {
     await stopRealServer(started.server);
     await closed;
