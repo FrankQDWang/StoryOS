@@ -226,12 +226,17 @@ it("opens the later text of another tab with the text of the Server, and not wit
 it("ends a switch that waits for the presses when a save of one of them is late", async () => {
   const workspace = await decided(["accept", "accept"], "p", undefined, 0);
   await pressed(workspace, 3);
-  workspace.server.hold(AUTHOR_EDITS);
+  // The reads after the first Undo do not end before the save, so the third press shows and is not sent.
+  const list = openProposals(CHAPTER);
+  for (const name of [AUTHOR_EDITS, list]) workspace.server.hold(name);
   await userEvent.click(workspace.button(CHAPTER_B));
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
   workspace.server.editElsewhere(CHAPTER);
   workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(() => answers(workspace, [AUTHOR_EDITS]).length).toBe(2);
+  await frames(5);
+  workspace.server.release(list);
   await expect.poll(() => ["arriving" in workspace.ready(), workspace.shown().editable]).toEqual([false, true]);
   expect([workspace.ready().title, ...seen(workspace), workspace.saveState(), workspace.shown().alert, serverText(workspace)])
     .toEqual(["Chapter A", `${NEW}~`, SECOND_CARD, "needs_attention", "无法切换章节：请先完成当前输入。", "First new.p\nSecond\nThird~"]);
