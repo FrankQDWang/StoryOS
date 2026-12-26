@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
+import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
-import { type CreateChapterResponse, StoryOSProtocolError, type UpdateChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { type CreateChapterResponse, type DeleteChapterResponse, StoryOSProtocolError, type UpdateChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type ActEnd, createAuthorQueue, type SentRequest, shownWith } from "../../src/author-queue.ts";
 import type { Tree } from "../../src/tree-acts.ts";
 import { sendTreeCommand, type TreeRequest, type TreeResponse } from "../../src/tree-command.ts";
@@ -11,6 +12,7 @@ import { sendTreeCommand, type TreeRequest, type TreeResponse } from "../../src/
 // The queue of the acts of the author (ADR 0164): each state of an entry against each answer of the Server.
 
 const created = createChapterFixture as CreateChapterResponse & { effect: { kind: "authoritative_applied" } };
+const deleted = deleteChapterFixture as DeleteChapterResponse & { effect: { kind: "authoritative_applied" } };
 type Titles = { a: string; b: string; c?: string };
 const tree = ({ a, b, c }: Titles, revision: string): Tree => ({
   ...treeFixture, snapshot: { ...treeFixture.snapshot, snapshot_kind: "canonical" }, tree_revision: revision,
@@ -46,6 +48,11 @@ function page({ answers = [], other, readFails = false, holds = false, c }: {
   const unread: string[] = [];
   const gates: (() => void)[] = [];
   const send = async (request: TreeRequest, key: string, last: boolean): Promise<TreeResponse> => {
+    if (request.kind === "delete-chapter") {
+      sent.push(`${key} delete ${request.chapterId} at ${request.expectedTreeRevision}`);
+      await new Promise<void>((resolve) => { gates.push(resolve); });
+      return { ...deleted, effect: { ...deleted.effect, chapter_id: request.chapterId, tree_revision: String(revision += 1) } };
+    }
     if (request.kind !== "update-chapter" && request.kind !== "create-chapter") throw new Error(`unexpected ${request.kind}`);
     const target = request.kind === "update-chapter" ? request.chapterId : "c";
     sent.push(`${key} ${target}=${request.title} at ${request.expectedTreeRevision}${last ? " again" : ""}`);
@@ -266,6 +273,31 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
     await at.rest();
     expect([at.queue.take(before, tree({ a: "a", b: "b" }, "3")), at.shown()]).toEqual([false, "A X"]);
     expect([at.queue.take(at.start(), tree({ a: "A", b: "Y" }, "4")), at.shown()]).toEqual([true, "A Y"]);
+  });
+
+  // The rows of the page are the shown Chapters and one row for each create with no answer.
+  it.each([
+    { name: "a create", act: { kind: "create-chapter", target: "k", volumeId: "V", title: "New" } as const,
+      later: { a: "a", b: "b", c: "New" }, rows: "a b New" },
+    { name: "a delete", act: { kind: "delete", item: "chapter", target: "c" } as const, c: "c",
+      later: { a: "a", b: "b", c: "c" }, rows: "a b" },
+  ])("shows the rows of $name at each moment when a read starts after its send and comes before its answer", async ({ act, c, later, rows }) => {
+    const at = page({ holds: true, ...c === undefined ? {} : { c } });
+    const moments = new Set<string>();
+    const look = () => moments.add([at.shown(), ...at.queue.snapshot().entries.flatMap((entry) =>
+      entry.act.kind === "create-chapter" ? [entry.act.title] : [])].join(" "));
+    at.queue.subscribe(look);
+    at.queue.add(act, () => {});
+    await vi.waitUntil(() => at.sent.length === 1);
+    const [first, second] = [at.start(), at.start()];
+    const taken = [at.queue.take(first, tree(later, "4"))];
+    look();
+    await at.release();
+    await at.rest();
+    // The second read started before the answer too.
+    taken.push(at.queue.take(second, tree(later, "4")));
+    look();
+    expect({ moments: [...moments], taken }).toEqual({ moments: [rows], taken: [false, false] });
   });
 
   it("gives the request of a create with no answer to its end, and sends the same request again for it", async () => {

@@ -1392,9 +1392,12 @@ function ProjectEditorView({
         flushSync(() => { onReopened(next); });
       });
       if (quiet.kind === "refused") {
-        // A save found a later Revision: the tab catches up, and the author deletes again on the later Revision.
-        if (quiet.reason === "earlier_base") catchUpWaitsRef.current = true;
-        else {
+        // A save found a later Revision: the tab catches up, and the author deletes again on the later Revision. The
+        // sentence stays in the new editor part, as a sentence of an Undo does.
+        if (quiet.reason === "earlier_base") {
+          catchUpWaitsRef.current = true;
+          showUndoSentence(`无法删除${noun}。`);
+        } else {
           setSwitchRecovery(quiet.reason === "incomplete_semantic_intent" ? `无法删除${noun}：请先完成当前输入。`
             : quiet.reason === "decision_runs" ? `无法删除${noun}：${DECISION_RUNS_SENTENCE}`
             : quiet.reason === "journal_unavailable" ? `无法删除${noun}：本地编辑需要恢复。` : `无法删除${noun}。`);

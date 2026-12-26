@@ -20,7 +20,7 @@ const click = async (selector: string) => {
 };
 const text = (selector: string) => [...document.querySelectorAll(selector)].map((item) => item.textContent?.trim());
 const page = () => ({ volumes: text("[data-volume-title]"), chapters: text("[data-chapter-title]"),
-  sentences: text('.tree-panel [role="alert"], [data-switch-recovery]') });
+  sentences: text('[role="alert"]') });
 const rests = () => expect.poll(() => element("[aria-busy]"), { timeout: 5_000 }).toBeNull();
 /** The commands of the tree in the order of the requests. */
 const commands = ({ server }: Workspace) => server.requests.filter((name) => /^(POST|PATCH|DELETE) [^ ]*\/(chapters|volumes)(\/|$)/.test(name));
@@ -76,6 +76,18 @@ it.each([
   await expect.poll(() => workspace.shown(), { timeout: 5_000 }).toMatchObject({ title: shown, editable: true });
   await rests();
   expect(page()).toEqual({ volumes: ["Volume A"], chapters: [shown], sentences: [] });
+});
+
+it("gives a Chapter back with one sentence when the save before its delete finds a later text of another tab", async () => {
+  const workspace = await open();
+  workspace.server.editElsewhere(CHAPTER);
+  workspace.stopIdle();
+  await workspace.typeAtEnd("!");
+  await removes(CHAPTER_C);
+  await expect.poll(() => [workspace.shown().editable, page()], { timeout: 5_000 }).toEqual([true, { volumes: ["Volume A"],
+    chapters: ["Chapter A", "Chapter B", "Chapter C"], sentences: ["无法删除章节。"] }]);
+  await rests();
+  expect(commands(workspace)).toEqual([]);
 });
 
 it("sends a command of the workspace in the view with no Chapter, after the delete of the last Chapter", async () => {

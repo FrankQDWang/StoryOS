@@ -149,7 +149,7 @@ it.each(["a click on Chapter C", "a delete of Chapter C"])("opens the Project af
   if (act === "a click on Chapter C") workspace.button(CHAPTER_C).click();
   else for (const name of ["chapter-menu", "delete-chapter", "confirm-delete-chapter"]) await click(`[data-${name}="${CHAPTER_C}"]`);
   for (let task = 0; task < 20; task += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });
-  expect(document.querySelector('.editor-panel [role="alert"]')).toBeNull();
+  expect(document.querySelector('.editor-panel [role="alert"]')?.textContent).toBe(act === "a click on Chapter C" ? undefined : "无法删除章节。");
   workspace.server.release(`GET ${P}`);
   // The catch-up runs the click again. The author deletes again on the later Revision (ADR 0107).
   await expect.poll(() => page(workspace)).toEqual({ ...NEXT, kept: ["Base!"], reason: true,
