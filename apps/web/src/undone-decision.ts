@@ -57,8 +57,8 @@ export function backsAtPresses(history: ChapterHistory, count: number, blocks: B
       cards.push(...change.cards);
       continue;
     }
-    // The letter of a candidate needs the Revision that the Undo before it makes.
-    if (step === undefined || step.candidate) return backs;
+    // The text does not have the letters of a candidate. They need the Revision that the Undo before them makes.
+    if (step === undefined) return backs;
     const next = replaced(shown, indexIn(shown, step.anchor, step.after), step.after, step.before);
     const edit = next === undefined ? undefined : captureManuscriptChange(shown, next);
     if (next === undefined || edit === undefined || chapterEditLimit(heads, shown, edit) !== undefined

@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, UNDO } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, UNDO, openProposals } from "./chapter-arrival-harness.ts";
 import { OTHER_PART, ROUTES, TWO, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
@@ -111,6 +111,22 @@ it("shows a letter as the last press, and takes input at the answer before it", 
   await expect.poll(() => serverText(workspace)).toBe(`${OLD}t`);
 });
 
+it("shows a press during the reads after the first answer, and takes no input before the last answer", async () => {
+  const workspace = await decided(["reject", "reject"]);
+  const list = openProposals(CHAPTER);
+  await pressed(workspace, 1);
+  workspace.server.hold(list);
+  workspace.server.release(UNDO);
+  await expect.poll(() => [workspace.server.isHeld(list), workspace.shown().editable]).toEqual([true, true]);
+  expect(await frameOfUndo(() => [...seen(workspace), workspace.shown().editable, workspace.footer()])).toEqual([OLD, TWO_PARTS, false, ""]);
+  await end(2);
+  await userEvent.keyboard("t");
+  expect([body(workspace), count(workspace, UNDO)]).toEqual([OLD, 1]);
+  workspace.server.release(list);
+  await expect.poll(() => [...page(workspace), buttons()]).toEqual([...RESTS(OLD, TWO_PARTS), [...READY, ...READY]]);
+  expect(count(workspace, UNDO)).toBe(2);
+});
+
 it.each<[string, string, string, readonly string[]]>([["a decision", "", OLD, SECOND_CARD], ["a letter", "p", `${OLD}p`, SECOND_CARD]])(
   "takes %s that shows back again with ⇧⌘Z", async (_name, letter, text, open) => {
   const workspace = await decided(["reject", "reject"], letter);
@@ -205,6 +221,20 @@ it("opens the later text of another tab with the text of the Server, and not wit
   await expect.poll(() => [...seen(workspace), workspace.saveState(), workspace.shown().alert])
     .toEqual([`${NEW}~`, SECOND_CARD, "needs_attention", UNCHANGED]);
   expect(count(workspace, UNDO)).toBe(1);
+});
+
+it("ends a switch that waits for the presses when a save of one of them is late", async () => {
+  const workspace = await decided(["accept", "accept"], "p", undefined, 0);
+  await pressed(workspace, 3);
+  workspace.server.hold(AUTHOR_EDITS);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  workspace.server.release(UNDO);
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  workspace.server.editElsewhere(CHAPTER);
+  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(() => ["arriving" in workspace.ready(), workspace.shown().editable]).toEqual([false, true]);
+  expect([workspace.ready().title, ...seen(workspace), workspace.saveState(), workspace.shown().alert, serverText(workspace)])
+    .toEqual(["Chapter A", `${NEW}~`, SECOND_CARD, "needs_attention", "无法切换章节：请先完成当前输入。", "First new.p\nSecond\nThird~"]);
 });
 
 it("exports after the last press", async () => {
