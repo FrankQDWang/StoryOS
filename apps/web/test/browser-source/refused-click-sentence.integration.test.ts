@@ -51,7 +51,7 @@ const AUTHOR_EDITS_TEMPLATE = "/api/v1/projects/{project_id}/manuscript/author-e
  * The fake of `decision-page-fake.ts` for the decisions and the Proposal reads, with a few answers in its place. Each
  * answer matches the method and the full path. Each other request goes to the fake, which puts a request that it
  * does not serve in `unexpected`.
- * - The Author Edits of the editor and their Command Challenges go to `authorEdits`. As `control.edits` gives at each
+ * - The Author Edits of the editor and the reads of their outcome go to `authorEdits`. As `control.edits` gives at each
  *   request, they wait with no answer, get the 503 of `unavailable`, or wait until `release` and then get that 503.
  * - `failList` gives that 503 to the next read of the open list.
  * - `read` gives that 503 to the next read of its Proposal, at once or (`hold`) after `release`.
@@ -85,11 +85,11 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
     const name = `${request.method} ${pathname}`;
     const challenge = request.method === "POST" && pathname === `${project}/anti-forgery-challenges`;
     const template = challenge ? await routeTemplate(request) : undefined;
-    if ((request.method === "POST" && pathname === `${project}/manuscript/author-edits`)
-      || template === AUTHOR_EDITS_TEMPLATE) {
-      authorEdits.push(challenge ? "challenge" : "command");
+    const outcome = request.method === "GET" && pathname.startsWith(`${project}/manuscript/author-edit-outcomes/`);
+    if ((request.method === "POST" && pathname === `${project}/manuscript/author-edits`) || outcome) {
+      authorEdits.push(outcome ? "outcome" : "command");
       if (control.edits === "wait") return new Promise<Response>(() => {});
-      if (control.edits === "hold") await held();
+      if (control.edits === "hold" && !outcome) await held();
       return unavailable();
     }
     if (request.method === "GET" && pathname === listPath && control.failList) {
@@ -345,7 +345,7 @@ it.each([
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
         ...await after(workspace, transport, tab, calls, from) })
-        .toEqual({ status: NOT_SAVED, authorEdits: ["challenge"], requests: [LIST(workspace)],
+        .toEqual({ status: NOT_SAVED, authorEdits: ["command", "outcome"], requests: [LIST(workspace)],
           // The save waits for an answer, and the editor does not stop (#2579).
           challenges: 0, commands: 0, calls: ["onDecisionEnd"], stored: [], unexpected: [],
           failures: 0 });
@@ -794,9 +794,9 @@ it.each([
     path: ({ project }: Paths) => `${project}/anti-forgery-challenges`, body: "", reason: "unreadable" },
   { name: "a Challenge whose body is not JSON", plan: "edits", method: "POST",
     path: ({ project }: Paths) => `${project}/anti-forgery-challenges`, body: "route_template", reason: "unreadable" },
-  { name: "a Challenge of another route", plan: "edits", method: "POST",
+  { name: "a Challenge of an Author Edit", plan: "edits", method: "POST",
     path: ({ project }: Paths) => `${project}/anti-forgery-challenges`,
-    body: JSON.stringify({ route_template: "/api/v1/projects/{project_id}/chapters" }), reason: "challenge" },
+    body: JSON.stringify({ route_template: AUTHOR_EDITS_TEMPLATE }), reason: "challenge" },
   { name: "the Rejection of another Proposal", plan: "hold", method: "POST",
     path: ({ project }: Paths) => `${project}/proposals/${OTHER_ID}/rejections` },
   { name: "the Rejection in another Project", plan: "hold", method: "POST",

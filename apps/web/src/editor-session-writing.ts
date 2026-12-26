@@ -715,7 +715,7 @@ export function createEditorSessionWritingController({
           || marked.some((mark) => mark?.move !== undefined)) history.noWayBack.set(action, "barrier");
         if (marked.filter((mark) => mark?.move !== undefined).at(-1)?.move === "redo") history.redone.add(action);
         const takenBack = request.compensated_source_sequence ?? undefined;
-        if (settlement.kind !== "applied_receipt_settled") {
+        if (settlement.kind !== "applied_receipt_settled" || settlement.installed_base_snapshot === undefined) {
           // The answer does not tell if the save took back what it names. When it did not, an action between stops the
           // Author Undo of each action before it, and a list of the saves does not help.
           const last = inCandidate(settled.at(-1)?.edit);

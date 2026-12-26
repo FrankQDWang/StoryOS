@@ -39,10 +39,10 @@ import {
   deleteJournal,
   jsonResponse,
   requestHeaders,
-  requireDigestValue,
   requireEditorReady,
   requireRequestBody,
   trackDatabase,
+  saveDigest,
 } from "./scenario.ts";
 
 type OutcomeMode =
@@ -128,10 +128,6 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
     const path = parsed.pathname;
     counts.methods.push(`${init?.method ?? "GET"} ${path}`);
     if (path.endsWith("/anti-forgery-challenges")) {
-      const request = requireRequestBody(init);
-      if (request.command_schema === "storyos.command.apply-author-edit.request.v2") {
-        commandDigest = requireDigestValue(request.canonical_command_digest, "command digest");
-      }
       return jsonResponse({
         nonce: NONCE,
         expires_at: EXPIRES,
@@ -141,6 +137,7 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) return jsonResponse(canonicalSession);
     if (path.endsWith("/manuscript/author-edits")) {
+      commandDigest = await saveDigest(init);
       lastEdit = requireRequestBody(init);
       lastIdempotencyKey = requestHeaders(init).get("idempotency-key") ?? undefined;
       counts.authorEdits += 1;
@@ -150,7 +147,7 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
       counts.outcomes += 1;
       expect(init?.method).toBe("GET");
       expect(init?.body).toBeUndefined();
-      expect(requestHeaders(init).get("x-storyos-anti-forgery")).toBe(NONCE);
+      expect(requestHeaders(init).has("x-storyos-anti-forgery")).toBe(false);
       if (outcomeMode === "unavailable") throw new Error("simulated query unavailable");
       if (outcomeMode === "malformed") {
         return jsonResponse({ schema_id: "storyos.query.not-an-outcome.response.v1" });

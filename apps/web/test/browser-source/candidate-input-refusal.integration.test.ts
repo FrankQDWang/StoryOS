@@ -8,7 +8,7 @@ import { page, userEvent } from "vitest/browser";
 import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
-import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import type { EditLimit } from "../../src/author-edit-limit.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
@@ -362,7 +362,7 @@ it("keeps a letter in the other paragraph as one edit of that paragraph with no 
     expect({ routes: tab.routes, heads: edit!.expected_proposal_head_revision_ids, target: edit!.proposal_target,
       stored: (await readJournalSnapshot(tab.workspace)).records.map((record) =>
         record.author_edit_unit?.normalized_primitives), ...shown(tab), selection: undefined, save: undefined })
-      .toEqual({ routes: [CHALLENGE, AUTHOR_EDIT], heads: [], target: undefined,
+      .toEqual({ routes: [AUTHOR_EDIT], heads: [], target: undefined,
         stored: [[{ kind: "replace_block_selection", manuscript_block_id: SECOND_BLOCK, from: 6, to: 6, text: "x" }]],
         paragraphs: ["Base", "Secondx"], candidate: shown(tab).candidate, selection: undefined, save: undefined,
         sentence: null });
@@ -374,6 +374,43 @@ function Probe({ run }: { run: () => void }) {
   useLayoutEffect(run, [run]);
   return null;
 }
+
+// A render from before a letter must not put the earlier text back: the caret would then stay before the letter.
+it("keeps a letter in a candidate that comes between a render and its passive effects, and the next letter follows it", async () => {
+  const test = await openBlocksWorkspace();
+  const failures: unknown[] = [];
+  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
+    fetchImpl: () => new Promise(() => {}), onFailure: (error) => { failures.push(error); } });
+  const base = test.workspace.openedProjection.blocks;
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const card = candidateOf(base[0]!.manuscript_block_id, "新的甲。");
+  const show = (text: string, revisionId: string, run: () => void) => createElement(Fragment, null,
+    createElement(ManuscriptEditor, { blocks: base, editable: true, openCandidates: [], writing,
+      proposals: [{ ...card, text, revisionId }] }), createElement(Probe, { run }));
+  const view = () => (host.querySelector("[data-manuscript-editor]") as HTMLElement & { editor: Editor }).editor.view;
+  const text = () => host.querySelector(".block-proposal-text")!.textContent;
+  try {
+    await withActEnvironment(async () => {
+      await act(async () => { root.render(show("新的甲。", card.revisionId, () => {})); });
+      let end = 0;
+      view().state.doc.forEach((node, position) => { if (node.type.name === "blockProposal") end = position + node.nodeSize - 1; });
+      view().dispatch(view().state.tr.setSelection(TextSelection.create(view().state.doc, end)));
+      // The save of an earlier letter settled, so the card has a later Revision.
+      const later = "018f0000-0000-7001-8000-000000262811";
+      await act(async () => { root.render(show("新的甲。", later, () => { view().dispatch(view().state.tr.insertText("一")); })); });
+      expect(text()).toBe("新的甲。一");
+      await act(async () => { root.render(show("新的甲。一", later, () => {})); });
+      view().dispatch(view().state.tr.insertText("二"));
+    });
+    expect([text(), failures]).toEqual(["新的甲。一二", []]);
+  } finally {
+    root.unmount();
+    host.remove();
+    writing.close();
+    await test.close();
+  }
+});
 
 it("refuses Enter in a paragraph whose candidate opens in the same commit, before the passive effects", async () => {
   const host = document.body.appendChild(document.createElement("div"));

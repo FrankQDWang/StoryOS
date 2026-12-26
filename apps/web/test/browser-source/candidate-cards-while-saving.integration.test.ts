@@ -391,8 +391,10 @@ it.each(DECISIONS)("starts no %s while an Author Undo waits for the save, and on
   await expect.poll(() => document.body.textContent).not.toContain("正在撤销…");
   await expect.poll(() => button(control)?.disabled).toBe(false);
   expect(commands).toEqual([]);
+  // The answer of an Acceptance moves the Chapter Head.
+  const head = server.texts[CHAPTER]!.revision;
   await userEvent.click(button(control)!);
-  await expect.poll(() => commands).toMatchObject([{ path, head: server.texts[CHAPTER]!.revision }]);
+  await expect.poll(() => commands).toMatchObject([{ path, head }]);
 });
 
 /** The text of the manuscript before the caret, for the place of a composition. */

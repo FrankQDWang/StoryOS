@@ -11,7 +11,8 @@ import {
   FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, createPausableDigestCrypto, createPausedDigestCrypto, holdJournalStore,
   openJournalAppendTestWorkspace,
 } from "./local-edit-journal-append-fixture.ts";
-import { BLOCK, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, requestHeaders } from "./scenario.ts";
+import { BLOCK, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, rateLimitedAnswer, requestHeaders }
+  from "./scenario.ts";
 
 const PROPOSAL = "018f0000-0000-7001-8000-000000000c01";
 const OPERATION = "018f0000-0000-7001-8000-000000000c02";
@@ -55,25 +56,15 @@ async function conflictedResponse(request: Record<string, unknown>, init: Reques
 type Respond = (request: Record<string, unknown>, init: RequestInit | undefined) => Promise<unknown>;
 
 /** A Server whose Author Edit responses a test releases one at a time. */
-async function openWriting(options: { challengeRefusals?: number; cryptoImpl?: Crypto } = {}) {
+async function openWriting(options: { rateLimits?: number; cryptoImpl?: Crypto } = {}) {
   const test = await openJournalAppendTestWorkspace();
   const scenario = createBrowserScenario();
   const sent: Array<{ request: Record<string, unknown>; init: RequestInit | undefined }> = [];
   const waiting: Array<(respond: Respond) => Promise<void>> = [];
   const outcomes: Array<() => Promise<unknown>> = [];
-  let refusals = options.challengeRefusals ?? 0;
+  let limits = options.rateLimits ?? 0;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) {
-      if (refusals > 0) {
-        refusals -= 1;
-        return new Response(JSON.stringify({ schema_id: "storyos.problem.v1", code: "challenge_rate_limited",
-          message: "The command challenge rate limit is exceeded." }),
-        { status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
-      }
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (path.includes("/editor-sessions/")) {
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
     }
@@ -83,6 +74,10 @@ async function openWriting(options: { challengeRefusals?: number; cryptoImpl?: C
         outcome: await outcomes.shift()!() });
     }
     if (!path.endsWith("/manuscript/author-edits")) throw new Error(`No request handler: ${path}`);
+    if (limits > 0) {
+      limits -= 1;
+      return rateLimitedAnswer();
+    }
     const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
     sent.push({ request, init });
     return new Promise<Response>((resolve, reject) => {
@@ -126,8 +121,8 @@ async function openWriting(options: { challengeRefusals?: number; cryptoImpl?: C
   };
 }
 
-it("journals candidate input typed during its own edit and a Challenge wait against the new Proposal Revision", async () => {
-  const session = await openWriting({ challengeRefusals: 1 });
+it("journals candidate input typed during its own edit and the wait of a rate limit against the new Proposal Revision", async () => {
+  const session = await openWriting({ rateLimits: 1 });
   try {
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
     await session.waitTimer(250);

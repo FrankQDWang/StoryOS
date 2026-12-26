@@ -14,7 +14,7 @@ import {
   openJournalAppendTestWorkspace,
   withDigestBudget,
 } from "./local-edit-journal-append-fixture.ts";
-import { BLOCK, createAppliedAuthorEditResponse, jsonResponse, requireDigestValue } from "./scenario.ts";
+import { BLOCK, createAppliedAuthorEditResponse, jsonResponse, saveDigest } from "./scenario.ts";
 
 it("returns the valid append projection without a second Journal reconstruction", async () => {
   const test = await openJournalAppendTestWorkspace();
@@ -103,17 +103,11 @@ it("recovers a first line that the author took away after a reload before the sa
     const sent: unknown[] = [];
     const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...session } = reopened.session;
     const revision = { revision_id: "018f0000-0000-7001-8000-0000002586e2", body: "Base", blocks: [cleared] };
-    let commandDigest: ReturnType<typeof requireDigestValue> | undefined;
     const fetchImpl: typeof fetch = async (_input, init) => {
       const request = JSON.parse(String(init?.body));
-      if (request.canonical_command_digest !== undefined) {
-        commandDigest = requireDigestValue(request.canonical_command_digest, "command digest");
-        return jsonResponse({ nonce: "a".repeat(64), expires_at: "2099-08-13T08:05:00.000Z",
-          limit_profile_revision: "storyos.foundation.absolute.v1" });
-      }
       sent.push(request.author_edit_units.map((unit: { normalized_primitives: unknown }) => unit.normalized_primitives));
       const answer = createAppliedAuthorEditResponse({ request, body: revision.body, blocks: [cleared],
-        authoritativeRevisionId: revision.revision_id, commandDigest: commandDigest!,
+        authoritativeRevisionId: revision.revision_id, commandDigest: await saveDigest(init),
         idempotencyKey: new Headers(init?.headers).get("idempotency-key") ?? "" });
       return jsonResponse({ ...answer, effect: { ...answer.effect, authoritative_revision: revision },
         schema_id: "storyos.command.apply-author-edit.response.v3", editor_session_state: { ...session, base_snapshot: {

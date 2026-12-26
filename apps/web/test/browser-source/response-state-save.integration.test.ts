@@ -11,7 +11,6 @@ import {
 
 const SAVED_REVISION = "018f0000-0000-7001-8000-000000000034";
 const SAVED_SNAPSHOT = "018f0000-0000-7001-8000-000000000038";
-const CHALLENGE = "POST /api/v1/projects/018f0000-0000-7001-8000-000000000002/anti-forgery-challenges";
 const AUTHOR_EDIT = "POST /api/v1/projects/018f0000-0000-7001-8000-000000000002/manuscript/author-edits";
 const SESSION_READ = `GET /api/v1/projects/018f0000-0000-7001-8000-000000000002/editor-sessions/${SESSION}`;
 const OUTCOME = "GET /api/v1/projects/018f0000-0000-7001-8000-000000000002/manuscript/author-edit-outcomes/";
@@ -36,8 +35,8 @@ async function savedBase() {
 }
 
 /**
- * Saves one edit against a Server that answers each Author Edit with `respond`. The Server serves the Challenge and
- * the Author Edit, and the read of the Editor Session only when `read` is true. It records each request, in order.
+ * Saves one edit against a Server that answers each Author Edit with `respond`. The Server serves the
+ * Author Edit, and the read of the Editor Session only when `read` is true. It records each request, in order.
  */
 async function saveOnce(respond: (applied: ApplyAuthorEditResponse) => Promise<unknown>, read: boolean,
   outcome?: (applied: ApplyAuthorEditResponse) => unknown) {
@@ -50,10 +49,6 @@ async function saveOnce(respond: (applied: ApplyAuthorEditResponse) => Promise<u
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const name = `${init?.method ?? "GET"} ${path}`;
     requests.push(name);
-    if (name === CHALLENGE) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (name === AUTHOR_EDIT) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       applied = createAppliedAuthorEditResponse({ request, commandDigest: await digestApplyAuthorEdit(request as never),
@@ -108,7 +103,7 @@ async function saveOnce(respond: (applied: ApplyAuthorEditResponse) => Promise<u
   }
 }
 
-it("saves with the Challenge and the Author Edit only, and takes the Editor Session state from the response",
+it("saves with the Author Edit only, and takes the Editor Session state from the response",
   async () => {
     const base = await savedBase();
     const saved = await saveOnce(async (applied) => ({ ...applied,
@@ -118,7 +113,7 @@ it("saves with the Challenge and the Author Edit only, and takes the Editor Sess
 
     expect({ requests: saved.requests, failures: saved.failures, base: saved.session.base_snapshot,
       frontier: saved.session.author_undo_frontier_sequence, revision: saved.projection.authoritative_revision_id })
-      .toEqual({ requests: [CHALLENGE, AUTHOR_EDIT], failures: [], base, frontier: "1", revision: SAVED_REVISION });
+      .toEqual({ requests: [AUTHOR_EDIT], failures: [], base, frontier: "1", revision: SAVED_REVISION });
   });
 
 it("reads the Editor Session after a save whose response has no Editor Session state", async () => {
@@ -126,7 +121,7 @@ it("reads the Editor Session after a save whose response has no Editor Session s
 
   expect({ requests: saved.requests, failures: saved.failures, base: saved.session.base_snapshot.snapshot_id,
     chapter: saved.session.base_snapshot.chapter_id, frontier: saved.session.author_undo_frontier_sequence })
-    .toEqual({ requests: [CHALLENGE, AUTHOR_EDIT, SESSION_READ], failures: [], base: SAVED_SNAPSHOT,
+    .toEqual({ requests: [AUTHOR_EDIT, SESSION_READ], failures: [], base: SAVED_SNAPSHOT,
       chapter: CHAPTER, frontier: "1" });
 });
 
@@ -138,9 +133,9 @@ it("does not settle a save from an outcome Query whose committed response has an
     editor_session_state: { editor_session: createBrowserScenario().session.editor_session, base_snapshot: base,
       author_undo_frontier_sequence: "1" } }));
 
-  // Each request: the Challenge, the Author Edit, and then only the outcome Query of its key, which the client sends
+  // Each request: the Author Edit, and then only the outcome Query of its key, which the client sends
   // again after an outcome that it refuses.
-  expect({ steps: saved.requests.slice(0, 2), later: [...new Set(saved.requests.slice(2))],
+  expect({ steps: saved.requests.slice(0, 1), later: [...new Set(saved.requests.slice(1))],
     save: saved.projection.save_state, base: saved.session.base_snapshot.snapshot_id === base.snapshot_id })
-    .toEqual({ steps: [CHALLENGE, AUTHOR_EDIT], later: [saved.outcomeRead], save: "saving", base: false });
+    .toEqual({ steps: [AUTHOR_EDIT], later: [saved.outcomeRead], save: "saving", base: false });
 });

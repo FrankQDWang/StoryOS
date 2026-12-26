@@ -319,21 +319,23 @@ async function scenario(page, baseUrl) {
   await settleStatistics(page, texts);
   result.writing = difference(traffic, startTraffic);
 
-  // The Local Edit Journal has the record before the client requests this Command Challenge.
+  // The Local Edit Journal has the record before the client sends this save.
   const previous = await revision();
-  const route = "**/anti-forgery-challenges";
+  const route = "**/manuscript/author-edits";
   const intercepted = Promise.withResolvers();
-  await page.route(route, (challenge) => intercepted.resolve(challenge), { times: 1 });
+  await page.route(route, (save) => intercepted.resolve(save), { times: 1 });
   await end();
   await page.keyboard.insertText("灯。");
-  const expiry = setTimeout(() => intercepted.reject(new Error("No Command Challenge to interrupt.")), 15000);
+  const expiry = setTimeout(() => intercepted.reject(new Error("No save to interrupt.")), 15000);
   const held = await intercepted.promise;
   clearTimeout(expiry);
   assert.equal(held.request().postDataJSON().command_schema, "storyos.command.apply-author-edit.request.v2");
   assert.ok((await stored()).body === texts[0]);
-  await held.abort();
+  // The page sends a save with no answer again at once, so the save stays held until the reload starts.
   const reload = now();
-  await page.reload();
+  const loading = page.reload();
+  await held.abort().catch(() => {});
+  await loading;
   texts[0] += "灯。";
   await installed(previous);
   await ready(0, texts[0]);

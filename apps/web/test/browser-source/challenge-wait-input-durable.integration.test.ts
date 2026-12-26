@@ -48,7 +48,7 @@ it("saves input of a Challenge wait in the Journal at once and submits it in int
 
     // A reload during the wait recovers the input of the wait and sends no request.
     const reopened = await editor.open();
-    expect({ projection: await rebuildPendingProjection(reopened), challenges: editor.challengeKeys.length,
+    expect({ projection: await rebuildPendingProjection(reopened), challenges: editor.sends.length,
       authorEdits: editor.authorEdits.length })
       .toEqual({ projection: expect.objectContaining({ body: "Base!?xy", save_state: "saving", unsettled_intent_count: 4 }),
         challenges: 1, authorEdits: 0 });
@@ -61,15 +61,15 @@ it("saves input of a Challenge wait in the Journal at once and submits it in int
     }
     const keys = editor.authorEdits.map((edit) => edit.key);
     expect({ failures: editor.failures, projection: editor.writing.snapshot().projection,
-      authorEdits: editor.authorEdits, challengeKeys: editor.challengeKeys })
+      authorEdits: editor.authorEdits, sends: editor.sends })
       .toEqual({ failures: [],
         projection: expect.objectContaining({ body: "Base!?xy", save_state: "saved", unsettled_intent_count: 0 }),
         // The input of the wait is one group, which binds the installed head of the group before it.
         authorEdits: [
-          { key: editor.challengeKeys[0], expected: REVISION, units: 2 },
+          { key: editor.sends[0], expected: REVISION, units: 2 },
           { key: keys[1], expected: "018f0000-0000-7001-8000-00000000a101", units: 2 },
         ],
-        challengeKeys: [keys[0], keys[0], keys[1]] });
+        sends: [keys[0], keys[0], keys[1]] });
     expect(new Set(keys).size).toBe(2);
   } finally {
     await editor.close();
@@ -146,7 +146,7 @@ it("saves candidate input of a Challenge wait in the Journal at once and submits
     editor.writing.close();
     const reopened = await editor.open();
     expect({ projection: await rebuildPendingProjection(reopened), candidates: await candidateTextsFromJournal(reopened),
-      challenges: editor.challengeKeys.length, authorEdits: editor.authorEdits.length })
+      challenges: editor.sends.length, authorEdits: editor.authorEdits.length })
       .toEqual({ projection: expect.objectContaining({ body: "Basey", save_state: "saving", unsettled_intent_count: 4 }),
         candidates: new Map([[`${PROPOSAL}:${OPERATION}`, { revisions: [CANDIDATE_REVISION], text: "Candidate!xz" }]]),
         challenges: 1, authorEdits: 0 });
@@ -166,7 +166,7 @@ it("saves candidate input of a Challenge wait in the Journal at once and submits
       .toEqual({ failures: [],
         projection: expect.objectContaining({ body: "Basey", save_state: "saved", unsettled_intent_count: 0 }),
         authorEdits: [
-          { key: editor.challengeKeys[0], expected: REVISION, units: 1, target: CANDIDATE_REVISION, heads: [CANDIDATE_REVISION] },
+          { key: editor.sends[0], expected: REVISION, units: 1, target: CANDIDATE_REVISION, heads: [CANDIDATE_REVISION] },
           { key: keys[1], expected: REVISION, units: 1, target: revised(1), heads: [revised(1)] },
           { key: keys[2], expected: REVISION, units: 1 },
           { key: keys[3], expected: "018f0000-0000-7001-8000-00000000a103", units: 1, target: revised(2), heads: [revised(2)] },

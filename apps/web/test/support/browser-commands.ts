@@ -277,11 +277,11 @@ export const storyOSBrowserCommands = {
         await verifyProductionHistoryRequests(context.context);
       } else if (request.scenario === "effort_journey") {
         await verifyProductionEffortJourney(context.context);
-      } else if (request.scenario === "chapter_switch_load" || request.scenario === "chapter_switch_load_challenge"
+      } else if (request.scenario === "chapter_switch_load" || request.scenario === "chapter_switch_load_save"
         || request.scenario === "chapter_switch_load_outcome"
         || request.scenario === "chapter_switch_load_outcome_unavailable") {
         await verifyProductionChapterSwitchLoad(context.context, request.scenario === "chapter_switch_load" ? "clock"
-          : request.scenario === "chapter_switch_load_challenge" ? "challenge"
+          : request.scenario === "chapter_switch_load_save" ? "save"
             : request.scenario === "chapter_switch_load_outcome" ? "response" : "outcome_unavailable");
       } else if (request.scenario === "run_evidence") {
         await verifyProductionRunEvidence(context.context);

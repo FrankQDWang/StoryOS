@@ -8,8 +8,9 @@ import { INPUT_BOUND_STOP_MESSAGE } from "../../src/stage1-view.tsx";
 import { applyImeComposition } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { ACTIVITY, AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, journalFaults, openWorkspace, refusedActivity,
-  refusedChallenge } from "./chapter-arrival-harness.ts";
+import {
+  ACTIVITY, AUTHOR_EDITS, CHAPTER_B, P, asksToStay, journalFaults, openWorkspace, refusedActivity, refusedSave,
+} from "./chapter-arrival-harness.ts";
 import { ONE, RECOVERY, ROUTES, click, lostAnswer, open as openPage, reroute, useDecisionPage } from "./decision-page.ts";
 import { BLOCK, CHAPTER } from "./scenario.ts";
 import { FIRST_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
@@ -36,19 +37,26 @@ const type = async (workspace: Workspace, text: string) => {
   }
 };
 const records = async (workspace: Workspace) => (await readJournalSnapshot(workspace.workspace())).records.length;
-/** Fills the Journal while the Challenge gets no answer. */
-async function openFull() {
-  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, keepsOutcomes: true }); });
-  workspace.server.refuse.add(CHALLENGE);
+/** The Server refuses the first save, which waited on its way. The refusal of a later one proves nothing (ADR 0160). */
+const refusesFirst = async ({ server }: Workspace) => {
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  server.saveAnswer = refusedSave;
+  server.release(AUTHOR_EDITS);
+};
+/** Fills the Journal while the first save is lost, or while it waits on its way with `waits`. */
+async function openFull(waits = false) {
+  const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
+  if (waits) workspace.server.hold(AUTHOR_EDITS);
+  else workspace.server.refuse.add(AUTHOR_EDITS);
   await type(workspace, letters(0, 1));
-  await expect.poll(() => workspace.server.saveKeys.length).toBeGreaterThan(0);
+  await expect.poll(() => workspace.server.requests.includes(AUTHOR_EDITS)).toBe(true);
   await type(workspace, letters(1, LIMIT - 1));
   await expect.poll(() => page(workspace)).toEqual([`Base${letters(0, LIMIT)}`, true, "saving", undefined, false, ""]);
   expect(await records(workspace)).toBe(LIMIT);
   return workspace;
 }
 async function saves(workspace: Workspace, body: string) {
-  workspace.server.refuse.delete(CHALLENGE);
+  workspace.server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => page(workspace), { timeout: 30_000 }).toEqual([body, true, "saved", undefined, false, ""]);
   expect(workspace.server.texts[CHAPTER]!.body).toBe(body);
 }
@@ -73,7 +81,7 @@ it("keeps the input after a full Journal in memory, stops after 240 more, and go
   // The first save has its answer, and the Journal has no room yet. The sentence stays with the stop.
   const { server } = workspace;
   server.hold(AUTHOR_EDITS);
-  server.refuse.delete(CHALLENGE);
+  server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => server.isHeld(AUTHOR_EDITS), { timeout: 5_000 }).toBe(true);
   server.release(AUTHOR_EDITS);
   server.hold(AUTHOR_EDITS);
@@ -99,12 +107,13 @@ it("shows the text of a full Journal after a load, and takes a letter before the
 it.each([["the Server refuses the save", "StoryOS command failed with HTTP 422"],
   ["the Journal does not read", "The read of the Journal failed."]])(
   "ends the sentence of the input bound when no save goes again: %s", async (end, failure) => {
-    const workspace = await openFull();
+    const refused = end.startsWith("the Server");
+    const workspace = await openFull(refused);
     await type(workspace, letters(LIMIT, 241));
     await expect.poll(() => workspace.shown().alert).toBe(INPUT_BOUND_STOP_MESSAGE);
-    if (end.startsWith("the Server")) workspace.server.challengeAnswer = refusedChallenge;
+    if (refused) await refusesFirst(workspace);
     else journalFaults.snapshotRead = true;
-    workspace.server.refuse.delete(CHALLENGE);
+    workspace.server.refuse.delete(AUTHOR_EDITS);
     const body = `Base${letters(0, LIMIT + 241)}`;
     await expect.poll(() => [...page(workspace), rows()], { timeout: 10_000 })
       .toEqual([body, false, "needs_attention", undefined, false, failure, [[TEXT, body]]]);
@@ -119,7 +128,7 @@ it("stays stopped after the end of the input bound when a refused Activity read 
     workspace.server.routes.delete(ACTIVITY);
     return refusedActivity();
   });
-  workspace.server.refuse.delete(CHALLENGE);
+  workspace.server.refuse.delete(AUTHOR_EDITS);
   const body = `Base${letters(0, LIMIT + 241)}`;
   await expect.poll(() => [workspace.server.texts[CHAPTER]!.body, asksToStay()], { timeout: 30_000 }).toEqual([body, false]);
   await expect.poll(() => [...page(workspace), workspace.activity()]).toEqual([body, false, "needs_attention", undefined, false,
@@ -130,7 +139,7 @@ it("takes a letter after a load that settled the last save of a full Journal", a
   const workspace = await openFull();
   const { server } = workspace;
   server.hold(AUTHOR_EDITS);
-  server.refuse.delete(CHALLENGE);
+  server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
   // The Server does the second save, and no answer of it arrives before the load.
   server.release(AUTHOR_EDITS);
@@ -153,10 +162,11 @@ it("does not try the input in memory again at each letter, and keeps the time of
   const workspace = await openFull();
   await type(workspace, letters(LIMIT, 1));
   await expect.poll(asksToStay).toBe(true);
-  // The next try is two seconds away.
-  const tries = workspace.server.saveKeys.length;
-  await expect.poll(() => workspace.server.saveKeys.length, { timeout: 10_000 }).toBeGreaterThan(Math.max(tries, 3));
-  const before = workspace.server.saveKeys.length;
+  // The next try is two seconds away. With no network, a try is a read of the outcome.
+  const count = () => workspace.server.requests.filter((name) => name.includes("/manuscript/author-edit")).length;
+  const tries = count();
+  await expect.poll(count, { timeout: 10_000 }).toBeGreaterThan(Math.max(tries, 4));
+  const before = count();
   // A read of the Journal would stop the editor.
   journalFaults.snapshotRead = true;
   await type(workspace, letters(LIMIT + 1, 3));
@@ -164,14 +174,14 @@ it("does not try the input in memory again at each letter, and keeps the time of
   await new Promise((resolve) => { setTimeout(resolve, 300); });
   journalFaults.snapshotRead = false;
   const body = `Base${letters(0, LIMIT + 4)}`;
-  expect([...page(workspace), workspace.server.saveKeys.length]).toEqual([body, true, "saving", undefined, true, "", before]);
+  expect([...page(workspace), count()]).toEqual([body, true, "saving", undefined, true, "", before]);
   await saves(workspace, body);
 }, 60_000);
 
 it.each(["conflicts", "is refused", "finds that another tab deleted the Chapter"])("puts the letters in a candidate that are only in memory into the list when a save %s", async (end) => {
-  const workspace = await openPage(ONE, (server) => { Object.assign(server, { sessionBases: true, keepsOutcomes: true }); });
+  const workspace = await openPage(ONE, (server) => { Object.assign(server, { sessionBases: true }); });
   const { server } = workspace;
-  server.refuse.add(CHALLENGE);
+  server.refuse.add(AUTHOR_EDITS);
   await userEvent.click(document.querySelector(".block-proposal-text")!);
   await userEvent.keyboard("{End}");
   const text = letters(0, LIMIT + 3);
@@ -182,7 +192,7 @@ it.each(["conflicts", "is refused", "finds that another tab deleted the Chapter"
   const deleted = end.includes("deleted");
   if (deleted) server.deleteElsewhere(CHAPTER);
   else Object.assign(server, end === "conflicts" ? { editConflict: "proposal_head_present" } : { editRefusal: "invalid_selection" });
-  server.refuse.delete(CHALLENGE);
+  server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => [...document.querySelectorAll("[data-local-recovery-text]")].map((row) => row.textContent), { timeout: 10_000 })
     .toEqual([`First new.${text}`]);
   await expect.poll(() => [card(), workspace.shown().editable, asksToStay()]).toEqual([deleted ? undefined : "First new.", true, false]);
@@ -196,16 +206,15 @@ const rows = () => [...document.querySelectorAll("[data-local-recovery] article"
 const inTheJournal = `Base${letters(0, LIMIT)}`;
 
 it("puts only the changed paragraphs of the input in memory into the list when the Server refuses the save, and a load keeps them there", async () => {
-  const workspace = await openFull();
+  const workspace = await openFull(true);
   await userEvent.keyboard("{Enter}");
   await type(workspace, "xyz");
-  workspace.server.challengeAnswer = refusedChallenge;
-  workspace.server.refuse.delete(CHALLENGE);
+  await refusesFirst(workspace);
   // The page has nothing more to lose, so the browser does not ask.
   await expect.poll(() => [rows(), workspace.shown().editable, workspace.saveState(), workspace.shown().alert, asksToStay()], { timeout: 10_000 })
     .toEqual([[[TEXT, "xyz"]], false, "needs_attention", undefined, false]);
   expect(workspace.shown().body).toContain("xyz");
-  workspace.server.challengeAnswer = undefined;
+  workspace.server.saveAnswer = undefined;
   await workspace.reload(true);
   await saves(workspace, inTheJournal);
   await workspace.reload();
@@ -219,7 +228,7 @@ it("puts the text of a composition that the stop ends into the list too", async 
   await applyImeComposition({ text: "zhong", replacementStart: end, replacementEnd: end, selectionStart: 5, selectionEnd: 5 });
   await expect.poll(() => workspace.editor().textContent).toContain("zhong");
   workspace.server.reconfirmEdits = true;
-  workspace.server.refuse.delete(CHALLENGE);
+  workspace.server.refuse.delete(AUTHOR_EDITS);
   // The read-only editor ends the composition with its text, after the refusal.
   await expect.poll(() => [workspace.shown().editable, rows()[1], asksToStay()], { timeout: 10_000 })
     .toEqual([false, [TEXT, `${inTheJournal}xyzhong`], false]);
@@ -268,16 +277,15 @@ it("puts a letter that comes after a failed write of the Journal into the list",
   }
 });
 
-it("puts the letters of a candidate that are only in memory into the list when the Server refuses the Challenge", async () => {
-  const workspace = await openPage(ONE, (server) => { Object.assign(server, { sessionBases: true, keepsOutcomes: true }); });
-  workspace.server.refuse.add(CHALLENGE);
+it("puts the letters of a candidate that are only in memory into the list when the Server refuses the save", async () => {
+  const workspace = await openPage(ONE, (server) => { Object.assign(server, { sessionBases: true }); });
+  workspace.server.hold(AUTHOR_EDITS);
   await userEvent.click(document.querySelector(".block-proposal-text")!);
   await userEvent.keyboard("{End}");
   for (const letter of letters(0, LIMIT + 3)) await userEvent.keyboard(letter);
   await expect.poll(asksToStay).toBe(true);
   expect(rows()).toEqual([]);
-  workspace.server.challengeAnswer = refusedChallenge;
-  workspace.server.refuse.delete(CHALLENGE);
+  await refusesFirst(workspace);
   await expect.poll(() => [rows(), asksToStay()], { timeout: 10_000 }).toEqual([[[CANDIDATE, `First new.${letters(0, LIMIT + 3)}`]], false]);
 }, 60_000);
 
@@ -285,7 +293,7 @@ it("keeps the input in memory beside the row of a save that needs a reconfirmati
   const workspace = await openFull();
   await type(workspace, letters(LIMIT, 3));
   workspace.server.reconfirmEdits = true;
-  workspace.server.refuse.delete(CHALLENGE);
+  workspace.server.refuse.delete(AUTHOR_EDITS);
   const first = [TEXT, `Base${letters(0, LIMIT + 3)}`];
   await expect.poll(() => [rows().length, rows().at(-1), asksToStay()], { timeout: 10_000 }).toEqual([2, first, false]);
   await workspace.reload(true);
@@ -306,7 +314,7 @@ it.each(["fails", "works"])("keeps the input in memory when a save conflicts and
   const { server } = workspace;
   server.editConflict = "proposal_head_present";
   if (end === "fails") server.refuse.add(`GET ${P}`);
-  server.refuse.delete(CHALLENGE);
+  server.refuse.delete(AUTHOR_EDITS);
   const whole = `Base${letters(0, LIMIT + 3)}`;
   if (end === "fails") {
     await expect.poll(() => document.querySelector(".manuscript-editor") === null && !asksToStay(), { timeout: 10_000 }).toBe(true);
@@ -364,7 +372,7 @@ it.each(["fails", "leaves the text"])("keeps the page and its question when no p
   if (end === "fails") server.refuse.add(`GET ${P}`);
   // The Journal does not read during the open, so the open cannot take the text.
   else server.holdAnswer(AUTHOR_EDITS);
-  server.refuse.delete(CHALLENGE);
+  server.refuse.delete(AUTHOR_EDITS);
   if (end !== "fails") {
     await expect.poll(() => server.isHeld(AUTHOR_EDITS), { timeout: 5_000 }).toBe(true);
     server.hold(`GET ${P}`);
@@ -391,7 +399,7 @@ it.each(["before", "after"])("puts the input in memory into one row when the edi
   const { server } = workspace;
   server.editConflict = "proposal_head_present";
   server.holdAnswer(AUTHOR_EDITS);
-  server.refuse.delete(CHALLENGE);
+  server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => server.isHeld(AUTHOR_EDITS), { timeout: 5_000 }).toBe(true);
   server.hold(`GET ${P}`);
   server.release(AUTHOR_EDITS);
@@ -415,7 +423,7 @@ it("does not go on after a save that needs a reconfirmation while no place takes
   await type(workspace, "xy");
   const writes = rowsFail(inMemoryRow);
   workspace.server.reconfirmEdits = true;
-  workspace.server.refuse.delete(CHALLENGE);
+  workspace.server.refuse.delete(AUTHOR_EDITS);
   const goOn = () => document.querySelector<HTMLButtonElement>("[data-local-recovery-continue]");
   await expect.poll(() => goOn() !== null, { timeout: 10_000 }).toBe(true);
   await userEvent.click(goOn()!);
@@ -433,7 +441,7 @@ it.each([["works", [[REMOVED, `${inTheJournal}xy`]]], ["fails", [[TEXT, inTheJou
   const { server } = workspace;
   if (closure === "fails") rowsFail((key) => key.includes(":removed_chapter:"));
   for (const id of Object.keys(server.texts).sort((id) => id === CHAPTER ? 1 : -1)) server.deleteElsewhere(id);
-  server.refuse.delete(CHALLENGE);
+  server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => [document.querySelector(".no-chapter-line") !== null, asksToStay(), rows()], { timeout: 10_000 })
     .toEqual([true, false, list]);
 }, 60_000);
@@ -442,7 +450,7 @@ it("shows the rows of the input in memory after a load at which the Journal does
   const workspace = await openFull();
   await type(workspace, "xy");
   journalFaults.snapshotRead = true;
-  workspace.server.refuse.delete(CHALLENGE);
+  workspace.server.refuse.delete(AUTHOR_EDITS);
   const list = [[TEXT, `${inTheJournal}xy`]];
   await expect.poll(rows, { timeout: 10_000 }).toEqual(list);
   await workspace.reload();
@@ -461,7 +469,7 @@ it("shows the rows after the first page when the Journal does not read", async (
   }
   await type(workspace, "xy");
   journalFaults.snapshotRead = true;
-  workspace.server.refuse.delete(CHALLENGE);
+  workspace.server.refuse.delete(AUTHOR_EDITS);
   const list = document.querySelector.bind(document);
   const press = (name: string) => userEvent.click([...list("[data-local-recovery]")!.querySelectorAll("button")].find((item) => item.textContent === name)!);
   await expect.poll(() => rows().length, { timeout: 10_000 }).toBe(20);
@@ -480,7 +488,7 @@ it("shows the rows after the first page when the Journal does not read", async (
 
 it("puts two adjacent changed paragraphs into one row", async () => {
   const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
-  workspace.server.refuse.add(CHALLENGE);
+  workspace.server.hold(AUTHOR_EDITS);
   await type(workspace, "a");
   await userEvent.keyboard("{Enter}");
   await type(workspace, letters(0, LIMIT - 2));
@@ -489,8 +497,7 @@ it("puts two adjacent changed paragraphs into one row", async () => {
   await type(workspace, "Z");
   await userEvent.keyboard("{ArrowUp}{End}Y");
   await expect.poll(asksToStay).toBe(true);
-  workspace.server.challengeAnswer = refusedChallenge;
-  workspace.server.refuse.delete(CHALLENGE);
+  await refusesFirst(workspace);
   await expect.poll(() => [rows().length, asksToStay()], { timeout: 10_000 }).toEqual([1, false]);
   expect(rows()[0]![1]).toContain(`${letters(0, LIMIT - 2)}Z`);
   expect(rows()[0]![1]!.split("\n")[0]).toContain("Y");
@@ -500,9 +507,10 @@ const INPUT = "请先完成当前输入。";
 const press = (control: string) => document.querySelector<HTMLButtonElement>(`[data-proposal-${control}]`)!.click();
 const cardText = () => document.querySelector(".block-proposal-text")?.textContent;
 /** Types in the text of the candidate, whose Journal is full after the first letters. */
-async function openCandidate(count: number) {
-  const workspace = await openPage(ONE, (server) => { Object.assign(server, { sessionBases: true, keepsOutcomes: true }); });
-  workspace.server.refuse.add(CHALLENGE);
+async function openCandidate(count: number, waits = false) {
+  const workspace = await openPage(ONE, (server) => { Object.assign(server, { sessionBases: true }); });
+  if (waits) workspace.server.hold(AUTHOR_EDITS);
+  else workspace.server.refuse.add(AUTHOR_EDITS);
   await userEvent.click(document.querySelector(".block-proposal-text")!);
   await userEvent.keyboard("{End}");
   for (const letter of letters(0, count)) await userEvent.keyboard(letter);
@@ -522,7 +530,7 @@ it.each([["accept", 0], ["accept", 300], ["reject", 0], ["reject", 300]])("keeps
   expect([cardText(), workspace.shown().editable, asksToStay(), rows(), reads()])
     .toEqual([`First new.${letters(0, LIMIT + 3)}`, true, true, [], before]);
   // After the save, the same button does its work with no load.
-  workspace.server.refuse.delete(CHALLENGE);
+  workspace.server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => [workspace.saveState(), asksToStay()], { timeout: 10_000 }).toEqual(["saved", false]);
   await click(`[data-proposal-${control}]`);
   await expect.poll(() => [cardText(), workspace.server.texts[CHAPTER]!.body.split("\n")[0], workspace.shown().editable], { timeout: 10_000 })
@@ -530,7 +538,7 @@ it.each([["accept", 0], ["accept", 300], ["reject", 0], ["reject", 300]])("keeps
 }, 60_000);
 
 it.each(["accept", "reject"])("waits for the save of a letter when a click of %s comes during its write into the Journal", async (control) => {
-  const workspace = await openPage(ONE, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, keepsOutcomes: true }); });
+  const workspace = await openPage(ONE, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
   const seen: string[] = [];
   const watch = new MutationObserver(() => { if (document.body.textContent.includes(INPUT)) seen.push(INPUT); });
   watch.observe(document.body, { subtree: true, childList: true, characterData: true });
@@ -548,18 +556,18 @@ it.each(["accept", "reject"])("waits for the save of a letter when a click of %s
   const third = document.querySelectorAll("[data-manuscript-editor] > p")[2]!;
   await userEvent.click(third);
   await userEvent.keyboard("{End}!");
-  await expect.poll(() => [pressed, cardText(), workspace.server.texts[CHAPTER]!.body], { timeout: 10_000 })
-    .toEqual([true, undefined, `${control === "accept" ? "First new." : "Base"}\nSecond\nThird!`]);
+  // The card leaves at the click, before the save has its answer.
+  await expect.poll(() => [pressed, cardText(), workspace.server.texts[CHAPTER]!.body, workspace.saveState()], { timeout: 10_000 })
+    .toEqual([true, undefined, `${control === "accept" ? "First new." : "Base"}\nSecond\nThird!`, "saved"]);
   expect([seen, rows()]).toEqual([[], []]);
 }, 60_000);
 
 it.each([["x{Backspace}", undefined], [`{Backspace>${"First new.".length + LIMIT}/}`, undefined], ["x", "x"]])("puts a candidate into the list only with text that a load does not give: %s", async (keys, added) => {
-  const workspace = await openCandidate(LIMIT);
+  const workspace = await openCandidate(LIMIT, true);
   await expect.poll(() => records(workspace)).toBe(LIMIT);
   await userEvent.keyboard(keys);
   await expect.poll(asksToStay).toBe(true);
-  workspace.server.challengeAnswer = refusedChallenge;
-  workspace.server.refuse.delete(CHALLENGE);
+  await refusesFirst(workspace);
   await expect.poll(() => [workspace.shown().editable, asksToStay(), rows()], { timeout: 10_000 })
     .toEqual([false, false, added === undefined ? [] : [[CANDIDATE, `First new.${letters(0, LIMIT)}${added}`]]]);
 }, 60_000);
@@ -604,7 +612,7 @@ it("opens the Project at the return to a page that stayed, when another tab then
   const writes = rowsFail(inMemoryRow);
   server.editConflict = "proposal_head_present";
   server.refuse.add(`GET ${P}`);
-  server.refuse.delete(CHALLENGE);
+  server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => page(workspace).slice(0, 5), { timeout: 10_000 }).toEqual([`${inTheJournal}xy`, false, "needs_attention", undefined, true]);
   writes();
   server.refuse.delete(`GET ${P}`);
@@ -615,7 +623,7 @@ it("opens the Project at the return to a page that stayed, when another tab then
 }, 60_000);
 
 it("puts the input before the retry of a Withdrawal into the list when the Journal has no room for it", async () => {
-  const workspace = await openPage({ ...ONE, ...RECOVERY }, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, keepsOutcomes: true }); });
+  const workspace = await openPage({ ...ONE, ...RECOVERY }, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
   const { server } = workspace;
   let loses = true;
   reroute(server, ROUTES.withdraw, (before, init) => loses ? lostAnswer() : before(init));
@@ -623,7 +631,7 @@ it("puts the input before the retry of a Withdrawal into the list when the Journ
   const again = () => [...document.querySelectorAll<HTMLButtonElement>(".editor-panel button")].filter((item) => item.textContent === "重试撤回" && !item.disabled);
   await expect.poll(() => [again().length > 0, workspace.shown().editable]).toEqual([true, true]);
   loses = false;
-  server.refuse.add(CHALLENGE);
+  server.refuse.add(AUTHOR_EDITS);
   await userEvent.click(document.querySelectorAll("[data-manuscript-editor] > p")[2]!);
   await userEvent.keyboard(`{End}${letters(0, LIMIT + 2)}`);
   await expect.poll(asksToStay).toBe(true);
@@ -660,11 +668,10 @@ it("does not ask before the tab closes after an Undo whose save of the page the 
 }, 60_000);
 
 it("tries the list again at the return to the tab after a refusal, with no open of the page", async () => {
-  const workspace = await openFull();
+  const workspace = await openFull(true);
   await type(workspace, "xy");
   const writes = rowsFail(inMemoryRow);
-  workspace.server.challengeAnswer = refusedChallenge;
-  workspace.server.refuse.delete(CHALLENGE);
+  await refusesFirst(workspace);
   await expect.poll(() => [workspace.shown().editable, rows(), asksToStay()], { timeout: 10_000 }).toEqual([false, [], true]);
   writes();
   document.dispatchEvent(new Event("visibilitychange"));
@@ -672,7 +679,7 @@ it("tries the list again at the return to the tab after a refusal, with no open 
 }, 60_000);
 
 it.each(["accept", "reject", "withdraw"])("keeps the page and its input when a click of %s comes during a write that the Journal does not take, and the list does not take it either", async (control) => {
-  const workspace = await openPage(control === "withdraw" ? { ...ONE, ...RECOVERY } : ONE, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, keepsOutcomes: true }); });
+  const workspace = await openPage(control === "withdraw" ? { ...ONE, ...RECOVERY } : ONE, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
   const writes = rowsFail(inMemoryRow);
   const { add } = IDBObjectStore.prototype;
   let pressed = false;

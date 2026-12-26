@@ -33,7 +33,7 @@ import { runWatchFake } from "./run-watch-fake.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, activityStream, chapterRevision, closeTrackedDatabases,
   createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
-  requireDigestValue, trackDatabase,
+  requireDigestValue, trackDatabase, saveDigest, rateLimitedAnswer,
 } from "./scenario.ts";
 
 // The Arriving Chapter of a selection in the contents (ADR 0105).
@@ -92,8 +92,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * the Server refuses the Undo, or answers it with `undoAnswer`, which can be a function that also changes the fake.
  * `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
  * list. The Server does not find the Proposal itself. `effect` is the effect of each switch, which then changes nothing.
- * With `limited`, the Server refuses the next
- * Challenge with a Challenge rate limit. With `emptyAfterSwitch`, the switch response names its Chapter, and each later
+ * With `limited`, the Server refuses the next Challenge, or the next save, with a Challenge rate limit.
+ * With `emptyAfterSwitch`, the switch response names its Chapter, and each later
  * read of the Project gives a Project with no Current Chapter. With `truncated`, each list of open suggestions is not
  * complete.
  * `answered` has each request whose response is complete. With `acceptEdits`, each Author Edit applies the primitives of
@@ -127,8 +127,9 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). A base keeps the last Chapter of the
  * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
  * `deleteAsAction` is that removal as an Author Action of `undoEdits`. `outcomes` is the answer of the outcome
- * read of an Author Edit that the network refused: no answer, `still_unknown` with the Challenge, or `rejected` after
- * the Challenge expired unconsumed. With `keepsOutcomes`, that read gives the answer of each Author Edit that the
+ * read of an Author Edit that the network refused: no answer while the network refuses it and then 404, always 404,
+ * `still_unknown` with the Challenge, or `rejected` after the Challenge expired unconsumed. A close of such a key has the
+ * answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0160). That read gives the answer of each Author Edit that the
  * Server got, as the Server does. While `hidesOutcomes` is true, no such answer arrives.
  */
 export function arrivalServer() {
@@ -150,11 +151,13 @@ export function arrivalServer() {
   const wait = (name: string) => new Promise<void>((resolve) => { held.set(name, [...held.get(name) ?? [], resolve]); });
   // The idempotency keys of the Author Edit commands that the network refused.
   const editKeys = new Set<string>();
+  // The idempotency keys of all Author Edit commands that the page sent.
+  const sentKeys = new Set<string>();
   /** The answer of each Author Edit that the Server refused, for the read of its outcome. */
   const committed = new Map<string, unknown>();
   // The idempotency keys of the Author Edit commands whose outcome needs a reconfirmation.
   const reconfirmKeys = new Set<string>();
-  // The command digest that the Challenge of the next Author Edit names.
+  // The digest of the latest Author Edit.
   let editDigest: ReturnType<typeof requireDigestValue> | undefined;
   // The response of each applied switch, by its idempotency key.
   const switchReplies = new Map<string, unknown>();
@@ -167,10 +170,13 @@ export function arrivalServer() {
     answered: [] as string[], acceptEdits: false,
     // The idempotency key of each Command Challenge that the fake issued.
     challengeKeys: new Set<string>(),
-    /** The idempotency key of each request for the Challenge of a save, also of one with no answer. */
+    /** The idempotency key of each send of a save, also of one with no answer. */
     saveKeys: [] as string[],
-    /** The answer of each Command Challenge, in place of a Challenge. */
-    challengeAnswer: undefined as (() => Response) | undefined,
+    /** The answer of each save, in place of its effect. */
+    saveAnswer: undefined as (() => Response) | undefined,
+    closeAnswer: undefined as ((outcome: () => Promise<Response>) => Response | Promise<Response>) | undefined,
+    /** The key of each close, with the digest that it names. */
+    closes: [] as { key: string; digest: unknown }[],
     /** The answers of the next `lostEdits` Author Edits do not arrive, after the Server did them. */
     lostEdits: 0, editRequests: [] as Record<string, unknown>[], truncated: false,
     /** The Server answers each Author Edit with a conflict of this reason, and the Chapter does not change. */
@@ -215,7 +221,7 @@ export function arrivalServer() {
     derived: [] as (readonly [proposalId: string, revisionId: string])[],
     /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
     reserved: false,
-    listedProposal: PROPOSAL, sessionBases: false, keepsOutcomes: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
+    listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "not_received" | "challenge_issued" | "rejected" | "reconfirmation",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
     searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
@@ -450,23 +456,34 @@ export function arrivalServer() {
         ...server.laterVolumes.map(({ id, title }, index) => ({ volume_id: id, title, order: String(index + 2),
           chapters: [] }))] });
     }
-    if (name === CHALLENGE) {
-      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      if (request.command_schema === "storyos.command.apply-author-edit.request.v2") server.saveKeys.push(String(request.idempotency_key));
+    if (name === AUTHOR_EDITS) {
+      server.saveKeys.push(requestHeaders(init).get("idempotency-key") ?? "");
+      editDigest = await saveDigest(init);
     }
     if (name === CHALLENGE && server.refuse.has(name)) throw new TypeError("Failed to fetch");
-    if (name === CHALLENGE && server.challengeAnswer !== undefined) return server.challengeAnswer();
-    if (name === CHALLENGE && server.limited) {
+    if (name === AUTHOR_EDITS && server.saveAnswer !== undefined) return server.saveAnswer();
+    if (name === AUTHOR_EDITS && server.closes.some(({ key }) => key === server.saveKeys.at(-1))) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
+        message: "The command challenge is invalid or expired." }, 422);
+    }
+    const closing = [...sentKeys].find((key) => name === `POST ${P}/manuscript/author-edit-outcomes/${key}/close`);
+    if (closing !== undefined) {
+      const read = async () => {
+        server.closes.push({ key: closing, digest: (JSON.parse(String(init?.body)) as Record<string, unknown>).canonical_command_digest });
+        const outcome = committed.has(`GET ${P}/manuscript/author-edit-outcomes/${closing}`)
+          ? { outcome_kind: "committed", response: committed.get(`GET ${P}/manuscript/author-edit-outcomes/${closing}`) }
+          : { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" };
+        return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v1",
+          correlation_id: "018f0000-0000-7001-8000-000000199405", project_scope: scope, outcome });
+      };
+      return server.closeAnswer === undefined ? read() : server.closeAnswer(read);
+    }
+    if ((name === CHALLENGE || name === AUTHOR_EDITS) && server.limited) {
       server.limited = false;
-      return new Response(JSON.stringify({ schema_id: "storyos.problem.v1", code: "challenge_rate_limited",
-        message: "The command challenge rate limit is exceeded." }),
-      { status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
+      return rateLimitedAnswer();
     }
     if (name === CHALLENGE) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      if (request.command_schema === "storyos.command.apply-author-edit.request.v2") {
-        editDigest = requireDigestValue(request.canonical_command_digest, "command digest");
-      }
       if (request.command_schema === "storyos.command.create-agent-run.request.v2") server.runChallenges += 1;
       if (typeof request.idempotency_key === "string") server.challengeKeys.add(request.idempotency_key);
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
@@ -563,11 +580,15 @@ export function arrivalServer() {
       editKeys.add(new Headers(init?.headers).get("idempotency-key") ?? "");
       throw new TypeError("Failed to fetch");
     }
-    if ([...editKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
-      if (server.outcomes === "unreachable") throw new TypeError("Failed to fetch");
+    if (!committed.has(name) && [...sentKeys].some((key) => !reconfirmKeys.has(key) && name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
+      if (server.outcomes === "unreachable" && server.refuse.has(AUTHOR_EDITS)) throw new TypeError("Failed to fetch");
+      if (server.outcomes === "unreachable" || server.outcomes === "not_received") {
+        return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+      }
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199404", project_scope: scope,
         outcome: server.outcomes === "rejected" ? { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" }
+          : server.outcomes === "reconfirmation" ? RECONFIRMATION
           : { outcome_kind: "still_unknown", observation: { observation_kind: "challenge_issued",
             expires_at: "2026-09-12T00:00:00.000Z" } } });
     }
@@ -652,7 +673,7 @@ export function arrivalServer() {
     if (name === AUTHOR_EDITS && server.acceptEdits) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       server.editRequests.push(request);
-      const now = texts[current]!.revision;
+      const now = texts[String(request.chapter_id)]!.revision;
       if (server.undoEdits && request.expected_authoritative_revision_id !== now) return staleHead(request, init, now);
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
       if (request.proposal_target != null) {
@@ -667,7 +688,7 @@ export function arrivalServer() {
         const heads = request.expected_proposal_head_revision_ids as string[];
         if (earlierHeads.has(target!)) return staleHead(request, init, now, "proposal_head_present");
         if (target !== latest || !heads.includes(latest)) server.unexpected.push(`${name} of an earlier Revision of a candidate`);
-        const head = texts[current]!.revision;
+        const head = now;
         const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
           idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
         // The rule of a save of the Chapter below, for the candidate (`candidate_disposition` of `takes_back.rs`).
@@ -740,9 +761,7 @@ export function arrivalServer() {
     if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199401", project_scope: scope,
-        outcome: { outcome_kind: "requires_reconfirmation", command_id: "018f0000-0000-7001-8000-000000199402",
-          author_command_admission_id: "018f0000-0000-7001-8000-000000199403",
-          reconfirmation_reason: "direct_edit_intent_unrecoverable" } });
+        outcome: RECONFIRMATION });
     }
     // With `acceptRuns`, the request of each new AgentRun is recorded with the responses that the fake gave before
     // it. It gets no response. With `admitRuns` also, the fake admits it as the claimed Run of the next item of
@@ -921,6 +940,11 @@ export function arrivalServer() {
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     server.requests.push(name);
+    // A save and the read of its outcome have no nonce, because the page asks for no Challenge of a save (ADR 0160).
+    if ((name === AUTHOR_EDITS || name.includes("/author-edit-outcomes/")) && requestHeaders(init).has("x-storyos-anti-forgery")) {
+      server.unexpected.push(`${name} with a nonce`);
+    }
+    if (name === AUTHOR_EDITS) sentKeys.add(requestHeaders(init).get("idempotency-key") ?? "");
     if (server.silent?.(name) === true) {
       // A request of no known route is unexpected also here. A route of `routes` can have an effect, so it does not run.
       if (!server.routes.has(name)) await answer(name, init);
@@ -942,7 +966,7 @@ export function arrivalServer() {
     const undone = undoKey === undefined ? undefined : undoReplies.get(undoKey);
     const response = lostEdit ? undefined : undone?.clone() ?? await answer(name, init);
     if (undoKey !== undefined && response !== undefined) undoReplies.set(undoKey, response.clone());
-    if (name === AUTHOR_EDITS && server.keepsOutcomes && response !== undefined) {
+    if (name === AUTHOR_EDITS && server.saveAnswer === undefined && response?.ok === true) {
       const { editor_session_state: _state, ...stored } = await response.clone().json() as Record<string, unknown>;
       committed.set(`GET ${P}/manuscript/author-edit-outcomes/${requestHeaders(init).get("idempotency-key")}`, stored);
     }
@@ -1041,9 +1065,11 @@ export const asksToStay = () => {
   globalThis.dispatchEvent(event);
   return event.defaultPrevented;
 };
-/** The answer of the Server to a Challenge that it refuses (`command_target_refused` of `crates/storyos-server/src/lib.rs`). */
-export const refusedChallenge = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "command_target_refused",
-  message: "The command target is not in the closed Release 1 contract." }, 422);
+/** The answer of the Server to a save whose body it cannot read (`invalid_request_shape` of `crates/storyos-server/src/lib.rs`). */
+const RECONFIRMATION = { outcome_kind: "requires_reconfirmation", command_id: "018f0000-0000-7001-8000-000000199402",
+  author_command_admission_id: "018f0000-0000-7001-8000-000000199403", reconfirmation_reason: "direct_edit_intent_unrecoverable" };
+export const refusedSave = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "invalid_request_shape",
+  message: "The request does not match its closed schema." }, 422);
 /** The answer to an Activity read of a tab with no login. It stops the editor. */
 export const refusedActivity = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "authentication_required",
   message: "Authentication is required." }, 401);

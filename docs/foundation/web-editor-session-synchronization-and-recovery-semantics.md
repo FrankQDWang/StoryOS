@@ -129,6 +129,16 @@ The base of each other Editor Session stays, because its Chapter stays and each
 Editor Session writes (ADR 0107). A Delete Chapter that leaves the Project with
 no Chapter moves no base. A Delete Volume removes no Chapter and moves no base.
 
+Before the open puts the text of a group with no known result into the recovery
+list because of a Delete Chapter, it closes the key of the group
+(`closeAuthorEditKey`, ADR 0160), also when the Chapter came back and when the
+Project has no Chapter. Only a terminal answer permits the row of a removed
+Chapter. `Committed` settles the group and gives no row. At an open, the base of
+the Editor Session can be later than the save, on another Chapter or again on the
+same one. The settlement then has no `installed_base_snapshot`, a record that
+follows the group stays unbound, and the partition gets no more input: the tab
+leaves the Editor Session, and the text of such records goes to the recovery list.
+
 A page takes a Web Lock with the name of its Editor Session
 (`editorSessionLock`: `storyos-editor-session:<id>`). It ends the lock of an
 earlier Editor Session only after `sessionStorage` names the new Editor
@@ -255,10 +265,11 @@ before the Chapter choice and before each command of the stored Editor Session
 (#1972), as the `DeliveryUnknown` row of section 6.1 permits. A load is an open in
 a page that did not hold the lock of the Session; a reopen in a page with an
 editor of the Session leaves the Query to the save of that editor. A load waits
-at most 3 seconds for these Queries. A Query with no answer in that time stops,
+at most 3 seconds for these Queries, and at most 3 seconds more for all closes of
+the keys of a deleted Chapter. A Query with no answer in that time stops,
 and its group stays unknown. A group with no available capsule gets no Query and
-becomes `OutcomeQueryUnresolved { NoOutcomeObserved }`, so its save sends no
-fresh Command Challenge and no replay. The answer decides the Chapter:
+becomes `OutcomeQueryUnresolved { NoOutcomeObserved }`, so its save does not go
+again. The answer decides the Chapter:
 
 - `Committed`: the group settles, and its text is on the Server. The rules above
   choose the Chapter.
@@ -274,8 +285,8 @@ fresh Command Challenge and no replay. The answer decides the Chapter:
   Revision of the Chapter, the load sends no command and opens the Chapter of
   the group as in the next item.
 - `StillUnknown`, or no answer: the Session sends no new command until the result
-  is known. After `ChallengeIssued` it sends the stored request again, with its key
-  and its Challenge (ADR 0159). The load opens the Chapter of the group as its Current Chapter, as a tab
+  is known. After `ChallengeIssued` or HTTP 404 it sends the stored request again,
+  with its key (ADR 0159, ADR 0160). The load opens the Chapter of the group as its Current Chapter, as a tab
   that did not see the Set Current Chapter of the other tab does, and shows the
   text. The Project keeps the Current Chapter of the other tab. The load keeps
   the Journal base of the Session: the group can have moved the Server base, and
@@ -788,10 +799,10 @@ ProtectedExactTransportRetryCapsule {
   digest_profile
   exact_client_controlled_headers {
     "Idempotency-Key": idempotency_key
-    "X-StoryOS-Anti-Forgery": anti_forgery_nonce
+    "X-StoryOS-Anti-Forgery": anti_forgery_nonce, not for ApplyAuthorEdit
     "Content-Type": content_type
   }
-  challenge_expires_at
+  challenge_expires_at, not for ApplyAuthorEdit
   committed_before_send_at
   disposition:
     Available
@@ -810,18 +821,25 @@ editor DOM, diagnostics, logs, export, clipboard, extension, Tool, or MCP
 surface and is never authority. The protected Client Session credential
 remains owned by its normal binding; the capsule cannot replace or renew it.
 `challenge_expires_at` is the challenge response's public expiry, not an
-Admission issuance time or lifetime.
+Admission issuance time or lifetime. An `ApplyAuthorEdit` is one request with no
+Command Challenge request before it, so its capsule has no nonce (ADR 0160). The
+client does not read the nonce of an `ApplyAuthorEdit` capsule of an earlier page.
 Exact replay revalidates the same protected Host, Origin, and Client Session
 binding at send time. If any is invalid or expired, the original delivery
 remains unknown and the client never sends blindly.
 
 For an `ApplyAuthorEdit` initial attempt whose acknowledgement is wholly absent,
 `getApplyAuthorEditOutcome` is the first reconciliation action. The browser uses
-the original `idempotency_key` in the route and the original challenge nonce
-only in the `X-StoryOS-Anti-Forgery` header. It revalidates the exact protected
+the original `idempotency_key` in the route and sends no nonce. It revalidates the exact protected
 Host, Project Scope, current Client Session binding and generation, and complete
-stored challenge binding. It does not perform `ExactTransportReplay`, obtain a
-new challenge, or send the command again before this read.
+stored challenge binding. It does not perform `ExactTransportReplay` before this
+read. The one exception is an answer to the first attempt that is a problem of
+StoryOS with a code of rule 8 of ADR 0160, which the Server gives only before a
+Challenge exists. This one copy changed nothing, so the client removes its capsule
+and its attempt, and the group is a group that was never sent. Each other answer
+leaves the delivery unknown. The same answer to a later attempt tells nothing about
+an earlier one, so the client closes the key (`closeAuthorEditKey`), but at the
+rate limit it waits.
 The read uses `SensitiveSafeReadWithRefererFallback`. Every success and Problem
 response is `Cache-Control: no-store`; a cache is never outcome evidence.
 
@@ -1031,7 +1049,8 @@ client-addressable Admission/refusal/settlement record, or a field absent from
 its protocol variant.
 
 The missing-first-acknowledgement read has a separate append-only attempt and
-observation identity. Each physical GET appends exactly one attempt; each valid
+observation identity. Each physical GET, and each POST that closes the key,
+appends exactly one attempt; each valid
 200 response appends exactly one immutable observation. A repeated GET may have
 a new query correlation and observation while the reducer still creates only
 one lifecycle effect. It does not reinterpret a command response observation:
@@ -1043,9 +1062,11 @@ ApplyAuthorEditOutcomeQueryAttempt =
     journal_submission_group_id
     exact_transport_retry_capsule_id
     request_identity {
-      method: GET
-      route_template: /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}
-      request_schema: storyos.query.apply-author-edit-outcome.request.v1
+      // `getApplyAuthorEditOutcome`, or `closeAuthorEditKey` with its method,
+      // its route, and its schema (ADR 0160).
+      method: GET | POST
+      route_template: /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}[/close]
+      request_schema
       idempotency_key
     }
     started_at
@@ -1070,7 +1091,8 @@ ApplyAuthorEditOutcomeQueryObservation =
     exact_response_payload_digest
     // The Journal record keeps this schema id and the field name below. The
     // nested response is the v2 or v3 response that the outcome Query (v1 or
-    // v2) gave, with no Editor Session state (ADR 0106).
+    // v2) gave, with no Editor Session state (ADR 0106). The answer of a close
+    // has the same outcome forms, so its observation keeps this schema id too.
     schema_id: storyos.query.apply-author-edit-outcome.response.v1
     query_correlation_id
     project_scope
@@ -1140,10 +1162,11 @@ for the original identity. A query transport failure, malformed response, or
 canonical non-200 Problem remains unresolved and records only the exact local
 evidence that is available. No `Rejected` or `StillUnknown` branch releases
 the dependent queue, collects the capsule or payload, or silently succeeds.
-Only `StillUnknown { ChallengeIssued }` permits a replay: the stored request goes
-again, with its key and its Challenge (ADR 0159). The transaction that writes the
-attempt first checks that the group is still `Unsettled` and that its strongest
-observation is still `ChallengeIssued`. No other branch invokes or replays the
+Only `StillUnknown { ChallengeIssued }` and HTTP 404 permit a replay: the stored
+request goes again, with its key (ADR 0159, ADR 0160). The 404 is no proof that the
+save did not arrive. The transaction that writes the attempt first checks that the
+group is still `Unsettled` and that its strongest observation is not
+`AdmissionCommitted`. No other branch invokes or replays the
 command.
 This client-first bootstrap applies only to `ApplyAuthorEdit`. It does not add
 the outcome route to another command lifecycle.
@@ -1155,7 +1178,7 @@ The client-observable versus Server-only audit is closed:
 | `PreAdmissionRefusalRecord` identity and audit fields | no record reference; only the exact sanitized Problem observation and local correlation |
 | Author Command Admission record, issuance time, and expiry | no universal local copy; Admission ID only when the exact received variant supplies it through `ApplyAuthorEditAppliedObservation`, `ApplyAuthorEditZeroAuthorityObservation`, `RequiresReconfirmationObservation`, `OutcomeUnknownProblemObservation`, or the outcome Query `AdmissionCommitted` observation; only `ChallengeIssued` supplies challenge expiry |
 | Admission settlement record/reference | no local record reference; only the exact applied, zero-authority, other-editor committed, or `RequiresReconfirmationObservation` branch |
-| outcome bootstrap and settlement Query | the named `getApplyAuthorEditOutcome` route uses only the original capsule key and nonce; any other settlement Query exists only when `Accepted` or `outcome_unknown` supplies it |
+| outcome bootstrap and settlement Query | the named `getApplyAuthorEditOutcome` route uses only the original capsule key; any other settlement Query exists only when `Accepted` or `outcome_unknown` supplies it |
 | idempotency and nonce record identities | no Server-record references; only frozen local key/digest plus the protected exact-retry capsule |
 | typed Receipt | the exact Receipt supplied by a committed response |
 | Project Activity position | only an owning Activity-backed tagged result; for `ApplyAuthorEdit` this is only `AuthoritativeApplied` |
@@ -1180,7 +1203,7 @@ outcome QueryUnavailable
 outcome StillUnknown ChallengeIssued | AdmissionCommitted
   -> OutcomeQueryUnresolved { advance only to the strongest valid observation }
 
-outcome StillUnknown ChallengeIssued, observed now
+outcome StillUnknown ChallengeIssued or HTTP 404, observed now
   -> attempt ExactTransportReplay using the same available capsule
 
 outcome Rejected | Committed
@@ -1272,7 +1295,7 @@ process restart, or continued current-process recovery, an `ApplyAuthorEdit`
 Session permits only the protected outcome Query before any command replay.
 Section 10 consumes this same rule; it selects `ExactTransportReplay` for
 `ApplyAuthorEdit` only after that Query answers `StillUnknown { ChallengeIssued }`
-(ADR 0159). Other command classes retain their exact replay rule.
+or HTTP 404 (ADR 0159, ADR 0160). Other command classes retain their exact replay rule.
 Server or PostgreSQL process interruption does not create a different first
 browser action. Durable Server facts remain owned by the PostgreSQL Project
 Storage, Isolation, and Migration Contract. The browser follows the same
@@ -1525,11 +1548,11 @@ Action Sequence, and Project Activity that an owning result actually creates.
 | Boundary | Proven fact | Client projection and next action |
 | --- | --- | --- |
 | capsule durable, before physical send | exact replay material exists; no delivery or Server fact | append the initial attempt and send once |
-| `ApplyAuthorEdit` attempt `DeliveryUnknown`, capsule available, Client Session binding still exact | no claim whether Admission or Receipt exists | enter `OutcomeQueryUnresolved { NoOutcomeObserved }`; call the protected outcome Query first with the stored key and nonce; do not replay the command |
+| `ApplyAuthorEdit` attempt `DeliveryUnknown`, capsule available, Client Session binding still exact | no claim whether Admission or Receipt exists | enter `OutcomeQueryUnresolved { NoOutcomeObserved }`; call the protected outcome Query first with the stored key; do not replay the command before its answer |
 | `ApplyAuthorEdit` attempt `DeliveryUnknown`, capsule missing/corrupt or Client Session invalid/expired | no safe outcome read and no claim whether Admission or Receipt exists | remain `OutcomeQueryUnresolved { NoOutcomeObserved }`; block replay, fresh challenge, and dependent submission |
 | another editor-command attempt `DeliveryUnknown`, exact capsule and Client Session still valid | no claim whether Admission or Receipt exists | retain `TransportOrAdmissionUnknown` and that command class's byte-identical exact-replay rule |
-| outcome Query transport failure, malformed response, or canonical non-200 Problem | no new command-outcome evidence | append `QueryUnavailable`; preserve the strongest valid observation and remain `Unsettled` |
-| outcome Query `StillUnknown { ChallengeIssued }` | exact original challenge remains durable at the returned expiry; no Admission or rejection proof | retain `OutcomeQueryUnresolved`; accept only the same `expires_at`; keep queue, capsule, and payload blocked; send the stored request again with the same key and the same Challenge (ADR 0159) |
+| outcome Query transport failure, malformed response, or canonical non-200 Problem | no new command-outcome evidence | append `QueryUnavailable`; preserve the strongest valid observation and remain `Unsettled`; after HTTP 404, send the stored request again with the same key (ADR 0160) |
+| outcome Query `StillUnknown { ChallengeIssued }` | exact original challenge remains durable at the returned expiry; no Admission or rejection proof | retain `OutcomeQueryUnresolved`; accept only the same `expires_at`; keep queue, capsule, and payload blocked; send the stored request again with the same key (ADR 0159) |
 | outcome Query `StillUnknown { AdmissionCommitted }` | exact Command and Admission exist and reconciliation remains required; no Receipt or Activity is named | advance the strongest observation to the exact admitted identity; keep queue, capsule, and payload blocked; never invoke or replay; repeat only the protected GET |
 | outcome Query `RequiresReconfirmation` | terminal Admission settlement with no Receipt or Core effect | enter the exact no-Receipt terminal settlement; show the closed reason; never invoke the old command |
 | outcome Query `Rejected { challenge_expired_unconsumed }` | positive proof that this identity created no Admission, Receipt, Activity, or authority | enter the exact query-rejected terminal reconciliation and settlement; do not fabricate a Problem, and do not send the closed group again; its text goes in a new Author Edit, or to local recovery (ADR 0158) |
@@ -1571,8 +1594,8 @@ state from its query.
 When the first `ApplyAuthorEdit` acknowledgement is wholly absent, section 3.5's
 protected `getApplyAuthorEditOutcome` read runs first from the original capsule;
 the browser never sends the command again before that read. After the answer
-`StillUnknown { ChallengeIssued }`, it sends the stored request again with the
-same key and the same Challenge (ADR 0159). This contract
+`StillUnknown { ChallengeIssued }` or HTTP 404, it sends the stored request again
+with the same key (ADR 0159, ADR 0160). This contract
 consumes the existing #58 route and adds no public route. For other command
 classes, the existing exact-replay and supplied-settlement-query rules remain
 unchanged. When an `outcome_unknown` Problem actually supplies a settlement
@@ -1589,7 +1612,7 @@ state, missing HTTP, or Event arrival is never an effect oracle.
 | outcome Query returns `applyAuthorEdit` v2 or v3 `AuthoritativeApplied` | append the exact query observation and one `ApplyAuthorEditAppliedObservation` lifecycle effect, enter terminal `AppliedReceiptSettled`, wait for its exact Activity/Snapshot convergence, and never invoke again |
 | outcome Query returns `applyAuthorEdit` v2 or v3 `ProposalRevised`, `NoEffect`, `Conflicted`, or `Refused` | append the exact query observation and one `ApplyAuthorEditZeroAuthorityObservation` lifecycle effect, enter terminal `ZeroAuthorityReceiptSettled`, make that exact Receipt result visible, with no Activity/checkpoint/projection/base advance, and never invoke again |
 | outcome Query returns `Rejected { challenge_expired_unconsumed }` | append `RejectedNoAdmission`; enter `OutcomeQueryRejectedNoAdmission` and `OutcomeQueryRejectedVisible` through the same query observation identity; retain the author payload and never send this group again. The Server proved that the first request cannot apply, so its Chapter text goes in a new Author Edit when it can (section 2.2.1), and input in a candidate goes to local recovery |
-| outcome Query returns `StillUnknown { ChallengeIssued }` | preserve `OutcomeQueryUnresolved`, exact same expiry, `Unsettled`, queue block, capsule, and payload; no success or rejection; send the stored request again with the same key and the same Challenge (ADR 0159) |
+| outcome Query returns `StillUnknown { ChallengeIssued }` | preserve `OutcomeQueryUnresolved`, exact same expiry, `Unsettled`, queue block, capsule, and payload; no success or rejection; send the stored request again with the same key (ADR 0159) |
 | outcome Query returns `StillUnknown { AdmissionCommitted }` | preserve the exact Command and Admission as the strongest valid observation, remain `Unsettled`, and never invoke or replay the admitted command |
 | outcome Query returns `RequiresReconfirmation` | append that exact observation, enter the terminal no-Receipt settlement, and never invoke the old command |
 | outcome Query transport or Problem handling is unavailable | append only `QueryUnavailable`; preserve the strongest valid observation and remain unresolved |
@@ -1605,7 +1628,7 @@ The explicit-command original-submission/recovery boundary is:
 | Boundary | Permitted action | Logical identity |
 | --- | --- | --- |
 | before the initial send | send the already-confirmed frozen command once after capsule durability | original explicit submission |
-| `ApplyAuthorEdit` delivery unknown with exact capsule | call `getApplyAuthorEditOutcome` with the original key and nonce before any command replay | read-only observation of the original identity; not a command or Admission |
+| `ApplyAuthorEdit` delivery unknown with exact capsule | call `getApplyAuthorEditOutcome` with the original key before any command replay | read-only observation of the original identity; not a command or Admission |
 | another editor command delivery unknown with exact capsule | exact transport replay through the same route | same original key/body/digest/decision; not a second command or Admission |
 | positive proof that the attempt created no Admission | at most one fresh-challenge physical attempt when every frozen fact remains equal | same original key/body/digest/decision; completion of the original submission |
 | Admission exists and no Receipt is yet proven | no automatic Core invocation for an explicit command; settle or observe `RequiresReconfirmation` | original Admission closes without Receipt |
@@ -1810,9 +1833,9 @@ attempt with a new Admission.
 | --- | --- |
 | before intent-record transaction commit | no durable record; any surviving in-memory text is copyable local payload, not saved or a Draft |
 | intent record committed, before group freeze/Admission | rebuild complete intent; the open partition may freeze a new group after all bindings revalidate |
-| group frozen, before capsule transaction commit | no send was permitted; obtain a challenge, commit the capsule, and append the initial attempt |
+| group frozen, before capsule transaction commit | no send was permitted; obtain a challenge when the command is not `ApplyAuthorEdit`, commit the capsule, and append the initial attempt |
 | capsule committed, no attempt appended or send started | local atomic order positively proves no delivery/Admission; if the challenge remains valid append/send the initial attempt, otherwise collect the unused capsule and obtain a fresh challenge for the same frozen group |
-| send may have occurred, crash before response observation commits, `ApplyAuthorEdit`, capsule available, Client Session binding still exact | reopen the exact capsule; enter `OutcomeQueryUnresolved { NoOutcomeObserved }` if not already there; call `getApplyAuthorEditOutcome` first with the stored key and nonce; do not replay the command, obtain a new challenge, or send again |
+| send may have occurred, crash before response observation commits, `ApplyAuthorEdit`, capsule available, Client Session binding still exact | reopen the exact capsule; enter `OutcomeQueryUnresolved { NoOutcomeObserved }` if not already there; call `getApplyAuthorEditOutcome` first with the stored key; do not replay the command before its answer |
 | send may have occurred, crash before response observation commits, another editor command, exact capsule and Client Session still valid | reopen the exact capsule and append only `ExactTransportReplay` through the original command route |
 | `ApplyAuthorEdit` delivery unknown and Client Session binding is invalid/expired or capsule/request equality is unverifiable | remain `OutcomeQueryUnresolved { NoOutcomeObserved }`; block replay, fresh challenge, and dependent submission |
 | another editor-command delivery unknown and Client Session binding is invalid/expired or capsule/request equality is unverifiable | remain `TransportOrAdmissionUnknown`; no exact replay, fresh challenge, changed request, or blind repeat |
@@ -1961,7 +1984,7 @@ Browser integration and the deterministic oracle cover:
   every local fault cut;
 - non-overlapping complete group coverage; group-level idempotency/body/digest;
   protected short-lived exact-retry capsule handling; outcome Query key-in-path
-  and nonce-header-only proof; exactly one record per explicit-command group;
+  proof; exactly one record per explicit-command group;
   and no per-intent request identity;
 - 240 distinct ordered typing intents coalescing under equal shared bindings;
   coalescible ordinary typing/deletion/selection `ReplaceSelection`; every
@@ -2072,7 +2095,7 @@ advisory until their numerical values are accepted by the appropriate owner.
    closed as `ProtocolIncompatibleAccepted`.
 8. Post-admission uncertainty claims neither Receipt presence nor absence,
    forbids blind retry, and uses the named protected `getApplyAuthorEditOutcome`
-   route only for the original `ApplyAuthorEdit` key and nonce. Any other
+   route only for the original `ApplyAuthorEdit` key. Any other
    settlement query exists only when the exact received `outcome_unknown`
    Problem supplied it. An unexpected editor
    `Accepted` query is retained as incompatibility evidence, not followed as a

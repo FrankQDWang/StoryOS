@@ -26,10 +26,10 @@ import {
   deleteJournal,
   jsonResponse,
   requestHeaders,
-  requireDigestValue,
   requireEditorReady,
   requireRequestBody,
   trackDatabase,
+  saveDigest,
 } from "./scenario.ts";
 
 const NEXT_REVISION = "018f0000-0000-7001-8000-000000000034";
@@ -67,10 +67,6 @@ it("collects Journal payload only after settlement and a durable successor", asy
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     expect(path).not.toMatch(/draft/i);
     if (path.endsWith("/anti-forgery-challenges")) {
-      const request = requireRequestBody(init);
-      if (request.command_schema === "storyos.command.apply-author-edit.request.v2") {
-        commandDigest = requireDigestValue(request.canonical_command_digest, "command digest");
-      }
       return jsonResponse({
         nonce: "a".repeat(64),
         expires_at: "2026-08-13T08:05:00.000Z",
@@ -80,6 +76,7 @@ it("collects Journal payload only after settlement and a durable successor", asy
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) return jsonResponse(canonicalSession);
     if (path.endsWith("/manuscript/author-edits")) {
+      commandDigest = await saveDigest(init);
       lastEdit = requireRequestBody(init);
       lastIdempotencyKey = requestHeaders(init).get("idempotency-key") ?? undefined;
       if (!commandDigest || !lastIdempotencyKey) {

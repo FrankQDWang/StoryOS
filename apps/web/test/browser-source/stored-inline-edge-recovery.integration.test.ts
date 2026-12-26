@@ -7,8 +7,8 @@ import type { JournalIntentRecord } from "../../src/editor-types.ts";
 import { installAuthoritativeBaseSnapshot } from "../../src/undo-latest-author-action.ts";
 import {
   BLOCK, OWNER, PROJECT, SESSION, chapterRevision, closeTrackedDatabases, createAppliedAuthorEditResponse,
-  createBrowserScenario, deleteJournal, jsonResponse, requestHeaders, requireDigestValue, requireEditorReady,
-  requireRequestBody, trackDatabase,
+  createBrowserScenario, deleteJournal, jsonResponse, requestHeaders, requireEditorReady, requireRequestBody,
+  trackDatabase, saveDigest,
 } from "./scenario.ts";
 
 const PROPOSAL_HEAD = "018f0000-0000-7001-8000-0000000000e1";
@@ -29,15 +29,10 @@ it("settles a stored edge insertion of an earlier client next to an inline Propo
       created_at: "2026-08-15T08:00:00.000Z" } };
     let current = before;
     let lost: { request: Record<string, unknown>; digest: DigestValue; key: string } | undefined;
-    let digest: DigestValue | undefined;
     const sent = { authorEdits: 0, outcomes: 0 };
     const fetchImpl: typeof fetch = async (input, init) => {
       const path = new URL(input instanceof Request ? input.url : input).pathname;
       if (path.endsWith("/anti-forgery-challenges")) {
-        const request = requireRequestBody(init);
-        if (request.command_schema === "storyos.command.apply-author-edit.request.v2") {
-          digest = requireDigestValue(request.canonical_command_digest, "command digest");
-        }
         return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-08-13T08:05:00.000Z",
           limit_profile_revision: "storyos.foundation.absolute.v1" });
       }
@@ -48,7 +43,7 @@ it("settles a stored edge insertion of an earlier client next to an inline Propo
       }
       if (path.endsWith("/manuscript/author-edits")) {
         sent.authorEdits += 1;
-        lost = { request: requireRequestBody(init), digest: digest!,
+        lost = { request: requireRequestBody(init), digest: await saveDigest(init),
           key: requestHeaders(init).get("idempotency-key")! };
         throw new Error("simulated acknowledgement loss");
       }

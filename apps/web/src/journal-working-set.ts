@@ -113,7 +113,7 @@ function collectionProofMatches(group: Partial<JournalSubmissionGroup>, fence: u
     || !Array.isArray(group.ordered_coverage)) return false;
   const settlement = group.settlement;
   const successor = settlement.installed_base_snapshot;
-  return Reflect.get(fence, "collection_fence_id") === group.payload_collection.collection_fence_id
+  return successor !== undefined && Reflect.get(fence, "collection_fence_id") === group.payload_collection.collection_fence_id
     && Reflect.get(fence, "journal_partition_id") === group.journal_partition_id
     && equal(Reflect.get(fence, "project_scope"), group.project_scope)
     && equal(Reflect.get(fence, "collected_groups"), [{

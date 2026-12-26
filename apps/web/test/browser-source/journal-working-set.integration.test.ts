@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { DigestValue, GetEditorSessionResponse }
+import type { GetEditorSessionResponse }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { openEditorWorkspace, appendAuthorEdit, submitOnePendingAuthorEdit }
   from "../../src/editor-session.ts";
@@ -15,9 +15,8 @@ import { recoveryPrefix } from "../../src/local-recovery-record.ts";
 import { examinePartition } from "../../src/journal-version-5-upgrade.ts";
 import { appendRun } from "./journal-run-fixture.ts";
 import {
-  BLOCK, OWNER, PROJECT, SESSION, chapterRevision, createAppliedAuthorEditResponse,
-  createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
-  requireDigestValue, requireEditorReady, requireRequestBody, requestResult,
+  BLOCK, OWNER, PROJECT, SESSION, chapterRevision, createAppliedAuthorEditResponse, createBrowserScenario,
+  deleteJournal, jsonResponse, requestHeaders, requireEditorReady, requireRequestBody, requestResult, saveDigest,
 } from "./scenario.ts";
 
 const P = `/api/v1/projects/${PROJECT}`;
@@ -31,16 +30,12 @@ function appliedAuthorEditTransport(scenario: ReturnType<typeof createBrowserSce
   currentBody: () => string, actions = { sequence: 0 }) {
   const unexpected: string[] = [];
   let position = 0;
-  let commandDigest: DigestValue | undefined;
   let session: GetEditorSessionResponse = {
     ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
   };
   const fetchImpl: typeof fetch = async (input, init) => {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (route === CHALLENGE) {
-      commandDigest = requireDigestValue(
-        requireRequestBody(init).canonical_command_digest, "command digest",
-      );
       return jsonResponse({ nonce: "a".repeat(64),
         expires_at: "2026-08-13T08:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
@@ -51,7 +46,8 @@ function appliedAuthorEditTransport(scenario: ReturnType<typeof createBrowserSce
       const body = currentBody();
       const request = requireRequestBody(init);
       const idempotencyKey = requestHeaders(init).get("idempotency-key");
-      if (!commandDigest || !idempotencyKey) throw new Error("missing admitted identity");
+      const commandDigest = await saveDigest(init);
+      if (!idempotencyKey) throw new Error("missing admitted identity");
       const revisionId = createJournalUuid();
       const response = createAppliedAuthorEditResponse({ request, commandDigest,
         idempotencyKey, body, projectActivityPosition: String(++position),

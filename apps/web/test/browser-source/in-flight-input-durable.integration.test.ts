@@ -51,7 +51,6 @@ async function saveAll(editor: WaitEditor) {
 }
 
 const HELD_REQUESTS = [
-  { request: "Command Challenge", gate: "challengeGate" },
   { request: "Author Edit", gate: "authorEditGate" },
   { request: "Editor Session", gate: "sessionReadGate" },
 ] as const;
@@ -59,7 +58,6 @@ type Gate = (typeof HELD_REQUESTS)[number]["gate"];
 
 /** True when the held request of `gate` reached the Server. */
 function reached(editor: WaitEditor, gate: Gate): boolean {
-  if (gate === "challengeGate") return editor.challengeKeys.length === 1;
   if (gate === "authorEditGate") return editor.authorEdits.length === 1;
   return editor.sessionReads() === 1;
 }
@@ -88,8 +86,7 @@ it.each(HELD_REQUESTS.flatMap((held) => SECOND_INPUTS.map((input) => ({ ...held,
       await expect.poll(() => gate === "sessionReadGate" ? rebuildPendingProjection(editor.workspace)
         : reopenedProjection(editor), { timeout: 2_000 })
         .toEqual(expect.objectContaining({ body: `Base!${text}`, save_state: "saving", unsettled_intent_count: 2 }));
-      expect({ challenges: editor.challengeKeys.length, authorEdits: editor.authorEdits.length })
-        .toEqual({ challenges: 1, authorEdits: gate === "challengeGate" ? 0 : 1 });
+      expect([editor.sends.length, editor.authorEdits.length]).toEqual([1, 1]);
       expect(editor.writing.snapshot().projection.save_state).toBe("saving");
 
       release();
@@ -97,33 +94,33 @@ it.each(HELD_REQUESTS.flatMap((held) => SECOND_INPUTS.map((input) => ({ ...held,
       await saveAll(editor);
       const keys = editor.authorEdits.map((edit) => edit.key);
       expect({ failures: editor.failures, projection: editor.writing.snapshot().projection,
-        authorEdits: editor.authorEdits, challengeKeys: editor.challengeKeys })
+        authorEdits: editor.authorEdits, sends: editor.sends })
         .toEqual({ failures: [],
           projection: expect.objectContaining({ body: `Base!${text}`, save_state: "saved", unsettled_intent_count: 0 }),
           authorEdits: [
             { key: keys[0], expected: REVISION, units: 1 },
             { key: keys[1], expected: "018f0000-0000-7001-8000-00000000a101", units: 1 },
           ],
-          challengeKeys: keys });
+          sends: keys });
       expect(new Set(keys).size).toBe(2);
     } finally {
       await editor.close();
     }
   });
 
-it.each(HELD_REQUESTS.slice(0, 2))("puts candidate input into the Journal while the $request request of the "
-  + "candidate is held, and sends it one time against the new Proposal Revision", async ({ gate }) => {
+it("puts candidate input into the Journal while the save of the candidate is held, and sends it one time against the "
+  + "new Proposal Revision", async () => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false, [gate]: held });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false, authorEditGate: held });
   try {
     editor.writing.capture(candidateTyped("Candidate", "!"), "typing");
     const flushed = editor.writing.flush();
-    await expect.poll(() => reached(editor, gate)).toBe(true);
+    await expect.poll(() => reached(editor, "authorEditGate")).toBe(true);
     editor.writing.capture(candidateTyped("Candidate!", "?"), "typing");
 
     await expect.poll(() => reopenedCandidate(editor), { timeout: 2_000 }).toBe("Candidate!?");
-    expect(editor.authorEdits.length).toBe(gate === "challengeGate" ? 0 : 1);
+    expect(editor.authorEdits.length).toBe(1);
 
     release();
     await flushed;
@@ -444,24 +441,30 @@ it("ends the stop of the input bound when a Journal append fails", async () => {
   }
 });
 
-it("sends no Author Edit after a Journal append fails during the Command Challenge request", async () => {
+it("sends no Author Edit after a Journal append fails between the freeze and the send", async () => {
   const digests = createPausableDigestCrypto(crypto);
-  let release!: () => void;
-  const challengeGate = new Promise<void>((resolve) => { release = resolve; });
-  const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false, challengeGate,
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false,
     cryptoImpl: digests.cryptoImpl });
+  const { add } = IDBObjectStore.prototype;
   try {
     editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    const freeze = digests.pauseNext();
     void editor.writing.flush();
-    await expect.poll(() => reached(editor, "challengeGate")).toBe(true);
-    digests.failNext();
+    await freeze.reached;
+    IDBObjectStore.prototype.add = function fails(this: IDBObjectStore, ...values: Parameters<typeof add>) {
+      if (this.name === "intents") throw new Error("append failed");
+      return add.apply(this, values);
+    };
     editor.writing.capture(typed("Base!", "乙"), "typing");
+    freeze.release();
     await expect.poll(() => editor.failures.length).toBe(1);
-    release();
     await editor.writing.whenIdle();
-    expect({ failures: editor.failures.map(String), authorEdits: editor.authorEdits.length })
-      .toEqual({ failures: ["Error: digest failed"], authorEdits: 0 });
+    const groups = (await readJournalSnapshot(editor.workspace)).groups.length;
+    expect({ failures: editor.failures.map(String), sends: editor.sends.length, groups })
+      .toEqual({ failures: ["Error: append failed"], sends: 0, groups: 1 });
   } finally {
+    IDBObjectStore.prototype.add = add;
     await editor.close();
   }
 });

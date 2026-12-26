@@ -7,6 +7,7 @@ import type {
   GetProjectResponse,
   Release1ProtocolProfile,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type {
   EditorReadyState,
@@ -207,6 +208,15 @@ export function requireRequestBody(init: RequestInit | undefined): Record<string
   const value: unknown = JSON.parse(init.body);
   return requireRecord(value, "the request body");
 }
+
+/** The digest that the Server computes from the body of a save. */
+export const saveDigest = (init: RequestInit | undefined): Promise<DigestValue> =>
+  digestApplyAuthorEdit(JSON.parse(String(init?.body)));
+
+/** The answer of the Server at the rate limit, with a `Retry-After` of 7 s. */
+export const rateLimitedAnswer = (): Response => new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
+  code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
+{ status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
 
 export function requireRecord(value: unknown, name: string): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {

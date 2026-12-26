@@ -8,7 +8,7 @@ import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { CHAPTER, OWNER, PROJECT, requestResult } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, requestResult } from "./scenario.ts";
 
 useArrivalWorkspace();
 
@@ -175,6 +175,53 @@ it("closes an outcome_query_rejected_no_admission group after its Challenge expi
   expect({ unknown, ...after, sent }).toEqual({
     unknown: shown("Chapter A", "Base!", "saving"),
     ...closes("Base!", ["1-1:A:outcome_query_rejected_no_admission"]), sent: 3 });
+}, 60_000);
+
+const problem = (status: number, code: string) => () => jsonResponse({ schema_id: "storyos.problem.v1", code, message: code }, status);
+/** The answers of the close, and the settlement that the answer gives. */
+const CLOSES: Record<string, readonly [answer: Workspace["server"]["closeAnswer"], settlement?: string]> = {
+  "the proof": [undefined, "outcome_query_rejected_no_admission"],
+  "the refusal of the save": [undefined, "refused"],
+  // The Editor Session no longer has a base with the text, so the group settles with no installed base, and the tab leaves.
+  "the save as done": [undefined, "applied_receipt_settled"],
+  "404": [problem(404, "resource_unavailable")],
+  "409": [problem(409, "idempotency_binding_conflict")],
+  "429": [problem(429, "challenge_rate_limited")],
+  "503": [problem(503, "challenge_store_unavailable")],
+  "no answer": [() => { throw new TypeError("Failed to fetch"); }],
+  "no answer in time": [() => new Promise(() => {})],
+  "an open Admission": [async (outcome) => jsonResponse({ ...await (await outcome()).json() as object, outcome: {
+    outcome_kind: "still_unknown", observation: { observation_kind: "admission_committed",
+      command_id: "018f0000-0000-7001-8000-000000262801", author_command_admission_id: "018f0000-0000-7001-8000-000000262802",
+      reconciliation_required: true } } })],
+};
+// ADR 0160: only an answer that settles the group gives its text the row of the removed Chapter, and a saved text gets none.
+// After each other answer, the tab leaves the Editor Session, and the text is in the list with no proof.
+it.each(Object.keys(CLOSES))("closes the key of a lost save before its text goes to the list, with %s of the close", async (name) => {
+  const workspace = await openWorkspace((server) => {
+    writer(server);
+    if (name === "the refusal of the save") server.editRefusal = "invalid_selection";
+    if (name.includes("the save")) Object.assign(server, { lostEdits: 1, hidesOutcomes: true });
+    else server.refuse.add(AUTHOR_EDITS);
+  });
+  const { server } = workspace;
+  await workspace.typeAtEnd("!");
+  await expect.poll(() => server.requests.some((request) => request.includes("author-edit-outcomes"))).toBe(true);
+  const [answer, settlement] = CLOSES[name]!;
+  server.closeAnswer = answer;
+  server.refuse.delete(AUTHOR_EDITS);
+  server.deleteElsewhere(CHAPTER);
+  await workspace.reload(true);
+  await expect.poll(() => workspace.ready().title).toBe("Chapter B");
+  const saved = name === "the save as done";
+  const old = { session: "session 1", records: 1, groups: [`1-1:A:${settlement ?? "unsettled"}`] };
+  expect(await state(workspace, saved ? 0 : 1)).toEqual({ screen: shown("Chapter B", "Beta", "saved", "", saved ? [] : ["Base!"]),
+    journal: settlement !== undefined && !saved ? { active: "session 1", partitions: [old] }
+      : { active: "session 2", partitions: [old, { session: "session 2", records: 0, groups: [] }] } });
+  expect(workspace.page().querySelector("[data-local-recovery]")?.textContent?.includes(REMOVED_CHAPTER_SENTENCE) ?? false)
+    .toBe(settlement !== undefined && !saved);
+  expect(server.requests.filter((request) => request === `POST ${P}/manuscript/author-edit-outcomes/${server.saveKeys[0]!}/close`).length).toBe(1);
+  expect(server.saveKeys.length).toBe(1);
 }, 60_000);
 
 it("closes an outcome_query_requires_reconfirmation group that the author did not keep", async () => {

@@ -42,6 +42,8 @@ import {
   requireDigestValue,
   requireRequestBody,
   trackDatabase,
+  saveDigest,
+  rateLimitedAnswer,
 } from "./scenario.ts";
 
 const AUTHOR_EDIT_SCHEMA = "storyos.command.apply-author-edit.request.v2";
@@ -91,9 +93,8 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
   let session: GetEditorSessionResponse = { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" };
   let body = session.base_snapshot.materialized_revision.body;
   let position = 0;
-  let challenges = 0;
+  let sends = 0;
   const effects: string[] = [];
-  let digest: DigestValue | undefined;
   let chapterDigest: DigestValue | undefined;
   let current = CHAPTER;
   const bodies: Record<string, string> = { [CHAPTER]: body, [CHAPTER_B]: "B" };
@@ -183,15 +184,6 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
       if (request.command_schema === SET_CURRENT_CHAPTER_SCHEMA) {
         chapterDigest = requireDigestValue(request.canonical_command_digest, "command digest");
       }
-      if (request.command_schema === AUTHOR_EDIT_SCHEMA) {
-        challenges += 1;
-        digest = requireDigestValue(request.canonical_command_digest, "command digest");
-        if (challenges === 1 && mode === "challenge_wait") {
-          return new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
-            code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
-          { status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
-        }
-      }
       return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 600_000).toISOString(),
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
@@ -203,7 +195,10 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
       return jsonResponse({ ...session, editor_session: { ...session.editor_session, editor_session_id: sessionId } });
     }
     if (route === `GET ${project}/activity`) return emptyActivityStream();
-    if (route === `POST ${project}/manuscript/author-edits` && digest !== undefined) {
+    if (route === `POST ${project}/manuscript/author-edits`) {
+      sends += 1;
+      if (sends === 1 && mode === "challenge_wait") return rateLimitedAnswer();
+      const digest = await saveDigest(init);
       const idempotencyKey = requestHeaders(init).get("idempotency-key") ?? "";
       const request = requireRequestBody(init);
       const head = session.base_snapshot.authoritative_head_revision_id;
