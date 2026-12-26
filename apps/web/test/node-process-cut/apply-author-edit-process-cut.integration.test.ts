@@ -6,7 +6,6 @@ import { promisify } from "node:util";
 
 import {
   applyAuthorEdit,
-  digestApplyAuthorEdit,
   getApplyAuthorEditOutcome,
   getEditorSession,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -15,9 +14,10 @@ import type {
   GetEditorSessionResponse,
   StoryOSQueryOptions,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { USER_A as USER, issueChallenge, restartServer, startServer } from "../support/http-harness.ts";
+import { USER_A as USER, restartServer, startServer } from "../support/http-harness.ts";
 import {
   queryStoryOSPostgres as queryPostgres,
+  requireStoryOSProtocolError,
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
@@ -35,10 +35,6 @@ function trackingFetch(baseUrl: string, actions: string[]): typeof fetch {
     actions.push(`${options?.method ?? "GET"} ${new URL(
       url instanceof Request ? url.url : url,
     ).pathname}`);
-    const nonce = new Headers(options?.headers).get("x-storyos-anti-forgery") ?? "\u0000";
-    if (String(url).includes(nonce)) {
-      throw new Error("nonce entered the URL");
-    }
     return inner(url, options);
   };
 }
@@ -51,9 +47,6 @@ async function projectAuthoritySnapshot() {
       'admissions', (SELECT count(*) FROM storyos.author_command_admissions
         WHERE owner_user_id = '${USER}'::uuid AND project_id = '${PROJECT}'::uuid
           AND command_kind = 'applyAuthorEdit'),
-      'consumed_challenges', (SELECT count(*) FROM storyos.project_command_challenges
-        WHERE owner_user_id = '${USER}'::uuid AND project_id = '${PROJECT}'::uuid
-          AND command_kind = 'applyAuthorEdit' AND consumed_at IS NOT NULL),
       'activities', (SELECT count(*) FROM storyos.project_activity_events
         WHERE owner_user_id = '${USER}'::uuid AND project_id = '${PROJECT}'::uuid)
     )::text`;
@@ -104,25 +97,13 @@ function authorEditRequest(session: GetEditorSessionResponse): ApplyAuthorEditRe
   };
 }
 
-async function issueAuthorEditChallenge(
-  baseUrl: string,
-  request: ApplyAuthorEditRequest,
-  idempotencyKey: string,
-) {
-  return issueChallenge(baseUrl, browserFetch(baseUrl, SESSION_HANDLE), PROJECT, "POST",
-    "/api/v1/projects/{project_id}/manuscript/author-edits", request.command_schema,
-    await digestApplyAuthorEdit(request), idempotencyKey);
-}
-
 function outcomeOptions(
   baseUrl: string,
   idempotencyKey: string,
-  nonce: string,
   fetchImpl: typeof fetch = browserFetch(baseUrl, SESSION_HANDLE),
-): StoryOSQueryOptions & { projectId: string; idempotencyKey: string; antiForgery: string } {
+): StoryOSQueryOptions & { projectId: string; idempotencyKey: string } {
   return {
-    baseUrl, projectId: PROJECT, idempotencyKey, antiForgery: nonce,
-    fetchImpl,
+    baseUrl, projectId: PROJECT, idempotencyKey, fetchImpl,
   };
 }
 
@@ -159,35 +140,19 @@ test("Server restart and bounded PostgreSQL interruption keep GET-first ApplyAut
       const session = await openCurrentWriter(baseUrl);
       const request = authorEditRequest(session);
       const idempotencyKey = "018f0000-0000-7001-8000-000000002103";
-      const challenge = await issueAuthorEditChallenge(baseUrl, request, idempotencyKey);
       const authorityBefore = await projectAuthoritySnapshot();
       let actions: string[] = [];
       started = await restartServer(started, { sessions: SESSIONS });
       ({ baseUrl, server } = started);
-      const unknownAfterRestart = await getApplyAuthorEditOutcome(
-        outcomeOptions(baseUrl, idempotencyKey, challenge.nonce, trackingFetch(baseUrl, actions)),
-      );
+      const unknown = await getApplyAuthorEditOutcome(
+        outcomeOptions(baseUrl, idempotencyKey, trackingFetch(baseUrl, actions)),
+      ).catch((error: unknown) => error);
       assertFirstActionIsOutcomeGet(actions, idempotencyKey);
-      assert.match(unknownAfterRestart.correlation_id, UUID);
-      assert.deepEqual({
-        schema_id: unknownAfterRestart.schema_id,
-        project_scope: unknownAfterRestart.project_scope,
-        outcome: unknownAfterRestart.outcome,
-      }, {
-        schema_id: "storyos.query.apply-author-edit-outcome.response.v2",
-        project_scope: { owner_user_id: USER, project_id: PROJECT },
-        outcome: {
-          outcome_kind: "still_unknown",
-          observation: {
-            observation_kind: "challenge_issued",
-            expires_at: challenge.expires_at,
-          },
-        },
-      });
+      assert.equal(requireStoryOSProtocolError(unknown).status, 404);
       assert.deepEqual(await projectAuthoritySnapshot(), authorityBefore);
 
       await assert.rejects(applyAuthorEdit({
-        baseUrl, projectId: PROJECT, request, idempotencyKey, antiForgery: challenge.nonce,
+        baseUrl, projectId: PROJECT, request, idempotencyKey,
         fetchImpl: async (url, options) => {
           const response = await browserFetch(baseUrl, SESSION_HANDLE)(url, options);
           await response.arrayBuffer();
@@ -195,7 +160,7 @@ test("Server restart and bounded PostgreSQL interruption keep GET-first ApplyAut
         },
       }), /simulated acknowledgement delivery loss/);
       const committedBeforeCut = await getApplyAuthorEditOutcome(
-        outcomeOptions(baseUrl, idempotencyKey, challenge.nonce),
+        outcomeOptions(baseUrl, idempotencyKey),
       );
       if (committedBeforeCut.outcome.outcome_kind !== "committed") {
         throw new Error("the committed Author Edit outcome was unavailable");
@@ -216,7 +181,7 @@ test("Server restart and bounded PostgreSQL interruption keep GET-first ApplyAut
       started = await restartServer(started, { sessions: SESSIONS });
       ({ baseUrl, server } = started);
       const committedAfterRestart = await getApplyAuthorEditOutcome(
-        outcomeOptions(baseUrl, idempotencyKey, challenge.nonce, trackingFetch(baseUrl, actions)),
+        outcomeOptions(baseUrl, idempotencyKey, trackingFetch(baseUrl, actions)),
       );
       assertFirstActionIsOutcomeGet(actions, idempotencyKey);
       assert.deepEqual(committedAfterRestart.outcome, committedBeforeCut.outcome);
@@ -227,7 +192,7 @@ test("Server restart and bounded PostgreSQL interruption keep GET-first ApplyAut
       let fabricatedCommit = false;
       try {
         const interrupted = await getApplyAuthorEditOutcome({
-          ...outcomeOptions(baseUrl, idempotencyKey, challenge.nonce),
+          ...outcomeOptions(baseUrl, idempotencyKey),
           fetchImpl: (url, options) => fetch(url, {
             ...options,
             headers: {
@@ -247,7 +212,7 @@ test("Server restart and bounded PostgreSQL interruption keep GET-first ApplyAut
       postgresPaused = false;
       actions = [];
       const recovered = await getApplyAuthorEditOutcome(
-        outcomeOptions(baseUrl, idempotencyKey, challenge.nonce, trackingFetch(baseUrl, actions)),
+        outcomeOptions(baseUrl, idempotencyKey, trackingFetch(baseUrl, actions)),
       );
       assertFirstActionIsOutcomeGet(actions, idempotencyKey);
       assert.deepEqual(recovered.outcome, committedBeforeCut.outcome);

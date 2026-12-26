@@ -4,10 +4,8 @@ use crate::PostgresProjectReader;
 use crate::shared_tests::command_sequence_secondary_operation::chapter_blocks;
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, EditorClientBinding, EditorSessionId,
-    IssueProjectCommandChallenge, ProjectCommandChallengeBinding, ProjectScope,
-    issue_project_command_challenge,
+    ProjectScope, author_edit_binding,
 };
-use storyos_contracts::CommandKind;
 use storyos_core::{AuthorEditPrimitive, AuthorEditUnit, SelectionSnapshot};
 
 pub(crate) const CLIENT: &str = "storyos.web-client.release-1.v3";
@@ -34,7 +32,7 @@ pub(crate) async fn apply_named_edit(
     store.apply_author_edit(&command).await.unwrap()
 }
 
-/// The Author Edit command of `edit` with its issued Command Challenge.
+/// The Author Edit command of `edit`.
 pub(crate) async fn named_edit_command(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -43,8 +41,7 @@ pub(crate) async fn named_edit_command(
     adjusted_edit_command(store, scope, edit, |_command| {}).await
 }
 
-/// The Author Edit command of `edit` after `adjust`, with its canonical payload and its issued
-/// Command Challenge.
+/// The Author Edit command of `edit` after `adjust`, with its canonical payload.
 pub(crate) async fn adjusted_edit_command(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -76,31 +73,21 @@ pub(crate) async fn adjusted_edit_command(
             text: text.to_owned(),
         }
     };
+    let client_binding = EditorClientBinding {
+        binding_ref: "sha256:session-a".to_owned(),
+        session_generation: 1,
+        client_contract_revision: CLIENT.to_owned(),
+        security_policy_revision: SECURITY.to_owned(),
+    };
     let mut command = ApplyAuthorEditCommand {
         project_scope: scope.clone(),
-        client_binding: EditorClientBinding {
-            binding_ref: "sha256:session-a".to_owned(),
-            session_generation: 1,
-            client_contract_revision: CLIENT.to_owned(),
-            security_policy_revision: SECURITY.to_owned(),
-        },
-        challenge_binding: ProjectCommandChallengeBinding {
-            project_scope: scope.clone(),
-            client_session_binding_digest: "sha256:session-a".to_owned(),
-            client_session_generation: 1,
-            client_contract_revision: CLIENT.to_owned(),
-            security_policy_revision: SECURITY.to_owned(),
-            limit_profile_revision: "storyos.foundation.absolute.v1".to_owned(),
-            challenge_rate_policy_revision:
-                "storyos.project-command-challenge-rate.fixed-window.v1".to_owned(),
-            method: "POST".to_owned(),
-            route_template: "/api/v1/projects/{project_id}/manuscript/author-edits".to_owned(),
-            command_schema: "storyos.command.apply-author-edit.request.v2".to_owned(),
-            command_kind: CommandKind::ApplyAuthorEdit.as_str().to_owned(),
-            canonical_command_digest: String::new(),
-            idempotency_key: format!("018f0000-0000-7001-8000-00000000{suffix}"),
-        },
-        nonce_digest: format!("sha256:nonce-{suffix}"),
+        challenge_binding: author_edit_binding(
+            scope,
+            &client_binding,
+            String::new(),
+            &format!("018f0000-0000-7001-8000-00000000{suffix}"),
+        ),
+        client_binding,
         canonical_command_bytes: Vec::new(),
         correlation_id: format!("018f0000-0000-7001-8000-00000000{suffix}"),
         ids: AuthorCommandAdmissionIds {
@@ -172,16 +159,5 @@ pub(crate) async fn adjusted_edit_command(
         "sha256:storyos.command.applyAuthorEdit.jcs.v1:{}",
         crate::author_edit::sha256_hex(&command.canonical_command_bytes)
     );
-    issue_project_command_challenge(
-        store,
-        &IssueProjectCommandChallenge {
-            binding: command.challenge_binding.clone(),
-            nonce: format!("edit-nonce-{suffix}"),
-            nonce_digest: command.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
     command
 }

@@ -78,10 +78,6 @@ async fn edit_command(
         proposal_target: None,
     };
     adjusted_edit_command(store, &fixture.scope, edit, |command| {
-        command.challenge_binding.challenge_rate_policy_revision =
-            storyos_application::ChallengeRateClass::AuthorEdit
-                .policy_revision()
-                .to_owned();
         command.author_edit_units = vec![AuthorEditUnit {
             normalized_primitives: primitives,
             selection_snapshot: SelectionSnapshot {

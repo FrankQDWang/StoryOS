@@ -147,7 +147,7 @@ const KINDS_WITHOUT_ROW: [(CommandKind, &str); 7] = [
     ),
     (
         CommandKind::ApplyAuthorEdit,
-        "own builder with an admit step: own row in declared_error_tests.rs and author_edit_tests.rs",
+        "own builder with no Command Challenge: own row in declared_error_tests.rs and author_edit_tests.rs",
     ),
     (
         CommandKind::UndoLatestAuthorAction,

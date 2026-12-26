@@ -830,16 +830,14 @@ remains unknown and the client never sends blindly.
 
 For an `ApplyAuthorEdit` initial attempt whose acknowledgement is wholly absent,
 `getApplyAuthorEditOutcome` is the first reconciliation action. The browser uses
-the original `idempotency_key` in the route and sends no nonce. It revalidates the exact protected
-Host, Project Scope, current Client Session binding and generation, and complete
-stored challenge binding. It does not perform `ExactTransportReplay` before this
-read. The one exception is an answer to the first attempt that is a problem of
-StoryOS with a code of rule 8 of ADR 0160, which the Server gives only before a
-Challenge exists. This one copy changed nothing, so the client removes its capsule
+the original `idempotency_key` in the route and sends no nonce. It does not perform
+`ExactTransportReplay` before this read. The one exception is an answer to the first
+attempt that is a problem of
+StoryOS with a code of rule 8 of ADR 0160, which the Server gives only for a
+request that changed nothing. This one copy changed nothing, so the client removes its capsule
 and its attempt, and the group is a group that was never sent. Each other answer
 leaves the delivery unknown. The same answer to a later attempt tells nothing about
-an earlier one, so the client closes the key (`closeAuthorEditKey`), but at the
-rate limit it waits.
+an earlier one, so the client closes the key (`closeAuthorEditKey`).
 The read uses `SensitiveSafeReadWithRefererFallback`. Every success and Problem
 response is `Cache-Control: no-store`; a cache is never outcome evidence.
 
@@ -1119,6 +1117,7 @@ ApplyAuthorEditOutcomeQueryObservation =
         }
   }
 
+# The Server gives only Committed and Rejected (ADR 0163). The other states are for stored records of an earlier release.
 OutcomeQueryReducer =
   NoOutcomeObserved -> ChallengeIssued | AdmissionCommitted | Rejected | RequiresReconfirmation | Committed
   ChallengeIssued(exact same expires_at) -> ChallengeIssued | AdmissionCommitted | Rejected | RequiresReconfirmation | Committed
@@ -1153,12 +1152,7 @@ name the same exact query observation. This branch is not a Problem observation,
 Receipt, Activity, or saved result. The closed group does not go again. Its text
 goes in a new Author Edit, or to local recovery (section 2.2.1, ADR 0158).
 
-The safe outcome Query does not consume the nonce or create a new Admission,
-Command, nonce, or idempotency record. When it observes one clean open
-Admission, the Server may complete the already-admitted `direct_editor_action`
-or append terminal `RequiresReconfirmation`. That restricted same-Admission
-recovery may invoke Core, create a Receipt or Activity, or change authority
-for the original identity. A query transport failure, malformed response, or
+The safe outcome Query writes nothing (ADR 0163). A query transport failure, malformed response, or
 canonical non-200 Problem remains unresolved and records only the exact local
 evidence that is available. No `Rejected` or `StillUnknown` branch releases
 the dependent queue, collects the capsule or payload, or silently succeeds.
@@ -1554,7 +1548,7 @@ Action Sequence, and Project Activity that an owning result actually creates.
 | outcome Query transport failure, malformed response, or canonical non-200 Problem | no new command-outcome evidence | append `QueryUnavailable`; preserve the strongest valid observation and remain `Unsettled`; after HTTP 404, send the stored request again with the same key (ADR 0160) |
 | outcome Query `StillUnknown { ChallengeIssued }` | exact original challenge remains durable at the returned expiry; no Admission or rejection proof | retain `OutcomeQueryUnresolved`; accept only the same `expires_at`; keep queue, capsule, and payload blocked; send the stored request again with the same key (ADR 0159) |
 | outcome Query `StillUnknown { AdmissionCommitted }` | exact Command and Admission exist and reconciliation remains required; no Receipt or Activity is named | advance the strongest observation to the exact admitted identity; keep queue, capsule, and payload blocked; never invoke or replay; repeat only the protected GET |
-| outcome Query `RequiresReconfirmation` | terminal Admission settlement with no Receipt or Core effect | enter the exact no-Receipt terminal settlement; show the closed reason; never invoke the old command |
+| outcome Query `RequiresReconfirmation` of an earlier release | terminal Admission settlement with no Receipt or Core effect | enter the exact no-Receipt terminal settlement; show the closed reason; never invoke the old command |
 | outcome Query `Rejected { challenge_expired_unconsumed }` | positive proof that this identity created no Admission, Receipt, Activity, or authority | enter the exact query-rejected terminal reconciliation and settlement; do not fabricate a Problem, and do not send the closed group again; its text goes in a new Author Edit, or to local recovery (ADR 0158) |
 | outcome Query `Committed` | exact nested `ApplyAuthorEditResponse` v2 or v3, with no Editor Session state | use the existing applied Receipt-plus-Activity or zero-authority Receipt-only settlement; exact-deduplicate any late POST acknowledgement |
 | pre-admission Problem | exact safe `PreAdmissionProblemObservation`; no Admission or Receipt for the proven attempt | retain complete payload; either terminally show the typed refusal or, only when the exact Problem permits and the frozen request remains equal, enter `ProvenNoAdmission` before a fresh challenge |
@@ -1621,7 +1615,6 @@ state, missing HTTP, or Event arrival is never an effect oracle.
 | settlement Query returns `RequiresReconfirmation` | append that exact observation, enter the terminal no-Receipt settlement, and never invoke the old command |
 | another command's exact replay or supplied Query remains `outcome_unknown` | retain `TransportOrAdmissionUnknown` or `KnownSettlementQuery` as applicable; block blind invocation and dependent submissions |
 | exact replay or Query unexpectedly returns `Accepted` for a Release-1 editor command | enter `ProtocolIncompatibleAccepted`; retain all evidence/payload and fail closed without assuming or polling an unspecified terminal |
-| authoritative Server recovery finds validated no Receipt for an already admitted command | the Server applies #68's same-Admission rule; the browser neither reconstructs Server records nor supplies an Admission lifetime, and observes only the eventual #58 response |
 
 The explicit-command original-submission/recovery boundary is:
 

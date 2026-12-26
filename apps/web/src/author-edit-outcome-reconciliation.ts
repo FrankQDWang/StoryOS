@@ -425,9 +425,10 @@ export async function markOutcomeQueryUnresolved(
 
 /**
  * The result of one read of an outcome. `not_received` and `still_unknown` are answers that leave the group unsettled. With
- * `not_received`, the Server has no row of the key, and the save can still arrive (ADR 0160).
+ * `not_received`, the Server has no row of the key, and the save can still arrive (ADR 0160). With `closed`, the group is
+ * settled as a save that never applies.
  */
-type OutcomeRead = { kind: "no_answer" } | { kind: "not_received" } | { kind: "settled" }
+type OutcomeRead = { kind: "no_answer" } | { kind: "not_received" } | { kind: "settled" } | { kind: "closed" }
   | { kind: "still_unknown"; group: JournalSubmissionGroup };
 
 /**
@@ -518,7 +519,7 @@ export async function reconcileLostAcknowledgement({
         },
       },
     }), "settlement");
-    return { kind: "settled" };
+    return { kind: "closed" };
   }
   if (closed.kind === "requires_reconfirmation") {
     const rest = { ...group };

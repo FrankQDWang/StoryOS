@@ -447,10 +447,13 @@ const COMMANDS: CommandRows = {
 async function checkCommand<Op extends ProjectCommandId>(operation: Op, row: CommandRow<Op>): Promise<void> {
   const { project, input } = await row.arrange();
   const anonymous = await problemOf(project.sendUnchallenged(operation, input, ""));
-  const unproved = await problemOf(project.sendUnchallenged(operation, input));
   const foreign = await problemOf(project.as("session-b").send(operation, input));
-  assert.deepEqual([anonymous.status, anonymous.code, unproved.status, unproved.code, foreign.status],
-    [401, "authentication_required", 422, "challenge_invalid", 404]);
+  assert.deepEqual([anonymous.status, anonymous.code, foreign.status], [401, "authentication_required", 404]);
+  // An Author Edit has no Command Challenge (ADR 0163).
+  if (operation !== "applyAuthorEdit") {
+    const unproved = await problemOf(project.sendUnchallenged(operation, input));
+    assert.deepEqual([unproved.status, unproved.code], [422, "challenge_invalid"]);
+  }
   assert.ok(!foreign.body.includes(USER_A));
   const { response } = await project.send(operation, input);
   assert.partialDeepStrictEqual(response, { schema_id: RESPONSE_SCHEMA.get(operation), ...row.expected });

@@ -1,15 +1,14 @@
 //! A save of a candidate that names the Author Actions that it takes back (ADR 0154).
 
 use storyos_application::{
-    ApplyAuthorEditCommand, ApplyAuthorEditOutcome, AuthorCommandAdmissionIds,
-    AuthorEditProposalTarget, AuthorEditSettlement, AuthorEditSettlementEffect,
+    ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditProposalTarget,
+    AuthorEditSettlement, AuthorEditSettlementEffect,
 };
 use uuid::Uuid;
 
 use super::proposal_acceptance_undo_chain::{accept, derivable_proposal};
 use super::save_takes_back::{Page, compensation, forward};
 use crate::PostgresProjectReader;
-use crate::author_edit::AuthorEditFault;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_secondary_operation::{
     TwoOperationProposal, operation_candidates, proposal_head_revision, two_operation_proposal,
@@ -488,32 +487,5 @@ async fn an_exact_retry_of_the_undo_in_a_candidate_gives_the_first_answer() {
     assert_eq!(
         author.page.action(saved(&settled)).await,
         compensation(letter)
-    );
-}
-
-/// The process stops between the Admission and the settlement of a save. The outcome Query settles
-/// it from the stored command, with the action that the save names.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_query_of_a_cut_save_of_a_candidate_takes_back_what_it_names() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let mut author = CandidatePage::open(&store, &admin, 0xfc70).await;
-    let before = author.candidates().await;
-    let letter = author.save(FIRST, (0, 0, "a"), None).await;
-    let command = author.command(FIRST, (0, 1, ""), Some(letter)).await;
-    store
-        .apply_author_edit_with_fault(&command, AuthorEditFault::AfterAdmissionBeforeCore)
-        .await
-        .expect_err("the cut must stop after the admit step");
-    let ApplyAuthorEditOutcome::Committed(committed) =
-        super::author_edit::outcome(&store, &command).await
-    else {
-        panic!("the outcome Query must settle the save");
-    };
-    let back = saved(&committed.settlement);
-    assert_eq!(
-        (author.page.action(back).await, author.candidates().await),
-        (compensation(letter), before)
     );
 }

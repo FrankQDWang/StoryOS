@@ -90,9 +90,7 @@ The persistence catalog records one named outcome relation for
 Receipt-first exact replay and validates applied-only Activity. The closed
 public result is `Committed | Rejected | RequiresReconfirmation | StillUnknown`.
 
-This relation does not consume the nonce or create a new Admission. When it observes one clean open Admission, it
-may complete the already-admitted `direct_editor_action` or append terminal
-`RequiresReconfirmation`. The public Query remains the protocol owner's
+This relation writes nothing ([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)). The public Query remains the protocol owner's
 settlement observation. Storage adds no public route, DTO, Problem, Event, or
 TypeScript operation.
 

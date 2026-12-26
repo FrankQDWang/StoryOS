@@ -7,8 +7,8 @@ use crate::shared_tests::create_volume_authority::{NamedEdit, adjusted_edit_comm
 use crate::shared_tests::model_gateway::Admission;
 use crate::statement_cache::Client;
 use storyos_application::{
-    ApplyAuthorEditCommand, ChallengeRateClass, ChapterId, ConversationSelection, EditorSessionId,
-    ProjectScope, SetCurrentChapterInput, UpdateChapterInput,
+    ApplyAuthorEditCommand, ChapterId, ConversationSelection, EditorSessionId, ProjectScope,
+    SetCurrentChapterInput, UpdateChapterInput,
 };
 use storyos_core::{
     AuthorEditPrimitive, AuthorEditUnit, SelectionSnapshot, UTF16_COORDINATE_PROFILE,
@@ -89,9 +89,6 @@ pub(crate) async fn replace_text(
         proposal_target: None,
     };
     adjusted_edit_command(store, scope, edit, |command| {
-        // The Author Edit class keeps the Shared Challenges of the Project for the Runs.
-        command.challenge_binding.challenge_rate_policy_revision =
-            ChallengeRateClass::AuthorEdit.policy_revision().to_owned();
         command.author_edit_units = vec![AuthorEditUnit {
             normalized_primitives: vec![AuthorEditPrimitive::ReplaceBlockSelection {
                 manuscript_block_id: block,

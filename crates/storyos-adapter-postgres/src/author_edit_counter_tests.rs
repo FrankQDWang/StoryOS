@@ -1,6 +1,6 @@
 use storyos_application::{
-    ApplyAuthorEditCommand, AuthorEditError, AuthorEditSettlementEffect, EditorClientBinding,
-    EditorSessionId, IssueProjectCommandChallenge, OpenEditorSession, ProjectId, ProjectScope,
+    ApplyAuthorEditCommand, AuthorEditSettlementEffect, EditorClientBinding, EditorSessionId,
+    IssueProjectCommandChallenge, OpenEditorSession, ProjectCommandError, ProjectId, ProjectScope,
     UserId, create_editor_session, issue_project_command_challenge,
 };
 use storyos_contracts::CommandKind;
@@ -196,24 +196,6 @@ fn prepare_follow_up(
     bind_canonical_payload(command);
 }
 
-async fn issue_command_challenge(
-    store: &PostgresProjectReader,
-    command: &ApplyAuthorEditCommand,
-    nonce: &str,
-) {
-    issue_project_command_challenge(
-        store,
-        &IssueProjectCommandChallenge {
-            binding: command.challenge_binding.clone(),
-            nonce: nonce.to_owned(),
-            nonce_digest: command.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
-}
-
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
@@ -370,13 +352,11 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         &scope,
         &editor_session_id,
         &Uuid::now_v7().to_string(),
-        "sha256:counter-first",
         "91",
     );
     set_unique_command_identity(&mut first_command, &chapter_id, &block_id);
     first_command.expected_authoritative_revision_id = initial_revision_id.clone();
     bind_canonical_payload(&mut first_command);
-    issue_command_challenge(&store, &first_command, "counter-first-nonce").await;
     let first = store.apply_author_edit(&first_command).await.unwrap();
     let (first_ids, first_blocks) = match &first.effect {
         AuthorEditSettlementEffect::AuthoritativeApplied { ids, blocks, .. } => {
@@ -451,7 +431,6 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         &scope,
         &editor_session_id,
         &Uuid::now_v7().to_string(),
-        "sha256:counter-existing",
         "92",
     );
     set_unique_command_identity(&mut existing_command, &chapter_id, &block_id);
@@ -461,7 +440,6 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         /*position*/ 16,
         "?",
     );
-    issue_command_challenge(&store, &existing_command, "counter-existing-nonce").await;
     let existing = store.apply_author_edit(&existing_command).await.unwrap();
     let (existing_ids, existing_blocks) = match &existing.effect {
         AuthorEditSettlementEffect::AuthoritativeApplied { ids, blocks, .. } => {
@@ -524,7 +502,6 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         &scope,
         &editor_session_id,
         &Uuid::now_v7().to_string(),
-        "sha256:counter-limit",
         "93",
     );
     set_unique_command_identity(&mut limit_command, &chapter_id, &block_id);
@@ -534,12 +511,11 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         /*position*/ 17,
         ".",
     );
-    issue_command_challenge(&store, &limit_command, "counter-limit-nonce").await;
     let limit_error = store
         .apply_author_edit(&limit_command)
         .await
         .expect_err("the counter limit must reject settlement");
-    assert!(matches!(limit_error, AuthorEditError::Unavailable(_)));
+    assert!(matches!(limit_error, ProjectCommandError::Unavailable(_)));
     assert_eq!(
         read_settlement_owned_state(&admin, &owner_user_id, &project_id, &chapter_id).await,
         before_limit
@@ -551,20 +527,8 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
                (SELECT count(*) FROM storyos.author_command_admissions
                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                    AND author_command_admission_id = $3::text::uuid),
-               (SELECT count(*) FROM storyos.author_command_admission_settlements
+               (SELECT count(*) FROM storyos.command_idempotency
                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                   AND author_command_admission_id = $3::text::uuid),
-               (SELECT outcome_kind FROM storyos.command_idempotency
-                 WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                   AND command_kind = 'applyAuthorEdit'
-                   AND idempotency_key = $4::text::uuid),
-               (SELECT result_reference::text FROM storyos.command_idempotency
-                 WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                   AND command_kind = 'applyAuthorEdit'
-                   AND idempotency_key = $4::text::uuid),
-               (SELECT consumed_at IS NOT NULL FROM storyos.project_command_challenges
-                 WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                   AND command_kind = 'applyAuthorEdit'
                    AND idempotency_key = $4::text::uuid)",
             &[
                 &owner_user_id,
@@ -576,13 +540,7 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         .await
         .unwrap();
     assert_eq!(
-        (
-            retained.get::<_, i64>(0),
-            retained.get::<_, i64>(1),
-            retained.get::<_, String>(2),
-            retained.get::<_, Option<String>>(3),
-            retained.get::<_, bool>(4),
-        ),
-        (1, 0, "in_progress".to_owned(), None, true)
+        (retained.get::<_, i64>(0), retained.get::<_, i64>(1)),
+        (0, 0)
     );
 }

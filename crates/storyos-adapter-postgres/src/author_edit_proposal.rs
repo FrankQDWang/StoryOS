@@ -1,8 +1,8 @@
 use crate::statement_cache::Client;
-use storyos_application::{ApplyAuthorEditCommand, AuthorEditError};
+use storyos_application::{ApplyAuthorEditCommand, ProjectCommandError};
 use storyos_core::{AuthorEditPrimitive, CurrentOwnershipFacts, ProposalOperationKind};
 
-use super::author_edit::author_edit_database_error;
+use crate::command_sequence::unavailable;
 
 mod compensation;
 mod revision;
@@ -10,10 +10,10 @@ pub(crate) use compensation::{
     ObservedProposalFrontier, ProposalEditCompensation, append_head_copy,
     decode_proposal_compensation, proposal_receipt_payload, settle_proposal_compensation,
 };
-pub(super) use revision::append_proposal_revision_as;
+pub(crate) use revision::append_proposal_revision_as;
 
 #[derive(Clone, Debug)]
-pub(super) struct ProposalEditContext {
+pub(crate) struct ProposalEditContext {
     pub proposal_id: String,
     pub operation_id: Option<String>,
     pub prior_revision_id: String,
@@ -21,16 +21,16 @@ pub(super) struct ProposalEditContext {
     pub base_authoritative_revision_id: String,
 }
 
-pub(super) struct LoadedProposalHeads {
+pub(crate) struct LoadedProposalHeads {
     pub ownership: CurrentOwnershipFacts,
     pub candidate_body: Option<String>,
     pub context: Option<ProposalEditContext>,
 }
 
-pub(super) async fn load_chapter_proposal_heads(
+pub(crate) async fn load_chapter_proposal_heads(
     client: &Client,
     command: &ApplyAuthorEditCommand,
-) -> Result<LoadedProposalHeads, AuthorEditError> {
+) -> Result<LoadedProposalHeads, ProjectCommandError> {
     let versioned = crate::author_edit::uses_versioned_payload(command);
     let rows = client
         .query(
@@ -65,7 +65,7 @@ pub(super) async fn load_chapter_proposal_heads(
             ],
         )
         .await
-        .map_err(author_edit_database_error)?;
+        .map_err(unavailable)?;
     let mut heads = Vec::new();
     let mut selected = None;
     for row in rows {

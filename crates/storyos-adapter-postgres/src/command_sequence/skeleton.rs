@@ -167,7 +167,7 @@ pub(super) fn record_ids(command_id: &str, author_command_admission_id: &str) {
     );
 }
 
-pub(super) fn replay_problem(fault: ReplayFault) -> ProjectCommandError {
+pub(crate) fn replay_problem(fault: ReplayFault) -> ProjectCommandError {
     match fault {
         ReplayFault::BindingConflict => ProjectCommandError::BindingConflict,
         ReplayFault::HistoricalAcknowledgementUnavailable => {

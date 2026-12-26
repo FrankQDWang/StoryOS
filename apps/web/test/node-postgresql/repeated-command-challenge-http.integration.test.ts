@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import { test } from "vitest";
 import { applyAuthorEdit, createEditorSession, createProjectCommandChallenge, digestApplyAuthorEdit,
-  digestCreateEditorSession, getApplyAuthorEditOutcome,
+  digestCreateEditorSession,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ApplyAuthorEditRequest, CreateEditorSessionRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { BINDING, USER_A, UUID_V7, authorEditRequest, challenged, id, prepare } from "../support/acceptance.ts";
-import { createEmpty, problemCode, startServer } from "../support/http-harness.ts";
-import { TEST_CHALLENGE_SECRET, queryStoryOSPostgres, requireStoryOSProtocolError, sessionFetch, stopStoryOSServer,
+import { BINDING, authorEditRequest, challenged, id, prepare } from "../support/acceptance.ts";
+import { createEmpty, startServer } from "../support/http-harness.ts";
+import { TEST_CHALLENGE_SECRET, queryStoryOSPostgres, sessionFetch, stopStoryOSServer,
 } from "../support/node-integration.ts";
 
 const SHARED_REVISION = "storyos.project-command-challenge-rate.fixed-window.v1";
@@ -100,7 +100,8 @@ test("A repeated Author Edit Challenge request across a rate policy revision ret
     // A replay gives no Editor Session state (ADR 0106).
     const { editor_session_state: _firstState, ...replayed } = applied;
     assert.deepEqual(await applyAuthorEdit(edit), replayed);
-    assert.deepEqual(await state(), { issued: 1, admissions: 1, consumed: 1 });
+    // The save does not use the Challenge that a page of an earlier release asked for (ADR 0163).
+    assert.deepEqual(await state(), { issued: 1, admissions: 1, consumed: 0 });
 
     const expiredRequest = await authorEditRequest(started, context,
       { kind: "replace_block_selection", manuscript_block_id: blockId, from: 5, to: 5, text: "!" },
@@ -109,21 +110,7 @@ test("A repeated Author Edit Challenge request across a rate policy revision ret
     const expiredIssued = await challengeFor(expiredRequest, expiredKey);
     const expired = await issuedUnderSharedRevision(projectId, expiredKey, /*expired*/ true);
     assert.deepEqual(await challengeFor(expiredRequest, expiredKey), { ...expiredIssued, ...expired });
-    await assert.rejects(() => applyAuthorEdit({ baseUrl, projectId, fetchImpl, idempotencyKey: expiredKey,
-      antiForgery: expired.nonce, request: expiredRequest }), (error) => {
-      const protocolError = requireStoryOSProtocolError(error);
-      return protocolError.status === 422
-        && problemCode(error) === "challenge_invalid";
-    });
-    const { correlation_id: correlationId, ...outcome } = await getApplyAuthorEditOutcome({ baseUrl, projectId,
-      idempotencyKey: expiredKey, antiForgery: expired.nonce, fetchImpl });
-    assert.match(correlationId, UUID_V7);
-    assert.deepEqual(outcome, {
-      schema_id: "storyos.query.apply-author-edit-outcome.response.v2",
-      project_scope: { owner_user_id: USER_A, project_id: projectId },
-      outcome: { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" },
-    });
-    assert.deepEqual(await state(), { issued: 2, admissions: 1, consumed: 1 });
+    assert.deepEqual(await state(), { issued: 2, admissions: 1, consumed: 0 });
   } finally {
     await stopStoryOSServer(started.server);
   }

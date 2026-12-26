@@ -1,4 +1,6 @@
-import type { TestProject } from "./http-harness.ts";
+import type { ApplyAuthorEditRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { createStory } from "./http-harness.ts";
+import type { TestProject, TestServer } from "./http-harness.ts";
 import { queryStoryOSPostgres } from "./node-integration.ts";
 
 /** The Challenge Rate Class of the Author Edit and of the Author Undo (ADR 0038). */
@@ -36,4 +38,22 @@ export async function fillRateWindow(project: TestProject): Promise<void> {
       WHERE project_id = '${project.projectId}'::uuid AND policy_revision = '${POLICY}'
     ON CONFLICT (owner_user_id, project_id, client_session_generation, policy_revision, window_started_at)
       DO UPDATE SET issued_count = 120`);
+}
+
+/** A Project with an Editor Session, and the save of `text` on its first Chapter. */
+export async function writer(server: TestServer, title: string) {
+  const story = await createStory(server, { title });
+  const { base_snapshot: base, editor_session: session } = await story.openEditorSession();
+  const save = (text: string): ApplyAuthorEditRequest => ({
+    command_schema: "storyos.command.apply-author-edit.request.v2", ...story.binding(),
+    editor_session_id: session.editor_session_id, chapter_id: base.chapter_id,
+    expected_authoritative_revision_id: base.authoritative_head_revision_id, expected_proposal_head_revision_ids: [],
+    target_refs: base.target_refs, observed_ownership_partition: "authoritative",
+    editor_contract_revision: "storyos.editor-contract.release-1.v3", undo_group_id: story.key(),
+    completed_intent_record_id: story.key(), local_intent_sequence: "1",
+    author_edit_units: [{ normalized_primitives: [{ kind: "replace_block_selection",
+      manuscript_block_id: base.materialized_revision.blocks[0]!.manuscript_block_id, from: 0, to: 0, text }],
+    selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 0, to: 0 } }],
+  });
+  return { story, save };
 }

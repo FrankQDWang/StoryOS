@@ -1,12 +1,12 @@
 //! The Proposal Revision that one candidate edit appends.
 
 use crate::statement_cache::Client;
-use storyos_application::{AuthorEditError, ProjectScope};
+use storyos_application::{ProjectCommandError, ProjectScope};
 use storyos_core::{OpenBlockProposal, open_block_proposal};
 use uuid::Uuid;
 
 use super::ProposalEditContext;
-use crate::author_edit::author_edit_database_error;
+use crate::command_sequence::unavailable;
 
 /// Appends `revision_id` with `candidate_text` for the Operation of `context` and gives it a new
 /// Validation Receipt on its own base. The Revision records that Operation and its
@@ -17,7 +17,7 @@ pub(crate) async fn append_proposal_revision_as(
     context: &ProposalEditContext,
     candidate_text: &str,
     revision_id: String,
-) -> Result<String, AuthorEditError> {
+) -> Result<String, ProjectCommandError> {
     let owner = scope.owner_user_id.as_ref();
     let project = scope.project_id.as_ref();
     let facts = client
@@ -48,7 +48,7 @@ pub(crate) async fn append_proposal_revision_as(
             ],
         )
         .await
-        .map_err(author_edit_database_error)?;
+        .map_err(unavailable)?;
     let classification = open_block_proposal(&OpenBlockProposal {
         scope_matches: true,
         target_block_present: facts.get(/*idx*/ 0),
@@ -61,7 +61,7 @@ pub(crate) async fn append_proposal_revision_as(
         storyos_core::OpenBlockProposalResult::Applied => ("valid", "valid"),
         storyos_core::OpenBlockProposalResult::Conflicted { .. } => ("conflicted", "conflicted"),
         storyos_core::OpenBlockProposalResult::Refused { .. } => {
-            return Err(AuthorEditError::BindingConflict);
+            return Err(ProjectCommandError::BindingConflict);
         }
     };
     let edited = client
@@ -83,7 +83,7 @@ pub(crate) async fn append_proposal_revision_as(
             ],
         )
         .await
-        .map_err(author_edit_database_error)?
+        .map_err(unavailable)?
         .map(|row| {
             (
                 row.get::<_, String>(/*idx*/ 0),
@@ -91,7 +91,7 @@ pub(crate) async fn append_proposal_revision_as(
             )
         });
     if context.operation_id.is_some() && edited.is_none() {
-        return Err(AuthorEditError::BindingConflict);
+        return Err(ProjectCommandError::BindingConflict);
     }
     let (edited_operation_id, prior_operation_candidate_text) = edited.unzip();
     let validation_receipt_id = Uuid::now_v7().to_string();
@@ -138,7 +138,7 @@ pub(crate) async fn append_proposal_revision_as(
             ],
         )
         .await
-        .map_err(author_edit_database_error)?;
+        .map_err(unavailable)?;
     let head_updates = client
         .execute(
             "UPDATE storyos.proposal_heads
@@ -154,9 +154,9 @@ pub(crate) async fn append_proposal_revision_as(
             ],
         )
         .await
-        .map_err(author_edit_database_error)?;
+        .map_err(unavailable)?;
     if head_updates != 1 {
-        return Err(AuthorEditError::BindingConflict);
+        return Err(ProjectCommandError::BindingConflict);
     }
     client
         .execute(
@@ -179,7 +179,7 @@ pub(crate) async fn append_proposal_revision_as(
             ],
         )
         .await
-        .map_err(author_edit_database_error)?;
+        .map_err(unavailable)?;
     if let Some(operation_id) = &edited_operation_id {
         client
             .execute(
@@ -196,7 +196,7 @@ pub(crate) async fn append_proposal_revision_as(
                 ],
             )
             .await
-            .map_err(author_edit_database_error)?;
+            .map_err(unavailable)?;
     }
     Ok(revision_id)
 }

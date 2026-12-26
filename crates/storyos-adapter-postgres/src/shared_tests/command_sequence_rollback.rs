@@ -4,10 +4,9 @@ use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::tests::Effect;
 use crate::command_sequence::{
-    ActivitySequences, Admission, AdmittedCommand, AdmittedRefusal, AppliedReceipt, Classification,
-    CommandSpec, CommandWrite, LockedProject, ProfileSequences, ProjectCommand, ZeroAuthority,
-    ZeroAuthorityRows, ZeroAuthorityWrite, ZeroEffect, ZeroOutcome, settle_project_command,
-    unavailable,
+    ActivitySequences, AppliedReceipt, Classification, CommandSpec, CommandWrite, LockedProject,
+    ProfileSequences, ProjectCommand, ZeroAuthority, ZeroAuthorityRows, ZeroAuthorityWrite,
+    ZeroEffect, ZeroOutcome, settle_project_command, unavailable,
 };
 use crate::shared_tests::command_sequence_support::{CommandCall, SequenceError, settlement_rows};
 use crate::statement_cache::Client;
@@ -216,20 +215,6 @@ impl<C: ProjectCommand, S: DeclaredSpec<C>> ZeroAuthority<Self> for Failing<C, S
         self.command
             .zero_authority()
             .map_or(Ok(None), |zero| zero.decode_zero_authority_effect(replay))
-    }
-}
-
-impl<C: AdmittedCommand, S: DeclaredSpec<C>> AdmittedCommand for Failing<C, S> {
-    fn admission(&self, envelope: &ProjectCommandEnvelope) -> Admission {
-        self.command.admission(envelope)
-    }
-
-    fn admitted_refusal(refusal: AdmittedRefusal) -> Self::Error {
-        C::admitted_refusal(refusal)
-    }
-
-    fn before_commit(&self) -> Result<(), Self::Error> {
-        self.command.before_commit()
     }
 }
 

@@ -57,6 +57,10 @@ mod proposal_superseding_run_migration_tests;
 mod agent_run_ended_at_migration_tests;
 
 #[cfg(test)]
+#[path = "no_command_challenge_migration_tests.rs"]
+mod no_command_challenge_migration_tests;
+
+#[cfg(test)]
 #[path = "project_settings_tests.rs"]
 mod project_settings_tests;
 
@@ -174,7 +178,6 @@ mod agent_run_tool_uses;
 mod agent_run_work;
 mod agent_run_write_memory;
 mod author_edit;
-mod author_edit_admission_recovery;
 mod author_edit_outcome;
 mod author_edit_proposal;
 mod cancel_agent_run;

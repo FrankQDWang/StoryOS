@@ -2,8 +2,7 @@
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    ActionApplied, AuthorEditError, ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
-    RevisionApplied,
+    ActionApplied, ProjectCommandEnvelope, ProjectCommandError, ProjectScope, RevisionApplied,
 };
 
 use super::sequence::AuthorEditPlan;
@@ -136,14 +135,5 @@ impl SettlementProfile for AuthorEditProfile {
             }
             _ => Err(ReplayFault::BindingConflict),
         }
-    }
-}
-
-pub(super) fn project_error(error: AuthorEditError) -> ProjectCommandError {
-    match error {
-        AuthorEditError::BindingConflict => ProjectCommandError::BindingConflict,
-        AuthorEditError::InvalidChallenge => ProjectCommandError::InvalidChallenge,
-        AuthorEditError::AdmissionExpired => unavailable(error),
-        AuthorEditError::Unavailable(source) => ProjectCommandError::Unavailable(source),
     }
 }
