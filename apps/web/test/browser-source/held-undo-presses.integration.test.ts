@@ -328,9 +328,12 @@ it("goes on in the Chapter that an Undo opened", async () => {
   await click('[data-chapter-placement="append"]');
   await userEvent.keyboard("Chapter D{Enter}");
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable, workspace.footer()]).toEqual(["Chapter D", true, ""]);
+  workspace.server.hold(UNDO);
   await undo();
+  await heldUndo(workspace);
   await undo();
   expect(workspace.footer()).toBe(UNDOING);
+  workspace.server.release(UNDO);
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable]).toEqual(["Chapter A", true]);
   await rests(workspace, { undos: 1 });
 });

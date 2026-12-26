@@ -477,8 +477,13 @@ it.each([
   workspace.server.release(READ_C);
 });
 
-it("does a press one time after the opening of the Chapter of a result that fails", async () => {
+it("does a press one time after the opening of the Chapter of a result that fails again", async () => {
   const workspace = await typed((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); server.undoAnswer = barrier; });
+  // The second failure shows the sentence of the first one, so it changes no state of the page.
+  workspace.server.refuse.add(READ_C);
+  await click("[data-proposal-return]");
+  await expect.poll(() => workspace.shown().alert).toBe("无法打开候选位置。");
+  workspace.server.refuse.delete(READ_C);
   workspace.server.hold(READ_C);
   await click("[data-proposal-return]");
   await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
