@@ -790,7 +790,7 @@ it("reports no failure of a request that ends after the controller closes", asyn
 });
 
 // ADR 0153: a closed controller holds no command for a press that showed.
-it("does not wait for a press that showed after the controller closes", async () => {
+it("takes an ended press off the page, and does not wait for a press that showed after the controller closes", async () => {
   const history = createChapterHistories().of(CHAPTER);
   const session = await openWriting({ history });
   const { writing } = session;
@@ -800,10 +800,17 @@ it("does not wait for a press that showed after the controller closes", async ()
       history.acts.add(BigInt(action), CHAPTER);
       history.decisions.set(action, { cards: [card(OPERATION)] });
     }
-    writing.waiting.hold({ move: "undo", pressed: null });
     const undo = writing.undo(undefined, { blockId: BLOCK, candidates: [] });
-    writing.showHeld(() => [], () => {});
-    expect(writing.waiting.shown).toBe(1);
+    const press = () => {
+      writing.waiting.hold({ move: "undo", pressed: null });
+      writing.showHeld(() => [], () => {});
+      expect([writing.waiting.shown, writing.snapshot().undone?.cards.length]).toEqual([1, 2]);
+    };
+    press();
+    // The end of a press takes its change off the page, also when no editor looks at the list again.
+    writing.waiting.end("told");
+    await expect.poll(() => writing.snapshot().undone?.cards.length).toBe(1);
+    press();
     writing.close();
     await undo.catch(() => {});
     writing.endInput();

@@ -438,6 +438,7 @@ export function createEditorSessionWritingController({
     shownCount = count;
     const shows = count > 0;
     if (stepsThrough !== undefined && (failed || attention || earlierBase || inputEnded || settledThrough(stepsThrough))) stepsThrough = undefined;
+    // A closed controller holds no command.
     if (stopped || !shows && goesOn === undefined && stepsThrough === undefined) endAnswer();
     else if (undoAnswer === undefined) {
       let end = () => {};
@@ -1606,8 +1607,6 @@ export function createEditorSessionWritingController({
       abandonRun();
       stopHeld();
       if (backs.length > 0) waiting.show(0);
-      backs = [];
-      [undone, goesOn] = [undefined, undefined];
       closeUndoPauses();
       if (history !== undefined) history.acts.shownBack = undefined;
       endAnswer();

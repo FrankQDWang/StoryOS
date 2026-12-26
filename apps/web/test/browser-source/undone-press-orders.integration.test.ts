@@ -149,6 +149,7 @@ it("keeps the presses that show at input in an arriving Chapter", async () => {
   await arrives(workspace);
   await workspace.typeAtEnd("q");
   workspace.server.release(UNDO);
+  await expect.poll(() => count(workspace, SWITCH)).toBe(1);
   await arrived(workspace);
   await expect.poll(() => [body(workspace), workspace.server.texts[CHAPTER_B]!.body, serverText(workspace)]).toEqual(["Betaq", "Betaq", OLD]);
   expect(workspace.server.answered.slice(from).filter((name) => [UNDO, SWITCH].includes(name))).toEqual([UNDO, UNDO, SWITCH]);
