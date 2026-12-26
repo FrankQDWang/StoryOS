@@ -85,6 +85,27 @@ it("opens the second of two new Chapters when its Enter comes before the first a
   await expect.poll(() => [workspace.shown().title, workspace.shown().body]).toEqual(["Second", "x"]);
 });
 
+it.each(["before", "after"])("goes to the Chapter of a click during the open of a new Chapter: %s the next new Chapter lands", async (order) => {
+  const workspace = await open();
+  workspace.server.hold(SWITCH);
+  await newChapter();
+  await userEvent.keyboard("First{Enter}");
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
+  workspace.server.hold(CREATE);
+  await newChapter();
+  await userEvent.keyboard("Second{Enter}");
+  await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
+  if (order === "before") await userEvent.click(workspace.button(CHAPTER_B));
+  workspace.server.release(CREATE);
+  await rests();
+  if (order === "after") await userEvent.click(workspace.button(CHAPTER_B));
+  workspace.server.release(SWITCH);
+  await expect.poll(() => workspace.shown(), { timeout: 5_000 }).toMatchObject({ title: "Chapter B", editable: true });
+  await frames(20);
+  expect([workspace.shown().title, page()]).toEqual(["Chapter B", { volumes: ["Volume A"],
+    chapters: ["Chapter A", "Chapter B", "Chapter C", "First", "Second"], sentences: [] }]);
+});
+
 it("takes no letter during the Undo of the second of two deletes, because the Server opens its Chapter", async () => {
   const workspace = await open();
   workspace.server.hold(deletes(CHAPTER));

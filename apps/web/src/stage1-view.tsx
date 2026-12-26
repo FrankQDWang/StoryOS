@@ -975,8 +975,9 @@ function ProjectEditorView({
   const takesSelection = () => !structureWorks() || newestRef.current !== undefined;
   // With `leaves`, the page itself goes from that Chapter to the new one, so the presses of ⌘Z go with it.
   const madeRef = useRef<{ from: string; to: string }>(undefined);
+  /** The new Chapter that the page opens now. */
+  const opensMade = () => structureInFlightRef.current && newestRef.current === undefined ? madeRef.current?.to : undefined;
   const selectChapter = (chapterId: string, contents = false, place?: SearchPlace, leaves?: string): Promise<boolean> => {
-    madeRef.current = leaves === undefined ? undefined : { from: leaves, to: chapterId };
     // Each selection is a later choice of the author than an earlier search result.
     placeChapterRef.current = place?.chapterId;
     placeRef.current = place;
@@ -999,6 +1000,8 @@ function ProjectEditorView({
           proposalNavigation.sequence += 1;
           setArrival(chapterId);
         }
+      } else if (opensMade() !== undefined) {
+        return waitFor({ chapterId, contents, place }, undefined);
       } else if ((writing?.undoInProgress() === true || writing?.undoAnswer() !== undefined) && chapterId !== selectedChapterIdRef.current
         && (earlier === undefined || place === undefined && chapterId !== earlier.chapterId)) {
         // The switch or the deletion waits for the result of an Author Undo, and drops the click. A switch takes the
@@ -1007,6 +1010,7 @@ function ProjectEditorView({
       }
       return Promise.resolve(false);
     }
+    madeRef.current = leaves === undefined ? undefined : { from: leaves, to: chapterId };
     // Arrival Input from before the wait for a rate limit stays until the switch ends (ADR 0105).
     if (earlier?.waiting === true && arrivalInputExists()) {
       return waitFor({ chapterId, contents, place, leaves }, newestRef.current);
@@ -1321,26 +1325,14 @@ function ProjectEditorView({
     })();
   };
 
-  // A new Chapter has no copy, so its own selection has no Arriving Chapter. During a switch in the contents with no
-  // Arrival Input, the new Chapter is the newest selection of that switch, as a later click is (ADR 0105).
-  // During the open of an earlier new Chapter, the new Chapter opens after it.
-  // During a deletion, a switch with Arrival Input, or a switch that keeps the earlier editor, the new Chapter does not
-  // open: the tree shows it, and one click opens it (a known limit of #1991).
+  // A new Chapter has no copy, so its own selection has no Arriving Chapter. During the open of an earlier new Chapter, it
+  // opens after that one. A click of the author wins: during another switch, and when a click waits, the new Chapter does
+  // not open. It also does not open during a deletion. The tree shows it, and one click opens it (#1991).
   const openCreatedChapter = (chapterId: string) => {
-    if (structureWorks()) {
-      if (newestRef.current === undefined && structureInFlightRef.current && madeRef.current !== undefined) {
-        void waitFor({ chapterId, contents: false, place: undefined, leaves: madeRef.current.to }, undefined);
-        return;
-      }
-      if (newestRef.current === undefined || arrivalInputExists()) return;
-      waitingStore.current = undefined;
-      madeRef.current = { from: newestRef.current, to: chapterId };
-      newestRef.current = chapterId;
-      proposalNavigation.sequence += 1;
-      setArrival(chapterId);
-      return;
-    }
-    void selectChapter(chapterId, false, undefined, selectedChapterIdRef.current);
+    const waiting = waitingStore.current;
+    if (waiting !== undefined && waiting.leaves === undefined) return;
+    if (!structureWorks()) void selectChapter(chapterId, false, undefined, selectedChapterIdRef.current);
+    else if (opensMade() !== undefined) void waitFor({ chapterId, contents: false, leaves: opensMade() }, undefined);
   };
   const arrivalInputExists = () => inputRef.current?.hasInput() === true || inputRef.current?.composing() === true;
   // A later selection replaces a waiting selection. A selection of the Chapter that the tab goes to ends it. The
@@ -1380,7 +1372,6 @@ function ProjectEditorView({
     let replaced = false;
     deleteRunsRef.current = true;
     try {
-      await writing?.undoAnswer();
       const remove = () => runWhenQuiet("settled", async () => {
         // A rate limit put an Undo from before the command back to "not sent".
         if (writing?.abandonUndo("command") === true) histories.waiting.endNext();

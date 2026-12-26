@@ -10,7 +10,7 @@ Each act of the author that shows at the click ([ADR 0123](0123-show-an-action-o
 4. After a refusal, a conflict, or an act that got no answer, the page reads the Server state, and then the act ends. Each later entry that does not fit that state ends at the same moment, before the page shows it.
 5. After no answer, the same request goes again with the same key and a time limit of 60 s in place of 10 s. After that, an act that is not text leaves the queue. When the read of rule 4 comes, the same request goes one more time, because only its answer has the Author Action and the id of a new item. With no answer again, the read tells whether the Server has the act (`done`). After a failed read, the act ends as not done.
 6. An act that the new state has already leaves with no sentence, also when an entry that it needs failed, because each sentence would then be false.
-7. A read that started before the last landing does not replace `confirmed`. No read replaces it during a request, because it can have a new item that the page also shows as a new row. The landing, or the read after a failure, follows. A stored answer with an older tree revision than `confirmed` gives its id and its Author Action, and it does not change `confirmed`.
+7. A read that started before the last landing does not replace `confirmed`. No read replaces it during a request, because it can have a new item that the page also shows as a new row. The landing, or the read after a failure, follows. When the text is a kind of the queue, this rule must ask only for a request on the same object. A stored answer with an older tree revision than `confirmed` gives its id and its Author Action, and it does not change `confirmed`.
 8. The view that shows the page gives the steps around a command: the workspace saves the text before a delete and opens the Project after it. The next entry goes after these steps, also when one of them fails. A step waits only for work that is not in the queue, because an entry behind it would wait for it.
 9. What belongs to the page at the end of an act goes to the view that shows at that moment: the Author Action, the tree read, and the end of the shown work. Only what belongs to the form of the press stays with the press: its sentence and its typed title.
 10. When an act got no answer at all, its form keeps the request. An Enter with the same title sends it again with its key, and no compare with `confirmed` ends it, because only the Server knows its result.
@@ -37,7 +37,10 @@ The kinds are the commands of the manuscript tree: the rename, the move, the del
   - A move of the item directly below a row that waits for its create goes one place too far, because the new row has no id.
   - A create with no answer, then another command, and then an Enter in its form shows that the tree changed, when the Server does not have the create. The next Enter works.
   - A delete directly after ⌘Z of a tree command can fail with its sentence until the tree read of that Undo comes.
-  - The open of the Project after a delete has no time limit, so a read with no answer holds the queue.
+  - The open of the Project after a delete, and after each command in the view with no Chapter, has no time limit, so a read with no answer holds the queue.
+  - When 接受 opens the page again during a composition for which a delete waits, the delete does not end, and no later command goes until a reload.
+  - A second delete whose turn comes during a decision comes back with the sentence of that decision.
+  - ⌘Z directly after two creates, before the first new Chapter is open, can show a false sentence that a Chapter did not open. The tree and the open Chapter are correct.
   - In a Project with no Chapter, a conflict after another tab made the first Chapter leaves the view with no form of a new item until a reload.
   - A waiting delete that a read shows as done leaves the editor on the earlier base until the next command that changes the Chapter.
   - A read that comes during a request is dropped, also when it has a change of another browser. The next read shows that change.
