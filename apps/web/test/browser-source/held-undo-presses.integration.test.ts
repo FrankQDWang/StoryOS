@@ -513,11 +513,14 @@ it.each([["names the Chapter of a press", "x", LEFT], ["names no Chapter with no
   await renameWaits(workspace);
   for (const press of [undo, undo]) await press();
   await arrives(workspace);
-  for (const name of [RENAME_B, READ_B]) {
-    await new Promise((resolve) => { setTimeout(resolve, 100); });
-    expect(body(workspace)).toBe("Betab");
-    workspace.server.release(name);
-  }
+  // Each key in the arriving Chapter looks at the presses that wait, also after the end of the rename.
+  await undo();
+  expect(body(workspace)).toBe("Betab");
+  workspace.server.release(RENAME_B);
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  await redo();
+  expect(body(workspace)).toBe("Betab");
+  workspace.server.release(READ_B);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Betab", "", alert, "saved"]);
   await expect.poll(titles).toEqual(TREE);
   expect([serverText(workspace), count(workspace, UNDO)]).toEqual([`${OLD}${text}`, 1]);
