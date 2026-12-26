@@ -3,7 +3,6 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import { RunWorkList } from "../../src/run-work-list.tsx";
@@ -190,9 +189,6 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
   const routes = new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>([
     [`GET ${project}/assistance`, () => jsonResponse({ ...assistanceFixture, project_scope: scope })],
     [`GET ${project}/skills`, () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] })],
-    // A completed Run reads its research sources. This Run has none.
-    [`GET ${project}/agent-runs/${run}/research-sources`, () => jsonResponse({ ...sourcesFixture,
-      project_scope: scope, run_id: run, snapshots: [], gaps: [], unknown_calls: [] })],
     [`GET ${project}/agent-runs/${run}`, () => jsonResponse({ ...next(run, reads), run_id: run })],
     [`GET ${project}/agent-runs/${run}/watch`, (init) => watch.answer(init)],
   ]);

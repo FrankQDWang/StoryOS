@@ -10,8 +10,7 @@ use crate::{AgentRunSteeringInspect, SubrunEntryInspect, ToolUseInspect};
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RunTimelineItemInspect {
-    /// One Tool Use. `tool_call_id` is the ToolCall that the research source read of the Run also
-    /// gives for each source of that call.
+    /// One Tool Use. `tool_call_id` is its ToolCall.
     ToolUse {
         tool_call_id: String,
         tool_use: ToolUseInspect,

@@ -6,12 +6,9 @@
 
 use storyos_application::{
     ClaimedAgentRun, CompleteAgentRunError, CreateAgentRunError, ProjectScope,
-    ResearchSourceReadStore, ResearchSourceText, ResearchSources,
 };
 use storyos_contracts::{SourceGapInspect, SourceSnapshotInspect};
-use storyos_core::{
-    ResearchCapture, SourceGapReason, SourceKind, WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC,
-};
+use storyos_core::{ResearchCapture, SourceGapReason, SourceKind};
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
@@ -138,117 +135,6 @@ pub(crate) fn gap(row: &tokio_postgres::Row) -> Result<SourceGapInspect, CreateA
         result_offset: row.get(/*idx*/ 5),
         result_bytes: row.get(/*idx*/ 6),
     })
-}
-
-impl ResearchSourceReadStore for PostgresProjectReader {
-    async fn list_research_sources(
-        &self,
-        scope: &ProjectScope,
-        run_id: &str,
-    ) -> Result<Option<ResearchSources>, CreateAgentRunError> {
-        self.in_read_transaction(scope, async |client| {
-            let params: [&(dyn tokio_postgres::types::ToSql + Sync); 3] = [
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &run_id,
-            ];
-            // A background Run is not a Run of the author (ADR 0094).
-            let run = client
-                .query_opt(
-                    "SELECT 1 FROM storyos.agent_runs
-                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                        AND run_id = $3::text::uuid AND run_kind = 'author'",
-                    &params,
-                )
-                .await
-                .map_err(agent_run_database_error)?;
-            if run.is_none() {
-                return Ok(None);
-            }
-            let snapshots = client
-                .query(
-                    &format!(
-                        "SELECT {SNAPSHOT_COLUMNS}
-                           FROM storyos.source_snapshots AS snapshot
-                           JOIN storyos.tool_calls AS call
-                             USING (owner_user_id, project_id, tool_call_id)
-                          WHERE snapshot.owner_user_id = $1::text::uuid
-                            AND snapshot.project_id = $2::text::uuid
-                            AND snapshot.run_id = $3::text::uuid
-                          ORDER BY call.decision_position, call.call_position,
-                                   snapshot.entry_position"
-                    ),
-                    &params,
-                )
-                .await
-                .map_err(agent_run_database_error)?
-                .iter()
-                .map(snapshot)
-                .collect::<Result<_, _>>()?;
-            let gaps = client
-                .query(
-                    &format!(
-                        "SELECT {GAP_COLUMNS}
-                       FROM storyos.source_gaps AS gap
-                       JOIN storyos.tool_calls AS call
-                         USING (owner_user_id, project_id, tool_call_id)
-                      WHERE gap.owner_user_id = $1::text::uuid
-                        AND gap.project_id = $2::text::uuid AND gap.run_id = $3::text::uuid
-                      ORDER BY call.decision_position, call.call_position, gap.gap_position"
-                    ),
-                    &params,
-                )
-                .await
-                .map_err(agent_run_database_error)?
-                .iter()
-                .map(gap)
-                .collect::<Result<_, CreateAgentRunError>>()?;
-            let research = [WEB_SEARCH_TOOL_SPEC.revision, WEB_FETCH_TOOL_SPEC.revision];
-            let calls =
-                crate::agent_run_tool_uses::stored_calls(client, scope, run_id, &research).await?;
-            let unknown_calls = crate::agent_run_tool_uses::unknown_calls(&calls)?;
-            Ok(Some(ResearchSources {
-                snapshots,
-                gaps,
-                unknown_calls,
-            }))
-        })
-        .await
-    }
-
-    async fn get_research_source(
-        &self,
-        scope: &ProjectScope,
-        source_snapshot_id: &str,
-    ) -> Result<Option<ResearchSourceText>, CreateAgentRunError> {
-        self.in_read_transaction(scope, async |client| {
-            client
-                .query_opt(
-                    &format!(
-                        "SELECT {SNAPSHOT_COLUMNS}, snapshot.text
-                           FROM storyos.source_snapshots AS snapshot
-                          WHERE snapshot.owner_user_id = $1::text::uuid
-                            AND snapshot.project_id = $2::text::uuid
-                            AND snapshot.source_snapshot_id = $3::text::uuid"
-                    ),
-                    &[
-                        &scope.owner_user_id.as_ref(),
-                        &scope.project_id.as_ref(),
-                        &source_snapshot_id,
-                    ],
-                )
-                .await
-                .map_err(agent_run_database_error)?
-                .map(|row| {
-                    Ok(ResearchSourceText {
-                        snapshot: snapshot(&row)?,
-                        text: row.get(/*idx*/ 10),
-                    })
-                })
-                .transpose()
-        })
-        .await
-    }
 }
 
 impl PostgresProjectReader {

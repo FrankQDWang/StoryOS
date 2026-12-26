@@ -345,7 +345,6 @@ pub(super) fn catalog_sections() -> Value {
                 "one settlement/status profile", "one error profile", "one Project Activity mapping",
                 "one positive golden fixture", "one OpenAPI operation",
                 "one TypeScript generated operation", "request/response JSON Schema IDs",
-                "conditional cause profiles when the operation has multiple legal causes",
             ],
             "every_public_event_has": [
                 "one Event schema ID", "one stable event_kind", "one semantic owner",
@@ -355,7 +354,7 @@ pub(super) fn catalog_sections() -> Value {
             "non_public_events_are_explicit": true,
             "uniqueness": [
                 "operation_id", "method+path", "OpenAPI operation ID", "TypeScript operation name",
-                "all request/response/cause JSON Schema IDs", "all operation and Event fixture IDs",
+                "all request/response JSON Schema IDs", "all operation and Event fixture IDs",
                 "Event schema ID", "event_kind", "positive fixture ID",
                 "accepted settlement-query operation ID",
             ],

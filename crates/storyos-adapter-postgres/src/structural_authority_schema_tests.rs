@@ -1,5 +1,5 @@
-//! The Structural Authority records of each structure command: the Authority History Floor, the
-//! Commit that the Author Action and the Receipt bind, and the Receipt checks.
+//! The Structural Authority records of each structure command: the Commit that the
+//! Author Action and the Receipt bind, and the Receipt checks.
 
 use crate::PostgresProjectReader;
 use crate::command_sequence::{ProjectCommand, settle_project_command};
@@ -23,7 +23,7 @@ async fn settled<C: ProjectCommand>(
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn authority_history_floor_exists_without_rewriting_structure_activity() {
+async fn a_new_volume_records_its_activity_in_the_one_replay_generation_of_its_project() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let scope = seed_project(&store, "9780").await;
@@ -31,10 +31,11 @@ async fn authority_history_floor_exists_without_rewriting_structure_activity() {
     let observed: serde_json::Value = json_of(
         &admin,
         "SELECT jsonb_build_object(
-                          'replay_generation', snapshot.replay_generation,
-                          'floor_matches_snapshot',
-                            floor.floor_activity_position
-                              = snapshot.project_activity_position,
+                          'snapshot_replay_generations', (
+                            SELECT jsonb_agg(DISTINCT replay_generation)
+                              FROM storyos.project_snapshots
+                             WHERE project_id = $1::text::uuid
+                          ),
                           'replay_generation_count', (
                             SELECT count(*) FROM storyos.replay_generations
                              WHERE project_id = $1::text::uuid
@@ -45,21 +46,14 @@ async fn authority_history_floor_exists_without_rewriting_structure_activity() {
                              WHERE project_id = $1::text::uuid
                                AND event_kind = 'volume_created'
                           )
-                        )::text
-                   FROM storyos.authority_history_floors AS floor
-                   JOIN storyos.project_snapshots AS snapshot
-                     ON (snapshot.owner_user_id, snapshot.project_id,
-                         snapshot.snapshot_id) =
-                        (floor.owner_user_id, floor.project_id, floor.snapshot_id)
-                  WHERE floor.project_id = $1::text::uuid",
+                        )::text",
         &[&scope.project_id.as_ref()],
     )
     .await;
     assert_eq!(
         observed,
         serde_json::json!({
-            "replay_generation": 1,
-            "floor_matches_snapshot": true,
+            "snapshot_replay_generations": [1],
             "replay_generation_count": 1,
             "volume_created_payload": {
                 "kind": "volume_created",

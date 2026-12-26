@@ -175,9 +175,7 @@ A durable Proposal lifecycle change occurs only through a path permitted by
 the exact current Core state and Web Editor control matrix. An author-owned
 `WithdrawProposal` begins from a fully displayed permitted surface as a
 protected `explicit_editor_command` and requires Author Command Admission and
-settlement. The exact AgentRun and Agent Decision that produced the Proposal
-can withdraw it only through their own producer cause. That cause records
-`CurrentProducerWithdrew` and receives no Author Command Admission.
+settlement. Only the author can withdraw a Proposal.
 
 An ordinary Proposal does not gain a withdraw control because the author or
 Agent calls stopping “abandonment.” A `ProposalRecoveryConflict` retains
@@ -361,8 +359,8 @@ At minimum, verification must prove:
 5. a mixed exact request can produce advisory content plus only the explicitly
    requested Proposal;
 6. stopping or abandoning assistance alone creates no Rejection, Withdrawal,
-   Acceptance, closure, or hidden editor state, while author and current
-   producer withdrawal exercise only their exact permitted causes and surfaces;
+   Acceptance, closure, or hidden editor state, while author withdrawal
+   exercises only its exact permitted cause and surfaces;
 7. choosing an abstract option remains a current creative choice, while a
    current exact instruction to use concrete candidate prose at an exact target
    is a new Prose Change Request whose result is a Proposal;

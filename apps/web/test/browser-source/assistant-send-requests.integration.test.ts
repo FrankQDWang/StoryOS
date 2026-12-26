@@ -9,7 +9,6 @@ import conversationFixture from "../../../../generated/golden-wire/storyos-publi
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { digestCreateAgentRun, RELEASE_1_OPERATIONS }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -358,8 +357,6 @@ async function openedAgain(refusal: () => Response, { answers = {}, held = [] }:
     // Only the search of the record of the second send.
     [ACTIVITY]: (_, url) => url.search === `?snapshot_id=${panel.recorded()}&protocol_release=storyos.public.release.1`
       ? stream("")() : undefined,
-    [`${RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope,
-      run_id: createFixture.effect.run_id, snapshots: [], gaps: [], unknown_calls: [] }),
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }), ...answers } });
   await panel.send();
@@ -419,9 +416,7 @@ it("reads the newest path and gives the message back when a late 409 comes after
         runs: [{ ...conversationFixture.runs[0], run_id: later, conversation_id: conversationId, chapter_id: CHAPTER,
           author_message: "Later.", status: "completed", results: [], decision }] }),
       [LATER_RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: later,
-        conversation_id: conversationId, status: "completed", results: [], decision }),
-      [`${LATER_RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: later,
-        snapshots: [], gaps: [], unknown_calls: [] }) } });
+        conversation_id: conversationId, status: "completed", results: [], decision }) } });
     // The give-back is not an edit of the author, so a stored steering input that waits for its resend stays. It is of
     // a Run that the panel does not show, so it does not apply here (#2408).
     const resend = JSON.stringify({ kind: "guidance", resend: true, scope,
@@ -616,9 +611,7 @@ it("shows the earlier exchange above the new message at the click in a Conversat
     [TREE]: () => (trees += 1) === 1 ? jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } }) : problem("project_store_unavailable", 503),
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
-      status: "completed" }),
-    [`${RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope,
-      run_id: createFixture.effect.run_id, snapshots: [], gaps: [], unknown_calls: [] }) } });
+      status: "completed" }) } });
   await panel.send();
   await expect.poll(() => panel.isHeld(TREE)).toBe(true);
   await panel.release(TREE);
@@ -781,8 +774,6 @@ it("marks no Conversation as current in the menu after 新对话, also after the
       snapshot: { ...treeFixture.snapshot, project_scope: scope } }) : problem("project_store_unavailable", 503),
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
       status: "completed" }),
-    [`${RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope,
-      run_id: createFixture.effect.run_id, snapshots: [], gaps: [], unknown_calls: [] }),
     [`GET ${P}/conversations`]: () => jsonResponse({ ...listFixture, project_scope: scope,
       conversations: [{ ...listFixture.conversations[0]!, conversation_id: createFixture.conversation_id }] }) } });
   await panel.send();

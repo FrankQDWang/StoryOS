@@ -55,8 +55,6 @@ function settingsRoutes(server: Server, entries: MemoryEntryInspect[], saves: Pr
   const run = conversationFixture.runs[0]!.run_id;
   server.routes.set(`GET ${P}/agent-runs/${run}`, () => jsonResponse({ ...agentRunFixture, project_scope: SCOPE,
     run_id: run, conversation_id: CONVERSATION, status: "completed" }));
-  server.routes.set(`GET ${P}/agent-runs/${run}/research-sources`, () => jsonResponse({
-    schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404));
 }
 
 const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();

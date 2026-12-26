@@ -329,33 +329,25 @@ export type RejectProposalOperationsEffect = { "kind": "resolved", author_action
 
 export type RejectProposalOperationsResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: RejectionReceipt, project: ControlledProject, effect: RejectProposalOperationsEffect, };
 
-export type AgentRunDecisionKind = "agent_run_decision";
-
-export type AgentRunDecisionProducer = { kind: AgentRunDecisionKind, run_id: string, decision_id: string, };
-
 export type AuthorWithdrawalReason = { "kind": "author_withdrew", note: BoundedAuthorNote, };
 
-export type CurrentProducerWithdrawalReason = { "kind": "current_producer_withdrew" };
-
-export type ProposalWithdrawalReason = { "kind": "author_withdrew", note: BoundedAuthorNote, } | { "kind": "current_producer_withdrew" };
-
-export type WithdrawProposalInput = { "cause": "author", proposal_revision_id: string, expected_closure: string, expected_target_revisions: Array<string>, withdrawal_reason: AuthorWithdrawalReason, editor_session_id: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, } | { "cause": "current_producer", producer: AgentRunDecisionProducer, proposal_revision_id: string, expected_closure: string, expected_target_revisions: Array<string>, withdrawal_reason: CurrentProducerWithdrawalReason, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type WithdrawProposalInput = { "cause": "author", proposal_revision_id: string, expected_closure: string, expected_target_revisions: Array<string>, withdrawal_reason: AuthorWithdrawalReason, editor_session_id: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type WithdrawProposalRequest = { command_schema: string, withdraw_proposal_input: WithdrawProposalInput, };
 
 export type WithdrawalReceiptResult = "resolved" | "conflicted" | "refused" | "no_effect";
 
-export type WithdrawalReceipt = { receipt_id: string, project_scope: ProjectScope, command_digest: DigestValue, idempotency_key: string, author_command_admission_id: string | null, proposal_id: string, proposal_revision_id: string, expected_target_revisions: Array<string>, prior_authoritative_revision_ids: Array<string>, resulting_authoritative_revision_ids: Array<string>, authoritative_commit_ids: Array<string>, result: WithdrawalReceiptResult, created_at: string, };
+export type WithdrawalReceipt = { receipt_id: string, project_scope: ProjectScope, command_digest: DigestValue, idempotency_key: string, author_command_admission_id: string, proposal_id: string, proposal_revision_id: string, expected_target_revisions: Array<string>, prior_authoritative_revision_ids: Array<string>, resulting_authoritative_revision_ids: Array<string>, authoritative_commit_ids: Array<string>, result: WithdrawalReceiptResult, created_at: string, };
 
 export type WithdrawProposalRefusalReason = "wrong_scope" | "wrong_admission" | "stale_proposal_revision";
 
 export type WithdrawProposalConflictReason = "changed_head";
 
-export type WithdrawProposalNoEffectReason = "unsupported_cause" | "terminal_supersession" | "closure_not_open";
+export type WithdrawProposalNoEffectReason = "terminal_supersession" | "closure_not_open";
 
-export type WithdrawProposalEffect = { "kind": "resolved", author_action_sequence: string | null, undo_disposition: AuthorUndoDisposition | null, preserved_generation: string, preserved_validation: string, prior_closure: string, resulting_closure: string, withdrawal_reason: ProposalWithdrawalReason, closure_event_refs: Array<string>, } | { "kind": "conflicted", reason: WithdrawProposalConflictReason, } | { "kind": "refused", reason: WithdrawProposalRefusalReason, } | { "kind": "no_effect", reason: WithdrawProposalNoEffectReason, };
+export type WithdrawProposalEffect = { "kind": "resolved", author_action_sequence: string, undo_disposition: AuthorUndoDisposition, preserved_generation: string, preserved_validation: string, prior_closure: string, resulting_closure: string, withdrawal_reason: AuthorWithdrawalReason, closure_event_refs: Array<string>, } | { "kind": "conflicted", reason: WithdrawProposalConflictReason, } | { "kind": "refused", reason: WithdrawProposalRefusalReason, } | { "kind": "no_effect", reason: WithdrawProposalNoEffectReason, };
 
-export type WithdrawProposalResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string | null, receipt: WithdrawalReceipt, project: ControlledProject, effect: WithdrawProposalEffect, };
+export type WithdrawProposalResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: WithdrawalReceipt, project: ControlledProject, effect: WithdrawProposalEffect, };
 
 export type UndoLatestAuthorActionInput = { expected_author_undo_frontier_sequence: string, expected_authoritative_revision_id?: string, editor_session_id?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
@@ -587,10 +579,6 @@ export type SourceGapInspect = { source_gap_id: string, tool_call_id: string, lo
 
 export type UnknownResearchCallInspect = { tool_call_id: string, decision_id: string, call: ToolCallInspect, late_result: boolean, };
 
-export type ListResearchSourcesResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, run_id: string, snapshots: Array<SourceSnapshotInspect>, gaps: Array<SourceGapInspect>, unknown_calls: Array<UnknownResearchCallInspect>, };
-
-export type GetResearchSourceResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, snapshot: SourceSnapshotInspect, text: string, };
-
 export type ResearchArtifactLineage = { run_id: string, decision_position: string, operation_requirement_id: string, model_attempt_id: string, decision_id: string, tool_call_ids: Array<string>, };
 
 export type ResearchClaimInspect = { text: string, citations: Array<number>, };
@@ -758,8 +746,6 @@ export declare const RELEASE_1_OPERATIONS: {
   readonly pauseAgentRun: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/agent-runs/{run_id}/pause"; readonly requestSchema: "storyos.command.pause-agent-run.request.v1" };
   readonly cancelAgentRun: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/agent-runs/{run_id}/cancel"; readonly requestSchema: "storyos.command.cancel-agent-run.request.v1" };
   readonly listSkills: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/skills"; readonly requestSchema: "storyos.query.skills.request.v1" };
-  readonly listResearchSources: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/agent-runs/{run_id}/research-sources"; readonly requestSchema: "storyos.query.research-sources.request.v1" };
-  readonly getResearchSource: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/research-sources/{source_snapshot_id}"; readonly requestSchema: "storyos.query.research-source.request.v1" };
   readonly getResearchArtifact: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/research-artifacts/{research_artifact_id}"; readonly requestSchema: "storyos.query.research-artifact.request.v1" };
   readonly exportProjectArchive: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/exports"; readonly requestSchema: "storyos.command.export-project-archive.request.v1" };
   readonly exportHumanReadableManuscript: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/exports"; readonly requestSchema: "storyos.command.export-human-readable-manuscript.request.v1" };
@@ -832,7 +818,7 @@ export declare function acceptProposal(options: StoryOSQueryOptions & { projectI
 export declare function digestRejectProposalOperations(request: RejectProposalOperationsRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function rejectProposalOperations(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: RejectProposalOperationsRequest; idempotencyKey: string; antiForgery: string }): Promise<RejectProposalOperationsResponse>;
 export declare function digestWithdrawProposal(request: WithdrawProposalRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
-export declare function withdrawProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: WithdrawProposalRequest; idempotencyKey: string; antiForgery?: string }): Promise<WithdrawProposalResponse>;
+export declare function withdrawProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string; request: WithdrawProposalRequest; idempotencyKey: string; antiForgery: string }): Promise<WithdrawProposalResponse>;
 export declare function digestUndoLatestAuthorAction(request: UndoLatestAuthorActionRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function undoLatestAuthorAction(options: StoryOSQueryOptions & { projectId: string; request: UndoLatestAuthorActionRequest; idempotencyKey: string; antiForgery?: string }): Promise<UndoLatestAuthorActionResponse>;
 export declare function digestCreateAgentRun(request: CreateAgentRunRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
@@ -849,8 +835,6 @@ export declare function pauseAgentRun(options: StoryOSQueryOptions & { projectId
 export declare function digestCancelAgentRun(request: CancelAgentRunRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function cancelAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; request: CancelAgentRunRequest; idempotencyKey: string; antiForgery: string }): Promise<CancelAgentRunResponse>;
 export declare function listSkills(options: StoryOSQueryOptions & { projectId: string }): Promise<ListSkillsResponse>;
-export declare function listResearchSources(options: StoryOSQueryOptions & { projectId: string; runId: string }): Promise<ListResearchSourcesResponse>;
-export declare function getResearchSource(options: StoryOSQueryOptions & { projectId: string; sourceSnapshotId: string }): Promise<GetResearchSourceResponse>;
 export declare function getResearchArtifact(options: StoryOSQueryOptions & { projectId: string; researchArtifactId: string }): Promise<GetResearchArtifactResponse>;
 export declare function digestExportProjectArchive(request: ExportProjectArchiveRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function exportProjectArchive(options: StoryOSQueryOptions & { projectId: string; request: ExportProjectArchiveRequest; idempotencyKey: string; antiForgery: string }): Promise<ExportProjectArchiveResponse>;

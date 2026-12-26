@@ -4,7 +4,7 @@ use storyos_application::{
     WithdrawProposalSettlement, WithdrawalNote,
 };
 use storyos_contracts::CommandKind;
-use storyos_core::{WithdrawProposal as CoreWithdraw, WithdrawalCause, withdraw_proposal};
+use storyos_core::{WithdrawProposal as CoreWithdraw, withdraw_proposal};
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
@@ -111,9 +111,7 @@ impl ProjectCommand for WithdrawProposalInput {
         let closure = row.get::<_, String>(/*idx*/ 3);
         let outcome = withdraw_proposal(&CoreWithdraw {
             scope_matches: true,
-            cause: WithdrawalCause::Author,
             admission_valid: true,
-            producer_matches: false,
             proposal_revision_current: row.get::<_, String>(/*idx*/ 0) == self.proposal_revision_id,
             closure_open: closure == "open",
             terminal_supersession: closure == "superseded",

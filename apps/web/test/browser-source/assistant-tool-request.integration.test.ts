@@ -2,10 +2,9 @@ import { act, createElement } from "react";
 import { expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, UNKNOWN_CALL, jsonResponse } from "./scenario.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000000c81";
 const DECISION = "018f0000-0000-7001-8000-000000000c85";
@@ -20,10 +19,9 @@ it("shows one line for each research call of a function request, an earlier call
   const fetchImpl: typeof fetch = async (input) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    const [earlier] = sourcesFixture.unknown_calls;
-    const unknown = (tail: string, call: object) => ({ ...earlier!, decision_id: DECISION,
+    const unknown = (tail: string, call: object) => ({ ...UNKNOWN_CALL, decision_id: DECISION,
       tool_call_id: `018f0000-0000-7001-8000-000000000${tail}`, call });
-    const unknown_calls = [earlier, unknown("c86", { kind: "search", query: "port records", outcome: "unknown" }),
+    const unknown_calls = [UNKNOWN_CALL, unknown("c86", { kind: "search", query: "port records", outcome: "unknown" }),
       unknown("c87", { kind: "page_read", urls: ["https://e.org/log"], outcome: "unknown" })];
     if (path.endsWith(`/agent-runs/${RUN}`)) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",

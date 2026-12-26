@@ -940,7 +940,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "One Tool Use. `tool_call_id` is the ToolCall that the research source read of the Run also\ngives for each source of that call.",
+          "description": "One Tool Use. `tool_call_id` is its ToolCall.",
           "properties": {
             "kind": {
               "const": "tool_use",

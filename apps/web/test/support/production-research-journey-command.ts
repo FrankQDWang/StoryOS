@@ -5,7 +5,7 @@ import type { BrowserContext, Page } from "playwright";
 import { expect } from "playwright/test";
 
 import {
-  getAgentRun, getChapter, getResearchArtifact, listResearchSources,
+  getAgentRun, getChapter, getResearchArtifact,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { USER_A, drainLeftoverWork, prepare, settleOnce } from "./acceptance.ts";
@@ -35,6 +35,16 @@ async function pointAtFakes(projectId: string, model: string, mcp: string) {
      WHERE project_id = '${projectId}'::uuid AND endpoint IS NOT NULL;
     UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
      WHERE project_id = '${projectId}'::uuid`);
+}
+
+/** The stored Source Snapshots and Source Gaps of the Run. */
+async function storedSources(runId: string): Promise<{ snapshots: unknown[]; gaps: unknown[] }> {
+  return JSON.parse(await queryStoryOSPostgres(`SELECT json_build_object(
+    'snapshots', (SELECT coalesce(json_agg(to_json(snapshot) ORDER BY source_snapshot_id), '[]')
+                    FROM storyos.source_snapshots AS snapshot WHERE run_id = '${runId}'::uuid),
+    'gaps', (SELECT coalesce(json_agg(to_json(gap) ORDER BY source_gap_id), '[]')
+               FROM storyos.source_gaps AS gap WHERE run_id = '${runId}'::uuid))`)) as
+    { snapshots: unknown[]; gaps: unknown[] };
 }
 
 /** Sends one author message through the panel composer and returns the admitted Run. */
@@ -145,8 +155,10 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     };
     const artifactRead = { ...options, researchArtifactId: research.decision.research_artifact_id };
     // Each read has its own correlation identity, so the comparison leaves it out.
-    const keptRecords = async () => [await getResearchArtifact(artifactRead), await listResearchSources({ ...options, runId: researchRun })]
-      .map(({ correlation_id: _, ...read }) => read);
+    const keptRecords = async () => {
+      const { correlation_id: _, ...artifact } = await getResearchArtifact(artifactRead);
+      return { artifact, sources: await storedSources(researchRun) };
+    };
     const kept = await keptRecords();
 
     // The author asks for a prose Proposal in the same Conversation, and rejects it.
@@ -210,9 +222,8 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     assert.equal(cancelled.status, "cancelled");
     assert.deepEqual(cancelled.decision.kind === "tool_request" ? cancelled.decision.calls : cancelled.decision,
       [{ kind: "search", query: HELD_QUERY, outcome: "unknown" }]);
-    const unknownSources = await listResearchSources({ ...options, runId: cancelRun });
-    assert.deepEqual({ snapshots: unknownSources.snapshots, gaps: unknownSources.gaps,
-      unknown: unknownSources.unknown_calls.map(({ call, late_result }) => ({ call, late_result })) },
+    assert.deepEqual({ ...await storedSources(cancelRun),
+      unknown: cancelled.unknown_calls?.map(({ call, late_result }) => ({ call, late_result })) },
     { snapshots: [], gaps: [], unknown: [{ call: { kind: "search", query: HELD_QUERY, outcome: "unknown" }, late_result: false }] });
     // The fence of the cancel settled the ToolCall, and no late answer reached the store.
     assert.equal(await queryStoryOSPostgres(`SELECT state || ':' || (attempt->'fence'->>'cause') || ':'

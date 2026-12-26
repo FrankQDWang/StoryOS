@@ -205,7 +205,7 @@ impl Writer {
 /// and the Undo had 29.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_save_waits_13_times_and_its_author_undo_15_times_on_a_warm_connection() {
+async fn a_save_and_its_author_undo_wait_13_times_each_on_a_warm_connection() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let writer = Writer::with_two_chapters(/*base*/ 0x1890).await;
     // The first save and the first Undo prepare each statement on the connection.
@@ -229,7 +229,7 @@ async fn a_save_waits_13_times_and_its_author_undo_15_times_on_a_warm_connection
         })
         .await;
 
-    assert_eq!([saved, undone], [(40, 13), (34, 15)]);
+    assert_eq!([saved, undone], [(40, 13), (32, 13)]);
 }
 
 /// A save with no Command Challenge request has the 13 waits of the save and the waits of the issue.

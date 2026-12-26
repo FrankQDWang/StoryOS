@@ -4,7 +4,6 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import { PIN_TOP } from "../../src/question-pin.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
@@ -25,7 +24,6 @@ const ROUTES = {
   skills: `GET ${project}/skills`,
   run: `GET ${project}/agent-runs/${RUN}`,
   watch: `GET ${project}/agent-runs/${RUN}/watch`,
-  sources: `GET ${project}/agent-runs/${RUN}/research-sources`,
   challenge: `POST ${project}/anti-forgery-challenges`,
   steer: `POST ${project}/agent-runs/${RUN}/steering-inputs`,
 };
@@ -74,8 +72,6 @@ async function openPanel(kept: string | undefined) {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (route === ROUTES.assistance) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === ROUTES.skills) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (route === ROUTES.sources) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: RUN,
-      snapshots: [], gaps: [], unknown_calls: [] });
     if (route === ROUTES.run) {
       runReads += 1;
       return jsonResponse(claimedRun());

@@ -842,7 +842,6 @@ ProposalRejectionReason =
 
 ProposalWithdrawalReason =
   AuthorWithdrew { note: BoundedAuthorNote }
-  | CurrentProducerWithdrew
 ```
 
 | Command discriminant | Required protocol-digest-covered semantic payload |
@@ -851,17 +850,8 @@ ProposalWithdrawalReason =
 | `WithdrawProposal` | `proposal_id`, `source_current_proposal_revision_id`, `expected_closure: open`, complete `expected_target_revisions`, `withdrawal_reason: ProposalWithdrawalReason` |
 | `SupersedeProposal` | `proposal_id`, `source_current_proposal_revision_id`, `expected_closure: open \| withdrawn`, `replacing_proposal_id`, `replacing_proposal_revision_id`, `expected_replacing_proposal_head`, complete `expected_target_revisions` |
 
-All commands except `WithdrawProposal` require
+Each of these commands requires
 `AuthorCommandAdmission { action_class: explicit_editor_command }`.
-`WithdrawProposal` permits either that author cause or the producer of the
-Proposal: the exact AgentRun and Decision that the Proposal records as its
-source. `CurrentProducerWithdrew` is required for the latter and forbidden for
-the author cause. A Proposal Revision records no producer. Thus an author
-candidate edit does not change which producer can withdraw the Proposal.
-
-For a Withdrawal, the names `CurrentProducerWithdrew`, `CurrentProducerOwned`,
-and current-producer `WithdrawProposal` keep the words "current producer". In
-these names, the current producer is the producer of the Proposal.
 
 Each first domain attempt produces one `DomainReceipt`, except a generation
 batch and a validation attempt (section 7.7). Pre-domain schema,
@@ -908,9 +898,6 @@ ProposalDecisionResult =
           note: BoundedAuthorNote
           action: AuthorForwardAllocation
         }
-        | CurrentProducerWithdrew {
-            action: CurrentProducerOwned
-          }
       closure_event_ref
     }
   | ProposalSuperseded {
@@ -945,8 +932,7 @@ the enclosing Receipt also binds the command payload and prior/resulting Heads.
 | Command | Applied result variant | Authoritative Commit | Author Action |
 | --- | --- | ---: | ---: |
 | `RejectProposalOperations` | `ProposalOperationsResolved` with selected Operations `rejected` and exact rejection events | 0 | 1 Forward |
-| author `WithdrawProposal` | `ProposalClosureChanged` to `withdrawn`; Operation resolution unchanged | 0 | 1 Forward |
-| current-producer `WithdrawProposal` | same `ProposalClosureChanged` with `CurrentProducerOwned` | 0 | 0 |
+| `WithdrawProposal` | `ProposalClosureChanged` to `withdrawn`; Operation resolution unchanged | 0 | 1 Forward |
 | `SupersedeProposal` | `ProposalSuperseded`, closure terminal `superseded` | 0 | 1 Forward |
 
 Rejection never means withdrawal. Supersession never rewrites Operation
@@ -1096,7 +1082,6 @@ empty. The closed allocation matrix is:
 | `ApplyAuthorEdit.Conflicted` | `DomainReceipt` | 0 | 0 | 0 | exactly 1 `ProposalConflict` only when an exact Proposal Revision is the affected surface; otherwise 0 |
 | `ApplyAuthorEdit.NoEffect` | `DomainReceipt` | 0 | 0 | 0 | 0 |
 | applied author Proposal decision | `DomainReceipt` | 0 | exactly 1 Forward | 0 | only the condition explicitly named by its closed result variant |
-| applied producer withdrawal | `DomainReceipt` | 0 | 0 | 0 | only the condition explicitly named by its closed result variant |
 | refused, conflicted, or no-effect Proposal decision | `DomainReceipt` | 0 | 0 | 0 | conflict condition only when returned |
 | applied generation batch | `ValidationReceipt` | 0 | 0 | 0 | 0 |
 | validation attempt | `ValidationReceipt` | 0 | 0 | 0 | `ProposalConflict` exactly when result is `conflicted` |
@@ -1234,11 +1219,10 @@ withdrawn Revision is one of them.
 
 The Compensation appends its Revision to the current head.
 
-Author Undo keeps a Withdrawal by the producer of the Proposal
-([ADR 0069](../adr/0069-keep-a-producer-withdrawal-through-author-undo.md)).
-When the current head is `withdrawn`, the Compensation of a candidate edit
-keeps the closure `withdrawn`. It restores the content as before. The
-Compensation of an author Withdrawal writes the closure `open` (ADR 0098).
+The Compensation of a candidate edit keeps the closure of the current head
+([ADR 0139](../adr/0139-close-the-open-changes-of-a-replaced-answer-at-the-admission-of-its-version.md)).
+It restores the content. The Compensation of an author Withdrawal writes the
+closure `open` (ADR 0098).
 
 ### 10.2 UndoAcceptance
 

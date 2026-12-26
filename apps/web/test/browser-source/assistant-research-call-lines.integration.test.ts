@@ -116,12 +116,10 @@ async function openTurns(row: number, state: State, historyQuery = QUERY) {
     ? "[data-assistant-current-run]" : `[data-assistant-history-run="${runId}"]`);
   const copies = (element: Element | null) => SENTENCES
     .map((sentence) => (element?.textContent ?? "").split(sentence).length - 1);
-  /** The requests for the research sources of a Run. The page sends none. */
-  const reads = () => workspace.server.requests.filter((name) => name.endsWith("/research-sources"));
   /** The text of each line of the list of the unknown calls of `element`. */
   const unknownLines = (element: Element | null) =>
     [...element?.querySelectorAll("[data-assistant-unknown-calls] li") ?? []].map((line) => line.textContent);
-  return { workspace, runs, turn, copies, reads, artifactAnswers, unknownLines };
+  return { workspace, runs, turn, copies, artifactAnswers, unknownLines };
 }
 
 // [unknown search, unknown page read, failed call, Proposal] of the current turn and of the history turn. No read
@@ -182,8 +180,8 @@ it.each(ROWS.map((row, at) => ({ ...row, at })))("shows each research call with 
         if (button != null) await userEvent.click(button);
       }
 
-      expect({ ...shown(), copies, reads: page.reads(), unexpected: page.workspace.server.unexpected }).toEqual({ ...expected,
-        reads: [], copies: copied === undefined ? [] : [copied, copied], unexpected: [] });
+      expect({ ...shown(), copies, unexpected: page.workspace.server.unexpected }).toEqual({ ...expected,
+        copies: copied === undefined ? [] : [copied, copied], unexpected: [] });
     } finally {
       write.mockRestore();
     }
@@ -234,8 +232,8 @@ it("shows each research call with no result one time in the last turn of a new b
     .toEqual([SENTENCES.slice(0, 2), lines]);
   await userEvent.click(page.turn(history)!.querySelector('button[aria-label="从这里分出新对话"]')!);
 
-  await expect.poll(() => ({ history: page.turn(history), reads: page.reads(),
+  await expect.poll(() => ({ history: page.turn(history),
     last: page.unknownLines(page.workspace.root.querySelector("[data-assistant-current-run]")) }))
-    .toEqual({ history: null, reads: [], last: lines });
+    .toEqual({ history: null, last: lines });
   expect(page.workspace.server.unexpected).toEqual([]);
 });

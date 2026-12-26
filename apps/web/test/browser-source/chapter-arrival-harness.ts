@@ -9,7 +9,6 @@ import createRunFixture from "../../../../generated/golden-wire/storyos-public-r
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import createVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-volume.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
@@ -228,8 +227,6 @@ export function arrivalServer() {
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     /** More routes of a test, as the settings card needs. */
     routes: new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>(),
-    /** The fields of the research sources of `run`, in the form of its golden wire file; else the read finds none. */
-    sources: undefined as object | undefined,
     /** The requests that get no answer, also not later: the Server can drop the work of a request that the page ended. */
     silent: undefined as ((name: string) => boolean) | undefined,
     hold(name: string) { holding.add(name); },
@@ -802,11 +799,6 @@ export function arrivalServer() {
     }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/watch`) {
       return server.watch.answer(init);
-    }
-    if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/research-sources`) {
-      return server.sources === undefined
-        ? jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404)
-        : jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: server.run.run_id, ...server.sources });
     }
     // A failed read goes again, so with no `assistance` the Server answers that the assistant is unavailable.
     if (name === `GET ${P}/assistance` && !server.routes.has(name)) {

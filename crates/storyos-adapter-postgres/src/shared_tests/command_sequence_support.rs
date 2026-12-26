@@ -78,7 +78,7 @@ pub(crate) fn applied<A: Clone + Debug, N: Debug, C: Debug, R: Debug>(
             StructureAuthorityEvidence::Settled(authority) => {
                 (applied.effect.clone(), authority.clone())
             }
-            StructureAuthorityEvidence::BeforeAuthorityHistoryFloor => {
+            StructureAuthorityEvidence::Absent => {
                 panic!("an applied structure command must write Structural Authority Settlement")
             }
         },

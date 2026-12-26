@@ -11,7 +11,7 @@ use crate::release1_accept_proposal::{
     AcceptProposalInvalidReason, AcceptProposalRefusalReason, AcceptProposalRequest,
     AcceptProposalResponse, AcceptanceReceipt, AcceptanceReceiptResult, AcceptanceTargetResolution,
 };
-use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
+use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_reject_proposal_operations::{
     AuthorUndoDisposition, BoundedAuthorNote, ProposalRejectionReason, REJECT_PROPOSAL_OPERATIONS,
     RejectProposalOperationsConflictReason, RejectProposalOperationsEffect,
@@ -19,15 +19,12 @@ use crate::release1_reject_proposal_operations::{
     RejectProposalOperationsRequest, RejectProposalOperationsResponse, RejectionReceipt,
     RejectionReceiptResult,
 };
-use crate::release1_route_catalog::{
-    AuthorCause, Binding, CauseProfiles, CurrentProducerCause, OperationCatalog, Owner,
-};
+use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 use crate::release1_withdraw_proposal::{
-    AgentRunDecisionKind, AgentRunDecisionProducer, AuthorWithdrawalReason,
-    CurrentProducerWithdrawalReason, ProposalWithdrawalReason, WITHDRAW_PROPOSAL,
-    WithdrawProposalConflictReason, WithdrawProposalEffect, WithdrawProposalInput,
-    WithdrawProposalNoEffectReason, WithdrawProposalRefusalReason, WithdrawProposalRequest,
-    WithdrawProposalResponse, WithdrawalReceipt, WithdrawalReceiptResult,
+    AuthorWithdrawalReason, WITHDRAW_PROPOSAL, WithdrawProposalConflictReason,
+    WithdrawProposalEffect, WithdrawProposalInput, WithdrawProposalNoEffectReason,
+    WithdrawProposalRefusalReason, WithdrawProposalRequest, WithdrawProposalResponse,
+    WithdrawalReceipt, WithdrawalReceiptResult,
 };
 
 pub(super) const ACCEPT_PROPOSAL_ROW: OperationRow = OperationRow {
@@ -250,15 +247,10 @@ pub(super) const WITHDRAW_PROPOSAL_ROW: OperationRow = OperationRow {
             "proposal_scope_join",
             "current_open_proposal_revision",
             "expected_target_revisions",
-            "author_or_exact_current_producer_cause",
+            "explicit_editor_control",
         ],
-        OperationCatalog::conditional_by_cause(
-            "proposal:withdraw",
-            Owner::Core,
-            &WITHDRAW_PROPOSAL_CAUSES,
-        ),
-    )
-    .client(ClientOverride::OptionalAntiForgery),
+        OperationCatalog::new("proposal:withdraw", Owner::Core, Binding::EDITOR_COMMAND),
+    ),
     summary: "Withdraw an open Proposal",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -276,11 +268,7 @@ pub(super) const WITHDRAW_PROPOSAL_ROW: OperationRow = OperationRow {
         ),
     ),
     typescript: &[
-        AgentRunDecisionKind::decl,
-        AgentRunDecisionProducer::decl,
         AuthorWithdrawalReason::decl,
-        CurrentProducerWithdrawalReason::decl,
-        ProposalWithdrawalReason::decl,
         WithdrawProposalInput::decl,
         WithdrawProposalRequest::decl,
         WithdrawalReceiptResult::decl,
@@ -347,22 +335,6 @@ pub(super) const WITHDRAW_PROPOSAL_ROW: OperationRow = OperationRow {
 };
 
 const ACCEPT_PROPOSAL_NOTES: &str = "Acceptance is the explicit author command; it never automatically replans or replaces validation.";
-
-const WITHDRAW_PROPOSAL_CAUSES: CauseProfiles = CauseProfiles {
-    author: AuthorCause {
-        semantic_payload: "withdrawal_reason: AuthorWithdrew",
-        request_schema: "storyos.command.withdraw-proposal.author-cause.request.v1",
-        response_schema: "storyos.command.withdraw-proposal.author-cause.response.v1",
-    },
-    current_producer: CurrentProducerCause {
-        semantic_cause: "Exact producer of the Proposal: its source AgentRun and Decision",
-        semantic_payload: "withdrawal_reason: CurrentProducerWithdrew",
-        cause_binding: "exact_proposal_producer",
-        request_schema: "storyos.command.withdraw-proposal.current-producer-cause.request.v1",
-        response_schema: "storyos.command.withdraw-proposal.current-producer-cause.response.v1",
-        recovery_rule: "The request binds the exact producer of the Proposal, its source AgentRun and Decision, and never fabricates an Editor Session, writer generation, or AuthorCommandAdmission.",
-    },
-};
 
 const ACCEPT_PROPOSAL_REQUEST: &[Patch] = &[
     Patch(
@@ -434,21 +406,14 @@ const WITHDRAW_PROPOSAL_REQUEST: &[Patch] = &[
     Patch(
         UUID,
         &[
-            "/$defs/AgentRunDecisionProducer/properties/decision_id",
-            "/$defs/AgentRunDecisionProducer/properties/run_id",
             "/$defs/WithdrawProposalInput/oneOf/0/properties/correlation_id",
             "/$defs/WithdrawProposalInput/oneOf/0/properties/editor_session_id",
             "/$defs/WithdrawProposalInput/oneOf/0/properties/proposal_revision_id",
-            "/$defs/WithdrawProposalInput/oneOf/1/properties/correlation_id",
-            "/$defs/WithdrawProposalInput/oneOf/1/properties/proposal_revision_id",
         ],
     ),
     Patch(
         Edit::Const("open"),
-        &[
-            "/$defs/WithdrawProposalInput/oneOf/0/properties/expected_closure",
-            "/$defs/WithdrawProposalInput/oneOf/1/properties/expected_closure",
-        ],
+        &["/$defs/WithdrawProposalInput/oneOf/0/properties/expected_closure"],
     ),
     Patch(SCHEMA_ID, &["/properties/command_schema"]),
 ];

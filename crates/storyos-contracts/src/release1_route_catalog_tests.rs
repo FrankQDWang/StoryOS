@@ -28,16 +28,6 @@ pub(super) fn assert_unique<'a>(label: &str, values: impl IntoIterator<Item = &'
     assert_eq!(duplicates, Vec::<&str>::new(), "duplicate {label}");
 }
 
-/// Each settlement of one operation: the operation itself and each of its cause profiles.
-fn settlements(operation: &Value) -> impl Iterator<Item = &Value> {
-    std::iter::once(operation).chain(
-        operation["cause_profiles"]
-            .as_object()
-            .into_iter()
-            .flat_map(|causes| causes.values()),
-    )
-}
-
 #[test]
 fn catalog_ids_routes_schemas_and_fixtures_are_unique() {
     let catalog = catalog();
@@ -75,14 +65,10 @@ fn catalog_ids_routes_schemas_and_fixtures_are_unique() {
         );
     }
     let operation_schemas = operations.iter().flat_map(|operation| {
-        let causes = settlements(operation)
-            .skip(1)
-            .flat_map(|cause| [&cause["request_schema"], &cause["response_schema"]]);
         let response = (operation["kind"] != "watch").then_some(&operation["schemas"]["response"]);
         [&operation["schemas"]["request"]]
             .into_iter()
             .chain(response)
-            .chain(causes)
     });
     assert_unique(
         "schema ID",
@@ -115,8 +101,7 @@ fn accepted_commands_name_their_own_registered_get_settlement_query() {
             | Settlement::Challenge
             | Settlement::Stream
             | Settlement::Committed
-            | Settlement::CommittedOrReconfirmation
-            | Settlement::ConditionalByCause => None,
+            | Settlement::CommittedOrReconfirmation => None,
         })
         .collect::<Vec<_>>();
     assert!(!settlement_queries.is_empty());
@@ -134,22 +119,15 @@ fn accepted_commands_name_their_own_registered_get_settlement_query() {
 }
 
 #[test]
-fn commands_follow_their_cause_settlement_and_activity_rules() {
+fn commands_follow_their_settlement_and_activity_rules() {
     let catalog = catalog();
     for operation in array(&catalog["operations"]) {
         let id = text(&operation["operation_id"]);
-        assert_eq!(
-            operation["action_class"] == "conditional_by_cause",
-            operation.get("cause_profiles").is_some(),
-            "{id}: only a conditional command has cause profiles"
-        );
-        for settlement in settlements(operation) {
-            if matches!(
-                text(&settlement["action_class"]),
-                "direct_editor_action" | "explicit_editor_command"
-            ) {
-                assert_eq!(settlement["settlement"]["mode"], "sync", "{id}");
-            }
+        if matches!(
+            text(&operation["action_class"]),
+            "direct_editor_action" | "explicit_editor_command"
+        ) {
+            assert_eq!(operation["settlement"]["mode"], "sync", "{id}");
         }
         if operation["kind"] != "command" {
             assert_eq!(
@@ -236,15 +214,13 @@ fn error_profiles_use_stable_errors_and_served_statuses() {
     }
     let mut narrower = Vec::new();
     for operation in array(&catalog["operations"]) {
-        for settlement in settlements(operation) {
-            let served = array(&settlement["settlement"]["http_statuses"]);
-            let profile = text(&settlement["error_profile"]);
-            if array(&profiles[profile])
-                .iter()
-                .any(|code| !served.contains(&Value::from(stable_errors[text(code)])))
-            {
-                narrower.push(text(&operation["operation_id"]));
-            }
+        let served = array(&operation["settlement"]["http_statuses"]);
+        let profile = text(&operation["error_profile"]);
+        if array(&profiles[profile])
+            .iter()
+            .any(|code| !served.contains(&Value::from(stable_errors[text(code)])))
+        {
+            narrower.push(text(&operation["operation_id"]));
         }
     }
     assert_eq!(narrower, Vec::<&str>::new());

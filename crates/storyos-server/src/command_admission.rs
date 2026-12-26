@@ -134,10 +134,6 @@ impl ProjectCommandRequest for contracts::WithdrawProposalRequest {
             contracts::WithdrawProposalInput::Author {
                 client_contract_revision,
                 ..
-            }
-            | contracts::WithdrawProposalInput::CurrentProducer {
-                client_contract_revision,
-                ..
             } => client_contract_revision,
         }
     }
@@ -147,20 +143,13 @@ impl ProjectCommandRequest for contracts::WithdrawProposalRequest {
             contracts::WithdrawProposalInput::Author {
                 security_policy_revision,
                 ..
-            }
-            | contracts::WithdrawProposalInput::CurrentProducer {
-                security_policy_revision,
-                ..
             } => security_policy_revision,
         }
     }
 
     fn correlation_id(&self) -> &str {
         match &self.withdraw_proposal_input {
-            contracts::WithdrawProposalInput::Author { correlation_id, .. }
-            | contracts::WithdrawProposalInput::CurrentProducer { correlation_id, .. } => {
-                correlation_id
-            }
+            contracts::WithdrawProposalInput::Author { correlation_id, .. } => correlation_id,
         }
     }
 }
@@ -170,8 +159,6 @@ pub(super) enum AntiForgery {
     Required,
     /// A request with no header gets its Command Challenge from the Server (ADR 0160).
     IssuedWhenAbsent,
-    /// The request consumes no Command Challenge, as the current-producer Withdrawal.
-    Absent,
 }
 
 /// One authenticated project command request and its parsed body.
@@ -271,8 +258,6 @@ enum ChallengeNonce<'a> {
     Sent(&'a str),
     /// The Server issues the Command Challenge in this request (ADR 0160).
     IssuedHere,
-    /// The command consumes no Command Challenge.
-    NotUsed,
 }
 
 /// The idempotency key, the source of the nonce, and the Command Challenge secret of the request.
@@ -287,7 +272,6 @@ fn challenge_headers<'a>(
         AntiForgery::IssuedWhenAbsent => {
             optional_nonce(headers)?.map_or(ChallengeNonce::IssuedHere, ChallengeNonce::Sent)
         }
-        AntiForgery::Absent => ChallengeNonce::NotUsed,
     };
     if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
@@ -428,7 +412,6 @@ pub(super) async fn admit_body<
         ChallengeNonce::IssuedHere => {
             issue_in_the_request(&store, secret, &challenge_binding).await?
         }
-        ChallengeNonce::NotUsed => plain_digest(b""),
     };
     let envelope = ProjectCommandEnvelope {
         project_scope: scope,
