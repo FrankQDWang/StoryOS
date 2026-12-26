@@ -291,10 +291,8 @@ pub use release1_research_artifact::{
     ResearchArtifactLineage, ResearchCitationInspect, ResearchClaimInspect,
 };
 pub use release1_research_source::{
-    GET_RESEARCH_SOURCE_METHOD, GET_RESEARCH_SOURCE_PATH, GET_RESEARCH_SOURCE_RESPONSE_SCHEMA_ID,
-    GetResearchSourceResponse, LIST_RESEARCH_SOURCES_METHOD, LIST_RESEARCH_SOURCES_PATH,
-    LIST_RESEARCH_SOURCES_RESPONSE_SCHEMA_ID, ListResearchSourcesResponse, SourceGapInspect,
-    SourceGapReason, SourceSnapshotInspect, SourceSnapshotKind, UnknownResearchCallInspect,
+    SourceGapInspect, SourceGapReason, SourceSnapshotInspect, SourceSnapshotKind,
+    UnknownResearchCallInspect,
 };
 pub use release1_run_plan::{PlanStepInspect, PlanStepStatusInspect};
 pub use release1_run_timeline::RunTimelineItemInspect;
@@ -341,9 +339,8 @@ pub use release1_update_volume::{
     UpdateVolumeResponse,
 };
 pub use release1_withdraw_proposal::{
-    AgentRunDecisionKind, AgentRunDecisionProducer, AuthorWithdrawalReason,
-    CurrentProducerWithdrawalReason, ProposalWithdrawalReason, WITHDRAW_PROPOSAL_DIGEST_PROFILE,
-    WITHDRAW_PROPOSAL_METHOD, WITHDRAW_PROPOSAL_PATH, WITHDRAW_PROPOSAL_REQUEST_SCHEMA_ID,
+    AuthorWithdrawalReason, WITHDRAW_PROPOSAL_DIGEST_PROFILE, WITHDRAW_PROPOSAL_METHOD,
+    WITHDRAW_PROPOSAL_PATH, WITHDRAW_PROPOSAL_REQUEST_SCHEMA_ID,
     WITHDRAW_PROPOSAL_RESPONSE_SCHEMA_ID, WithdrawProposalConflictReason, WithdrawProposalEffect,
     WithdrawProposalInput, WithdrawProposalNoEffectReason, WithdrawProposalRefusalReason,
     WithdrawProposalRequest, WithdrawProposalResponse, WithdrawalReceipt, WithdrawalReceiptResult,

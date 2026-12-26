@@ -8,7 +8,6 @@ use uuid::Uuid;
 use super::proposal_acceptance_undo_chain::{accept, derivable_proposal, undo_source};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::seed_run;
-use crate::shared_tests::command_sequence_producer_withdrawal_undo::producer_withdraw;
 use crate::shared_tests::command_sequence_proposal_undo_chain::{
     compensated, edit, on, reject, undo_call, undo_latest, withdraw,
 };
@@ -262,16 +261,12 @@ async fn author_undo_takes_a_rejection_back_with_no_card_when_it_cannot_open() {
     for (cause, base) in [
         ("the answer is replaced", 0x0ca0),
         ("another Proposal reserves a Block", 0x0cc0),
-        ("the Proposal is withdrawn", 0x0ce0),
     ] {
         let proposal = derivable_proposal(&store, &admin, base).await;
         let before = latest_forward(&admin, &proposal.scope).await;
         let rejected = reject(&store, &admin, &proposal, &[0, 1], base + 9).await;
         match cause {
             "the answer is replaced" => replace_source_run(&admin, &proposal).await,
-            "the Proposal is withdrawn" => {
-                producer_withdraw(&store, &admin, &proposal, base + 10).await;
-            }
             _ => {
                 run_without_foreign_keys(
                     &admin,

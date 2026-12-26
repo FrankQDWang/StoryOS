@@ -552,7 +552,7 @@ pub use update_volume::{
 };
 pub use withdraw_proposal::{
     WithdrawProposal, WithdrawProposalConflict, WithdrawProposalNoEffect, WithdrawProposalRefusal,
-    WithdrawProposalResult, WithdrawalCause, withdraw_proposal,
+    WithdrawProposalResult, withdraw_proposal,
 };
 pub use write_memory::{
     CurrentMemoryEntry, MEMORY_CHARACTER_TEXT_MAX_CHARS, MEMORY_DESCRIPTION_MAX_CHARS,

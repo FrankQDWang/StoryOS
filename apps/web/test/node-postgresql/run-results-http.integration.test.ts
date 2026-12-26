@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
-import { listMemoryEntries, listResearchSources } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { listMemoryEntries } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { stopStoryOSServer as stopRealServer, queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
 import { PROSE, TestServer, admitRun, createStory, drainLeftoverWork, freshNamespace, id, inspectRun, postRun,
   prepare, runRequest, settleHeld, settleOnce, settleRun, startServer, timelineToolUses, waitFor } from "../support/http-harness.ts";
@@ -55,17 +55,22 @@ test("the Run read gives each result in the order in which the model made them",
     assert.equal(answer.decision_id, proposal.decision_id);
 
     // The web search of the Run Timeline names the ToolCall of each source of the search.
-    const sources = await listResearchSources({ baseUrl: started.baseUrl, projectId: prepared.projectId,
-      runId: created.effect.run_id, fetchImpl: prepared.fetchImpl });
+    const snapshots = JSON.parse(await queryPostgres(`
+      SELECT json_agg(json_build_object('tool_call_id', tool_call_id, 'kind', snapshot.kind, 'locator', snapshot.locator,
+               'title', snapshot.title) ORDER BY call.decision_position, call.call_position, snapshot.entry_position)
+        FROM storyos.source_snapshots AS snapshot
+        JOIN storyos.tool_calls AS call USING (owner_user_id, project_id, tool_call_id)
+       WHERE snapshot.run_id = '${created.effect.run_id}'::uuid`)) as { tool_call_id: string; kind: string;
+      locator: string; title: string | null }[];
     const searches = (run.timeline ?? []).filter((item) => item.kind === "tool_use")
       .filter((item) => item.tool_use.kind === "web_search");
     assert.equal(searches.length, 1);
-    assert.ok(sources.snapshots.length > 0);
-    assert.deepEqual(new Set(sources.snapshots.map((source) => source.tool_call_id)),
+    assert.ok(snapshots.length > 0);
+    assert.deepEqual(new Set(snapshots.map((source) => source.tool_call_id)),
       new Set([searches[0]?.tool_call_id]));
     // The web search gives each search result of its Source Snapshots, in their order, for its chips (#2502).
     const search = searches[0]?.tool_use;
-    assert.deepEqual(search?.kind === "web_search" ? search.sources : undefined, sources.snapshots
+    assert.deepEqual(search?.kind === "web_search" ? search.sources : undefined, snapshots
       .filter((source) => source.kind === "search_result")
       .map((source) => ({ url: source.locator, ...(source.title === null ? {} : { title: source.title }) })));
 

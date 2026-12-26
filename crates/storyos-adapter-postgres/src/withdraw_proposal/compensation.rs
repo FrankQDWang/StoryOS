@@ -17,8 +17,7 @@ use crate::undo_compensation::{
 use crate::undo_frontier::proposal_head_restores;
 use crate::undo_latest_author_action::undo_database_error;
 
-/// Reopens a Proposal that the author withdrew. No command can withdraw a withdrawn Proposal,
-/// so no producer Withdrawal comes after it (ADR 0098).
+/// Reopens a Proposal that the author withdrew (ADR 0098).
 pub(crate) struct AuthorWithdrawalCompensation;
 
 impl CompensationAdapter for AuthorWithdrawalCompensation {

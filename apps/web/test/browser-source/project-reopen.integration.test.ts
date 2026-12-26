@@ -6,7 +6,6 @@ import conversationFixture from "../../../../generated/golden-wire/storyos-publi
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import rejectionFixture from "../../../../generated/golden-wire/storyos-public-release-1/reject-proposal-operations.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import statisticsFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-statistics.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
@@ -113,7 +112,6 @@ const CONVERSATION = "018f0000-0000-7001-8000-000000000891";
 const RUN = "018f0000-0000-7001-8000-000000000892";
 const CONVERSATION_READ = `GET ${P}/conversations/${CONVERSATION}`;
 const RUN_READ = `GET ${P}/agent-runs/${RUN}`;
-const SOURCES_READ = `GET ${P}/agent-runs/${RUN}/research-sources`;
 /** The reads of the Project that an open starts with the Chapter read (#1937). The first open of a page also reads
  * for the assistant panel. */
 const PROJECT_READS = [TREE, STATISTICS];
@@ -339,10 +337,6 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     if (name === CONVERSATION_READ) {
       return jsonResponse({ ...conversationFixture, project_scope: scope, conversation_id: CONVERSATION,
         runs: [{ ...conversationFixture.runs[0], run_id: RUN, chapter_id: CHAPTER }] });
-    }
-    if (name === SOURCES_READ) {
-      return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: RUN, snapshots: [], gaps: [],
-        unknown_calls: [] });
     }
     if (name === RUN_READ) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, conversation_id: CONVERSATION,
@@ -878,7 +872,7 @@ it.each([{ send: "a message" }, { send: "a 重新生成" }])("ends the wait of $
   + "when the reopen shows the Chapter of another tab", async ({ send }) => {
     const again = send === "a 重新生成";
     const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ, chapterRead(CHAPTER_B),
-      openProposalsRead(CHAPTER_B), ...again ? [CONVERSATION_READ, RUN_READ, SOURCES_READ] : []],
+      openProposalsRead(CHAPTER_B), ...again ? [CONVERSATION_READ, RUN_READ] : []],
     commands: [SESSION_CREATE, ACCEPTANCE], proposals: true, switchAfterAcceptance: true, assistant: "available" });
     // The body of each command that starts a Run. The test needs only the Chapter of the send.
     const starts: string[] = [];
@@ -1144,7 +1138,7 @@ it.each([
 ])("keeps the contents list and the assistant panel on the screen through $command", async ({ name, title,
   revision }) => {
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, chapterRead(CHAPTER_B),
-    openProposalsRead(CHAPTER_B), CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    openProposalsRead(CHAPTER_B), CONVERSATION_READ, RUN_READ],
   commands: [SESSION_CREATE, name], proposals: name === ACCEPTANCE || name === REJECTION, acceptance: "applied",
   assistant: "available" });
   // The address opens a Conversation in the assistant panel.
@@ -1275,7 +1269,7 @@ it("keeps the title and the revision of a Project rename that settles while a Pr
   async () => {
     // The link of the Chapter B location switches the Chapter. A switch to the Current Chapter has no effect.
     const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, snapshotRead(SWITCH_SNAPSHOT), PROPOSAL_READ,
-      chapterRead(CHAPTER_B), openProposalsRead(CHAPTER_B), PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+      chapterRead(CHAPTER_B), openProposalsRead(CHAPTER_B), PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ],
     commands: [SESSION_CREATE, SWITCH, PROJECT_RENAME], assistant: "available", proposalResult: true, locationB: true });
     const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
     const link = () => workspace.root.querySelector<HTMLButtonElement>(
@@ -1399,7 +1393,7 @@ it("reads the statistics again when a rename gives the first tree of the new vie
 it("keeps the tree of a rename that the author makes while a Proposal link opens the Chapter", async () => {
   // The link of the Chapter B location switches the Chapter. A switch to the Current Chapter has no effect.
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, snapshotRead(SWITCH_SNAPSHOT), PROPOSAL_READ,
-    chapterRead(CHAPTER_B), openProposalsRead(CHAPTER_B), PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    chapterRead(CHAPTER_B), openProposalsRead(CHAPTER_B), PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ],
   commands: [SESSION_CREATE, SWITCH, RENAME], assistant: "available", proposalResult: true, locationB: true });
   const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
   const link = () => workspace.root.querySelector<HTMLButtonElement>(
@@ -1435,7 +1429,7 @@ it("keeps the tree of a rename that the author makes while a Proposal link opens
 // (#2105). The Chapter read of the navigation waits, so the editor part of the click stays.
 it("reads the list and only the Proposal of a location click, and no other of the three open Proposals", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,
-    CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
+    CONVERSATION_READ, RUN_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
   proposalResult: true, proposals: true, other: true, another: true, runSource: true });
   const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
   const link = () => workspace.root.querySelector<HTMLButtonElement>(
@@ -1466,7 +1460,7 @@ it("ends a jump to a Proposal at a later press of the author, so a later editor 
   async () => {
     const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
       openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
-      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ],
     commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true, proposals: true,
     locationB: true });
     const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
@@ -1524,7 +1518,7 @@ it.each([
   async ({ go, focus, text }) => {
     const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
       openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
-      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ],
     commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true, proposals: true,
     locationB: true });
     const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
@@ -1563,7 +1557,7 @@ it("gives the caret of the candidate to the editor after a real press on its loc
   async () => {
     const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
       openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
-      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ],
     commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true, proposals: true,
     locationB: true });
     const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
@@ -1589,7 +1583,7 @@ it("gives the caret of the candidate to the editor after a real press on its loc
 // #2343: a jump to a Proposal shows the landing mark on its candidate one time.
 it("marks the candidate of a location click one time", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,
-    CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
+    CONVERSATION_READ, RUN_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
   proposalResult: true, proposals: true, other: true, another: true, runSource: true });
   const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
   const link = () => workspace.root.querySelector<HTMLButtonElement>(
@@ -2201,7 +2195,7 @@ it.each([
 ])("keeps the fact of no open suggestion in the copy of Chapter B only with $event (ADR 0105)", async ({ event, fact }) => {
   const decision = event === "a refused decision";
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, CONVERSATION_READ, RUN_READ,
-    SOURCES_READ, chapterRead(CHAPTER_B), openProposalsRead(CHAPTER_B)],
+    chapterRead(CHAPTER_B), openProposalsRead(CHAPTER_B)],
   commands: [SESSION_CREATE, SWITCH, ...(decision ? [ACCEPTANCE] : [])], proposals: decision, acceptance: "refused",
   assistant: "available", proposalResult: event === "a new Proposal of a Run" });
   // The stay timer of the pointer waits until the test runs it. Each other timer is a real timer.
@@ -2614,7 +2608,7 @@ it("navigates at a second location click after the first navigation switched the
   async () => {
     const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
       openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
-      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ],
     commands: [SESSION_CREATE, SWITCH, AUTHOR_EDITS], unavailable: [AUTHOR_EDITS], assistant: "available",
     proposalResult: true, locationB: true });
     // The idle timer of the Author Edit waits, so typed input stays in the Journal until a flush. Each other timer is a

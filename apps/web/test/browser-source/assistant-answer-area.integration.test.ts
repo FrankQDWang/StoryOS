@@ -1,7 +1,6 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import {
   DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE, type ShownRun,
 } from "../../src/assistant-run-outcome.ts";
@@ -9,7 +8,7 @@ import { seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts"
 import { P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
 import { loadWorkspaceStyles } from "./manuscript-editor-harness.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, UNKNOWN_CALL, jsonResponse } from "./scenario.ts";
 
 // ADR 0149: after the end of a Run, only its results show below its folded work (issue 2546). Each row opens the
 // workspace with a stored request of its Run, with an earlier turn of a Run with the same fields when `history` is given.
@@ -45,7 +44,7 @@ const memory = { kind: "memory_write", decision_id: id(0xd03), action: "create",
 const research = (runId: string) => ({ kind: "research_artifact", decision_id: id(0xd05),
   research_artifact_id: artifactOf(runId) });
 // A call of a request before the last one, with no known result.
-const unknown = [{ ...sourcesFixture.unknown_calls[0]!, decision_id: id(0xd06) }];
+const unknown = [{ ...UNKNOWN_CALL, decision_id: id(0xd06) }];
 
 type Row = {
   name: string;
@@ -82,7 +81,7 @@ const ROWS: readonly Row[] = [
   { name: "stopped with no result", run: { status: "waiting", decision: { kind: "absent" } },
     current: [FOLDED, NO_RESULT_SENTENCE], history: [FOLDED, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
   { name: "was cancelled during unknown calls", run: { status: "cancelled", decision: request("unknown", "failed") },
-    unknownCalls: [{ ...sourcesFixture.unknown_calls[0]!, decision_id: id(0xd02) }],
+    unknownCalls: [{ ...UNKNOWN_CALL, decision_id: id(0xd02) }],
     current: [WORK, FAILED_LINE, UNKNOWN_LINE], history: [WORK, FAILED_LINE, UNKNOWN_LINE], text: FAILED_LINE },
   { name: "completed after an unknown call", run: { status: "completed", decision: advisory },
     results: () => [answer], unknownCalls: unknown, current: [WORK, ANSWER, UNKNOWN_LINE],

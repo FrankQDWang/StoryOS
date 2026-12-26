@@ -246,12 +246,7 @@ async fn undo_admission(
         ));
     };
     let expected = editor.expected_authoritative_revision_id.as_str();
-    let session_chapter = crate::undo_frontier::editor_session_chapter(
-        client,
-        &request.project_scope,
-        &editor.editor_session_id,
-    )
-    .await?;
+    let session_chapter;
     let (chapter, expected_revision) = match observed {
         Some(ObservedFrontier::Acceptance(frontier)) => {
             (Some(frontier.chapter_id.as_str()), Some(expected))
@@ -270,6 +265,12 @@ async fn undo_admission(
             (Some(frontier.chapter_id.as_str()), Some(expected))
         }
         Some(ObservedFrontier::Structure(_) | ObservedFrontier::Barrier { .. }) | None => {
+            session_chapter = crate::undo_frontier::editor_session_chapter(
+                client,
+                &request.project_scope,
+                &editor.editor_session_id,
+            )
+            .await?;
             match session_chapter.as_deref() {
                 Some(chapter) if !expected.is_empty() => (Some(chapter), Some(expected)),
                 Some(_) | None => (None, None),

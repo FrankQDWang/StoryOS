@@ -4,8 +4,8 @@ use storyos_adapter_mcp_client::McpExchange;
 use storyos_application::{
     AgentRunReadSelection, AgentRunReadStore, CancelAgentRunInput, CompleteAgentRunError,
     ContractFaultPoint, ConversationSelection, NoContractFaults, PreDispatchRefusal,
-    PreparedRequest, ProjectConversationReader, ProjectScope, ResearchSourceReadStore,
-    ToolCallRequest, ToolDestinationAdapter, complete_agent_run_with_tools,
+    PreparedRequest, ProjectConversationReader, ProjectScope, ToolCallRequest,
+    ToolDestinationAdapter, complete_agent_run_with_tools,
 };
 use storyos_core::{DeploymentDestination, ToolObservation};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -176,7 +176,7 @@ async fn run_counts(admin: &Client, run_id: &str) -> Value {
         .unwrap()
 }
 
-/// The listed research calls with an unknown outcome, with no identifier. Each listed Decision
+/// The research calls with an unknown outcome, with no identifier. Each listed Decision
 /// must be the Decision of the ToolCall row. The Run read and the Conversation read must give the
 /// same calls (ADR 0115).
 async fn unknown_calls(
@@ -185,11 +185,6 @@ async fn unknown_calls(
     scope: &ProjectScope,
     run_id: &str,
 ) -> Value {
-    let sources = store
-        .list_research_sources(scope, run_id)
-        .await
-        .unwrap()
-        .unwrap();
     let run = store
         .read_agent_run(scope, run_id, &AgentRunReadSelection::Current)
         .await
@@ -202,12 +197,9 @@ async fn unknown_calls(
         .unwrap();
     let mut rows = conversation.newest_first.into_iter();
     let row = rows.find(|row| row.run_id == run_id).unwrap();
-    assert_eq!(
-        (run.unknown_calls, row.shown.unknown_calls),
-        (sources.unknown_calls.clone(), sources.unknown_calls.clone())
-    );
+    assert_eq!(run.unknown_calls, row.shown.unknown_calls);
     let mut listed = Vec::new();
-    for call in sources.unknown_calls {
+    for call in run.unknown_calls {
         let decision: String = admin
             .query_one(
                 "SELECT decision_id::text FROM storyos.tool_calls WHERE tool_call_id = $1::text::uuid",

@@ -3,7 +3,6 @@ import { afterEach, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import { PIN_TOP } from "../../src/question-pin.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
@@ -55,15 +54,11 @@ async function openPanel(current: object, { width = 390, message = QUESTION, ear
     history: earlier ? [{ requestId: id("908"), chapterId: CHAPTER, conversationId: agentRunFixture.conversation_id,
       runId: EARLIER, run: earlierRun, message: EARLIER_QUESTION, status: "completed", result: LONG_ANSWER }] : [] });
   const watch = runWatchFake();
-  const sources = (runId: string) => async () => jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: runId,
-    snapshots: [], gaps: [], unknown_calls: [] });
   const routes: Record<string, (init: RequestInit | undefined) => Promise<Response>> = {
     [`GET ${PREFIX}/assistance`]: async () => jsonResponse({ ...assistanceFixture, project_scope: scope }),
     [`GET ${PREFIX}/skills`]: async () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
     [`GET ${PREFIX}/agent-runs/${RUN}`]: async () => jsonResponse(current),
     [`GET ${PREFIX}/agent-runs/${RUN}/watch`]: async (init) => watch.answer(init),
-    [`GET ${PREFIX}/agent-runs/${RUN}/research-sources`]: sources(RUN),
-    [`GET ${PREFIX}/agent-runs/${EARLIER}/research-sources`]: sources(EARLIER),
   };
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {

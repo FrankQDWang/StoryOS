@@ -36,10 +36,6 @@ _Avoid_: Global event bus, per-Run truth stream, internal event log, universal p
 A project-local bounded replay epoch of the Project Activity Stream, published with one authorized replay floor and fresh Snapshot at a compaction or archival boundary. A cursor never crosses generations: a below-floor cursor fails explicitly rather than being translated, guessed, or silently advanced.
 _Avoid_: Infinite cursor migration, guessed offset, stream fork
 
-**Authority History Floor**:
-The Project Scope Activity position after which every successful Manuscript Structure Transition has a complete Authoritative Commit and Author Action. Earlier structural Activity stays immutable and is not rewritten into those records.
-_Avoid_: Replay Floor, Replay Generation, invented backfill, Barrier as history rewrite
-
 **Activity Stream Resync**:
 The authorized recovery from an expired Project Activity cursor that loads a fresh canonical Snapshot and resumes strictly after its recorded Activity position. It exposes the replay-generation boundary and never treats a cursor-too-old failure as an empty stream, a successful replay, or permission to skip historical facts.
 _Avoid_: Cursor translation, silent reset, empty history

@@ -1,27 +1,16 @@
 use super::{
     TransitionOutcome, WithdrawProposal, WithdrawProposalConflict, WithdrawProposalNoEffect,
-    WithdrawProposalRefusal, WithdrawalCause, withdraw_proposal,
+    WithdrawProposalRefusal, withdraw_proposal,
 };
 
 fn author_withdraw() -> WithdrawProposal {
     WithdrawProposal {
         scope_matches: true,
-        cause: WithdrawalCause::Author,
         admission_valid: true,
-        producer_matches: false,
         proposal_revision_current: true,
         closure_open: true,
         terminal_supersession: false,
         expected_target_matches_head: true,
-    }
-}
-
-fn producer_withdraw() -> WithdrawProposal {
-    WithdrawProposal {
-        cause: WithdrawalCause::CurrentProducer,
-        admission_valid: false,
-        producer_matches: true,
-        ..author_withdraw()
     }
 }
 
@@ -34,21 +23,7 @@ fn an_author_withdrawal_of_an_open_current_revision_applies() {
 }
 
 #[test]
-fn a_matching_current_producer_withdrawal_applies() {
-    assert_eq!(
-        withdraw_proposal(&producer_withdraw()),
-        TransitionOutcome::Applied(())
-    );
-}
-
-#[test]
-fn unsupported_cause_and_terminal_supersession_have_no_effect() {
-    let mut unmatched = producer_withdraw();
-    unmatched.producer_matches = false;
-    assert_eq!(
-        withdraw_proposal(&unmatched),
-        TransitionOutcome::NoEffect(WithdrawProposalNoEffect::UnsupportedCause)
-    );
+fn a_terminal_supersession_and_a_closed_proposal_have_no_effect() {
     let mut superseded = author_withdraw();
     superseded.terminal_supersession = true;
     superseded.closure_open = false;

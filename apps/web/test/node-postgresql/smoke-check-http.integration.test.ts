@@ -124,15 +124,15 @@ async function buildReadFixture() {
     projectId: story.projectId, runId: proposal.source.run_id, fetchImpl: story.fetchImpl });
   return { story, proposal, edit, session, snapshotId: tree.snapshot.snapshot_id, conversationId, subrunId,
     archiveId: archive.response.effect.export_id, readableId: readable.response.effect.export_id,
-    ...await researchSource(proposal.source.run_id) };
+    researchArtifactId: await researchArtifact(proposal.source.run_id) };
 }
 
 /** One Source Snapshot of a refused ToolCall of the Run, and one Research Artifact that cites it. The ToolCall takes the
  * next position after the Host Tool calls of the Attempt. This file has no
  * research Tool server, so the rows write the records that a settled research ToolCall and a synthesis write; the
  * store tests prove the capture and the synthesis. */
-async function researchSource(runId: string): Promise<{ sourceSnapshotId: string; researchArtifactId: string }> {
-  const [sourceSnapshotId = "", researchArtifactId = ""] = (await queryStoryOSPostgres(`
+async function researchArtifact(runId: string): Promise<string> {
+  return await queryStoryOSPostgres(`
     WITH attempt AS (
       SELECT owner_user_id, project_id, run_id, decision_position, model_attempt_id
         FROM storyos.model_attempts WHERE run_id = '${runId}'::uuid ORDER BY model_attempt_id LIMIT 1),
@@ -173,8 +173,7 @@ async function researchSource(runId: string): Promise<{ sourceSnapshotId: string
            = (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.decision_position)
          AND requirement.requirement_role = 'primary'
       RETURNING research_artifact_id)
-    SELECT source_snapshot_id::text || ' ' || research_artifact_id::text FROM snapshot, artifact;`)).split(" ");
-  return { sourceSnapshotId, researchArtifactId };
+    SELECT research_artifact_id::text FROM artifact;`);
 }
 
 let readFixture: ReturnType<typeof buildReadFixture> | undefined;
@@ -555,14 +554,6 @@ const READS: Record<string, ReadRow> = {
   getProjectConversation: {
     call: ({ story, conversationId }, fetchImpl) => client.getProjectConversation({ ...scope(story), fetchImpl,
       conversationId }),
-  },
-  listResearchSources: {
-    call: ({ story, proposal }, fetchImpl) => client.listResearchSources({ ...scope(story), fetchImpl,
-      runId: proposal.source.run_id }),
-  },
-  getResearchSource: {
-    call: ({ story, sourceSnapshotId }, fetchImpl) => client.getResearchSource({ ...scope(story), fetchImpl,
-      sourceSnapshotId }),
   },
   getResearchArtifact: {
     call: ({ story, researchArtifactId }, fetchImpl) => client.getResearchArtifact({ ...scope(story), fetchImpl,

@@ -3,8 +3,7 @@ use serde_json::{Value, json};
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, ConversationSelection,
     EditorSessionStore, NoContractFaults, ProjectScope, RejectProposalOperationsInput,
-    RejectionNote, ResearchArtifactReadStore, ResearchSourceReadStore, complete_agent_run,
-    complete_agent_run_with_tools,
+    RejectionNote, ResearchArtifactReadStore, complete_agent_run, complete_agent_run_with_tools,
 };
 use storyos_contracts::ResearchArtifactInspect;
 use storyos_core::{Citation, DeploymentDestination, ResearchClaim, ResearchSynthesis};
@@ -24,7 +23,9 @@ use crate::shared_tests::command_sequence_support::{issued, seed_project};
 use crate::shared_tests::memory_entries::{archived_files, canonical};
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run};
 use crate::shared_tests::research_artifact::{Reply, computed, tagged};
-use crate::shared_tests::research_source::{SEARCH_TEXT, calls_stream, calls_stream_in};
+use crate::shared_tests::research_source::{
+    SEARCH_TEXT, StoredSources, calls_stream, calls_stream_in, stored_sources,
+};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
 const SEARCH: &str = r#"{"query":"tide tables of 1890","result_count":null}"#;
@@ -153,7 +154,7 @@ async fn expected(
     run_id: &str,
     artifact_id: &str,
     claims: Value,
-    cited: fn(&storyos_application::ResearchSources) -> Vec<Value>,
+    cited: fn(&StoredSources) -> Vec<Value>,
 ) -> Value {
     let row = admin
         .query_one(
@@ -174,11 +175,7 @@ async fn expected(
         )
         .await
         .unwrap();
-    let sources = store
-        .list_research_sources(scope, run_id)
-        .await
-        .unwrap()
-        .unwrap();
+    let sources = stored_sources(store, scope, run_id).await;
     json!({
         "research_artifact_id": artifact_id,
         "lineage": {"run_id": run_id, "decision_position": "1",
@@ -243,11 +240,11 @@ async fn a_valid_synthesis_becomes_one_immutable_artifact_with_its_lineage_and_c
         .await
         .unwrap()
         .expect("the Artifact is in Scope");
-    let snapshot = |sources: &storyos_application::ResearchSources| {
+    let snapshot = |sources: &StoredSources| {
         sources
             .snapshots
             .iter()
-            .map(|snapshot| json!({"kind": "snapshot", "snapshot": snapshot}))
+            .map(|(snapshot, _)| json!({"kind": "snapshot", "snapshot": snapshot}))
             .collect()
     };
     let claims = json!([{"text": "High water came at 10.42.", "citations": [1]},
@@ -333,7 +330,7 @@ async fn a_synthesis_that_cites_only_gaps_is_a_partial_artifact() {
         .await
         .unwrap()
         .unwrap();
-    let gaps = |sources: &storyos_application::ResearchSources| {
+    let gaps = |sources: &StoredSources| {
         sources
             .gaps
             .iter()
@@ -552,7 +549,7 @@ async fn use_in_the_story_opens_a_proposal_with_the_artifact_and_a_rejection_kee
     } = &story;
     let before = (
         store.get_research_artifact(scope, id).await.unwrap(),
-        store.list_research_sources(scope, run_id).await.unwrap(),
+        stored_sources(store, scope, run_id).await,
     );
     let request = open_session_request(store, scope, "c3c0").await;
     let session = store.create_editor_session(&request).await.unwrap();
@@ -577,7 +574,7 @@ async fn use_in_the_story_opens_a_proposal_with_the_artifact_and_a_rejection_kee
         .unwrap();
     let after = (
         store.get_research_artifact(scope, id).await.unwrap(),
-        store.list_research_sources(scope, run_id).await.unwrap(),
+        stored_sources(store, scope, run_id).await,
     );
 
     assert_eq!(

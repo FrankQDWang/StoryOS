@@ -1,7 +1,12 @@
 //! The shared test support from `research_source_tests.rs`.
 
+use crate::PostgresProjectReader;
+use crate::create_agent_run::agent_run_database_error;
+use crate::research_source::{GAP_COLUMNS, SNAPSHOT_COLUMNS, gap, snapshot};
 use crate::shared_tests::agent_run_tool_exposure::sse;
 use serde_json::{Value, json};
+use storyos_application::ProjectScope;
+use storyos_contracts::{SourceGapInspect, SourceSnapshotInspect};
 
 /// A search result in the text format of the research Tool: two entries with a URL each.
 pub(crate) const SEARCH_TEXT: &str = "Title: Liverpool tide table 1890\nURL: https://example.org/tides\n\
@@ -37,4 +42,60 @@ pub(crate) fn calls_stream_in(
         "id": reference, "status": status, "output": items,
         "usage": {"input_tokens": 90, "output_tokens": 30}}}));
     sse(&events)
+}
+
+/// The stored Source Snapshots of one Run in ToolCall order and then in result order, each with its
+/// text, and the stored Source Gaps in the order of the requests.
+#[derive(Debug, PartialEq)]
+pub(crate) struct StoredSources {
+    pub(crate) snapshots: Vec<(SourceSnapshotInspect, String)>,
+    pub(crate) gaps: Vec<SourceGapInspect>,
+}
+
+pub(crate) async fn stored_sources(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+    run_id: &str,
+) -> StoredSources {
+    store
+        .in_read_transaction(scope, async |client| {
+            let snapshots = client
+                .query(
+                    &format!(
+                        "SELECT {SNAPSHOT_COLUMNS}, snapshot.text
+                           FROM storyos.source_snapshots AS snapshot
+                           JOIN storyos.tool_calls AS call
+                             USING (owner_user_id, project_id, tool_call_id)
+                          WHERE snapshot.run_id = $1::text::uuid
+                          ORDER BY call.decision_position, call.call_position,
+                                   snapshot.entry_position"
+                    ),
+                    &[&run_id],
+                )
+                .await
+                .map_err(agent_run_database_error)?
+                .iter()
+                .map(|row| Ok((snapshot(row)?, row.get(/*idx*/ 10))))
+                .collect::<Result<_, storyos_application::CreateAgentRunError>>()?;
+            let gaps = client
+                .query(
+                    &format!(
+                        "SELECT {GAP_COLUMNS}
+                           FROM storyos.source_gaps AS gap
+                           JOIN storyos.tool_calls AS call
+                             USING (owner_user_id, project_id, tool_call_id)
+                          WHERE gap.run_id = $1::text::uuid
+                          ORDER BY call.decision_position, call.call_position, gap.gap_position"
+                    ),
+                    &[&run_id],
+                )
+                .await
+                .map_err(agent_run_database_error)?
+                .iter()
+                .map(gap)
+                .collect::<Result<_, _>>()?;
+            Ok(StoredSources { snapshots, gaps })
+        })
+        .await
+        .unwrap()
 }

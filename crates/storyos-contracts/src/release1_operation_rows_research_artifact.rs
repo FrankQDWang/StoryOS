@@ -11,6 +11,10 @@ use crate::release1_research_artifact::{
     GET_RESEARCH_ARTIFACT, GetResearchArtifactResponse, ResearchArtifactInspect,
     ResearchArtifactLineage, ResearchCitationInspect, ResearchClaimInspect,
 };
+use crate::release1_research_source::{
+    SourceGapInspect, SourceGapReason, SourceSnapshotInspect, SourceSnapshotKind,
+    UnknownResearchCallInspect,
+};
 use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 use crate::release1_wire::U64_WIRE;
 
@@ -36,6 +40,11 @@ pub(super) const GET_RESEARCH_ARTIFACT_ROW: OperationRow = OperationRow {
         GET_RESEARCH_ARTIFACT_RESPONSE,
     )),
     typescript: &[
+        SourceSnapshotKind::decl,
+        SourceGapReason::decl,
+        SourceSnapshotInspect::decl,
+        SourceGapInspect::decl,
+        UnknownResearchCallInspect::decl,
         ResearchArtifactLineage::decl,
         ResearchClaimInspect::decl,
         ResearchCitationInspect::decl,

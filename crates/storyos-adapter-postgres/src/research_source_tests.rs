@@ -1,8 +1,7 @@
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_application::{
-    AgentRunReadStore, NoContractFaults, ProjectScope, ResearchSourceReadStore,
-    complete_agent_run_with_tools,
+    AgentRunReadStore, NoContractFaults, ProjectScope, complete_agent_run_with_tools,
 };
 
 use crate::PostgresProjectReader;
@@ -12,12 +11,11 @@ use crate::shared_tests::agent_run_tool_dispatch::{
 };
 use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_support::seed_project;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::memory_entries::{archived_files, canonical};
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run};
-use crate::shared_tests::research_source::{SEARCH_TEXT, calls_stream};
+use crate::shared_tests::research_source::{SEARCH_TEXT, calls_stream, stored_sources};
 
 /// Settles one Run whose first response requests `calls`. The fake MCP server answers the calls
 /// in order with `texts`, and the continuation ends the Run with a `finish` call.
@@ -119,11 +117,7 @@ async fn listed(
             .expect("a span has a result text");
         String::from_utf8(result.as_bytes()[offset..offset + bytes].to_vec()).unwrap()
     };
-    let sources = store
-        .list_research_sources(scope, run_id)
-        .await
-        .unwrap()
-        .expect("the Run is in Scope");
+    let sources = stored_sources(store, scope, run_id).await;
     let stable = |value: Value, time: &str| {
         let mut value = value;
         let object = value.as_object_mut().unwrap();
@@ -135,20 +129,14 @@ async fn listed(
         value
     };
     let mut snapshots = Vec::new();
-    for snapshot in &sources.snapshots {
-        let text = store
-            .get_research_source(scope, &snapshot.source_snapshot_id)
-            .await
-            .unwrap()
-            .expect("the Snapshot is in Scope")
-            .text;
+    for (snapshot, text) in &sources.snapshots {
         let mut value = stable(serde_json::to_value(snapshot).unwrap(), "captured_at");
         let offset = value
             .as_object_mut()
             .unwrap()
             .remove("result_offset")
             .unwrap();
-        assert_eq!(span(&snapshot.tool_call_id, &offset, text.len()), text);
+        assert_eq!(span(&snapshot.tool_call_id, &offset, text.len()), *text);
         snapshots.push(value);
     }
     json!({
@@ -192,14 +180,11 @@ async fn snapshot_ids(
     scope: &ProjectScope,
     run_id: &str,
 ) -> Vec<String> {
-    store
-        .list_research_sources(scope, run_id)
+    stored_sources(store, scope, run_id)
         .await
-        .unwrap()
-        .unwrap()
         .snapshots
         .into_iter()
-        .map(|snapshot| snapshot.source_snapshot_id)
+        .map(|(snapshot, _)| snapshot.source_snapshot_id)
         .collect()
 }
 
@@ -218,11 +203,7 @@ async fn a_settled_search_captures_one_snapshot_per_entry_that_its_continuation_
     )
     .await;
     let ids = snapshot_ids(&store, &scope, &run_id).await;
-    let read = store
-        .get_research_source(&scope, &ids[0])
-        .await
-        .unwrap()
-        .unwrap();
+    let read = &stored_sources(&store, &scope, &run_id).await.snapshots[0].1;
     // The continuation records the Snapshot identities, and its selected tool_result item
     // names them as its Context Source Version.
     let continuation: Value = json_of(
@@ -247,7 +228,7 @@ async fn a_settled_search_captures_one_snapshot_per_entry_that_its_continuation_
     assert_eq!(
         (
             listed(&store, &admin, &scope, &run_id).await,
-            read.text,
+            read.as_str(),
             continuation
         ),
         (
@@ -261,7 +242,7 @@ async fn a_settled_search_captures_one_snapshot_per_entry_that_its_continuation_
                 ],
                 "gaps": [],
             }),
-            "High water at 10.42.".to_owned(),
+            "High water at 10.42.",
             json!({"recorded": ids, "versions": [ids.join(",")]}),
         )
     );
@@ -468,11 +449,7 @@ async fn a_second_fetch_of_one_url_is_a_new_revision_and_no_snapshot_changes() {
         );
         runtime.batch_execute("ROLLBACK").await.unwrap();
     }
-    let first = store
-        .get_research_source(&scope, &ids[0])
-        .await
-        .unwrap()
-        .unwrap();
+    let first = &stored_sources(&store, &scope, &run_id).await.snapshots[0].1;
     let page = |call: &str, text: &str| {
         snapshot(
             call,
@@ -484,21 +461,18 @@ async fn a_second_fetch_of_one_url_is_a_new_revision_and_no_snapshot_changes() {
         )
     };
     // The two revisions of the lineage of the URL: each with its own identity and capture time.
-    let captured: Vec<String> = store
-        .list_research_sources(&scope, &run_id)
+    let captured: Vec<String> = stored_sources(&store, &scope, &run_id)
         .await
-        .unwrap()
-        .unwrap()
         .snapshots
         .into_iter()
-        .map(|snapshot| snapshot.captured_at)
+        .map(|(snapshot, _)| snapshot.captured_at)
         .collect();
 
     assert_eq!(
         (
             listed(&store, &admin, &scope, &run_id).await,
             (ids[0] != ids[1], captured[0] < captured[1]),
-            first.text,
+            first.as_str(),
             refused
         ),
         (
@@ -508,36 +482,9 @@ async fn a_second_fetch_of_one_url_is_a_new_revision_and_no_snapshot_changes() {
                 "gaps": [],
             }),
             (true, true),
-            "High water at 10.42.".to_owned(),
+            "High water at 10.42.",
             vec![Err(Some("42501".to_owned())); 4],
         )
-    );
-}
-
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_read_in_another_project_scope_finds_no_run_and_no_snapshot() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let search = r#"{"query":"tide tables of 1890","result_count":null}"#;
-    let (scope, run_id) = settled_research_run(
-        &store,
-        &admin,
-        "5a4",
-        &[("call_01", "web_search", search)],
-        &[SEARCH_TEXT],
-    )
-    .await;
-    let ids = snapshot_ids(&store, &scope, &run_id).await;
-    let other = seed_project(&store, "5af0").await;
-
-    assert_eq!(
-        (
-            store.list_research_sources(&other, &run_id).await.unwrap(),
-            store.get_research_source(&other, &ids[0]).await.unwrap(),
-            ids.len(),
-        ),
-        (None, None, 2)
     );
 }
 
@@ -555,13 +502,7 @@ async fn the_project_export_packs_the_sources_and_a_reload_reads_them_unchanged(
         &["# Tide table\nURL: https://example.org/a\n\nHigh water at 10.42."],
     )
     .await;
-    let before = (
-        store.list_research_sources(&scope, &run_id).await.unwrap(),
-        store
-            .get_research_source(&scope, &snapshot_ids(&store, &scope, &run_id).await[0])
-            .await
-            .unwrap(),
-    );
+    let before = stored_sources(&store, &scope, &run_id).await;
     let files = archived_files(&store, &scope, "5a").await;
     let mut packed = Vec::new();
     for table in ["source_snapshots", "source_gaps"] {
@@ -593,13 +534,7 @@ async fn the_project_export_packs_the_sources_and_a_reload_reads_them_unchanged(
             .await
             .unwrap();
     }
-    let after = (
-        store.list_research_sources(&scope, &run_id).await.unwrap(),
-        store
-            .get_research_source(&scope, &snapshot_ids(&store, &scope, &run_id).await[0])
-            .await
-            .unwrap(),
-    );
+    let after = stored_sources(&store, &scope, &run_id).await;
 
     assert_eq!(
         (

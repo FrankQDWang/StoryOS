@@ -19,8 +19,6 @@ mod sections;
 pub(super) const ROUTE_CATALOG_PATH: &str =
     "generated/route-catalog/versioned-protocol-release-1-route-catalog.json";
 const WIRE_OWNER: Owner = Owner::Protocol;
-const AUTHOR_RECOVERY_RULE: &str =
-    "Only the protected author cause may use the Author Command Admission recovery path.";
 const DURABLE_VISIBILITY: &str =
     "only after the durable transition or async settlement named by the operation";
 
@@ -53,14 +51,11 @@ pub(super) enum ActionClass {
     SessionControl,
     AgentRunStart,
     AgentRunControl,
-    ProducerCause,
-    ConditionalByCause,
 }
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Admission {
-    None,
     Query,
     Challenge,
     Sse,
@@ -70,7 +65,6 @@ pub(super) enum Admission {
     AuthorCommandOrAsyncOperation,
     ProducerCause,
     SessionControl,
-    ConditionalByCause,
 }
 
 /// The Editor Session rule of one operation.
@@ -78,10 +72,8 @@ pub(super) enum Admission {
 pub(super) enum EditorRule {
     Unbound,
     Optional,
-    NotApplicable,
     NewSession,
     Required,
-    ConditionalByCause,
 }
 
 impl EditorRule {
@@ -89,10 +81,8 @@ impl EditorRule {
         let session = match self {
             Self::Unbound => "none",
             Self::Optional => "optional",
-            Self::NotApplicable => "not-applicable",
             Self::NewSession => "new",
             Self::Required => "required",
-            Self::ConditionalByCause => "conditional_by_cause",
         };
         json!({ "session": session })
     }
@@ -109,8 +99,6 @@ pub(super) enum Idempotency {
     /// The idempotency key and the Command Challenge, with no stored record: a retry after the commit gets 404.
     HeaderAndChallenge,
     HeaderAndOperationRecord,
-    HeaderAndProducerCauseRecord,
-    ConditionalByCause,
 }
 
 #[derive(Clone, Copy)]
@@ -125,7 +113,6 @@ pub(super) enum Settlement {
         query: &'static QueryOperation,
         operation_ref: &'static str,
     },
-    ConditionalByCause,
 }
 
 impl Settlement {
@@ -137,7 +124,6 @@ impl Settlement {
             Self::Committed => ("sync", &["committed"]),
             Self::CommittedOrReconfirmation => ("sync", &["committed", "requires_reconfirmation"]),
             Self::Accepted { .. } => ("async", &["accepted"]),
-            Self::ConditionalByCause => ("conditional_by_cause", &["conditional_by_cause"]),
         };
         let mut settlement = json!({
             "mode": mode, "acknowledgements": acknowledgements, "http_statuses": http_statuses,
@@ -241,25 +227,6 @@ impl Binding {
         settlement: Settlement::Committed,
         error_profile: ErrorProfile::CommandSync,
     };
-    /// The rules of a command whose author and current-producer causes have their own profiles.
-    const CONDITIONAL_BY_CAUSE: Self = Self {
-        action_class: ActionClass::ConditionalByCause,
-        admission: Admission::ConditionalByCause,
-        editor: EditorRule::ConditionalByCause,
-        idempotency: Idempotency::ConditionalByCause,
-        settlement: Settlement::ConditionalByCause,
-        error_profile: ErrorProfile::EditorCommand,
-    };
-    /// The current-producer cause of a conditional command: no admission and no Editor Session.
-    const CURRENT_PRODUCER_CAUSE: Self = Self {
-        action_class: ActionClass::ProducerCause,
-        admission: Admission::None,
-        editor: EditorRule::NotApplicable,
-        idempotency: Idempotency::HeaderAndProducerCauseRecord,
-        settlement: Settlement::Committed,
-        error_profile: ErrorProfile::EditorCommand,
-    };
-
     const fn query(editor: EditorRule, error_profile: ErrorProfile) -> Self {
         Self {
             action_class: ActionClass::None,
@@ -280,29 +247,6 @@ impl Binding {
     }
 }
 
-/// The two causes of a conditional command. Each cause has its fixed admission and recovery rules.
-pub(super) struct CauseProfiles {
-    pub(super) author: AuthorCause,
-    pub(super) current_producer: CurrentProducerCause,
-}
-
-/// The cause of the author, through a protected Author Command Admission.
-pub(super) struct AuthorCause {
-    pub(super) semantic_payload: &'static str,
-    pub(super) request_schema: &'static str,
-    pub(super) response_schema: &'static str,
-}
-
-/// The cause of the exact current `AgentRunDecision` producer, with no admission or Editor Session.
-pub(super) struct CurrentProducerCause {
-    pub(super) semantic_cause: &'static str,
-    pub(super) semantic_payload: &'static str,
-    pub(super) cause_binding: &'static str,
-    pub(super) request_schema: &'static str,
-    pub(super) response_schema: &'static str,
-    pub(super) recovery_rule: &'static str,
-}
-
 /// The route catalog metadata of one registered operation.
 #[derive(Clone, Copy)]
 pub(super) struct OperationCatalog {
@@ -314,7 +258,6 @@ pub(super) struct OperationCatalog {
     visibility: &'static str,
     notes: Option<&'static str>,
     action_coverage: &'static [&'static str],
-    causes: Option<&'static CauseProfiles>,
     query_proof: &'static [(&'static str, &'static str)],
 }
 
@@ -329,20 +272,7 @@ impl OperationCatalog {
             visibility: DURABLE_VISIBILITY,
             notes: None,
             action_coverage: &[],
-            causes: None,
             query_proof: &[],
-        }
-    }
-
-    /// A command that its author and its current producer can both send.
-    pub(super) const fn conditional_by_cause(
-        shape: &'static str,
-        semantic_owner: Owner,
-        causes: &'static CauseProfiles,
-    ) -> Self {
-        Self {
-            causes: Some(causes),
-            ..Self::new(shape, semantic_owner, Binding::CONDITIONAL_BY_CAUSE)
         }
     }
 
@@ -434,13 +364,6 @@ fn operation_json(registered: &RegisteredOperation) -> Value {
     if !catalog.action_coverage.is_empty() {
         entry["action_coverage"] = json!(catalog.action_coverage);
     }
-    if let Some(causes) = catalog.causes {
-        entry["cause_discriminator"] = json!({
-            "field": "cause", "values": ["author", "current_producer"],
-            "semantic_owner": catalog.semantic_owner,
-        });
-        entry["cause_profiles"] = cause_json(causes, &statuses);
-    }
     if !catalog.query_proof.is_empty() {
         entry["query_proof"] = catalog
             .query_proof
@@ -449,37 +372,6 @@ fn operation_json(registered: &RegisteredOperation) -> Value {
             .collect();
     }
     entry
-}
-
-fn cause_json(causes: &CauseProfiles, http_statuses: &[u16]) -> Value {
-    let CauseProfiles {
-        author,
-        current_producer: producer,
-    } = causes;
-    let profile = |binding: Binding, fields: Value| {
-        let mut profile = binding.json(http_statuses);
-        extend(&mut profile, fields);
-        extend(
-            &mut profile,
-            json!({ "request_schema_source": WIRE_OWNER, "response_schema_source": WIRE_OWNER }),
-        );
-        profile
-    };
-    json!({
-        "author": profile(Binding::EDITOR_COMMAND, json!({
-            "semantic_cause": "AuthorCommandAdmission { action_class: explicit_editor_command }",
-            "semantic_payload": author.semantic_payload,
-            "cause_binding": "protected_author_command_admission",
-            "request_schema": author.request_schema, "response_schema": author.response_schema,
-            "recovery": { "requires_reconfirmation": "allowed", "rule": AUTHOR_RECOVERY_RULE },
-        })),
-        "current_producer": profile(Binding::CURRENT_PRODUCER_CAUSE, json!({
-            "semantic_cause": producer.semantic_cause, "semantic_payload": producer.semantic_payload,
-            "cause_binding": producer.cause_binding, "producer_types": ["AgentRunDecision"],
-            "request_schema": producer.request_schema, "response_schema": producer.response_schema,
-            "recovery": { "requires_reconfirmation": "forbidden", "rule": producer.recovery_rule },
-        })),
-    })
 }
 
 fn extend(object: &mut Value, fields: Value) {

@@ -7,7 +7,6 @@ import challengeFixture from "../../../../generated/golden-wire/storyos-public-r
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { digestCreateAgentRun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -134,10 +133,6 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     }
     if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    // A Run that used no research tool has no sources.
-    const sources = runIds.find((id) => route === `GET ${project}/agent-runs/${id}/research-sources`);
-    if (sources !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: sources,
-      snapshots: [], gaps: [], unknown_calls: [] });
     if (runIds.some((id) => route === `GET ${project}/agent-runs/${id}/watch`)) return watch.answer(init);
     const readRun = runIds.find((id) => route === `GET ${project}/agent-runs/${id}`);
     if (readRun !== undefined) {

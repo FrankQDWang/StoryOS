@@ -33,8 +33,7 @@ use crate::withdraw_proposal::{AuthorWithdrawalCompensation, ObservedAuthorWithd
 pub(crate) struct UndoPlan {
     family: UndoFamily,
     source_sequence: u64,
-    /// The current Project Activity position.
-    project_activity_position: u64,
+    receipt_payload: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The compensation family of one applied Author Undo and its Forward evidence.
@@ -90,11 +89,13 @@ impl UndoPlan {
                 (source_sequence, UndoFamily::from_frontier(observed)?)
             }
         };
+        let receipt_payload = family
+            .receipt_payload(client, &request.project_scope)
+            .await?;
         Ok(Some(Self {
             family,
             source_sequence,
-            project_activity_position: current_activity_position(client, &request.project_scope)
-                .await?,
+            receipt_payload,
         }))
     }
 
@@ -136,22 +137,7 @@ impl UndoPlan {
     }
 
     pub(super) fn receipt_payload(&self) -> serde_json::Map<String, serde_json::Value> {
-        let position = self.project_activity_position;
-        match &self.family {
-            UndoFamily::ProposalEdit(evidence) => {
-                ProposalEditCompensation::receipt_payload(evidence, position)
-            }
-            UndoFamily::AuthorWithdrawal(evidence) => {
-                AuthorWithdrawalCompensation::receipt_payload(evidence, position)
-            }
-            UndoFamily::Rejection(evidence) => {
-                RejectionCompensation::receipt_payload(evidence, position)
-            }
-            UndoFamily::Prose(_)
-            | UndoFamily::Acceptance(_)
-            | UndoFamily::Structure(_)
-            | UndoFamily::Reversal { .. } => serde_json::Map::new(),
-        }
+        self.receipt_payload.clone()
     }
 }
 
@@ -165,6 +151,32 @@ impl UndoFamily {
             ObservedFrontier::AuthorWithdrawal(withdrawal) => Self::AuthorWithdrawal(withdrawal),
             ObservedFrontier::Rejection(rejection) => Self::Rejection(rejection),
             ObservedFrontier::Barrier { .. } => return Err(ProjectCommandError::BindingConflict),
+        })
+    }
+
+    /// The Receipt payload of the family. Only the Undo of a Proposal change holds the current
+    /// Project Activity position.
+    async fn receipt_payload(
+        &self,
+        client: &Client,
+        scope: &ProjectScope,
+    ) -> Result<serde_json::Map<String, serde_json::Value>, ProjectCommandError> {
+        Ok(match self {
+            Self::ProposalEdit(evidence) => ProposalEditCompensation::receipt_payload(
+                evidence,
+                current_activity_position(client, scope).await?,
+            ),
+            Self::AuthorWithdrawal(evidence) => AuthorWithdrawalCompensation::receipt_payload(
+                evidence,
+                current_activity_position(client, scope).await?,
+            ),
+            Self::Rejection(evidence) => RejectionCompensation::receipt_payload(
+                evidence,
+                current_activity_position(client, scope).await?,
+            ),
+            Self::Prose(_) | Self::Acceptance(_) | Self::Structure(_) | Self::Reversal { .. } => {
+                serde_json::Map::new()
+            }
         })
     }
 }

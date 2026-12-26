@@ -115,8 +115,7 @@ fn accepted_commands_name_their_own_registered_get_settlement_query() {
             | Settlement::Challenge
             | Settlement::Stream
             | Settlement::Committed
-            | Settlement::CommittedOrReconfirmation
-            | Settlement::ConditionalByCause => None,
+            | Settlement::CommittedOrReconfirmation => None,
         })
         .collect::<Vec<_>>();
     assert!(!settlement_queries.is_empty());
@@ -134,15 +133,10 @@ fn accepted_commands_name_their_own_registered_get_settlement_query() {
 }
 
 #[test]
-fn commands_follow_their_cause_settlement_and_activity_rules() {
+fn commands_follow_their_settlement_and_activity_rules() {
     let catalog = catalog();
     for operation in array(&catalog["operations"]) {
         let id = text(&operation["operation_id"]);
-        assert_eq!(
-            operation["action_class"] == "conditional_by_cause",
-            operation.get("cause_profiles").is_some(),
-            "{id}: only a conditional command has cause profiles"
-        );
         for settlement in settlements(operation) {
             if matches!(
                 text(&settlement["action_class"]),

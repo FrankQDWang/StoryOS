@@ -3,11 +3,10 @@ import { expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import { RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { inActEnvironment, openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, UNKNOWN_CALL, jsonResponse } from "./scenario.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const CONVERSATION = agentRunFixture.conversation_id;
@@ -67,7 +66,7 @@ function lines(section: Element | null) {
 
 it("keeps the call lines, claims, and citations of an earlier research turn after a second research Run, and reads them once", async () => {
   const first = { ...synthesisRun("018f0000-0000-7001-8000-000000000f01", "018f0000-0000-7001-8000-000000000f02"),
-    unknown_calls: sourcesFixture.unknown_calls };
+    unknown_calls: [UNKNOWN_CALL] };
   const second = synthesisRun("018f0000-0000-7001-8000-000000000f03", "018f0000-0000-7001-8000-000000000f04");
   storeConversation(first, second.run_id, "f1");
   const [snapshot] = artifactFixture.artifact.citations;

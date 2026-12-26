@@ -41,8 +41,6 @@ export const RELEASE_1_OPERATIONS = Object.freeze({
   pauseAgentRun: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/agent-runs/{run_id}/pause", requestSchema: "storyos.command.pause-agent-run.request.v1" }),
   cancelAgentRun: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/agent-runs/{run_id}/cancel", requestSchema: "storyos.command.cancel-agent-run.request.v1" }),
   listSkills: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/skills", requestSchema: "storyos.query.skills.request.v1" }),
-  listResearchSources: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/agent-runs/{run_id}/research-sources", requestSchema: "storyos.query.research-sources.request.v1" }),
-  getResearchSource: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/research-sources/{source_snapshot_id}", requestSchema: "storyos.query.research-source.request.v1" }),
   getResearchArtifact: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/research-artifacts/{research_artifact_id}", requestSchema: "storyos.query.research-artifact.request.v1" }),
   exportProjectArchive: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/exports", requestSchema: "storyos.command.export-project-archive.request.v1" }),
   exportHumanReadableManuscript: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/manuscript/exports", requestSchema: "storyos.command.export-human-readable-manuscript.request.v1" }),
@@ -487,10 +485,8 @@ export async function withdrawProposal({ projectId, proposalId, request, idempot
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("withdrawProposal requires projectId");
   if (typeof proposalId !== "string" || proposalId.length === 0) throw new TypeError("withdrawProposal requires proposalId");
   if (!request || typeof request !== "object") throw new TypeError("withdrawProposal requires request");
-  if (typeof idempotencyKey !== "string") throw new TypeError("withdrawProposal requires an idempotency key");
-  const commandHeaders = { "idempotency-key": idempotencyKey };
-  if (typeof antiForgery === "string") commandHeaders["x-storyos-anti-forgery"] = antiForgery;
-  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}/withdrawals`, body: request, commandHeaders });
+  if (typeof idempotencyKey !== "string" || typeof antiForgery !== "string") throw new TypeError("withdrawProposal requires security bindings");
+  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}/withdrawals`, body: request, commandHeaders: { "idempotency-key": idempotencyKey, "x-storyos-anti-forgery": antiForgery } });
 }
 
 export async function digestUndoLatestAuthorAction(request, cryptoImpl = globalThis.crypto) {
@@ -608,18 +604,6 @@ export async function cancelAgentRun({ projectId, runId, request, idempotencyKey
 export async function listSkills({ projectId, ...options } = {}) {
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("listSkills requires projectId");
   return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/skills` });
-}
-
-export async function listResearchSources({ projectId, runId, ...options } = {}) {
-  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("listResearchSources requires projectId");
-  if (typeof runId !== "string" || runId.length === 0) throw new TypeError("listResearchSources requires runId");
-  return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/agent-runs/${encodeURIComponent(runId)}/research-sources` });
-}
-
-export async function getResearchSource({ projectId, sourceSnapshotId, ...options } = {}) {
-  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("getResearchSource requires projectId");
-  if (typeof sourceSnapshotId !== "string" || sourceSnapshotId.length === 0) throw new TypeError("getResearchSource requires sourceSnapshotId");
-  return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/research-sources/${encodeURIComponent(sourceSnapshotId)}` });
 }
 
 export async function getResearchArtifact({ projectId, researchArtifactId, ...options } = {}) {
