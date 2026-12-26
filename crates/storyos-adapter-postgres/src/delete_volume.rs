@@ -161,21 +161,17 @@ impl ProjectCommand for DeleteVolumeInput {
             )
             .await
             .map_err(unavailable)?;
-        Ok(CommandWrite {
-            rows: None,
-            profile: StructureWrite {
-                resulting_tree_revision: applied.tree_revision,
-                identity: StructureIdentity::Volume(self.volume_id.as_ref().to_owned()),
-                current_chapter: CurrentChapterChange::Preserve,
-                session_base: SessionBase::Keep,
-                activity: serde_json::json!({ "volume_id": self.volume_id.as_ref() }),
-                effect: VolumeDeleted {
-                    volume_id: self.volume_id.as_ref().to_owned(),
-                    tree_revision: applied.tree_revision,
-                },
+        Ok(CommandWrite::new(StructureWrite {
+            resulting_tree_revision: applied.tree_revision,
+            identity: StructureIdentity::Volume(self.volume_id.as_ref().to_owned()),
+            current_chapter: CurrentChapterChange::Preserve,
+            session_base: SessionBase::Keep,
+            activity: serde_json::json!({ "volume_id": self.volume_id.as_ref() }),
+            effect: VolumeDeleted {
+                volume_id: self.volume_id.as_ref().to_owned(),
+                tree_revision: applied.tree_revision,
             },
-            after_authority: None,
-        })
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<VolumeDeleted, ReplayFault> {

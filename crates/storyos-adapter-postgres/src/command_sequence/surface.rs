@@ -120,6 +120,15 @@ pub(crate) struct CommandWrite<'c, C: ProjectCommand + ?Sized> {
 }
 
 impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
+    /// The applied writes of a command that has no other rows, or that wrote them in `apply`.
+    pub(crate) fn new(profile: ProfileWrite<C>) -> Self {
+        Self {
+            rows: None,
+            profile,
+            after_authority: None,
+        }
+    }
+
     /// The applied writes of a command that sends `rows` before the profile records.
     pub(crate) fn with_rows(
         profile: ProfileWrite<C>,
@@ -129,8 +138,7 @@ impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
     ) -> Self {
         Self {
             rows: Some(Box::new(rows)),
-            profile,
-            after_authority: None,
+            ..Self::new(profile)
         }
     }
 
@@ -147,9 +155,8 @@ impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
         + 'c,
     ) -> Self {
         Self {
-            rows: None,
-            profile,
             after_authority: Some(Box::new(write)),
+            ..Self::new(profile)
         }
     }
 }
@@ -199,7 +206,9 @@ pub(crate) trait ProjectCommand: Sync {
     ) -> impl Future<Output = Result<Classification<Self>, Self::Error>> + Send;
 
     /// The error of an Admission insert that inserts no row. It runs in the transaction of the
-    /// insert. The default is `InvalidChallenge`.
+    /// insert. A command that is `IN_ONE_GROUP` sends no statement here, because the Receipt of the
+    /// group already failed: it reads the facts of its diagnosis in `read`. The default is
+    /// `InvalidChallenge`.
     fn diagnose_missing_admission(
         &self,
         _client: &Client,

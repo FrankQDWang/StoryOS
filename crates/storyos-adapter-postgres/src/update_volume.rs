@@ -162,24 +162,20 @@ impl ProjectCommand for UpdateVolumeInput {
                 .await
                 .map_err(ProjectCommandError::Unavailable)?;
         }
-        Ok(CommandWrite {
-            rows: None,
-            profile: StructureWrite {
-                resulting_tree_revision: applied.tree_revision,
-                identity: StructureIdentity::Volume(self.volume_id.as_ref().to_owned()),
-                current_chapter: CurrentChapterChange::Preserve,
-                session_base: SessionBase::Keep,
-                activity: serde_json::json!({
-                    "volume_id": self.volume_id.as_ref(),
-                    "title": applied.title,
-                    "order": applied.order.to_string(),
-                    "prior_title": live.current_title,
-                    "prior_order": live.current_order.to_string(),
-                }),
-                effect: applied,
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(StructureWrite {
+            resulting_tree_revision: applied.tree_revision,
+            identity: StructureIdentity::Volume(self.volume_id.as_ref().to_owned()),
+            current_chapter: CurrentChapterChange::Preserve,
+            session_base: SessionBase::Keep,
+            activity: serde_json::json!({
+                "volume_id": self.volume_id.as_ref(),
+                "title": applied.title,
+                "order": applied.order.to_string(),
+                "prior_title": live.current_title,
+                "prior_order": live.current_order.to_string(),
+            }),
+            effect: applied,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<UpdateVolumeApplied, ReplayFault> {

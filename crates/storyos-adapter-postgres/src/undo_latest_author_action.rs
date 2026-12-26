@@ -177,15 +177,11 @@ impl ProjectCommand for UndoLatestAuthorAction {
         plan: UndoPlan,
         (): (),
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        Ok(CommandWrite {
-            rows: None,
-            profile: UndoWrite {
-                effect: (),
-                request: UndoRequest::new(envelope, &self.input),
-                plan,
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(UndoWrite {
+            effect: (),
+            request: UndoRequest::new(envelope, &self.input),
+            plan,
+        }))
     }
 
     fn decode(&self, _replay: &CommandReplay) -> Result<(), ReplayFault> {

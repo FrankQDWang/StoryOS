@@ -293,30 +293,24 @@ impl ProjectCommand for AcceptProposal {
         {
             return Err(ProjectCommandError::BindingConflict);
         }
-        Ok(CommandWrite {
-            rows: None,
-            profile: RevisionWrite {
-                effect: plan.resolution,
-                chapter_id: plan.chapter_id,
-                prior_revision_id: input.expected_authoritative_revision_id.clone(),
-                payload: plan
-                    .chapter
-                    .payload
-                    .ok_or(ProjectCommandError::BindingConflict)?,
-                members: match plan.chapter.split_blocks {
-                    Some(blocks) => RevisionMembers::Blocks(blocks),
-                    None => {
-                        RevisionMembers::CopyFrom(input.expected_authoritative_revision_id.clone())
-                    }
-                },
-                disposition: ActionDisposition::Forward,
-                editor_session_id: input.editor_session_id.as_ref().to_owned(),
-                session_base: RevisionBase::WhenOnPrior,
-                capture_due_at: None,
-                reports_session: true,
+        Ok(CommandWrite::new(RevisionWrite {
+            effect: plan.resolution,
+            chapter_id: plan.chapter_id,
+            prior_revision_id: input.expected_authoritative_revision_id.clone(),
+            payload: plan
+                .chapter
+                .payload
+                .ok_or(ProjectCommandError::BindingConflict)?,
+            members: match plan.chapter.split_blocks {
+                Some(blocks) => RevisionMembers::Blocks(blocks),
+                None => RevisionMembers::CopyFrom(input.expected_authoritative_revision_id.clone()),
             },
-            after_authority: None,
-        })
+            disposition: ActionDisposition::Forward,
+            editor_session_id: input.editor_session_id.as_ref().to_owned(),
+            session_base: RevisionBase::WhenOnPrior,
+            capture_due_at: None,
+            reports_session: true,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<AcceptanceTargetResolution, ReplayFault> {

@@ -133,17 +133,13 @@ impl ProjectCommand for UpdateProjectInput {
         if updated != 1 {
             return Err(unavailable("Project revision changed under FOR UPDATE"));
         }
-        Ok(CommandWrite {
-            rows: None,
-            profile: ActivityWrite {
-                activity: serde_json::json!({
-                    "title": applied.title,
-                    "revision": applied.revision.to_string(),
-                }),
-                effect: applied,
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(ActivityWrite {
+            activity: serde_json::json!({
+                "title": applied.title,
+                "revision": applied.revision.to_string(),
+            }),
+            effect: applied,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<UpdateProjectApplied, ReplayFault> {

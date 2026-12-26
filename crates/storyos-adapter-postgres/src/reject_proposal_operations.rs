@@ -18,7 +18,7 @@ use crate::command_replay::{CommandReplay, ReplayFault, StateAxis};
 use crate::command_sequence::{
     ActionOnly, ActionSequence, AppliedVariant, Classification, CommandResponse, CommandSpec,
     CommandWrite, LockedProject, ProjectCommand, ReplayEffect, ZeroAuthority, ZeroAuthorityRows,
-    ZeroOutcome, settle_project_command, unavailable,
+    ZeroOutcome, one_row, settle_project_command, unavailable,
 };
 use crate::proposal_decision::{decision_classification, decode_decision};
 use crate::undo_compensation::ForwardCommand;
@@ -81,7 +81,7 @@ async fn insert_rejection_record(
         RejectionNote::Omitted => None,
         RejectionNote::Present { text } => Some(text.as_str()),
     };
-    client
+    let inserted = client
         .execute(
             "INSERT INTO storyos.proposal_rejection_receipts
                (owner_user_id, project_id, rejection_receipt_id, proposal_id,
@@ -104,9 +104,8 @@ async fn insert_rejection_record(
                 &preserved.map(|rejected| rejected.closure.as_str()),
             ],
         )
-        .await
-        .map_err(unavailable)?;
-    Ok(())
+        .await;
+    one_row(inserted, "the rejection record has no row")
 }
 
 /// Resolves the selected Operations as rejected.
@@ -148,7 +147,7 @@ async fn insert_resolutions(
     author_action_sequence: &str,
 ) -> Result<(), ProjectCommandError> {
     let scope = &envelope.project_scope;
-    client
+    let inserted = client
         .execute(
             "INSERT INTO storyos.proposal_operation_resolutions
                (owner_user_id, project_id, resolution_event_id, proposal_id,
@@ -171,6 +170,9 @@ async fn insert_resolutions(
         )
         .await
         .map_err(unavailable)?;
+    if inserted != event_ids.len() as u64 {
+        return Err(unavailable("a resolution event has no row"));
+    }
     Ok(())
 }
 

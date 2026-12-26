@@ -176,24 +176,20 @@ impl ProjectCommand for UpdateChapterInput {
                 .await
                 .map_err(unavailable)?;
         }
-        Ok(CommandWrite {
-            rows: None,
-            profile: StructureWrite {
-                resulting_tree_revision: applied.tree_revision,
-                identity: StructureIdentity::Chapter(self.chapter_id.as_ref().to_owned()),
-                current_chapter: CurrentChapterChange::Preserve,
-                session_base: SessionBase::Keep,
-                activity: serde_json::json!({
-                    "chapter_id": self.chapter_id.as_ref(),
-                    "title": applied.title,
-                    "order": applied.order.to_string(),
-                    "prior_title": siblings.current_title,
-                    "prior_order": siblings.current_order.to_string(),
-                }),
-                effect: applied,
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(StructureWrite {
+            resulting_tree_revision: applied.tree_revision,
+            identity: StructureIdentity::Chapter(self.chapter_id.as_ref().to_owned()),
+            current_chapter: CurrentChapterChange::Preserve,
+            session_base: SessionBase::Keep,
+            activity: serde_json::json!({
+                "chapter_id": self.chapter_id.as_ref(),
+                "title": applied.title,
+                "order": applied.order.to_string(),
+                "prior_title": siblings.current_title,
+                "prior_order": siblings.current_order.to_string(),
+            }),
+            effect: applied,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<UpdateChapterApplied, ReplayFault> {

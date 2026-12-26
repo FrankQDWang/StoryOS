@@ -276,6 +276,7 @@ impl ProjectCommand for AuthorEdit<'_> {
             },
         })
     }
+
     /// The Admission of a save names its Editor Session, its Revision, and its head.
     async fn diagnose_missing_admission(
         &self,
@@ -373,11 +374,7 @@ impl ProjectCommand for AuthorEdit<'_> {
                 }
             }
         };
-        Ok(CommandWrite {
-            rows: None,
-            profile,
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(profile))
     }
 
     /// Requires the request payload, the Admission facts, and the expected head of the stored

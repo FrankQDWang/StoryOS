@@ -6,8 +6,7 @@ use crate::statement_cache::Client;
 use storyos_application::{ActionApplied, ProjectCommandEnvelope, ProjectCommandError};
 
 use super::{
-    ActionDisposition, AppliedVariant, CommitCounters, SettlementProfile, SingleRecordSet,
-    unavailable,
+    ActionDisposition, AppliedVariant, CommitCounters, SettlementProfile, SingleRecordSet, one_row,
 };
 use crate::command_replay::{CommandReplay, ReplayFault};
 
@@ -27,7 +26,7 @@ impl ActionOnly {
         effect: E,
     ) -> Result<ActionApplied<E>, ProjectCommandError> {
         let (disposition, source_sequence) = disposition.columns();
-        client
+        let inserted = client
             .execute(
                 "INSERT INTO storyos.author_action_entries
                    (owner_user_id, project_id, author_action_sequence, disposition,
@@ -44,8 +43,8 @@ impl ActionOnly {
                     &variant.result_kind(),
                 ],
             )
-            .await
-            .map_err(unavailable)?;
+            .await;
+        one_row(inserted, "the Author Action has no row")?;
         Ok(ActionApplied {
             effect,
             author_action_sequence: sequence,

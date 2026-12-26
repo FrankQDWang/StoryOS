@@ -66,12 +66,14 @@ pub(crate) async fn with_hidden_column<T>(
     result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-/// Makes the counter statement of a command return a number that the command did not use.
+/// Moves the counters of the Project between the read of a command and its write of them.
 pub(crate) const MOVES_THE_COUNTERS: [&str; 4] = [
     "storyos_move_counters",
-    "BEFORE UPDATE ON storyos.scope_counters",
+    "BEFORE INSERT ON storyos.domain_receipts",
     "true",
-    "NEW.author_action_sequence := NEW.author_action_sequence + 1; RETURN NEW;",
+    "UPDATE storyos.scope_counters SET author_action_sequence = author_action_sequence + 1
+      WHERE project_id = NEW.project_id;
+     RETURN NEW;",
 ];
 
 /// Runs `body` while a trigger exists, with a function of the same name. A panic of `body` also
@@ -101,6 +103,24 @@ pub(crate) async fn with_trigger<T>(
     let result = caught(body).await;
     admin.batch_execute(&remove).await.unwrap();
     result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// Runs `body` while the sequence `public.{name}` exists, and gives the count of its calls. A
+/// sequence keeps its value after a rollback. A panic of `body` also removes it.
+pub(crate) async fn with_sequence<T>(
+    admin: &Client,
+    name: &str,
+    body: impl Future<Output = T>,
+) -> (T, i64) {
+    let remove = format!("DROP SEQUENCE IF EXISTS public.{name}");
+    let create = format!("{remove}; CREATE SEQUENCE public.{name}");
+    admin.batch_execute(&create).await.unwrap();
+    let result = caught(body).await;
+    let calls = format!("SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM public.{name}");
+    let calls = admin.query_one(&calls, &[]).await;
+    admin.batch_execute(&remove).await.unwrap();
+    let result = result.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+    (result, calls.unwrap().get(/*idx*/ 0))
 }
 
 /// The output of `body`, or its panic. The box keeps the future of a nested use small on the stack.
