@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { CHALLENGE, CHAPTER_B, P, READ_B, UNDO, VOLUME, openProposals } from "./chapter-arrival-harness.ts";
+import { CHALLENGE, CHAPTER_B, CHAPTER_C, P, READ_B, UNDO, VOLUME, openProposals } from "./chapter-arrival-harness.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { CHAPTER, createBrowserScenario } from "./scenario.ts";
 import { NEW, OLD, PART, READY, WAITING, body, buttons, count, end, fromRun, heldUndo, redo, serverText, start, undo }
@@ -388,6 +388,23 @@ const renamed = async () => {
   await rests(workspace, { text: `${OLD}x`, tree: RENAMED });
   return workspace;
 };
+it("shows the sentence of a delete that failed, and no second one, for a press during it", async () => {
+  const workspace = await start();
+  await letter(workspace, 2, "x");
+  const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
+  workspace.server.refuse.add(remove);
+  workspace.server.hold(remove);
+  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  await held(workspace, remove);
+  await undo();
+  expect(workspace.footer()).toBe(UNDOING);
+  workspace.server.release(remove);
+  await treeRests();
+  await rests(workspace, { text: `${OLD}x`, alert: "无法删除章节。" });
+});
+
 it("sends no undo when a command of the tree comes before its request", async () => {
   const workspace = await renamed();
   workspace.server.hold(CHALLENGE);

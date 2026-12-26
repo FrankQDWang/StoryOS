@@ -9,7 +9,7 @@ import type { HistoryControls } from "./manuscript-more.tsx";
 import { fieldsOf } from "./project-fields.ts";
 import type { NewTreeItem, TreeChange, TreeChangeEnd, TreeChanges } from "./tree-change.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
-import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE, endedPressSentence } from "./undo-sentences.ts";
+import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
 import { undoOwnedTreeAction } from "./undo-tree-action.ts";
 
 /** Reads the Project after an Undo, and shows what the read gave. */
@@ -48,7 +48,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     return () => { live.current = false; };
   }, []);
   useLayoutEffect(() => {
-    const tell = () => { setSentence(endedPressSentence); };
+    const tell = () => { setSentence(AUTHOR_UNDO_UNCHANGED_MESSAGE); };
     waiting.tell = tell;
     return () => { if (waiting.tell === tell) waiting.tell = undefined; };
   }, [waiting]);
@@ -148,9 +148,9 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
             begun.applied(...options);
           },
           // The Server refused the command, so a press that waited for it has nothing to take back.
-          end: () => {
-            if (!applied) waiting.end();
-            begun.end();
+          end: (told) => {
+            if (!applied) waiting.end(told);
+            begun.end(told);
           } };
       },
       // A press that waits goes before a later command, and the page has no tree for that command.

@@ -39,7 +39,7 @@ import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./a
 import type { PageDecisionCall } from "./proposal-decision-flow.ts";
 import { ManuscriptMore, type HistoryControls } from "./manuscript-more.tsx";
 import { type ProjectOpen, useEmptyProjectUndo } from "./empty-project-undo.ts";
-import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE, endedPressSentence } from "./undo-sentences.ts";
+import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
 import { createChapterHistories, type ChapterHistories } from "./chapter-edit-history.ts";
 import { HeldPresses } from "./held-presses.ts";
 import { chapterText, createChapterCopies, editorParagraphs, type ChapterCopies } from "./chapter-copies.ts";
@@ -211,7 +211,7 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   /** The search match that the next editor part of its Chapter selects: of a switch that a search result started. */
   placeStore: { current: SearchPlace | undefined };
   /** The sentence of an Author Undo that the page shows. The next editor part shows it too. */
-  sentenceStore: { current: string | undefined };
+  sentenceStore: { current: ShownSentence | undefined };
   /** The sentence of a decision that did not apply, for the new editor part of the reopen after it (#2562). */
   decisionSentenceStore: DecisionSentenceStore;
   /** The place of the tab in the Project Activity stream. It stays through the change of the editor part. */
@@ -260,16 +260,12 @@ const EDIT_LIMIT_SENTENCES: readonly string[] = Object.values(EDIT_LIMIT_MESSAGE
 export const INPUT_BOUND_STOP_MESSAGE =
   "等待保存时输入过多，编辑器暂停输入。保存恢复后会自动继续，请不要刷新页面。";
 
-const AUTHOR_UNDO_LATER_CHAPTER = "无法撤销：最近的修改在";
 const chapterName = (tree: GetManuscriptTreeResponse | undefined, chapterId: string): string | undefined =>
   tree?.volumes.flatMap((volume) => volume.chapters).find((chapter) => chapter.chapter_id === chapterId)?.title;
 const laterChapterMessage = (title: string | undefined) =>
-  `${AUTHOR_UNDO_LATER_CHAPTER}${title === undefined ? "其他章节里，请先到那里" : `《${title}》里，请先到那一章`}撤销。`;
-const isAuthorUndoSentence = (sentence: string) => sentence === AUTHOR_UNDO_UNCHANGED_MESSAGE
-  || sentence.startsWith(AUTHOR_UNDO_LATER_CHAPTER) || Object.values(AUTHOR_UNDO_UNAVAILABLE_MESSAGES).includes(sentence);
-/** The end of a step that is no act of the author takes each other sentence away. */
-const keptUndoSentence = (shown: string | undefined): string | undefined =>
-  shown !== undefined && isAuthorUndoSentence(shown) ? shown : undefined;
+  `无法撤销：最近的修改在${title === undefined ? "其他章节里，请先到那里" : `《${title}》里，请先到那一章`}撤销。`;
+/** The sentence above the Chapter title. One of an Undo shows until the next act of the author. */
+type ShownSentence = { text: string; ofUndo: boolean };
 
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
@@ -297,7 +293,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     : { chapterId: state.chapter.chapter.chapter_id, selection: props.startCaret });
   const waitingStore = useRef<WaitingSelection | undefined>(undefined);
   const placeStore = useRef<SearchPlace | undefined>(undefined);
-  const sentenceStore = useRef<string | undefined>(undefined);
+  const sentenceStore = useRef<ShownSentence | undefined>(undefined);
   const decisionSentenceStore: DecisionSentenceStore = useRef(undefined);
   const activityStore = useRef<ActivityTabPosition | undefined>(undefined);
   // The start of the read of an open is not known here, so the open writes only a copy that does not exist.
@@ -335,7 +331,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     return end;
   }, [commandBegins, onDecisionPhase]);
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { void readTree(); },
-    begins: commandBegins, failed: () => { histories.waiting.end(); }, ready: () => editor.current?.undoAnswer(),
+    begins: commandBegins, failed: (told) => { histories.waiting.end(told); }, ready: () => editor.current?.undoAnswer(),
     applied: (action, change) => {
       histories.treeChanged(action, change.kind === "create-chapter" ? change.id
         : change.kind === "delete" && change.id === currentChapterId ? true : undefined);
@@ -573,12 +569,15 @@ function ProjectEditorView({
     setResultUnknownState(value);
   };
   const [selectedChapter, setSelectedChapter] = useState<GetChapterResponse>(state.chapter);
-  const [switchRecovery, setSwitchRecovery] = useState(sentenceStore.current);
-  // The sentence of an Undo shows until the next act of the author: an Undo, input, another Chapter, a command of the
-  // tree, or a decision.
-  const endUndoSentence = () => setSwitchRecovery((current) =>
-    current !== undefined && isAuthorUndoSentence(current) ? undefined : current);
-  useLayoutEffect(() => { sentenceStore.current = keptUndoSentence(switchRecovery); });
+  const [shownSentence, setShownSentence] = useState(sentenceStore.current);
+  const setSwitchRecovery = (text: string | undefined) =>
+    setShownSentence(text === undefined ? undefined : { text, ofUndo: false });
+  const showUndoSentence = (text: string) => setShownSentence({ text, ofUndo: true });
+  // An act of the author ends it: an Undo, input, another Chapter, a command of the tree, or a decision.
+  const endUndoSentence = () => setShownSentence((current) => current?.ofUndo === true ? undefined : current);
+  // The end of a step of the page takes each other sentence away.
+  const keepUndoSentence = () => setShownSentence((current) => current?.ofUndo === true ? current : undefined);
+  useLayoutEffect(() => { sentenceStore.current = shownSentence?.ofUndo === true ? shownSentence : undefined; });
   // The Chapter whose switch waits for the Retry-After of a Command Challenge rate limit (#1679).
   const [switchWaiting, setSwitchWaiting] = useState<string>();
   // The Arriving Chapter of a selection in the contents, from the selection to the end of its switch. The editor of the
@@ -1336,6 +1335,11 @@ function ProjectEditorView({
     let applied = false;
     let reopened = false;
     let replaced = false;
+    let told: "told" | undefined;
+    const fails = (sentence: string) => {
+      told = "told";
+      setSwitchRecovery(sentence);
+    };
     structureInFlightRef.current = true;
     refuseHandOver();
     const generation = switchGenerationRef.current + 1;
@@ -1355,11 +1359,11 @@ function ProjectEditorView({
           if (applied) change.applied(undefined, removed.receipt.author_action_sequence);
           if (generation !== switchGenerationRef.current) return;
           if (!applied) {
-            setSwitchRecovery(`无法删除${noun}。`);
+            fails(`无法删除${noun}。`);
             return;
           }
           // A deletion moves only the bases on its Chapter, so the editor part can stay and keep an earlier sentence.
-          setSwitchRecovery(keptUndoSentence);
+          keepUndoSentence();
           // The text of the deleted Chapter of this editor goes to the list with the input of the time of the command.
           if (writing !== undefined && (item.id === currentChapterId || latestTree.volumes.some((volume) =>
             volume.volume_id === item.id && volume.chapters.some((chapter) => chapter.chapter_id === currentChapterId)))) {
@@ -1379,12 +1383,12 @@ function ProjectEditorView({
         if (quiet.kind === "refused" && quiet.reason === "earlier_base") {
           catchUp();
         } else if (quiet.kind === "refused" && generation === switchGenerationRef.current) {
-          setSwitchRecovery(quiet.reason === "incomplete_semantic_intent" ? `无法删除${noun}：请先完成当前输入。`
+          fails(quiet.reason === "incomplete_semantic_intent" ? `无法删除${noun}：请先完成当前输入。`
             : quiet.reason === "decision_runs" ? `无法删除${noun}：${DECISION_RUNS_SENTENCE}`
             : quiet.reason === "journal_unavailable" ? `无法删除${noun}：本地编辑需要恢复。` : `无法删除${noun}。`);
         }
       } catch (error: unknown) {
-        setSwitchRecovery(
+        fails(
           historicalAcknowledgementUnavailable(error)
             ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
             : `无法删除${noun}。`,
@@ -1392,7 +1396,7 @@ function ProjectEditorView({
       } finally {
         endStructure(replaced);
         // The tree read of the open ends an applied delete.
-        if (!reopened) change.end();
+        if (!reopened) change.end(told);
       }
     })();
   };
@@ -1420,7 +1424,7 @@ function ProjectEditorView({
       return;
     }
     if (error instanceof AuthorUndoUnavailableError) {
-      setSwitchRecovery(AUTHOR_UNDO_UNAVAILABLE_MESSAGES[error.reason]);
+      showUndoSentence(AUTHOR_UNDO_UNAVAILABLE_MESSAGES[error.reason]);
       return;
     }
     if (error instanceof AuthorUndoLaterChapterError) {
@@ -1429,12 +1433,12 @@ function ProjectEditorView({
       const { edits } = histories.of(error.chapterId);
       const known = !error.held || title !== undefined && (edits.next("undo") !== undefined
         || edits.act() !== undefined && !edits.nextIsOfTree());
-      setSwitchRecovery(known ? laterChapterMessage(title) : AUTHOR_UNDO_UNCHANGED_MESSAGE);
+      showUndoSentence(known ? laterChapterMessage(title) : AUTHOR_UNDO_UNCHANGED_MESSAGE);
       return;
     }
     if (error instanceof AuthorUndoUnchangedError) {
       if (saveStateRef.current === "needs_attention") return;
-      setSwitchRecovery(AUTHOR_UNDO_UNCHANGED_MESSAGE);
+      showUndoSentence(AUTHOR_UNDO_UNCHANGED_MESSAGE);
       if (error.earlierBase) checkFrontRef.current();
       return;
     }
@@ -1445,13 +1449,14 @@ function ProjectEditorView({
   onEditorFailureRef.current = onEditorFailure;
   useLayoutEffect(() => {
     // An editor in 需要处理 has no later try, and it shows that.
-    const tell = () => { if (saveStateRef.current !== "needs_attention") setSwitchRecovery(endedPressSentence); };
+    const tell = () => { if (saveStateRef.current !== "needs_attention") showUndoSentence(AUTHOR_UNDO_UNCHANGED_MESSAGE); };
     histories.waiting.tell = tell;
     return () => { if (histories.waiting.tell === tell) histories.waiting.tell = undefined; };
   }, [histories]);
   // The sentence of a refused large edit shows until the next edit that the editor takes.
-  const onEditLimit = (limit: EditLimit | undefined) => setSwitchRecovery((current) => limit !== undefined
-    ? EDIT_LIMIT_MESSAGES[limit] : current !== undefined && EDIT_LIMIT_SENTENCES.includes(current) ? undefined : current);
+  const onEditLimit = (limit: EditLimit | undefined) => setShownSentence((current) => limit !== undefined
+    ? { text: EDIT_LIMIT_MESSAGES[limit], ofUndo: false }
+    : current !== undefined && EDIT_LIMIT_SENTENCES.includes(current.text) ? undefined : current);
   const openedProposal = (locator: ProposalLocator) => {
     copies.proposalsChanged();
     rememberLocator(locator);
@@ -1523,7 +1528,7 @@ function ProjectEditorView({
           navigationEndedRef.current();
         },
         onOpened: (next, focus, notice) => {
-          setSwitchRecovery(keptUndoSentence); onProposalOpened(next, focus, notice);
+          keepUndoSentence(); onProposalOpened(next, focus, notice);
         }, onFailure: setSwitchRecovery, onLocator: openedProposal, onEnded: () => { histories.waiting.wake(); },
       });
     },
@@ -1557,7 +1562,7 @@ function ProjectEditorView({
   // The stop of the input bound is only this value, so its end changes no other stop of the editor.
   const inputStopped = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().inputStopped === true);
   const listWrites = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().listWrites);
-  const alert = inputStopped ? INPUT_BOUND_STOP_MESSAGE : switchRecovery ?? proposalNotice;
+  const alert = inputStopped ? INPUT_BOUND_STOP_MESSAGE : shownSentence?.text ?? proposalNotice;
   const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useSyncExternalStore(histories.waiting.subscribe, histories.waiting.version);
   useEffect(() => {
@@ -1944,14 +1949,14 @@ function EmptyProjectReadyView({
                   removed.effect.kind !== "authoritative_applied"
                   && removed.effect.kind !== "no_effect"
                 ) {
-                  change.end();
+                  change.end("told");
                   undo.tell("无法删除章节。");
                   return;
                 }
                 change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onChapterCreated);
               }).catch((error: unknown) => {
-                change.end();
+                change.end("told");
                 undo.tell(historicalAcknowledgementUnavailable(error)
                   ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : "无法删除章节。");
               });
@@ -1971,14 +1976,14 @@ function EmptyProjectReadyView({
                   removed.effect.kind !== "authoritative_applied"
                   && removed.effect.kind !== "no_effect"
                 ) {
-                  change.end();
+                  change.end("told");
                   undo.tell("无法删除卷。");
                   return;
                 }
                 change.applied(undefined, removed.receipt.author_action_sequence);
                 reopen(onVolumeCreated);
               }).catch((error: unknown) => {
-                change.end();
+                change.end("told");
                 undo.tell(historicalAcknowledgementUnavailable(error)
                   ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : "无法删除卷。");
               });

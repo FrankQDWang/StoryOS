@@ -149,7 +149,8 @@ export type TreeChangeEnd = {
   send: <Answer>(command: () => Promise<Answer>) => Promise<Answer>;
   /** The Server applied the change, or it had no effect and gave no Author Action. */
   applied: (id?: string, action?: string | null) => void;
-  end: () => void;
+  /** With `told`, the page shows why the Server did not apply the change. */
+  end: (told?: "told") => void;
 };
 
 type TreeChangeRecord = {
@@ -212,7 +213,7 @@ type WaitingRow = { sent: () => void; end: (end: WorkEnd) => void };
  * change that the Server did not apply. `ready` gives the wait before its command, or `undefined`.
  * `applied` runs at its answer with the Author Action and the change, which then has the id of a create.
  */
-type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: (waited: boolean) => void; failed: () => void;
+type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: (waited: boolean) => void; failed: (told?: "told") => void;
   ready: () => Promise<void> | undefined;
   applied: (action: string | null, change: TreeChange) => void };
 /** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
@@ -309,13 +310,13 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
           if (at === undefined) return;
           put({ ...current.current, record: { ...at, change: answered, answeredAt: started() } });
         },
-        end: () => {
+        end: (told) => {
           const at = mine();
           const was = phase;
           phase = "ended";
           if (was === "waiting") {
             done("not_saved");
-            work?.failed();
+            work?.failed(told);
             readAgain();
           }
           if (was === "ended" || at === undefined) return;
