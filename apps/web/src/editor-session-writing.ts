@@ -409,8 +409,11 @@ export function createEditorSessionWritingController({
   };
   /** Makes the view again: `state` with the decision that the Server takes back now, and then with each press that shows. */
   const look = (): void => {
-    backs = shownBacks(waiting.shown);
-    waiting.show(backs.length);
+    // Only the open editor part that shows presses owns their count. The page has one list for its editor parts.
+    if (heldWays !== undefined && !stopped) {
+      backs = shownBacks(waiting.shown);
+      waiting.show(backs.length);
+    }
     const waits = undone?.answered === false || backs.length > 0;
     if (waits && undoAnswer === undefined) {
       let end = () => {};
@@ -480,8 +483,8 @@ export function createEditorSessionWritingController({
   };
   /** Does the presses that show, in their order: a step as a save, and an act when the Undo before it and its reads ended. */
   const doShown = (): void => {
-    while (!stopped && !failed && !attention && !inputEnded && undone?.answered !== false && backs[0] !== undefined) {
-      const [back] = backs;
+    for (let [back] = backs; back !== undefined && undone?.answered !== false; [back] = backs) {
+      if (stopped || failed || attention || inputEnded) return;
       const press = waiting.next!;
       if (back.kind === "act") {
         if (undone !== undefined || waiting.runs !== undefined || abandonUndo !== undefined) return;
@@ -502,7 +505,7 @@ export function createEditorSessionWritingController({
   };
   /** The presses that show and are not done go back on the page: they end, or they wait for the next editor part. */
   const hideShown = (then: "end" | "wait"): void => {
-    if (waiting.shown === 0) return;
+    if (stopped || backs.length === 0) return;
     if (then === "end") waiting.end("told");
     else waiting.show(0);
     publish({});
@@ -1172,7 +1175,7 @@ export function createEditorSessionWritingController({
   };
   // A ⇧⌘Z takes a press that shows away, and the end of a press lets the next one start.
   const heldChanged = waiting.subscribe(() => {
-    if (waiting.shown !== backs.length) publish({});
+    if (heldWays !== undefined && waiting.shown !== backs.length) publish({});
     doShown();
   });
   return {
@@ -1533,7 +1536,7 @@ export function createEditorSessionWritingController({
       // The next editor part does a press whose command did not go out.
       abandonRun();
       heldChanged();
-      waiting.show(0);
+      if (backs.length > 0) waiting.show(0);
       closeUndoPauses();
       if (history !== undefined) history.acts.shownBack = undefined;
       endAnswer();
