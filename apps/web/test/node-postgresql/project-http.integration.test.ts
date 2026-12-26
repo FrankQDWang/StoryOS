@@ -584,9 +584,8 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       assert.ok(!JSON.stringify(problemBody).includes(authorEditChallenge.nonce));
       assert.ok(!JSON.stringify(problemBody).includes(authorEditKey));
     }
-    for (const invalidProof of [undefined, "A".repeat(64)]) {
-      const headers = new Headers({ origin: baseUrl, cookie: "storyos_session=session-a" });
-      if (invalidProof !== undefined) headers.set("x-storyos-anti-forgery", invalidProof);
+    for (const invalidProof of ["", "A".repeat(64)]) {
+      const headers = { origin: baseUrl, cookie: "storyos_session=session-a", "x-storyos-anti-forgery": invalidProof };
       const response = await fetch(pendingOutcomeUrl, { headers });
       assert.equal(response.status, 400);
       assert.equal(response.headers.get("cache-control"), "no-store");

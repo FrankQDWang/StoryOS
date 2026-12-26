@@ -78,6 +78,7 @@ test("a save with no header gives the Receipt, the rows, and the Export of a sav
     const response = await again();
     assert.equal(response.effect.kind, "authoritative_applied");
     const stored = await rows(story, key);
+    assert.ok(Object.values(stored).every((row) => row !== null));
     // The stored Receipt has no Session state (ADR 0106), and the second send counts nothing.
     const { editor_session_state: _state, ...receipt } = response;
     assert.deepEqual(await again(), receipt);
