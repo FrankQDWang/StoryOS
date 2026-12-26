@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { CHAPTER_B, P, RETURN_C, RUN, UNDO, openWorkspace, seedRun } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, cards, click, suggest, type Inspect, type Workspace }
+import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, SECOND, THIRD, TWO, cards, click, suggest, type Inspect, type Workspace }
   from "./decision-page.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 
@@ -109,3 +109,52 @@ export const fromRun = (server: Workspace["server"]) => {
   }
   server.run = { ...server.run!, run_id: source };
 };
+
+export const UNCHANGED = "这次没有撤销，请稍后再试。";
+export const RENAME_B = `PATCH ${P}/chapters/${CHAPTER_B}`;
+export const SECOND_CARD = [OTHER_PART.operation_id];
+export const seen = (workspace: Workspace) => [body(workspace), cards()];
+export type Decision = "accept" | "reject";
+
+export const rests = (workspace: Workspace) => expect.poll(() => [workspace.saveState(), workspace.shown().editable,
+  body(workspace) === serverText(workspace)]).toEqual(["saved", true, true]);
+/** The letter `text` at the end of the paragraph `block`, and its save. */
+export async function letter(workspace: Workspace, text: string, block = 2) {
+  await end(block);
+  await userEvent.keyboard(text);
+  await rests(workspace);
+}
+/** Two parts of one answer, with a decision on each one, and the acts `between` between them. `before` goes before the two. */
+export async function decided([first, second]: readonly [Decision, Decision], between: string | ((workspace: Workspace) => Promise<void>) = "",
+  prepare?: Parameters<typeof start>[1], block = 2, before = async (_workspace: Workspace) => {}) {
+  const workspace = await start({ ...TWO, bundle_policy: "independent" }, prepare);
+  await before(workspace);
+  await click(`[data-proposal-${first}]`);
+  await expect.poll(cards).toEqual(SECOND_CARD);
+  await rests(workspace);
+  if (typeof between !== "string") await between(workspace);
+  else if (between !== "") await letter(workspace, between, block);
+  await expect.poll(buttons).toEqual(READY);
+  await click(`[data-proposal-${second}]`);
+  await expect.poll(cards).toEqual([]);
+  await rests(workspace);
+  return workspace;
+}
+/** Presses ⌘Z `presses` times, with the first Author Undo held at the Server. */
+export async function pressed(workspace: Workspace, presses: number) {
+  workspace.server.hold(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  for (let press = 1; press < presses; press += 1) await undo();
+}
+/** Lets the held Author Undo go, and waits until the next one is there. */
+export async function nextUndo(workspace: Workspace) {
+  const before = count(workspace, UNDO);
+  workspace.server.hold(UNDO);
+  workspace.server.release(UNDO);
+  await expect.poll(() => [count(workspace, UNDO), workspace.server.isHeld(UNDO)]).toEqual([before + 1, true]);
+}
+export const page = (workspace: Workspace) => [...seen(workspace), serverText(workspace), workspace.saveState(), workspace.shown().editable,
+  workspace.footer(), workspace.shown().alert];
+export const RESTS = (text: string, open: readonly string[]) => [text, open, text, "saved", true, "", undefined];
+export const answers = ({ server }: Workspace, names: readonly string[]) => server.answered.filter((name) => names.includes(name));

@@ -3,7 +3,9 @@ import "../support/short-poll.ts";
 
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { freezeOneIntentSubmission } from "../../src/author-edit-submission.ts";
+import { createChapterHistories, type ChapterHistory } from "../../src/chapter-edit-history.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import type { DecidedChange } from "../../src/undone-decision.ts";
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
 import { readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { captureManuscriptChange } from "../../src/manuscript-doc.ts";
@@ -11,7 +13,7 @@ import {
   FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, createPausableDigestCrypto, createPausedDigestCrypto, holdJournalStore,
   openJournalAppendTestWorkspace,
 } from "./local-edit-journal-append-fixture.ts";
-import { BLOCK, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, rateLimitedAnswer, requestHeaders }
+import { BLOCK, CHAPTER, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, rateLimitedAnswer, requestHeaders }
   from "./scenario.ts";
 
 const PROPOSAL = "018f0000-0000-7001-8000-000000000c01";
@@ -56,7 +58,7 @@ async function conflictedResponse(request: Record<string, unknown>, init: Reques
 type Respond = (request: Record<string, unknown>, init: RequestInit | undefined) => Promise<unknown>;
 
 /** A Server whose Author Edit responses a test releases one at a time. */
-async function openWriting(options: { rateLimits?: number; cryptoImpl?: Crypto } = {}) {
+async function openWriting(options: { rateLimits?: number; cryptoImpl?: Crypto; history?: ChapterHistory } = {}) {
   const test = await openJournalAppendTestWorkspace();
   const scenario = createBrowserScenario();
   const sent: Array<{ request: Record<string, unknown>; init: RequestInit | undefined }> = [];
@@ -90,7 +92,7 @@ async function openWriting(options: { rateLimits?: number; cryptoImpl?: Crypto }
   const failures: unknown[] = [];
   let clock = Date.parse("2026-08-15T08:00:00.000Z");
   const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin, fetchImpl,
-    ...(options.cryptoImpl === undefined ? {} : { cryptoImpl: options.cryptoImpl }),
+    ...(options.cryptoImpl === undefined ? {} : { cryptoImpl: options.cryptoImpl }), history: options.history,
     onFailure: (error) => { failures.push(error); }, now: () => clock,
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, done: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].done = true; } });
@@ -782,6 +784,34 @@ it("reports no failure of a request that ends after the controller closes", asyn
     await session.reply(async () => ({}));
     await session.writing.whenIdle();
     expect(session.failures).toEqual([]);
+  } finally {
+    await session.close();
+  }
+});
+
+// ADR 0153: a closed controller holds no command for a press that showed.
+it("does not wait for a press that showed after the controller closes", async () => {
+  const history = createChapterHistories().of(CHAPTER);
+  const session = await openWriting({ history });
+  const { writing } = session;
+  try {
+    const card = (operationId: string) => ({ blockId: BLOCK, operationId, proposalId: PROPOSAL }) as DecidedChange["cards"][number];
+    for (const action of ["1", "2"]) {
+      history.acts.add(BigInt(action), CHAPTER);
+      history.decisions.set(action, { cards: [card(OPERATION)] });
+    }
+    writing.waiting.hold({ move: "undo", pressed: null });
+    const undo = writing.undo(undefined, { blockId: BLOCK, candidates: [] });
+    writing.showHeld([], () => {});
+    expect(writing.waiting.shown).toBe(1);
+    writing.close();
+    await undo.catch(() => {});
+    writing.endInput();
+    let idle = false;
+    void writing.whenIdle().then(() => { idle = true; });
+    await expect.poll(() => idle).toBe(true);
+    // The next editor part has the press.
+    expect([writing.waiting.shown, writing.waiting.undoWaits]).toEqual([0, true]);
   } finally {
     await session.close();
   }

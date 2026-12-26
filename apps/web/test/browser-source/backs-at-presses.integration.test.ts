@@ -58,6 +58,14 @@ it.each<[string, number, (chapter: Chapter) => unknown]>([
   ["a card of an earlier press in the paragraph of the letter", 1, ({ history }) => {
     history.decisions.set("3", { cards: [card("two")] });
   }],
+  ["a letter below the card of a reversal, which holds each paragraph", 1, ({ history }) => {
+    history.decisions.set("3", { cards: [{ ...card("three"), reversal: true }] });
+  }],
+  ["the act before an Acceptance and a letter, which it reaches", 4, ({ history }) => {
+    history.acts.add(0n, CHAPTER);
+    history.decisions.set("0", { cards: [card("zero")] });
+    history.decisions.set("1", { cards: [card("one")], text: { before: [block("one", "Old")], after: [TEXT[0]!] } });
+  }],
   ["a letter that is not in the text", 1, (chapter) => { chapter.blocks = [TEXT[0]!, block("two", "Other"), TEXT[2]!]; }],
   ["an accepted text that is not in the text", 0, ({ history }) => {
     history.decisions.set("3", { cards: [card("three")], text: { before: BEFORE, after: [block("three", "Gone")] } });

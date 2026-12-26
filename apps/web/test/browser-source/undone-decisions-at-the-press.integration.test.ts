@@ -3,62 +3,18 @@ import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, UNDO, openProposals } from "./chapter-arrival-harness.ts";
-import { OTHER_PART, ROUTES, TWO, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { ROUTES, TWO, click, useDecisionPage } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { NEW, OLD, READY, TWO_PARTS, body, buttons, count, eachFrame, end, frameOfUndo, fromRun, heldUndo, opens, redo, rename, serverText,
-  start, undo } from "./undo-decision-page.ts";
+import { NEW, OLD, READY, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, eachFrame, end,
+  frameOfUndo, fromRun, heldUndo, nextUndo, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
+  from "./undo-decision-page.ts";
 
 // Issue 2659, part 2: ⌘Z ⌘Z shows each result at its press while the Server takes the first one back (ADR 0153).
 useDecisionPage();
 
-const UNCHANGED = "这次没有撤销，请稍后再试。";
 const UNDOING = "正在撤销…";
-const RENAME_B = `PATCH ${P}/chapters/${CHAPTER_B}`;
 const EXPORT = `POST ${P}/manuscript/exports`;
-const SECOND_CARD = [OTHER_PART.operation_id];
-const seen = (workspace: Workspace) => [body(workspace), cards()];
-type Decision = "accept" | "reject";
-
-/** Two parts of one answer, with a decision on each one, and the letter `letter` in the paragraph `block` between them. */
-async function decided([first, second]: readonly [Decision, Decision], letter = "", prepare?: Parameters<typeof start>[1],
-  block = 2) {
-  const workspace = await start({ ...TWO, bundle_policy: "independent" }, prepare);
-  const rests = () => expect.poll(() => [workspace.saveState(), workspace.shown().editable, body(workspace) === serverText(workspace)])
-    .toEqual(["saved", true, true]);
-  await click(`[data-proposal-${first}]`);
-  await expect.poll(cards).toEqual(SECOND_CARD);
-  await rests();
-  if (letter !== "") {
-    await end(block);
-    await userEvent.keyboard(letter);
-    await rests();
-  }
-  await expect.poll(buttons).toEqual(READY);
-  await click(`[data-proposal-${second}]`);
-  await expect.poll(cards).toEqual([]);
-  await rests();
-  return workspace;
-}
-/** Presses ⌘Z `presses` times, with the first Author Undo held at the Server. */
-async function pressed(workspace: Workspace, presses: number) {
-  workspace.server.hold(UNDO);
-  await undo();
-  await heldUndo(workspace);
-  for (let press = 1; press < presses; press += 1) await undo();
-}
-/** Lets the held Author Undo go, and waits until the next one is there. */
-async function nextUndo(workspace: Workspace) {
-  const before = count(workspace, UNDO);
-  workspace.server.hold(UNDO);
-  workspace.server.release(UNDO);
-  await expect.poll(() => [count(workspace, UNDO), workspace.server.isHeld(UNDO)]).toEqual([before + 1, true]);
-}
-const page = (workspace: Workspace) => [...seen(workspace), serverText(workspace), workspace.saveState(), workspace.shown().editable,
-  workspace.footer(), workspace.shown().alert];
-const RESTS = (text: string, open: readonly string[]) => [text, open, text, "saved", true, "", undefined];
-const answers = ({ server }: Workspace, names: readonly string[]) => server.answered.filter((name) => names.includes(name));
-
 it.each<[string, readonly [Decision, Decision], string]>([
   ["拒绝 拒绝", ["reject", "reject"], OLD],
   ["接受 接受", ["accept", "accept"], NEW],
