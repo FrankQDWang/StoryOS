@@ -1,32 +1,33 @@
-//! The one skeleton of the entry points that consume a Command Challenge (ADR 0076).
+//! The one skeleton of the entry points that claim an idempotency key (ADR 0076, ADR 0165).
 
 use std::future::Future;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AdmittedProjectCommand, DiagnosticField as _, DiagnosticId, ProjectCommandChallengeError,
-    ProjectCommandChallengeUse, ProjectCommandEnvelope, ProjectCommandError,
-    ProjectCommandSettlement,
+    AdmittedProjectCommand, DiagnosticField as _, DiagnosticId, ProjectCommandEnvelope,
+    ProjectCommandError, ProjectCommandSettlement,
 };
 
 use super::LockedProject;
 use super::contention::{CommandError, contended};
+use super::idempotency_key::{KeyState, claim_key};
 use super::records::{ProjectRead, read_project};
 use super::unavailable;
 use crate::command_replay::ReplayFault;
+use crate::project_command_transaction::TransactionKind;
+use crate::storage_activation_proof::require_release1_storage_activation_proof_on;
 use crate::{PostgresProjectCommandTransaction, PostgresProjectReader};
 
-/// The first use of one entry point: the rows that it writes in the Challenge transaction.
+/// The first use of one entry point: the rows that it writes in the transaction that claimed the
+/// key.
 ///
-/// `consume_challenge` runs it after the Challenge use and before the commit. An implementation
-/// never runs transaction control.
+/// `use_key` runs it after the claim and before the commit. An implementation never runs
+/// transaction control.
 pub(super) trait FirstUse: Sync {
-    /// The read of the Project row that `consume_challenge` sends with the Challenge read.
-    const PROJECT_READ: ProjectRead;
     type Output: Send;
     type Error: CommandError;
-    /// The refusal of a serialization failure, a unique violation, or a deadlock from the mark of
-    /// the Challenge use to the commit. `None` keeps such a failure a store fault.
+    /// The refusal of a serialization failure, a unique violation, or a deadlock from the first
+    /// write of the command to the commit. `None` keeps such a failure a store fault.
     const REFUSAL_ON_CONTENTION: Option<fn() -> Self::Error> = None;
 
     fn write(
@@ -37,69 +38,86 @@ pub(super) trait FirstUse: Sync {
     ) -> impl Future<Output = Result<Self::Output, Self::Error>> + Send;
 }
 
-/// The result of one Command Challenge use.
-pub(super) enum ChallengeUse<T> {
+/// The result of one use of an idempotency key.
+pub(super) enum KeyUse<T> {
     /// The committed first use.
     Committed(T),
-    /// An exact retry of a settled command, with the result reference of its fence.
-    ExactRetrySettled(String),
-    /// An exact retry whose fence is still `in_progress`.
-    ExactRetryInProgress,
+    /// A repeat of a settled command, with the result reference of its key.
+    Settled(String),
+    /// A repeat of an admitted command that a later step settles.
+    InProgress,
 }
 
-/// Begins the Serializable transaction of one command, consumes its Command Challenge, and runs
-/// its first use. Commits a first use that succeeded, and rolls back every other path. An exact
-/// retry of a settled command records `replayed` on the command span.
-///
-/// The read of the Challenge and the Project read of the first use go together. A refusal of the
-/// Challenge and an exact retry do not use the Project read, so its error does not change them.
-pub(super) async fn consume_challenge<F: FirstUse>(
+/// Claims the key of one command and runs its first use in one Serializable transaction. Commits a
+/// first use that succeeded, and rolls back every other path. A repeat of a settled command records
+/// `replayed` on the command span.
+pub(super) async fn use_key<F: FirstUse>(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,
     first_use: &F,
-) -> Result<ChallengeUse<F::Output>, F::Error> {
-    let transaction = begin_command_transaction(store, envelope).await?;
-    let (challenge_use, project) = tokio::join!(
-        biased;
-        transaction.read_challenge(&envelope.challenge_binding, &envelope.nonce_digest),
-        read_project(&transaction.client, envelope, F::PROJECT_READ),
-    );
-    match challenge_use.map_err(challenge_problem)? {
-        ProjectCommandChallengeUse::ExactRetrySettled { result_reference } => {
-            transaction.rollback().await.map_err(challenge_problem)?;
+) -> Result<KeyUse<F::Output>, F::Error> {
+    // The snapshot of the transaction comes before its locks, so a claim that waited for another
+    // command can fail to serialize. It then runs one more time and sees the committed state.
+    let (transaction, project, key) = match Box::pin(claim(store, envelope)).await {
+        Err(error) if contended(&error) => Box::pin(claim(store, envelope)).await?,
+        claimed => claimed?,
+    };
+    let used = match key {
+        KeyState::FirstUse => {
+            // A boxed first use keeps the future of each command small on the stack.
+            Box::pin(first_use.write(&transaction.client, envelope, project)).await
+        }
+        KeyState::Settled { receipt_id } => {
+            transaction.rollback().await.map_err(unavailable)?;
             tracing::Span::current().record("outcome", "replayed");
-            Ok(ChallengeUse::ExactRetrySettled(result_reference))
+            return Ok(KeyUse::Settled(receipt_id));
         }
-        ProjectCommandChallengeUse::ExactRetryInProgress => {
-            transaction.rollback().await.map_err(challenge_problem)?;
-            Ok(ChallengeUse::ExactRetryInProgress)
+        KeyState::InProgress => {
+            transaction.rollback().await.map_err(unavailable)?;
+            return Ok(KeyUse::InProgress);
         }
-        ProjectCommandChallengeUse::FirstUse => {
-            let written = match project {
-                Ok(project) => {
-                    transaction
-                        .mark_consumed(&envelope.challenge_binding)
-                        .await
-                        .map_err(|error| {
-                            refused_on_contention::<F>(challenge_problem(error).into())
-                        })?;
-                    // A boxed first use keeps the future of each command small on the stack.
-                    Box::pin(first_use.write(&transaction.client, envelope, project)).await
-                }
-                Err(error) => Err(error.into()),
-            };
-            match written {
-                Ok(output) => transaction
-                    .commit()
-                    .await
-                    .map(|()| ChallengeUse::Committed(output))
-                    .map_err(|error| challenge_problem(error).into()),
-                Err(error) => {
-                    transaction.rollback().await.map_err(challenge_problem)?;
-                    Err(error)
-                }
-            }
-            .map_err(refused_on_contention::<F>)
+        KeyState::Closed => Err(ProjectCommandError::InvalidChallenge.into()),
+    };
+    match used {
+        Ok(output) => transaction
+            .commit()
+            .await
+            .map(|()| KeyUse::Committed(output))
+            .map_err(|error| unavailable(error).into()),
+        Err(error) => {
+            transaction.rollback().await.map_err(unavailable)?;
+            Err(error)
+        }
+    }
+    .map_err(refused_on_contention::<F>)
+}
+
+/// Begins the transaction of one command, locks its Project, and claims its key, in one group. The
+/// lock of the Project comes first: the insert of a key takes a key share of the Project, and two
+/// commands that both hold one cannot both lock the row.
+async fn claim(
+    store: &PostgresProjectReader,
+    envelope: &ProjectCommandEnvelope,
+) -> Result<(PostgresProjectCommandTransaction, LockedProject, KeyState), ProjectCommandError> {
+    let transaction = store.unstarted_transaction().await.map_err(unavailable)?;
+    let client = &transaction.client;
+    // The results come in the order of the statements, so the first problem is the answer.
+    let (begun, proof, project, key) = tokio::join!(
+        biased;
+        store.begin(client, &envelope.project_scope, TransactionKind::AuthorCommand),
+        require_release1_storage_activation_proof_on(client),
+        read_project(client, envelope, ProjectRead::Locked),
+        claim_key(client, &envelope.challenge_binding),
+    );
+    let claimed = begun
+        .map_err(unavailable)
+        .and_then(|()| proof.map_err(unavailable))
+        .and_then(|()| Ok((project?, key?)));
+    match claimed {
+        Ok((project, key)) => Ok((transaction, project, key)),
+        Err(error) => {
+            transaction.rollback().await.map_err(unavailable)?;
+            Err(error)
         }
     }
 }
@@ -111,20 +129,6 @@ fn refused_on_contention<F: FirstUse>(error: F::Error) -> F::Error {
         Some(refusal) if error.sequence_error().is_some_and(contended) => refusal(),
         Some(_) | None => error,
     }
-}
-
-/// Begins the Serializable transaction of one command and sets its Project Scope.
-pub(super) async fn begin_command_transaction(
-    store: &PostgresProjectReader,
-    envelope: &ProjectCommandEnvelope,
-) -> Result<PostgresProjectCommandTransaction, ProjectCommandError> {
-    store
-        .project_transaction(
-            &envelope.project_scope,
-            crate::project_command_transaction::TransactionKind::AuthorCommand,
-        )
-        .await
-        .map_err(challenge_problem)
 }
 
 /// The command and Admission identities of one sequence result.
@@ -174,17 +178,5 @@ pub(crate) fn replay_problem(fault: ReplayFault) -> ProjectCommandError {
             ProjectCommandError::HistoricalAcknowledgementUnavailable
         }
         ReplayFault::Unavailable(source) => ProjectCommandError::Unavailable(source),
-    }
-}
-
-/// Maps an error of the Challenge transaction. Only a Challenge issue applies the rate limit and
-/// proves the Project, so a `RateLimited` or `MissingProject` error here is a store fault.
-pub(super) fn challenge_problem(error: ProjectCommandChallengeError) -> ProjectCommandError {
-    match error {
-        ProjectCommandChallengeError::BindingConflict => ProjectCommandError::BindingConflict,
-        ProjectCommandChallengeError::InvalidOrExpired => ProjectCommandError::InvalidChallenge,
-        ProjectCommandChallengeError::MissingProject
-        | ProjectCommandChallengeError::RateLimited { .. }
-        | ProjectCommandChallengeError::Unavailable(_) => unavailable(error),
     }
 }

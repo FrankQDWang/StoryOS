@@ -1,94 +1,94 @@
 //! The waits of the command record of the sequence, the error of each group of its statements
-//! that starts with a write, and the refusals of a Command Challenge whose Project read goes with
-//! the read of the Challenge (#2065).
+//! that starts with a write, and the keys that the claim of a command meets (#2065).
 
-use storyos_application::{Project, ProjectCommandError, SetCurrentChapterInput};
+use storyos_application::{
+    CreateProjectError, EditorSessionError, Project, ProjectCommandError, ProjectId,
+    create_editor_session, create_project,
+};
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_acceptance::{ACCEPT_PROPOSAL, acceptable_proposal};
+use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_structure::{
-    create_volume_call, set_current_chapter_call,
+    create_volume_call, set_current_chapter_call, update_chapter_call,
 };
-use crate::shared_tests::command_sequence_support::{CommandCall, stores};
+use crate::shared_tests::command_sequence_support::{
+    create_project_command, create_project_issue, issued, seed_project, stores,
+};
 use crate::shared_tests::failing_write::{FAILED_WRITE, sqlstate, with_failing_write};
+use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
 use crate::statement_cache::waits::counted;
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_set_current_chapter_on_a_warm_connection_waits_13_times() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, _admin) = stores().await;
-    // The first command prepares each statement on the connection.
-    let warm = set_current_chapter_call(&store, /*base*/ 0x7e40).await;
-    store
-        .set_current_chapter(&warm.envelope, &warm.input)
-        .await
-        .unwrap();
-    let call = set_current_chapter_call(&store, /*base*/ 0x7e60).await;
-
-    let (settled, waits) = counted(store.set_current_chapter(&call.envelope, &call.input)).await;
-
-    settled.unwrap();
-    assert_eq!(waits, 13);
-}
-
-/// The fence state, the use of the Command Challenge, and the Project row of `call`.
-async fn command_rows(admin: &Client, call: &CommandCall<SetCurrentChapterInput>) -> String {
-    admin
-        .query_one(
-            "SELECT idempotency.outcome_kind || ' ' || (challenge.consumed_at IS NULL)::text
-                    || ' ' || row_to_json(project)::text
-               FROM storyos.command_idempotency AS idempotency
-               JOIN storyos.project_command_challenges AS challenge
-                 USING (owner_user_id, project_id, command_kind, idempotency_key)
-               JOIN storyos.projects AS project USING (owner_user_id, project_id)
-              WHERE idempotency.idempotency_key = $1::text::uuid",
-            &[&call.envelope.challenge_binding.idempotency_key],
-        )
-        .await
-        .unwrap()
-        .get(/*idx*/ 0)
-}
-
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn an_expired_or_mismatched_challenge_refuses_and_keeps_each_row() {
+async fn a_command_on_a_warm_connection_has_a_fixed_number_of_waits() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut mismatched = set_current_chapter_call(&store, /*base*/ 0x7e80).await;
-    mismatched.envelope.nonce_digest = "sha256:nonce-of-another-challenge".to_owned();
-    let expired = set_current_chapter_call(&store, /*base*/ 0x7ea0).await;
+    // The first command of each kind prepares each statement on the connection.
+    let mut waits = [0; 4];
+    for (at, base) in [0x7e40, 0x7e60].into_iter().enumerate() {
+        let call = set_current_chapter_call(&store, base).await;
+        let (settled, count) =
+            counted(store.set_current_chapter(&call.envelope, &call.input)).await;
+        settled.unwrap();
+        waits[0] = count;
+        let base = [0x1360, 0x14a0][at];
+        let (scope, input, _) = acceptable_proposal(&store, &admin, base).await;
+        let call = issued(&store, &scope, base + 9, &ACCEPT_PROPOSAL, input).await;
+        let (settled, count) = counted(store.accept_proposal(&call.envelope, &call.input)).await;
+        settled.unwrap();
+        waits[1] = count;
+        let base = [0x1380, 0x14c0][at];
+        let call = reject_proposal_operations_call(&store, &admin, base).await;
+        let (settled, count) =
+            counted(store.reject_proposal_operations(&call.envelope, &call.input)).await;
+        settled.unwrap();
+        waits[2] = count;
+        let call = update_chapter_call(&store, [0x13e0, 0x14e0][at]).await;
+        let (settled, count) = counted(store.update_chapter(&call.envelope, &call.input)).await;
+        settled.unwrap();
+        waits[3] = count;
+    }
+
+    // The change of the Current Chapter, the Acceptance, the Rejection, and the rename.
+    assert_eq!(waits, [12, 14, 11, 13]);
+}
+
+/// A pending key of an old page had a Command Challenge and has no effect, so its command applies.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_command_applies_with_the_pending_key_of_an_old_challenge() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = set_current_chapter_call(&store, /*base*/ 0x7e80).await;
+    let binding = &call.envelope.challenge_binding;
     admin
         .execute(
-            "UPDATE storyos.project_command_challenges
-                SET expires_at = clock_timestamp() - interval '1 second'
-              WHERE idempotency_key = $1::text::uuid",
-            &[&expired.envelope.challenge_binding.idempotency_key],
+            "INSERT INTO storyos.command_idempotency
+               (owner_user_id, project_id, command_kind, idempotency_key, canonical_command_digest)
+             VALUES ($1::text::uuid, $2::text::uuid, $3, $4::text::uuid, $5)",
+            &[
+                &binding.project_scope.owner_user_id.as_ref(),
+                &binding.project_scope.project_id.as_ref(),
+                &binding.command_kind,
+                &binding.idempotency_key,
+                &binding.canonical_command_digest,
+            ],
         )
         .await
         .unwrap();
-    let before = [
-        command_rows(&admin, &mismatched).await,
-        command_rows(&admin, &expired).await,
-    ];
+    let mut missing = set_current_chapter_call(&store, /*base*/ 0x7ea0).await;
+    missing.envelope.project_scope.project_id =
+        ProjectId::new("018f0000-0000-7001-8000-00000000ffff");
 
-    let refusals = [
-        store
-            .set_current_chapter(&mismatched.envelope, &mismatched.input)
-            .await,
-        store
-            .set_current_chapter(&expired.envelope, &expired.input)
-            .await,
-    ]
-    .map(|settled| matches!(settled, Err(ProjectCommandError::InvalidChallenge)));
-    let after = [
-        command_rows(&admin, &mismatched).await,
-        command_rows(&admin, &expired).await,
-    ];
+    let settled = store.set_current_chapter(&call.envelope, &call.input).await;
+    let refused = store
+        .set_current_chapter(&missing.envelope, &missing.input)
+        .await;
 
-    assert_eq!(refusals, [true, true]);
-    assert_eq!(after, before);
-    assert!(before.iter().all(|rows| rows.starts_with("pending true ")));
+    assert!(settled.is_ok());
+    assert!(matches!(refused, Err(ProjectCommandError::MissingProject)));
 }
 
 #[tokio::test]
@@ -100,8 +100,8 @@ async fn a_failed_first_write_of_a_group_of_the_command_record_gives_its_own_sql
     for (base, table, event, column) in [
         (
             0x7ec0,
-            "storyos.project_command_challenges",
-            "UPDATE",
+            "storyos.command_idempotency",
+            "INSERT",
             "idempotency_key",
         ),
         (
@@ -131,6 +131,65 @@ async fn a_failed_first_write_of_a_group_of_the_command_record_gives_its_own_sql
     }
 
     assert_eq!(failures, vec![Some(FAILED_WRITE); 3]);
+}
+
+/// The claims of `createProject` and `createEditorSession` have statements of their own.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_failed_claim_of_a_project_or_of_an_editor_session_writes_no_row() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let binding = create_project_issue(
+        "018f0000-0000-7001-8000-000000000001",
+        "018f0000-0000-7001-8000-0000000015e0",
+        "15e0",
+    );
+    let project = create_project_command(binding.clone(), "15e1");
+    let scope = seed_project(&store, "16c0").await;
+    let session = open_session_request(&store, &scope, "16c1").await;
+    let when = format!("NEW.idempotency_key = '{}'::uuid", binding.idempotency_key);
+    let refused_project = with_failing_write(
+        &admin,
+        "storyos.create_project_idempotency",
+        "INSERT",
+        &when,
+        create_project(&store, &project),
+    )
+    .await;
+    let key = &session.challenge_binding.idempotency_key;
+    let refused_session = with_failing_write(
+        &admin,
+        "storyos.command_idempotency",
+        "INSERT",
+        &format!("NEW.idempotency_key = '{key}'::uuid"),
+        create_editor_session(&store, &session),
+    )
+    .await;
+    let rows = admin
+        .query_one(
+            "SELECT (SELECT count(*) FROM storyos.projects WHERE project_id = $1::text::uuid),
+                    (SELECT count(*) FROM storyos.editor_sessions
+                      WHERE project_id = $2::text::uuid)",
+            &[
+                &project.project_scope.project_id.as_ref(),
+                &scope.project_id.as_ref(),
+            ],
+        )
+        .await
+        .unwrap();
+
+    let failures = [
+        match refused_project {
+            Err(CreateProjectError::Unavailable(source)) => sqlstate(source.as_ref()),
+            other => panic!("the claim must fail with a database error, got {other:?}"),
+        },
+        match refused_session {
+            Err(EditorSessionError::Unavailable(source)) => sqlstate(source.as_ref()),
+            other => panic!("the claim must fail with a database error, got {other:?}"),
+        },
+    ];
+    assert_eq!(failures, [Some(FAILED_WRITE), Some(FAILED_WRITE)]);
+    assert_eq!((rows.get::<_, i64>(0), rows.get::<_, i64>(1)), (0, 0));
 }
 
 /// The Command-response Project JSON object of `project`, in the form of the Rust encoding before

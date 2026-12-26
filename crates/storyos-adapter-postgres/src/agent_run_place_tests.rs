@@ -6,7 +6,7 @@ use storyos_application::{
 };
 use storyos_core::CreateAgentRunRefusal;
 
-use super::{after, old_form, open_window, path, version_of};
+use super::{after, old_form, path, version_of};
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of, text_item};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
@@ -46,7 +46,6 @@ async fn a_version_sends_the_prior_response_and_the_earlier_turns_of_the_request
     let (scope, chapter_id, c1) = queued_run(&store, &prefix(0), authorized()).await;
     settle(&store, &admin, &scope, &c1, &answer("resp_c1")).await;
     let run = async |index: u16, conversation: u16, place: RunPlace, adapter: ScriptedAgentPlan| {
-        open_window(&admin, &scope).await;
         let message = format!("Message {index}.");
         let run_id = Admission {
             destination: authorized(),
@@ -155,7 +154,6 @@ async fn each_named_run_gets_its_refusal_or_its_place_and_a_refusal_writes_no_ru
     complete(&store, &admin, &scope, &c1).await;
     let in_c = || conversation_of(&prefix(0));
     let admit = async |index: u16, conversation, place, run_id: Option<String>| {
-        open_window(&admin, &scope).await;
         let call = Admission {
             conversation,
             place,
@@ -284,7 +282,6 @@ async fn only_a_branch_reads_the_final_answer_of_the_named_run() {
     let (scope, chapter_id, first) =
         crate::shared_tests::agent_run_steering::queued(&store, "d3c").await;
     complete(&store, &admin, &scope, &first).await;
-    open_window(&admin, &scope).await;
     let named = Admission {
         message: "SCRIPT:empty_final_answer",
         conversation: conversation_of("d3c"),

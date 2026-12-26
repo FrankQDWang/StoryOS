@@ -145,7 +145,7 @@ pub(crate) async fn park_run(admin: &Client, call: &CommandCall<CreateAgentRunIn
 
 /// Counts the Admission, Receipt, and settled fence rows of one idempotency key, and its unused
 /// Command Challenges.
-pub(crate) async fn request_rows(admin: &Client, key: &str) -> [i64; 4] {
+pub(crate) async fn request_rows(admin: &Client, key: &str) -> [i64; 3] {
     let written = admin
         .query_one(
             "SELECT (SELECT count(*) FROM storyos.author_command_admissions
@@ -153,14 +153,12 @@ pub(crate) async fn request_rows(admin: &Client, key: &str) -> [i64; 4] {
                     (SELECT count(*) FROM storyos.domain_receipts
                       WHERE idempotency_key = $1::text::uuid),
                     (SELECT count(*) FROM storyos.command_idempotency
-                      WHERE idempotency_key = $1::text::uuid AND outcome_kind <> 'pending'),
-                    (SELECT count(*) FROM storyos.project_command_challenges
-                      WHERE idempotency_key = $1::text::uuid AND consumed_at IS NULL)",
+                      WHERE idempotency_key = $1::text::uuid)",
             &[&key],
         )
         .await
         .unwrap();
-    [0, 1, 2, 3].map(|index| written.get(index))
+    [0, 1, 2].map(|index| written.get(index))
 }
 
 pub(crate) async fn pause_agent_run(

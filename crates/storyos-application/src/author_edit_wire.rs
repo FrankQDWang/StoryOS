@@ -4,8 +4,7 @@ use storyos_contracts as wire;
 
 use crate::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditProposalTarget,
-    ChallengeRateClass, EditorClientBinding, EditorSessionId, ProjectCommandChallengeBinding,
-    ProjectScope,
+    EditorClientBinding, EditorSessionId, ProjectCommandChallengeBinding, ProjectScope,
 };
 
 /// The binding of the Author Edit with this digest and this idempotency key.
@@ -21,8 +20,6 @@ pub fn author_edit_binding(
         client_session_generation: client.session_generation,
         client_contract_revision: client.client_contract_revision.clone(),
         security_policy_revision: client.security_policy_revision.clone(),
-        limit_profile_revision: wire::LIMIT_PROFILE_REVISION.to_owned(),
-        challenge_rate_policy_revision: ChallengeRateClass::AuthorEdit.policy_revision().to_owned(),
         method: wire::APPLY_AUTHOR_EDIT_METHOD.to_owned(),
         route_template: wire::APPLY_AUTHOR_EDIT_PATH.to_owned(),
         command_schema: wire::APPLY_AUTHOR_EDIT_REQUEST_SCHEMA_ID.to_owned(),

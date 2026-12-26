@@ -6,14 +6,13 @@ use crate::shared_tests::set_current_chapter_authority::{open_session, seed_two_
 use std::fmt::Debug;
 use storyos_application::{
     AuthorCommandAdmissionIds, CreateProjectChallengeBinding, CreateProjectCommand,
-    EditorClientBinding, IssueCreateProjectChallenge, ProjectCommandChallengeBinding,
-    ProjectCommandEnvelope, ProjectCommandError, ProjectCommandSettlement, ProjectId, ProjectScope,
-    StructureAuthority, StructureAuthorityEvidence, StructureSettlement, UserId, create_project,
-    issue_create_project_challenge, issue_project_command_challenge,
+    EditorClientBinding, ProjectCommandChallengeBinding, ProjectCommandEnvelope,
+    ProjectCommandError, ProjectCommandSettlement, ProjectId, ProjectScope, StructureAuthority,
+    StructureAuthorityEvidence, StructureSettlement, UserId, create_project,
 };
 use storyos_application::{
-    ChallengeRateClass, ChapterId, EditorSessionId, IssueProjectCommandChallenge, OpenChapter,
-    UndoEditor, UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, open_chapter,
+    ChapterId, EditorSessionId, OpenChapter, UndoEditor, UndoLatestAuthorActionInput,
+    UndoLatestAuthorActionSettlement, open_chapter,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{ReasonCode, TransitionOutcome};
@@ -39,7 +38,6 @@ pub(crate) struct CommandCall<I> {
 /// Builds a command call whose ids derive from one four-digit suffix.
 pub(crate) fn command_call<I>(
     binding: ProjectCommandChallengeBinding,
-    nonce_digest: &str,
     ids_suffix: &str,
     bytes: &[u8],
     input: I,
@@ -54,7 +52,6 @@ pub(crate) fn command_call<I>(
                 security_policy_revision: binding.security_policy_revision.clone(),
             },
             challenge_binding: binding,
-            nonce_digest: nonce_digest.to_owned(),
             canonical_command_bytes: bytes.to_vec(),
             correlation_id: format!("018f0000-0000-7001-8000-00000000{ids_suffix}"),
             ids: AuthorCommandAdmissionIds {
@@ -135,41 +132,36 @@ pub(crate) const CLIENT_CONTRACT_REVISION: &str = "storyos.web-client.release-1.
 
 pub(crate) const SECURITY_POLICY_REVISION: &str = "storyos.web-security-policy.release-1.v1";
 
-/// The Create Project Challenge of `owner` whose Project, digest, and nonce derive from
-/// `project_suffix`. It is not issued.
+/// The binding of the Create Project of `owner` whose Project and digest derive from
+/// `project_suffix`.
 pub(crate) fn create_project_issue(
     owner: &str,
     idempotency_key: &str,
     project_suffix: &str,
-) -> IssueCreateProjectChallenge {
+) -> CreateProjectChallengeBinding {
     let digest = format!("sha256:storyos.command.createProject.jcs.v1:{project_suffix:0<64}");
-    IssueCreateProjectChallenge {
-        binding: CreateProjectChallengeBinding {
-            owner_user_id: UserId::new(owner),
-            prospective_project_id: ProjectId::new(format!(
-                "018f0000-0000-7001-8000-00000000{project_suffix}"
-            )),
-            client_session_binding_digest: "sha256:session-a".to_owned(),
-            client_session_generation: 1,
-            client_contract_revision: CLIENT_CONTRACT_REVISION.to_owned(),
-            security_policy_revision: SECURITY_POLICY_REVISION.to_owned(),
-            limit_profile_revision: "storyos.foundation.absolute.v1".to_owned(),
-            method: "POST".to_owned(),
-            route_template: "/api/v1/projects".to_owned(),
-            command_schema: "storyos.command.create-project.request.v1".to_owned(),
-            command_kind: CommandKind::CreateProject.as_str().to_owned(),
-            create_input_digest: format!("{project_suffix:0<64}"),
-            canonical_command_digest: digest,
-            idempotency_key: idempotency_key.to_owned(),
-        },
-        nonce_digest: format!("sha256:nonce-{project_suffix}"),
+    CreateProjectChallengeBinding {
+        owner_user_id: UserId::new(owner),
+        prospective_project_id: ProjectId::new(format!(
+            "018f0000-0000-7001-8000-00000000{project_suffix}"
+        )),
+        client_session_binding_digest: "sha256:session-a".to_owned(),
+        client_session_generation: 1,
+        client_contract_revision: CLIENT_CONTRACT_REVISION.to_owned(),
+        security_policy_revision: SECURITY_POLICY_REVISION.to_owned(),
+        method: "POST".to_owned(),
+        route_template: "/api/v1/projects".to_owned(),
+        command_schema: "storyos.command.create-project.request.v1".to_owned(),
+        command_kind: CommandKind::CreateProject.as_str().to_owned(),
+        create_input_digest: format!("{project_suffix:0<64}"),
+        canonical_command_digest: digest,
+        idempotency_key: idempotency_key.to_owned(),
     }
 }
 
 /// The Create Project command of an empty Project whose ids derive from `ids_suffix`.
 pub(crate) fn create_project_command(
     binding: CreateProjectChallengeBinding,
-    nonce_digest: &str,
     ids_suffix: &str,
 ) -> CreateProjectCommand {
     CreateProjectCommand {
@@ -184,7 +176,6 @@ pub(crate) fn create_project_command(
             security_policy_revision: binding.security_policy_revision.clone(),
         },
         challenge_binding: binding,
-        nonce_digest: nonce_digest.to_owned(),
         canonical_command_bytes: br#"{"title":"Empty Novel"}"#.to_vec(),
         correlation_id: format!("018f0000-0000-7001-8000-00000000{ids_suffix}"),
         title: "Empty Novel".to_owned(),
@@ -216,18 +207,14 @@ pub(crate) async fn seed_owned_project(
     owner: &str,
     project_suffix: &str,
 ) -> ProjectScope {
-    let issue = create_project_issue(
+    let binding = create_project_issue(
         owner,
         &format!("018f0000-0000-7001-8000-00000000{project_suffix}"),
         project_suffix,
     );
-    let issued = issue_create_project_challenge(store, &issue).await.unwrap();
-    let mut binding = issue.binding.clone();
-    binding.prospective_project_id = issued.prospective_project_id.clone();
-    binding.canonical_command_digest = issued.canonical_command_digest.clone();
     create_project(
         store,
-        &create_project_command(binding.clone(), &issue.nonce_digest, project_suffix),
+        &create_project_command(binding.clone(), project_suffix),
     )
     .await
     .unwrap();
@@ -249,7 +236,7 @@ pub(crate) const CREATE_EDITOR_SESSION: Route = Route {
     schema: storyos_contracts::CREATE_EDITOR_SESSION_REQUEST_SCHEMA_ID,
 };
 
-/// Issues one Command Challenge for `route` and binds `input` to it.
+/// One command for `route` with `input`.
 pub(crate) async fn issued<I>(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -261,10 +248,9 @@ pub(crate) async fn issued<I>(
     issued_with_bytes(store, scope, suffix, route, input, b"{}", digest).await
 }
 
-/// Issues one Command Challenge for `route` whose canonical bytes and digest are `bytes` and
-/// `digest`, and binds `input` to it.
+/// One command for `route` with `input`, whose canonical bytes and digest are `bytes` and `digest`.
 pub(crate) async fn issued_with_bytes<I>(
-    store: &PostgresProjectReader,
+    _store: &PostgresProjectReader,
     scope: &ProjectScope,
     suffix: u16,
     route: &Route,
@@ -273,60 +259,38 @@ pub(crate) async fn issued_with_bytes<I>(
     digest: String,
 ) -> CommandCall<I> {
     let issue = challenge_issue(scope, suffix, route, digest);
-    issue_project_command_challenge(store, &issue)
-        .await
-        .unwrap();
-    command_call(
-        issue.binding,
-        &issue.nonce_digest,
-        &format!("{suffix:04x}"),
-        bytes,
-        input,
-    )
+    command_call(issue, &format!("{suffix:04x}"), bytes, input)
 }
 
-/// The Command Challenge for `route` whose ids derive from `suffix`. It is not issued.
+/// The binding of a command for `route` whose ids derive from `suffix`.
 pub(crate) fn challenge_issue(
     scope: &ProjectScope,
     suffix: u16,
     route: &Route,
     digest: String,
-) -> IssueProjectCommandChallenge {
+) -> ProjectCommandChallengeBinding {
     command_issue(scope, &format!("{suffix:04x}"), route, &digest)
 }
 
-/// The Command Challenge for `route` whose ids derive from the four hex digits `suffix`. It is
-/// not issued.
+/// The binding of a command for `route` whose ids derive from the four hex digits `suffix`.
 pub(crate) fn command_issue(
     scope: &ProjectScope,
     suffix: &str,
     route: &Route,
     digest: &str,
-) -> IssueProjectCommandChallenge {
-    IssueProjectCommandChallenge {
-        binding: ProjectCommandChallengeBinding {
-            project_scope: scope.clone(),
-            client_session_binding_digest: "sha256:session-a".to_owned(),
-            client_session_generation: 1,
-            client_contract_revision: CLIENT_CONTRACT_REVISION.to_owned(),
-            security_policy_revision: SECURITY_POLICY_REVISION.to_owned(),
-            limit_profile_revision: "storyos.foundation.absolute.v1".to_owned(),
-            // The Server derives the rate class from the command kind.
-            challenge_rate_policy_revision: ChallengeRateClass::for_command_kind(
-                route.kind.as_str(),
-            )
-            .policy_revision()
-            .to_owned(),
-            method: route.method.to_owned(),
-            route_template: route.path.to_owned(),
-            command_schema: route.schema.to_owned(),
-            command_kind: route.kind.as_str().to_owned(),
-            canonical_command_digest: digest.to_owned(),
-            idempotency_key: format!("018f0000-0000-7001-8000-00000000{suffix}"),
-        },
-        nonce: format!("opaque-nonce-{suffix}"),
-        nonce_digest: format!("sha256:nonce-{suffix}"),
-        earlier_revision_nonces: Vec::new(),
+) -> ProjectCommandChallengeBinding {
+    ProjectCommandChallengeBinding {
+        project_scope: scope.clone(),
+        client_session_binding_digest: "sha256:session-a".to_owned(),
+        client_session_generation: 1,
+        client_contract_revision: CLIENT_CONTRACT_REVISION.to_owned(),
+        security_policy_revision: SECURITY_POLICY_REVISION.to_owned(),
+        method: route.method.to_owned(),
+        route_template: route.path.to_owned(),
+        command_schema: route.schema.to_owned(),
+        command_kind: route.kind.as_str().to_owned(),
+        canonical_command_digest: digest.to_owned(),
+        idempotency_key: format!("018f0000-0000-7001-8000-00000000{suffix}"),
     }
 }
 
@@ -358,12 +322,8 @@ pub(crate) async fn undo_named(
         crate::author_edit::sha256_hex(&bytes)
     );
     let issue = command_issue(scope, suffix, &UNDO_LATEST_AUTHOR_ACTION, &digest);
-    issue_project_command_challenge(store, &issue)
-        .await
-        .unwrap();
     let call = command_call(
-        issue.binding,
-        &issue.nonce_digest,
+        issue,
         suffix,
         &bytes,
         UndoLatestAuthorActionInput {

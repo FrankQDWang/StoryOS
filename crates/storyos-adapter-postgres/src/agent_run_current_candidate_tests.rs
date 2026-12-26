@@ -588,14 +588,6 @@ async fn a_steering_reference_keeps_its_range_when_the_author_does_not_change_it
         observed.push(step_references(&admin, &run_id).await[1].clone());
         expected.push(json!([1, [moved]]));
         // The Undo of a decision appends a copy of the head, which changes no candidate.
-        admin
-            .execute(
-                "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-                  WHERE project_id = $1::text::uuid",
-                &[&scope.project_id.as_ref()],
-            )
-            .await
-            .unwrap();
         let mut part = json!(fixture.candidates(&admin).await[0]);
         part["end_offset"] = json!(3);
         let part: SelectionReference = serde_json::from_value(part).unwrap();

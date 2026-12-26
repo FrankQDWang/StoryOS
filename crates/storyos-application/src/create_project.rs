@@ -3,16 +3,32 @@ use std::future::Future;
 use storyos_contracts::CommandKind;
 
 use crate::{
-    AuthorCommandAdmissionIds, ChapterId, CreateProjectChallengeBinding, EditorClientBinding,
-    ProjectScope,
+    AuthorCommandAdmissionIds, ChapterId, EditorClientBinding, ProjectId, ProjectScope, UserId,
 };
+
+/// The request facts of one Create Project and its idempotency key.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CreateProjectChallengeBinding {
+    pub owner_user_id: UserId,
+    pub prospective_project_id: ProjectId,
+    pub client_session_binding_digest: String,
+    pub client_session_generation: u64,
+    pub client_contract_revision: String,
+    pub security_policy_revision: String,
+    pub method: String,
+    pub route_template: String,
+    pub command_schema: String,
+    pub command_kind: String,
+    pub create_input_digest: String,
+    pub canonical_command_digest: String,
+    pub idempotency_key: String,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CreateProjectCommand {
     pub project_scope: ProjectScope,
     pub client_binding: EditorClientBinding,
     pub challenge_binding: CreateProjectChallengeBinding,
-    pub nonce_digest: String,
     pub canonical_command_bytes: Vec<u8>,
     pub correlation_id: String,
     pub title: String,
@@ -41,7 +57,6 @@ pub struct CreateProjectSettlement {
 #[derive(Debug)]
 pub enum CreateProjectError {
     BindingConflict,
-    InvalidChallenge,
     ExistingProject,
     Unavailable(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -50,9 +65,6 @@ impl std::fmt::Display for CreateProjectError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::BindingConflict => formatter.write_str("The Create Project binding conflicts"),
-            Self::InvalidChallenge => {
-                formatter.write_str("The Create Project challenge is invalid")
-            }
             Self::ExistingProject => formatter.write_str("The prospective Project already exists"),
             Self::Unavailable(_) => formatter.write_str("The Create Project store is unavailable"),
         }
@@ -63,7 +75,7 @@ impl std::error::Error for CreateProjectError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Unavailable(source) => Some(source.as_ref()),
-            Self::BindingConflict | Self::InvalidChallenge | Self::ExistingProject => None,
+            Self::BindingConflict | Self::ExistingProject => None,
         }
     }
 }

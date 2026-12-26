@@ -6,9 +6,8 @@ use crate::shared_tests::command_sequence_support::{CommandCall, command_call, c
 use crate::*;
 use storyos_application::{
     ConversationSelection, CreateAgentRunApplied, CreateAgentRunCommandError, CreateAgentRunInput,
-    CreateAgentRunSettlement, IssueProjectCommandChallenge, ProjectCommandChallengeBinding,
-    ProjectId, ProjectScope, RefusableCommandError, UpdateProjectAssistanceInput, UserId,
-    issue_project_command_challenge,
+    CreateAgentRunSettlement, ProjectCommandChallengeBinding, ProjectId, ProjectScope,
+    RefusableCommandError, UpdateProjectAssistanceInput, UserId,
 };
 use storyos_core::{AssistanceAvailability, CreateAgentRunRefusal, TransitionOutcome};
 use tokio_postgres::NoTls;
@@ -38,7 +37,7 @@ pub(crate) fn digest(profile: &str, bytes: &[u8]) -> String {
 pub(crate) fn issue_assistance(
     project: &str,
     idempotency_suffix: &str,
-) -> IssueProjectCommandChallenge {
+) -> ProjectCommandChallengeBinding {
     command_issue(
         &ProjectScope::new(UserId::new(USER_A), ProjectId::new(project)),
         idempotency_suffix,
@@ -50,7 +49,7 @@ pub(crate) fn issue_assistance(
     )
 }
 
-pub(crate) fn issue_run(project: &str, idempotency_suffix: &str) -> IssueProjectCommandChallenge {
+pub(crate) fn issue_run(project: &str, idempotency_suffix: &str) -> ProjectCommandChallengeBinding {
     command_issue(
         &ProjectScope::new(UserId::new(USER_A), ProjectId::new(project)),
         idempotency_suffix,
@@ -61,7 +60,6 @@ pub(crate) fn issue_run(project: &str, idempotency_suffix: &str) -> IssueProject
 
 pub(crate) fn run_command(
     binding: ProjectCommandChallengeBinding,
-    nonce_digest: &str,
     ids_suffix: &str,
     conversation: ConversationSelection,
     conversation_id: &str,
@@ -69,7 +67,6 @@ pub(crate) fn run_command(
 ) -> CommandCall<CreateAgentRunInput> {
     command_call(
         binding,
-        nonce_digest,
         ids_suffix,
         RUN_BYTES,
         CreateAgentRunInput {
@@ -157,12 +154,8 @@ pub(crate) async fn prepare_project(
         .unwrap();
     setup.commit().await.unwrap();
     let assistance_issue = issue_assistance(project, &format!("{suffix_lead}1"));
-    issue_project_command_challenge(store, &assistance_issue)
-        .await
-        .unwrap();
     let assistance_call = command_call(
-        assistance_issue.binding.clone(),
-        &assistance_issue.nonce_digest,
+        assistance_issue.clone(),
         &format!("{suffix_lead}2"),
         AVAILABLE_BYTES,
         UpdateProjectAssistanceInput {

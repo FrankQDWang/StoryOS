@@ -137,7 +137,8 @@ async fn public_challenge_route_accepts_case_insensitive_json_content_type() {
         .await
         .expect("public request should complete");
 
-    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    // The router has no database, so the answer needs none.
+    assert_eq!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]
@@ -215,26 +216,6 @@ fn challenge_secret_derivation_uses_hmac_sha256() {
     assert_eq!(
         digest,
         "e3aca80ee6955ba44502fdb1ddd02acdfad13e00ec06bf674efca8b6411517c8"
-    );
-}
-
-#[tokio::test]
-async fn rate_refusal_has_a_bounded_retry_time_without_binding_disclosure() {
-    let response = challenge_error(ProjectCommandChallengeError::RateLimited {
-        retry_after_seconds: 37,
-    })
-    .into_response();
-
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(response.headers().get("retry-after").unwrap(), "37");
-    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
-        serde_json::json!({
-            "schema_id": "storyos.problem.v1",
-            "code": "challenge_rate_limited",
-            "message": "The command challenge rate limit is exceeded."
-        })
     );
 }
 

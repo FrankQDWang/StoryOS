@@ -104,7 +104,7 @@ class SecondRunTests(unittest.TestCase):
         cases = {
             "a Web test": ({"web": {browser}}, ["browser-source-1"]),
             "the store": ({"crates": {"storyos-adapter-postgres", "storyos-server"}}, [
-                "build", "postgres-project-scope", "postgres-challenge", "postgres-plan", "documentation-tests"]),
+                "build", "postgres-project-scope", "postgres-plan", "documentation-tests"]),
             "a crate above the store": ({"crates": {"storyos-server"}}, ["build", "documentation-tests"]),
             "an HTTP test and a journey": ({"web": {http, journey}}, ["package", "phases", "journeys-1"]),
             # The steps of make check-fast run the first file, and the second file needs the release package.

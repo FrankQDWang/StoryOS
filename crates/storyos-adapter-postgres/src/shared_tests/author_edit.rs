@@ -30,9 +30,6 @@ pub(crate) fn binding(
         client_session_generation: 1,
         client_contract_revision: "storyos.web-client.release-1.v1".to_owned(),
         security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
-        limit_profile_revision: "storyos.foundation.absolute.v1".to_owned(),
-        challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1"
-            .to_owned(),
         method: "POST".to_owned(),
         route_template: path.to_owned(),
         command_schema: schema.to_owned(),

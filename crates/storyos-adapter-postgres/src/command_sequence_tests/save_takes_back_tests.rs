@@ -659,15 +659,6 @@ async fn one_save_takes_forty_saves_back() {
     for at in 0..40 {
         let (sequence, _) = page.save((at, at, "a"), None).await;
         first.get_or_insert(sequence);
-        // The saves of an author take more time than the window of the challenge rate.
-        admin
-            .execute(
-                "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-                  WHERE project_id = $1::text::uuid",
-                &[&page.scope.project_id.as_ref()],
-            )
-            .await
-            .unwrap();
     }
     let (taken_back, frontier) = page.save((0, 40, ""), first).await;
     assert_eq!(

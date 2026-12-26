@@ -10,9 +10,8 @@ use storyos_application::{
 };
 
 use super::admission::insert_admission;
-use super::records::ProjectRead;
 use super::response::ResponseValue;
-use super::skeleton::{ChallengeUse, FirstUse, consume_challenge, record_result, replay_problem};
+use super::skeleton::{FirstUse, KeyUse, record_result, replay_problem, use_key};
 use super::{Admission, CommandError, CommandResponse, LockedProject, ReplayEffect};
 use crate::PostgresProjectReader;
 use crate::command_replay::{
@@ -92,12 +91,12 @@ pub(crate) async fn admit_project_command<C: AdmitCommand>(
     command: &C,
 ) -> Result<Admitted<C>, C::Error> {
     let admitted = async {
-        match consume_challenge(store, envelope, &Admit(command)).await? {
-            ChallengeUse::Committed(admitted) => {
+        match use_key(store, envelope, &Admit(command)).await? {
+            KeyUse::Committed(admitted) => {
                 tracing::Span::current().record("outcome", "admitted");
                 Ok(admitted)
             }
-            ChallengeUse::ExactRetrySettled(receipt_id) => read_command_replay(
+            KeyUse::Settled(receipt_id) => read_command_replay(
                 store,
                 &envelope.challenge_binding,
                 &receipt_id,
@@ -116,7 +115,7 @@ pub(crate) async fn admit_project_command<C: AdmitCommand>(
                 })
             })
             .map_err(|fault| replay_problem(fault).into()),
-            ChallengeUse::ExactRetryInProgress => {
+            KeyUse::InProgress => {
                 tracing::Span::current().record("outcome", "replayed");
                 read_in_progress(store, envelope, command)
                     .await
@@ -135,7 +134,6 @@ struct Admit<'c, C>(&'c C);
 impl<C: AdmitCommand> FirstUse for Admit<'_, C> {
     type Output = Admitted<C>;
     type Error = C::Error;
-    const PROJECT_READ: ProjectRead = ProjectRead::Locked;
 
     async fn write(
         &self,

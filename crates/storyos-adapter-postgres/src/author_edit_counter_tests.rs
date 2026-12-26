@@ -1,7 +1,6 @@
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorEditSettlementEffect, EditorClientBinding, EditorSessionId,
-    IssueProjectCommandChallenge, OpenEditorSession, ProjectCommandError, ProjectId, ProjectScope,
-    UserId, create_editor_session, issue_project_command_challenge,
+    OpenEditorSession, ProjectCommandError, ProjectId, ProjectScope, UserId, create_editor_session,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::AuthorEditPrimitive;
@@ -289,7 +288,6 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
 
     let scope = ProjectScope::new(UserId::new(&owner_user_id), ProjectId::new(&project_id));
     let editor_session_id = Uuid::now_v7().to_string();
-    let session_nonce_digest = "sha256:counter-session";
     let session_binding = binding(
         &scope,
         CommandKind::CreateEditorSession.as_str(),
@@ -297,17 +295,6 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         "storyos.command.create-editor-session.request.v1",
         &Uuid::now_v7().to_string(),
     );
-    issue_project_command_challenge(
-        &store,
-        &IssueProjectCommandChallenge {
-            binding: session_binding.clone(),
-            nonce: "counter-session-nonce".to_owned(),
-            nonce_digest: session_nonce_digest.to_owned(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
     create_editor_session(
         &store,
         &OpenEditorSession {
@@ -321,7 +308,6 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
                 security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
             },
             challenge_binding: session_binding,
-            nonce_digest: session_nonce_digest.to_owned(),
         },
     )
     .await

@@ -5,7 +5,7 @@ use crate::shared_tests::test_leads::lead_suffix;
 use storyos_application::{
     ChapterId, CreateProjectCommand, ManuscriptSearchCompleteness, ManuscriptSearchRequest,
     ManuscriptSearchSelection, ProjectId, ProjectScope, SearchManuscript, UserId, create_project,
-    issue_create_project_challenge, search_manuscript,
+    search_manuscript,
 };
 use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
 use tokio_postgres::NoTls;
@@ -29,20 +29,14 @@ async fn search_rebuilds_from_canonical_facts_without_a_write_and_separates_not_
     let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL")
         .expect("run through scripts/verify-project-scope.sh");
     let store = PostgresProjectReader::new(runtime_url);
-    let issue = create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000d90", "0d90");
-    let issued = issue_create_project_challenge(&store, &issue)
-        .await
-        .unwrap();
-    let mut binding = issue.binding.clone();
-    binding.prospective_project_id = issued.prospective_project_id.clone();
-    binding.canonical_command_digest = issued.canonical_command_digest.clone();
+    let binding = create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000d90", "0d90");
     create_project(
         &store,
         &CreateProjectCommand {
             canonical_command_bytes: br#"{"title":"Search Novel"}"#.to_vec(),
             title: "Search Novel".to_owned(),
             first_chapter: None,
-            ..create_project_command(binding.clone(), &issue.nonce_digest, "0d91")
+            ..create_project_command(binding.clone(), "0d91")
         },
     )
     .await

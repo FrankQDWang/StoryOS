@@ -1,8 +1,8 @@
 use super::*;
 use storyos_application::{
     AgentRunReadSelection, ConversationSelection, CreateAgentRunCommandError, CreateAgentRunInput,
-    CreateAgentRunSettlement, IssueProjectCommandChallenge, ProjectId, ProjectScope,
-    RefusableCommandError, UserId, inspect_agent_run, issue_project_command_challenge,
+    CreateAgentRunSettlement, ProjectId, ProjectScope, RefusableCommandError, UserId,
+    inspect_agent_run,
 };
 use storyos_core::CreateAgentRunRefusal;
 
@@ -142,14 +142,10 @@ async fn create_agent_run_admits_one_conversation_and_stays_scope_safe() {
     let scope = ProjectScope::new(UserId::new(USER_A), ProjectId::new(PROJECT));
 
     let first_issue = issue_run(PROJECT, "7a11");
-    issue_project_command_challenge(&store, &first_issue)
-        .await
-        .unwrap();
     let first = create(
         &store,
         run_command(
-            first_issue.binding.clone(),
-            &first_issue.nonce_digest,
+            first_issue.clone(),
             "7a12",
             ConversationSelection::New,
             "018f0000-0000-7001-8000-000000067a12",
@@ -238,14 +234,10 @@ async fn create_agent_run_admits_one_conversation_and_stays_scope_safe() {
     );
 
     let busy_issue = issue_run(PROJECT, "7a21");
-    issue_project_command_challenge(&store, &busy_issue)
-        .await
-        .unwrap();
     let busy = create(
         &store,
         run_command(
-            busy_issue.binding.clone(),
-            &busy_issue.nonce_digest,
+            busy_issue.clone(),
             "7a22",
             ConversationSelection::Existing {
                 conversation_id: first_run.conversation_id.clone(),
@@ -260,14 +252,10 @@ async fn create_agent_run_admits_one_conversation_and_stays_scope_safe() {
 
     delete_run(&admin, PROJECT, &first_run.run_id).await;
     let reopen_issue = issue_run(PROJECT, "7a25");
-    issue_project_command_challenge(&store, &reopen_issue)
-        .await
-        .unwrap();
     let reopened = create(
         &store,
         run_command(
-            reopen_issue.binding.clone(),
-            &reopen_issue.nonce_digest,
+            reopen_issue.clone(),
             "7a26",
             ConversationSelection::Existing {
                 conversation_id: first_run.conversation_id.clone(),
@@ -287,14 +275,10 @@ async fn create_agent_run_admits_one_conversation_and_stays_scope_safe() {
     assert_ne!(reopened.run_id, first_run.run_id);
 
     let missing_issue = issue_run(PROJECT, "7a31");
-    issue_project_command_challenge(&store, &missing_issue)
-        .await
-        .unwrap();
     let missing = create(
         &store,
         run_command(
-            missing_issue.binding.clone(),
-            &missing_issue.nonce_digest,
+            missing_issue.clone(),
             "7a32",
             ConversationSelection::Existing {
                 conversation_id: "018f0000-0000-7001-8000-00000000dead".to_owned(),
@@ -310,14 +294,10 @@ async fn create_agent_run_admits_one_conversation_and_stays_scope_safe() {
     );
 
     let chapter_issue = issue_run(PROJECT, "7a41");
-    issue_project_command_challenge(&store, &chapter_issue)
-        .await
-        .unwrap();
     let chapter = create(
         &store,
         run_command(
-            chapter_issue.binding.clone(),
-            &chapter_issue.nonce_digest,
+            chapter_issue.clone(),
             "7a42",
             ConversationSelection::New,
             "018f0000-0000-7001-8000-000000067a42",
@@ -368,14 +348,10 @@ async fn concurrent_existing_conversation_admissions_take_the_contention_refusal
     let store = PostgresProjectReader::new(runtime_url.clone());
     prepare_project(&mut admin, &store, RACE_PROJECT, RACE_CHAPTER, "b80").await;
     let opening_issue = issue_run(RACE_PROJECT, "b811");
-    issue_project_command_challenge(&store, &opening_issue)
-        .await
-        .unwrap();
     let opening = create(
         &store,
         run_command(
-            opening_issue.binding.clone(),
-            &opening_issue.nonce_digest,
+            opening_issue.clone(),
             "b812",
             ConversationSelection::New,
             "018f0000-0000-7001-8000-00000006b812",
@@ -389,12 +365,8 @@ async fn concurrent_existing_conversation_admissions_take_the_contention_refusal
     let mut calls = Vec::new();
     for (issue_suffix, ids_suffix) in [("b821", "b822"), ("b831", "b832")] {
         let issue = issue_run(RACE_PROJECT, issue_suffix);
-        issue_project_command_challenge(&store, &issue)
-            .await
-            .unwrap();
         calls.push(run_command(
-            issue.binding.clone(),
-            &issue.nonce_digest,
+            issue.clone(),
             ids_suffix,
             ConversationSelection::Existing {
                 conversation_id: conversation_id.clone(),

@@ -4,8 +4,8 @@ use crate::PostgresProjectReader;
 use crate::shared_tests::project_archive_build::{export_command, zip_store_files};
 use serde_json::{Value, json};
 use storyos_application::{
-    IssueProjectCommandChallenge, ProjectScope, VerifiedExportArchive, claim_next_archive_export,
-    complete_archive_export, get_verified_export_archive, issue_project_command_challenge,
+    ProjectScope, VerifiedExportArchive, claim_next_archive_export, complete_archive_export,
+    get_verified_export_archive,
 };
 use tokio_postgres::NoTls;
 
@@ -49,17 +49,6 @@ pub(crate) async fn archived_files(
     lead: &str,
 ) -> Vec<(String, Vec<u8>)> {
     let (export, input) = export_command(scope, lead);
-    issue_project_command_challenge(
-        store,
-        &IssueProjectCommandChallenge {
-            binding: export.challenge_binding.clone(),
-            nonce: format!("nonce-export-{lead}"),
-            nonce_digest: export.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
     store.export_project_archive(&export, &input).await.unwrap();
     let claimed = claim_next_archive_export(store).await.unwrap().unwrap();
     complete_archive_export(store, &claimed).await.unwrap();

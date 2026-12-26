@@ -3,12 +3,15 @@ use storyos_application::{
     CreateProjectStore, ProjectCommandChallengeError,
 };
 use storyos_core::CreateProjectResult;
+use tokio_postgres::types::ToSql;
 use uuid::Uuid;
 
 use super::*;
+use crate::command_sequence::{KeyState, key_state};
 use crate::created_project_opening::{
     insert_first_chapter, project_created_payload, read_project_created_payload,
 };
+use crate::storage_activation_proof::require_release1_storage_activation_proof_on;
 
 impl CreateProjectStore for PostgresProjectReader {
     async fn create_project(
@@ -19,127 +22,96 @@ impl CreateProjectStore for PostgresProjectReader {
             .connect_challenge()
             .await
             .map_err(create_project_challenge_error)?;
-        client
-            .batch_execute("BEGIN ISOLATION LEVEL SERIALIZABLE")
-            .await
-            .map_err(create_project_database_error)?;
-        client
-            .execute(
-                "SELECT set_config('storyos.user_id', $1, true)",
-                &[&command.project_scope.owner_user_id.as_ref()],
+        let user = command.project_scope.owner_user_id.as_ref();
+        let user: [&(dyn ToSql + Sync); 1] = [&user];
+        // The results come in the order of the statements, so the first problem is the answer.
+        let (begun, scoped, proof, claimed) = Box::pin(async {
+            tokio::join!(
+                biased;
+                client.batch_execute("BEGIN ISOLATION LEVEL SERIALIZABLE"),
+                client.execute(
+                    "SELECT set_config('storyos.user_id', $1, true)",
+                    &user,
+                ),
+                require_release1_storage_activation_proof_on(&client),
+                claim_create_project_key(&client, command),
             )
-            .await
-            .map_err(create_project_database_error)?;
-        let challenge_use = match consume_create_project_challenge(&client, command).await {
-            Ok(challenge_use) => challenge_use,
-            Err(error) => {
-                let _rollback = client.batch_execute("ROLLBACK").await;
-                return Err(error);
-            }
-        };
-        match challenge_use {
-            ProjectCommandChallengeUse::ExactRetrySettled { result_reference } => {
+        })
+        .await;
+        let key = begun
+            .map_err(create_project_database_error)
+            .and_then(|()| scoped.map_err(create_project_database_error))
+            .and_then(|_| proof.map_err(|error| CreateProjectError::Unavailable(Box::new(error))))
+            .and(claimed);
+        let settled = match key {
+            Ok(KeyState::FirstUse) => persist_create_project(&client, command).await,
+            Ok(KeyState::Settled { receipt_id }) => {
                 client
                     .batch_execute("ROLLBACK")
                     .await
                     .map_err(create_project_database_error)?;
-                read_create_project_settlement(&client, command, &result_reference).await
+                return read_create_project_settlement(&client, command, &receipt_id).await;
             }
-            ProjectCommandChallengeUse::ExactRetryInProgress => {
+            Ok(KeyState::InProgress | KeyState::Closed) => Err(CreateProjectError::BindingConflict),
+            Err(error) => Err(error),
+        };
+        match settled {
+            Ok(settlement) => {
+                client
+                    .batch_execute("COMMIT")
+                    .await
+                    .map_err(create_project_database_error)?;
+                Ok(settlement)
+            }
+            Err(error) => {
                 let _rollback = client.batch_execute("ROLLBACK").await;
-                Err(CreateProjectError::BindingConflict)
-            }
-            ProjectCommandChallengeUse::FirstUse => {
-                match persist_create_project(&client, command).await {
-                    Ok(settlement) => {
-                        client
-                            .batch_execute("COMMIT")
-                            .await
-                            .map_err(create_project_database_error)?;
-                        Ok(settlement)
-                    }
-                    Err(error) => {
-                        let _rollback = client.batch_execute("ROLLBACK").await;
-                        Err(error)
-                    }
-                }
+                Err(error)
             }
         }
     }
 }
 
-async fn consume_create_project_challenge(
+/// Claims the key of one Create Project, as `claim_key` does. The key of this command has a table of
+/// its own, because no Project exists yet. A Project ID that another key has gives no row.
+async fn claim_create_project_key(
     client: &crate::statement_cache::Client,
     command: &CreateProjectCommand,
-) -> Result<ProjectCommandChallengeUse, CreateProjectError> {
+) -> Result<KeyState, CreateProjectError> {
     let binding = &command.challenge_binding;
-    let client_session_generation = binding.client_session_generation.to_string();
-    let row = client
-        .query_opt(
-            "SELECT challenge.client_session_binding_digest,
-                    challenge.client_session_generation::text,
-                    challenge.client_contract_revision, challenge.security_policy_revision,
-                    challenge.limit_profile_revision, challenge.method,
-                    challenge.route_template, challenge.command_schema, challenge.command_kind,
-                    challenge.canonical_command_digest, challenge.nonce_digest,
-                    challenge.prospective_project_id::text,
-                    challenge.expires_at > clock_timestamp(), challenge.consumed_at IS NOT NULL,
-                    idempotency.outcome_kind, idempotency.result_reference
-               FROM storyos.create_project_challenges AS challenge
-               JOIN storyos.create_project_idempotency AS idempotency
-                 USING (user_id, idempotency_key)
-              WHERE challenge.user_id = $1::text::uuid
-                AND challenge.idempotency_key = $2::text::uuid
-              FOR UPDATE OF challenge, idempotency",
-            &[&binding.owner_user_id.as_ref(), &binding.idempotency_key],
-        )
-        .await
+    let key: [&(dyn ToSql + Sync); 5] = [
+        &binding.owner_user_id.as_ref(),
+        &binding.idempotency_key,
+        &binding.prospective_project_id.as_ref(),
+        &binding.create_input_digest,
+        &binding.canonical_command_digest,
+    ];
+    let (written, row) = tokio::join!(
+        biased;
+        client.execute(
+            "INSERT INTO storyos.create_project_idempotency
+               (user_id, idempotency_key, prospective_project_id, create_input_digest,
+                canonical_command_digest)
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5)
+             ON CONFLICT DO NOTHING",
+            &key,
+        ),
+        client.query_opt(
+            "SELECT canonical_command_digest, outcome_kind, result_reference
+               FROM storyos.create_project_idempotency
+              WHERE user_id = $1::text::uuid AND idempotency_key = $2::text::uuid
+                FOR UPDATE",
+            &key[..2],
+        ),
+    );
+    written.map_err(create_project_database_error)?;
+    let row = row
         .map_err(create_project_database_error)?
-        .ok_or(CreateProjectError::InvalidChallenge)?;
-    let exact = row.get::<_, String>(0) == binding.client_session_binding_digest
-        && row.get::<_, String>(1) == client_session_generation
-        && row.get::<_, String>(2) == binding.client_contract_revision
-        && row.get::<_, String>(3) == binding.security_policy_revision
-        && row.get::<_, String>(4) == binding.limit_profile_revision
-        && row.get::<_, String>(5) == binding.method
-        && row.get::<_, String>(6) == binding.route_template
-        && row.get::<_, String>(7) == binding.command_schema
-        && row.get::<_, String>(8) == binding.command_kind
-        && row.get::<_, String>(9) == binding.canonical_command_digest
-        && row.get::<_, String>(10) == command.nonce_digest
-        && row.get::<_, String>(11) == command.project_scope.project_id.as_ref();
-    let unexpired = row.get::<_, bool>(12);
-    let consumed = row.get::<_, bool>(13);
-    if !exact || (!consumed && !unexpired) {
-        return Err(CreateProjectError::InvalidChallenge);
+        .ok_or(CreateProjectError::ExistingProject)?;
+    if row.get::<_, String>(/*idx*/ 0) != binding.canonical_command_digest {
+        return Err(CreateProjectError::BindingConflict);
     }
-    let outcome = row.get::<_, String>(14);
-    let result_reference = row.get::<_, Option<String>>(15);
-    if !consumed {
-        client
-            .execute(
-                "UPDATE storyos.create_project_challenges SET consumed_at = clock_timestamp()
-                  WHERE user_id = $1::text::uuid AND idempotency_key = $2::text::uuid",
-                &[&binding.owner_user_id.as_ref(), &binding.idempotency_key],
-            )
-            .await
-            .map_err(create_project_database_error)?;
-        client
-            .execute(
-                "UPDATE storyos.create_project_idempotency SET outcome_kind = 'in_progress'
-                  WHERE user_id = $1::text::uuid AND idempotency_key = $2::text::uuid",
-                &[&binding.owner_user_id.as_ref(), &binding.idempotency_key],
-            )
-            .await
-            .map_err(create_project_database_error)?;
-        Ok(ProjectCommandChallengeUse::FirstUse)
-    } else if outcome == "settled" {
-        Ok(ProjectCommandChallengeUse::ExactRetrySettled {
-            result_reference: result_reference.ok_or(CreateProjectError::InvalidChallenge)?,
-        })
-    } else {
-        Ok(ProjectCommandChallengeUse::ExactRetryInProgress)
-    }
+    key_state(row.get(/*idx*/ 1), row.get(/*idx*/ 2))
+        .map_err(|error| CreateProjectError::Unavailable(Box::new(error)))
 }
 
 async fn persist_create_project(
@@ -353,7 +325,7 @@ async fn persist_create_project(
         )
         .await
         .map_err(create_project_database_error)?;
-    client
+    let settled = client
         .execute(
             "UPDATE storyos.create_project_idempotency
                 SET outcome_kind = 'settled', result_reference = $3
@@ -366,6 +338,11 @@ async fn persist_create_project(
         )
         .await
         .map_err(create_project_database_error)?;
+    if settled != 1 {
+        return Err(CreateProjectError::Unavailable(
+            "the key of a new Project did not settle".into(),
+        ));
+    }
     Ok(CreateProjectSettlement {
         ids: command.ids.clone(),
         title: command.title.clone(),
@@ -467,15 +444,7 @@ async fn read_create_project_settlement(
 }
 
 fn create_project_challenge_error(error: ProjectCommandChallengeError) -> CreateProjectError {
-    match error {
-        ProjectCommandChallengeError::BindingConflict => CreateProjectError::BindingConflict,
-        ProjectCommandChallengeError::InvalidOrExpired => CreateProjectError::InvalidChallenge,
-        ProjectCommandChallengeError::MissingProject
-        | ProjectCommandChallengeError::RateLimited { .. }
-        | ProjectCommandChallengeError::Unavailable(_) => {
-            CreateProjectError::Unavailable(Box::new(error))
-        }
-    }
+    CreateProjectError::Unavailable(Box::new(error))
 }
 
 fn create_project_database_error(error: tokio_postgres::Error) -> CreateProjectError {

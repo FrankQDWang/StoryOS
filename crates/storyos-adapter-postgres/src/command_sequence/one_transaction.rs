@@ -9,7 +9,7 @@ use storyos_application::{
 use super::contention::contended;
 use super::idempotency_key::{KeyState, claim_key};
 use super::records::{ProjectRead, read_project};
-use super::skeleton::{challenge_problem, record_ids, record_result};
+use super::skeleton::{record_ids, record_result};
 use super::{
     AdmissionWrite, AppliedVariant, Classification, CommandError as _, ProjectCommand,
     SettledCommand, replay_receipt, settle_classified, unavailable,
@@ -89,10 +89,7 @@ async fn claim_and_settle<C: ReadsWithItsKey>(
     envelope: &ProjectCommandEnvelope,
     command: &C,
 ) -> Result<SettledCommand<C>, C::Error> {
-    let transaction = store
-        .unstarted_transaction()
-        .await
-        .map_err(challenge_problem)?;
+    let transaction = store.unstarted_transaction().await.map_err(unavailable)?;
     let client = &transaction.client;
     // The results come in the order of the statements, so the first problem is the answer.
     let (begun, proof, key, project, reads) = Box::pin(async {
@@ -107,11 +104,12 @@ async fn claim_and_settle<C: ReadsWithItsKey>(
     })
     .await;
     let settled = async {
-        begun.map_err(challenge_problem)?;
+        begun.map_err(unavailable)?;
         proof.map_err(unavailable)?;
         match key? {
             KeyState::FirstUse => {}
             KeyState::Settled { receipt_id } => return Ok(Claimed::Used { receipt_id }),
+            KeyState::InProgress => return Err(ProjectCommandError::BindingConflict.into()),
             KeyState::Closed => return Err(ProjectCommandError::InvalidChallenge.into()),
         }
         let project = project?;
@@ -131,16 +129,16 @@ async fn claim_and_settle<C: ReadsWithItsKey>(
     .await;
     match settled {
         Ok(Claimed::Settled(settlement)) => {
-            transaction.commit().await.map_err(challenge_problem)?;
+            transaction.commit().await.map_err(unavailable)?;
             Ok(settlement)
         }
         Ok(Claimed::Used { receipt_id }) => {
-            transaction.rollback().await.map_err(challenge_problem)?;
+            transaction.rollback().await.map_err(unavailable)?;
             tracing::Span::current().record("outcome", "replayed");
             replay_receipt(store, envelope, command, &receipt_id).await
         }
         Err(error) => {
-            transaction.rollback().await.map_err(challenge_problem)?;
+            transaction.rollback().await.map_err(unavailable)?;
             Err(error)
         }
     }

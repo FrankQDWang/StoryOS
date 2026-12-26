@@ -5,7 +5,6 @@ use crate::shared_tests::command_sequence_support::{
 };
 use storyos_application::{
     CreateProjectCommand, CreateProjectError, FirstChapterTitles, create_project,
-    issue_create_project_challenge,
 };
 use tokio_postgres::NoTls;
 
@@ -22,16 +21,11 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
     let admin_url = std::env::var("STORYOS_TEST_ADMIN_DATABASE_URL")
         .expect("run through scripts/verify-project-scope.sh");
     let store = PostgresProjectReader::new(runtime_url.clone());
-    let first_issue = create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000401", "0401");
-    let issued = issue_create_project_challenge(&store, &first_issue)
-        .await
-        .unwrap();
-    let mut first_binding = first_issue.binding.clone();
-    first_binding.prospective_project_id = issued.prospective_project_id.clone();
-    first_binding.canonical_command_digest = issued.canonical_command_digest.clone();
+    let first_binding =
+        create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000401", "0401");
     let first = create_project(
         &store,
-        &create_project_command(first_binding.clone(), &first_issue.nonce_digest, "0402"),
+        &create_project_command(first_binding.clone(), "0402"),
     )
     .await
     .unwrap();
@@ -39,7 +33,7 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
     assert_eq!(first.project_activity_position, 1);
     let replay = create_project(
         &store,
-        &create_project_command(first_binding.clone(), &first_issue.nonce_digest, "0499"),
+        &create_project_command(first_binding.clone(), "0499"),
     )
     .await
     .unwrap();
@@ -49,28 +43,22 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
     changed_digest.canonical_command_digest =
         "sha256:storyos.command.createProject.jcs.v1:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
             .to_owned();
+    // The key has another body, and another key has the Project ID.
+    let taken = create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000404", "0401");
+    let refusals = [
+        create_project(&store, &create_project_command(changed_digest, "0403")).await,
+        create_project(&store, &create_project_command(taken, "0404")).await,
+    ];
     assert!(matches!(
-        create_project(
-            &store,
-            &create_project_command(changed_digest, &first_issue.nonce_digest, "0403")
-        )
-        .await,
-        Err(CreateProjectError::InvalidChallenge)
-    ));
-    assert!(matches!(
-        create_project(
-            &store,
-            &create_project_command(first_binding.clone(), "sha256:nonce-other", "0404")
-        )
-        .await,
-        Err(CreateProjectError::InvalidChallenge)
+        refusals,
+        [
+            Err(CreateProjectError::BindingConflict),
+            Err(CreateProjectError::ExistingProject)
+        ]
     ));
 
-    let existing_issue =
+    let existing_binding =
         create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000405", "0405");
-    let existing_issued = issue_create_project_challenge(&store, &existing_issue)
-        .await
-        .unwrap();
     let (admin, admin_connection) = tokio_postgres::connect(&admin_url, NoTls).await.unwrap();
     let admin = crate::statement_cache::Client::new(admin);
     tokio::spawn(async move {
@@ -80,19 +68,12 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
         .execute(
             "INSERT INTO storyos.projects (owner_user_id, project_id, title, current_chapter_id)
              VALUES ($1::text::uuid, $2::text::uuid, 'Existing', NULL)",
-            &[&USER_A, &existing_issued.prospective_project_id.as_ref()],
+            &[&USER_A, &existing_binding.prospective_project_id.as_ref()],
         )
         .await
         .unwrap();
-    let mut existing_binding = existing_issue.binding.clone();
-    existing_binding.prospective_project_id = existing_issued.prospective_project_id.clone();
-    existing_binding.canonical_command_digest = existing_issued.canonical_command_digest.clone();
     assert!(matches!(
-        create_project(
-            &store,
-            &create_project_command(existing_binding, &existing_issue.nonce_digest, "0406")
-        )
-        .await,
+        create_project(&store, &create_project_command(existing_binding, "0406")).await,
         Err(CreateProjectError::ExistingProject)
     ));
 
@@ -140,7 +121,7 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
         .query_one(
             "SELECT
                (SELECT count(*) FROM storyos.projects WHERE project_id = $1::text::uuid),
-               (SELECT count(*) FROM storyos.create_project_challenges
+               (SELECT count(*) FROM storyos.create_project_idempotency
                  WHERE idempotency_key = '018f0000-0000-7001-8000-000000000401'::uuid)",
             &[&project_id],
         )
@@ -164,7 +145,7 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
     assert!(matches!(
         create_project(
             &store,
-            &create_project_command(first_binding.clone(), &first_issue.nonce_digest, "0498")
+            &create_project_command(first_binding.clone(), "0498")
         )
         .await,
         Err(CreateProjectError::Unavailable(_))
@@ -183,7 +164,7 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
     assert!(matches!(
         create_project(
             &store,
-            &create_project_command(first_binding.clone(), &first_issue.nonce_digest, "0497")
+            &create_project_command(first_binding.clone(), "0497")
         )
         .await,
         Err(CreateProjectError::BindingConflict)
@@ -197,19 +178,13 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
 async fn the_first_chapter_is_a_record_of_the_project_and_no_act_of_the_author() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let issue = create_project_issue(USER_A, "018f0000-0000-7001-8000-00000000f600", "f600");
-    let issued = issue_create_project_challenge(&store, &issue)
-        .await
-        .unwrap();
-    let mut binding = issue.binding.clone();
-    binding.prospective_project_id = issued.prospective_project_id.clone();
-    binding.canonical_command_digest = issued.canonical_command_digest.clone();
+    let binding = create_project_issue(USER_A, "018f0000-0000-7001-8000-00000000f600", "f600");
     let command = |ids_suffix: &str| CreateProjectCommand {
         first_chapter: Some(FirstChapterTitles {
             volume: "Volume One".to_owned(),
             chapter: "Chapter One".to_owned(),
         }),
-        ..create_project_command(binding.clone(), &issue.nonce_digest, ids_suffix)
+        ..create_project_command(binding.clone(), ids_suffix)
     };
     let first = create_project(&store, &command("f601")).await.unwrap();
     assert_eq!(

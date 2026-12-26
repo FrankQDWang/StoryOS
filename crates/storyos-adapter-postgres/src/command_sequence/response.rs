@@ -113,7 +113,7 @@ impl CommandResponse {
     }
 
     /// Reads the response record after the work rows of an admit step, and records it on the
-    /// fence, which stays `in_progress`. The later settlement keeps the record.
+    /// fence, which becomes `in_progress`. The later settlement keeps the record.
     pub(super) async fn record_admitted<P: TryFrom<ResponseValue>>(
         self,
         client: &Client,
@@ -130,7 +130,7 @@ impl CommandResponse {
                     response_project_cte!(),
                     ", fence AS (
                        UPDATE storyos.command_idempotency
-                          SET acknowledgement_format = $3,
+                          SET outcome_kind = 'in_progress', acknowledgement_format = $3,
                               response_project = (SELECT response FROM project)
                         WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                           AND command_kind = $4 AND idempotency_key = $5::text::uuid)

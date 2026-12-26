@@ -410,7 +410,7 @@ def postgres_lanes(root, final_checks):
             *exact), after=("build",), env=storage, passed=one_test_passed(name), failed=lambda log: {} if tests else {
                 test: store(f"{name}-again-{index}", binary, test) for index, test in enumerate(cargo_failures(log), 1)})
 
-    return [store("postgres-project-scope", "project_scope"), store("postgres-challenge", "project_command_challenge"),
+    return [store("postgres-project-scope", "project_scope"),
             Lane("postgres-plan", ["cargo", "test", "--workspace", "--all-targets", "--all-features", "--no-run",
                                    "--message-format=json"], after=("build",), passed=plan)]
 

@@ -102,6 +102,7 @@ async fn outcome_of(
 ) -> Result<Option<ApplyAuthorEditOutcome>, ReplayFault> {
     Ok(match key {
         KeyState::FirstUse => None,
+        KeyState::InProgress => return Err(ReplayFault::BindingConflict),
         KeyState::Closed => Some(ApplyAuthorEditOutcome::Closed),
         KeyState::Settled { receipt_id } => Some(ApplyAuthorEditOutcome::Committed(Box::new(
             read_settled_author_edit(client, binding, &receipt_id).await?,

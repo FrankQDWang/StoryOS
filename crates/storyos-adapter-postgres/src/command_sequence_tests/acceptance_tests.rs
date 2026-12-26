@@ -201,7 +201,7 @@ async fn an_acceptance_whose_chapter_is_larger_than_the_store_holds_writes_no_re
 }
 
 /// Issue 2562: an Acceptance whose expected Revision is not the Chapter head applies nothing and
-/// records nothing, at its first use and at a repeat. Its Command Challenge stays unused, so an
+/// records nothing, at its first use and at a repeat. Its key has no row, so an
 /// Acceptance that applied gives its stored result and not this error.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -222,9 +222,8 @@ async fn an_acceptance_that_expects_an_earlier_head_applies_nothing_at_each_use(
             .query_one(
                 "SELECT (SELECT count(*) FROM storyos.acceptance_receipts
                           WHERE project_id = $1::text::uuid),
-                        (SELECT count(*) FROM storyos.project_command_challenges
-                          WHERE project_id = $1::text::uuid AND command_kind = 'acceptProposal'
-                            AND consumed_at IS NOT NULL),
+                        (SELECT count(*) FROM storyos.command_idempotency
+                          WHERE project_id = $1::text::uuid AND command_kind = 'acceptProposal'),
                         (SELECT resolution FROM storyos.proposal_operations
                           WHERE operation_id = $2::text::uuid),
                         EXISTS (SELECT 1 FROM storyos.authoritative_heads

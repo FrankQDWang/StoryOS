@@ -1,14 +1,15 @@
 use axum::body::to_bytes;
 use storyos_application::{
     AuthorCommandAdmissionIds, CreateProjectChallengeBinding, CreateProjectCommand,
-    CreateProjectError, EditorClientBinding, FirstChapterTitles,
+    CreateProjectError, FirstChapterTitles,
 };
 
+use super::command_admission::client_binding;
 use super::create_project_challenge::{
     create_input_digest, create_project_command_digest, valid_titles,
 };
-use super::editor_session::{exact_header, session_binding_ref};
-use super::project_command_challenge::{plain_digest, valid_uuid_v7, validate_json_content_type};
+use super::editor_session::exact_header;
+use super::project_command_challenge::{valid_uuid_v7, validate_json_content_type};
 use super::*;
 
 pub(super) async fn create_project(
@@ -40,31 +41,19 @@ pub(super) async fn create_project(
     valid_uuid(&body.prospective_project_id)?;
     valid_uuid(&body.create_project_input.correlation_id)?;
     let idempotency_key = exact_header(&headers, "idempotency-key")?;
-    let nonce = exact_header(&headers, "x-storyos-anti-forgery")?;
-    if !valid_uuid_v7(idempotency_key)
-        || nonce.len() != 64
-        || !nonce
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
+    if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
     }
-    let secret = state
-        .config
-        .challenge_secret()
-        .filter(|secret| secret.len() >= 32)
-        .ok_or_else(challenge_store_unavailable)?;
-    let binding_ref = session_binding_ref(secret, session_handle);
+    let client_binding = client_binding(&state, &headers)?;
     let canonical_command_digest =
         create_project_command_digest(&body.prospective_project_id, &body.create_project_input);
     let challenge_binding = CreateProjectChallengeBinding {
         owner_user_id: session.owner_user_id.clone(),
         prospective_project_id: ProjectId::new(body.prospective_project_id.clone()),
-        client_session_binding_digest: binding_ref.clone(),
-        client_session_generation: session.session_generation,
-        client_contract_revision: session.client_contract_revision.clone(),
-        security_policy_revision: session.security_policy_revision.clone(),
-        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
+        client_session_binding_digest: client_binding.binding_ref.clone(),
+        client_session_generation: client_binding.session_generation,
+        client_contract_revision: client_binding.client_contract_revision.clone(),
+        security_policy_revision: client_binding.security_policy_revision.clone(),
         method: contracts::CREATE_PROJECT_METHOD.to_owned(),
         route_template: contracts::CREATE_PROJECT_PATH.to_owned(),
         command_schema: body.command_schema.clone(),
@@ -77,19 +66,12 @@ pub(super) async fn create_project(
         session.owner_user_id.clone(),
         ProjectId::new(body.prospective_project_id.clone()),
     );
-    let store = project_reader(&state).await?;
     let settlement = storyos_application::create_project(
-        &store,
+        project_store(&state)?,
         &CreateProjectCommand {
             project_scope: scope.clone(),
-            client_binding: EditorClientBinding {
-                binding_ref,
-                session_generation: session.session_generation,
-                client_contract_revision: session.client_contract_revision.clone(),
-                security_policy_revision: session.security_policy_revision.clone(),
-            },
+            client_binding,
             challenge_binding,
-            nonce_digest: plain_digest(nonce.as_bytes()),
             canonical_command_bytes: bytes.to_vec(),
             correlation_id: body.create_project_input.correlation_id.clone(),
             title: body.create_project_input.title.clone(),
@@ -188,23 +170,17 @@ fn create_project_error(error: CreateProjectError) -> ApiError {
             "idempotency_binding_conflict",
             "The Create Project binding conflicts.",
         ),
-        CreateProjectError::InvalidChallenge => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "challenge_invalid",
-            "The Create Project challenge is invalid.",
-        ),
         CreateProjectError::ExistingProject => problem(
             StatusCode::CONFLICT,
             "project_exists",
             "The prospective Project already exists.",
         ),
-        CreateProjectError::Unavailable(source) => {
-            record_unavailable(&*source);
+        CreateProjectError::Unavailable(source) => store_problem(&*source, || {
             problem(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "project_store_unavailable",
                 "The Project store is unavailable.",
             )
-        }
+        }),
     }
 }

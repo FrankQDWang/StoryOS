@@ -106,10 +106,6 @@ async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chap
         };
         chapters.push(created.effect.chapter_id);
     }
-    // The setup issues more Shared Challenges than one window of the Project permits.
-    let window = "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-                   WHERE project_id = $1::text::uuid";
-    project_sql(&f, window).await;
     let no_observation = script(&[record(json!([]))]);
     let call = no_observation.lines().last().unwrap();
     let mut from = chapters[0].clone();

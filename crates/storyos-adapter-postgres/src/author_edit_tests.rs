@@ -1,8 +1,7 @@
 use storyos_application::{
     ApplyAuthorEditOutcome, CommittedApplyAuthorEdit, EditorClientBinding, EditorSessionId,
-    EditorSessionLookup, EditorSessionSnapshot, IssueProjectCommandChallenge, OpenEditorSession,
-    ProjectId, ProjectScope, UserId, create_editor_session, get_editor_session,
-    issue_project_command_challenge,
+    EditorSessionLookup, EditorSessionSnapshot, OpenEditorSession, ProjectId, ProjectScope, UserId,
+    create_editor_session, get_editor_session,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
@@ -36,7 +35,6 @@ async fn the_outcome_query_gives_the_receipt_of_a_lost_answer_and_keeps_the_rece
     let store = PostgresProjectReader::new(&runtime_url);
     let scope = ProjectScope::new(UserId::new(USER), ProjectId::new(PROJECT));
     let session_key = "018f0000-0000-7001-8000-000000000701";
-    let session_nonce_digest = "sha256:session-author-edit";
     let session_binding = binding(
         &scope,
         CommandKind::CreateEditorSession.as_str(),
@@ -44,17 +42,6 @@ async fn the_outcome_query_gives_the_receipt_of_a_lost_answer_and_keeps_the_rece
         "storyos.command.create-editor-session.request.v1",
         session_key,
     );
-    issue_project_command_challenge(
-        &store,
-        &IssueProjectCommandChallenge {
-            binding: session_binding.clone(),
-            nonce: "session-nonce".to_owned(),
-            nonce_digest: session_nonce_digest.to_owned(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
     let editor_session_id = "018f0000-0000-7001-8000-000000000702";
     create_editor_session(
         &store,
@@ -69,7 +56,6 @@ async fn the_outcome_query_gives_the_receipt_of_a_lost_answer_and_keeps_the_rece
                 security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
             },
             challenge_binding: session_binding,
-            nonce_digest: session_nonce_digest.to_owned(),
         },
     )
     .await
@@ -435,34 +421,8 @@ async fn the_outcome_query_gives_the_receipt_of_a_lost_answer_and_keeps_the_rece
         .unwrap();
     cleanup
         .execute(
-            "DELETE FROM storyos.project_command_challenges
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
-            &[&USER, &PROJECT],
-        )
-        .await
-        .unwrap();
-    cleanup
-        .execute(
             "DELETE FROM storyos.command_idempotency
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
-            &[&USER, &PROJECT],
-        )
-        .await
-        .unwrap();
-    cleanup
-        .execute(
-            "DELETE FROM storyos.project_command_challenge_rate_windows
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND client_session_generation = 1",
-            &[&USER, &PROJECT],
-        )
-        .await
-        .unwrap();
-    cleanup
-        .execute(
-            "DELETE FROM storyos.project_command_challenge_rate_guards
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND client_session_generation = 1",
             &[&USER, &PROJECT],
         )
         .await
