@@ -2,7 +2,6 @@ import { act, createElement } from "react";
 import { expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -72,7 +71,6 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     const request = `${init?.method ?? "GET"} ${path}`;
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (request === `POST ${PREFIX}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
     if (request === `GET ${PREFIX}/manuscript/tree` && holdTree && steered()) return new Promise<Response>(() => {});
     if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });

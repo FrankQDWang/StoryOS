@@ -27,7 +27,6 @@ const ACTIVE_KEY = `active_session:${OWNER}:${PROJECT}`;
 const P = `/api/v1/projects/${PROJECT}`;
 const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const SESSION_CREATE = `POST ${P}/editor-sessions`;
-const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 const AUTHOR_EDIT = `POST ${P}/manuscript/author-edits`;
 const LATER_REVISION = "018f0000-0000-7001-8000-0000000000f3";
 const LATER_BLOCK = "018f0000-0000-7001-8000-0000000000f4";
@@ -138,10 +137,6 @@ function fakeServer(allowed: readonly string[], { answer, later, read, create }:
       createdAnswers.set(editor_session.editor_session_id, answer);
       return jsonResponse(answer);
     }
-    if (name === CHALLENGE) {
-      return jsonResponse({ nonce: "b".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: scenario.profile.limit_profile_revision });
-    }
     if (answer === undefined) return new Promise<Response>(() => {});
     const request = requireRequestBody(init);
     const applied = createAppliedAuthorEditResponse({ request, commandDigest: await digestApplyAuthorEdit(request as never),
@@ -231,7 +226,7 @@ async function stored() {
 
 /** Opens a new tab with no stored Session, then closes it. It gives the requests and the shown recovery texts. */
 async function newTab(chapter = scenario.chapter) {
-  const server = fakeServer([CHALLENGE, SESSION_CREATE], chapter === scenario.chapter ? {} : { later: chapter });
+  const server = fakeServer([SESSION_CREATE], chapter === scenario.chapter ? {} : { later: chapter });
   const state = await open(server, null, chapter);
   const recovery = (await readLocalRecovery(state)).map((item) => item.disposition === "retained_from_earlier_journal"
     ? item.text : item.disposition);
@@ -244,7 +239,7 @@ async function newTab(chapter = scenario.chapter) {
  * shown text, the requests, and the shown recovery texts.
  */
 async function takeTab(editorSessionId: string, chapter = scenario.chapter) {
-  const server = fakeServer([CHALLENGE, sessionRead(editorSessionId)]);
+  const server = fakeServer([sessionRead(editorSessionId)]);
   const state = await open(server, null, chapter);
   const recovery = (await readLocalRecovery(state)).map(({ text }) => text);
   close(state);
@@ -252,7 +247,7 @@ async function takeTab(editorSessionId: string, chapter = scenario.chapter) {
     requests: server.requests, recovery };
 }
 
-const opened = [CHALLENGE, SESSION_CREATE];
+const opened = [SESSION_CREATE];
 const partitionsOf = (...indexes: number[]) => indexes.map((index) => partitionOf(createdSession(index)));
 const scanned = (...partitions: string[]) => Object.fromEntries(partitions.map((partition) => [partition, "scanned"]));
 
@@ -301,13 +296,13 @@ it("shows the text of a closed tab of an earlier client with a frozen group and 
   async () => {
     const partition = await closedTab("frozen");
     await forgetSeen();
-    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const server = fakeServer([SESSION_CREATE]);
 
     const state = await open(server, null);
 
     expect({ session: state.session.editor_session.editor_session_id, requests: server.requests,
       recovery: await readLocalRecovery(state) }).toEqual({ session: NEW_SESSION,
-      requests: [CHALLENGE, SESSION_CREATE], recovery: [{ format_version: 1,
+      requests: [SESSION_CREATE], recovery: [{ format_version: 1,
         disposition: "retained_from_earlier_journal", project_scope: scenario.project.project_scope,
         journal_partition_id: partition.partition.journal_partition_id, text: "Base!?" }] });
   });
@@ -355,18 +350,18 @@ it("asks for no lock of a closed partition that a scan examined", async () => {
 // never the stored one.
 it("takes over the Session of a catch-up copy, and never the partition that it left", async () => {
   await closedTab("records");
-  const reload = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE], { later: LATER_CHAPTER });
+  const reload = fakeServer([SESSION_READ, SESSION_CREATE], { later: LATER_CHAPTER });
   const copied = await open(reload, SESSION, LATER_CHAPTER);
   const shown = [copied.session.editor_session.editor_session_id, copied.openedProjection.body, reload.requests];
   close(copied);
 
-  const take = fakeServer([CHALLENGE, sessionRead(NEW_SESSION)]);
+  const take = fakeServer([sessionRead(NEW_SESSION)]);
   const state = await open(take, null, LATER_CHAPTER);
 
   expect({ shown, session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
     requests: take.requests, recovery: await readLocalRecovery(state), marks: (await stored()).marks }).toEqual({
-    shown: [NEW_SESSION, "Base!?\nLater", [SESSION_READ, CHALLENGE, SESSION_CREATE]], session: NEW_SESSION,
-    body: "Base!?\nLater", requests: [CHALLENGE, sessionRead(NEW_SESSION)], recovery: [], marks: { [CLOSED]: "left" } });
+    shown: [NEW_SESSION, "Base!?\nLater", [SESSION_READ, SESSION_CREATE]], session: NEW_SESSION,
+    body: "Base!?\nLater", requests: [sessionRead(NEW_SESSION)], recovery: [], marks: { [CLOSED]: "left" } });
 });
 
 // Ticket criterion 4, and row C "before": the tab of the Session is open (or reloaded first). After that tab closes,
@@ -379,13 +374,13 @@ it("takes nothing of a partition whose Session another open tab has, and takes i
     const during = await stored();
     release();
 
-    const take = fakeServer([CHALLENGE, SESSION_READ]);
+    const take = fakeServer([SESSION_READ]);
     const state = await open(take, null);
 
     expect({ held, during: [during.texts, during.marks], session: state.session.editor_session.editor_session_id,
       body: state.openedProjection.body, requests: take.requests, stored: (await stored()).texts }).toEqual({
       held: { requests: opened, recovery: [] }, during: [[], {}], session: SESSION, body: "Base!?",
-      requests: [CHALLENGE, SESSION_READ], stored: [] });
+      requests: [SESSION_READ], stored: [] });
   });
 
 // Finding 1: a tab reloads while the scan of a new tab holds the lock of its Session in the mode `shared`. The rows of
@@ -435,7 +430,7 @@ it("copies the text of a reload to the later Revision after a scan, and sends it
   await forgetSeen();
   await newTab();
   const scannedRows = (await stored()).texts;
-  const reload = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE, AUTHOR_EDIT], { later: LATER_CHAPTER });
+  const reload = fakeServer([SESSION_READ, SESSION_CREATE, AUTHOR_EDIT], { later: LATER_CHAPTER });
   const state = await open(reload, SESSION, LATER_CHAPTER);
   void submitOnePendingAuthorEdit({ workspace: state, baseUrl: location.origin, fetchImpl: reload.fetchImpl })
     .catch(() => undefined);
@@ -449,7 +444,7 @@ it("copies the text of a reload to the later Revision after a scan, and sends it
 
 it("copies a first-line edit of a closed tab to the later Revision, and keeps the text of the other tab", async () => {
   await closedTab("first_line");
-  const server = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE, AUTHOR_EDIT], { later: LATER_CHAPTER });
+  const server = fakeServer([SESSION_READ, SESSION_CREATE, AUTHOR_EDIT], { later: LATER_CHAPTER });
   const state = await open(server, SESSION, LATER_CHAPTER);
   expect({ blocks: state.openedProjection.blocks, marks: (await stored()).marks }).toEqual({
     blocks: [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base", first_line: "flush" },
@@ -493,7 +488,7 @@ it("takes over a seen partition whose only work is an unresolved Withdrawal", as
     { key: string });
 
   expect({ load: await takeTab(SESSION), marks: (await stored()).marks }).toEqual({ load: { session: SESSION,
-    body: "Base", requests: [CHALLENGE, SESSION_READ], recovery: [] }, marks: {} });
+    body: "Base", requests: [SESSION_READ], recovery: [] }, marks: {} });
 });
 
 // Finding 1, the queue: two pages of one Session (after "Duplicate tab") reload while a scan holds `shared`.
@@ -507,10 +502,10 @@ it("opens a new Session at once when the request of another page waits before it
     new Promise<void>((done) => { endOther = done; }));
   await expect.poll(async () => (await navigator.locks.query()).pending?.length).toBe(1);
   try {
-    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const server = fakeServer([SESSION_CREATE]);
     const state = await open(server, SESSION);
     expect({ session: state.session.editor_session.editor_session_id, requests: server.requests }).toEqual({
-      session: NEW_SESSION, requests: [CHALLENGE, SESSION_CREATE] });
+      session: NEW_SESSION, requests: [SESSION_CREATE] });
   } finally {
     scan();
     await expect.poll(() => endOther !== undefined).toBe(true);
@@ -523,7 +518,7 @@ it("opens a new Session at once when the request of another page waits before it
 async function stoppedCopy(stop: () => void) {
   await closedTab("records");
   stop();
-  const reload = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE], { later: LATER_CHAPTER });
+  const reload = fakeServer([SESSION_READ, SESSION_CREATE], { later: LATER_CHAPTER });
   sessionStorage.setItem(ACTIVE_KEY, SESSION);
   const stopped = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
     chapter: LATER_CHAPTER, profile: scenario.profile, fetchImpl: reload.fetchImpl });
@@ -562,7 +557,7 @@ it.each([
   }],
 ] as const)("copies again from the stored Session when the copy stops %s", async (_name, stop) => {
   const first = await stoppedCopy(stop);
-  const reload = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE], { later: LATER_CHAPTER });
+  const reload = fakeServer([SESSION_READ, SESSION_CREATE], { later: LATER_CHAPTER });
   const state = await open(reload, SESSION, LATER_CHAPTER);
   const shown = { body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
     requests: reload.requests, recovery: await readLocalRecovery(state) };
@@ -571,10 +566,10 @@ it.each([
 
   const [stoppedPartition] = partitionsOf(1);
   expect({ first, shown, later, marks: (await stored()).marks }).toEqual({
-    first: { stopped: "editor-read-only-recovery", requests: [SESSION_READ, CHALLENGE, SESSION_CREATE] },
-    shown: { body: "Base!?\nLater", session: createdSession(2), requests: [SESSION_READ, CHALLENGE, SESSION_CREATE],
+    first: { stopped: "editor-read-only-recovery", requests: [SESSION_READ, SESSION_CREATE] },
+    shown: { body: "Base!?\nLater", session: createdSession(2), requests: [SESSION_READ, SESSION_CREATE],
       recovery: [] },
-    later: { session: createdSession(2), body: "Base!?\nLater", requests: [CHALLENGE, sessionRead(createdSession(2))],
+    later: { session: createdSession(2), body: "Base!?\nLater", requests: [sessionRead(createdSession(2))],
       recovery: [] },
     marks: { [CLOSED]: "left", [stoppedPartition!]: "copying" } });
 });
@@ -597,7 +592,7 @@ it("goes on in the new Session when the page stops before it stores the new Sess
 
   expect({ first, body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
     requests: reload.requests, recovery: await readLocalRecovery(state), marks: (await stored()).marks }).toEqual({
-    first: { stopped: "editor-read-only-recovery", requests: [SESSION_READ, CHALLENGE, SESSION_CREATE] },
+    first: { stopped: "editor-read-only-recovery", requests: [SESSION_READ, SESSION_CREATE] },
     body: "Base!?\nLater", session: NEW_SESSION, requests: [sessionRead(NEW_SESSION), AUTHOR_EDIT],
     recovery: [], marks: { [CLOSED]: "left" } });
 });
@@ -636,7 +631,7 @@ it("follows each mark `left` of two stopped copies and opens the last Session", 
     });
   await stoppedCopy(() => { stopAt(NEW_SESSION); });
   stopAt(createdSession(2));
-  const second = fakeServer([sessionRead(NEW_SESSION), CHALLENGE, SESSION_CREATE], { later: LAST_CHAPTER });
+  const second = fakeServer([sessionRead(NEW_SESSION), SESSION_CREATE], { later: LAST_CHAPTER });
   sessionStorage.setItem(ACTIVE_KEY, SESSION);
   const stopped = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
     chapter: LAST_CHAPTER, profile: scenario.profile, fetchImpl: second.fetchImpl });
@@ -647,7 +642,7 @@ it("follows each mark `left` of two stopped copies and opens the last Session", 
   expect({ stopped: [stopped.kind, second.requests], session: state.session.editor_session.editor_session_id,
     body: state.openedProjection.body, requests: reload.requests, recovery: await readLocalRecovery(state),
     marks: (await stored()).marks }).toEqual({
-    stopped: ["editor-read-only-recovery", [sessionRead(NEW_SESSION), CHALLENGE, SESSION_CREATE]],
+    stopped: ["editor-read-only-recovery", [sessionRead(NEW_SESSION), SESSION_CREATE]],
     session: createdSession(2), body: "Base!?\nLater\nLast", requests: [sessionRead(createdSession(2))], recovery: [],
     marks: { [CLOSED]: "left", [partitionOf(NEW_SESSION)]: "left" } });
 });
@@ -657,7 +652,7 @@ it("writes no partition row for a new Session whose lock another page holds", as
   const release = await holdInOtherPage(NEW_SESSION);
   try {
     sessionStorage.removeItem(ACTIVE_KEY);
-    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const server = fakeServer([SESSION_CREATE]);
     const state = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
       chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl });
     const database = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
@@ -665,7 +660,7 @@ it("writes no partition row for a new Session whose lock another page holds", as
     database.close();
 
     expect({ state: state.kind, requests: server.requests, partitions, seen: (await stored()).seen }).toEqual({
-      state: "editor-read-only-recovery", requests: [CHALLENGE, SESSION_CREATE], partitions: [], seen: [] });
+      state: "editor-read-only-recovery", requests: [SESSION_CREATE], partitions: [], seen: [] });
   } finally {
     release();
   }
@@ -778,7 +773,7 @@ it("retains nothing of a closed tab when the browser has no Web Locks", async ()
  * "Base!", or an Acceptance with no answer (its time is the time of the test).
  */
 async function newerClosedTab(work: "record" | "decision" = "record") {
-  const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+  const server = fakeServer([SESSION_CREATE]);
   sessionStorage.removeItem(ACTIVE_KEY);
   const state = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
     chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl, takeOver: false });
@@ -808,7 +803,7 @@ it("takes over the closed tab with the newest record, and retains the other one 
 
   const loads = [await takeTab(NEW_SESSION), await takeTab(NEW_SESSION), await takeTab(NEW_SESSION)];
 
-  const taken = { session: NEW_SESSION, body: "Base!", requests: [CHALLENGE, sessionRead(NEW_SESSION)],
+  const taken = { session: NEW_SESSION, body: "Base!", requests: [sessionRead(NEW_SESSION)],
     recovery: ["Base!?"] };
   expect({ loads, stored: await stored() }).toEqual({ loads: [taken, taken, taken],
     stored: { texts: [["closed", "Base!?"]], marks: scanned(CLOSED), seen: [CLOSED, partitionOf(NEW_SESSION)] } });
@@ -820,7 +815,7 @@ it("takes over the closed tab whose newest work is a decision flight", async () 
   await newerClosedTab("decision");
 
   expect({ load: await takeTab(NEW_SESSION), marks: (await stored()).marks }).toEqual({ load: { session: NEW_SESSION,
-    body: "Base", requests: [CHALLENGE, sessionRead(NEW_SESSION)], recovery: ["Base!?"] }, marks: scanned(CLOSED) });
+    body: "Base", requests: [sessionRead(NEW_SESSION)], recovery: ["Base!?"] }, marks: scanned(CLOSED) });
 });
 
 // Finding 7: only a load with no stored Session takes over. A tab whose stored Session another page has (after
@@ -830,7 +825,7 @@ it("takes over nothing in a tab whose stored Session another page has", async ()
   await newerClosedTab();
   const other = await holdInOtherPage(SESSION);
   try {
-    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const server = fakeServer([SESSION_CREATE]);
     const state = await open(server, SESSION);
     expect({ session: state.session.editor_session.editor_session_id, requests: server.requests,
       marks: (await stored()).marks }).toEqual({ session: createdSession(2), requests: opened, marks: {} });
@@ -842,12 +837,12 @@ it("takes over nothing in a tab whose stored Session another page has", async ()
 // Row 8 of the table: a conflicted group. The take-over copies the text to the later Revision, as a reload does.
 it("takes over a closed tab with a conflicted group, and copies its text to the later Revision", async () => {
   await closedTab("conflicted");
-  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { later: LATER_CHAPTER });
+  const server = fakeServer([SESSION_READ, SESSION_CREATE], { later: LATER_CHAPTER });
   const state = await open(server, null, LATER_CHAPTER);
 
   expect({ session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
     requests: server.requests, marks: (await stored()).marks }).toEqual({ session: NEW_SESSION,
-    body: "Base!\nLater", requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], marks: { [CLOSED]: "left" } });
+    body: "Base!\nLater", requests: [SESSION_READ, SESSION_CREATE], marks: { [CLOSED]: "left" } });
 });
 
 // T15: the copy of a reload stopped, so the stored Session has no mark. A new tab takes it over and copies again.
@@ -859,12 +854,12 @@ it("takes over the stored Session of a stopped copy, and copies again", async ()
     });
   });
   releaseEditorSession(SESSION);
-  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { later: LATER_CHAPTER });
+  const server = fakeServer([SESSION_READ, SESSION_CREATE], { later: LATER_CHAPTER });
   const state = await open(server, null, LATER_CHAPTER);
 
   expect({ session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
     requests: server.requests, marks: (await stored()).marks }).toEqual({ session: createdSession(2),
-    body: "Base!?\nLater", requests: [CHALLENGE, SESSION_READ, SESSION_CREATE],
+    body: "Base!?\nLater", requests: [SESSION_READ, SESSION_CREATE],
     marks: { [CLOSED]: "left", [partitionOf(NEW_SESSION)]: "copying" } });
 });
 
@@ -886,15 +881,15 @@ it.each([["the Server is unavailable", "unavailable"], ["the request fails", "lo
   ["the Server answers 409", "conflict"], ["the Server answers 422", "challenge"]] as const)(
   "opens a new Session and keeps the partition for the next new tab when %s at the take-over", async (_name, read) => {
     await closedTab("records");
-    const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read });
+    const server = fakeServer([SESSION_READ, SESSION_CREATE], { read });
     const state = await open(server, null);
     const shown = { session: state.session.editor_session.editor_session_id, requests: server.requests,
       recovery: await readLocalRecovery(state), marks: (await stored()).marks, stored: sessionStorage.getItem(ACTIVE_KEY) };
     close(state);
 
     expect({ shown, next: await takeTab(SESSION) }).toEqual({ shown: { session: NEW_SESSION,
-      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], recovery: [], marks: {}, stored: NEW_SESSION },
-      next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+      requests: [SESSION_READ, SESSION_CREATE], recovery: [], marks: {}, stored: NEW_SESSION },
+      next: { session: SESSION, body: "Base!?", requests: [SESSION_READ], recovery: [] } });
   });
 
 // The second start of the same load fails too: the page keeps no lock of the taken Session, so the next load of this
@@ -902,14 +897,14 @@ it.each([["the Server is unavailable", "unavailable"], ["the request fails", "lo
 it("ends the lock of the taken Session when the new Session of the same load does not open", async () => {
   await closedTab("records");
   sessionStorage.removeItem(ACTIVE_KEY);
-  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read: "unavailable", create: "unavailable" });
+  const server = fakeServer([SESSION_READ, SESSION_CREATE], { read: "unavailable", create: "unavailable" });
   const failed = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
     chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl });
 
   expect({ failed: failed.kind, requests: server.requests,
     held: (await navigator.locks.query()).held?.map((lock) => lock.name), next: await takeTab(SESSION) }).toEqual({
-    failed: "editor-read-only-recovery", requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], held: [],
-    next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+    failed: "editor-read-only-recovery", requests: [SESSION_READ, SESSION_CREATE], held: [],
+    next: { session: SESSION, body: "Base!?", requests: [SESSION_READ], recovery: [] } });
 });
 
 // Point 1, the class of a failure that the next load repeats: the Server refuses the Session (404), or its answer does
@@ -923,7 +918,7 @@ it.each([
   ["the Session answer does not fit", "records", "invalid", "Base!?"],
 ] as const)("retains the text and opens a new Session when %s at the take-over", async (_name, kind, read, text) => {
     await closedTab(kind);
-    const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read });
+    const server = fakeServer([SESSION_READ, SESSION_CREATE], { read });
     const state = await open(server, null);
     const shown = { session: state.session.editor_session.editor_session_id, requests: server.requests,
       recovery: (await readLocalRecovery(state)).map(({ text }) => text), marks: (await stored()).marks };
@@ -932,7 +927,7 @@ it.each([
     await newTab();
 
     expect({ shown, locks }).toEqual({ shown: { session: NEW_SESSION,
-      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], recovery: [text], marks: scanned(CLOSED) },
+      requests: [SESSION_READ, SESSION_CREATE], recovery: [text], marks: scanned(CLOSED) },
       locks: [`storyos-editor-session:${NEW_SESSION} shared`, `storyos-editor-session:${createdSession(2)} exclusive`] });
   });
 
@@ -948,7 +943,7 @@ it("writes nothing and opens a new Session when the take-over stops at an Indexe
     }
     return put.apply(this, args);
   });
-  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE]);
+  const server = fakeServer([SESSION_READ, SESSION_CREATE]);
   const state = await open(server, null);
   const shown = { session: state.session.editor_session.editor_session_id, requests: server.requests,
     recovery: await readLocalRecovery(state), marks: (await stored()).marks };
@@ -956,15 +951,15 @@ it("writes nothing and opens a new Session when the take-over stops at an Indexe
   vi.restoreAllMocks();
 
   expect({ shown, next: await takeTab(SESSION) }).toEqual({ shown: { session: NEW_SESSION,
-    requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], recovery: [], marks: {} },
-    next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+    requests: [SESSION_READ, SESSION_CREATE], recovery: [], marks: {} },
+    next: { session: SESSION, body: "Base!?", requests: [SESSION_READ], recovery: [] } });
 });
 
 // Finding 2: a page that stops its open before `finish` ends the lock of the taken Session, and writes nothing.
 it("ends the lock of the taken Session when the page stops the open", async () => {
   await closedTab("records");
   sessionStorage.removeItem(ACTIVE_KEY);
-  const server = fakeServer([CHALLENGE, SESSION_READ]);
+  const server = fakeServer([SESSION_READ]);
   const opening = startEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
     profile: scenario.profile, fetchImpl: server.fetchImpl, takeOver: true });
   const taken = await opening.taken();
@@ -972,14 +967,14 @@ it("ends the lock of the taken Session when the page stops the open", async () =
 
   expect({ taken, requests: server.requests, held: (await navigator.locks.query()).held?.map((lock) => lock.name),
     marks: (await stored()).marks, next: await takeTab(SESSION) }).toEqual({
-    taken: { editor_session_id: SESSION, journal_partition_id: CLOSED }, requests: [CHALLENGE, SESSION_READ], held: [],
-    marks: {}, next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+    taken: { editor_session_id: SESSION, journal_partition_id: CLOSED }, requests: [SESSION_READ], held: [],
+    marks: {}, next: { session: SESSION, body: "Base!?", requests: [SESSION_READ], recovery: [] } });
 });
 
 // Point 1, the ready class: the taker keeps the Session, so a second new tab opens a new Session with nothing of it.
 it("opens a new Session with nothing of the taken Session in a second new tab while the taker is open", async () => {
   await closedTab("records");
-  const taker = await open(fakeServer([CHALLENGE, SESSION_READ]), null);
+  const taker = await open(fakeServer([SESSION_READ]), null);
 
   expect({ taker: taker.session.editor_session.editor_session_id, second: await newTab(), marks: (await stored()).marks })
     .toEqual({ taker: SESSION, second: { requests: opened, recovery: [] }, marks: {} });
@@ -989,18 +984,18 @@ it("opens a new Session with nothing of the taken Session in a second new tab wh
 // so the reload of the taker is a new tab that takes the Session over again.
 it("takes the Session over again at the reload of a taker that closed in its open", async () => {
   await closedTab("records");
-  const stalled = fakeServer([CHALLENGE, SESSION_READ], { read: "stalled" });
+  const stalled = fakeServer([SESSION_READ], { read: "stalled" });
   sessionStorage.removeItem(ACTIVE_KEY);
   void openEditorWorkspace({ baseUrl: location.origin, project: scenario.project, chapter: scenario.chapter,
     profile: scenario.profile, fetchImpl: stalled.fetchImpl });
-  await expect.poll(() => stalled.requests).toEqual([CHALLENGE, SESSION_READ]);
+  await expect.poll(() => stalled.requests).toEqual([SESSION_READ]);
   const during = { stored: sessionStorage.getItem(ACTIVE_KEY), marks: (await stored()).marks,
     held: (await navigator.locks.query()).held?.map((lock) => lock.name) };
   releaseEditorSession(SESSION);
 
   expect({ during, reload: await takeTab(SESSION) }).toEqual({ during: { stored: null, marks: {},
     held: [`storyos-editor-session:${SESSION}`] },
-    reload: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+    reload: { session: SESSION, body: "Base!?", requests: [SESSION_READ], recovery: [] } });
 });
 
 const WITHDRAWAL = `withdraw:${CLOSED}:${PROPOSAL}:${LATER_REVISION}`;
@@ -1023,7 +1018,7 @@ it.each([
     await closedTab("nothing");
     await putMetadata({ key: WITHDRAWAL, settlement: "unresolved" } as { key: string });
     const scan = await holdInOtherPage(SESSION, "shared");
-    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const server = fakeServer([SESSION_CREATE]);
     sessionStorage.removeItem(ACTIVE_KEY);
     const opening = openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
       chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl });
@@ -1067,7 +1062,7 @@ it("takes no Session when the request of another page for it is first, and retai
     return (request as (...values: unknown[]) => Promise<unknown>).apply(this, args);
   } as typeof LockManager.prototype.request);
   try {
-    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const server = fakeServer([SESSION_CREATE]);
     const state = await open(server, null);
     expect({ session: state.session.editor_session.editor_session_id, requests: server.requests,
       recovery: (await readLocalRecovery(state)).map(({ text }) => text), marks: (await stored()).marks }).toEqual({
@@ -1098,7 +1093,7 @@ it("opens a new Session at once at the reload of the closed tab while the taker 
   await closedTab("records");
   const taker = await holdInOtherPage(SESSION);
   try {
-    const reload = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const reload = fakeServer([SESSION_CREATE]);
     const state = await open(reload, SESSION);
     expect({ session: state.session.editor_session.editor_session_id, requests: reload.requests,
       recovery: await readLocalRecovery(state) }).toEqual({ session: NEW_SESSION, requests: opened, recovery: [] });

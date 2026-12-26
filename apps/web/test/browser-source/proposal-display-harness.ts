@@ -152,10 +152,6 @@ export async function openBlocksWorkspace(count: 2 | 3 = 2, texts: readonly stri
     .map((n) => n.toString(16).padStart(2, "0")).join("");
   const fetchImpl: typeof fetch = async (input) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-12-13T08:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) {
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });

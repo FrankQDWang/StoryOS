@@ -282,7 +282,7 @@ export interface TransportCapsule extends Record<string, unknown> {
   canonical_command_digest: DigestValue;
   digest_profile: string;
   exact_client_controlled_headers: Record<string, string>;
-  /** Only a decision has it, and a save that a page sent with a Challenge request (ADR 0160). */
+  /** Only a command that an earlier page sent has it (ADR 0165). */
   challenge_expires_at?: string;
   committed_before_send_at: string;
   disposition: { kind: "available" };

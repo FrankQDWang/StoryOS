@@ -21,7 +21,7 @@ import { BLOCK_IDS, blocks, candidateOf, loadWorkspaceStyles, showEditor, unmoun
   from "./manuscript-editor-harness.ts";
 import { candidateFor, openBlocksWorkspace, proposalTransport, renderTab, SECOND_BLOCK, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
-import { jsonResponse, PROJECT } from "./scenario.ts";
+import { PROJECT } from "./scenario.ts";
 
 // #2358 (ADR 0125): a paragraph with an open candidate takes no input, and its card gives the reason.
 
@@ -33,7 +33,6 @@ const SENTENCE = "请先接受或拒绝。";
 const INPUT = "请先完成当前输入。";
 const P = `/api/v1/projects/${PROJECT}`;
 const AUTHOR_EDIT = `POST ${P}/manuscript/author-edits`;
-const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 
 /** The Proposal of the workspace on the Block `blockId`: a change, or a removal of the Block (ADR 0116). */
 function proposalOf(workspace: EditorReadyState, kind: "change" | "removal", blockId: string): Proposal {
@@ -50,7 +49,7 @@ type Tab = { host: HTMLElement; editor: HTMLElement; routes: string[]; edits: Re
 /**
  * Opens the Chapter `Base` / `Second`, or with the paragraphs `texts`, with the candidate of `kind` on `Base`, or on
  * `Second` for `target` 1, in a Proposal of `proposalKind`, and runs
- * `check`. The fake Server answers the reads of the Proposal and each challenge, and it holds each Author Edit. `routes`
+ * `check`. The fake Server answers the reads of the Proposal, and it holds each Author Edit. `routes`
  * gets each request other than the reads.
  */
 async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Promise<void>, target: 0 | 1 = 0,
@@ -64,10 +63,6 @@ async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Pr
     async (input, init) => {
       const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
       routes.push(route);
-      if (route === CHALLENGE) {
-        return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-          limit_profile_revision: "storyos.foundation.absolute.v1" });
-      }
       if (route === AUTHOR_EDIT && typeof init?.body === "string") edits.push(JSON.parse(init.body));
       return new Promise<Response>(() => {});
     });

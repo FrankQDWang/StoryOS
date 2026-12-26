@@ -5,8 +5,8 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance }
   from "../../src/proposal-decision-flow.ts";
-import { acceptCall, accepted, mounted, REFUSED, refusedByTheFake, rejectCall, rejected, server, type Answer }
-  from "./decision-page-fake.ts";
+import { acceptCall, accepted, mounted, REFUSED, refusedByTheFake, rejectCall, rejected, server, withdrawn, WITHDRAWAL_REFUSED,
+  type Answer } from "./decision-page-fake.ts";
 import { decide, historyId, writeKnownProblemOfB277a50e } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
@@ -29,9 +29,9 @@ function appliedProposal(workspace: EditorReadyState): Proposal {
       candidate_text: text, resolution: "applied", reservation_state: "resolved" })) };
 }
 
-/** The number of different commands: the same command has the same key, nonce, and correlation ID. */
-const identities = (commands: { key: string; nonce: string; correlation: string }[]) =>
-  new Set(commands.map(({ key, nonce, correlation }) => `${key} ${nonce} ${correlation}`)).size;
+/** The number of different commands: the same command has the same key and correlation ID. */
+const identities = (commands: { key: string; correlation: string }[]) =>
+  new Set(commands.map(({ key, correlation }) => `${key} ${correlation}`)).size;
 const retryPage = (proposal: Proposal, label: string, status: string) => ({ editable: "false",
   cards: [proposal.proposal_id], controls: [[proposal.proposal_id, label]],
   statuses: [[proposal.proposal_id, `${status}${label}`, [label]]] });
@@ -63,8 +63,8 @@ it.each(["503", "lost, 403 site"])("Acceptance: after the HTTP error answers %s,
         shown: [[[proposal.manuscript_block_id, proposal.operations[0]!.candidate_text]]] });
     }, shown);
     expect({ commands: transport.commands.length, identities: identities(transport.commands),
-      challenges: transport.state.challenges, unexpected: transport.unexpected })
-      .toEqual({ commands: answers.length + 1, identities: 1, challenges: 1, unexpected: [] });
+      keys: transport.keys.length, unexpected: transport.unexpected })
+      .toEqual({ commands: answers.length + 1, identities: 1, keys: 1, unexpected: [] });
   } finally {
     await test.close();
   }
@@ -87,10 +87,10 @@ it("Acceptance: after an HTTP error answer with no proof, a retry that gets `422
       await click("接受");
       await expect.poll(() => page(tab.host)).toEqual(SETTLED_PAGE);
       const [first, second, third] = transport.commands;
-      expect({ commands: transport.commands.length, challenges: transport.state.challenges,
-        retry: second?.key === first?.key && second?.nonce === first?.nonce,
-        fresh: third?.key !== first?.key && third?.nonce !== first?.nonce, unexpected: transport.unexpected,
-        failures: tab.failures }).toEqual({ commands: 3, challenges: 2, retry: true, fresh: true, unexpected: [],
+      expect({ commands: transport.commands.length, keys: transport.keys.length,
+        retry: second?.key === first?.key,
+        fresh: third?.key !== first?.key, unexpected: transport.unexpected,
+        failures: tab.failures }).toEqual({ commands: 3, keys: 2, retry: true, fresh: true, unexpected: [],
         failures: [] });
     });
   } finally {
@@ -118,15 +118,15 @@ it("Rejection: after an HTTP error answer with no proof, shows the retry after t
       expect(tab.failures).toEqual([]);
     });
     expect({ commands: transport.commands.length, identities: identities(transport.commands),
-      challenges: transport.state.challenges, resolution: transport.state.resolution, unexpected: transport.unexpected })
-      .toEqual({ commands: 2, identities: 1, challenges: 1, resolution: "rejected", unexpected: [] });
+      keys: transport.keys.length, resolution: transport.state.resolution, unexpected: transport.unexpected })
+      .toEqual({ commands: 2, identities: 1, keys: 1, resolution: "rejected", unexpected: [] });
   } finally {
     await test.close();
   }
 });
 
 // Rule 4 on the page: the flight, the group, and the attempt rows of a decision as `b277a50e` stored them after an
-// HTTP error answer with no proof. The call writes the flight with its nonce and attempt row, then the test writes the
+// HTTP error answer with no proof. The call writes the flight and its attempt row, then the test writes the
 // stored form of `b277a50e` over them.
 const OLD_FORM = [
   ["Acceptance", "重试接受", ACCEPTANCE_UNCONFIRMED, accepted("503"), accepted({ kind: "applied" }), "applied",
@@ -154,8 +154,8 @@ it.each(OLD_FORM)("%s: shows the retry for the stored form `known_problem` of b2
       expect(tab.failures).toEqual([]);
     });
     expect({ commands: transport.commands.length, identities: identities(transport.commands),
-      challenges: transport.state.challenges, resolution: transport.state.resolution, unexpected: transport.unexpected })
-      .toEqual({ commands: 2, identities: 1, challenges: 1, resolution, unexpected: [] });
+      keys: transport.keys.length, resolution: transport.state.resolution, unexpected: transport.unexpected })
+      .toEqual({ commands: 2, identities: 1, keys: 1, resolution, unexpected: [] });
   } finally {
     await test.close();
   }
@@ -252,7 +252,7 @@ const toOther = (fetchImpl: typeof fetch, proposal: Proposal, other: Proposal): 
   return fetchImpl(input instanceof Request ? new Request(url, input) : url, init);
 };
 
-// The two rows for the other Proposal: the Acceptance flow of the Proposal with a good Challenge and a good command,
+// The two rows for the other Proposal: the Acceptance flow of the Proposal with a good command,
 // sent to the path of the other Proposal, and a POST of the read of the other Proposal. A fake that served the command
 // by its body, or the POST, would fail its row.
 const OTHER_REFUSED: typeof REFUSED = [
@@ -265,3 +265,5 @@ const OTHER_REFUSED: typeof REFUSED = [
 
 it.each([...REFUSED, ...OTHER_REFUSED])("the fake refuses each request that the Server or a native `fetch` refuses: %s",
   (name, native, call) => refusedByTheFake(name, native, call, (workspace) => [appliedProposal(workspace)]));
+it.each(WITHDRAWAL_REFUSED)("the fake refuses %s", (name, native, call) =>
+  refusedByTheFake(name, native, call, () => [], [withdrawn({ kind: "resolved" })]));

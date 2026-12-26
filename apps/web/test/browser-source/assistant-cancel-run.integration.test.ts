@@ -1,11 +1,9 @@
 import { act, createElement } from "react";
 import { expect, it } from "vitest";
-import { digestCancelAgentRun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CancelAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -36,7 +34,6 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
   });
   let cancelled = false;
   let lost = acknowledgement === "lost";
-  const challenges: Array<Record<string, unknown>> = [];
   const commands: Array<{ path: string; key: string | null; body: CancelAgentRunRequest }> = [];
   const watch = runWatchFake();
   const unexpected: string[] = [];
@@ -45,10 +42,6 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
     const request = `${init?.method ?? "GET"} ${path}`;
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (request === `POST ${PREFIX}/anti-forgery-challenges`) {
-      challenges.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return jsonResponse(challengeFixture);
-    }
     // The Run Watch sends no event, so only the cancel control makes the panel read the Run again.
     if (request === `GET ${PREFIX}/agent-runs/${RUN}/watch`) return watch.answer(init);
     if (request === `GET ${PREFIX}/agent-runs/${RUN}`) {
@@ -112,18 +105,11 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
         await mount();
       }
     }
-    return { before, unacknowledged, after: view(), commands, challenges };
+    return { before, unacknowledged, after: view(), commands };
   } finally {
     await panel.close();
     expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
   }
-}
-
-/** The challenge of one cancel request: its route, its schema, its digest, and its idempotency key. */
-async function challengeOf(command: { key: string | null; body: CancelAgentRunRequest }) {
-  return { method: "POST", route_template: "/api/v1/projects/{project_id}/agent-runs/{run_id}/cancel",
-    command_schema: "storyos.command.cancel-agent-run.request.v1",
-    canonical_command_digest: await digestCancelAgentRun(command.body), idempotency_key: command.key };
 }
 
 it.each([
@@ -138,7 +124,6 @@ it.each([
   const [command] = result.commands;
   expect(command!.path).toBe(CANCEL_ROUTE);
   expect(command!.body.command_schema).toBe("storyos.command.cancel-agent-run.request.v1");
-  expect(result.challenges).toEqual([await challengeOf(command!)]);
   expect(result.after).toEqual({ control: null, send: false, open: "false", fieldFocus: true, status: "任务已取消。",
     dispatch: "cancelled", retainedIntent: false });
 });
@@ -152,8 +137,6 @@ it("sends the same cancellation one time again after a lost acknowledgement and 
   // The resend has the idempotency key and the body of the first request, so the Server gives its one Receipt.
   expect(result.commands).toHaveLength(2);
   expect(result.commands[1]).toEqual(result.commands[0]);
-  const challenge = await challengeOf(result.commands[0]!);
-  expect(result.challenges).toEqual([challenge, challenge]);
   // The reload starts a new page, so no element has the focus.
   expect(result.after).toEqual({ control: null, send: false, open: "false", fieldFocus: false, status: "任务已取消。",
     dispatch: "cancelled", retainedIntent: false });

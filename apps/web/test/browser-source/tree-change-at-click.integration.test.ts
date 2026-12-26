@@ -16,7 +16,6 @@ import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { focusManuscriptEnd, MANUSCRIPT_EDITOR_SELECTOR } from "../support/manuscript-surface.ts";
 import {
-  challenge,
   closeOpenedChapter,
   historicalProblem,
   openedChapterRoute,
@@ -25,7 +24,7 @@ import {
 import { CHAPTER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase } from "./scenario.ts";
 
 // The tree shows each change of the author at the click, and a failure shows the tree from before the click with one
-// sentence (ADR 0123, #2294). Each test holds the answer of the Command Challenge while it reads the tree.
+// sentence (ADR 0123, #2294). Each test holds its command while it reads the tree.
 
 const CHAPTER_B = "018f0000-0000-7001-8000-000000229402";
 const CHAPTER_C = "018f0000-0000-7001-8000-000000229403";
@@ -131,17 +130,17 @@ afterEach(async () => { await cleanup?.(); cleanup = undefined; });
 /**
  * Opens the Chapter `A` in a tree of the Volume `A` (Chapters A, B, C) and the Volume `B` with no Chapter. Each command
  * ends with `end`, and an applied one is followed by a rename of the Chapter C to `C2` in another tab. The first
- * Challenge waits for `gate.release`. `holdTree` holds the first tree read after the first command, and with `failTree`
+ * command waits for `gate.release` before the Server reads it. `holdTree` holds the first tree read after the first command, and with `failTree`
  * each tree read after it fails. `ends` gives the end of each command in order; a command after them ends with `end`.
  * With `deleteVolumeB`, the other tab also deletes the Volume B after an applied command. With `applyLost`, a command
  * with no answer applies. As on the Server, the tree revision goes up at each applied command, and at the change of
  * another tab that gives a conflict, and a command with the idempotency key of an applied one gets the stored answer. The
- * rename of the other tab has no tree revision of its own: it shows that a tree read came. With `holdChallenge`, that
- * Challenge waits in place of the first one.
+ * rename of the other tab has no tree revision of its own: it shows that a tree read came. With `holdIntent`, the
+ * command of that number waits in place of the first one. A command that the page sends again waits no second time.
  */
 async function open(end: End = "applied",
   options: { holdTree?: boolean; failTree?: boolean; ends?: End[]; deleteVolumeB?: boolean; applyLost?: boolean;
-    holdChallenge?: number } = {}) {
+    holdIntent?: number } = {}) {
   const scenario = createBrowserScenario();
   const scope = scenario.project.project_scope;
   let volumes: Volume[] = [
@@ -157,7 +156,8 @@ async function open(end: End = "applied",
   const unexpected: string[] = [];
   let recording = false;
   let commands = 0;
-  let challenges = 0;
+  // The idempotency key of each command, at its arrival.
+  const intents = new Set<string>();
   let commanded = false;
   let readsAfter = 0;
   // The client read the body of a tree read after a command.
@@ -197,21 +197,19 @@ async function open(end: End = "applied",
       const text = response.text.bind(response);
       return Object.assign(response, { text: async () => { const body = await text(); readAnswered.arrive(); return body; } });
     }
-    if (route === `POST ${API}/anti-forgery-challenges`) {
-      // The open of the Editor Session also asks for a Challenge.
-      if (recording) challenges += 1;
-      if (recording && challenges === (options.holdChallenge ?? 1)) { gate.arrive(); await gate.wait; }
-      return jsonResponse(challenge());
-    }
     const command = commandOf(method, path);
     if (command !== undefined) {
+      const key = String(new Headers(init?.headers).get("idempotency-key"));
+      if (!intents.has(key)) {
+        intents.add(key);
+        if (intents.size === (options.holdIntent ?? 1)) { gate.arrive(); await gate.wait; }
+      }
       commands += 1;
       commanded = true;
       const ended = options.ends?.[commands - 1] ?? end;
       const given = (Object.values(body ?? {}).find((value) => typeof value === "object") ?? {}) as Input;
       const moves = [...volumes, ...volumes.flatMap((volume) => volume.chapters)]
         .some((item) => idOf(item) === command.id && item.title === given.title);
-      const key = String(new Headers(init?.headers).get("idempotency-key"));
       keys.push(`${command.schema} ${key}`);
       const applies = ended === "applied" || ended === "unopened";
       if (!stored.has(key) && (applies || (options.applyLost === true && ended === "no answer"))) {
@@ -264,7 +262,8 @@ async function open(end: End = "applied",
   return {
     root, tree, gate, treeGate, sent, unmount,
     commands: () => commands,
-    challenges: () => challenges,
+    /** The number of commands that the page started, each one time. */
+    intents: () => intents.size,
     readsAfter: () => readsAfter,
     /** Waits until the client got the answer of the last tree read. */
     treeRead: () => readAnswered.reached,
@@ -351,7 +350,7 @@ const BEFORE = [["Volume A", ["A", "B", "C"]], ["Volume B", []]];
 const action = (name: string) => ACTIONS.find((row) => row.name === name)!;
 
 describe("a change of the manuscript tree at the click (ADR 0123)", () => {
-  it.each(ACTIONS)("shows $name at the click, before the answer of its Challenge, and after the tree read",
+  it.each(ACTIONS)("shows $name at the click, before the answer of its command, and after the tree read",
     async ({ act, outline }) => {
       const page = await open("applied", { holdTree: true });
       await act(page);
@@ -389,7 +388,7 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
     });
 
   it("keeps the new name of the shown Chapter in the heading and the tab title during its delete, and after a refusal", async () => {
-    const page = await open("applied", { ends: ["applied", "refused"], holdChallenge: 2 });
+    const page = await open("applied", { ends: ["applied", "refused"], holdIntent: 2 });
     await menu(page, CHAPTER_ROW(CHAPTER), "[data-begin-rename-chapter]");
     await type(page, "New");
     await expect.poll(() => page.outline()).toEqual([["Volume A", ["New", "B", "C2"]], ["Volume B", []]]);
@@ -520,8 +519,8 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
     editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
     await action("a delete of a Chapter").act(page);
     await new Promise((resolve) => { requestAnimationFrame(resolve); });
-    expect({ outline: page.outline(), sentence: page.sentence(), challenges: page.challenges() })
-      .toEqual({ outline: action("a delete of a Chapter").outline, sentence: undefined, challenges: 0 });
+    expect({ outline: page.outline(), sentence: page.sentence(), intents: page.intents() })
+      .toEqual({ outline: action("a delete of a Chapter").outline, sentence: undefined, intents: 0 });
     editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
     await page.gate.reached;
     page.gate.release();
@@ -567,7 +566,7 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
       await expect.poll(() => page.commands()).toBe(2);
       await expect.poll(() => page.input()?.value).toBe("New");
       await new Promise((resolve) => setTimeout(resolve, 200));
-      expect([page.commands(), page.challenges()]).toEqual([2, 2]);
+      expect([page.commands(), page.intents()]).toEqual([2, 2]);
     });
 
   it.each(ACTIONS)("sends the requests of $name", async ({ name, act }) => {
@@ -582,11 +581,10 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
   });
 });
 
-/** The requests from the first command: `C` a Challenge, `T` a tree read, and each command with its tree revision. */
+/** The requests from the first command: `T` a tree read, and each command with its tree revision. */
 const flow = (page: Opened) => {
-  const first = page.sent.findIndex((entry) => entry.startsWith(`POST ${API}/anti-forgery-challenges`));
+  const first = page.sent.findIndex((entry) => !entry.startsWith("GET"));
   return page.sent.slice(first).flatMap((entry) => {
-    if (entry.startsWith(`POST ${API}/anti-forgery-challenges`)) return ["C"];
     if (entry === TREE_READ) return ["T"];
     if (entry.startsWith("GET")) return [];
     const [method, path] = entry.split(" ");
@@ -604,7 +602,7 @@ const FORMS = {
     row: (title: string) => [["Volume A", ["A", "R", "C", title]], ["Volume B", []]] },
   volume: { open: createVolumeForm, row: (title: string) => [["Volume A", ["A", "R", "C"]], ["Volume B", []], [title, []]] },
 };
-/** The rename of the Chapter B to `R`, which waits for its Challenge until `gate.release`. */
+/** The rename of the Chapter B to `R`, which waits until `gate.release`. */
 const renameWaits = async (page: Opened) => {
   await menu(page, CHAPTER_ROW(CHAPTER_B), "[data-begin-rename-chapter]"); await type(page, "R");
   await page.gate.reached;
@@ -628,7 +626,7 @@ describe("a create form while another change of the tree waits (#2308)", () => {
     const shown = page.tree().querySelector(form) != null;
     page.treeGate.release();
     await expect.poll(() => page.readsAfter()).toBe(1);
-    expect({ shown, flow: flow(page) }).toEqual({ shown: true, flow: ["C", "PATCH 018f0000-0000-7001-8000-000000229403 3", "T"] });
+    expect({ shown, flow: flow(page) }).toEqual({ shown: true, flow: ["PATCH 018f0000-0000-7001-8000-000000229403 3", "T"] });
   });
 
   const PATCH = (revision: string) => `PATCH ${CHAPTER_B} ${revision}`;
@@ -639,32 +637,32 @@ describe("a create form while another change of the tree waits (#2308)", () => {
   const RENAMED = (title: string, after: string[]) => [["Volume A", ["A", title, ...after]], ["Volume B", []]];
   it.each([
     { name: "Chapter, applied change and read", form: "chapter", title: "N 0", ends: ["applied", "applied"],
-      requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T"], after: RENAMED("R", ["C2", "N 0"]) },
+      requests: [PATCH("3"), "T", POST("chapter", "4"), "T"], after: RENAMED("R", ["C2", "N 0"]) },
     { name: "Volume, applied change and read", form: "volume", title: "N 1", ends: ["applied", "applied"],
-      requests: ["C", PATCH("3"), "T", "C", POST("volume", "4"), "T"], after: [...RENAMED("R", ["C2"]), ["N 1", []]] },
+      requests: [PATCH("3"), "T", POST("volume", "4"), "T"], after: [...RENAMED("R", ["C2"]), ["N 1", []]] },
     { name: "Chapter, applied change, reads fail", form: "chapter", title: "N 2", ends: ["applied", "conflicted"],
-      failTree: true, requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T", "T", "T", "T", "T"],
+      failTree: true, requests: [PATCH("3"), "T", POST("chapter", "4"), "T", "T", "T", "T", "T"],
       sentences: ["目录已改变，请取消后重新选择位置。"], after: RENAMED("R", ["C", "✎N 2"]) },
     { name: "Chapter, conflicted change", form: "chapter", title: "N 3", ends: ["conflicted", "conflicted"],
-      requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T"],
+      requests: [PATCH("3"), "T", POST("chapter", "4"), "T"],
       sentences: ["目录已改变，请刷新后重试。", "目录已改变，请取消后重新选择位置。"], after: RENAMED("✎R", ["C", "✎N 3"]) },
     { name: "Volume, refused change", form: "volume", title: "N 4", ends: ["refused", "applied"],
-      requests: ["C", PATCH("3"), "T", "C", POST("volume", "3"), "T"], sentences: ["无法重命名章节。"],
+      requests: [PATCH("3"), "T", POST("volume", "3"), "T"], sentences: ["无法重命名章节。"],
       after: [...RENAMED("✎R", ["C2"]), ["N 4", []]] },
     { name: "Chapter, change with a 503", form: "chapter", title: "N 5", ends: ["failure", "failure", "failure", "applied"],
-      requests: ["C", PATCH("3"), PATCH("3"), "T", "C", PATCH("3"), "C", POST("chapter", "3"), "T"],
+      requests: [PATCH("3"), PATCH("3"), "T", PATCH("3"), POST("chapter", "3"), "T"],
       sentences: ["重命名未确认，标题已保留。请按 Enter 重试。"], after: RENAMED("✎R", ["C2", "N 5"]) },
     { name: "Volume, change with no answer", form: "volume", title: "N 6", ends: ["no answer", "no answer", "no answer", "applied"],
-      requests: ["C", PATCH("3"), PATCH("3"), "T", "C", PATCH("3"), "C", POST("volume", "3"), "T"],
+      requests: [PATCH("3"), PATCH("3"), "T", PATCH("3"), POST("volume", "3"), "T"],
       sentences: ["重命名未确认，标题已保留。请按 Enter 重试。"], after: [...RENAMED("✎R", ["C2"]), ["N 6", []]] },
     { name: "Chapter, change with historical", form: "chapter", title: "N 7", ends: ["historical", "applied"],
-      requests: ["C", PATCH("3"), "T", "C", POST("chapter", "3"), "T"], sentences: [HISTORICAL_ACKNOWLEDGEMENT_MESSAGE],
+      requests: [PATCH("3"), "T", POST("chapter", "3"), "T"], sentences: [HISTORICAL_ACKNOWLEDGEMENT_MESSAGE],
       after: RENAMED("✎R", ["C2", "N 7"]) },
     { name: "Chapter refused after the wait", form: "chapter", title: "N 8", ends: ["applied", "refused"],
-      requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T"], sentences: ["无法在此位置创建章，请检查目录。"],
+      requests: [PATCH("3"), "T", POST("chapter", "4"), "T"], sentences: ["无法在此位置创建章，请检查目录。"],
       after: RENAMED("R", ["C2", "✎N 8"]) },
     { name: "Volume with no answer after the wait", form: "volume", title: "N 9", ends: ["applied", "no answer", "no answer", "no answer"],
-      requests: ["C", PATCH("3"), "T", "C", POST("volume", "4"), POST("volume", "4"), "T", "C", POST("volume", "4")],
+      requests: [PATCH("3"), "T", POST("volume", "4"), POST("volume", "4"), "T", POST("volume", "4")],
       sentences: ["创建未确认，标题已保留。请按 Enter 重试。"], after: [...RENAMED("R", ["C2"]), ["✎N 9", []]] },
   ] as { name: string; form: "chapter" | "volume"; title: string; ends: End[]; failTree?: boolean; requests: string[];
     sentences?: string[]; after: unknown[] }[])("shows the row of $name at the submit, and sends it one time at the end of the wait",
@@ -696,8 +694,8 @@ describe("a create form while another change of the tree waits (#2308)", () => {
     page.gate.release();
     await expect.poll(() => page.readsAfter()).toBe(created ? 2 : 1);
     expect({ atKey, requests: flow(page) }).toEqual(created
-      ? { atKey: FORMS.chapter.row("N"), requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T"] }
-      : { atKey: [["Volume A", ["A", "R", "C"]], ["Volume B", []]], requests: ["C", PATCH("3"), "T"] });
+      ? { atKey: FORMS.chapter.row("N"), requests: [PATCH("3"), "T", POST("chapter", "4"), "T"] }
+      : { atKey: [["Volume A", ["A", "R", "C"]], ["Volume B", []]], requests: [PATCH("3"), "T"] });
   });
 
   it("sends one time after an Enter, an Escape, and a Tab during the wait, and opens the form of a Volume at the click", async () => {
@@ -715,7 +713,7 @@ describe("a create form while another change of the tree waits (#2308)", () => {
     page.gate.release();
     await expect.poll(() => page.readsAfter()).toBe(2);
     expect({ atClicks, requests: flow(page) }).toEqual({ atClicks: { outline: [...FORMS.chapter.row("N"), ["✎", []]], volumeForm: true },
-      requests: ["C", PATCH("3"), "T", "C", POST("chapter", "4"), "T"] });
+      requests: [PATCH("3"), "T", POST("chapter", "4"), "T"] });
   });
 
   it("gives the title back at the end of the list when the Volume of the form leaves the tree during the wait", async () => {
@@ -758,7 +756,7 @@ describe("a create form while another change of the tree waits (#2308)", () => {
     const creates = page.keys().filter((entry) => entry.startsWith(`create-${form}`));
     expect({ keys: new Set(creates).size, creates: creates.length, items: page.items().filter((item) => item === title),
       requests: flow(page) }).toEqual({ keys: 1, creates: 4, items: [title],
-      requests: ["C", post, post, "T", "C", post, "C", PATCH("4"), "T", "C", post, "T"] });
+      requests: [post, post, "T", post, PATCH("4"), "T", post, "T"] });
   });
 });
 
@@ -832,8 +830,8 @@ describe("the rename of a Chapter in the queue of the page (ADR 0164)", () => {
     await expect.poll(() => page.readsAfter()).toBe(2);
     await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "C2", "R"]], ["Volume B", []]]);
     expect({ atPress, requests: flow(page) }).toEqual({
-      atPress: { outline: [["Volume A", ["A", "C", "R"]], ["Volume B", []]], sentences: [], commands: holds === "read" ? 1 : 0 },
-      requests: ["C", PATCH(CHAPTER_C, "3"), "T", "C", PATCH(CHAPTER_B, "4"), "T"] });
+      atPress: { outline: [["Volume A", ["A", "C", "R"]], ["Volume B", []]], sentences: [], commands: holds === "read" ? 2 : 0 },
+      requests: [PATCH(CHAPTER_C, "3"), "T", PATCH(CHAPTER_B, "4"), "T"] });
   });
 
   it("sends two renames of one Chapter in the order of the presses, and shows the last name at each moment", async () => {
@@ -906,17 +904,13 @@ describe("the rename of a Chapter in the queue of the page (ADR 0164)", () => {
 const TREE_READ = `GET ${API}/manuscript/tree`;
 const ENVELOPE = { client_contract_revision: "storyos.web-client.release-1.v3",
   security_policy_revision: "storyos.web-security-policy.release-1.v1" };
-/** The Challenge and the command of one tree command, on the tree revision `3`. */
-const sentCommand = (method: string, route: string, path: string, schema: string, input: Record<string, unknown>) => [
-  `POST ${API}/anti-forgery-challenges ${JSON.stringify({ method, route_template: `/api/v1/projects/{project_id}/${route}`,
-    command_schema: `storyos.command.${schema}.request.v1` })}`,
+/** One tree command, on the tree revision `3`. */
+const sentCommand = (method: string, path: string, schema: string, input: Record<string, unknown>) => [
   `${method} ${API}/${path} ${JSON.stringify({ command_schema: `storyos.command.${schema}.request.v1`,
     [`${schema.replace("-", "_")}_input`]: { ...input, expected_tree_revision: "3", ...ENVELOPE } })}`,
 ];
-const update = (item: "chapter" | "volume", id: string, title: string, order: string) => [...sentCommand("PATCH",
-  `${item}s/{${item}_id}`, `${item}s/${id}`, `update-${item}`, { title, order }), TREE_READ];
-const created = (input: Record<string, unknown>) => [...sentCommand("POST", "volumes/{volume_id}/chapters",
-  `volumes/${VOLUME}/chapters`, "create-chapter", input), TREE_READ];
+const update = (item: "chapter" | "volume", id: string, title: string, order: string) => [...sentCommand("PATCH", `${item}s/${id}`, `update-${item}`, { title, order }), TREE_READ];
+const created = (input: Record<string, unknown>) => [...sentCommand("POST", `volumes/${VOLUME}/chapters`, "create-chapter", input), TREE_READ];
 const REQUESTS: Record<string, string[]> = {
   "a rename of a Chapter": update("chapter", CHAPTER_B, "New", "2"),
   "a rename of a Volume": update("volume", VOLUME_B, "New", "2"),
@@ -927,9 +921,9 @@ const REQUESTS: Record<string, string[]> = {
   "a create of a Chapter": created({ title: "New" }),
   "a create before a Chapter": created({ title: "New", placement: { kind: "before", chapter_id: CHAPTER_B } }),
   "a create after a Chapter": created({ title: "New", placement: { kind: "after", chapter_id: CHAPTER_B } }),
-  "a create of a Volume": [...sentCommand("POST", "volumes", "volumes", "create-volume", { title: "New" }), TREE_READ],
-  "a delete of a Chapter": [...sentCommand("DELETE", "chapters/{chapter_id}", `chapters/${CHAPTER_B}`,
+  "a create of a Volume": [...sentCommand("POST", "volumes", "create-volume", { title: "New" }), TREE_READ],
+  "a delete of a Chapter": [...sentCommand("DELETE", `chapters/${CHAPTER_B}`,
     "delete-chapter", {}), TREE_READ],
-  "a delete of a Volume": [...sentCommand("DELETE", "volumes/{volume_id}", `volumes/${VOLUME_B}`,
+  "a delete of a Volume": [...sentCommand("DELETE", `volumes/${VOLUME_B}`,
     "delete-volume", {}), TREE_READ],
 };

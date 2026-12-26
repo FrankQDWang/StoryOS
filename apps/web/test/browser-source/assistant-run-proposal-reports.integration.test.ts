@@ -224,10 +224,6 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
       return jsonResponse({ ...scenario.chapter, project_activity_position: snapshot.position, chapter: {
         chapter_id: chapterId, title: text.title, current_revision: chapterRevision(text.revision, text.body, text.block) } });
     }
-    if (name === `POST ${P}/anti-forgery-challenges`) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: scenario.profile.limit_profile_revision });
-    }
     if (name === SESSION_CREATE) return jsonResponse(await session());
     if (name === SESSION_READ) {
       return jsonResponse({ ...await session(), schema_id: "storyos.query.editor-session.response.v2" });

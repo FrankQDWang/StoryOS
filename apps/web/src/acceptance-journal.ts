@@ -27,8 +27,6 @@ export type AcceptanceFlight = {
   settlement: "frozen" | "delivery_unknown";
   proposalId: string;
   idempotencyKey: string;
-  nonce?: string;
-  challengeExpiresAt?: string;
   request: AcceptProposalRequest;
 };
 export type RejectionFlight = Omit<AcceptanceFlight, "command_kind" | "request"> & {

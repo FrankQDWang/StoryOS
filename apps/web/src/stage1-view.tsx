@@ -9,7 +9,6 @@ import { createRoot, type Root } from "react-dom/client";
 
 import {
   createProject,
-  createProjectChallenge,
   getManuscriptTree,
   listProjects,
   RELEASE_1_OPERATIONS,
@@ -28,7 +27,6 @@ import { type ActEnd, type AuthorQueue, createAuthorQueue, type QueueView } from
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
 import { acceptedProjectState, hasStoredDecision } from "./editor-session.ts";
 import {
-  CHAPTER_SWITCH_WAITING_SENTENCE,
   chapterSwitchRecoveryMessage,
   DECISION_RUNS_SENTENCE,
   openSelectedChapter,
@@ -52,7 +50,7 @@ import type {
   ProjectReadyState,
   ShownText,
 } from "./editor-types.ts";
-import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
+import type { ChallengeAdmissionTimers }
   from "./challenge-admission-wait.ts";
 import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnchangedError,
   createEditorSessionWritingController } from "./editor-session-writing.ts";
@@ -86,7 +84,7 @@ import { type ProjectChange, type ProjectTarget, useProjectChanges } from "./pro
 import { confirmProjectDeleted, removeProjectCopies, sweepProjectCopies } from "./delete-project.ts";
 import { ProjectDeleteDialog } from "./project-delete-dialog.tsx";
 import { isProjectDeleted, onProjectDeleted } from "./project-deleted.ts";
-import { SkippedCurrentChapterError, UnknownCurrentChapterResultError, setOwnedCurrentChapter }
+import { UnknownCurrentChapterResultError, setOwnedCurrentChapter }
   from "./set-current-chapter.ts";
 import { navigateProposal, navigationRuns, type ProposalDestination, type ProposalFocus, type ProposalNavigation }
   from "./proposal-navigation.ts";
@@ -577,11 +575,9 @@ function ProjectEditorView({
     navigationCommandRef.current = value;
     setNavigationCommandState(value);
   };
-  // The end of the command of a Proposal navigation in flight, and the count of these commands. A command of a contents
-  // selection waits for that end, and it does not go out after a later navigation command.
+  // The end of the command of a Proposal navigation in flight. A command of a contents selection waits for that end.
   const navigationEndRef = useRef<Promise<void> | undefined>(undefined);
   const navigationEndedRef = useRef<() => void>(() => {});
-  const navigationCommandsRef = useRef(0);
   // True after a Set Current Chapter command of this part ended with no answer of the Server, until the tab read the
   // Current Chapter of the Server. Until then, the editor accepts no input (ADR 0105).
   const [resultUnknown, setResultUnknownState] = useState(false);
@@ -600,8 +596,6 @@ function ProjectEditorView({
   // The end of a step of the page takes each other sentence away.
   const keepUndoSentence = () => setShownSentence((current) => current?.ofUndo === true ? current : undefined);
   useLayoutEffect(() => { sentenceStore.current = shownSentence?.ofUndo === true ? shownSentence : undefined; });
-  // The Chapter whose switch waits for the Retry-After of a Command Challenge rate limit (#1679).
-  const [switchWaiting, setSwitchWaiting] = useState<string>();
   // The Arriving Chapter of a selection in the contents, from the selection to the end of its switch. The editor of the
   // earlier Chapter ends. The editor part shows the copy, or the earlier text read-only until a copy exists. The copy
   // accepts Arrival Input when it has the fact "no open suggestion" and no wait is active (ADR 0105).
@@ -665,9 +659,8 @@ function ProjectEditorView({
     inputRef.current = undefined;
     handOverRef.current = undefined;
   }, []);
-  // The wait of the current switch, from the click to its end. Closing the view ends it.
-  const switchWaitRef = useRef<{ wait: ChallengeAdmissionWait; waiting: boolean; chapterId: string } | undefined>(undefined);
-  useEffect(() => () => { switchWaitRef.current?.wait.cancel(); }, []);
+  // The Chapter of the click of the current switch, from the click to its end.
+  const switchRef = useRef<string>(undefined);
   // The newest selection in the contents during a switch with no Arrival Input. Only its Chapter gets an editor.
   const newestRef = useRef<string | undefined>(undefined);
   // The Current Chapter of the Server as this tab knows it. Each Set Current Chapter command expects it.
@@ -979,10 +972,8 @@ function ProjectEditorView({
   // The author edits the selected Chapter, so the selection sets the Current Chapter (ADR 0026). The result is true
   // when the command changed the Current Chapter and the workspace opens again at the Chapter. `place` is the match of
   // a search result: the editor of its Chapter selects it.
-  // True while a structure command or a switch works and does not wait for a rate limit.
-  const structureWorks = () => structureRuns() && switchWaitRef.current?.waiting !== true;
-  // A selection in the contents during that time replaces only the Arriving Chapter of a switch.
-  const takesSelection = () => !structureWorks() || newestRef.current !== undefined;
+  // A selection in the contents while a structure command or a switch works replaces only the Arriving Chapter of a switch.
+  const takesSelection = () => !structureRuns() || newestRef.current !== undefined;
   // With `leaves`, the page itself goes from that Chapter to the new one, so the presses of ⌘Z go with it.
   const madeRef = useRef<{ from: string; to: string }>(undefined);
   /** The new Chapter that the page opens now. */
@@ -994,9 +985,7 @@ function ProjectEditorView({
     setPlace(place);
     // A selection waits until the reopen after an Author Undo ended.
     if (undoOpensRef.current !== undefined) return waitFor({ chapterId, contents, place, leaves }, undefined);
-    // The latest click of the author wins: with no Arrival Input, a click ends the wait of an earlier switch (#1679).
-    const earlier = switchWaitRef.current;
-    if (structureWorks()) {
+    if (structureRuns()) {
       // With no Arrival Input, a selection during a switch in the contents replaces the Arriving Chapter at once. The
       // switch then goes on to the newest selection (ADR 0105).
       // With Arrival Input, the selection waits until the switch ended. A search result is a selection as a click in
@@ -1013,7 +1002,7 @@ function ProjectEditorView({
       } else if (opensMade() !== undefined) {
         return waitFor({ chapterId, contents, place }, undefined);
       } else if ((writing?.undoInProgress() === true || writing?.undoAnswer() !== undefined) && chapterId !== selectedChapterIdRef.current
-        && (earlier === undefined || place === undefined && chapterId !== earlier.chapterId)) {
+        && (switchRef.current === undefined || place === undefined && chapterId !== switchRef.current)) {
         // The switch or the deletion waits for the result of an Author Undo, and drops the click. A switch takes the
         // Chapter of a search result.
         setSwitchRecovery(CHAPTER_BUSY_SENTENCE);
@@ -1021,17 +1010,6 @@ function ProjectEditorView({
       return Promise.resolve(false);
     }
     madeRef.current = leaves === undefined ? undefined : { from: leaves, to: chapterId };
-    // Arrival Input from before the wait for a rate limit stays until the switch ends (ADR 0105).
-    if (earlier?.waiting === true && arrivalInputExists()) {
-      return waitFor({ chapterId, contents, place, leaves }, newestRef.current);
-    }
-    if (earlier?.waiting === true) {
-      earlier.wait.cancel();
-      switchWaitRef.current = undefined;
-      setSwitchWaiting(undefined);
-      endArrival();
-      structureInFlightRef.current = false;
-    }
     // A selection waits until the hand-over ended (ADR 0105).
     if (handOverRef.current !== undefined) {
       return waitFor({ chapterId, contents, place, leaves }, selectedChapterIdRef.current);
@@ -1055,8 +1033,7 @@ function ProjectEditorView({
     const editorSessionId = state.editor.session.editor_session.editor_session_id;
     const generation = switchGenerationRef.current + 1;
     switchGenerationRef.current = generation;
-    const active = { wait: createChallengeAdmissionWait(writingTimers), waiting: false, chapterId };
-    switchWaitRef.current = active;
+    switchRef.current = chapterId;
     // The arrival ends the earlier editor. During an IME composition the quiet step refuses, and an Author Undo ends
     // with its editor, so then the earlier editor stays as today.
     const arrives = contents && !writing.hasIncompleteInput()
@@ -1068,7 +1045,6 @@ function ProjectEditorView({
     const goal = () => newestRef.current ?? placeChapterRef.current ?? chapterId;
     return (async () => {
       let reopened = false;
-      let cancelled = false;
       // True when the switch gave a state to the workspace or a hand-over to this editor part. Then the next editor part
       // or the end of the hand-over runs the waiting selection. A Project with no Current Chapter has no contents of
       // Chapters to select, so the waiting selection ends with the workspace.
@@ -1096,212 +1072,197 @@ function ProjectEditorView({
         return true;
       };
       try {
-        const quiet = await active.wait.retry(() => {
-          active.waiting = false;
-          setSwitchWaiting(undefined);
-          return writing.runAfterQuiesce("settled", async (settled) => {
-            if (generation !== switchGenerationRef.current) return;
-            // An Author Undo that waits after a rate limit is not sent. The editor part of after the switch does its press.
-            writing.abandonUndo("command");
-            // The Undo before the switch took this Chapter away, so the selection waits for the open of the next one. A
-            // later selection is already there.
-            if (undoOpensRef.current !== undefined) {
-              waitingStore.current ??= { chapterId: goal(), contents, place, leaves };
-              return;
-            }
-            // The switch writes the settled base of the Chapter that the tab leaves.
-            copies.write(currentChapterId, { title: selectedChapter.chapter.title,
-              revisionId: settled.authoritative_revision_id, blocks: editorParagraphs(settled.blocks) });
-            for (;;) {
-              const chapter = goal();
-              // After an unknown result, the tab reads the Project to learn the Current Chapter of the Server before it
-              // sends a command. The read is the reopen when the goal is that Chapter (ADR 0105).
-              if (resultUnknownRef.current) {
-                const next = await reopen(chapter);
-                if (generation !== switchGenerationRef.current) return;
-                if (next.kind !== "project-ready" && next.kind !== "empty-project-ready") {
-                  setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
-                  return;
-                }
-                setResultUnknown(false);
-                const open = next.project.project.open;
-                const current = next.kind === "project-ready" && open.kind === "current_chapter"
-                  ? open.current_chapter_id : undefined;
-                const moved = current !== undefined && current !== serverChapterRef.current;
-                if (moved) {
-                  // The command had an effect, so the Editor Session has a new base.
-                  reopened = true;
-                  changed = true;
-                  serverChapterRef.current = current;
-                  movedRef.current = true;
-                  reopenAt = current;
-                }
-                // With no move and no ready editor in the read, the tab shows the Project as the read gives it.
-                const ready = next.kind === "project-ready" && next.editor.kind === "editor-ready";
-                // The command of this switch had no effect, and its Chapter is still the newest selection. This editor
-                // accepts input again only when no earlier command moved its base.
-                const noEffect = !moved && chapter === unknownChapter && chapter === goal();
-                if (current === undefined || (!moved && !ready) || (noEffect && movedRef.current)) {
-                  handedOff = true;
-                  onReopened(next);
-                  return;
-                }
-                if (noEffect) {
-                  setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
-                  return;
-                }
-                if (current === goal()) learned = next;
-                continue;
-              }
-              if (chapter !== serverChapterRef.current) {
-                let target = targets.get(chapter);
-                if (target === undefined) {
-                  // With no fact "no open suggestion", the tab reads the open suggestions together with the Chapter
-                  // read, so that the Arriving Chapter can accept input before the switch ends (ADR 0105).
-                  // Only a selection in the contents has an Arriving Chapter.
-                  if (arrives && copies.get(chapter)?.noOpenSuggestion !== true) void copies.readSuggestions(chapter);
-                  const write = copies.chapterRead(chapter);
-                  const opened = await openSelectedChapter({
-                    baseUrl,
-                    projectId: state.project.project.project_id,
-                    chapterId: chapter,
-                    expectedScope: state.project.project_scope,
-                    fetchImpl,
-                  });
-                  // A newer Revision in the read replaces the copy and the shown text.
-                  if (opened.kind === "opened") write(chapterText(opened.chapter));
-                  // Arrival Input on another Revision cannot go to the writing controller, so the input stops at once.
-                  const typed = inputRef.current;
-                  if (opened.kind === "opened" && typed?.chapterId === chapter && typed.hasInput()
-                    && typed.revisionId !== opened.chapter.chapter.current_revision.revision_id) typed.stop();
-                  if (generation !== switchGenerationRef.current) return;
-                  // A newer selection replaces this Chapter before its command goes out.
-                  if (chapter !== goal()) continue;
-                  if (opened.kind !== "opened") {
-                    setSwitchRecovery(chapterSwitchRecoveryMessage(opened.kind));
-                    return;
-                  }
-                  target = opened.chapter;
-                  targets.set(chapter, target);
-                }
-                // After the wait for a navigation command, or a result that is not known, the step starts again.
-                if (await waitForNavigation() || resultUnknownRef.current) {
-                  if (generation !== switchGenerationRef.current) return;
-                  continue;
-                }
-                const navigations = navigationCommandsRef.current;
-                // A Command Challenge rate limit propagates to the wait. A newer selection after the Command Challenge
-                // replaces the command before it goes out.
-                const switched = await setOwnedCurrentChapter({
-                  baseUrl,
-                  fetchImpl,
-                  cryptoImpl,
-                  projectId: state.project.project.project_id,
-                  chapterId: chapter,
-                  expectedCurrentChapterId: serverChapterRef.current,
-                  expectedTargetRevisionId: target.chapter.current_revision.revision_id,
-                  editorSessionId,
-                  // A command of a Proposal navigation during the Command Challenge also replaces the command.
-                  proceed: () => chapter === goal() && navigationCommandsRef.current === navigations,
-                }).catch((error: unknown) => {
-                  if (error instanceof SkippedCurrentChapterError) return undefined;
-                  if (!(error instanceof UnknownCurrentChapterResultError)) throw error;
-                  unknownChapter = chapter;
-                  setResultUnknown(true);
-                  return undefined;
-                });
-                if (switched === undefined) continue;
-                if (switched.effect.kind !== "authoritative_applied"
-                  && switched.effect.kind !== "no_effect") {
-                  // The command had no effect, so the switch goes on to the newest selection from the Current Chapter
-                  // that the tab knows (ADR 0105).
-                  if (generation === switchGenerationRef.current && chapter !== goal()) continue;
-                  setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
-                  return;
-                }
-                changed = true;
-                if (switched.effect.kind === "authoritative_applied") {
-                  reopened = true;
-                  serverChapterRef.current = switched.effect.current_chapter_id;
-                  movedRef.current = true;
-                  reopenAt = switched.effect.current_chapter_id;
-                  // A letter during the reads of the reopen would get no save (#2606).
-                  flushSync(() => { setReadOnly(true); });
-                }
-                if (generation !== switchGenerationRef.current) return;
-                // A selection during the command goes on from the result of the command.
-                if (chapter !== goal()) continue;
-              }
-              if (await waitForNavigation()) {
-                if (generation !== switchGenerationRef.current) return;
-                continue;
-              }
-              // A navigation command that ended before this step moved the base of this editor.
-              if (!changed && movedRef.current) {
-                changed = true;
-                reopenAt = serverChapterRef.current;
-              }
-              // A selection back to the Current Chapter of the editor before a command had an effect needs no command.
-              // Arrival Input on the settled base of this editor stays in this part as a hand-over, after an open IME
-              // composition ended (ADR 0105). A new read of the open suggestions of this editor decides it.
-              if (!changed) {
-                const typed = inputRef.current;
-                if (typed?.chapterId !== currentChapterId) return;
-                await compositionEnded(typed);
-                if (generation !== switchGenerationRef.current || !typed.hasInput()
-                  || typed.revisionId !== settled.authoritative_revision_id) return;
-                inputRef.current = undefined;
-                handOverRef.current = typed;
-                setHandOver(typed);
-                reportedRef.current += 1;
-                setProposalRefresh(reportedRef.current);
-                handedOff = true;
-                return;
-              }
-              const next = learned ?? await reopen(reopenAt);
-              learned = undefined;
-              // No editor mounts for a Chapter that a later selection replaced.
-              if (chapter !== goal()) continue;
-              // The failure screen has no way back to the workspace, so a waiting selection runs from this editor part.
-              if (next.kind === "project-blocked" && waitingStore.current !== undefined) {
+        const quiet = await writing.runAfterQuiesce("settled", async (settled) => {
+          if (generation !== switchGenerationRef.current) return;
+          // An Author Undo that waits after a rate limit is not sent. The editor part of after the switch does its press.
+          writing.abandonUndo("command");
+          // The Undo before the switch took this Chapter away, so the selection waits for the open of the next one. A
+          // later selection is already there.
+          if (undoOpensRef.current !== undefined) {
+            waitingStore.current ??= { chapterId: goal(), contents, place, leaves };
+            return;
+          }
+          // The switch writes the settled base of the Chapter that the tab leaves.
+          copies.write(currentChapterId, { title: selectedChapter.chapter.title,
+            revisionId: settled.authoritative_revision_id, blocks: editorParagraphs(settled.blocks) });
+          for (;;) {
+            const chapter = goal();
+            // After an unknown result, the tab reads the Project to learn the Current Chapter of the Server before it
+            // sends a command. The read is the reopen when the goal is that Chapter (ADR 0105).
+            if (resultUnknownRef.current) {
+              const next = await reopen(chapter);
+              if (generation !== switchGenerationRef.current) return;
+              if (next.kind !== "project-ready" && next.kind !== "empty-project-ready") {
                 setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
                 return;
               }
-              // Arrival Input on the base of the new editor goes to it. The editor changes only after an open IME
-              // composition ended, so the composition is not cut (ADR 0105).
-              const typed = inputRef.current;
-              if (typed !== undefined && next.kind === "project-ready" && next.editor.kind === "editor-ready") {
-                await compositionEnded(typed);
-                // A Revision is of one Chapter, and a stop of the input comes from another
-                // Revision, so the base check also refuses an editor of another Chapter and a stopped input. The base
-                // has no unsettled input: the quiet step settled the Local Edit Journal of the Editor Session.
-                if (typed.hasInput() && next.editor.openedProjection.authoritative_revision_id === typed.revisionId) {
-                  inputRef.current = undefined;
-                  handOverStore.current = typed;
-                } else if (!typed.hasInput() && typed.focused() && next.chapter.chapter.chapter_id === typed.chapterId) {
-                  // The editor of the Chapter keeps the focus and the caret of a click in the Arriving Chapter (#1934).
-                  const selection = typed.selection();
-                  caretStore.current = selection === undefined ? undefined : { chapterId: typed.chapterId, selection };
-                }
+              setResultUnknown(false);
+              const open = next.project.project.open;
+              const current = next.kind === "project-ready" && open.kind === "current_chapter"
+                ? open.current_chapter_id : undefined;
+              const moved = current !== undefined && current !== serverChapterRef.current;
+              if (moved) {
+                // The command had an effect, so the Editor Session has a new base.
+                reopened = true;
+                changed = true;
+                serverChapterRef.current = current;
+                movedRef.current = true;
+                reopenAt = current;
               }
-              const clicked = placeRef.current;
-              if (clicked !== undefined && next.kind === "project-ready"
-                && next.chapter.chapter.chapter_id === clicked.chapterId) placeStore.current = clicked;
+              // With no move and no ready editor in the read, the tab shows the Project as the read gives it.
+              const ready = next.kind === "project-ready" && next.editor.kind === "editor-ready";
+              // The command of this switch had no effect, and its Chapter is still the newest selection. This editor
+              // accepts input again only when no earlier command moved its base.
+              const noEffect = !moved && chapter === unknownChapter && chapter === goal();
+              if (current === undefined || (!moved && !ready) || (noEffect && movedRef.current)) {
+                handedOff = true;
+                onReopened(next);
+                return;
+              }
+              if (noEffect) {
+                setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
+                return;
+              }
+              if (current === goal()) learned = next;
+              continue;
+            }
+            if (chapter !== serverChapterRef.current) {
+              let target = targets.get(chapter);
+              if (target === undefined) {
+                // With no fact "no open suggestion", the tab reads the open suggestions together with the Chapter
+                // read, so that the Arriving Chapter can accept input before the switch ends (ADR 0105).
+                // Only a selection in the contents has an Arriving Chapter.
+                if (arrives && copies.get(chapter)?.noOpenSuggestion !== true) void copies.readSuggestions(chapter);
+                const write = copies.chapterRead(chapter);
+                const opened = await openSelectedChapter({
+                  baseUrl,
+                  projectId: state.project.project.project_id,
+                  chapterId: chapter,
+                  expectedScope: state.project.project_scope,
+                  fetchImpl,
+                });
+                // A newer Revision in the read replaces the copy and the shown text.
+                if (opened.kind === "opened") write(chapterText(opened.chapter));
+                // Arrival Input on another Revision cannot go to the writing controller, so the input stops at once.
+                const typed = inputRef.current;
+                if (opened.kind === "opened" && typed?.chapterId === chapter && typed.hasInput()
+                  && typed.revisionId !== opened.chapter.chapter.current_revision.revision_id) typed.stop();
+                if (generation !== switchGenerationRef.current) return;
+                // A newer selection replaces this Chapter before its command goes out.
+                if (chapter !== goal()) continue;
+                if (opened.kind !== "opened") {
+                  setSwitchRecovery(chapterSwitchRecoveryMessage(opened.kind));
+                  return;
+                }
+                target = opened.chapter;
+                targets.set(chapter, target);
+              }
+              // After the wait for a navigation command, or a result that is not known, the step starts again.
+              if (await waitForNavigation() || resultUnknownRef.current) {
+                if (generation !== switchGenerationRef.current) return;
+                continue;
+              }
+              const switched = await setOwnedCurrentChapter({
+                baseUrl,
+                fetchImpl,
+                cryptoImpl,
+                projectId: state.project.project.project_id,
+                chapterId: chapter,
+                expectedCurrentChapterId: serverChapterRef.current,
+                expectedTargetRevisionId: target.chapter.current_revision.revision_id,
+                editorSessionId,
+              }).catch((error: unknown) => {
+                if (!(error instanceof UnknownCurrentChapterResultError)) throw error;
+                unknownChapter = chapter;
+                setResultUnknown(true);
+                return undefined;
+              });
+              if (switched === undefined) continue;
+              if (switched.effect.kind !== "authoritative_applied"
+                && switched.effect.kind !== "no_effect") {
+                // The command had no effect, so the switch goes on to the newest selection from the Current Chapter
+                // that the tab knows (ADR 0105).
+                if (generation === switchGenerationRef.current && chapter !== goal()) continue;
+                setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
+                return;
+              }
+              changed = true;
+              if (switched.effect.kind === "authoritative_applied") {
+                reopened = true;
+                serverChapterRef.current = switched.effect.current_chapter_id;
+                movedRef.current = true;
+                reopenAt = switched.effect.current_chapter_id;
+                // A letter during the reads of the reopen would get no save (#2606).
+                flushSync(() => { setReadOnly(true); });
+              }
+              if (generation !== switchGenerationRef.current) return;
+              // A selection during the command goes on from the result of the command.
+              if (chapter !== goal()) continue;
+            }
+            if (await waitForNavigation()) {
+              if (generation !== switchGenerationRef.current) return;
+              continue;
+            }
+            // A navigation command that ended before this step moved the base of this editor.
+            if (!changed && movedRef.current) {
+              changed = true;
+              reopenAt = serverChapterRef.current;
+            }
+            // A selection back to the Current Chapter of the editor before a command had an effect needs no command.
+            // Arrival Input on the settled base of this editor stays in this part as a hand-over, after an open IME
+            // composition ended (ADR 0105). A new read of the open suggestions of this editor decides it.
+            if (!changed) {
+              const typed = inputRef.current;
+              if (typed?.chapterId !== currentChapterId) return;
+              await compositionEnded(typed);
+              if (generation !== switchGenerationRef.current || !typed.hasInput()
+                || typed.revisionId !== settled.authoritative_revision_id) return;
+              inputRef.current = undefined;
+              handOverRef.current = typed;
+              setHandOver(typed);
+              reportedRef.current += 1;
+              setProposalRefresh(reportedRef.current);
               handedOff = true;
-              const made = madeRef.current;
-              if (made?.to === chapter) histories.waiting.goTo(made.from, made.to);
-              // The editor changes in the task of the check, so no key goes to the Arriving Chapter after it (#1960).
-              flushSync(() => { onReopened(next); });
               return;
             }
-          });
-        }, () => {
-          active.waiting = true;
-          setSwitchWaiting(chapterId);
+            const next = learned ?? await reopen(reopenAt);
+            learned = undefined;
+            // No editor mounts for a Chapter that a later selection replaced.
+            if (chapter !== goal()) continue;
+            // The failure screen has no way back to the workspace, so a waiting selection runs from this editor part.
+            if (next.kind === "project-blocked" && waitingStore.current !== undefined) {
+              setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
+              return;
+            }
+            // Arrival Input on the base of the new editor goes to it. The editor changes only after an open IME
+            // composition ended, so the composition is not cut (ADR 0105).
+            const typed = inputRef.current;
+            if (typed !== undefined && next.kind === "project-ready" && next.editor.kind === "editor-ready") {
+              await compositionEnded(typed);
+              // A Revision is of one Chapter, and a stop of the input comes from another
+              // Revision, so the base check also refuses an editor of another Chapter and a stopped input. The base
+              // has no unsettled input: the quiet step settled the Local Edit Journal of the Editor Session.
+              if (typed.hasInput() && next.editor.openedProjection.authoritative_revision_id === typed.revisionId) {
+                inputRef.current = undefined;
+                handOverStore.current = typed;
+              } else if (!typed.hasInput() && typed.focused() && next.chapter.chapter.chapter_id === typed.chapterId) {
+                // The editor of the Chapter keeps the focus and the caret of a click in the Arriving Chapter (#1934).
+                const selection = typed.selection();
+                caretStore.current = selection === undefined ? undefined : { chapterId: typed.chapterId, selection };
+              }
+            }
+            const clicked = placeRef.current;
+            if (clicked !== undefined && next.kind === "project-ready"
+              && next.chapter.chapter.chapter_id === clicked.chapterId) placeStore.current = clicked;
+            handedOff = true;
+            const made = madeRef.current;
+            if (made?.to === chapter) histories.waiting.goTo(made.from, made.to);
+            // The editor changes in the task of the check, so no key goes to the Arriving Chapter after it (#1960).
+            flushSync(() => { onReopened(next); });
+            return;
+          }
         });
-        if (quiet === undefined) {
-          cancelled = true;
-        } else if (quiet.kind === "refused" && quiet.reason === "earlier_base"
+        if (quiet.kind === "refused" && quiet.reason === "earlier_base"
           && generation === switchGenerationRef.current) {
           // A save found a later Revision. The tab catches up, and the next editor part runs the selection again.
           waitingStore.current = { chapterId: goal(), contents,
@@ -1319,17 +1280,16 @@ function ProjectEditorView({
             : chapterSwitchRecoveryMessage("unavailable"),
         );
       } finally {
-        // A cancelled wait belongs to an earlier click or to a view that closed.
-        if (!cancelled) void endStructure(handedOff);
+        void endStructure(handedOff);
         // A switch that reached the editor starts this part again. Each other end shows the earlier Chapter again.
-        if (!cancelled && generation === switchGenerationRef.current) {
+        if (generation === switchGenerationRef.current) {
           endArrival();
           newestRef.current = undefined;
           // The Server gave the Editor Session a new base, so this editor accepts no input until a reopen.
           if (movedRef.current) setReadOnly(true);
         }
-        if (switchWaitRef.current === active) switchWaitRef.current = undefined;
-        if (!cancelled && generation === switchGenerationRef.current && !handedOff) runWaiting();
+        switchRef.current = undefined;
+        if (generation === switchGenerationRef.current && !handedOff) runWaiting();
       }
       return reopened;
     })();
@@ -1341,7 +1301,7 @@ function ProjectEditorView({
   // During a deletion, a switch with Arrival Input, or a switch that keeps the earlier editor, the new Chapter does not
   // open: the tree shows it, and one click opens it (a known limit of #1991).
   const openCreatedChapter = (chapterId: string) => {
-    if (!structureWorks()) void selectChapter(chapterId, false, undefined, selectedChapterIdRef.current);
+    if (!structureRuns()) void selectChapter(chapterId, false, undefined, selectedChapterIdRef.current);
     else if (opensMade() !== undefined) void waitFor({ chapterId, contents: false, leaves: opensMade() }, undefined);
     else if (newestRef.current !== undefined && !arrivalInputExists()) {
       waitingStore.current = undefined;
@@ -1536,7 +1496,6 @@ function ProjectEditorView({
         navigation: proposalNavigation, writing, baseUrl, fetchImpl, cryptoImpl,
         goesOn: () => undoOpensRef.current === undefined,
         onCommandSent: () => {
-          navigationCommandsRef.current += 1;
           navigationEndRef.current = new Promise((resolve) => { navigationEndedRef.current = resolve; });
           setNavigationCommand(true);
         },
@@ -1576,9 +1535,9 @@ function ProjectEditorView({
   }
   inputRef.current = input;
   useSyncExternalStore(input?.subscribe ?? noChanges, () => input?.version());
-  // The Arriving Chapter accepts input only when its copy has the fact "no open suggestion", no wait for a Challenge
-  // rate limit is active, and no notice is open (ADR 0105).
-  const accepting = input !== undefined && arriving?.noOpenSuggestion === true && switchWaiting === undefined
+  // The Arriving Chapter accepts input only when its copy has the fact "no open suggestion" and no notice is open
+  // (ADR 0105).
+  const accepting = input !== undefined && arriving?.noOpenSuggestion === true
     && unsavedNotice.current === undefined && !input.stopped() && !resultUnknown;
   // While Arrival Input exists, the state line shows the saving state, and the tab asks before it unloads.
   const hasArrivalInput = input?.hasInput() === true || handOver !== undefined;
@@ -1606,7 +1565,7 @@ function ProjectEditorView({
   }, [hasArrivalInput, writing]);
   const selectedChapterId = selectedChapter.chapter.chapter_id;
   /** True while the page can go on to another Chapter. */
-  const pageOpens = () => switchWaitRef.current !== undefined || undoOpensRef.current !== undefined
+  const pageOpens = () => switchRef.current !== undefined || undoOpensRef.current !== undefined
     || navigationRuns(proposalNavigation);
   /** The editor takes no input, and the page shows the reason. */
   const stopShows = () => saveState === "needs_attention" || inputStopped || !pageOpens() && (resultUnknown || !catchingUp
@@ -1634,8 +1593,7 @@ function ProjectEditorView({
   return (
     <>
       <div className="manuscript-notice">
-        {switchWaiting !== undefined ? <p role="status">{CHAPTER_SWITCH_WAITING_SENTENCE}</p>
-          : alert === undefined ? null : (
+        {alert === undefined ? null : (
             <p role="alert">{alert}</p>
           )}
       </div>
@@ -1686,7 +1644,6 @@ function ProjectEditorView({
           decisionCall={decisionCall}
           onDecisionPhase={onDecisionPhase}
           decisionCalls={decisionCalls}
-          challengeTimers={writingTimers}
           onAccepted={async (settled, accepted, removed, limit) => {
             // The end of the decision opens this page again.
             if (await decisionSettled()) return;
@@ -1799,7 +1756,6 @@ function ProjectEditorView({
         data-unsettled-intent-count={pending?.unsettled_intent_count ?? ""}
         data-authoritative-revision-id={authoritativeRevision}
         data-author-undo-frontier={pending?.author_undo_frontier_sequence ?? ""}
-        data-chapter-switch-waiting={switchWaiting ?? ""}
         data-arrival-no-open-suggestion={arriving !== undefined ? String(arriving.noOpenSuggestion)
           : handOver === undefined ? "" : String(copies.get(currentChapterId)?.noOpenSuggestion === true)}
       >
@@ -2010,23 +1966,14 @@ async function createNewProject(
       correlation_id: uuidV7(props.cryptoImpl),
     };
     // The Server gives a repeat with the same key the first answer, so a lost answer makes no second Project.
-    const challenge = await withOneRetry(() => createProjectChallenge({
-      baseUrl: props.baseUrl,
-      fetchImpl: props.fetchImpl,
-      request: {
-        command_schema: RELEASE_1_OPERATIONS.createProject.requestSchema,
-        create_project_input: createProjectInput,
-        idempotency_key: idempotencyKey,
-      },
-    }));
+    const projectId = uuidV7(props.cryptoImpl);
     const created = await withOneRetry(() => createProject({
       baseUrl: props.baseUrl,
       fetchImpl: props.fetchImpl,
       idempotencyKey,
-      antiForgery: challenge.nonce,
       request: {
         command_schema: RELEASE_1_OPERATIONS.createProject.requestSchema,
-        prospective_project_id: challenge.prospective_project_id,
+        prospective_project_id: projectId,
         create_project_input: createProjectInput,
       },
     }));

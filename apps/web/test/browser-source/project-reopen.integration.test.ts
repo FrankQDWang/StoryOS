@@ -16,7 +16,7 @@ import type { AcceptProposalRequest, GetEditorSessionResponse, RejectProposalOpe
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
-import { openControlledProject } from "../../src/boot.ts";
+import { openControlledProject, reopenControlledProject } from "../../src/boot.ts";
 import { acceptedProjectState } from "../../src/editor-session.ts";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
@@ -69,7 +69,6 @@ const PROJECT_READ = `GET ${P}`;
 const chapterRead = (chapterId: string) => `GET ${P}/chapters/${chapterId}`;
 const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const SESSION_CREATE = `POST ${P}/editor-sessions`;
-const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 const TREE = `GET ${P}/manuscript/tree`;
 const STATISTICS = `GET ${P}/manuscript/statistics`;
 const ACTIVITY_READ = `GET ${P}/activity`;
@@ -122,19 +121,9 @@ const OPEN_READS = [PROTOCOL, LIST, PROJECT_READ, chapterRead(CHAPTER), openProp
 const ACCEPTANCE = `POST ${P}/proposals/${PROPOSAL.proposal_id}/acceptances`;
 const REJECTION = `POST ${P}/proposals/${PROPOSAL.proposal_id}/rejections`;
 
-/** The command of each route template that a Challenge names. */
-const CHALLENGE_ROUTES: Record<string, string> = {
-  "POST /api/v1/projects/{project_id}/editor-sessions": SESSION_CREATE,
-  "PUT /api/v1/projects/{project_id}/current-chapter": SWITCH,
-  "POST /api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances": ACCEPTANCE,
-  "POST /api/v1/projects/{project_id}/proposals/{proposal_id}/rejections": REJECTION,
-  "PATCH /api/v1/projects/{project_id}/chapters/{chapter_id}": RENAME,
-  "PATCH /api/v1/projects/{project_id}": PROJECT_RENAME,
-};
-
 /**
  * A fake Server of one Project with Chapters A (current) and B. It serves only the `reads` and the `commands` of the
- * test (the creation of an Editor Session too), and a Challenge for one of these commands. It records each other
+ * test (the creation of an Editor Session too). It records each other
  * request and throws. It records the start and the end of each request, and each response body that the client read.
  * A switch and an applied Acceptance settle a new Snapshot, which the Editor Session base, the Chapter read, and the
  * tree name. `acceptance` gives the effect of an Acceptance. `switchAfterAcceptance` makes another tab switch to
@@ -261,7 +250,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   const answer = async (name: string, init: RequestInit | undefined): Promise<Response> => {
     const outcomeRead = unavailable.includes(AUTHOR_EDITS)
       && authorEditKeys.some((key) => name === authorEditOutcomeRead(key));
-    if (name !== CHALLENGE && !reads.includes(name) && !commands.includes(name) && !outcomeRead) {
+    if (!reads.includes(name) && !commands.includes(name) && !outcomeRead) {
       log.unexpected.push(name);
       throw new Error(`unexpected request: ${name}`);
     }
@@ -293,16 +282,6 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     if (name === chapterRead(CHAPTER_C)) {
       return jsonResponse({ ...scenario.chapter, project_activity_position: state.snapshot.position, chapter: {
         chapter_id: CHAPTER_C, title: "Chapter C", current_revision: chapterRevision(ACCEPTED_REVISION, "Gamma") } });
-    }
-    if (name === CHALLENGE) {
-      const route = JSON.parse(String(init?.body)) as { method?: string; route_template?: string };
-      const command = CHALLENGE_ROUTES[`${route.method} ${route.route_template}`];
-      if (command === undefined || !commands.includes(command)) {
-        log.unexpected.push(`${name} for ${route.method} ${route.route_template}`);
-        throw new Error(`unexpected Challenge: ${route.method} ${route.route_template}`);
-      }
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: scenario.profile.limit_profile_revision });
     }
     if (name === SESSION_CREATE) {
       // After the switch of another tab, a creation gives a new Editor Session with the base of that switch.
@@ -764,6 +743,22 @@ it("creates no Editor Session when the Chapter read of a new tab fails, and the 
     failed: "project-blocked", created: 0, retry: 1, kind: "project-ready", editor: "editor-ready", unexpected: [] });
 });
 
+it("creates one Editor Session at a reopen with no stored one when the Project read names another Chapter", async () => {
+  const server = fakeServer({ reads: [LIST, PROJECT_READ, chapterRead(CHAPTER_B), chapterRead(CHAPTER)],
+    commands: [SESSION_CREATE] });
+  const { scenario } = server;
+  await deleteJournal(scenario.journalName);
+
+  // The early open reads Chapter B, and the Project read names Chapter A.
+  const opened = await reopenControlledProject({ baseUrl: location.origin, fetchImpl: server.fetchImpl,
+    indexedDBImpl: indexedDB, cryptoImpl: crypto, opened: { profile: scenario.profile, project: { ...scenario.project,
+      project: { ...scenario.project.project, open: { kind: "current_chapter", current_chapter_id: CHAPTER_B } } } } });
+
+  expect({ editor: opened.kind === "project-ready" ? opened.editor.kind : opened.kind,
+    created: server.count(SESSION_CREATE), unexpected: server.log.unexpected })
+    .toEqual({ editor: "editor-ready", created: 1, unexpected: [] });
+});
+
 it("reopens after a Chapter switch with the Project, the list, the Chapter, and the Editor Session reads together",
   async () => {
     const server = fakeServer({ reads: [...OPEN_READS, chapterRead(CHAPTER_B), openProposalsRead(CHAPTER_B),
@@ -879,11 +874,6 @@ it.each([{ send: "a message" }, { send: "a 重新生成" }])("ends the wait of $
     const serve = server.fetchImpl;
     server.fetchImpl = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
-      if (init?.method === "POST" && url.pathname === `${P}/anti-forgery-challenges`
-        && (JSON.parse(String(init.body)) as { route_template?: string }).route_template?.endsWith("/agent-runs")) {
-        return jsonResponse({ nonce: "b".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-          limit_profile_revision: server.scenario.profile.limit_profile_revision });
-      }
       if (init?.method === "POST" && url.pathname === `${P}/agent-runs`) {
         starts.push(String(init.body));
         return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
@@ -1011,10 +1001,10 @@ it.each([
     // The four reads of each open start at the same time. The panels of the editor part read with no order.
     const requests = () => {
       const later = server.log.started.slice(before);
-      return [...later.slice(0, 4), later.slice(4, 8).sort(), ...later.slice(8, 10), later.slice(10).sort()];
+      return [...later.slice(0, 3), later.slice(3, 7).sort(), ...later.slice(7, 9), later.slice(9).sort()];
     };
     // Chapter B has no copy, so the switch reads its open suggestions together with its Chapter read (#1934).
-    const expected = [openProposalsRead(CHAPTER_B), chapterRead(CHAPTER_B), CHALLENGE, SWITCH,
+    const expected = [openProposalsRead(CHAPTER_B), chapterRead(CHAPTER_B), SWITCH,
       reopenReads(CHAPTER_B).sort(), chapterRead(CHAPTER), SESSION_READ,
       [openProposalsRead(CHAPTER), TREE, `GET ${P}/activity`, STATISTICS].sort()];
     await settledRequests(server, requests, expected);
@@ -1647,7 +1637,7 @@ it("reads only the suggestions after a rejection", async () => {
   // The Chapter text does not change, so the page reads the open suggestions again: the list and each Proposal. It
   // reads no Project, list of Projects, Chapter, Editor Session, or tree. The other suggestion stays.
   const later = () => [...new Set(server.log.started.slice(server.log.started.indexOf(REJECTION, before) + 1)
-    .filter((entry) => entry !== CHALLENGE && entry !== STATISTICS))].sort();
+    .filter((entry) => entry !== STATISTICS))].sort();
   const expected = [openProposalsRead(CHAPTER), PROPOSAL_READ, OTHER_READ].sort();
   await settledRequests(server, later, expected);
   const screen = () => ({ ...workspace.shown(), other: otherCard() !== null });
@@ -1732,12 +1722,12 @@ it.each([
 
   // The fake holds the command, so the log has each request from the click to the command.
   await expect.poll(() => server.count(command)).toBe(1);
-  expect(server.log.started.slice(from)).toEqual([CHALLENGE, command]);
+  expect(server.log.started.slice(from)).toEqual([command]);
   server.releaseOnly([command]);
   await expect.poll(() => settled(workspace.root)).toBe(true);
   // A read of the reopen can start only after another read answers, so the page can have no request in flight
   // before the last read starts. Wait for the expected reads, then for their end (#2013).
-  const afterCommand = () => sorted(server.log.started.slice(from + 2));
+  const afterCommand = () => sorted(server.log.started.slice(from + 1));
   await expect.poll(afterCommand).toEqual(sorted(after));
   await expect.poll(server.inFlight).toEqual([]);
   expect({ after: afterCommand(), unexpected: server.log.unexpected })
@@ -1747,7 +1737,7 @@ it.each([
 const REFUSED_REJECTION = "此次拒绝未生效，请检查当前候选文字。";
 /** The requests of a refused rejection: the read of the list and the Proposal before the reopen, the reopen, and the
  * read of the list at the end of the decision (decision 6 of #1900), as after a refused acceptance. */
-const REFUSED_LATER = [CHALLENGE, REJECTION, openProposalsRead(CHAPTER), PROPOSAL_READ, ...REOPEN_AFTER_DECISION,
+const REFUSED_LATER = [REJECTION, openProposalsRead(CHAPTER), PROPOSAL_READ, ...REOPEN_AFTER_DECISION,
   SESSION_READ, openProposalsRead(CHAPTER)];
 
 /**
@@ -1896,7 +1886,7 @@ function stepsThenView(server: ReturnType<typeof fakeServer>, before: number, st
   const requests = server.log.started.slice(before);
   return { steps: requests.slice(0, steps), view: requests.slice(steps).sort() };
 }
-it("shows an applied acceptance whose response has the Editor Session state with the Challenge and the command only, "
+it("shows an applied acceptance whose response has the Editor Session state with the command only, "
   + "and opens the editor for input while the reads of the view wait", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ], commands: [SESSION_CREATE, ACCEPTANCE],
     proposals: true, acceptance: "applied", responseState: true });
@@ -1927,11 +1917,11 @@ it("shows an applied acceptance whose response has the Editor Session state with
   expect(server.held()).toBe(VIEW_READS.length);
   server.release();
   await expect.poll(server.inFlight).toEqual([]);
-  // Each request from the click: the Challenge and the command, in this order. The reads of the view start after
-  // them at the same time. No read of the Project, the Chapter, the Editor Session, or the Proposal follows.
+  // Each request from the click: the command first. The reads of the view start after
+  // it at the same time. No read of the Project, the Chapter, the Editor Session, or the Proposal follows.
   const requests = server.log.started.slice(before);
-  expect({ steps: requests.slice(0, 2), view: requests.slice(2).sort(), unexpected: server.log.unexpected,
-    shown: shown() }).toEqual({ steps: [CHALLENGE, ACCEPTANCE], view: [...VIEW_READS].sort(), unexpected: [],
+  expect({ steps: requests.slice(0, 1), view: requests.slice(1).sort(), unexpected: server.log.unexpected,
+    shown: shown() }).toEqual({ steps: [ACCEPTANCE], view: [...VIEW_READS].sort(), unexpected: [],
     shown: { revision: ACCEPTED_REVISION, editable: "true" } });
   // With the earlier base back in the Journal, the response again gives a state that keeps the listed Chapters.
   const metadata = opened.editor.database.transaction("metadata", "readwrite");
@@ -2004,10 +1994,10 @@ it.each([["no other open Proposal", false], ["two other open Proposals of the Ch
     await expect.poll(() => last()?.endsWith("雨夜")).toBe(true);
     server.release();
     await expect.poll(server.inFlight).toEqual([]);
-    expect({ steps: startedAtInput.slice(0, 2), heldAtInput: startedAtInput.slice(2).sort(),
+    expect({ steps: startedAtInput.slice(0, 1), heldAtInput: startedAtInput.slice(1).sort(),
       editableAtInput, records, authorEdits: server.log.started.filter((name) => name === AUTHOR_EDITS).length,
       editable: editor()?.getAttribute("contenteditable"), unexpected: server.log.unexpected }).toEqual({
-      steps: [CHALLENGE, ACCEPTANCE], heldAtInput: [...VIEW_READS].sort(), editableAtInput: "true", records: 1,
+      steps: [ACCEPTANCE], heldAtInput: [...VIEW_READS].sort(), editableAtInput: "true", records: 1,
       authorEdits: 0, editable: "true", unexpected: [] });
   });
 
@@ -2032,10 +2022,10 @@ it("shows the title of a Project rename in another tab after an applied acceptan
     .querySelector("[data-authoritative-revision-id]")?.getAttribute("data-authoritative-revision-id"),
   editable: workspace.root.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable") });
   await expect.poll(shown).toEqual({ heading: "Project A, other tab", revision: ACCEPTED_REVISION, editable: "true" });
-  // The Challenge and the command, in this order, with no list read. The reads of the view start after them, and the
+  // The command, with no list read. The reads of the view start after it, and the
   // Project read follows their Activity read.
-  const requests = () => stepsThenView(server, before, 2);
-  const expected = { steps: [CHALLENGE, ACCEPTANCE], view: [...VIEW_READS, PROJECT_READ].sort() };
+  const requests = () => stepsThenView(server, before, 1);
+  const expected = { steps: [ACCEPTANCE], view: [...VIEW_READS, PROJECT_READ].sort() };
   await settledRequests(server, requests, expected);
   const started = server.log.started.slice(before);
   expect({ ...requests(), projectReadAfterActivity: started.indexOf(PROJECT_READ) > started.indexOf(ACTIVITY_READ),
@@ -2070,8 +2060,8 @@ it("shows the title of a rename back in another tab after an applied acceptance,
   await expect.poll(shown).toEqual({ heading: "Project A, renamed", revision: ACCEPTED_REVISION });
   server.release();
   await expect.poll(shown).toEqual({ heading: "Project A", revision: ACCEPTED_REVISION });
-  const requests = () => stepsThenView(server, before, 2);
-  const expected = { steps: [CHALLENGE, ACCEPTANCE], view: [...VIEW_READS, PROJECT_READ].sort() };
+  const requests = () => stepsThenView(server, before, 1);
+  const expected = { steps: [ACCEPTANCE], view: [...VIEW_READS, PROJECT_READ].sort() };
   await settledRequests(server, requests, expected);
   expect({ ...requests(), unexpected: server.log.unexpected }).toEqual({ ...expected, unexpected: [] });
 
@@ -2362,7 +2352,7 @@ function loadHeld(server: ReturnType<typeof fakeServer>) {
 /** The requests of the open of a tab with no Editor Session, step by step (#1937). */
 const NEW_TAB_STEPS = [
   [PROTOCOL, PROJECT_READ, LIST],
-  [chapterRead(CHAPTER), CHALLENGE, TREE, STATISTICS, ASSISTANCE, SKILLS],
+  [chapterRead(CHAPTER), TREE, STATISTICS, ASSISTANCE, SKILLS],
   [SESSION_CREATE],
   [openProposalsRead(CHAPTER), ACTIVITY_READ],
   [PROPOSAL_READ],
@@ -2426,10 +2416,10 @@ it.each([
     reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ],
     // The new editor part reads after the reopen. The Proposal that only the list gives waits for the list. The
     // accepted Proposal has no read: its list does not have it, and its Acceptance is settled (#2105).
-    steps: [[CHALLENGE], [ACCEPTANCE], reopenReads(CHAPTER),
+    steps: [[], [ACCEPTANCE], reopenReads(CHAPTER),
       [TREE, STATISTICS, openProposalsRead(CHAPTER), ACTIVITY_READ], [OTHER_READ]] },
   { decision: "rejection", command: REJECTION, button: "reject", reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ],
-    steps: [[CHALLENGE], [REJECTION], [openProposalsRead(CHAPTER), PROPOSAL_READ, OTHER_READ]] },
+    steps: [[], [REJECTION], [openProposalsRead(CHAPTER), PROPOSAL_READ, OTHER_READ]] },
 ].flatMap((row) => ORDERS.map((order) => ({ ...row, order }))))("settles the $decision of a Proposal in three steps,"
   + " then the reads that need an answer of step 3 (answers in $order order)", async ({
   command, button, reads, steps, order }) => {
@@ -2453,21 +2443,21 @@ const canonicalCards = (root: HTMLElement) => screenState(root).cards.map((card)
 it.each([
   // After the Acceptance, the other Proposal of the same block has a changed base.
   { decision: "acceptance", command: ACCEPTANCE, button: "accept", revision: ACCEPTED_REVISION,
-    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 11, transactions: 29,
+    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 10, transactions: 28,
     card: `${OTHER.proposal_id}:${OTHER.candidate_text}${CHANGED_BASE}接受拒绝` },
   { decision: "rejection", command: REJECTION, button: "reject", revision: REVISION,
     // The Journal check of a rejection has 16 or 24 transactions, by the order of the list read and the Proposal reads,
     // so the row has no count and polls the screen (#2139).
-    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], requests: 5, transactions: undefined,
+    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], requests: 4, transactions: undefined,
     card: `${OTHER.proposal_id}:${OTHER.candidate_text}接受拒绝` },
 ])("shows the same screen after the $decision with no read that repeats a read of the action", async ({ command,
   button, revision, reads, requests, transactions, card }) => {
   const server = fakeServer({ reads, commands: [SESSION_CREATE, command], proposals: true, acceptance: "applied",
     other: true, statistics: true });
   const workspace = await openWorkspace(server);
-  // The open has 14 requests and 23 Journal transactions, with the read of the partitions of closed tabs (#2261). A
+  // The open has 13 requests and 23 Journal transactions, with the read of the partitions of closed tabs (#2261). A
   // transaction of the open after the mark `from` would come into the count of the action (#2139).
-  await server.requestsEnded(14);
+  await server.requestsEnded(13);
   await journalTransactionsEnded(0, 23);
   const control = () => workspace.root.querySelector<HTMLButtonElement>(
     `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-${button}]`);
@@ -2486,7 +2476,7 @@ it.each([
   await expect.poll(() => screenState(workspace.root)).toEqual(expected);
   expect({ open: from, screen: screenState(workspace.root), requests: server.log.started.length - from.requests,
     transactions: transactions && journalTransactions.length - from.transactions, unexpected: server.log.unexpected })
-    .toEqual({ open: { requests: 14, transactions: 23 }, screen: expected, requests, transactions, unexpected: [] });
+    .toEqual({ open: { requests: 13, transactions: 23 }, screen: expected, requests, transactions, unexpected: [] });
 });
 
 /** The number of tree reads and statistics reads from the request `from`. */
@@ -2559,8 +2549,8 @@ it("reads a rejected Proposal no more after its read in the refresh failed and t
 
   // The read of the refresh fails. The settled Rejection and the next list do not need the Proposal, so the view
   // does not read it again (#2105).
-  await expect.poll(() => [...server.log.started.slice(from, from + 2),
-    ...sorted(server.log.started.slice(from + 2))]).toEqual([CHALLENGE, REJECTION,
+  await expect.poll(() => [...server.log.started.slice(from, from + 1),
+    ...sorted(server.log.started.slice(from + 1))]).toEqual([REJECTION,
     ...sorted([openProposalsRead(CHAPTER), PROPOSAL_READ])]);
   await expect.poll(server.inFlight).toEqual([]);
   const cards = () => screenState(workspace.root).cards;

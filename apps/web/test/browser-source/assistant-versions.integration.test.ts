@@ -3,7 +3,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
@@ -166,7 +165,6 @@ type Panel = Awaited<ReturnType<typeof openPanel>>;
 const commandSteps = (panel: Panel) => {
   panel.serve(`GET ${P}/manuscript/tree`, { ...treeFixture, project_scope: scope,
     snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-  panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
 };
 
 /** The shown text of the counter of version `n` of `m`, and the name that a screen reader reads. */
@@ -652,7 +650,6 @@ async function steered() {
     coordinate_profile: "storyos.editor.utf16-code-unit.v1", start: { manuscript_block_id: BLOCK, offset: 0 },
     end: { manuscript_block_id: BLOCK, offset: 4 } } }]);
   cleanup.push(async () => { clearDraftReferences(scope, draftEntries(scope).map(({ key }) => key)); });
-  panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
   const steering = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
   await userEvent.fill(field(panel), "Shorter, please.");
   await send(panel);
@@ -686,7 +683,6 @@ it.each([["while the answer waits", "waits"], ["after a failed answer", "failure
       await expect.poll(() => panel.status()).toBe("操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。");
     } else if (order === "reload") {
       panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
-      panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
       again = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
       await panel.reload();
       await expect.poll(() => again.state.asked).toBe(true);
@@ -741,7 +737,6 @@ it.each(["conflicted", "retained", "conflicted, then a reload", "conflicted afte
     if (order.endsWith("after a reload")) {
       // The record of 新对话 reads the Run that it keeps, and the composer sends the stored control again.
       panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
-      panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
       answering = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
       await panel.reload();
       await expect.poll(() => answering.state.asked).toBe(true);
@@ -762,7 +757,7 @@ it.each(["conflicted", "retained", "conflicted, then a reload", "conflicted afte
     const record = JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "null") as
       { guidance?: unknown } | null;
     const again = order.endsWith("after a reload")
-      ? [`POST ${P}/agent-runs/${SECOND}/steering-inputs`, `POST ${P}/anti-forgery-challenges`] : [];
+      ? [`POST ${P}/agent-runs/${SECOND}/steering-inputs`] : [];
 
     // The references are read before `exitsOf`, whose edit of the field does not change them.
     const references = draftEntries(scope).length;
@@ -775,7 +770,7 @@ it.each(["conflicted", "retained", "conflicted, then a reload", "conflicted afte
       message: retained ? "" : "Shorter, please.", references: retained ? 0 : 1, guidance: undefined,
       // The empty view of 新对话 is already new, and has no line.
       exits: { newConversation: false, history: true, origin: false, send: true },
-      commands: [`POST ${P}/agent-runs/${SECOND}/steering-inputs`, `POST ${P}/anti-forgery-challenges`, ...again].sort(),
+      commands: [`POST ${P}/agent-runs/${SECOND}/steering-inputs`, ...again],
       open: 0 });
   });
 

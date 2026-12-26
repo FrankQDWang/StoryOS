@@ -180,6 +180,7 @@ it.each([["a switch", RETRY_FIRST], ...ACTS.map(([act, refusal]) =>
     await takesInput(workspace);
     expect(cards()).toEqual([]);
   });
+// A Server before ADR 0165 recorded the refusal.
 it("takes input after a load whose check settles an Acceptance that the Server refused", async () => {
   let correlation: string | undefined;
   const workspace = await open(ONE, (server) => {

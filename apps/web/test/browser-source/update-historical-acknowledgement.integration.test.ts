@@ -6,7 +6,7 @@ import {
   LISTED_PROJECT as PROJECT,
   VOLUME,
   emptyProjectRoute,
-  expectOneCommandAndChallenge,
+  expectOneCommand,
   historicalProblem,
   mountApp,
   recordingFetch,
@@ -45,7 +45,7 @@ it("explains a historical Update Volume acknowledgement and does not retry it", 
     ).toBe(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
     expect(input.value).toBe("Kept Volume Title");
     expect(loaded.root.querySelector("h1")?.textContent).toBe("Listed Novel");
-    expectOneCommandAndChallenge(methods, `PATCH /api/v1/projects/${PROJECT}/volumes/${VOLUME}`);
+    expectOneCommand(methods, `PATCH /api/v1/projects/${PROJECT}/volumes/${VOLUME}`);
   } finally {
     document.body.replaceChildren();
   }
@@ -88,7 +88,7 @@ it("explains a historical Update Chapter acknowledgement and does not retry it",
     expect(input.value).toBe("Kept Chapter Title");
     expect(loaded.root.querySelector("h1")?.textContent).toBe("Listed Novel");
     expect(loaded.root.textContent).toContain("Volume A");
-    expectOneCommandAndChallenge(methods, `PATCH /api/v1/projects/${PROJECT}/chapters/${CHAPTER}`);
+    expectOneCommand(methods, `PATCH /api/v1/projects/${PROJECT}/chapters/${CHAPTER}`);
   } finally {
     document.body.replaceChildren();
   }

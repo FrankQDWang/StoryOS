@@ -51,9 +51,9 @@ function centre(element: Element): number {
  * Opens the home page of a Server with three Projects, and returns its root and the requests that it did not serve.
  * With `holdOpen`, the Server also serves the read of the first Project, which does not end, so its open stays in
  * progress. With `failing`, the network refuses its one request after `gate`, and `sent` has the request. With
- * `holdChallenge`, the Challenge of a command of the first Project does not end.
+ * `holdRename`, the rename of the first Project does not end.
  */
-async function openHome(holdOpen = false, failing?: { request: string; gate: Promise<void> }, holdChallenge = false) {
+async function openHome(holdOpen = false, failing?: { request: string; gate: Promise<void> }, holdRename = false) {
   const unexpected: string[] = [];
   const sent: string[] = [];
   const routes = new Map<string, () => Response | Promise<Response>>([
@@ -63,8 +63,8 @@ async function openHome(holdOpen = false, failing?: { request: string; gate: Pro
       projects: PROJECTS.map(([projectId, title]) => ({ project_scope: { owner_user_id: OWNER, project_id: projectId },
         title, revision: "1", open: { kind: "empty" }, archived: false })) })],
   ]);
-  if (holdChallenge) {
-    routes.set(`POST /api/v1/projects/${PROJECTS[0][0]}/anti-forgery-challenges`, () => new Promise<Response>(() => {}));
+  if (holdRename) {
+    routes.set(`PATCH /api/v1/projects/${PROJECTS[0][0]}`, () => new Promise<Response>(() => {}));
   }
   if (holdOpen) routes.set(`GET /api/v1/projects/${PROJECTS[0][0]}`, () => new Promise<Response>(() => {}));
   if (failing !== undefined) {
@@ -226,7 +226,7 @@ it("shows the title buttons and the create button as disabled while a Project op
 // first request ends it with the page of `main`.
 it.each([
   { name: "an open", sentence: "正在打开项目…", first: `GET /api/v1/projects/${PROJECTS[0][0]}` },
-  { name: "a create", sentence: "正在创建项目…", first: "POST /api/v1/anti-forgery-challenges" },
+  { name: "a create", sentence: "正在创建项目…", first: "POST /api/v1/projects" },
 ])("shows one sentence below the create form during $name, and the page of main after a failure", async ({ name,
   sentence, first }) => {
   let fail!: () => void;

@@ -133,13 +133,6 @@ it("resumes a retained cursor and resynchronizes from an authorized Snapshot aft
     const url = new URL(input instanceof Request ? input.url : input);
     const path = url.pathname;
     const lastEventId = new Headers(init?.headers).get("last-event-id");
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({
-        nonce: "a".repeat(64),
-        expires_at: "2026-08-13T08:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1",
-      });
-    }
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) {
       return jsonResponse({
@@ -245,13 +238,6 @@ it("does not treat an unrecoverable expired cursor as an empty successful replay
   const scenario = createBrowserScenario();
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({
-        nonce: "a".repeat(64),
-        expires_at: "2026-08-13T08:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1",
-      });
-    }
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) {
       return jsonResponse({
@@ -368,10 +354,6 @@ it("ingests assistance, Run, and Memory Activity without disabling manual writin
   const cursors: Array<string | null> = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) return jsonResponse({
-      nonce: "a".repeat(64), expires_at: "2026-08-13T08:05:00.000Z",
-      limit_profile_revision: "storyos.foundation.absolute.v1",
-    });
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) return jsonResponse({
       ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",

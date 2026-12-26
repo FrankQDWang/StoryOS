@@ -1,4 +1,4 @@
-import { acceptProposal, createProjectCommandChallenge, getProposal, rejectProposalOperations, RELEASE_1_OPERATIONS,
+import { acceptProposal, rejectProposalOperations, RELEASE_1_OPERATIONS,
   StoryOSProtocolError }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, AcceptProposalResponse, DigestValue, ProjectScope,
@@ -6,10 +6,9 @@ import type { AcceptProposalRequest, AcceptProposalResponse, DigestValue, Projec
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { beginAcceptanceAttempt, finishTransportAttempt } from "./acceptance-transport.ts";
-import { createChallengeAdmissionWait, type ChallengeAdmissionWait } from "./challenge-admission-wait.ts";
 import { createFlight, decisionInput, decisionMembers, decisionPrefix, decisionReference, digestDecision,
   parsePreAdmissionAcceptanceProblem, readAcceptanceJournal, readFlight, writeFlight,
-  type AcceptanceRefusal, type AcceptanceSettlement, type DecisionCommand, type DecisionFlight,
+  type AcceptanceSettlement, type DecisionCommand, type DecisionFlight,
   type RejectionSettlement }
   from "./acceptance-journal.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
@@ -31,67 +30,19 @@ export type PageDecisionCall = { readonly proposalId: string;
   readonly phase: "waits" | "released" | "answered" | "ended"; readonly end: () => void };
 
 /**
- * The wait of one call of a decision on a 429 of its Command Challenge (#2188). `waiting` is true from the 429 until
- * the next Challenge request starts. The flow sets `cancelled` when the call ends by the cancel of `admission`, so the
- * display reads that mark and not the value that the call threw (#2188 rule 4). `released` tells that no
- * Chapter switch is refused for the call from now on: an Acceptance or a Rejection ended, or a Withdrawal has its stored
- * record (#2541, #2562). The flow sets `limited` when the time limit of a request of the call ended that request, and
- * `notApplied` when an error answer settled the decision as not applied (#2562).
+ * The marks of one call of a decision. `released` tells that no Chapter switch is refused for the call from now on: an
+ * Acceptance or a Rejection ended, or a Withdrawal has its stored record (#2541, #2562). The display sets `cancelled`
+ * when it ended before the call had its Proposal, so the call sent nothing and wrote nothing. The flow sets `limited`
+ * when the time limit of a request of the call ended that request, and `notApplied` when an error answer settled the
+ * decision as not applied (#2562).
  */
-export type DecisionWait = { admission: ChallengeAdmissionWait; waiting?: (on: boolean) => void; released?: () => void;
-  cancelled?: true; limited?: true; notApplied?: NotApplied };
-type NotApplied = "challenge" | "later_revision";
+export type DecisionMarks = { released?: () => void; cancelled?: true; limited?: true; notApplied?: NotApplied };
+type NotApplied = "refused" | "session_refused" | "later_revision";
 /** The `fetch` of the requests of one decision call, with the time limit of each request. */
-export const decisionFetch = (fetchImpl: typeof fetch, limitMs: number, wait: DecisionWait | undefined) =>
-  limitedFetch(fetchImpl, limitMs, () => { if (wait !== undefined) wait.limited = true; });
-/** The display cancelled the wait of the call. The call sent nothing more and wrote nothing (#2188 rule 4). */
-export class DecisionWaitCancelled extends Error {
-  constructor() { super("The wait of the decision was cancelled"); }
-}
-/**
- * Sends the Command Challenge request of a decision, and sends it again with the same key after each HTTP 429 answer
- * (#2188). A call with no `wait` waits with the timers of the page. The wait reads the failure of a request only when
- * the answer to that request had the status 429. Each other failure goes to the caller at once and unchanged (#2188
- * rule 5).
- */
-export async function decisionChallenge<T>(wait: DecisionWait | undefined, fetchImpl: typeof fetch,
-  request: (fetchImpl: typeof fetch) => Promise<T>): Promise<T> {
-  const admission = wait?.admission ?? createChallengeAdmissionWait();
-  // The status of the answer to the current request. Each request starts with `undefined`, so a request with no answer
-  // (a rejection of `fetch`, or a failure before `fetch`) has no status.
-  let status: number | undefined;
-  const recorded: typeof fetch = async (input, init) => {
-    const response = await fetchImpl(input, init);
-    status = response.status;
-    return response;
-  };
-  let held: { value: unknown } | undefined;
-  let answer: T | undefined;
-  try {
-    answer = await admission.retry(async () => {
-      wait?.waiting?.(false);
-      status = undefined;
-      try {
-        return await request(recorded);
-      } catch (error: unknown) {
-        if (status === 429) throw error;
-        held = { value: error };
-        throw held;
-      }
-    }, () => wait?.waiting?.(true));
-  } catch (error: unknown) {
-    if (held !== undefined && error === held) throw held.value;
-    throw error;
-  }
-  if (answer === undefined) {
-    if (wait !== undefined) wait.cancelled = true;
-    throw new DecisionWaitCancelled();
-  }
-  return answer;
-}
-
+export const decisionFetch = (fetchImpl: typeof fetch, limitMs: number, marks: DecisionMarks | undefined) =>
+  limitedFetch(fetchImpl, limitMs, () => { if (marks !== undefined) marks.limited = true; });
 type DecisionTarget = { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto; workspace: EditorReadyState;
-  proposalId: string; wait?: DecisionWait | undefined };
+  proposalId: string; marks?: DecisionMarks | undefined };
 type DecisionCall = DecisionTarget & { operationId: string; operationIds?: readonly string[] | undefined;
   proposalRevisionId: string };
 export type AcceptanceCall = DecisionCall & { validationReceiptId: string; authoritativeRevisionId: string };
@@ -124,14 +75,11 @@ type DecisionKind = {
   unresolved: string;
   frozenCommand(values: DecisionValues, workspace: EditorReadyState, correlationId: string): DecisionCommand;
   send(options: { baseUrl: string; projectId: string; proposalId: string; fetchImpl: typeof fetch;
-    idempotencyKey: string; antiForgery: string; request: DecisionFlight["request"] }): Promise<DecisionResponse>;
+    idempotencyKey: string; request: DecisionFlight["request"] }): Promise<DecisionResponse>;
   /** The schemas of an answer. The check reads them before each other field. */
   responseSchemas: string[];
   /** The terms of the check of the Receipt of an answer that only this kind has. */
   answers(receipt: Receipt | undefined, input: Input): boolean;
-  /** After an HTTP error answer, the refusal of this command that the Server recorded, if this kind has one. */
-  refusal?(target: DecisionTarget, flight: DecisionFlight, error: StoryOSProtocolError):
-    Promise<AcceptanceRefusal | undefined>;
 };
 
 const clientContractRevision = () => RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision;
@@ -156,7 +104,6 @@ const ACCEPTANCE: DecisionKind = {
   responseSchemas: ["storyos.command.accept-proposal.response.v1", "storyos.command.accept-proposal.response.v2"],
   answers: (receipt, input) => receipt?.validation_receipt_id === input.validation_receipt_id
     && JSON.stringify(receipt?.selected_operation_ids) === JSON.stringify(input.selected_operation_ids),
-  refusal: recordedRefusal,
 };
 
 const REJECTION: DecisionKind = {
@@ -212,7 +159,7 @@ async function locked<T>(kind: DecisionKind, target: DecisionTarget, action: () 
   try {
     return await navigator.locks.request(decisionLockName(target.workspace, target.proposalId), action);
   } finally {
-    target.wait?.released?.();
+    target.marks?.released?.();
   }
 }
 
@@ -337,38 +284,18 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
     throw new Error(kind.unresolved);
   }
   const projectId = partition.project_scope.project_id;
-  if (flight.nonce === undefined) {
-    const stored = flight;
-    const limited = decisionFetch(target.fetchImpl, limit, target.wait);
-    const challenge = await decisionChallenge(target.wait, limited, (fetchImpl) => createProjectCommandChallenge({
-      baseUrl: target.baseUrl,
-      projectId,
-      fetchImpl,
-      request: {
-        method: RELEASE_1_OPERATIONS[kind.command].method,
-        route_template: RELEASE_1_OPERATIONS[kind.command].routeTemplate,
-        command_schema: stored.request.command_schema,
-        canonical_command_digest: stored.frozen_request_digest,
-        idempotency_key: stored.idempotencyKey,
-      },
-    }));
-    flight.nonce = challenge.nonce;
-    flight.challengeExpiresAt = challenge.expires_at;
-    await writeFlight(workspace.database, flight);
-  }
   const frozen = flight;
   const submit = async (limitMs: number) => {
     const attempt = await beginAcceptanceAttempt(workspace, frozen);
     // The mark of a rejection of the `fetch` of the command: no response came (change 3).
-    const send = decisionFetch(target.fetchImpl, limitMs, target.wait);
+    const send = decisionFetch(target.fetchImpl, limitMs, target.marks);
     const fetchImpl: typeof fetch = async (input, init) => {
       try { return await send(input, init); } catch (value) { throw new FetchRejection(value); }
     };
     let response: DecisionResponse;
     try {
       response = await kind.send({ baseUrl: target.baseUrl, projectId, proposalId: frozen.proposalId,
-        fetchImpl, idempotencyKey: frozen.idempotencyKey, antiForgery: frozen.nonce ?? "",
-        request: frozen.request });
+        fetchImpl, idempotencyKey: frozen.idempotencyKey, request: frozen.request });
     } catch (error) {
       if (error instanceof FetchRejection) {
         await finishTransportAttempt(workspace.database, attempt.id,
@@ -376,7 +303,6 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
         throw new UnknownDelivery(error.value);
       }
       if (error instanceof StoryOSProtocolError && error.code === "command_http_error") {
-        const refusal = await kind.refusal?.(target, frozen, error);
         // The causes of `decisionNotApplied` prove on each attempt that the command did nothing. The other typed
         // problems settle only attempt 1. Each other HTTP error answer proves nothing: the flight stays, and a later
         // call sends the same command again (#2186).
@@ -384,11 +310,9 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
         const notApplied = decisionNotApplied(kind.command, error);
         const problem = notApplied !== undefined
           || (attempt.ordinal === 1 && parsed?.code !== "idempotency_binding_conflict") ? parsed : undefined;
-        if (refusal !== undefined) {
-          await writeFlight(workspace.database, frozen, { kind: "refused", refusal });
-        } else if (problem !== undefined) {
+        if (problem !== undefined) {
           await writeFlight(workspace.database, frozen, { kind: "pre_admission_problem", problem });
-          if (notApplied !== undefined && target.wait !== undefined) target.wait.notApplied = notApplied;
+          if (notApplied !== undefined && target.marks !== undefined) target.marks.notApplied = notApplied;
         } else {
           await writeFlight(workspace.database, { ...frozen, settlement: "delivery_unknown" });
         }
@@ -443,38 +367,21 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
 }
 
 /**
- * The cause of an error answer that proves on each attempt that the command did not apply, or `undefined`: its Command
- * Challenge ended (#2183), or, for an Acceptance, the Chapter has a later Revision than the command expects. The Server
- * settles an Acceptance in one transaction, so that error rolls all of it back, and a repeat of an applied Acceptance
- * gives its stored Receipt and not that error (#2562). An Author Edit has its Admission in a transaction of its own, so
+ * The cause of an error answer that proves on each attempt that the command did not apply, or `undefined`: the Server
+ * refused its Editor Session (#2183), or, for an Acceptance, the Chapter has a later Revision than the command expects.
+ * The Server reads the key before the Editor Session (ADR 0165), so a refusal of the Editor Session also tells that an
+ * earlier send with no answer did not apply. The Server settles an Acceptance in one transaction, so that error rolls
+ * all of it back, and a repeat of an applied Acceptance gives its stored Receipt and not that error (#2562). An Author Edit has its Admission in a transaction of its own, so
  * for it the error can mean that the first send is in progress. A Rejection on a later Revision has a stored conflict.
  */
 function decisionNotApplied(command: DecisionFlight["command_kind"], error: unknown): NotApplied | undefined {
   const code = commandRefusalCode(error);
-  return code === "challenge_invalid" ? "challenge"
-    : code === "idempotency_binding_conflict" && command === "acceptProposal" ? "later_revision" : undefined;
+  if (code === "challenge_invalid") return "refused";
+  if (command !== "acceptProposal") return undefined;
+  return code === "acceptance_session_ineligible" ? "session_refused"
+    : code === "idempotency_binding_conflict" ? "later_revision" : undefined;
 }
 
 function nonEmpty(value: unknown): boolean {
   return typeof value === "string" && value.length > 0;
-}
-
-async function recordedRefusal(target: DecisionTarget, flight: DecisionFlight,
-  error: StoryOSProtocolError): Promise<AcceptanceRefusal | undefined> {
-  if (error.status !== 409 && error.status !== 422) return undefined;
-  const input = decisionInput(flight);
-  try {
-    const inspected = await getProposal({ baseUrl: target.baseUrl,
-      fetchImpl: decisionFetch(target.fetchImpl, DECISION_SEND_LIMIT_MS, target.wait),
-      projectId: flight.project_scope.project_id, proposalId: flight.proposalId });
-    const refusal = inspected.proposal.latest_acceptance_refusal;
-    return inspected.project_scope.owner_user_id === flight.project_scope.owner_user_id
-      && inspected.project_scope.project_id === flight.project_scope.project_id
-      && refusal.kind === "present"
-      && refusal.correlation_id === input.correlation_id
-      && refusal.command_schema === flight.request.command_schema
-      && refusal.client_contract_revision === input.client_contract_revision
-      && refusal.security_policy_revision === input.security_policy_revision
-      ? refusal : undefined;
-  } catch { return undefined; }
 }

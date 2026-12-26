@@ -1,5 +1,5 @@
 import {
-  activityStream, createAgentRun, createProjectCommandChallenge, digestCreateAgentRun, getAgentRun, getManuscriptTree,
+  activityStream, createAgentRun, getAgentRun, getManuscriptTree,
   getProposal, RELEASE_1_OPERATIONS, watchAgentRun,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -14,8 +14,6 @@ import {
 } from "./assistant-run-outcome.ts";
 import { branchView } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
-import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
-  from "./challenge-admission-wait.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import { chosenEffort } from "./reasoning-effort-choice.ts";
@@ -245,7 +243,7 @@ export interface AssistantRequestRecord {
   retainGuidance(steeringInputId: string, labels: string[], references: SelectionReference[]): void;
   setStatus(status: string): void;
   /**
-   * Ends the follow, the Command Challenge wait, and each answer that is in progress. The end is final. Gives true when
+   * Ends the follow and each answer that is in progress. The end is final. Gives true when
    * a sent or held message has no command yet: none goes after the end. The next call gives false.
    */
   close(): boolean;
@@ -539,16 +537,14 @@ const snapshotOf = (state: State): RequestSnapshot => {
 };
 
 export function createAssistantRequestRecord({
-  scope, baseUrl, fetchImpl, cryptoImpl, timers, challengeTimers, page, onAnswer, onOpenedProposal, onNewExchange,
+  scope, baseUrl, fetchImpl, cryptoImpl, timers, page, onAnswer, onOpenedProposal, onNewExchange,
   clearDraft, onRefused, reportError, onMessageBack,
 }: {
   scope: ProjectScope;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
-  /** The timers of the follow, and of the Command Challenge wait when `challengeTimers` is absent. */
   timers: FollowTimers;
-  challengeTimers?: ChallengeAdmissionTimers | undefined;
   page: RequestPage;
   /** Gets each Run answer that the module applies, for the drawer of a Subrun (ADR 0112). */
   onAnswer: () => void;
@@ -604,8 +600,6 @@ export function createAssistantRequestRecord({
     held = undefined;
     return () => { if (taken !== undefined) notify(taken.onReturned); };
   };
-  // A send waits for the Retry-After of a Command Challenge rate limit. The end of the module ends the wait (#1679).
-  let admission: ChallengeAdmissionWait | undefined;
   // When the page starts to go away, the browser fires `pagehide`, and a failure of an open after it changes nothing
   // (#2046).
   let pageHidden = false;
@@ -1100,8 +1094,6 @@ export function createAssistantRequestRecord({
       || state.opening !== undefined || unresolved(state)
       || (regenerate === true ? !regenerable(state) : message.length === 0)) return false;
     addressTaken = true;
-    const admissionWait = createChallengeAdmissionWait(challengeTimers ?? timers);
-    admission = admissionWait;
     const from = mark();
     // The record before the send. A read of its Run during the wait replaces it until the command goes (#2408).
     let { reference: previous, run: previousRun } = state;
@@ -1169,32 +1161,15 @@ export function createAssistantRequestRecord({
           correlation_id: current.correlationId,
         },
       };
-      const commandDigest = await digestCreateAgentRun(request, cryptoImpl);
-      // A subscriber of `sending` can end the module (rule 6 of #2150).
+      const tree = await getManuscriptTree({ baseUrl, fetchImpl, projectId: scope.project_id });
+      if (tree.project_scope.owner_user_id !== scope.owner_user_id
+        || tree.project_scope.project_id !== scope.project_id
+        || tree.snapshot.project_scope.owner_user_id !== scope.owner_user_id
+        || tree.snapshot.project_scope.project_id !== scope.project_id) {
+        throw new Error("Working Target Scope mismatch");
+      }
+      // The module ended during the read, so no command goes.
       if (!shows(from)) return;
-      const treeRead = getManuscriptTree({ baseUrl, fetchImpl, projectId: scope.project_id }).then((tree) => {
-        if (tree.project_scope.owner_user_id !== scope.owner_user_id
-          || tree.project_scope.project_id !== scope.project_id
-          || tree.snapshot.project_scope.owner_user_id !== scope.owner_user_id
-          || tree.snapshot.project_scope.project_id !== scope.project_id) {
-          throw new Error("Working Target Scope mismatch");
-        }
-        return tree;
-      });
-      // A failed tree read ends the send, so the Challenge request does not go again after a rate limit.
-      treeRead.catch(() => admissionWait.cancel());
-      const [tree, challenge] = await Promise.all([treeRead, admissionWait.retry(() => createProjectCommandChallenge({
-        baseUrl, fetchImpl, projectId: scope.project_id,
-        request: {
-          method: RELEASE_1_OPERATIONS.createAgentRun.method,
-          route_template: RELEASE_1_OPERATIONS.createAgentRun.routeTemplate,
-          command_schema: request.command_schema,
-          canonical_command_digest: commandDigest,
-          idempotency_key: current.idempotencyKey,
-        },
-      }))]);
-      // The module ended during the wait for the two answers, so no command goes.
-      if (challenge === undefined || !shows(from)) return;
       current.snapshotId = tree.snapshot.snapshot_id;
       if (state.reference !== previous || state.run !== previousRun) {
         // A read of the shown Run answered during the wait: the turn of that Run and a restore take the newest Run.
@@ -1207,8 +1182,7 @@ export function createAssistantRequestRecord({
       store(current);
       set({ reference: current, run: undefined, shownSend: undefined });
       const command = createAgentRun({
-        baseUrl, fetchImpl, projectId: scope.project_id, idempotencyKey: current.idempotencyKey,
-        antiForgery: challenge.nonce, request,
+        baseUrl, fetchImpl, projectId: scope.project_id, idempotencyKey: current.idempotencyKey, request,
       });
       sentRecord = current.correlationId;
       commandSent = true;
@@ -1438,7 +1412,6 @@ export function createAssistantRequestRecord({
       selection += 1;
       follow?.follow.close();
       follow = undefined;
-      admission?.cancel();
       const pageModules = openModules.get(storage);
       if (pageModules?.get(key) === adopt) pageModules.delete(key);
       if (pageModules?.size === 0) openModules.delete(storage);

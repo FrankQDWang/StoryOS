@@ -111,10 +111,10 @@ it.each(["changed_head", "legacy_editor_contract"] as const)("preserves the comp
     expect(reopened).toMatchObject({ kind: "editor-read-only-recovery", code: "local_journal_unavailable" });
     expect(await readCompleteJournal()).toEqual(before);
     expect(sessionStorage.getItem(activeSessionKey)).toBe(SESSION);
-    // At a changed head, the catch-up asks for the Challenge of a new Editor Session (ADR 0107). This Server refuses it,
+    // At a changed head, the catch-up creates a new Editor Session (ADR 0107). This Server refuses it,
     // and the stored Session stays.
     expect(requests).toEqual([`GET /api/v1/projects/${PROJECT}/editor-sessions/${SESSION}`,
-      ...boundary === "changed_head" ? [`POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`] : []]);
+      ...boundary === "changed_head" ? [`POST /api/v1/projects/${PROJECT}/editor-sessions`] : []]);
   } finally {
     database?.close();
     sessionStorage.removeItem(activeSessionKey);
@@ -314,7 +314,6 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
     readonly idempotencyKey: string;
     readonly request: Record<string, unknown>;
   }> = [];
-  const challengeRequests: Record<string, unknown>[] = [];
   let refuseAuthorEdit = true;
   let corruptAuthorEditAcknowledgement = true;
   let authorEditDigest: DigestValue;
@@ -343,14 +342,6 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     requestPaths.push(path);
-    if (path.endsWith("/anti-forgery-challenges")) {
-      challengeRequests.push(requireRequestBody(init));
-      return jsonResponse({
-        nonce: "a".repeat(64),
-        expires_at: "2026-08-13T08:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1",
-      });
-    }
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) return jsonResponse(canonicalSession);
     if (path.endsWith("/manuscript/author-edits")) {
@@ -688,10 +679,6 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
       replaceBlockUnit(4, 4, "!"),
       replaceBlockUnit(5, 5, "?"),
     ]);
-    const editChallenges = challengeRequests.filter(
-      (request) => request.command_schema === "storyos.command.apply-author-edit.request.v2",
-    );
-    expect(editChallenges).toEqual([]);
     expect(workspace.session).toEqual(freshSession);
 
     projection = await appendAuthorEdit(workspace, {

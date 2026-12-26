@@ -20,7 +20,6 @@ import {
 } from "./scenario.ts";
 
 const P = `/api/v1/projects/${PROJECT}`;
-const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 const SESSION_CREATE = `POST ${P}/editor-sessions`;
 const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const AUTHOR_EDITS = `POST ${P}/manuscript/author-edits`;
@@ -35,11 +34,6 @@ function appliedAuthorEditTransport(scenario: ReturnType<typeof createBrowserSce
   };
   const fetchImpl: typeof fetch = async (input, init) => {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
-    if (route === CHALLENGE) {
-      return jsonResponse({ nonce: "a".repeat(64),
-        expires_at: "2026-08-13T08:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (route === SESSION_CREATE) return jsonResponse(scenario.session);
     if (route === SESSION_READ) return jsonResponse(session);
     if (route === AUTHOR_EDITS) {
@@ -401,7 +395,7 @@ function candidateTransport(scenario: ReturnType<typeof createBrowserScenario>, 
   const targets: string[] = [];
   // One record for the requests of the two fakes.
   const { unexpected } = applied;
-  const delegated = [CHALLENGE, SESSION_CREATE, SESSION_READ];
+  const delegated = [SESSION_CREATE, SESSION_READ];
   let sequence = 0;
   let edits = 0;
   const fetchImpl: typeof fetch = async (input, init) => {

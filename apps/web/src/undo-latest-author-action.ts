@@ -6,7 +6,7 @@ import {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import { isNoAnswer } from "./no-answer.ts";
-import { challengeRefused, commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
+import { nothingApplied, commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
 import type { RetryPauses } from "./retry-pauses.ts";
 import type {
   EditorBaseSnapshot,
@@ -177,8 +177,7 @@ class UnknownUndoError extends Error {}
 
 /**
  * Sends the Undo until an answer tells what it did, each time with the same idempotency key (ADR 0160). A refusal proves
- * that it changed nothing only while no earlier request is lost. A refused Command Challenge proves it for each request
- * of the key.
+ * that it changed nothing only while no earlier request is lost. `nothingApplied` proves it for each request of the key.
  */
 async function sendUndo(options: AuthorUndo, frontier: string, expectedHead: string): Promise<UndoLatestAuthorActionResponse> {
   const idempotencyKey = uuidV7(options.cryptoImpl);
@@ -196,7 +195,7 @@ async function sendUndo(options: AuthorUndo, frontier: string, expectedHead: str
         request,
       });
     } catch (error) {
-      if (historicalAcknowledgementUnavailable(error) || challengeRefused(error)
+      if (historicalAcknowledgementUnavailable(error) || nothingApplied(error)
         || !(error instanceof StoryOSProtocolError) && !isNoAnswer(error)) throw error;
       if (!refusedByStoryOS(error)) {
         lost = true;

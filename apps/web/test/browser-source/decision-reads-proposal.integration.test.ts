@@ -48,15 +48,15 @@ async function clickThatReads(view: View, control: (typeof DECISIONS)[number]) {
   await press.mouse.up();
   await expect.poll(view.fake.heldProposalReads).toBe(2);
   // The result shows at the click, and no command goes before the answer.
-  expect({ card: view.card(), decided: view.decided, challenges: view.fake.challengeKeys })
-    .toEqual({ card: null, decided: [], challenges: [] });
+  expect({ card: view.card(), decided: view.decided, keys: view.fake.keys })
+    .toEqual({ card: null, decided: [], keys: [] });
   return () => view.fake.requests.slice(from).filter(isRead).length;
 }
 /** No command went, and the card shows again with `sentence`. */
 async function notSent(view: View, sentence: string) {
   await expect.poll(view.statuses).toContain(sentence);
   await expect.poll(view.card).not.toBeNull();
-  expect({ decided: view.decided, challenges: view.fake.challengeKeys }).toEqual({ decided: [], challenges: [] });
+  expect({ decided: view.decided, keys: view.fake.keys }).toEqual({ decided: [], keys: [] });
 }
 
 it.each(DECISIONS)("sends one %s with the Revision that the decision reads, while the read of the display waits",
@@ -81,7 +81,7 @@ it.each([
     await clickThatReads(view, "reject");
     view.fake.change((proposal) => ({ ...proposal, revision_id: revision }));
     view.fake.releaseRead(-1);
-    // The Challenge of the command waits, so the Server did not decide yet.
+    // The command waits, so the Server did not decide yet.
     await expect.poll(view.fake.held).toBe(1);
     await view.readAgain();
     expect({ card: view.card(), statuses: view.statuses() }).toEqual({ card: null, statuses: "[]" });
@@ -299,10 +299,10 @@ it("waits for the save before 撤回", async () => {
   await withCards("withdraw", async (view) => {
     await view.typeIn(OTHER_OPERATION, "!");
     await expect.poll(view.fake.heldEdits).toBe(1);
-    const challenges = view.fake.challengeKeys.length;
+    const keys = view.fake.keys.length;
     await click("withdraw");
     await expect.poll(view.card).toBeNull();
-    expect(view.fake.challengeKeys.length).toBe(challenges);
+    expect(view.fake.keys.length).toBe(keys);
     view.fake.releaseEdits();
     await expect.poll(view.fake.heldAnswers).toBe(1);
     expect(view.decided).toEqual([FIRST]);
@@ -439,9 +439,9 @@ it.each([
     view.fake.releaseRead(-1);
     await expect.poll(view.statuses).toContain(CHANGED);
     await view.ended();
-    expect({ decided: view.decided, challenges: view.fake.challengeKeys, pressed: view.tab.host.querySelector(
+    expect({ decided: view.decided, keys: view.fake.keys, pressed: view.tab.host.querySelector(
       `.block-proposal[data-proposal-operation-id="${view.fake.current().operations[0]!.operation_id}"]`) !== null })
-      .toEqual({ decided: [], challenges: [], pressed: card });
+      .toEqual({ decided: [], keys: [], pressed: card });
   }, bundle);
 });
 
@@ -452,8 +452,8 @@ it.each(DECISIONS)("sends no %s for a Proposal that a Run closed, and shows no c
     view.fake.releaseRead(-1);
     await view.ended();
     const shown = () => ({ card: view.card(), statuses: view.statuses(), first: view.dom.querySelector(
-      ":scope > p")?.textContent, decided: view.decided, challenges: view.fake.challengeKeys });
-    const nothing = { card: null, statuses: "[]", first: "Base", decided: [], challenges: [] };
+      ":scope > p")?.textContent, decided: view.decided, keys: view.fake.keys });
+    const nothing = { card: null, statuses: "[]", first: "Base", decided: [], keys: [] };
     // Until the list answers, a Proposal with a recovery conflict keeps the sentence of that condition, as before.
     expect(shown()).toEqual({ ...nothing, statuses: control === "withdraw" ? JSON.stringify([[ID, CONFLICT, []]]) : "[]" });
     view.fake.releaseProposalRead();
@@ -521,9 +521,7 @@ it("starts no other decision and takes no input while a decision reads", async (
 });
 
 it.each([
-  { name: "接受 with an invalid Challenge", control: "accept" as const, answer: accepted("422"), earlier: "上次接受请求已被拒绝" },
-  { name: "接受 with an invalid Challenge, which the read of the Proposal tells", control: "accept" as const,
-    answer: accepted("422"), earlier: "上次接受请求已被拒绝", told: true as const },
+  { name: "接受 that the Server refuses with no effect", control: "accept" as const, answer: accepted("422"), earlier: "上次接受请求已被拒绝" },
   { name: "接受 that the Server refused", control: "accept" as const,
     answer: accepted({ kind: "refused", reason: "not_eligible" }), earlier: "此次接受已被拒绝" },
   { name: "接受 in a Chapter that is too long", control: "accept" as const,
@@ -532,9 +530,8 @@ it.each([
     answer: rejected({ kind: "conflicted", reason: "changed_head" }), earlier: "正文已变化，拒绝结果请检查。" },
   { name: "拒绝 that the Server refused", control: "reject" as const,
     answer: rejected({ kind: "refused", reason: "wrong_admission" }), earlier: "此次拒绝未生效" },
-])("shows the sentence of the current click, and not the one of an earlier $name", async ({ control, answer, earlier, told }) => {
+])("shows the sentence of the current click, and not the one of an earlier $name", async ({ control, answer, earlier }) => {
   await withCards(control, async (view) => {
-    if (told) view.fake.state.refusal = true;
     await click(control);
     await expect.poll(() => { view.fake.releaseAnswers(); return view.statuses(); }).toContain(earlier);
     await expect.poll(view.button).not.toBeNull();
@@ -639,8 +636,8 @@ it.each(DECISIONS)("ends %s when the page goes away and its read has no answer, 
       await expect.poll(view.running).toBe(0);
       view.fake.releaseProposalRead();
       await frames(2);
-      expect({ stored: await view.stored(), challenges: view.fake.challengeKeys, opens })
-        .toEqual({ stored: [], challenges: [], opens: 0 });
+      expect({ stored: await view.stored(), keys: view.fake.keys, opens })
+        .toEqual({ stored: [], keys: [], opens: 0 });
     }, undefined, { onAccepted: async () => { opens += 1; } });
   });
 
@@ -649,13 +646,13 @@ it("ends 撤回 when the page goes away in the save before it, and its read has 
     await view.listAhead();
     await view.typeIn(OTHER_OPERATION, "!");
     await expect.poll(view.fake.heldEdits).toBe(1);
-    const challenges = view.fake.challengeKeys.length;
+    const keys = view.fake.keys.length;
     await click("withdraw");
     await expect.poll(view.card).toBeNull();
     await view.tab.unmount();
     view.fake.releaseEdits();
     await expect.poll(view.running).toBe(0);
-    expect(view.fake.challengeKeys.length).toBe(challenges);
+    expect(view.fake.keys.length).toBe(keys);
   });
 });
 

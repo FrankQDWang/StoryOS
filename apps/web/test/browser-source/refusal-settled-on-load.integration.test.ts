@@ -236,7 +236,7 @@ async function rests(host: HTMLElement, expected: object, work: JournalWork, end
 /** An Acceptance with no answer: the flow sends the command two times, and the flight stays `delivery_unknown`. */
 async function lostAcceptance(workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch) {
   await expect(acceptDisplayedBlockProposal(acceptCall(workspace, proposal, fetchImpl))).rejects.toThrow();
-  expect(await stored(workspace)).toEqual(["flight delivery_unknown nonce"]);
+  expect(await stored(workspace)).toEqual(["flight delivery_unknown"]);
 }
 
 const settlements = async (workspace: EditorReadyState) => (await readAcceptanceJournal(workspace)).groups
@@ -758,10 +758,10 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
 const PINS: [string, (proposal: Proposal) => object, string[], { reads: number; writes: number }, string[]][] = [
   ["none", (proposal) => decisionPage(proposal, []), [], { reads: 8, writes: 0 }, []],
   ["unconfirmed", (proposal) => retryPage(proposal, UNCONFIRMED), [], { reads: 8, writes: 0 },
-    ["flight delivery_unknown nonce"]],
-  ["applied", appliedPage, [], { reads: 8, writes: 0 }, ["flight delivery_unknown nonce"]],
+    ["flight delivery_unknown"]],
+  ["applied", appliedPage, [], { reads: 8, writes: 0 }, ["flight delivery_unknown"]],
   ["applied_not_shown", appliedPage, ["onDecisionEnd", "onAccepted true"], { reads: 8, writes: 0 },
-    ["flight delivery_unknown nonce"]],
+    ["flight delivery_unknown"]],
   ["settled already", resultPage, [], { reads: 8, writes: 0 }, []],
 ];
 it.each(PINS)("Acceptance pin: the load of %s", async (row, expected, calls, counts, flights) => {
@@ -825,7 +825,7 @@ it("Acceptance pin: the load of a Rejection that waits", async () => {
     } finally {
       journal.restore();
     }
-    expect(await stored(test.workspace)).toEqual(["flight delivery_unknown nonce"]);
+    expect(await stored(test.workspace)).toEqual(["flight delivery_unknown"]);
   } finally {
     await test.close();
   }

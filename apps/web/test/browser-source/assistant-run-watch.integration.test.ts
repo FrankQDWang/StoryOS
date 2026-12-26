@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -23,12 +22,11 @@ const P = `/api/v1/projects/${PROJECT}`;
 const RUN_READ = `GET ${P}/agent-runs/${RUN}`;
 const WATCH = `${RUN_READ}/watch`;
 const ACTIVITY = `GET ${P}/activity`;
-const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 const CANCEL = `POST ${P}/agent-runs/${RUN}/cancel`;
 const PROPOSAL = id("121");
 const PROPOSAL_READ = `GET ${P}/proposals/${PROPOSAL}`;
 // One letter for each request in a request list.
-const LETTERS: Record<string, string> = { [ACTIVITY]: "A", [RUN_READ]: "R", [WATCH]: "W", [CHALLENGE]: "C",
+const LETTERS: Record<string, string> = { [ACTIVITY]: "A", [RUN_READ]: "R", [WATCH]: "W",
   [CANCEL]: "X", [PROPOSAL_READ]: "Q" };
 const P1 = "无法确认请求结果，请稍后检查。";
 const P2 = "登录状态已过期，请重新加载页面。";
@@ -74,7 +72,7 @@ const problem = (status: number, code: string) => () =>
   jsonResponse({ schema_id: "storyos.problem.v1", code, message: "Not available." }, status);
 const FAILURES = [
   ["no answer", () => { throw new TypeError("Failed to fetch"); }],
-  // The Server gives the status 429 only for a Command Challenge. A proxy can give it for a read, with no problem body.
+  // A proxy can give the status 429 for a read, with no problem body.
   ["the status 429", () => new Response(null, { status: 429 })],
   ["the status 503", problem(503, "project_store_unavailable")],
 ] as const;
@@ -141,7 +139,7 @@ interface Server {
 }
 
 /**
- * A fake Server of the Run `RUN`. It serves the assistance, the Skills, the research sources, the Command Challenge,
+ * A fake Server of the Run `RUN`. It serves the assistance, the Skills, the research sources,
  * and the cancel of the Run. It answers each Activity read, Run read, open of the Run Watch, and Proposal read with the
  * next answer of its queue. After its queue, an Activity read and a Run read get no answer, and an open gets a Run
  * Watch that the test holds. It records each served request, and it records and throws on each other request.
@@ -151,7 +149,7 @@ function fakeServer(queues: Partial<Record<string, Answer[]>>): Server {
   const requests: string[] = [];
   const unexpected: string[] = [];
   const after: Record<string, Answer> = { [ACTIVITY]: NEVER, [RUN_READ]: NEVER, [WATCH]: (init) => watch.answer(init),
-    [CHALLENGE]: ok(challengeFixture), [CANCEL]: ok({ ...cancelFixture, project_scope: scope,
+    [CANCEL]: ok({ ...cancelFixture, project_scope: scope,
       receipt: { ...cancelFixture.receipt, project_scope: scope }, effect: { ...cancelFixture.effect, run_id: RUN } }) };
   // As a native fetch, it refuses a call with a `this`.
   const fetchImpl: typeof fetch = async function (this: unknown, input, init) {
@@ -520,7 +518,7 @@ it.each([["passes", ok(SOURCE)], ["fails", problem(503, "project_store_unavailab
   await until(() => server.watch.open === 1);
   await send(server, REVISED);
   await cancel();
-  await until(() => server.letters() === "RWQCXR" && !state().status.includes(CHECKING));
+  await until(() => server.letters() === "RWQXR" && !state().status.includes(CHECKING));
   const failed = state().status;
 
   source.give(proposal);
@@ -614,14 +612,14 @@ async function arrive(row: Row, arrival: Arrival, { server, panel, held, next }:
     // that read finds the Run settled.
     await page("pagehide");
     await panel.cancel();
-    await after(() => server.letters() === "RWCX");
+    await after(() => server.letters() === "RWX");
     if (arrival === "hidden cancel") server.queues[RUN_READ]!.push(ok(DONE));
     await page("pageshow");
   } else if (arrival === "lost control") {
     // The Server applied the cancel, its response is lost, and then the Run Watch gives an event.
     server.queues[CANCEL] = [() => { throw new TypeError("Failed to fetch"); }];
     await panel.cancel();
-    await after(() => server.letters() === "RWCX");
+    await after(() => server.letters() === "RWX");
     await send(server, PREVIEW);
   } else if (arrival === "storage") {
     refuseStorage();
@@ -727,7 +725,7 @@ it.each([
   ["read", "401", "RWR", P2, "working", 0],
   ["read", "404", "RWR", P3, "working", 0],
   ["read", "300", "RWR", P3, "working", 0],
-  ["read", "control", "RWRCXR", CHECKING, "working", 0],
+  ["read", "control", "RWRXR", CHECKING, "working", 0],
   ["read", "page", "RWRR", "", "working", 0],
   ["read", "late", "RWRR", "", "working", 0],
   ["open", "works", "RW", "", SEARCHED, 1],
@@ -738,7 +736,7 @@ it.each([
   ["open", "404", "RW", P3, "working", 0],
   ["open", "300", "RW", P3, "working", 0],
   ["open", "end", "RW", P1, "working", 0],
-  ["open", "control", "RWCXR", CHECKING, "working", 0],
+  ["open", "control", "RWXR", CHECKING, "working", 0],
   ["open", "page", "RWR", "", "working", 0],
   ["open", "late", "RWR", "", "working", 0],
   ["watch", "works", "RW", "", SEARCHED, 1],
@@ -747,14 +745,14 @@ it.each([
   ["watch", "conversation", "RW", "", SEARCHED, 1],
   ["watch", "no answer", "RWR", "", "working", 0],
   ["watch", "end", "RWR", "", "working", 0],
-  ["watch", "control", "RWCXR", CHECKING, "working", 0],
+  ["watch", "control", "RWXR", CHECKING, "working", 0],
   ["watch", "page", "RWR", "", "working", 0],
-  ["watch", "hidden control", "RWCXR", CHECKING, "working", 0],
-  ["watch", "hidden cancel", "RWCXR", "任务已取消。", ANSWER, 0],
-  ["watch", "lost control", "RWCX", "操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。", SEARCHED, 1],
-  ["wait", "control", "RWCXR", P1, "working", 0],
+  ["watch", "hidden control", "RWXR", CHECKING, "working", 0],
+  ["watch", "hidden cancel", "RWXR", "任务已取消。", ANSWER, 0],
+  ["watch", "lost control", "RWX", "操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。", SEARCHED, 1],
+  ["wait", "control", "RWXR", P1, "working", 0],
   ["wait", "page", "RWR", P1, "working", 0],
-  ["stop", "control", "RWCX", P3, "working", 0],
+  ["stop", "control", "RWX", P3, "working", 0],
   ["stop", "page", "RW", P3, "working", 0],
   ["settled", "page", "R", "", ANSWER, 0],
   // The close of the panel in each step: the follow sends no request after it, and no Run Watch stays open.

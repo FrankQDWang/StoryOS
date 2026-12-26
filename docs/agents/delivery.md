@@ -124,9 +124,9 @@ Each tier ends with one line:
 Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result=PASS time=<UTC time> duration=<seconds>s area=crates:2,focused:30,changed:4,named:1 base=<SHA> second-run=<test file>
 ```
 
-- `area` counts what the change since `base` selected: the crates, the focused, changed, and named Web test files, and the tool tests. `area=whole`: no rule places a changed file, for example a script, and each test ran.
+- `area` counts the crates, Web test files, and tool tests that ran. `area=whole`: no rule places a changed file, so each test ran.
 - For a pull request into an integration branch, run `make check BASE=origin/<branch>`.
-- A flow test opens the whole page or needs the packaged Server. It runs only when its file changed or the executor names it: `make check TESTS="test/browser-source/<file>"`.
+- A flow test opens the whole page or needs the packaged Server. It runs only when its file changed or the executor names it: `make check TESTS="test/browser-source/<file>"`. To name them, search `apps/web/test/` for the requests, fixtures, and `data-…` controls of the changed behaviour.
 - `no-test` counts the changed Web files that no test of the run reaches, and the output names them. The pull request body gives the flow tests of each one, or the reason for none.
 - `second-run` names each failed test file, which ran one more time, alone. A second failure fails the check.
 - A line with `tree=DIRTY` is not evidence.

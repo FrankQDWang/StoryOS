@@ -6,7 +6,6 @@ import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { heldRequests, recordPages } from "./at-click-support.ts";
-import { challenge } from "./historical-acknowledgement-fixture.ts";
 import { OWNER, deleteJournal, jsonResponse } from "./scenario.ts";
 
 // #2225: the author deletes a Project from the home page after one confirmation, and the browser removes its copies of
@@ -72,7 +71,7 @@ type DeleteAnswer = "applied" | "stale" | "lost" | "unreachable";
 /**
  * A fake Server for the home page. `lists` gives the Projects of each list read in order; the last one repeats. A
  * `lost` delete applies, and its response does not reach the page; a later delete of that Project gets 404. With
- * `unreachable`, the network refuses each Challenge.
+ * `unreachable`, the network refuses each delete.
  */
 function homeServer(projects: Row[], { answer = "applied", lists }: { answer?: DeleteAnswer; lists?: string[][] } = {}) {
   const deletes: { project: string; key: string | null; expected: string }[] = [];
@@ -100,13 +99,10 @@ function homeServer(projects: Row[], { answer = "applied", lists }: { answer?: D
         expected: input.expected_project_revision });
       if (project === undefined) return jsonResponse(NOT_FOUND, 404);
     }
-    if (project !== undefined && method === "POST" && path === `/api/v1/projects/${project.id}/anti-forgery-challenges`) {
-      if (answer === "unreachable") throw new TypeError("Failed to fetch");
-      return jsonResponse(challenge());
-    }
     if (project !== undefined && method === "DELETE" && path === `/api/v1/projects/${project.id}`) {
       const body = JSON.parse(String(init?.body)) as { delete_project_input: { expected_project_revision: string;
         correlation_id: string } };
+      if (answer === "unreachable") throw new TypeError("Failed to fetch");
       const input = body.delete_project_input;
       const scope = { owner_user_id: OWNER, project_id: project.id };
       const response = (effect: unknown) => jsonResponse({ schema_id: "storyos.command.delete-project.response.v1",
@@ -279,8 +275,8 @@ it.each([
     listed: ["First Novel"] },
 ])("shows 正在删除… in the dialog from the click until the delete ends as $answer", async ({ answer, end, listed }) => {
   const server = homeServer([{ id: FIRST, title: "First Novel", revision: 1, archived: false }], { answer });
-  const challenges = heldRequests(server.fetchImpl);
-  const { page, fromMenu, click } = await mountHomePage(challenges.fetchImpl);
+  const commands = heldRequests(server.fetchImpl);
+  const { page, fromMenu, click } = await mountHomePage(commands.fetchImpl);
   await expect.poll(page).toMatchObject({ listed: ["First Novel"] });
   await fromMenu(FIRST);
   const shown = () => ({ question: page().question,
@@ -288,16 +284,16 @@ it.each([
     error: document.querySelector("[data-project-delete-error]")?.textContent });
   const pages = recordPages(shown);
   click("[data-project-delete-permanently]");
-  await expect.poll(challenges.held).toBe(1);
+  await expect.poll(commands.held).toBe(1);
   // Esc does not close the question while 正在删除… shows, and the focus stays on 取消.
   const dialog = document.querySelector("dialog")!;
   const cancelled = new Promise((resolve) => { dialog.addEventListener("cancel", resolve, { once: true }); });
   await userEvent.keyboard("{Escape}");
   await cancelled;
   const waiting = { ...shown(), focused: focusedControl() };
-  challenges.release();
-  // A refused Challenge gets one retry after 2 seconds, and the sentence stays during it.
-  await expect.poll(shown, { timeout: 5_000 }).toEqual(end);
+  commands.release();
+  // A delete with no answer gets one retry, and the sentence stays during it.
+  await expect.poll(shown).toEqual(end);
   await expect.poll(() => page().listed).toEqual(listed);
   const endFocus = end.question === undefined ? undefined : focusedControl();
   expect({ waiting, endFocus, pages: pages.stop(), deletes: server.deletes.length }).toEqual({
@@ -305,7 +301,7 @@ it.each([
     endFocus: end.question === undefined ? undefined : "取消",
     pages: [{ question: QUESTION("First Novel") }, { question: QUESTION("First Novel"), status: "正在删除…" },
       JSON.parse(JSON.stringify(end))],
-    deletes: answer === "unreachable" ? 0 : 1,
+    deletes: answer === "unreachable" ? 2 : 1,
   });
 });
 

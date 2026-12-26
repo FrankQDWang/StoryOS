@@ -32,12 +32,12 @@ it.each(DECISIONS)("%s: keeps the decision controls after a first click that get
       await expect.poll(() => transport.state.resolution).toBe(resolution);
       await expect.poll(() => page(tab.host).statuses).toEqual([]);
       const [first, second] = transport.commands;
-      expect({ commands: transport.commands.length, challenges: transport.state.challenges,
-        key: second?.key !== first?.key, nonce: second?.nonce !== first?.nonce,
+      expect({ commands: transport.commands.length, keys: transport.keys.length,
+        key: second?.key !== first?.key,
         correlation: second?.correlation !== first?.correlation, unexpected: transport.unexpected,
         failures: tab.failures,
         // The editor gets the displayed Block with the candidate text of the selected Operation.
-        shown }).toEqual({ commands: 2, challenges: 2, key: true, nonce: true, correlation: true,
+        shown }).toEqual({ commands: 2, keys: 2, key: true, correlation: true,
         unexpected: [], failures: [], shown: resolution === "applied" ? [[[proposal.manuscript_block_id,
           proposal.operations[0]!.candidate_text]]] : [] });
     }, shown);
@@ -94,9 +94,9 @@ it("sends one new command at a click on an Acceptance that settled with the effe
       await click("接受");
       await expect.poll(() => transport.commands.length).toBe(2);
       await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toEqual(["接受", "拒绝"]);
-      expect({ commands: transport.commands.length, challenges: transport.state.challenges,
+      expect({ commands: transport.commands.length, keys: transport.keys.length,
         key: transport.commands[1]?.key !== transport.commands[0]?.key, unexpected: transport.unexpected,
-        failures: tab.failures }).toEqual({ commands: 2, challenges: 2, key: true, unexpected: [], failures: [] });
+        failures: tab.failures }).toEqual({ commands: 2, keys: 2, key: true, unexpected: [], failures: [] });
     });
   } finally {
     await test.close();

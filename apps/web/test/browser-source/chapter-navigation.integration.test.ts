@@ -93,13 +93,6 @@ function navigationFetch(scenario: ReturnType<typeof createBrowserScenario>, cha
         }],
       });
     }
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({
-        nonce: "a".repeat(64),
-        expires_at: "2026-08-13T08:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1",
-      });
-    }
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) {
       return jsonResponse({

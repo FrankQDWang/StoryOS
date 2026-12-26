@@ -21,15 +21,13 @@ import { endTakenAway, proposalTakenAway, takenAwayAtClick, type TakenAway } fro
 import { admittedOutcome } from "./assistant-versions.ts";
 import { authorEditHeads, hidesProposal, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
   from "./replaced-answer-candidates.ts";
-import { createChallengeAdmissionWait, type ChallengeAdmissionTimers }
-  from "./challenge-admission-wait.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
-  retryPendingDisplayedAcceptance, retryPendingDisplayedRejection, DecisionWaitCancelled, type DecisionWait, type PageDecisionCall }
+  retryPendingDisplayedAcceptance, retryPendingDisplayedRejection, type DecisionMarks, type PageDecisionCall }
   from "./proposal-decision-flow.ts";
 import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
   settledDisplayedAcceptance, type StoredAcceptance } from "./acceptance-journal.ts";
-import { proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
+import { ACCEPTANCE_REFUSED_SENTENCE, proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
 import { proposalCardControls, type ProposalCardFacts } from "./proposal-card-controls.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
 import { DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
@@ -56,8 +54,8 @@ const NOT_ACCEPTED_SENTENCES = {
 export type { ProposalLocator } from "./proposal-read-cache.ts";
 
 /** The sentences of a click that sent no command (#2541, #2561). */
-/** The sentences of an Acceptance whose error answer proves that it did not apply (`notApplied` of its wait). */
-const NOT_APPLIED_SENTENCES = { challenge: "上次接受请求已被拒绝，候选文字仍保留。",
+/** The sentences of an Acceptance whose error answer proves that it did not apply (`notApplied` of its marks). */
+const NOT_APPLIED_SENTENCES = { refused: ACCEPTANCE_REFUSED_SENTENCE, session_refused: ACCEPTANCE_REFUSED_SENTENCE,
   later_revision: NOT_ACCEPTED_SENTENCES.conflicted } as const;
 const NOT_REJECTED_SENTENCE = "此次拒绝未生效，请检查当前候选文字。";
 const CHANGED_SENTENCE = "候选文字已变化。请检查当前版本。";
@@ -77,7 +75,7 @@ export type SuggestionReadPart = "list" | "proposals";
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  onAccepted: onReopen, onDecisionEnd, sentenceStore, shownWork, decisionCall, onDecisionPhase, decisionCalls = NO_CALLS, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
+  onAccepted: onReopen, onDecisionEnd, sentenceStore, shownWork, decisionCall, onDecisionPhase, decisionCalls = NO_CALLS, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -114,8 +112,6 @@ export function BlockProposalDisplay({
   onDecisionPhase?: ((end: () => void, phase: "released" | "answered") => void) | undefined;
   /** The calls of the page, also of an earlier display. */
   decisionCalls?: readonly PageDecisionCall[] | undefined;
-  /** The timers of the wait of a decision on a 429 of its Command Challenge (#2188). The default is the global timers. */
-  challengeTimers?: ChallengeAdmissionTimers | undefined;
   /** Starts a read of the open suggestions. The returned function receives the Proposals of a complete list. */
   startSuggestionRead?: (() => (proposalIds: readonly string[] | undefined) => void) | undefined;
   /**
@@ -550,35 +546,19 @@ export function BlockProposalDisplay({
     try { await onAccepted(settled, undefined, undefined, limit.signal); } finally { clearTimeout(timer); }
     return !limit.signal.aborted;
   };
-  // The waits of the decision calls of this display on a 429 of the Command Challenge (#2188). Each call opens its own
-  // wait at the click, before each `await`, and closes it at its end. The end of the display cancels each wait. A call
-  // that ends by the cancel sends nothing more and writes nothing. A call whose Challenge request is open can still get
-  // a good answer and send its command.
-  const waits = useRef(new Set<DecisionWait>());
-  const challengeTimersRef = useRef(challengeTimers);
-  challengeTimersRef.current = challengeTimers;
-  const [waitingId, setWaitingId] = useState<string>();
-  // The end of the display also ends the read of a decision, which can have no answer (#2541).
+  // The end of the display ends the read of a decision, which can have no answer (#2541).
+  const displayEnded = useRef(false);
   const endRead = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => {
-    for (const wait of waits.current) wait.admission.cancel();
-    waits.current.clear();
-    endRead.current?.();
+  useEffect(() => {
+    displayEnded.current = false;
+    return () => {
+      displayEnded.current = true;
+      endRead.current?.();
+    };
   }, []);
-  /**
-   * A new wait for one call of a decision of `proposalId`. `close` ends it when the call ends. The flow marks
-   * `wait.cancelled` when the call ended by the cancel of the wait: then the call changes nothing of the page.
-   */
-  const openWait = (proposalId: string, phase: "released" | "answered" = "answered") => {
-    const wait: DecisionWait = { admission: createChallengeAdmissionWait(challengeTimersRef.current), waiting: (on) => {
-      setWaitingId((current) => on ? proposalId : current === proposalId ? undefined : current);
-    }, released: () => { callPhase(proposalId, phase); } };
-    waits.current.add(wait);
-    return { wait, close: () => {
-      waits.current.delete(wait);
-      setWaitingId((current) => current === proposalId ? undefined : current);
-    } };
-  };
+  /** The marks of one call of a decision of `proposalId`. */
+  const marksOf = (proposalId: string, phase: "released" | "answered" = "answered"): DecisionMarks =>
+    ({ released: () => { callPhase(proposalId, phase); } });
 
   useEffect(() => {
     let active = true;
@@ -760,7 +740,7 @@ export function BlockProposalDisplay({
       const settled = await settledDisplayedAcceptance(workspace, locator.proposalId);
       if (settled !== undefined && active) {
         const message = settled.kind === "refused"
-          ? "上次接受请求已被拒绝，候选文字仍保留。"
+          ? ACCEPTANCE_REFUSED_SENTENCE
           : {
             applied: "已接受，正文已更新。",
             invalid: "候选文字的验证已失效，请检查当前结果。",
@@ -1014,7 +994,7 @@ export function BlockProposalDisplay({
       ? [head.slice(proposalId.length + 1)] : [])];
   /** The Proposal and the Chapter Head for the command of a click on `control`, or the sentence of a refused click. */
   const decisionProposal = async (target: DecisionTarget, click: number,
-    shown: AnsweredRead, wait: DecisionWait,
+    shown: AnsweredRead, marks: DecisionMarks,
     control: "eligible" | "rejectEligible" | "withdrawEligible") => {
     await editorProps.writing?.flush();
     const now = editorProps.writing?.snapshot();
@@ -1036,12 +1016,12 @@ export function BlockProposalDisplay({
       });
     const cache = proposalReads.current;
     if (current || cache === undefined) return { proposal: displayed, headRevisionId };
-    const answer = waits.current.has(wait) ? await Promise.race([cache.readForDecision(shown.locator),
-      new Promise<undefined>((resolve) => { endRead.current = () => resolve(undefined); })]) : undefined;
+    const answer = displayEnded.current ? undefined : await Promise.race([cache.readForDecision(shown.locator),
+      new Promise<undefined>((resolve) => { endRead.current = () => resolve(undefined); })]);
     if (answer === undefined) {
       // The display ended before the answer: the decision wrote nothing, and it sends nothing.
-      wait.cancelled = true;
-      throw new DecisionWaitCancelled();
+      marks.cancelled = true;
+      throw new Error("The display of the decision ended");
     }
     const { proposal } = answer.read;
     if (proposal === undefined) return NOT_SENT_SENTENCE;
@@ -1078,17 +1058,18 @@ export function BlockProposalDisplay({
    * call, the page does not: its retry would wait for more answers of a Server that gives none. A page that stays shows
    * the state that the reopen would give (#2562).
    */
-  const reopenAfterFailure = async (wait: DecisionWait) => {
-    const opened = (wait.notApplied !== undefined || wait.limited !== true) && await openAgain(false).catch(() => false);
+  const reopenAfterFailure = async (marks: DecisionMarks) => {
+    const opened = (marks.notApplied !== undefined || marks.limited !== true) && await openAgain(false).catch(() => false);
     if (!opened) editorProps.writing?.decisionUnconfirmed();
   };
   /** The end of an Acceptance call that failed: with no known result, or with an answer that it did not apply. */
-  const acceptanceFailed = async (proposalId: string, click: number, wait: DecisionWait, message: () => string) => {
-    const sentence = wait.notApplied === undefined ? undefined : NOT_APPLIED_SENTENCES[wait.notApplied];
+  const acceptanceFailed = async (proposalId: string, click: number, marks: DecisionMarks, message: () => string) => {
+    const sentence = marks.notApplied === undefined ? undefined : NOT_APPLIED_SENTENCES[marks.notApplied];
     setDecisionMessages((current) => ({ ...current, [proposalId]: sentence ?? message() }));
-    if (sentence !== undefined) notApplied(proposalId, click, sentence);
+    // The status of the candidate says itself that the Server refused the Editor Session.
+    if (sentence !== undefined && marks.notApplied !== "session_refused") notApplied(proposalId, click, sentence);
     setSettlementRefresh((value) => value + 1);
-    await reopenAfterFailure(wait);
+    await reopenAfterFailure(marks);
   };
 
   /** The sentence of an Acceptance call of the card that failed. */
@@ -1126,7 +1107,7 @@ export function BlockProposalDisplay({
       return;
     }
     const click = startDecision(target.proposalId);
-    const opened = openWait(target.proposalId);
+    const marks = marksOf(target.proposalId);
     const operationIds = target.operationIds ?? [target.operationId];
     let token: number | undefined;
     let applied = false;
@@ -1138,7 +1119,7 @@ export function BlockProposalDisplay({
         }
         // The accepted form shows at the click, before the first wait (ADR 0123).
         token = holdAtClick(target.proposalId, revisionsAtClick(target.proposalId, target.revisionId), operationIds);
-        const decided = await decisionProposal(target, click, shown, opened.wait, "eligible");
+        const decided = await decisionProposal(target, click, shown, marks, "eligible");
         if (typeof decided === "string") {
           endHeld(token, target.proposalId);
           notSent(target.proposalId, click, decided);
@@ -1156,7 +1137,7 @@ export function BlockProposalDisplay({
           validationReceiptId: decided.proposal.validation_receipt.kind === "present"
             ? decided.proposal.validation_receipt.validation_receipt_id : "",
           authoritativeRevisionId: decided.headRevisionId,
-          wait: opened.wait,
+          marks,
         });
         if (response.project_scope.owner_user_id !== scope.owner_user_id
           || response.project_scope.project_id !== scope.project_id
@@ -1205,14 +1186,13 @@ export function BlockProposalDisplay({
         }
         if (reopens) readAgain();
       } catch (error) {
-        // The call ended by the cancel of its wait: the display is gone, and nothing of the page changes (#2188 rule 4).
-        if (opened.wait.cancelled === true) return;
+        // The display is gone, and nothing of the page changes (#2188 rule 4).
+        if (marks.cancelled === true) return;
         if (!applied) endHeld(token, target.proposalId);
-        await acceptanceFailed(target.proposalId, click, opened.wait, () => acceptanceFailure(error));
+        await acceptanceFailed(target.proposalId, click, marks, () => acceptanceFailure(error));
       } finally {
         if (!applied) endPresses();
-        opened.close();
-        if (opened.wait.cancelled !== true) finishDecision(applied);
+        if (marks.cancelled !== true) finishDecision(applied);
         else endCall();
       }
     })();
@@ -1256,7 +1236,7 @@ export function BlockProposalDisplay({
     const workspace = editorProps.persistWorkspace;
     if (busy() || workspace === undefined) return;
     const click = startDecision(proposalId);
-    const opened = openWait(proposalId);
+    const marks = marksOf(proposalId);
     // The retry shows the accepted form at the click when the page has each Operation of the stored command (ADR 0123).
     const stored = storedAcceptances[proposalId];
     const retried = projections.filter((item) => item.proposalId === proposalId && item.retryPending === true);
@@ -1271,7 +1251,7 @@ export function BlockProposalDisplay({
           cryptoImpl: editorProps.cryptoImpl,
           workspace,
           proposalId,
-          wait: opened.wait,
+          marks,
         });
         if (response.project_scope.owner_user_id !== scope.owner_user_id
           || response.project_scope.project_id !== scope.project_id
@@ -1304,15 +1284,12 @@ export function BlockProposalDisplay({
         }
         setSettlementRefresh((value) => value + 1);
       } catch (error) {
-        if (opened.wait.cancelled === true) return;
         if (!applied) endHeld(token, proposalId);
-        await acceptanceFailed(proposalId, click, opened.wait, () => place === "card" ? acceptanceFailure(error)
+        await acceptanceFailed(proposalId, click, marks, () => place === "card" ? acceptanceFailure(error)
           : "接受结果暂不可确认。请重试同一操作。");
       } finally {
         if (!applied) endPresses();
-        opened.close();
-        if (opened.wait.cancelled !== true) finishDecision(applied);
-        else endCall();
+        finishDecision(applied);
       }
     })();
   };
@@ -1370,7 +1347,7 @@ export function BlockProposalDisplay({
     }
     const atClick = shownCards.current;
     const click = startDecision(target.proposalId);
-    const opened = openWait(target.proposalId);
+    const marks = marksOf(target.proposalId);
     let resolved = false;
     void (async () => {
       try {
@@ -1380,7 +1357,7 @@ export function BlockProposalDisplay({
         }
         takeAway({ proposalId: target.proposalId, revisionIds: revisionsAtClick(target.proposalId, target.revisionId),
           operationIds: target.operationIds ?? [target.operationId] });
-        const decided = await decisionProposal(target, click, shown, opened.wait, "rejectEligible");
+        const decided = await decisionProposal(target, click, shown, marks, "rejectEligible");
         if (typeof decided === "string") {
           endTakeAway(target.proposalId, false);
           notSent(target.proposalId, click, decided);
@@ -1390,7 +1367,7 @@ export function BlockProposalDisplay({
           baseUrl: editorProps.baseUrl, fetchImpl: editorProps.fetchImpl, cryptoImpl: editorProps.cryptoImpl,
           workspace, proposalId: target.proposalId, operationId: target.operationId, operationIds: target.operationIds,
           proposalRevisionId: decided.proposal.revision_id, targetRevisionId: decided.headRevisionId,
-          wait: opened.wait });
+          marks });
         if (response.project_scope.owner_user_id !== scope.owner_user_id
           || response.project_scope.project_id !== scope.project_id
           || response.receipt.proposal_id !== target.proposalId
@@ -1409,20 +1386,19 @@ export function BlockProposalDisplay({
         if (!resolved) keepSentence(target.proposalId, message);
         await showRejection(response, atClick);
       } catch (error) {
-        if (opened.wait.cancelled === true) return;
+        if (marks.cancelled === true) return;
         endTakeAway(target.proposalId, false);
         setDecisionMessages((current) => ({ ...current,
           [target.proposalId]: historicalAcknowledgementUnavailable(error)
             ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
             : error instanceof Error && error.message.startsWith("请先")
               ? error.message : "拒绝结果暂不可确认。请刷新检查，或重试同一操作。" }));
-        if (opened.wait.notApplied !== undefined) notApplied(target.proposalId, click, NOT_REJECTED_SENTENCE);
+        if (marks.notApplied !== undefined) notApplied(target.proposalId, click, NOT_REJECTED_SENTENCE);
         setSettlementRefresh((value) => value + 1);
-        await reopenAfterFailure(opened.wait);
+        await reopenAfterFailure(marks);
       } finally {
         if (!resolved) endPresses();
-        opened.close();
-        if (opened.wait.cancelled !== true) finishDecision(resolved);
+        if (marks.cancelled !== true) finishDecision(resolved);
         else endCall();
       }
     })();
@@ -1433,13 +1409,13 @@ export function BlockProposalDisplay({
     if (busy() || workspace === undefined) return;
     const atClick = shownCards.current;
     const click = startDecision(proposalId);
-    const opened = openWait(proposalId);
+    const marks = marksOf(proposalId);
     let resolved = false;
     void (async () => {
       try {
         const response = await retryPendingDisplayedRejection({
           baseUrl: editorProps.baseUrl, fetchImpl: editorProps.fetchImpl,
-          cryptoImpl: editorProps.cryptoImpl, workspace, proposalId, wait: opened.wait,
+          cryptoImpl: editorProps.cryptoImpl, workspace, proposalId, marks,
         });
         if (response.project_scope.owner_user_id !== scope.owner_user_id
           || response.project_scope.project_id !== scope.project_id
@@ -1454,16 +1430,13 @@ export function BlockProposalDisplay({
         if (!resolved) keepSentence(proposalId, message);
         await showRejection(response, atClick);
       } catch {
-        if (opened.wait.cancelled === true) return;
         setDecisionMessages((current) => ({ ...current,
           [proposalId]: "拒绝结果暂不可确认。请重试同一操作。" }));
-        if (opened.wait.notApplied !== undefined) notApplied(proposalId, click, NOT_REJECTED_SENTENCE);
+        if (marks.notApplied !== undefined) notApplied(proposalId, click, NOT_REJECTED_SENTENCE);
         setSettlementRefresh((value) => value + 1);
       } finally {
         if (!resolved) endPresses();
-        opened.close();
-        if (opened.wait.cancelled !== true) finishDecision(resolved);
-        else endCall();
+        finishDecision(resolved);
       }
     })();
   };
@@ -1496,18 +1469,13 @@ export function BlockProposalDisplay({
     // A withdrawal opens the Project with each check of the first open, as before #1875.
     onAccepted: () => onAccepted(false),
   };
-  /** The control of one Withdrawal call, with its own wait. */
-  const withdrawCall = (proposalId: string) => {
-    const opened = openWait(proposalId, "released");
-    return { ...withdrawControl, wait: opened.wait, closeWait: opened.close,
-      markIdle: () => { opened.close(); finishDecision(); },
-      endAfterCancel: endCall };
-  };
+  /** The control of one Withdrawal call, with its own marks. */
+  const withdrawCall = (proposalId: string) =>
+    ({ ...withdrawControl, marks: marksOf(proposalId, "released"), endAfterCancel: endCall });
   const withdrawDisplayed = (target: DecisionTarget) => {
     const shown = shownRead(target.proposalId);
     const projection = projections.find((item) => item.proposalId === target.proposalId
       && item.operationId === target.operationId);
-    // A click during a decision opens no wait: nothing would close that wait.
     if (busy()) return;
     const pending = pendingWithdrawals.includes(target.proposalId);
     const eligible = projection?.withdrawEligible === true && !changedSincePress(target);
@@ -1519,7 +1487,7 @@ export function BlockProposalDisplay({
     dispatchDisplayedWithdraw({
       ...call, target, pending,
       // The checks of the call refuse a target that the page does not show.
-      decisionProposal: () => decisionProposal(target, lastClicks.current.get(target.proposalId) ?? 0, shown!, call.wait,
+      decisionProposal: () => decisionProposal(target, lastClicks.current.get(target.proposalId) ?? 0, shown!, call.marks,
         "withdrawEligible"),
       takeAway: (proposalId) => takeAway({ proposalId,
         revisionIds: revisionsAtClick(proposalId, target.revisionId), operationIds: "*" }),
@@ -1629,7 +1597,6 @@ export function BlockProposalDisplay({
           acceptanceChecked={acceptanceChecked}
           // A retry of a change that a 重新生成 hides waits for the read of its outcome (#2425).
           retryDisabled={accepting !== undefined || replacedIds.includes(locator.proposalId)}
-          waiting={waitingId === locator.proposalId}
           onRetryPending={() => retryPending(locator.proposalId, "status line")}
           onRetryRejection={() => retryRejection(locator.proposalId)}
           onRetryWithdraw={() => retryWithdraw(locator.proposalId)} />
@@ -1643,7 +1610,7 @@ export function BlockProposalDisplay({
             sessionBlocked={false} pendingRejection={false} pendingWithdraw={noResult(pendingWithdrawals, proposalId)}
             pendingAcceptance={false} away={false} accepted={false} decisionMessage={undefined}
             acceptanceRefusal={undefined} refusedClick={undefined} acceptanceChecked
-            retryDisabled={accepting !== undefined} waiting={waitingId === proposalId} onRetryPending={() => {}}
+            retryDisabled={accepting !== undefined} onRetryPending={() => {}}
             onRetryRejection={() => {}} onRetryWithdraw={() => retryWithdraw(proposalId)} />))}
       {reloadIds.filter((proposalId) => !reads.some(({ locator }) => locator.proposalId === proposalId))
         .map((proposalId) => (

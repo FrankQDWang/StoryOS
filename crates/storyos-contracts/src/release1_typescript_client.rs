@@ -112,22 +112,15 @@ pub(super) fn client_source(registered: &RegisteredOperation) -> String {
     }
     let mut headers = "";
     if shape.kind == OperationKind::Command {
-        if shape.optional_anti_forgery {
-            source.push_str(&format!(
-                concat!(
-                    "  if (typeof idempotencyKey !== \"string\") throw new TypeError(\"{id} requires an idempotency key\");\n",
-                    "  const commandHeaders = {{ \"idempotency-key\": idempotencyKey }};\n",
-                    "  if (typeof antiForgery === \"string\") commandHeaders[\"x-storyos-anti-forgery\"] = antiForgery;\n",
-                ),
-                id = id,
-            ));
-            headers = ", commandHeaders";
-        } else {
-            source.push_str(&format!(
-                "  if (typeof idempotencyKey !== \"string\" || typeof antiForgery !== \"string\") throw new TypeError(\"{id} requires security bindings\");\n"
-            ));
-            headers = ", commandHeaders: { \"idempotency-key\": idempotencyKey, \"x-storyos-anti-forgery\": antiForgery }";
-        }
+        source.push_str(&format!(
+            concat!(
+                "  if (typeof idempotencyKey !== \"string\") throw new TypeError(\"{id} requires an idempotency key\");\n",
+                "  const commandHeaders = {{ \"idempotency-key\": idempotencyKey }};\n",
+                "  if (typeof antiForgery === \"string\") commandHeaders[\"x-storyos-anti-forgery\"] = antiForgery;\n",
+            ),
+            id = id,
+        ));
+        headers = ", commandHeaders";
     }
     if let Some((name, wire)) = &shape.query_parameter {
         source.push_str(&format!(
@@ -174,11 +167,7 @@ pub(super) fn declaration_source(registered: &RegisteredOperation) -> String {
     }
     if shape.kind == OperationKind::Command {
         fields.push("idempotencyKey: string".to_owned());
-        fields.push(if shape.optional_anti_forgery {
-            "antiForgery?: string".to_owned()
-        } else {
-            "antiForgery: string".to_owned()
-        });
+        fields.push("antiForgery?: string".to_owned());
     }
     if let Some((name, _)) = &shape.query_parameter {
         fields.push(format!("{name}?: string | null"));
@@ -218,7 +207,6 @@ struct Shape {
     has_body: bool,
     /// The canonical JavaScript value of the request digest of a command.
     digest: Option<String>,
-    optional_anti_forgery: bool,
     /// The TypeScript name and the wire name of the optional query parameter.
     query_parameter: Option<(String, &'static str)>,
     /// A watch gives each event to `onAnswer` and settles when the response ends.
@@ -257,7 +245,6 @@ impl Shape {
                 OperationKind::Stream | OperationKind::Watch(_) => false,
             },
             digest: (kind == OperationKind::Command).then(|| "canonicalJson(request)".to_owned()),
-            optional_anti_forgery: false,
             query_parameter: None,
             watch: matches!(kind, OperationKind::Watch(_)),
         };
@@ -274,7 +261,6 @@ impl Shape {
                     .collect::<Vec<_>>();
                 shape.digest = Some(format!("{{ {} }}", fields.join(", ")));
             }
-            ClientOverride::OptionalAntiForgery => shape.optional_anti_forgery = true,
             ClientOverride::OptionalQueryParameter(wire) => {
                 shape.query_parameter = Some((camel_case(wire), wire));
             }

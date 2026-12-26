@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
@@ -150,7 +149,6 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
         ? jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUNNING.runId, conversation_id: B,
           status: "claimed", results: [], decision: { kind: "absent" } })
         : runRead({ ...RUNNING, decision: STORED_PROSE.decision }),
-      "POST /anti-forgery-challenges": () => jsonResponse(challengeFixture),
       [`POST /agent-runs/${RUNNING.runId}/cancel`]: () => jsonResponse({ ...cancelFixture, project_scope: scope,
         receipt: { ...cancelFixture.receipt, project_scope: scope }, effect: { ...cancelFixture.effect, run_id: RUNNING.runId } }),
       [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),
@@ -544,7 +542,6 @@ const OTHER_CONVERSATION = () => jsonResponse({ ...agentRunFixture, project_scop
 // A send after the failure: the fake answers the steps of a send up to the AgentRun command, which it holds.
 const SEND = { "GET /manuscript/tree": () => jsonResponse({ ...treeFixture, project_scope: scope,
   snapshot: { ...treeFixture.snapshot, project_scope: scope } }),
-"POST /anti-forgery-challenges": () => jsonResponse(challengeFixture),
 "POST /agent-runs": () => jsonResponse({ code: "not_reached" }, 500) };
 
 it.each([

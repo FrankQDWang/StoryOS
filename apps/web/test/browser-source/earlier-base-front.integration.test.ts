@@ -41,7 +41,6 @@ const PROJECT_READ = `GET /api/v1/projects/${PROJECT}`;
 const LIST_READ = "GET /api/v1/projects";
 const CHAPTER_B_READ = `GET /api/v1/projects/${PROJECT}/chapters/${CHAPTER_B}`;
 const CREATION = `POST /api/v1/projects/${PROJECT}/editor-sessions`;
-const CHALLENGE = `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`;
 const OUTCOME = `GET /api/v1/projects/${PROJECT}/manuscript/author-edit-outcomes/`;
 const SWITCH = `PUT /api/v1/projects/${PROJECT}/current-chapter`;
 const SESSION_READ = `GET /api/v1/projects/${PROJECT}/editor-sessions/${SESSION}`;
@@ -204,10 +203,6 @@ function fakeServer(applies?: Revision | Revision[]) {
       const { head, position } = atRequest ?? world;
       return jsonResponse({ ...scenario.chapter, project_activity_position: String(position),
         chapter: { ...scenario.chapter.chapter, current_revision: head } });
-    }
-    if (route === CHALLENGE) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: scenario.profile.limit_profile_revision });
     }
     if (route === CREATION) {
       creations += 1;
@@ -1149,8 +1144,8 @@ it("opens the Chapter of a group with an unknown result at the base of its Sessi
 });
 
 // #1972: the capsule of a group that went out is not available, so no outcome Query can go out. The contract then
-// blocks a fresh Command Challenge and a replay, so the save after the load sends no command for the group.
-it("sends no Command Challenge and no Author Edit after a load for a group that went out with no available capsule",
+// blocks a new command and a replay, so the save after the load sends no command for the group.
+it("sends no Author Edit after a load for a group that went out with no available capsule",
   async () => {
     const server = fakeServer();
     await closeDuringSaveAndSetB(server, "edit");
@@ -1170,7 +1165,7 @@ it("sends no Command Challenge and no Author Edit after a load for a group that 
       fire();
       expect(due()).toBe(0);
       // A save attempt that leaves the group saving ends when it sets the timer of the next attempt. Before the fix,
-      // the attempt sent a Challenge and the Author Edit again.
+      // the attempt sent the Author Edit again.
       await expect.poll(() => due()).toBe(1);
     });
     expect({ commands: commandsAfter(server, before), queries: server.requests.slice(before)
@@ -1193,11 +1188,11 @@ it("sets its Chapter current again at a load and puts the text of a group with n
       save: "saving", failure: "", stored: NEW_SESSION });
   });
   const requests = server.requests.slice(before);
-  expect(requests.indexOf(query) < requests.indexOf(CHALLENGE) && requests.indexOf(CHALLENGE) < requests.indexOf(SWITCH))
+  expect(requests.indexOf(query) < requests.indexOf(SWITCH))
     .toBe(true);
   expect({ requests: [...requests].sort(), edits: count(server, AUTHOR_EDIT), switches: server.switches,
     unexpected: server.unexpected }).toEqual({
-    requests: [...LOAD_READS, query, CHAPTER_B_READ, CHAPTER_READ, CHALLENGE, SWITCH, PROJECT_READ, CHALLENGE, CREATION,
+    requests: [...LOAD_READS, query, CHAPTER_B_READ, CHAPTER_READ, SWITCH, PROJECT_READ, CREATION,
       "GET /api/v1/projects", `${CHAPTER_READ}/open-proposals`].sort(),
     edits: 1, switches: [{ chapter_id: CHAPTER, expected_current_chapter_id: CHAPTER_B,
       expected_target_revision_id: REVISION, editor_session_id: SESSION }], unexpected: [] });
@@ -1230,7 +1225,7 @@ it("settles an applied group with a lost response at a load and opens the Chapte
     expect({ requests: [...requests].sort(), edits: count(server, AUTHOR_EDIT), switches: server.switches,
       unexpected: server.unexpected }).toEqual({
       // The settlement reads the Editor Session of the group again for its base.
-      requests: [...LOAD_READS, `${PROJECT_READ}/editor-sessions/${SESSION}`, query, CHAPTER_B_READ, CHALLENGE,
+      requests: [...LOAD_READS, `${PROJECT_READ}/editor-sessions/${SESSION}`, query, CHAPTER_B_READ,
         CREATION, `${CHAPTER_B_READ}/open-proposals`].sort(),
       edits: 1, switches: [], unexpected: [] });
   });
@@ -1344,8 +1339,7 @@ it.each([["a reload of that tab", true], ["a new tab", false]] as const)(
   });
 
 // Rows 2 and 7 of #2261: the group of the closed tab went out with no answer. The take-over asks its outcome before
-// each command, as a reload of that tab does (#1972), and sends no command for the group. The one Challenge is the
-// Challenge that a new tab asks for with its Chapter read (#1899).
+// each command, as a reload of that tab does (#1972), and sends no command for the group.
 it.each([["has an unknown result", "still_unknown", "saving"], ["has no Admission", "rejected", "saving"]] as
   const)("takes over a closed tab whose group %s, and asks its outcome first", async (_name, outcome, save) => {
   const goesAgain = outcome === "rejected";
@@ -1361,7 +1355,7 @@ it.each([["has an unknown result", "still_unknown", "saving"], ["has no Admissio
   });
   expect({ queries: server.requests.slice(before).filter((request) => request.startsWith(OUTCOME)),
     commands: commandsAfter(server, before), unexpected: server.unexpected }).toEqual({
-    queries: [`${OUTCOME}${server.keys[0]}`], commands: goesAgain ? [CHALLENGE, CREATION] : [CHALLENGE], unexpected: [] });
+    queries: [`${OUTCOME}${server.keys[0]}`], commands: goesAgain ? [CREATION] : [], unexpected: [] });
 });
 
 /** The text of a closed tab of Chapter A that types "无人" and closes. */
@@ -1488,9 +1482,9 @@ it("opens the empty Project when a take-over does not open and the Project has n
 // the other tab set, as before. Its text goes to local recovery, and a new Session goes on (#2606, ADR 0158).
 it.each([
   ["a change of ownership", { conflict: "ownership_changed" }, { editable: true, save: "saved", stored: NEW_SESSION },
-    ["雨夜。\n渡口。无人"], [CHALLENGE, CREATION, ACTIVITY_READ]],
+    ["雨夜。\n渡口。无人"], [CREATION, ACTIVITY_READ]],
   ["a refused effect", { refusal: "target_mismatch" }, { editable: true, save: "saved", stored: NEW_SESSION },
-    ["雨夜。\n渡口。无人"], [CHALLENGE, CREATION, ACTIVITY_READ]],
+    ["雨夜。\n渡口。无人"], [CREATION, ACTIVITY_READ]],
 ] as const)("opens the Chapter that another tab set current at a load when the group of the tab has %s",
   async (_, hooks, opened, kept, creates) => {
     const server = fakeServer();
@@ -1570,7 +1564,7 @@ it("puts the text of a group with no Admission on the later Revision when anothe
   // The closed group does not go again.
   expect({ commands: commandsAfter(server, before), queries: server.requests.slice(before).filter((request) => request.startsWith(OUTCOME)),
     edits: count(server, AUTHOR_EDIT), switches: server.switches.length, unexpected: server.unexpected })
-    .toEqual({ commands: [CHALLENGE, SWITCH, CHALLENGE, CREATION], queries: [`${OUTCOME}${server.keys[0]}`], edits: 1, switches: 1, unexpected: [] });
+    .toEqual({ commands: [SWITCH, CREATION], queries: [`${OUTCOME}${server.keys[0]}`], edits: 1, switches: 1, unexpected: [] });
 });
 
 it.each([

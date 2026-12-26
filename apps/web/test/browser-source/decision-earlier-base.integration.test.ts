@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { page as browserPage, userEvent } from "vitest/browser";
 
 import { releaseEditorSession } from "../../src/editor-session-lock.ts";
+import { requestResult } from "../../src/indexed-db-request.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import type { AcceptProposalRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { CHAPTER_B, P, SWITCH } from "./chapter-arrival-harness.ts";
@@ -141,6 +142,24 @@ it.each(["accept", "reject"] as const)("gives the sentence of %s on a later text
   await expect.poll(() => opened(workspace)).toEqual(after(control, false));
 });
 
+// The Server reads the key before the Editor Session, so the refusal also tells that the send with no answer did not apply.
+it("ends an Acceptance whose first answer is lost and whose second send gets a refused Editor Session", async () => {
+  let sent = 0;
+  const workspace = await open(ONE, (server) => {
+    server.sessionBases = true;
+    reroute(server, ROUTES.accept, () => {
+      sent += 1;
+      return sent === 1 ? lostAnswer() : jsonResponse({ schema_id: "storyos.problem.v1",
+        code: "acceptance_session_ineligible", message: "This Acceptance session is no longer eligible." }, 409);
+    });
+  });
+  await click("[data-proposal-accept]");
+  await expect.poll(sentences).toEqual(["上次接受因编辑会话失效而被拒绝，候选文字仍保留。请恢复写作会话后再明确接受。系统不会自动提交。"]);
+  await expect.poll(() => page(workspace)).toEqual(READY);
+  expect({ sent, retry: buttons(RETRY.accept, "status line").length, cards: cards(), body: workspace.shown().body })
+    .toEqual({ sent: 2, retry: 0, cards: [FIRST_PART.operation_id], body: "Base\nSecond\nThird" });
+});
+
 it.each(CONTROLS)("shows the retry of %s in a new tab after the author closed the tab", async (control) => {
   const { workspace, find } = await lost(control, false);
   elsewhere(workspace);
@@ -180,8 +199,8 @@ it.each([["one part", ONE], ["one of two parts", TWO]] as const)("opens again at
   await expect.poll(() => [workspace.shown().body, page(workspace)]).toEqual(["First new.\nSecond\nThird", READY]);
 });
 
-// The Server refused the Challenge of the first Acceptance and recorded the refusal, so the load settles the decision
-// with no retry.
+// A Server before ADR 0165 refused the first Acceptance and recorded the refusal, so the load settles the decision with no
+// retry.
 it("opens the later text when the load finds the recorded refusal of the Acceptance", async () => {
   const { workspace, body } = await lost("accept", false);
   elsewhere(workspace);
@@ -204,30 +223,59 @@ it("opens the later text when the load finds the recorded refusal of the Accepta
     page(workspace)]).toEqual(["Chapter A", "Base\nSecond\nThird elsewhere", [FIRST_PART.operation_id], 0, READY]);
 });
 
-it.each(CONTROLS)("ends %s whose Challenge ended, and the page takes input", async (control) => {
+// Issue 2669: an earlier page stored the values of a Command Challenge with the decision and with its exact request.
+it.each(CONTROLS)("sends %s that an earlier page left with the values of its Challenge again, with its key", async (control) => {
+  const { workspace, find } = await lost(control, false);
+  const { server } = workspace;
+  const keys: string[] = [];
+  reroute(server, ROUTES[control], (before, init) => { keys.push(keyOf(init)); return before(init); });
+  const { database } = workspace.workspace();
+  const transaction = database.transaction(["metadata", "transport_capsules"], "readwrite");
+  const old = { nonce: "a".repeat(64), expires: "2026-09-12T00:00:00.000Z" };
+  const metadata = transaction.objectStore("metadata");
+  const capsules = transaction.objectStore("transport_capsules");
+  type Row = Record<string, unknown>;
+  const decisions = (await requestResult(metadata.getAll()) as Row[]).filter((row) => /^(acceptance|rejection|withdraw):/.test(String(row.key)));
+  for (const row of decisions) {
+    metadata.put({ ...row, nonce: old.nonce, ...control === "withdraw" ? {} : { challengeExpiresAt: old.expires } });
+  }
+  for (const row of await requestResult(capsules.getAll()) as Row[]) {
+    capsules.put({ ...row, challenge_expires_at: old.expires, exact_client_controlled_headers: {
+      ...row.exact_client_controlled_headers as Row, "X-StoryOS-Anti-Forgery": old.nonce } });
+  }
+  await new Promise((resolve, reject) => { transaction.oncomplete = resolve; transaction.onabort = reject; });
+  find();
+  await workspace.reload();
+  await expect.poll(() => waits(workspace, control)).toEqual(waiting(control));
+  await retry(control);
+  await expect.poll(() => [cards(), page(workspace)]).toEqual([[], READY]);
+  const [decision] = decisions;
+  expect({ decisions: decisions.length, keys, unexpected: server.unexpected }).toEqual({ decisions: 1,
+    keys: [decision!.idempotencyKey ?? decision!.idempotency_key], unexpected: [] });
+});
+
+it.each(CONTROLS)("ends %s that the Server refuses with no effect, and the page takes input", async (control) => {
   const { workspace, find } = await lost(control, false);
   elsewhere(workspace);
   find();
   await workspace.reload();
   await expect.poll(() => waits(workspace, control)).toEqual(waiting(control));
-  let refuses = true;
   const keys: string[] = [];
+  // The Server gives a repeat of the refused key the same answer.
   reroute(workspace.server, ROUTES[control], (before, init) => {
     keys.push(keyOf(init));
-    if (!refuses) return before(init);
-    refuses = false;
+    if (keys.at(-1) !== keys[0]) return before(init);
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid", message: "No." }, 422);
   });
   await retry(control);
-  if (control === "withdraw") {
-    // A Withdrawal keeps its record, with a new key, so the author sends it again.
-    await expect.poll(() => keys.length).toBe(1);
-    await expect.poll(() => waits(workspace, control)).toEqual(waiting(control));
-    await retry(control);
-    await expect.poll(() => new Set(keys).size).toBe(2);
-  }
-  await expect.poll(() => [workspace.shown().body, page(workspace), cards()])
-    .toEqual(["Base\nSecond\nThird elsewhere", READY, [FIRST_PART.operation_id]]);
+  await expect.poll(() => [workspace.shown().body, page(workspace), cards(), sentences()])
+    .toEqual(["Base\nSecond\nThird elsewhere", READY, [FIRST_PART.operation_id], [{
+      accept: "上次接受请求已被拒绝，候选文字仍保留。", reject: "此次拒绝未生效，请检查当前候选文字。",
+      withdraw: `${CONFLICT}撤回未生效，请检查当前候选文字。` }[control]]]);
+  // The next click is a new command.
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => [cards(), page(workspace)]).toEqual([[], READY]);
+  expect([keys.length, new Set(keys).size]).toEqual([2, 2]);
 });
 
 it.each([false, true])("keeps the text beside an open Withdrawal, and the retry saves it: applied %s", async (received) => {

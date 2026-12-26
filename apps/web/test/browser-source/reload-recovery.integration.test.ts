@@ -89,13 +89,6 @@ it("recovers ApplyAuthorEdit from a persisted capsule after reload, with a secon
     const path = parsed.pathname;
     counts.paths.push(path);
     expect(path).not.toMatch(/draft/i);
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({
-        nonce: NONCE,
-        expires_at: EXPIRES,
-        limit_profile_revision: "storyos.foundation.absolute.v1",
-      });
-    }
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) return jsonResponse(canonicalSession);
     if (path.endsWith("/manuscript/author-edits")) {

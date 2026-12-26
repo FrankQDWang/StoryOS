@@ -521,7 +521,6 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     let rejectionPosts = 0;
     let rejectionRequest: string | undefined;
     let rejectionKey: string | undefined;
-    let rejectionNonce: string | undefined;
     let rejectionResult: RejectProposalOperationsResponse | undefined;
     await page.route((url) => url.pathname.endsWith(`/proposals/${secondProposalId}/rejections`),
       async (route) => {
@@ -531,11 +530,9 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
         if (rejectionPosts === 1) {
           rejectionRequest = request.postData() ?? undefined;
           rejectionKey = headers["idempotency-key"];
-          rejectionNonce = headers["x-storyos-anti-forgery"];
         } else {
           assert.equal(request.postData(), rejectionRequest);
           assert.equal(headers["idempotency-key"], rejectionKey);
-          assert.equal(headers["x-storyos-anti-forgery"], rejectionNonce);
         }
         const response = await route.fetch();
         assert.equal(response.status(), 200);
@@ -587,7 +584,6 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     let acceptancePosts = 0;
     let firstAcceptanceRequest: string | undefined;
     let firstAcceptanceKey: string | undefined;
-    let firstAcceptanceNonce: string | undefined;
     let appliedAcknowledgement: Record<string, unknown> | undefined;
     await page.route((url) => url.pathname.endsWith(`/proposals/${firstProposalId}/acceptances`),
       async (route) => {
@@ -597,11 +593,9 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
         if (acceptancePosts === 1) {
           firstAcceptanceRequest = request.postData() ?? undefined;
           firstAcceptanceKey = headers["idempotency-key"];
-          firstAcceptanceNonce = headers["x-storyos-anti-forgery"];
         } else {
           assert.equal(request.postData(), firstAcceptanceRequest);
           assert.equal(headers["idempotency-key"], firstAcceptanceKey);
-          assert.equal(headers["x-storyos-anti-forgery"], firstAcceptanceNonce);
         }
         if (acceptancePosts <= 2) {
           await route.abort("failed");

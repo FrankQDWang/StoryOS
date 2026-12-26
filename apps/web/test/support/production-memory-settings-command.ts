@@ -144,7 +144,7 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     await chapterOrigin.click();
     await expect(page.locator(".editor-panel h2")).toHaveText("Chapter B");
     // The Chapter opens with no page load, so the journey waits for the end of its switch (ADR 0105).
-    await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"][data-chapter-switch-waiting=""]'
+    await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]'
       + '[data-arrival-no-open-suggestion=""]').waitFor();
     assert.equal(new URL(page.url()).search, "");
     const opened = await getProject({ baseUrl: server.baseUrl, projectId: setup.projectId, fetchImpl: setup.fetchImpl });
