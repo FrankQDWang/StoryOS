@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { CHAPTER_B, P, UNDO, VOLUME, openProposals } from "./chapter-arrival-harness.ts";
-import { ONE, RECOVERY, ROUTES, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
-import { NEW, OLD, PART, READY, WAITING, body, buttons, count, end, heldUndo, redo, serverText, start, undo }
+import { NEW, OLD, PART, READY, WAITING, body, buttons, count, end, fromRun, heldUndo, redo, serverText, start, undo }
   from "./undo-decision-page.ts";
 
 // ADR 0152: a press of ⌘Z during an open step of the page waits for the end of that step, and 正在撤销… shows.
@@ -128,7 +129,8 @@ it("does no press after a command of the tree that the Server refused", async ()
   await rests(workspace, { text: `${OLD}x` });
 });
 
-// Until the page can send a later command or a later letter after the undo, the press ends with a sentence.
+const sentences = () => [...document.querySelectorAll('[role="alert"]')].filter((item) => item.textContent === UNCHANGED);
+// Part 3 of #2659 removes these two ends: the page cannot yet send a later command or a later letter after the undo.
 it.each<[string, () => Promise<unknown>, object]>([
   ["a letter", async () => { await end(1); await userEvent.keyboard("q"); }, { text: `Base\nSecondq\nThirdx`, tree: RENAMED }],
   ["a new Volume", createVolume, { text: `${OLD}x`, tree: [...RENAMED, "New"] }],
@@ -137,9 +139,29 @@ it.each<[string, () => Promise<unknown>, object]>([
   await undo();
   expect(workspace.footer()).toBe(UNDOING);
   await act();
-  await expect.poll(() => [workspace.footer(), workspace.shown().alert]).toEqual(["", UNCHANGED]);
+  await expect.poll(() => [workspace.footer(), sentences().length]).toEqual(["", 1]);
   workspace.server.release(RENAME_B);
+  await treeRests();
   await rests(workspace, { ...expected, alert: UNCHANGED });
+  // The press that the page ended does not run after all.
+  for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+  await rests(workspace, { ...expected, alert: UNCHANGED });
+  expect(sentences()).toHaveLength(1);
+});
+
+const mark = (text: string, from: number) => applyImeComposition({ text, replacementStart: from, replacementEnd: from,
+  selectionStart: text.length, selectionEnd: text.length });
+it("keeps the text of a composition that starts while a press waits, and ends the press with the sentence", async () => {
+  const workspace = await heldRename();
+  await undo();
+  await end(0);
+  await mark("ni", 4);
+  await expect.poll(() => [workspace.footer(), sentences().length]).toEqual(["", 1]);
+  workspace.server.release(RENAME_B);
+  await treeRests();
+  expect(body(workspace)).toBe("Baseni\nSecond\nThirdx");
+  await applyTrustedInput({ operation: "insert_text", text: "你" });
+  await rests(workspace, { text: "Base你\nSecond\nThirdx", tree: RENAMED, alert: UNCHANGED });
 });
 
 it.each([["接受", "accept", ONE], ["拒绝", "reject", ONE], ["撤回", "withdraw", { ...ONE, ...RECOVERY }]] as const)(
@@ -206,6 +228,25 @@ it("does a press while the page opens a later text of another tab", async () => 
   await rests(workspace, { text: `${OLD}~` });
 });
 
+it("does a press during the first checks of a Chapter that opened", async () => {
+  // The page knows the Proposal from its Run, so the editor waits for its read.
+  const workspace = await start(ONE, fromRun);
+  await letter(workspace, 2, "x");
+  const opens = async (chapterId: string, title: string, editable: boolean) => {
+    await userEvent.click(workspace.button(chapterId));
+    await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])
+      .toEqual([title, false, editable]);
+  };
+  await opens(CHAPTER_B, "Chapter B", true);
+  workspace.server.hold(PROPOSAL_READ);
+  await opens(CHAPTER, "Chapter A", false);
+  await undo();
+  expect([body(workspace), workspace.footer()]).toEqual([`${OLD}x`, UNDOING]);
+  workspace.server.release(PROPOSAL_READ);
+  await expect.poll(() => body(workspace)).toBe(OLD);
+  await rests(workspace, {});
+});
+
 /** The latest action is a 拒绝 from before the load, so the page cannot show its undo. */
 const beforeLoad = async () => {
   const workspace = await start();
@@ -228,6 +269,15 @@ it("takes no letter from ⌘Z of an old change until the change is back, and the
   await expect.poll(() => [cards(), workspace.shown().editable, workspace.footer()]).toEqual([PART, true, ""]);
   await userEvent.keyboard("q");
   await rests(workspace, { text: `${OLD}q`, undos: 1 });
+});
+
+it("leaves ⌘Z to the input method in an open composition, also when an old change is next", async () => {
+  const workspace = await beforeLoad();
+  await mark("ni", 5);
+  await undo();
+  expect([body(workspace), workspace.shown().editable, workspace.footer()]).toEqual([`${OLD}ni`, true, ""]);
+  await applyTrustedInput({ operation: "insert_text", text: "你" });
+  await rests(workspace, { text: `${OLD}你` });
 });
 
 it("takes input again after an undo of an old change that changed nothing", async () => {

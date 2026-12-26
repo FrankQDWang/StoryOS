@@ -503,6 +503,8 @@ export function ManuscriptEditor({
     const held = heldPresses();
     // The input of a step renders the editor at once, and the effect of that render must not start the next press in it.
     if (editor === null || held === undefined || doingRef.current) return;
+    // The editor takes no key during a composition, and no undo cuts it.
+    if (composingRef.current || editor.view.composing) return;
     doingRef.current = true;
     const current = writingRef.current;
     try {
@@ -1016,6 +1018,7 @@ export function ManuscriptEditor({
     dom.addEventListener("beforeinput", onBeforeInput, true);
     const onCompositionEnd = (event: CompositionEvent): void => {
       endComposition(event);
+      if (heldPresses()?.next !== undefined) heldPresses()?.wake();
       candidateTakesCompositionRef.current = false;
     };
     dom.addEventListener("compositionstart", onCompositionStart, true);

@@ -214,8 +214,7 @@ it("shows no sentence when the editor stopped before the answer of an Undo that 
   expect(page(workspace)).toEqual({ ...stopped, footer: "需要处理" });
 });
 
-// The page is on an earlier base. In the first order, another tab saved a later Revision. In the second one, the start
-// of a composition abandoned an Undo that the Server applied, so the base of the Editor Session is a later one.
+// The page is on an earlier base, because another tab saved a later Revision.
 it("catches up with a later Revision of another tab, and keeps the sentence", async () => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; server.sessionBases = true; });
   const { server } = workspace;
@@ -233,18 +232,18 @@ it("catches up with a later Revision of another tab, and keeps the sentence", as
   await expect.poll(() => [server.texts[CHAPTER]!.body, workspace.saveState(), workspace.shown().alert])
     .toEqual(["Basex~y", "saved", undefined]);
 });
-it("catches up with an applied Undo that the author abandoned, and keeps the sentence", async () => {
+it("takes no composition during the Undo of an old change, and shows the text of the Undo", async () => {
   const workspace = await withLetter((server) => { server.undoEdits = true; server.hold(UNDO); });
   const { server } = workspace;
   await press();
   await expect.poll(() => server.isHeld(UNDO)).toBe(true);
+  await expect.poll(() => workspace.shown().editable).toBe(false);
   await applyImeComposition({ text: "z", replacementStart: 5, replacementEnd: 5, selectionStart: 1, selectionEnd: 1 });
   await applyImeComposition({ operation: "cancel" });
+  expect(page(workspace).body).toBe("Basex");
   server.release(UNDO);
-  await expect.poll(() => [server.texts[CHAPTER]!.body, page(workspace).body]).toEqual(["Base", "Basex"]);
-  await press();
   await expect.poll(() => page(workspace))
-    .toEqual({ body: "Base", editable: true, alert: UNCHANGED, save: "saved", footer: "" });
+    .toEqual({ body: "Base", editable: true, alert: undefined, save: "saved", footer: "" });
   expect(sent(workspace, UNDO)).toBe(1);
 });
 

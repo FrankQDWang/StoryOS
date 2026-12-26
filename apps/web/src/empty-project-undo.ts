@@ -132,7 +132,8 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     changes: { ...changes, refuses, waits: () => refuses() || changes.waits(),
       begin: (change: TreeChange) => {
         if (refuses()) return undefined;
-        setSentence(undefined);
+        // The start of a row that waited is no new act of the author.
+        if (!("key" in change) || !changes.newRows.some((row) => row.key === change.key)) setSentence(undefined);
         const begun = changes.begin(change);
         let applied = false;
         return begun === undefined ? undefined : { ...begun,

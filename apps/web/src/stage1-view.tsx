@@ -318,8 +318,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   // row that waited for its turn was there before a press that waits now.
   const commandBegins = useCallback((waited = false) => {
     histories.endRuns();
+    if (waited) return;
     editor.current?.endUndoSentence();
-    if (!waited && histories.waiting.end()) editor.current?.showRecovery(AUTHOR_UNDO_UNCHANGED_MESSAGE);
+    if (histories.waiting.end()) editor.current?.showRecovery(AUTHOR_UNDO_UNCHANGED_MESSAGE);
   }, [histories]);
   const decisionCall = useCallback((proposalId: string) => {
     commandBegins();
