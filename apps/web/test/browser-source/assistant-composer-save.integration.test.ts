@@ -4,7 +4,6 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import pauseFixture from "../../../../generated/golden-wire/storyos-public-release-1/pause-agent-run.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -77,7 +76,6 @@ async function openPanel(save: Save, { steer = "retained", held = false }: { ste
     for (const runId of [RUN, NEXT_RUN]) {
       if (request === `GET ${PREFIX}/agent-runs/${runId}/watch`) return watch.answer(init);
     }
-    if (request === `POST ${PREFIX}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
     if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     if (request === `GET ${PREFIX}/agent-runs/${RUN}`) return jsonResponse({ ...agentRunFixture, project_scope: scope,

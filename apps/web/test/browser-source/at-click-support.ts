@@ -5,7 +5,7 @@
  * `release` ends the hold for each later request.
  */
 export function heldRequests(fetchImpl: typeof fetch,
-  holds: (path: string, method: string) => boolean = (path) => path.endsWith("/anti-forgery-challenges")) {
+  holds: (path: string, method: string) => boolean = (_path, method) => method !== "GET") {
   const waiting: (() => void)[] = [];
   let holding = true;
   const held: typeof fetch = async (input, init) => {

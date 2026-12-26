@@ -3,13 +3,11 @@ import { afterEach, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
-import { digestCreateAgentRun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunRequest, SkillCatalogEntry, SkillUseInspect, SteerAgentRunRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -57,9 +55,8 @@ const createInput = (text: string, extra: Record<string, unknown>, correlationId
   working_target: { kind: "current_chapter", chapter_id: CHAPTER }, ...extra,
 });
 
-/** The body of one command or challenge request. */
-type Post = { route: string;
-  body: Partial<CreateAgentRunRequest & SteerAgentRunRequest> & { canonical_command_digest?: unknown } };
+/** The body of one command. */
+type Post = { route: string; body: Partial<CreateAgentRunRequest & SteerAgentRunRequest> };
 let cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const step of cleanup) await step();
@@ -72,7 +69,7 @@ afterEach(async () => {
  * progress, and `create` gives the answer of each createAgentRun in order (the default admits the Run).
  */
 async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; holdCreate?: boolean;
-  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdChallenge?: boolean;
+  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdTree?: boolean;
   conversation?: "held" | "failed"; settled?: boolean } = {}) {
   // With `saving`, the automatic save of the editor is in progress until `saved` or `saveFailed`.
   let saving = setup.saving === true;
@@ -95,12 +92,12 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   let skillReads = 0;
   let assistanceReads = 0;
   let created = 0;
-  // `holdCreate` holds the answer of the first createAgentRun until `release`, and `holdChallenge` the answer of the
-  // first Command Challenge.
+  // `holdCreate` holds the answer of the first createAgentRun until `release`, and `holdTree` the answer of
+  // the first tree read, which comes before the command of a message.
   let release = () => {};
-  const held = setup.holdCreate === true || setup.holdChallenge === true
+  const held = setup.holdCreate === true || setup.holdTree === true
     ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
-  let challenges = 0;
+  let trees = 0;
   // `conversation` makes the read of the Conversation `CONVERSATION` fail, at once or after `answerConversation`.
   let answerConversation = () => {};
   const conversationHeld = new Promise<void>((resolve) => { answerConversation = resolve; });
@@ -131,8 +128,12 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       if (setup.conversation === "held") await conversationHeld;
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable", message: "No." }, 503);
     }
-    if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } });
+    if (route === `GET ${project}/manuscript/tree`) {
+      trees += 1;
+      if (setup.holdTree === true && trees === 1) await held;
+      return jsonResponse({ ...treeFixture, project_scope: scope,
+        snapshot: { ...treeFixture.snapshot, project_scope: scope } });
+    }
     if (runIds.some((id) => route === `GET ${project}/agent-runs/${id}/watch`)) return watch.answer(init);
     const readRun = runIds.find((id) => route === `GET ${project}/agent-runs/${id}`);
     if (readRun !== undefined) {
@@ -142,18 +143,13 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
         status: inProgress ? "claimed" : "completed", decision: inProgress ? { kind: "absent" } : advisory,
         ...readRun === RUNS[0] && setup.uses !== undefined ? { skill_uses: setup.uses } : {} });
     }
-    const served = route === `POST ${project}/anti-forgery-challenges`
-      || route === `POST ${project}/agent-runs/${RUN_IN_PROGRESS}/steering-inputs`
+    const served = route === `POST ${project}/agent-runs/${RUN_IN_PROGRESS}/steering-inputs`
       || route === `POST ${project}/agent-runs`;
     if (!served) {
       unexpected.push(route);
       throw new TypeError(`unexpected request ${route}`);
     }
     posts.push({ route: path.split("/").at(-1)!, body: JSON.parse(String(init?.body)) as Post["body"] });
-    if (path.endsWith("/anti-forgery-challenges")) {
-      if (setup.holdChallenge === true && challenges++ === 0) await held;
-      return jsonResponse(challengeFixture);
-    }
     if (path.endsWith("/steering-inputs")) return jsonResponse({ ...steerFixture, project_scope: scope,
       receipt: { ...steerFixture.receipt, project_scope: scope, result: "conflicted" },
       effect: { kind: "conflicted", reason: "terminal_run" } });
@@ -192,6 +188,8 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const field = () => host.querySelector("textarea")!;
   const panel = {
     posts,
+    /** The number of tree reads, which the messages start. */
+    trees: () => trees,
     release: () => release(),
     answerConversation: () => act(async () => { answerConversation(); }),
     skillReads: () => skillReads,
@@ -568,9 +566,9 @@ it("sends no command and adds no line at Enter in an empty field during a Run in
   await panel.press("{Enter}");
 
   // A command of the empty field would come before the steering input.
-  await expect.poll(() => panel.posts.length).toBeGreaterThanOrEqual(2);
-  expect({ pressed, routes: panel.posts.slice(0, 2).map((post) => post.route) }).toEqual({
-    pressed: "", routes: ["anti-forgery-challenges", "steering-inputs"] });
+  await expect.poll(() => panel.posts.length).toBeGreaterThanOrEqual(1);
+  expect({ pressed, routes: panel.posts.slice(0, 1).map((post) => post.route) }).toEqual({
+    pressed: "", routes: ["steering-inputs"] });
 });
 
 it("opens no picker with 8 chips, removes a chip, and drops the chips at a reload", async () => {
@@ -594,7 +592,7 @@ it("opens no picker with 8 chips, removes a chip, and drops the chips at a reloa
   });
 });
 
-it("sends the Skill chips in skill_selections under the command digest and keeps their labels at a reload", async () => {
+it("sends the Skill chips in skill_selections and keeps their labels at a reload", async () => {
   const panel = await openPanel();
   addReference();
   await panel.type("Help $dia");
@@ -611,24 +609,22 @@ it("sends the Skill chips in skill_selections under the command digest and keeps
   await panel.type("Price $5 now.");
   await panel.send();
   await expect.poll(() => [panel.view().history.length, panel.results()]).toEqual([1, [RESULT]]);
-  const [challenge, first, , second] = panel.posts;
+  const [first, second] = panel.posts;
   const input = (post: Post | undefined) => post?.body.create_agent_run_input;
 
   expect({
     routes: panel.posts.map((post) => post.route),
     first: input(first),
-    digest: challenge?.body.canonical_command_digest,
     second: input(second),
     admitted: [admitted.text, admitted.chips, admitted.current],
     reloaded: [reloaded.chips, reloaded.current],
     turns: [panel.view().history, panel.view().current],
     digestShown: [admitted.digestShown, reloaded.digestShown, panel.view().digestShown],
   }).toEqual({
-    routes: ["anti-forgery-challenges", "agent-runs", "anti-forgery-challenges", "agent-runs"],
+    routes: ["agent-runs", "agent-runs"],
     first: createInput("Help with the dialogue.", { skill_selections: [DIALOGUE.reference],
       working_target: { kind: "selection_references", source_chapter_id: CHAPTER, references: [reference] } },
     input(first)?.correlation_id),
-    digest: await digestCreateAgentRun(first!.body as CreateAgentRunRequest, crypto),
     second: createInput("Price $5 now.", { conversation: { kind: "existing", conversation_id: CONVERSATION,
       after_run_id: RUNS[0] } },
       input(second)?.correlation_id),
@@ -646,14 +642,14 @@ it("sends no Skill with a steering message or with its resend as a new Run", asy
   await panel.send();
   // The conflicted steering message goes again as a new Run, whose read shows its result.
   await expect.poll(panel.results).toEqual([RESULT]);
-  const [, steer, , create] = panel.posts;
+  const [steer, create] = panel.posts;
   // A steering message to a Run that works does not change its effort, so it has no `reasoning_effort` (ADR 0110).
   // Its resend is a new Run, which has the effort.
 
   expect({ picker, routes: panel.posts.map((post) => post.route), steer: steer?.body.steer_agent_run_input,
     create: create?.body.create_agent_run_input }).toEqual({
     picker: null,
-    routes: ["anti-forgery-challenges", "steering-inputs", "anti-forgery-challenges", "agent-runs"],
+    routes: ["steering-inputs", "agent-runs"],
     steer: { conversation_id: CONVERSATION, author_message: { text: "Shorter $dia" },
       client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
       security_policy_revision: "storyos.web-security-policy.release-1.v1",
@@ -764,7 +760,7 @@ it("gives the message, its references, and its Skills back with no sentence when
 
 it("selects no Skill while a message waits for the save or goes to the Server, and takes its Skills at the click",
   async () => {
-    const panel = await openPanel({ saving: true, holdChallenge: true });
+    const panel = await openPanel({ saving: true, holdTree: true });
     await panel.type("Help $dia");
     await panel.key("Enter");
     await panel.type("now.");
@@ -772,8 +768,8 @@ it("selects no Skill while a message waits for the save or goes to the Server, a
     await panel.type(" $");
     const waiting = { picker: panel.view().picker, posts: panel.posts.length };
     await panel.saved();
-    // The panel shows the request of the message only after the Command Challenge, which the fake holds.
-    await expect.poll(() => panel.posts.map((post) => post.route)).toEqual(["anti-forgery-challenges"]);
+    // The command of the message goes only after the tree read, which the fake holds.
+    await expect.poll(panel.trees).toBe(1);
     await panel.type(" $");
     const admitting = panel.view().picker;
     panel.release();

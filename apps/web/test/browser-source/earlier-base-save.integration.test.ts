@@ -110,10 +110,6 @@ function fakeServer() {
       return jsonResponse({ ...scenario.chapter, project_activity_position: String(world.position),
         chapter: { ...scenario.chapter.chapter, current_revision: world.head } });
     }
-    if (route === `POST ${project}/anti-forgery-challenges`) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: scenario.profile.limit_profile_revision });
-    }
     if (route === `POST ${project}/editor-sessions`) {
       creations += 1;
       return jsonResponse(creations === 1 ? await session(SESSION, BASE, 0)

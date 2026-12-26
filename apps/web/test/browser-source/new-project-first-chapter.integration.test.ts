@@ -15,7 +15,6 @@ const P = `/api/v1/projects/${PROJECT}`;
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 const NO_CHAPTER_LINE = "还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。";
 
-const CREATE_CHALLENGE = "POST /api/v1/anti-forgery-challenges";
 const CREATE = "POST /api/v1/projects";
 
 /**
@@ -25,7 +24,7 @@ const CREATE = "POST /api/v1/projects";
 function fakeServer(titles: readonly string[] | undefined, lost: readonly string[] = []) {
   const creations: unknown[] = [];
   const opens: string[] = [];
-  const sent: Record<string, string[]> = { [CREATE_CHALLENGE]: [], [CREATE]: [] };
+  const sent: Record<string, string[]> = { [CREATE]: [] };
   const unexpected: string[] = [];
   const volumes = (titles ?? []).map((title, index) => ({ volume_id: VOLUME, title, order: String(index + 1), chapters: [] }));
   const answer: typeof fetch = async (input, init) => {
@@ -37,9 +36,6 @@ function fakeServer(titles: readonly string[] | undefined, lost: readonly string
         correlation_id: "018f0000-0000-7001-8000-000000199010", owner_user_id: OWNER,
         projects: titles === undefined ? []
           : [{ project_scope: SCOPE, title: "New Novel", revision: "1", open: { kind: "empty" } }] });
-      case "POST /api/v1/anti-forgery-challenges": return jsonResponse({ nonce: "e".repeat(64),
-        expires_at: "2026-12-01T00:00:00.000Z", limit_profile_revision: "storyos.foundation.absolute.v1",
-        prospective_project_id: PROJECT });
       case "POST /api/v1/projects":
         creations.push((JSON.parse(String(init?.body)) as { create_project_input: { first_chapter?: unknown } })
           .create_project_input.first_chapter);
@@ -97,7 +93,6 @@ afterEach(() => { document.body.replaceChildren(); });
 // The first Volume and Chapter come with Create Project, so the page sends no second command (ADR 0156).
 it.each<[string, string[]]>([
   ["one time", []],
-  ["one more time after a lost answer of the Challenge", [CREATE_CHALLENGE]],
   ["one more time after a lost answer of the command", [CREATE]],
 ])("asks for the first Chapter with the Project %s", async (_name, lost) => {
   const server = fakeServer(undefined, lost);
@@ -113,8 +108,8 @@ it.each<[string, string[]]>([
     unexpected: server.unexpected,
   }).toEqual({
     creations: ['{"volume_title":"第一卷","chapter_title":"第一章"}'],
-    // A repeat is the exact request: the same key and the same body.
-    sends: [CREATE_CHALLENGE, CREATE].map((name) => [lost.includes(name) ? 2 : 1, 1]),
+    // A repeat is the exact request: the same key and the same body, which has the ID of the new Project.
+    sends: [[lost.includes(CREATE) ? 2 : 1, 1]],
     unexpected: [],
   });
 });

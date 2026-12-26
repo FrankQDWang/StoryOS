@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
@@ -161,7 +160,6 @@ async function openPanel(setup: Setup) {
     if (runs.some((run) => name === `GET /agent-runs/${run.runId}/watch`)) return watch.answer(init);
     const read = newest(name, "");
     if (read !== undefined) return jsonResponse(runRead(read));
-    if (name === "POST /anti-forgery-challenges") return jsonResponse(challengeFixture);
     if (setup.lost !== undefined && name === "GET /activity") return emptyActivityStream();
     if (name !== "POST /agent-runs") {
       unexpected.push(name);

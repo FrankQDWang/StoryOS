@@ -5,10 +5,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import openProposalsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-chapter-open-proposals.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import statisticsFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-statistics.json";
-import routeCatalog from "../../../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json";
 import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
-import { digestExportHumanReadableManuscript, type ExportHumanReadableManuscriptRequest }
-  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { appendAuthorEdit, openEditorWorkspace } from "../../src/editor-session.ts";
@@ -36,15 +33,6 @@ import {
 const VOLUME = "018f0000-0000-7001-8000-000000000816";
 const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
 const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(FIXTURE_PROJECT, PROJECT)) as T;
-const EXPORT_ROUTE = "/api/v1/projects/{project_id}/manuscript/exports";
-const { operations } = routeCatalog as { operations: {
-  kind: string; method: string; path: string; schemas: { request: string } }[] };
-/** The rows of the route catalog that are the Project command targets of the Server. */
-const PROJECT_COMMANDS = operations.filter(({ kind, path }) =>
-  kind === "command" && path.startsWith("/api/v1/projects/{project_id}"));
-const NONCE = "a".repeat(64);
-type Challenge = { method: string; route_template: string; command_schema: string; idempotency_key: string;
-  canonical_command_digest: unknown };
 const EXPORT_TEXT = "# Volume A\n\n## Chapter A\n\nBase\n";
 const EXPORT_SHA256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(EXPORT_TEXT)))]
   .map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -63,7 +51,6 @@ async function journalRows(name: string, openDatabases: Set<IDBDatabase>) {
 // It records each other request and throws, so that request fails the test.
 function journalServer(scenario: ReturnType<typeof createBrowserScenario>) {
   const unserved: string[] = [];
-  const issued = new Map<string, { challenge: Challenge; expiresAt: number }>();
   let admitted = false;
   // Another browser deleted the Project (ADR 0120): the Project list does not name it.
   let deleted = false;
@@ -112,19 +99,6 @@ function journalServer(scenario: ReturnType<typeof createBrowserScenario>) {
         projection_generation: "0", projection_watermark: "0",
         source_snapshot: { ...fixture.source_snapshot, project_activity_position: "0" } });
     }
-    if (route === `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`) {
-      const challenge = JSON.parse(String(init?.body)) as Challenge;
-      // `crates/storyos-server/src/lib.rs:908`: a target that is not a Project command of the route catalog.
-      if (!PROJECT_COMMANDS.some((operation) => operation.method === challenge.method
-        && operation.path === challenge.route_template && operation.schemas.request === challenge.command_schema)) {
-        return problem("command_target_refused", "The command target is not in the closed Release 1 contract.", 422);
-      }
-      // The Server issues a nonce that is valid for five minutes (`project_command_challenge.rs:142`).
-      const expiresAt = Date.now() + 300_000;
-      issued.set(challenge.idempotency_key, { challenge, expiresAt });
-      return jsonResponse({ nonce: NONCE, expires_at: new Date(expiresAt).toISOString(),
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (route === `POST /api/v1/projects/${PROJECT}/editor-sessions`) return jsonResponse(scenario.session);
     if (route === `GET /api/v1/projects/${PROJECT}/editor-sessions/${SESSION}`) {
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
@@ -142,20 +116,6 @@ function journalServer(scenario: ReturnType<typeof createBrowserScenario>) {
       return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     }
     if (route === `POST /api/v1/projects/${PROJECT}/manuscript/exports`) {
-      // `crates/storyos-server/src/lib.rs:931`: a command with no valid Challenge gets `challenge_invalid`.
-      // The command must match its Challenge: nonce, key, method, route, schema, digest, and expiry
-      // (`crates/storyos-adapter-postgres/src/lib.rs:470`).
-      const headers = new Headers(init?.headers);
-      const key = headers.get("idempotency-key") ?? "";
-      const binding = issued.get(key)?.challenge;
-      const request = JSON.parse(String(init?.body)) as ExportHumanReadableManuscriptRequest;
-      if (headers.get("x-storyos-anti-forgery") !== NONCE || binding === undefined
-        || binding.idempotency_key !== key || binding.method !== method || binding.route_template !== EXPORT_ROUTE
-        || binding.command_schema !== request.command_schema || Date.now() >= issued.get(key)!.expiresAt
-        || JSON.stringify(binding.canonical_command_digest)
-          !== JSON.stringify(await digestExportHumanReadableManuscript(request, crypto))) {
-        return problem("challenge_invalid", "The command challenge is invalid or expired.", 422);
-      }
       admitted = true;
       return jsonResponse(forProject(exportedFixture));
     }
@@ -305,16 +265,16 @@ it("does not serve a request with another method, on another Project, or for ano
   const otherProject = "018f0000-0000-7001-8000-000000000819";
   const otherChapter = "018f0000-0000-7001-8000-000000000820";
   const requests: [string, RequestInit][] = [
-    [`/api/v1/projects/${PROJECT}/anti-forgery-challenges`, { method: "GET" }],
-    [`/api/v1/projects/${otherProject}/anti-forgery-challenges`, { method: "POST", body: "{}" }],
+    [`/api/v1/projects/${PROJECT}/editor-sessions`, { method: "GET" }],
+    [`/api/v1/projects/${otherProject}/editor-sessions`, { method: "POST", body: "{}" }],
     [`/api/v1/projects/${PROJECT}/chapters/${otherChapter}`, { method: "GET" }],
   ];
   for (const [path, init] of requests) {
     await expect(server.fetchImpl(`${location.origin}${path}`, init)).rejects.toThrow("The fake Server does not serve");
   }
   expect(server.unserved).toEqual([
-    `GET /api/v1/projects/${PROJECT}/anti-forgery-challenges`,
-    `POST /api/v1/projects/${otherProject}/anti-forgery-challenges`,
+    `GET /api/v1/projects/${PROJECT}/editor-sessions`,
+    `POST /api/v1/projects/${otherProject}/editor-sessions`,
     `GET /api/v1/projects/${PROJECT}/chapters/${otherChapter}`,
   ]);
   server.unserved.length = 0;

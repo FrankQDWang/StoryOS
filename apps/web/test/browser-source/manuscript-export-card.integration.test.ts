@@ -1,8 +1,7 @@
 import { act } from "react";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { RELEASE_1_OPERATIONS } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
 import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
@@ -50,11 +49,11 @@ const WORKSPACE_READS: Record<string, () => Response> = {
  * `unexpected`. Each request goes into `answered` when the page has its answer: at the end of the read of its body, or
  * at its failure. After `arm`, the page holds each request that `holds` names until `release`. The downloads of the
  * page go into `files`, and `keys` has the idempotency key of each export command. `volumes` gives the tree of each
- * read. `challenge` can answer a Challenge of the export in place of the Server. The page holds each request that
+ * read. The page holds each request that
  * `holdsAtMount` names from the mount.
  */
 async function exportPage(route: Route, volumes?: () => Volume[], options: {
-  challenge?: () => Response | undefined; holdsAtMount?: (path: string, method: string) => boolean;
+  holdsAtMount?: (path: string, method: string) => boolean;
 } = {}) {
   const scenario = createBrowserScenario();
   const chapters = volumes ?? [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" }];
@@ -75,11 +74,6 @@ async function exportPage(route: Route, volumes?: () => Volume[], options: {
   const selections: (string[] | "each Chapter")[] = [];
   const keyed: typeof fetch = (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (challenges(path) && init?.method === "POST"
-      && String(init.body).includes(RELEASE_1_OPERATIONS.exportHumanReadableManuscript.requestSchema)) {
-      const answer = options.challenge?.();
-      if (answer !== undefined) return Promise.resolve(answer);
-    }
     if (path === EXPORTS && init?.method === "POST") {
       keys.push(new Headers(init.headers).get("idempotency-key"));
       const { export_human_readable_manuscript_input: body } = JSON.parse(String(init.body)) as
@@ -88,7 +82,7 @@ async function exportPage(route: Route, volumes?: () => Volume[], options: {
     }
     return fetchImpl(input, init);
   };
-  // The open of the page also sends a Challenge, so the hold starts at `arm`.
+  // The open of the page also sends a command, so the hold starts at `arm`.
   let holds: ((path: string, method: string) => boolean) | undefined = options.holdsAtMount;
   const held = heldRequests(keyed, (path, method) => holds?.(path, method) ?? false);
   const answered: string[] = [];
@@ -159,7 +153,7 @@ const readyExport = { ...forProject(readyExportFixture), export_profile: exporte
 const ready = (exportId = EXPORT_A) => jsonResponse({ ...readyExport, export_id: exportId });
 const { content_sha256: _sha, manuscript_utf8: _text, ...pageFields } = readyExport;
 const ended = (status: string, exportId = EXPORT_A) => jsonResponse({ ...pageFields, export_id: exportId, status });
-const challenges = (path: string) => path.endsWith("/anti-forgery-challenges");
+const exportCommand = (path: string, method: string) => path === EXPORTS && method === "POST";
 const OPEN = { sentence: "", button: { text: "导出", disabled: false } };
 const EXPORTING = { sentence: "", button: { text: "正在导出…", disabled: true } };
 
@@ -180,7 +174,7 @@ it.each([
     await shown.open();
     const pages = recordPages(shown.card);
     const sent = shown.methods.length;
-    shown.arm(challenges);
+    shown.arm(exportCommand);
     shown.start()?.click();
     await expect.poll(shown.held.held).toBe(1);
     const waiting = { card: shown.card(), focus: document.activeElement === shown.start() };
@@ -189,8 +183,7 @@ it.each([
     // After a download the focus goes back to 导出稿件. With no 重试, it goes to 取消.
     await expect.poll(() => document.activeElement === (end === "ready" ? shown.entry() : shown.cancel())).toBe(true);
     // The workspace also reads its activity on a timer, so the test keeps only the requests of the export.
-    const exportRequests = shown.methods.slice(sent).filter((request) =>
-      request.includes("/anti-forgery-challenges") || request.includes(EXPORTS));
+    const exportRequests = shown.methods.slice(sent).filter((request) => request.includes(EXPORTS));
     expect({ waiting, pages: pages.stop(), sent: exportRequests, files: await shown.files(),
       outcome: shown.root.querySelector("[data-readable-export]")?.getAttribute("data-export-outcome"),
       unexpected: shown.unexpected })
@@ -198,7 +191,7 @@ it.each([
         waiting: { card: EXPORTING, focus: true },
         pages: [OPEN, EXPORTING, after],
         // A historical acknowledgement ends the command with no retry.
-        sent: [`POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`, `POST ${EXPORTS}`,
+        sent: [`POST ${EXPORTS}`,
           ...end === "ready" ? [`GET ${page(EXPORT_A)}`] : []],
         files,
         outcome: end,
@@ -340,7 +333,7 @@ it("keeps 正在导出… of a later export when a read of an earlier export fai
     shown.cancel()?.click();
     await expect.poll(shown.card).toBe("closed");
     await shown.open();
-    shown.arm(challenges);
+    shown.arm(exportCommand);
     shown.start()?.click();
     await expect.poll(shown.held.held).toBe(1);
     const pages = recordPages(shown.card);
@@ -366,7 +359,7 @@ it("closes the card at Esc, also during 正在导出…, and at a press beside i
     const focusAfterEsc = document.activeElement === shown.entry();
 
     await shown.open();
-    shown.arm(challenges);
+    shown.arm(exportCommand);
     shown.start()?.click();
     await expect.poll(shown.held.held).toBe(1);
     await userEvent.keyboard("{Escape}");
@@ -669,44 +662,5 @@ it("gives the list its first state when it first shows with the tree", async () 
     });
   } finally {
     await shown.close();
-  }
-});
-
-// `owned-command.ts`: after a Challenge rate limit (status 429), the export waits for Retry-After and one second, and
-// sends the one retry, as the deletes do. The Server gives a Retry-After of 1 or more; 3 gives a wait of 4000 ms, which
-// is not the wait of a header that is absent. The clock of the test ends that wait at once, and the fake refuses each
-// Challenge until it ends, so a retry with no wait fails.
-it("waits after a Challenge rate limit and then exports", async () => {
-  let limited = 0;
-  let waited = false;
-  const waits: number[] = [];
-  const realTimeout = globalThis.setTimeout;
-  const clock = vi.spyOn(globalThis, "setTimeout");
-  let shown: Awaited<ReturnType<typeof exportPage>> | undefined;
-  try {
-    clock.mockImplementation((callback, timeout) => {
-      if (timeout !== 4000) return realTimeout(callback, timeout);
-      waits.push(timeout);
-      return realTimeout(() => { waited = true; callback(); }, 0);
-    });
-    shown = await exportPage((method, path) => {
-      if (path === EXPORTS && method === "POST") return admitted();
-      return path === page(EXPORT_A) && method === "GET" ? ready() : undefined;
-    }, undefined, { challenge: () => {
-      if (waited) return undefined;
-      limited += 1;
-      // `crates/storyos-server/src/lib.rs`: status 429, Retry-After, and the problem `challenge_rate_limited`.
-      return new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
-        code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
-      { status: 429, headers: { "content-type": "application/json", "retry-after": "3" } });
-    } });
-    await shown.open();
-    shown.start()?.click();
-    await expect.poll(shown.card).toBe("closed");
-    expect({ limited, waits, posts: shown.keys.length, files: await shown.files(), unexpected: shown.unexpected })
-      .toEqual({ limited: 1, waits: [4000], posts: 1, files: [FILE], unexpected: [] });
-  } finally {
-    clock.mockRestore();
-    await shown?.close();
   }
 });

@@ -54,7 +54,7 @@ async function withOrder(two: boolean, planned: Planned[], options: FakeOptions,
   const run = proposal.source.run_id;
   const scope = test.workspace.partition.project_scope;
   const chapterId = test.workspace.session.base_snapshot.chapter_id;
-  const fake = server(test.workspace, proposal, planned, [], [], options);
+  const fake = server(test.workspace, proposal, planned, [], options);
   const record = fakeRecord(SHOWN(run));
   clearDraftReferences(scope, draftEntries(scope).map(({ key }) => key));
   addDraftReferences(scope, proposal.operations.map((operation, index) => ({ moved: false,
@@ -266,35 +266,20 @@ it.each([
 });
 
 // The page counts the decision calls that wait for their answer, and a send waits for them (#2425). A call reports its
-// start at the click and its end only at the end of the call: also after the end of the display, and when the end of
-// the display cancels its wait on a 429 answer of the Command Challenge.
+// start at the click and its end only at the end of the call, also after the end of the display.
 // A Proposal that the author can withdraw: its condition is a recovery conflict.
 const CONDITION = "018f0000-0000-7001-8000-000000242502";
 const withdrawable = (proposal: Proposal) => ({ ...proposal, base_authoritative_revision_id: CONDITION,
   condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict",
     ["proposal_recovery_conflict_ref" as string]: CONDITION } }) as Proposal;
 it.each([
-  { name: "accept after the unmount", control: "accept", challenges: [] as "429 1"[], held: 1,
-    planned: accepted(REFUSED) },
-  { name: "accept at a cancelled 429", control: "accept", challenges: ["429 1" as const], held: 0,
-    planned: accepted(REFUSED) },
-  { name: "reject at a cancelled 429", control: "reject", challenges: ["429 1" as const], held: 0,
-    planned: rejected(REFUSED) },
-  { name: "withdraw at a cancelled 429", control: "withdraw", challenges: ["429 1" as const], held: 0,
-    planned: withdrawn({ kind: "resolved" }) },
-  // A retry asks a Challenge only when its stored command has none: the first Challenge has no answer.
-  { name: "重试接受 at a cancelled 429", control: "accept", challenges: ["lost", "429 1"] as const, held: 0,
-    planned: accepted(REFUSED), retried: true },
-  { name: "重试拒绝 at a cancelled 429", control: "reject", challenges: ["lost", "429 1"] as const, held: 0,
-    planned: rejected(REFUSED), retried: true },
-  { name: "重试撤回 at a cancelled 429", control: "withdraw", challenges: ["lost", "429 1"] as const, held: 0,
-    planned: withdrawn({ kind: "resolved" }), retried: true },
-] as { name: string; control: "accept" | "reject" | "withdraw"; challenges: ("429 1" | "lost")[]; held: number;
-  planned: Planned; retried?: true }[])("ends the decision call only at the end of the call: $name", async ({ control,
-  challenges, held, planned, retried }) => {
+  { control: "accept" as const, planned: accepted(REFUSED) },
+  { control: "reject" as const, planned: rejected(REFUSED) },
+  { control: "withdraw" as const, planned: withdrawn({ kind: "resolved" }) },
+])("ends the decision call only at the end of the call after the unmount: $control", async ({ control, planned }) => {
   const test = await openBlocksWorkspace();
   const proposal = control === "withdraw" ? withdrawable(candidateFor(test.workspace)) : candidateFor(test.workspace);
-  const fake = server(test.workspace, proposal, [planned], [], [...challenges], { holdDecisions: true });
+  const fake = server(test.workspace, proposal, [planned], [], { holdDecisions: true });
   let calls = 0;
   const decisionCall = () => {
     calls += 1;
@@ -304,35 +289,23 @@ it.each([
       open = false;
     };
   };
-  // The timers of the wait on a 429 never fire: only the cancel ends the wait.
-  const challengeTimers = { setTimeoutImpl: () => 0, clearTimeoutImpl: () => {} };
   await withActEnvironment(async () => {
     const tab = await renderTab(test.workspace, [{ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
-      decisionId: proposal.source.decision_id }], fake.fetchImpl, undefined, { decisionCall, challengeTimers });
+      decisionId: proposal.source.decision_id }], fake.fetchImpl, undefined, { decisionCall });
     let mounted = true;
     try {
       const button = () => tab.host.querySelector<HTMLButtonElement>(`button[data-proposal-${control}]`);
       await expect.poll(() => button()?.disabled).toBe(false);
       await act(async () => { button()!.click(); });
-      if (retried === true) {
-        const retry = () => [...tab.host.querySelectorAll<HTMLButtonElement>("[data-proposal-decision] button")]
-          .find((item) => item.textContent?.startsWith("重试") === true);
-        await expect.poll(() => ({ calls, disabled: retry()?.disabled })).toEqual({ calls: 0, disabled: false });
-        await act(async () => { retry()!.click(); });
-      }
-      await expect.poll(() => ({ challenges: fake.challengeKeys.length, held: fake.held() }))
-        .toEqual({ challenges: retried === true ? 2 : 1, held });
-      await expect.poll(() => calls).toBe(1);
+      await expect.poll(() => [fake.held(), calls]).toEqual([1, 1]);
       mounted = false;
       await tab.unmount();
-      // The cancel of a 429 wait ends the call. A call that waits for its Challenge goes on: the short wait proves that
-      // its end does not come.
-      if (held === 0) await expect.poll(() => calls).toBe(0);
-      else await new Promise((resolve) => { setTimeout(resolve, 50); });
+      // The short wait proves that the end of the call does not come before its answer.
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
       const unmounted = calls;
       fake.release();
       await expect.poll(() => calls).toBe(0);
-      expect({ unmounted, unexpected: fake.unexpected }).toEqual({ unmounted: held, unexpected: [] });
+      expect({ unmounted, unexpected: fake.unexpected }).toEqual({ unmounted: 1, unexpected: [] });
     } finally {
       fake.release();
       if (mounted) await tab.unmount();
@@ -361,7 +334,7 @@ it.each([["a Reversal Proposal", true], ["a Block edit", false]] as const)(
   const test = await openBlocksWorkspace();
   const proposal = candidateFor(test.workspace);
   const run = proposal.source.run_id;
-  const fake = server(test.workspace, proposal, [], [], [], {});
+  const fake = server(test.workspace, proposal, []);
   const card = { reversal, proposalId: "018f0000-0000-7001-8000-000000256371", operationId: SECOND,
     revisionId: "018f0000-0000-7001-8000-000000256372", blockId: SECOND_BLOCK, sourceRunId: run, sourceDecisionId: "",
     text: "Second.", eligible: true, expectedHeads: [] };

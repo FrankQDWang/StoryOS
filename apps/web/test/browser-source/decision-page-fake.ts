@@ -3,10 +3,8 @@ import { expect } from "vitest";
 
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { digestAcceptProposal, digestApplyAuthorEdit, digestRejectProposalOperations, digestWithdrawProposal,
-  RELEASE_1_OPERATIONS, StoryOSProtocolError } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { AcceptProposalRequest, ApplyAuthorEditRequest, AuthorEditPrimitive, RejectProposalOperationsRequest,
-  WithdrawProposalRequest }
+import { digestApplyAuthorEdit, RELEASE_1_OPERATIONS } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ApplyAuthorEditRequest, AuthorEditPrimitive }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -52,24 +50,6 @@ export const accepted = (answer: Answer): Planned => ["acceptances", answer];
 export const rejected = (answer: Answer): Planned => ["rejections", answer];
 export const withdrawn = (answer: Answer): Planned => ["withdrawals", answer];
 /**
- * One planned answer to a Challenge request (#2188): a good answer, a fetch that rejects with a `TypeError`, the 429
- * of the Server with that `Retry-After` (crates/storyos-server/src/lib.rs:935-952; from 1 to 60,
- * crates/storyos-adapter-postgres/src/project_command_challenge_issue.rs:285-290), or a 429 of another hop with no
- * `Retry-After` or with that value. `saved 429` is a fetch that rejects with the HTTP 429 error of an earlier Challenge
- * request, and `revoked` is a fetch that rejects with a revoked `Proxy`.
- */
-export type ChallengeAnswer = "ok" | "lost" | `429 ${number}` | "429 hop" | `429 hop ${string}` | "saved 429"
-  | "revoked";
-function rateLimited(answer: string): Response {
-  const hop = /^429 hop ?(.*)$/.exec(answer);
-  const seconds = hop === null ? answer.slice(4) : hop[1]!;
-  return new Response(JSON.stringify(hop === null ? { schema_id: "storyos.problem.v1",
-    code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }
-    : { schema_id: "storyos.problem.v1", code: "rate_limited", message: "The rate_limited problem." }),
-  { status: 429, headers: { "content-type": "application/json", ...seconds === "" ? {} : { "retry-after": seconds } } });
-}
-
-/**
  * The applied effect of the Server for the selected Operation
  * (crates/storyos-adapter-postgres/src/accept_proposal.rs:185): the candidate text replaces the text of its Block
  * (crates/storyos-adapter-postgres/src/accept_proposal_facts.rs:90-110, split_accepted_candidate in
@@ -92,20 +72,8 @@ function appliedEffect(workspace: EditorReadyState, proposal: Proposal, selected
     body: applied.map((block) => block.text).join("\n"), blocks: applied } };
 }
 
-/** The route and the command schema of each decision (crates/storyos-contracts/src/release1_accept_proposal.rs:9-16,
- * release1_reject_proposal_operations.rs:7-17, release1_withdraw_proposal.rs:8-17). */
-export const COMMANDS = {
-  acceptances: { template: "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances",
-    schema: "storyos.command.accept-proposal.request.v1",
-    digest: (body: string) => digestAcceptProposal(JSON.parse(body) as AcceptProposalRequest, crypto) },
-  rejections: { template: "/api/v1/projects/{project_id}/proposals/{proposal_id}/rejections",
-    schema: "storyos.command.reject-proposal-operations.request.v1",
-    digest: (body: string) => digestRejectProposalOperations(JSON.parse(body) as RejectProposalOperationsRequest,
-      crypto) },
-  withdrawals: { template: "/api/v1/projects/{project_id}/proposals/{proposal_id}/withdrawals",
-    schema: "storyos.command.withdraw-proposal.request.v1",
-    digest: (body: string) => digestWithdrawProposal(JSON.parse(body) as WithdrawProposalRequest, crypto) },
-} as const;
+/** The routes of the decisions. */
+const ROUTES: Route[] = ["acceptances", "rejections", "withdrawals"];
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /**
  * The reason of each settled effect that is not resolved, as the contract permits them
@@ -123,8 +91,8 @@ const AUTHOR_EDIT = RELEASE_1_OPERATIONS.applyAuthorEdit;
 /** The Validation Receipt of the Proposal Revision `revisionId` that an Author Edit or another source made. */
 export const receiptOf = (revisionId: string) => revisionId.replace(/^018f0000/, "018f0001");
 /**
- * The options of the fake for the decisions that show at the click (ADR 0123). `holdDecisions`: each good decision
- * Challenge waits until `release`. `holdEdits`: each Author Edit command waits until `releaseEdits`. `revisions`: the
+ * The options of the fake for the decisions that show at the click (ADR 0123). `holdDecisions`: the first
+ * request of each decision command waits until `release`, before the Server reads it. `holdEdits`: each Author Edit command waits until `releaseEdits`. `revisions`: the
  * Proposal Revision that each Author Edit in a candidate makes, in order. `holdAnswers`: the Server applies each
  * decision command, and its answer waits until `releaseAnswers`. `refuseEdits`: the Server refuses each Author Edit.
  */
@@ -142,7 +110,7 @@ class LostConnection extends TypeError {}
  * when the connection fails after the Server got the command.
  */
 export function server(workspace: EditorReadyState, proposal: Proposal, answers: Planned[], others: Proposal[] = [],
-  challengeAnswers: ChallengeAnswer[] = [], options: FakeOptions = {}) {
+  options: FakeOptions = {}) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const listPath = `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
   const proposalPath = `${project}/proposals/${proposal.proposal_id}`;
@@ -165,14 +133,13 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   // A list or a read of the Proposal that answers 503 project_store_unavailable.
   const failing = { list: false, read: false };
   const editorSession = createBrowserScenario().session;
-  const challenges = new Map<string, { nonce: string; route: Route; digest: string }>();
   const unexpected: string[] = [];
   const events: string[] = [];
-  const commands: { route: string; key: string; nonce: string; correlation: string }[] = [];
+  const commands: { route: string; key: string; correlation: string }[] = [];
   /** The content of each Author Edit command that the fake applies. */
   const edits: ApplyAuthorEditRequest[] = [];
-  /** The key of each Challenge request that the fake answers. */
-  const challengeKeys: string[] = [];
+  /** The key of each decision, at the first request of its command. */
+  const keys: string[] = [];
   /** Each request that the fake gets. */
   const requests: string[] = [];
   /** The value of the last planned rejection that is not `lost`. */
@@ -183,10 +150,10 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     rejected = proxy;
     throw proxy;
   };
-  // `refusal`: the Server recorded a refusal of the Command Challenge of the first Acceptance command, and the read of
-  // the Proposal gives it (crates/storyos-server/src/get_proposal.rs:36).
-  const state: { resolution?: "applied" | "rejected" | "withdrawn"; challenges: number; refusal?: true;
-    rejectedIds: string[]; superseded?: true } = { challenges: 0, rejectedIds: [] };
+  // `refusal`: a Server before ADR 0165 recorded a refusal of the first Acceptance command, and the read of the Proposal
+  // gives it. The Server of today records none.
+  const state: { resolution?: "applied" | "rejected" | "withdrawn"; refusal?: true;
+    rejectedIds: string[]; superseded?: true } = { rejectedIds: [] };
   const resolve = (resolution: "applied" | "rejected" | "withdrawn") => {
     state.resolution = resolution;
     list.proposals = open;
@@ -195,7 +162,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     const first = commands.find((command) => command.route === "acceptances");
     return state.refusal !== true || first === undefined ? proposal.latest_acceptance_refusal : { kind: "present" as const,
       refusal_id: "018f0000-0000-7001-8000-000000218201", correlation_id: first.correlation,
-      reason: "invalid_challenge" as const, boundary: "challenge" as const, command_schema: COMMANDS.acceptances.schema,
+      reason: "invalid_challenge" as const, boundary: "challenge" as const, command_schema: "storyos.command.accept-proposal.request.v1",
       refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1",
       client_contract_revision: workspace.partition.client_contract_revision,
       security_policy_revision: workspace.partition.security_policy_revision,
@@ -330,61 +297,31 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     if (other !== undefined) {
       return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: other });
     }
-    if (method === "POST" && url.pathname === `${project}/anti-forgery-challenges`) {
-      if (!sendsJson(request)) return refuse(request, "content type");
-      const body = await request.json() as { method?: string; route_template?: string; command_schema?: string;
-        canonical_command_digest?: { value_hex_lowercase?: string }; idempotency_key?: string };
-      const route = (Object.keys(COMMANDS) as Route[]).find((name) =>
-        COMMANDS[name].template === body.route_template && COMMANDS[name].schema === body.command_schema);
-      const key = body.idempotency_key ?? "";
-      const digest = body.canonical_command_digest?.value_hex_lowercase ?? "";
-      if (route === undefined || body.method !== "POST" || !UUID_V7.test(key) || !/^[0-9a-f]{64}$/.test(digest)) {
-        return refuse(request, "challenge");
-      }
-      challengeKeys.push(key);
-      const plan = challengeAnswers.shift() ?? "ok";
-      if (plan === "lost") throw new LostConnection("Failed to fetch");
-      if (plan === "saved 429") {
-        // The type file of the client declares no arguments of the constructor, so the fields come after it.
-        rejected = Object.assign(new StoryOSProtocolError(), { code: "command_http_error", status: 429,
-          message: "StoryOS command failed with HTTP 429", retryAfterSeconds: 1 });
-        throw rejected;
-      }
-      if (plan === "revoked") return rejectRevoked();
-      if (plan !== "ok") return rateLimited(plan);
-      if (options.holdDecisions === true) {
-        await new Promise<void>((resolve) => { holds.decisions.push(resolve); });
-      }
-      state.challenges += 1;
-      const nonce = challenges.get(key)?.nonce ?? (challenges.size + 1).toString(16).padStart(64, "0");
-      challenges.set(key, { nonce, route, digest });
-      return jsonResponse({ nonce, expires_at: "2026-12-09T08:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (method === "POST" && url.pathname === `${project}/manuscript/author-edits`) {
       const key = request.headers.get("idempotency-key") ?? "";
       if (!UUID_V7.test(key) || request.headers.has("x-storyos-anti-forgery") || !sendsJson(request)) {
-        return refuse(request, "a save has its key and no Challenge");
+        return refuse(request, "a save has its key and no nonce");
       }
       return authorEdit(request, key);
     }
-    const route = (Object.keys(COMMANDS) as Route[]).find((name) => method === "POST"
+    const route = ROUTES.find((name) => method === "POST"
       && url.pathname === `${proposalPath}/${name}`);
     if (route === undefined) return refuse(request, "");
     const key = request.headers.get("idempotency-key") ?? "";
-    const nonce = request.headers.get("x-storyos-anti-forgery") ?? "";
     const body = await request.text();
+    if (!UUID_V7.test(key) || request.headers.get("x-storyos-anti-forgery") || !sendsJson(request)) {
+      return refuse(request, "a decision has its key and no nonce");
+    }
     const input = Object.values(JSON.parse(body) as Record<string, { correlation_id?: string;
       selected_operation_ids?: string[]; selected_pending_operation_ids?: string[]; proposal_revision_id?: string;
       validation_receipt_id?: string }>)
       .find((value) => typeof value === "object");
-    const challenge = challenges.get(key);
+    if (!keys.includes(key)) {
+      keys.push(key);
+      if (options.holdDecisions === true) await new Promise<void>((resolve) => { holds.decisions.push(resolve); });
+    }
     const planned = answers[0];
     if (planned?.[0] !== route) return refuse(request, "not the planned route");
-    if (challenge?.route !== route || challenge.nonce !== nonce
-      || challenge.digest !== (await COMMANDS[route].digest(body)).value_hex_lowercase || !sendsJson(request)) {
-      return refuse(request, "not the Challenge of its key");
-    }
     // The Server classifies the selection by the Operations of the Proposal (crates/storyos-core/src/
     // accept_proposal.rs:172-222; crates/storyos-adapter-postgres/src/accept_proposal.rs:120-133 and
     // reject_proposal_operations.rs:196-212). A selection of an Operation that is not of the Proposal has no planned
@@ -414,7 +351,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       && input?.validation_receipt_id !== current.validation_receipt.validation_receipt_id) {
       return refuse(request, "a Validation Receipt of another Proposal Revision");
     }
-    commands.push({ route, key, nonce, correlation: input?.correlation_id ?? "" });
+    commands.push({ route, key, correlation: input?.correlation_id ?? "" });
     answers.shift();
     const answer = planned[1];
     events.push(`command ${typeof answer === "string" ? answer : answer.kind}`);
@@ -466,8 +403,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     }
   };
   const fetchImpl = nativeFetch(handle);
-  return { fetchImpl, unexpected, commands, edits, events, state, challengeKeys, requests, rejected: () => rejected,
-    /** The number of decision Challenges that wait for `release`. */
+  return { fetchImpl, unexpected, commands, edits, events, state, keys, requests, rejected: () => rejected,
+    /** The number of decision commands that wait for `release`. */
     held: () => holds.decisions.length,
     release: () => { for (const resolve of holds.decisions.splice(0)) resolve(); },
     heldEdits: () => holds.edits.length,
@@ -475,8 +412,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     heldAnswers: () => holds.answers.length,
     releaseAnswers: () => { holds.nextAnswer = false; for (const resolve of holds.answers.splice(0)) resolve(); },
     /**
-     * The answer of the next decision command that has an answer waits until `releaseAnswers`. A retry of the status
-     * line sends the stored command with no Challenge, so a test holds its answer with this (issue 2313).
+     * The answer of the next decision command that has an answer waits until `releaseAnswers`. The fake holds only the
+     * first request of a command, so a test holds the answer of a retry with this (issue 2313).
      */
     holdNextAnswer: () => { holds.nextAnswer = true; },
     releaseEdits: () => { for (const resolve of holds.edits.splice(0)) resolve(); },
@@ -554,38 +491,32 @@ export const rejectCall = (workspace: EditorReadyState, proposal: Proposal, fetc
 
 // Each row is a request that the Server or a native `fetch` refuses. A native `fetch` refuses the `native` rows before
 // delivery: they reject, and the fake does not see them. Each other row rejects and goes to `unexpected` one time. No
-// row issues a nonce, uses a planned answer, or changes the Proposal. The last row is a click of the flow: it sends a
-// good Challenge, then the command two times, because the flow sends a command again one time after a send with no
-// answer.
+// row uses a planned answer or changes the Proposal. The last row is a click of the flow: it sends the command two times,
+// because the flow sends a command again one time after a send with no answer.
 export const REFUSED: [string, true | undefined, (fetchImpl: typeof fetch, urls: Record<string, string>,
   workspace: EditorReadyState, proposal: Proposal) => Promise<unknown>][] = [
   ["a call with another `this`", true, (fetchImpl, urls) => fetchImpl.call({}, urls.list!)],
   ["an aborted signal", true, (fetchImpl, urls) => fetchImpl(urls.list!, { signal: AbortSignal.abort() })],
   ["a GET with a body", true, (fetchImpl, urls) => fetchImpl(urls.read!, { method: "GET", body: "{}" })],
-  ["a Challenge with `application/json; charset`", undefined, (fetchImpl, urls) => fetchImpl(urls.challenge!,
-    { method: "POST", headers: { "content-type": "application/json; charset" }, body: CHALLENGE_BODY })],
-  ["a Challenge with `text/plain`", undefined, (fetchImpl, urls) => fetchImpl(urls.challenge!,
-    { method: "POST", headers: { "content-type": "text/plain" }, body: CHALLENGE_BODY })],
-  ["a Challenge whose body is not JSON", undefined, (fetchImpl, urls) => fetchImpl(urls.challenge!,
-    { method: "POST", headers: { "content-type": "application/json" }, body: "{" })],
+  ["a command with `application/json; charset`", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
+    { method: "POST", headers: { ...KEYED, "content-type": "application/json; charset" }, body: "{}" })],
+  ["a command with `text/plain`", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
+    { method: "POST", headers: { ...KEYED, "content-type": "text/plain" }, body: "{}" })],
   ["a command whose body is not JSON", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
-    { method: "POST", headers: { "content-type": "application/json" }, body: "{" })],
+    { method: "POST", headers: KEYED, body: "{" })],
   ["a POST of the list", undefined, (fetchImpl, urls) => fetchImpl(urls.list!, { method: "POST" })],
   ["a POST of the read", undefined, (fetchImpl, urls) => fetchImpl(urls.read!, { method: "POST" })],
   ["a command on the route that is not planned", undefined, (fetchImpl, urls) => fetchImpl(urls.rejections!,
-    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })],
-  ["a command with no Challenge", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
+    { method: "POST", headers: KEYED, body: "{}" })],
+  ["a command with no key", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
     { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })],
   ["an Acceptance that selects an Operation that is not of the Proposal", undefined,
     (fetchImpl, _, workspace, proposal) => acceptDisplayedBlockProposal({ ...acceptCall(workspace, proposal, fetchImpl),
       operationId: "018f0000-0000-7001-8000-0000000000ee" })],
 ];
-const CHALLENGE_BODY = JSON.stringify({ method: "POST", route_template: COMMANDS.acceptances.template,
-  command_schema: COMMANDS.acceptances.schema, canonical_command_digest: { algorithm: "sha256",
-    profile: "storyos.command.acceptProposal.jcs.v1", value_hex_lowercase: "a".repeat(64) },
-  idempotency_key: "018f0000-0000-7001-8000-000000000999" });
+const KEYED = { "content-type": "application/json", "idempotency-key": "018f0000-0000-7001-8000-000000000999" };
 
-/** A Withdrawal of the flow, as a click sends it: a good Challenge, then the command. */
+/** A Withdrawal of the flow, as a click sends it. */
 const withdrawal = (fetchImpl: typeof fetch, workspace: EditorReadyState, proposal: Proposal, proposalId: string) =>
   withdrawDisplayedBlockProposal({ baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, workspace, proposalId,
     proposalRevisionId: proposal.revision_id,
@@ -593,14 +524,14 @@ const withdrawal = (fetchImpl: typeof fetch, workspace: EditorReadyState, propos
 
 /**
  * The rows of the Withdrawal route (#2188), for a fake with a planned Withdrawal. Each is a click of the flow with one
- * change: it sends a good Challenge, then a Withdrawal command that the fake refuses.
+ * change: a Withdrawal command that the fake refuses.
  */
 export const WITHDRAWAL_REFUSED: typeof REFUSED = [
-  ["a Withdrawal command with no Challenge nonce", undefined, (fetchImpl, _, workspace, proposal) => {
+  ["a Withdrawal command with a nonce", undefined, (fetchImpl, _, workspace, proposal) => {
     const send = fetchImpl;
     return withdrawal((input, init) => {
       const headers = new Headers(init?.headers);
-      headers.delete("x-storyos-anti-forgery");
+      headers.set("x-storyos-anti-forgery", "a".repeat(64));
       return send(input, { ...init, headers });
     }, workspace, proposal, proposal.proposal_id);
   }],
@@ -622,7 +553,6 @@ export async function refusedByTheFake(name: string, native: true | undefined, c
   const urls = { list: `${project}/chapters/${test.workspace.session.base_snapshot.chapter_id}/open-proposals`,
     read: `${project}/proposals/${proposal.proposal_id}`,
     other: `${project}/proposals/${others(test.workspace)[0]?.proposal_id ?? "none"}`,
-    challenge: `${project}/anti-forgery-challenges`,
     acceptances: `${project}/proposals/${proposal.proposal_id}/acceptances`,
     rejections: `${project}/proposals/${proposal.proposal_id}/rejections`,
     withdrawals: `${project}/proposals/${proposal.proposal_id}/withdrawals` };
@@ -635,9 +565,8 @@ export async function refusedByTheFake(name: string, native: true | undefined, c
     // A click of the Acceptance flow sends the command two times, and a click of the Withdrawal flow one time.
     const sends = name.startsWith("an Acceptance") ? 2 : name.startsWith("a Withdrawal") ? 1 : 0;
     expect({ result, unexpected: transport.unexpected.length, reasons: new Set(transport.unexpected).size,
-      challenges: transport.state.challenges, fake: fake() }).toEqual({ result: "rejects",
-      unexpected: native ? 0 : sends > 0 ? sends : 1, reasons: native ? 0 : 1, challenges: sends > 0 ? 1 : 0,
-      fake: before });
+      fake: fake() }).toEqual({ result: "rejects", unexpected: native ? 0 : sends > 0 ? sends : 1,
+      reasons: native ? 0 : 1, fake: before });
   } finally {
     await test.close();
   }

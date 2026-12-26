@@ -127,13 +127,6 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
     expect(parsed.href).not.toContain(NONCE);
     const path = parsed.pathname;
     counts.methods.push(`${init?.method ?? "GET"} ${path}`);
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({
-        nonce: NONCE,
-        expires_at: EXPIRES,
-        limit_profile_revision: "storyos.foundation.absolute.v1",
-      });
-    }
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) return jsonResponse(canonicalSession);
     if (path.endsWith("/manuscript/author-edits")) {

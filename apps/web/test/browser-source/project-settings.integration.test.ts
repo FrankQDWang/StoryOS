@@ -47,19 +47,18 @@ const SOURCED: MemoryEntryInspect = { memory_entry_id: "018f0000-0000-7001-8000-
   origin: "author_request", source: { kind: "conversation", conversation_id: CONVERSATION, availability: "available" },
   changed_at: "2026-11-17T08:30:00.000Z" };
 
-type Sent = { method: string; path: string; key: string | null; nonce: string | null; body: unknown };
+type Sent = { method: string; path: string; key: string | null; body: unknown };
 /** The answer of the fake Server to each `PUT .../instruction`, in order. */
 type SaveAnswer = Response | Error | Promise<Response>;
 
 /** A fake Server with one Project of the session whose current Revision 1 has the text `Old rule.`. */
 function fakeServer(saves: SaveAnswer[] = [], entries: MemoryEntryInspect[] = []) {
   const sent: Sent[] = [];
-  const nonces = new Map<string, string>();
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
     const headers = new Headers(init?.headers);
-    sent.push({ method, path, key: headers.get("idempotency-key"), nonce: headers.get("x-storyos-anti-forgery"),
+    sent.push({ method, path, key: headers.get("idempotency-key"),
       body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
     if (path === "/api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
     if (path === "/api/v1/projects") {
@@ -83,14 +82,6 @@ function fakeServer(saves: SaveAnswer[] = [], entries: MemoryEntryInspect[] = []
       return jsonResponse({ schema_id: "storyos.query.memory-entries.response.v1",
         correlation_id: "018f0000-0000-7001-8000-0000000a2017", project_scope: SCOPE, entries });
     }
-    if (path.endsWith("/anti-forgery-challenges")) {
-      // As the Server, one nonce for each idempotency key: "a" * 64 for the first key, then "b" * 64.
-      const key = (JSON.parse(String(init?.body)) as { idempotency_key: string }).idempotency_key;
-      if (!nonces.has(key)) nonces.set(key, String.fromCharCode(97 + nonces.size).repeat(64));
-      const nonce = nonces.get(key)!;
-      return jsonResponse({ nonce, expires_at: "2026-11-16T12:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (path === INSTRUCTION && method === "PUT") {
       const answer = saves.shift();
       if (answer === undefined) throw new Error("no save answer");
@@ -107,9 +98,6 @@ function saved(effect: Record<string, unknown>): Response {
   return jsonResponse({ schema_id: "storyos.command.update-project-instruction.response.v1",
     correlation_id: "018f0000-0000-7001-8000-0000000a2015", project_scope: SCOPE, effect });
 }
-
-const challengeRefused = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
-  message: "The challenge is invalid." }, 422);
 
 const applied = (revision: string) => saved({ kind: "authoritative_applied", revision,
   instruction_revision_id: "018f0000-0000-7001-8000-0000000a2016", project_activity_position: "7" });
@@ -284,8 +272,6 @@ function readyServer(entries: MemoryEntryInspect[]) {
       snapshot: { snapshot_id: "018f0000-0000-7001-8000-0000000a2032", project_scope: scope },
       volumes: [{ volume_id: "018f0000-0000-7001-8000-0000000a2033", title: "Volume A", order: "1",
         chapters: [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" }] }] })],
-    [`POST ${project}/anti-forgery-challenges`, () => jsonResponse({ nonce: "a".repeat(64),
-      expires_at: "2026-11-20T08:05:00.000Z", limit_profile_revision: "storyos.foundation.absolute.v1" })],
     [`POST ${project}/editor-sessions`, () => jsonResponse(scenario.session)],
     [`GET ${project}/activity`, emptyActivityStream],
     [`GET ${project}/chapters/${CHAPTER}/open-proposals`, () => jsonResponse({ ...openProposalsFixture,
@@ -504,22 +490,22 @@ it.each(rows)("shows the sentence of %s and sends the text with the revision tha
   expect([request?.body, field()?.value]).toEqual([saveBody(request, text, "1"), text]);
 });
 
-// ADR 0123: the sentence of an applied save shows at the click, while the Command Challenge waits. The input stays
+// ADR 0123: the sentence of an applied save shows at the click, while the command waits. The input stays
 // read-only and the leave question stays on until the answer. Each other end shows its sentence of `main`.
 it.each(rows)("shows the applied sentence at the click for %s, and then the sentence of the answer", async (_, text,
   answer, sentence) => {
   const server = fakeServer([answer]);
-  const challenge = heldRequests(server.fetchImpl);
-  await settingsPage(challenge.fetchImpl);
+  const commands = heldRequests(server.fetchImpl);
+  await settingsPage(commands.fetchImpl);
   type(text);
   const unchanged = text === "Old rule.";
   const pages = recordPages(outcome);
   click("[data-project-instruction-save]");
-  await expect.poll(challenge.held).toBe(1);
+  await expect.poll(commands.held).toBe(1);
   expect({ outcome: outcome(), readOnly: field()?.readOnly, leave: leavePrompt(),
     disabled: document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")?.disabled })
     .toEqual({ outcome: unchanged ? undefined : SENTENCE.applied, readOnly: true, leave: !unchanged, disabled: true });
-  challenge.release();
+  commands.release();
   await answered();
   expect({ pages: pages.stop(), text: field()?.value, leave: leavePrompt(), puts: puts(server.sent).length })
     .toEqual({ pages: [undefined, ...new Set(unchanged ? [sentence] : [SENTENCE.applied, sentence])], text,
@@ -566,21 +552,6 @@ it("keeps the new revision after a save and sends the same idempotency key after
   const [first, lost, retry] = puts(server.sent);
   expect([first?.body, lost?.body, retry?.body, retry?.key === lost?.key, first?.key === lost?.key, navigated])
     .toEqual([saveBody(first, "", "1"), saveBody(lost, "Second rule.", "2"), lost?.body, true, false, []]);
-});
-
-it("sends the next save with a new idempotency key and a new Challenge after a refused Challenge", async () => {
-  const server = fakeServer([challengeRefused(), applied("2")]);
-  await settingsPage(server.fetchImpl);
-  type("New rule.");
-  click("[data-project-instruction-save]");
-  await expect.poll(outcome).toBe(SENTENCE.unknown);
-  click("[data-project-instruction-save]");
-  await answered();
-  await expect.poll(outcome).toBe(SENTENCE.applied);
-  const [refused, retry] = puts(server.sent);
-  const challenges = server.sent.filter((request) => request.path.endsWith("/anti-forgery-challenges")).length;
-  expect([refused?.nonce, retry?.nonce, typeof retry?.key, retry?.key === refused?.key, challenges])
-    .toEqual(["a".repeat(64), "b".repeat(64), "string", false, 2]);
 });
 
 it("asks one time before the author closes the card with a text that is not saved", async () => {
@@ -746,9 +717,9 @@ it("keeps the card, its text, and the focus, and shows the sentence when the wor
   try {
     let refuse: string | undefined = "现在不能打开。";
     const server = fakeServer([applied("2")], [SOURCED]);
-    const challenge = heldRequests(server.fetchImpl);
+    const commands = heldRequests(server.fetchImpl);
     for (const earlier of roots.splice(0)) earlier.unmount();
-    const { root, events, open: openAgain } = renderSettingsCard({ scope: SCOPE, fetchImpl: challenge.fetchImpl,
+    const { root, events, open: openAgain } = renderSettingsCard({ scope: SCOPE, fetchImpl: commands.fetchImpl,
       refuse: () => refuse });
     roots.push(root);
     await expect.poll(() => field()?.value).toBe("Old rule.");
@@ -774,13 +745,13 @@ it("keeps the card, its text, and the focus, and shows the sentence when the wor
     const unsaved = { card: cardShown(), value: field()?.value, leave: leavePrompt(), events: [...events] };
     // A close removes the sentence, also from the card that stays mounted for its save.
     click("[data-project-instruction-save]");
-    await expect.poll(challenge.held).toBe(1);
+    await expect.poll(commands.held).toBe(1);
     click("[data-return-to-writing]");
     await expect.poll(cardShown).toBe(false);
     openAgain();
     await expect.poll(cardShown).toBe(true);
     const reopened = { sentence: refused(), value: field()?.value };
-    challenge.release();
+    commands.release();
     await answered();
     refuse = undefined;
     click(SOURCE);
@@ -807,16 +778,16 @@ it.each([
 ])("closes at the click during a save, and shows the card again only when the save is $name", async ({
   text, answer, sentence, failed }) => {
   const server = fakeServer([answer()]);
-  const challenge = heldRequests(server.fetchImpl);
-  const events = await settingsPage(challenge.fetchImpl);
+  const commands = heldRequests(server.fetchImpl);
+  const events = await settingsPage(commands.fetchImpl);
   type(text);
   click("[data-project-instruction-save]");
-  await expect.poll(challenge.held).toBe(1);
+  await expect.poll(commands.held).toBe(1);
   click('[data-settings-item="memory"]');
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
   const waiting = { events: [...events], card: cardShown(), mounted: field() !== null, question: confirmStep() };
-  challenge.release();
+  commands.release();
   if (failed) {
     await expect.poll(outcome).toBe(sentence);
     await expect.poll(cardShown).toBe(true);
@@ -832,25 +803,24 @@ it.each([
 
 const shownPanel = () => document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel");
 const requests = (server: { sent: Sent[] }) => server.sent.map(({ method, path }) => `${method} ${path}`);
-const SAVE_REQUESTS = [`GET ${INSTRUCTION}`, `GET ${MEMORY}`, `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`,
-  `PUT ${INSTRUCTION}`];
+const SAVE_REQUESTS = [`GET ${INSTRUCTION}`, `GET ${MEMORY}`, `PUT ${INSTRUCTION}`];
 
 // An open after a close during a save ends the close: a failed save then keeps the selected section.
 it("keeps the selected section at a failed save while the card shows", async () => {
   const server = fakeServer([saved({ kind: "conflicted", reason: "stale_instruction_revision" })]);
-  const challenge = heldRequests(server.fetchImpl);
-  const { root, events, open: openAgain } = renderSettingsCard({ scope: SCOPE, fetchImpl: challenge.fetchImpl });
+  const commands = heldRequests(server.fetchImpl);
+  const { root, events, open: openAgain } = renderSettingsCard({ scope: SCOPE, fetchImpl: commands.fetchImpl });
   roots.push(root);
   await expect.poll(() => field()?.value).toBe("Old rule.");
   type("Stale rule.");
   click("[data-project-instruction-save]");
-  await expect.poll(challenge.held).toBe(1);
+  await expect.poll(commands.held).toBe(1);
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
   openAgain();
   await expect.poll(cardShown).toBe(true);
   click('[data-settings-item="memory"]');
-  challenge.release();
+  commands.release();
   await answered();
   await expect.poll(outcome).toBe(SENTENCE.conflicted);
   expect({ events, panel: shownPanel(), question: confirmStep(), requests: requests(server),
@@ -861,20 +831,20 @@ it("keeps the selected section at a failed save while the card shows", async () 
 // An open while a save waits shows the same card: the text, the read-only field, and the sentence of the save.
 it("shows the same card with its waiting save when the author opens it again", async () => {
   const server = fakeServer([applied("2")]);
-  const challenge = heldRequests(server.fetchImpl);
-  const { root, events, open: openAgain } = renderSettingsCard({ scope: SCOPE, fetchImpl: challenge.fetchImpl });
+  const commands = heldRequests(server.fetchImpl);
+  const { root, events, open: openAgain } = renderSettingsCard({ scope: SCOPE, fetchImpl: commands.fetchImpl });
   roots.push(root);
   await expect.poll(() => field()?.value).toBe("Old rule.");
   type("New rule.");
   click("[data-project-instruction-save]");
-  await expect.poll(challenge.held).toBe(1);
+  await expect.poll(commands.held).toBe(1);
   const textarea = field();
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
   openAgain();
   await expect.poll(cardShown).toBe(true);
   const reopened = { same: field() === textarea, value: field()?.value, readOnly: field()?.readOnly, outcome: outcome() };
-  challenge.release();
+  commands.release();
   await answered();
   expect({ reopened, events, outcome: outcome(), card: cardShown(), requests: requests(server) }).toEqual({
     reopened: { same: true, value: "New rule.", readOnly: true, outcome: SENTENCE.applied }, events: ["close card"],
@@ -888,17 +858,17 @@ it("holds a source link that the author clicks during a save until the save is a
       document.addEventListener("click", holdLinks);
     try {
       const server = fakeServer([applied("2")], [SOURCED]);
-      const challenge = heldRequests(server.fetchImpl);
-      const events = await settingsPage(challenge.fetchImpl);
+      const commands = heldRequests(server.fetchImpl);
+      const events = await settingsPage(commands.fetchImpl);
       type("New rule.");
       await expect.poll(leavePrompt).toBe(true);
       click("[data-project-instruction-save]");
-      await expect.poll(challenge.held).toBe(1);
+      await expect.poll(commands.held).toBe(1);
       click('[data-settings-item="memory"]');
       await expect.poll(() => document.querySelector(SOURCE)).not.toBeNull();
       click(SOURCE);
       const waiting = { events: [...events], question: confirmStep(), card: cardShown() };
-      challenge.release();
+      commands.release();
       await expect.poll(() => events).toEqual([CONVERSATION_SOURCE]);
       expect({ waiting, question: confirmStep(), requests: requests(server) }).toEqual({
         waiting: { events: [], question: undefined, card: true }, question: undefined, requests: SAVE_REQUESTS });

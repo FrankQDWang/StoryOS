@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { applyImeComposition } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, RETURN_C, SESSION_READ, SWITCH, UNDO, openWorkspace, seedRun,
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, RETURN_C, SESSION_READ, SWITCH, UNDO, openWorkspace, seedRun,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { click } from "./decision-page.ts";
 import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
@@ -53,7 +53,7 @@ it.each([["old text", oldLetter], ["a rename", renamed]])("sends a read, the Und
   const before = workspace.server.requests.length;
   await undo();
   await shows(workspace, {});
-  expect(workspace.server.requests.slice(before).filter((name) => [CHALLENGE, SESSION_READ, UNDO].includes(name)))
+  expect(workspace.server.requests.slice(before).filter((name) => [SESSION_READ, UNDO].includes(name)))
     .toEqual([SESSION_READ, UNDO, SESSION_READ]);
 });
 

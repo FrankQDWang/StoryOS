@@ -59,13 +59,6 @@ async function undoWith(effect: Record<string, unknown>) {
         }],
       });
     }
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({
-        nonce: "a".repeat(64),
-        expires_at: "2026-09-12T00:00:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1",
-      });
-    }
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) {
       return jsonResponse({

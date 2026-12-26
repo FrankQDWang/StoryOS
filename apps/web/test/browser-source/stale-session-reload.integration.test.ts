@@ -38,7 +38,6 @@ const NO_CHANGE = [{ from: 4, to: 4, text: "x", resultingBody: "Basex", inputOri
 const ACTIVE_KEY = `active_session:${OWNER}:${PROJECT}`;
 const SESSION_READ = `GET /api/v1/projects/${PROJECT}/editor-sessions/${SESSION}`;
 const NEW_SESSION_READ = `GET /api/v1/projects/${PROJECT}/editor-sessions/${NEW_SESSION}`;
-const CHALLENGE = `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`;
 const CREATION = `POST /api/v1/projects/${PROJECT}/editor-sessions`;
 const AUTHOR_EDIT = `POST /api/v1/projects/${PROJECT}/manuscript/author-edits`;
 
@@ -58,7 +57,7 @@ async function sha256(text: string): Promise<string> {
 
 /**
  * A fake Server whose Chapter has a later Revision than the base of the stored Editor Session. It serves only the read
- * of the stored Session, a Challenge, one creation, whose new Session has the later Revision as its base (or `created`
+ * of the stored Session, one creation, whose new Session has the later Revision as its base (or `created`
  * at a later position), and, with `edit`, one Author Edit with that zero-authority result. After `moveBase("deletion")`,
  * the read gives the base that a deletion moved: a later Snapshot of the same Revision. After `moveBase("chapter")`, it
  * gives the base that a Set Current Chapter with the stored Session moved: a later Snapshot of the later Revision. It
@@ -98,10 +97,6 @@ async function fakeServer(edit?: Result, { base, later, created: at } = REVISION
     }
     if (name === NEW_SESSION_READ) {
       return jsonResponse({ ...created, schema_id: "storyos.query.editor-session.response.v2" });
-    }
-    if (name === CHALLENGE) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: scenario.profile.limit_profile_revision });
     }
     if (name === CREATION) return jsonResponse(created);
     if (name === AUTHOR_EDIT && edit !== undefined) {
@@ -186,7 +181,7 @@ async function leaves(server: Awaited<ReturnType<typeof fakeServer>>, texts: str
   requireEditorReady(state);
   expect({ stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests, text: state.openedProjection.body,
     save: state.openedProjection.save_state, kept: (await readLocalRecovery(state)).map((item) => item.text) })
-    .toEqual({ stored: NEW_SESSION, requests: [SESSION_READ, CHALLENGE, CREATION], text: server.revisions.later.body, save: "saved", kept: texts });
+    .toEqual({ stored: NEW_SESSION, requests: [SESSION_READ, CREATION], text: server.revisions.later.body, save: "saved", kept: texts });
   state.database.close();
   expect(await journalRows("intents")).toEqual(records);
 }
@@ -210,7 +205,7 @@ it.each([
   expect({ session: state.session.editor_session.editor_session_id,
     revision: state.session.base_snapshot.authoritative_head_revision_id, stored: sessionStorage.getItem(ACTIVE_KEY),
     requests: server.requests }).toEqual({ session: NEW_SESSION, revision: LATER_REVISION, stored: NEW_SESSION,
-    requests: [SESSION_READ, CHALLENGE, CREATION] });
+    requests: [SESSION_READ, CREATION] });
 });
 
 // Each case leaves Author Edit text in the Journal of the stored Session that the Server does not have.
@@ -244,7 +239,7 @@ it.each([
     expect({ session: state.session.editor_session.editor_session_id, stored: sessionStorage.getItem(ACTIVE_KEY),
       requests: server.requests, text: state.openedProjection.body, save: state.openedProjection.save_state,
       records: (await journalRows("intents")).length - records.length }).toEqual({ session: NEW_SESSION,
-      stored: NEW_SESSION, requests: [SESSION_READ, CHALLENGE, CREATION], text: "Base!", save: "saving", records: 1 });
+      stored: NEW_SESSION, requests: [SESSION_READ, CREATION], text: "Base!", save: "saving", records: 1 });
   });
 
 it("keeps a changed block that the current Chapter does not have as a paragraph at its place", async () => {
@@ -271,7 +266,7 @@ it("keeps a changed block that the current Chapter does not have as a paragraph 
   expect({ blocks: blocks.map(({ block_kind, text }) => [block_kind, text]), kept: blocks[0]?.manuscript_block_id,
     added: [first, second].includes(blocks[1]?.manuscript_block_id ?? first), requests: server.requests })
     .toEqual({ blocks: [["paragraph", "雨夜，风起。"], ["paragraph", "渡口无人。"]], kept: first, added: false,
-      requests: [SESSION_READ, CHALLENGE, CREATION] });
+      requests: [SESSION_READ, CREATION] });
 });
 
 it("puts the text on the base of the new Editor Session when another tab saves before the creation", async () => {
@@ -283,7 +278,7 @@ it("puts the text on the base of the new Editor Session when another tab saves b
   requireEditorReady(state);
   expect({ revision: state.session.base_snapshot.authoritative_head_revision_id, text: state.openedProjection.body,
     stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests }).toEqual({ revision: THIRD_REVISION,
-    text: "Base!", stored: NEW_SESSION, requests: [SESSION_READ, CHALLENGE, CREATION] });
+    text: "Base!", stored: NEW_SESSION, requests: [SESSION_READ, CREATION] });
 });
 
 it("opens a new Editor Session and keeps the text in local recovery at a load when the text after Set Current Chapter "
@@ -400,7 +395,7 @@ it.each([
     requests: server.requests, text: state.openedProjection.body, save: state.openedProjection.save_state,
     records: (await journalRows("intents")).length - records.length,
     kept: kept.map((item) => [item.disposition, item.text]) }).toEqual({ session: NEW_SESSION, stored: NEW_SESSION,
-    requests: [SESSION_READ, CHALLENGE, CREATION], text, save: "saved", records: 0,
+    requests: [SESSION_READ, CREATION], text, save: "saved", records: 0,
     kept: [["retained_from_open_proposal", "Base!"]] });
   // The next load opens the new Editor Session: the refused group left no open work.
   state.database.close();

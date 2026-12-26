@@ -1,6 +1,6 @@
-import { digestExportHumanReadableManuscript, exportHumanReadableManuscript, RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { exportHumanReadableManuscript, RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ExportHumanReadableManuscriptResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { type CommandFlight, endsWithoutRetry, sendOwnedCommand, waitAfterRateLimit } from "./owned-command.ts";
+import { type CommandFlight, endsWithoutRetry, sendOwnedCommand } from "./owned-command.ts";
 import { refusedWith } from "./refused-command.ts";
 
 // One flight for each Project and selection, so that two selections never share one idempotency key.
@@ -24,18 +24,13 @@ export async function requestOwnedHumanReadableExport(options: {
     ...command,
     flights: inFlightExports,
     identity: identityOf(options.projectId, chapterIds),
-    method: RELEASE_1_OPERATIONS.exportHumanReadableManuscript.method,
-    routeTemplate: RELEASE_1_OPERATIONS.exportHumanReadableManuscript.routeTemplate,
-    name: "human-readable export",
     request: (envelope) => ({
       command_schema: RELEASE_1_OPERATIONS.exportHumanReadableManuscript.requestSchema,
       export_human_readable_manuscript_input: chapterIds === undefined ? envelope
         : { chapter_ids: [...chapterIds], ...envelope },
     }),
-    digest: digestExportHumanReadableManuscript,
     send: exportHumanReadableManuscript,
     endsCommand: (error) => endsWithoutRetry(error) || selectionChanged(error),
-    beforeRetry: waitAfterRateLimit,
   });
 }
 

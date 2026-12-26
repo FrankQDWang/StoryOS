@@ -1,13 +1,13 @@
-import { createProjectCommandChallenge, digestWithdrawProposal, RELEASE_1_OPERATIONS, withdrawProposal }
+import { digestWithdrawProposal, RELEASE_1_OPERATIONS, withdrawProposal }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { DigestValue, ProjectScope, WithdrawProposalRequest, WithdrawProposalResponse }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE }
   from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
-import { decisionChallenge, decisionFetch, decisionLockName, type DecisionWait } from "./proposal-decision-flow.ts";
+import { decisionFetch, decisionLockName, type DecisionMarks } from "./proposal-decision-flow.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
-import { challengeRefused } from "./refused-command.ts";
+import { NO_HEADER } from "./owned-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
 const SCHEMA = "storyos.local-edit-journal.withdraw-proposal.v1";
@@ -20,7 +20,6 @@ type WithdrawRecord = {
   revision_id: string;
   journal_partition_id: string;
   idempotency_key: string;
-  nonce?: string;
   request: WithdrawProposalRequest;
   digest: DigestValue;
   settlement: "unresolved" | "settled";
@@ -35,7 +34,7 @@ type WithdrawTarget = {
   proposalId: string;
   proposalRevisionId: string;
   targetRevisionId: string;
-  wait?: DecisionWait | undefined;
+  marks?: DecisionMarks | undefined;
 };
 
 function withdrawKey(partitionId: string, proposalId: string, revisionId: string): string {
@@ -90,55 +89,29 @@ function responseMatches(record: WithdrawRecord, response: WithdrawProposalRespo
     && JSON.stringify(response.receipt.command_digest) === JSON.stringify(record.digest);
 }
 
-async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl" | "cryptoImpl"
-  | "workspace" | "wait">, record: WithdrawRecord, limitMs = DECISION_SEND_LIMIT_MS): Promise<WithdrawProposalResponse> {
-  options.wait?.released?.();
-  const limited = decisionFetch(options.fetchImpl, limitMs, options.wait);
+async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl"
+  | "workspace" | "marks">, record: WithdrawRecord, limitMs = DECISION_SEND_LIMIT_MS): Promise<WithdrawProposalResponse> {
+  options.marks?.released?.();
+  const limited = decisionFetch(options.fetchImpl, limitMs, options.marks);
   if (record.settlement === "settled" && record.response !== undefined
     && responseMatches(record, record.response)) return record.response;
-  let current = record;
-  if (current.nonce === undefined) {
-    const stored = current;
-    const challenge = await decisionChallenge(options.wait, limited, (fetchImpl) => createProjectCommandChallenge({
-      baseUrl: options.baseUrl,
-      projectId: stored.project_scope.project_id,
-      fetchImpl,
-      request: {
-        method: RELEASE_1_OPERATIONS.withdrawProposal.method,
-        route_template: RELEASE_1_OPERATIONS.withdrawProposal.routeTemplate,
-        command_schema: stored.request.command_schema,
-        canonical_command_digest: stored.digest,
-        idempotency_key: stored.idempotency_key,
-      },
-    }));
-    current = { ...current, nonce: challenge.nonce };
-    await putRecord(options.workspace.database, current);
-  }
   try {
     const response = await withdrawProposal({
       baseUrl: options.baseUrl,
-      projectId: current.project_scope.project_id,
-      proposalId: current.proposal_id,
+      projectId: record.project_scope.project_id,
+      proposalId: record.proposal_id,
       fetchImpl: limited,
-      idempotencyKey: current.idempotency_key,
-      antiForgery: current.nonce ?? "",
-      request: current.request,
+      idempotencyKey: record.idempotency_key,
+      ...NO_HEADER,
+      request: record.request,
     });
-    if (!responseMatches(current, response)) {
+    if (!responseMatches(record, response)) {
       throw new Error("Withdrawal acknowledgement does not match the frozen command");
     }
-    await putRecord(options.workspace.database, { ...current, settlement: "settled", response });
+    await putRecord(options.workspace.database, { ...record, settlement: "settled", response });
     return response;
   } catch (error) {
-    const unresolved: WithdrawRecord = { ...current, settlement: "unresolved" };
-    if (challengeRefused(error)) {
-      delete unresolved.nonce;
-      unresolved.idempotency_key = uuidV7(options.cryptoImpl);
-      unresolved.request = { ...current.request, withdraw_proposal_input: {
-        ...current.request.withdraw_proposal_input, correlation_id: uuidV7(options.cryptoImpl) } };
-      unresolved.digest = await digestWithdrawProposal(unresolved.request, options.cryptoImpl);
-    }
-    await putRecord(options.workspace.database, unresolved);
+    await putRecord(options.workspace.database, { ...record, settlement: "unresolved" });
     throw error;
   }
 }
@@ -191,7 +164,7 @@ export async function withdrawDisplayedBlockProposal(options: WithdrawTarget): P
 }
 
 export async function retryPendingDisplayedWithdraw(options: Pick<WithdrawTarget, "baseUrl"
-  | "fetchImpl" | "cryptoImpl" | "workspace" | "proposalId" | "wait">): Promise<WithdrawProposalResponse> {
+  | "fetchImpl" | "cryptoImpl" | "workspace" | "proposalId" | "marks">): Promise<WithdrawProposalResponse> {
   if (globalThis.navigator?.locks === undefined) {
     throw new Error("Protected Withdrawal transport lock is unavailable");
   }
@@ -220,15 +193,14 @@ type DisplayedWithdrawControl = {
   workspace: EditorReadyState | undefined;
   markBusy: (proposalId: string) => void;
   markIdle: () => void;
-  /** The end of a call that ended by the cancel of its wait. */
+  /** The end of a call that the end of the display cancelled. */
   endAfterCancel?: (() => void) | undefined;
   report: (proposalId: string, message: string) => void;
   refresh: () => void;
   /** A resolved Withdrawal closed this Proposal. Its Operations do not show from the reads before it (#1979). */
   withdrawn: (proposalId: string, action: string | null) => void;
   onAccepted: () => Promise<void>;
-  /** The wait of this call on a 429 of its Command Challenge (#2188). */
-  wait?: DecisionWait | undefined;
+  marks?: DecisionMarks | undefined;
 };
 
 function withdrawFailureMessage(error: unknown): string {
@@ -248,8 +220,6 @@ function withdrawEffectMessage(kind: WithdrawProposalResponse["effect"]["kind"])
 
 export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
   target: { proposalId: string; revisionId: string };
-  /** Ends the wait of a call that the checks refuse. */
-  closeWait: () => void;
   pending: boolean;
   busy: boolean;
   displayedRevisionId: string | undefined;
@@ -268,7 +238,6 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
   const workspace = input.workspace;
   if (input.displayedRevisionId === undefined || workspace === undefined || !input.eligible
     || !input.sessionReady || input.displayedRevisionId !== input.target.revisionId) {
-    input.closeWait();
     input.report(input.target.proposalId, "候选文字已变化。请检查当前版本。");
     input.refresh();
     return;
@@ -286,7 +255,7 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
         baseUrl: input.baseUrl, fetchImpl: input.fetchImpl, cryptoImpl: input.cryptoImpl,
         workspace, proposalId: input.target.proposalId,
         proposalRevisionId: decided.proposal.revision_id,
-        targetRevisionId: decided.headRevisionId, wait: input.wait,
+        targetRevisionId: decided.headRevisionId, marks: input.marks,
       });
       if (response.receipt.proposal_id !== input.target.proposalId) {
         throw new Error("撤回结果的身份不匹配。");
@@ -298,12 +267,12 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
       input.refresh();
       await input.onAccepted();
     } catch (error) {
-      // The call ended by the cancel of its wait: the display is gone, and nothing of the page changes (#2188 rule 4).
-      if (input.wait?.cancelled === true) return;
+      // The display is gone, and nothing of the page changes (#2188 rule 4).
+      if (input.marks?.cancelled === true) return;
       input.report(input.target.proposalId, withdrawFailureMessage(error));
       input.refresh();
     } finally {
-      if (input.wait?.cancelled !== true) input.markIdle();
+      if (input.marks?.cancelled !== true) input.markIdle();
       else input.endAfterCancel?.();
     }
   })();
@@ -320,7 +289,7 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
     try {
       const response = await retryPendingDisplayedWithdraw({
         baseUrl: input.baseUrl, fetchImpl: input.fetchImpl, cryptoImpl: input.cryptoImpl,
-        workspace, proposalId: input.proposalId, wait: input.wait,
+        workspace, proposalId: input.proposalId, marks: input.marks,
       });
       input.report(input.proposalId, withdrawEffectMessage(response.effect.kind));
       if (response.effect.kind === "resolved") {
@@ -329,12 +298,10 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
       input.refresh();
       await input.onAccepted();
     } catch (error) {
-      if (input.wait?.cancelled === true) return;
       input.report(input.proposalId, withdrawFailureMessage(error));
       input.refresh();
     } finally {
-      if (input.wait?.cancelled !== true) input.markIdle();
-      else input.endAfterCancel?.();
+      input.markIdle();
     }
   })();
 }

@@ -27,6 +27,7 @@ export type AcceptanceFlight = {
   settlement: "frozen" | "delivery_unknown";
   proposalId: string;
   idempotencyKey: string;
+  /** Only a decision of an earlier page has these two fields, and nothing reads them (ADR 0165). */
   nonce?: string;
   challengeExpiresAt?: string;
   request: AcceptProposalRequest;

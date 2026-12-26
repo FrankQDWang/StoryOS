@@ -65,13 +65,6 @@ function workspaceFetch(scenario: ReturnType<typeof createBrowserScenario>, answ
     }
     if (path === `/api/v1/projects/${PROJECT}`) return jsonResponse(scenario.project);
     if (path === `/api/v1/projects/${PROJECT}/chapters/${CHAPTER}`) return jsonResponse(scenario.chapter);
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({
-        nonce: "a".repeat(64),
-        expires_at: "2026-08-13T08:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1",
-      });
-    }
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) {
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });

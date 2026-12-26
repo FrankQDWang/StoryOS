@@ -51,8 +51,8 @@ it.each(BY.flatMap((by) => (["accept", "reject", "withdraw"] as const).map((cont
       await press[by].up();
       await expect.poll(view.statuses).toContain(CHANGED);
       await view.settled();
-      expect({ text: view.text(), decided: view.decided, challenges: view.fake.challengeKeys })
-        .toEqual({ text: "Another text.", decided: [], challenges: [] });
+      expect({ text: view.text(), decided: view.decided, keys: view.fake.keys })
+        .toEqual({ text: "Another text.", decided: [], keys: [] });
     });
   });
 
@@ -104,8 +104,8 @@ it.each(PART_CHANGES.flatMap((row) => ([["accept", "atomic"], ["reject", "atomic
       if (goes) await expect.poll(view.fake.heldAnswers).toBe(1);
       else await expect.poll(view.statuses).toContain(CHANGED);
       await view.settled();
-      expect({ decided: view.decided, challenges: view.fake.challengeKeys.length })
-        .toEqual(goes ? { decided: [R2], challenges: 1 } : { decided: [], challenges: 0 });
+      expect({ decided: view.decided, keys: view.fake.keys.length })
+        .toEqual(goes ? { decided: [R2], keys: 1 } : { decided: [], keys: 0 });
     }, bundle);
   });
 

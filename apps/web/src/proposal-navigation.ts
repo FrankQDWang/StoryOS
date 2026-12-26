@@ -3,7 +3,7 @@ import { getProposal } from "../../../generated/typescript/storyos-public-releas
 import { openControlledProject } from "./boot.ts";
 import { chapterSwitchRecoveryMessage, openSelectedChapter } from "./chapter-navigation.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
-import { setOwnedCurrentChapter, SkippedCurrentChapterError, UnknownCurrentChapterResultError }
+import { setOwnedCurrentChapter, UnknownCurrentChapterResultError }
   from "./set-current-chapter.ts";
 import type { ProjectReadyState, ControlledProjectState } from "./editor-types.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
@@ -98,35 +98,25 @@ export function navigateProposal(options: {
       if (!latest()) return;
       if (current.kind !== "project-ready" || current.editor.kind !== "editor-ready"
         || current.project.project.open.kind !== "current_chapter") throw new Error("无法打开写作会话。");
-      let sent = false;
+      options.onCommandSent();
       let unknown = false;
       let switched: SetCurrentChapterResponse | undefined;
       try {
         switched = await setOwnedCurrentChapter({ baseUrl, fetchImpl, cryptoImpl, projectId: scope.project_id,
           chapterId: destination.chapterId, expectedCurrentChapterId: current.project.project.open.current_chapter_id,
           expectedTargetRevisionId: opened.chapter.chapter.current_revision.revision_id,
-          editorSessionId: current.editor.session.editor_session.editor_session_id,
-          // A later choice of the author after the Command Challenge replaces the command before it goes out.
-          proceed: () => {
-            if (!latest()) return false;
-            sent = true;
-            options.onCommandSent();
-            return true;
-          } }).catch((error: unknown) => {
-          if (error instanceof SkippedCurrentChapterError) return undefined;
+          editorSessionId: current.editor.session.editor_session.editor_session_id }).catch((error: unknown) => {
           unknown = error instanceof UnknownCurrentChapterResultError;
           throw unknown ? new Error("无法打开写作会话。") : error;
         });
       } finally {
-        if (sent) {
-          if (switched?.effect.kind === "authoritative_applied" && options.writing !== undefined) {
-            navigation.movedBy = options.writing;
-          }
-          options.onCommandEnded(unknown ? { kind: "unknown" } : switched?.effect.kind === "authoritative_applied"
-            ? { kind: "moved", currentChapterId: switched.effect.current_chapter_id } : { kind: "not_moved" });
+        if (switched?.effect.kind === "authoritative_applied" && options.writing !== undefined) {
+          navigation.movedBy = options.writing;
         }
+        options.onCommandEnded(unknown ? { kind: "unknown" } : switched?.effect.kind === "authoritative_applied"
+          ? { kind: "moved", currentChapterId: switched.effect.current_chapter_id } : { kind: "not_moved" });
       }
-      if (switched === undefined || !latest()) return;
+      if (!latest()) return;
       if (switched.effect.kind !== "authoritative_applied" && switched.effect.kind !== "no_effect") {
         throw new Error("无法打开写作会话。");
       }

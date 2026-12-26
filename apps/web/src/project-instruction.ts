@@ -1,6 +1,4 @@
 import {
-  createProjectCommandChallenge,
-  digestUpdateProjectInstruction,
   getProjectInstruction,
   RELEASE_1_OPERATIONS,
   updateProjectInstruction,
@@ -9,7 +7,8 @@ import type { ProjectScope, UpdateProjectInstructionRequest }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 
-import { challengeRefused, refusedWith } from "./refused-command.ts";
+import { refusedWith } from "./refused-command.ts";
+import { NO_HEADER } from "./owned-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
 
@@ -32,7 +31,6 @@ export type InstructionSaveFlight = {
   identity: string;
   idempotencyKey: string;
   correlationId: string;
-  nonce?: string;
 };
 
 type Connection = { baseUrl: string; fetchImpl: typeof fetch; scope: ProjectScope };
@@ -77,15 +75,8 @@ export async function saveProjectInstruction(connection: Connection & {
   const options = { baseUrl: connection.baseUrl, fetchImpl: connection.fetchImpl,
     projectId: connection.scope.project_id };
   try {
-    flight.nonce ??= (await createProjectCommandChallenge({ ...options, request: {
-      method: RELEASE_1_OPERATIONS.updateProjectInstruction.method,
-      route_template: RELEASE_1_OPERATIONS.updateProjectInstruction.routeTemplate,
-      command_schema: request.command_schema,
-      canonical_command_digest: await digestUpdateProjectInstruction(request, connection.cryptoImpl),
-      idempotency_key: flight.idempotencyKey,
-    } })).nonce;
     const saved = await updateProjectInstruction({ ...options, request,
-      idempotencyKey: flight.idempotencyKey, antiForgery: flight.nonce });
+      idempotencyKey: flight.idempotencyKey, ...NO_HEADER });
     if (!sameScope(saved.project_scope, connection.scope)) return { outcome: { kind: "unknown" }, flight };
     const { effect } = saved;
     const outcome: InstructionSaveOutcome = effect.kind === "authoritative_applied"
@@ -94,9 +85,6 @@ export async function saveProjectInstruction(connection: Connection & {
     return { outcome, flight: undefined };
   } catch (error) {
     if (refusedWith(error, "instruction_over_item_limit")) return { outcome: { kind: "over_limit" }, flight: undefined };
-    // A refused Challenge admitted nothing under its key, and the Server gives the same dead nonce for that key again.
-    // So the next save is a new flight: a new idempotency key, a new correlation, and a new Challenge (#1696).
-    if (challengeRefused(error)) return { outcome: { kind: "unknown" }, flight: undefined };
     return { outcome: { kind: "unknown" }, flight };
   }
 }

@@ -2,7 +2,6 @@ import { act, createElement } from "react";
 import { afterEach, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import { PIN_TOP } from "../../src/question-pin.tsx";
@@ -24,7 +23,6 @@ const ROUTES = {
   skills: `GET ${project}/skills`,
   run: `GET ${project}/agent-runs/${RUN}`,
   watch: `GET ${project}/agent-runs/${RUN}/watch`,
-  challenge: `POST ${project}/anti-forgery-challenges`,
   steer: `POST ${project}/agent-runs/${RUN}/steering-inputs`,
 };
 // Two earlier exchanges with answers of six lines, so that the panel scrolls.
@@ -77,7 +75,6 @@ async function openPanel(kept: string | undefined) {
       return jsonResponse(claimedRun());
     }
     if (route === ROUTES.watch) return watch.answer(init);
-    if (route === ROUTES.challenge) return jsonResponse(challengeFixture);
     if (route === ROUTES.steer && !steered) {
       steered = true;
       await steerHeld;

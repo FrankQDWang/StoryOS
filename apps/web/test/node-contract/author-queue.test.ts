@@ -387,20 +387,15 @@ describe("the requests of one entry", () => {
     expect(unexpected.splice(0)).toEqual([]);
   });
   const REQUEST: TreeRequest = { kind: "update-chapter", projectId: "p", chapterId: "a", title: "A", order: "1", expectedTreeRevision: "3" };
-  const json = (body: unknown, status = 200, headers = {}) => new Response(JSON.stringify(body), { status,
-    headers: { "content-type": "application/json", ...headers } });
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status,
+    headers: { "content-type": "application/json" } });
   /**
-   * Sends the entry. The command requests get `answers` in their order, and "hangs" gets no answer until its limit. The
-   * first Challenge gets a rate limit with `limitsChallenge`.
+   * Sends the entry. The command requests get `answers` in their order, and "hangs" gets no answer until its limit.
    */
-  const sends = (answers: (Response | "hangs")[], { tries = "twice", limitsChallenge = false }: { tries?: SendTries; limitsChallenge?: boolean } = {}) => {
-    let challenges = 0;
+  const sends = (answers: (Response | "hangs")[], { tries = "twice" }: { tries?: SendTries } = {}) => {
     const commands: { key: string | null; body: string; at: number }[] = [];
     const fetchImpl: typeof fetch = (input, init) => {
       const name = `${init?.method} ${new URL(String(input)).pathname}`;
-      if (name === "POST /api/v1/projects/p/anti-forgery-challenges") {
-        return Promise.resolve(limitsChallenge && (challenges += 1) === 1 ? json({}, 429, { "retry-after": "4" }) : json({ nonce: "n" }));
-      }
       if (name !== "PATCH /api/v1/projects/p/chapters/a") {
         unexpected.push(name);
         throw new Error(`Unexpected request: ${name}`);
@@ -446,21 +441,10 @@ describe("the requests of one entry", () => {
   });
 
   it.each([
-    { name: "the Challenge", answers: () => [], at: [5], options: { limitsChallenge: true } },
-    { name: "the command", answers: () => [json({}, 429, { "retry-after": "4" })], at: [0, 5], options: {} },
-  ])("waits for Retry-After and one second after a rate limit of $name", async ({ answers, at, options }) => {
-    const timers = vi.spyOn(globalThis, "setTimeout");
-    const { commands, result } = sends([...answers(), json(updateChapterFixture)], options);
-    await until(() => timers.mock.calls.some(([, time]) => time === 5_000));
-    await vi.advanceTimersByTimeAsync(4_999);
-    expect(seconds(commands)).toEqual(at.slice(0, -1));
-    await vi.advanceTimersByTimeAsync(1);
-    expect([await result, seconds(commands)]).toEqual(["authoritative_applied", at]);
-  });
-
-  it.each([
     { name: "takes the stored answer of the same key after a status 5xx", answers: () => [json({}, 503), json(updateChapterFixture)],
       result: "authoritative_applied", at: [0, 0] },
+    { name: "takes the stored answer of the same key after a status 429, which is of another hop",
+      answers: () => [json({}, 429), json(updateChapterFixture)], result: "authoritative_applied", at: [0, 0] },
     { name: "sends no second request after a refusal", answers: () => [json({}, 400)], result: "failed", at: [0] },
   ])("$name", async ({ answers, result: expected, at }) => {
     const { commands, result } = sends(answers());

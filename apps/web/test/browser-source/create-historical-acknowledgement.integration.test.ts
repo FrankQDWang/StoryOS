@@ -6,7 +6,7 @@ import {
   LISTED_PROJECT as PROJECT,
   VOLUME,
   emptyProjectRoute,
-  expectOneCommandAndChallenge,
+  expectOneCommand,
   historicalProblem,
   mountApp,
   recordingFetch,
@@ -38,7 +38,7 @@ it("explains a historical Create Volume acknowledgement and does not retry it", 
       loaded.root.querySelector("[data-create-volume-error]")?.textContent
     ).toBe(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
     expect(loaded.root.querySelector("h1")?.textContent).toBe("Listed Novel");
-    expectOneCommandAndChallenge(methods, `POST /api/v1/projects/${PROJECT}/volumes`);
+    expectOneCommand(methods, `POST /api/v1/projects/${PROJECT}/volumes`);
   } finally {
     document.body.replaceChildren();
   }
@@ -91,7 +91,7 @@ it("shows the new row while another creation is requested, and gives the typed t
     expect([back?.value, volumeRow.querySelectorAll("[data-chapter-title]").length]).toEqual(["Chapter A", 0]);
     expect(loaded.root.querySelector("h1")?.textContent).toBe("Listed Novel");
     expect(loaded.root.textContent).toContain("Volume A");
-    expectOneCommandAndChallenge(methods, `POST /api/v1/projects/${PROJECT}/volumes/${VOLUME}/chapters`);
+    expectOneCommand(methods, `POST /api/v1/projects/${PROJECT}/volumes/${VOLUME}/chapters`);
   } finally {
     release();
     document.body.replaceChildren();

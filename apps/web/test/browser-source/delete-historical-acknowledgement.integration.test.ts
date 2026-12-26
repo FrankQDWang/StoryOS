@@ -6,7 +6,7 @@ import {
   LISTED_PROJECT as PROJECT,
   VOLUME,
   emptyProjectRoute,
-  expectOneCommandAndChallenge,
+  expectOneCommand,
   historicalProblem,
   mountApp,
   recordingFetch,
@@ -38,7 +38,7 @@ it("explains a historical Delete Volume acknowledgement and does not retry it", 
       loaded.root.querySelector('[role="alert"]')?.textContent
     ).toBe(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
     expect(loaded.root.querySelector("h1")?.textContent).toBe("Listed Novel");
-    expectOneCommandAndChallenge(methods, `DELETE /api/v1/projects/${PROJECT}/volumes/${VOLUME}`);
+    expectOneCommand(methods, `DELETE /api/v1/projects/${PROJECT}/volumes/${VOLUME}`);
   } finally {
     document.body.replaceChildren();
   }
@@ -74,7 +74,7 @@ it("explains a historical Delete Chapter acknowledgement and does not retry it",
     ).toBe(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
     expect(loaded.root.querySelector("h1")?.textContent).toBe("Listed Novel");
     expect(loaded.root.textContent).toContain("Chapter A");
-    expectOneCommandAndChallenge(methods, `DELETE /api/v1/projects/${PROJECT}/chapters/${CHAPTER}`);
+    expectOneCommand(methods, `DELETE /api/v1/projects/${PROJECT}/chapters/${CHAPTER}`);
   } finally {
     document.body.replaceChildren();
   }

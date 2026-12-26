@@ -9,20 +9,19 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "../../src/historical-acknowledgement.ts";
 import { nothingWaits } from "../support/inline-chapter-creation.ts";
 import { MANUSCRIPT_EDITOR_SELECTOR } from "../support/manuscript-surface.ts";
-import { challenge, closeOpenedChapter, historicalProblem, mountApp, openedChapterRoute, VOLUME }
+import { closeOpenedChapter, historicalProblem, mountApp, openedChapterRoute, VOLUME }
   from "./historical-acknowledgement-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders, trackDatabase }
   from "./scenario.ts";
 
 // A rename, an archive, and a restore of a Project show at the click, and a failure shows the state from before the
-// click with one sentence (ADR 0123, #2300). Each test holds the answers of the Command Challenges of Update Project.
+// click with one sentence (ADR 0123, #2300). Each test holds the commands of Update Project.
 
 const FIRST = "018f0000-0000-7001-8000-000000230001";
 const SECOND = "018f0000-0000-7001-8000-000000230002";
 const OLD = "018f0000-0000-7001-8000-000000230003";
 const CHANGED = "项目已在别处更改，请刷新后重试。";
 const UNCONFIRMED = "重命名未确认，标题已保留。请按 Enter 重试。";
-const UPDATE_ROUTE = "/api/v1/projects/{project_id}";
 const NOT_FOUND = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." };
 
 // "applied" ends as the Server decides: the revision first, then the title. "lost" is an applied command whose answer
@@ -50,39 +49,33 @@ function answer(id: string, end: Answer, title: string, revision: number, open: 
     project: { project_id: id, title, open }, effect });
 }
 
-/**
- * The record of the requests of a page, with no digest and no correlation ID, which are new for each run. A command
- * names whether it has the idempotency key of its Challenge.
- */
+/** The record of the requests of a page, with no correlation ID, which is new for each run. */
 function recorder() {
   const sent: string[] = [];
-  const keys = new Map<string, unknown>();
   return {
     sent,
     record(method: string, path: string, init: RequestInit | undefined) {
       if (path === "/api/v1/protocol") return;
       const body = typeof init?.body === "string" ? JSON.parse(init.body) as Body : undefined;
       if (body === undefined) { sent.push(`${method} ${path}`); return; }
-      const { canonical_command_digest: _digest, idempotency_key: key, ...shown } = body;
-      if (key !== undefined) keys.set(path.replace(/\/anti-forgery-challenges$/, ""), key);
+      const shown = { ...body };
       for (const [field, value] of Object.entries(shown)) {
         if (typeof value !== "object" || value === null) continue;
         const { correlation_id: _id, ...fields } = value as Body;
         shown[field] = fields;
       }
-      const command = key !== undefined ? ""
-        : requestHeaders(init).get("idempotency-key") === keys.get(path) ? " with the key of its Challenge" : " with another key";
-      sent.push(`${method} ${path} ${JSON.stringify(shown)}${command}`);
+      sent.push(`${method} ${path} ${JSON.stringify(shown)}`);
     },
   };
 }
 
 /**
- * The Challenges of Update Project. Each one waits until `next` or `release`. After `holdAnswers`, each answer of
+ * The commands of Update Project. Each one waits one time until `next` or `release`, before the Server reads it. After `holdAnswers`, each answer of
  * Update Project waits until `nextAnswer` (the earliest) or `lastAnswer` (the latest).
  */
 function gates() {
   const waits: (() => void)[] = [];
+  const keys = new Set<string | null>();
   const answers: (() => void)[] = [];
   let holding = true;
   let holdingAnswers = false;
@@ -99,9 +92,10 @@ function gates() {
       [...waits.splice(0), ...answers.splice(0)].forEach((go) => { go(); });
     },
     async pass(init: RequestInit | undefined) {
-      const body = JSON.parse(String(init?.body)) as Body;
-      if (holding && body.route_template === UPDATE_ROUTE) await new Promise<void>((go) => { waits.push(go); });
-      return jsonResponse(challenge());
+      const key = requestHeaders(init).get("idempotency-key");
+      const first = !keys.has(key);
+      keys.add(key);
+      if (holding && first) await new Promise<void>((go) => { waits.push(go); });
     },
   };
 }
@@ -173,10 +167,8 @@ async function home(end: End | ((id: string) => End) = "applied") {
       }
       return jsonResponse(body);
     }
-    if (id !== undefined && method === "POST" && path === `/api/v1/projects/${id}/anti-forgery-challenges`) {
-      return gate.pass(init);
-    }
     if (id !== undefined && method === "PATCH" && path === `/api/v1/projects/${id}`) {
+      await gate.pass(init);
       const ended = settled(endOf(id), init, row(id));
       // The answer has the Project at the end of the command.
       const { title, revision } = row(id);
@@ -479,16 +471,12 @@ it.each([{ name: "a rename", id: FIRST }, { name: "a restore", id: OLD }])(
       .toEqual({ unexpected: [], state: "protected-ready" });
   });
 
-const CHALLENGE_BODY = JSON.stringify({ method: "PATCH", route_template: UPDATE_ROUTE,
-  command_schema: "storyos.command.update-project.request.v1" });
 const ENVELOPE = { client_contract_revision: "storyos.web-client.release-1.v3",
   security_policy_revision: "storyos.web-security-policy.release-1.v1" };
-/** The Challenge and the command of one Update Project. */
-const sentCommand = (id: string, input: Body) => [
-  `POST /api/v1/projects/${id}/anti-forgery-challenges ${CHALLENGE_BODY}`,
+/** The command of one Update Project. */
+const sentCommand = (id: string, input: Body) =>
   `PATCH /api/v1/projects/${id} ${JSON.stringify({ command_schema: "storyos.command.update-project.request.v1",
-    update_project_input: { ...input, ...ENVELOPE } })} with the key of its Challenge`,
-];
+    update_project_input: { ...input, ...ENVELOPE } })}`;
 
 it("sends the requests of each action of the home list as before", async () => {
   const page = await home();
@@ -501,11 +489,11 @@ it("sends the requests of each action of the home list as before", async () => {
   const revision = (step: number) => String(page.base + step);
   expect(page.sent).toEqual([
     "GET /api/v1/projects",
-    ...sentCommand(FIRST, { title: "New", expected_project_revision: revision(0) }),
+    sentCommand(FIRST, { title: "New", expected_project_revision: revision(0) }),
     "GET /api/v1/projects",
-    ...sentCommand(FIRST, { title: "New", archived: true, expected_project_revision: revision(1) }),
+    sentCommand(FIRST, { title: "New", archived: true, expected_project_revision: revision(1) }),
     "GET /api/v1/projects",
-    ...sentCommand(OLD, { title: "Old Novel", archived: false, expected_project_revision: revision(2) }),
+    sentCommand(OLD, { title: "Old Novel", archived: false, expected_project_revision: revision(2) }),
     "GET /api/v1/projects",
   ]);
 });
@@ -543,8 +531,8 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
       return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, title: project.title, open: open() },
         revision: String(project.revision) });
     }
-    if (name === `POST ${API}/anti-forgery-challenges`) return gate.pass(init);
     if (name === `PATCH ${API}`) {
+      await gate.pass(init);
       const ended = settled(end, init, project);
       const { title, revision } = project;
       await gate.answered();
@@ -564,7 +552,7 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     if (name === `POST ${API}/volumes/${VOLUME}/chapters`) {
       empty = false; changed = true;
       return jsonResponse({ receipt: createChapterFixture.receipt, effect: { ...createChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME,
-        title: "Chapter A", order: "1", current_chapter_id: CHAPTER } });
+        title: "Chapter A", order: "1", current_chapter_id: CHAPTER, tree_revision: "5" } });
     }
     if (empty && name === `GET ${API}/manuscript/tree`) {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
@@ -662,7 +650,7 @@ it.each(PLACES)("sends the requests of a rename in the $place as before, with on
   const revision = /"expected_project_revision":"(\d+)"/.exec(view.commands()[0] ?? "")?.[1];
   // The menu of the Project title reads the list of Projects when it opens. The rename reads nothing.
   expect(view.sent).toEqual(["GET /api/v1/projects",
-    ...sentCommand(PROJECT, { title: "New", expected_project_revision: revision })]);
+    sentCommand(PROJECT, { title: "New", expected_project_revision: revision })]);
 });
 
 /** Changes the view during the wait: a delete of the Chapter A, or a create of a first Chapter. */

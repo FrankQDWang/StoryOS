@@ -40,10 +40,6 @@ it("shows the title of a rename in another tab after a Volume creation opens the
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: SCOPE },
         volumes: state.volume ? [{ volume_id: VOLUME, title: "Volume A", order: "1", chapters: [] }] : [] });
     }
-    if (path === `/api/v1/projects/${PROJECT}/anti-forgery-challenges`) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
     if (path === `/api/v1/projects/${PROJECT}/volumes` && method === "POST") {
       state.volume = true;
       // Another tab renames the Project before the Volume creation opens the Project again.

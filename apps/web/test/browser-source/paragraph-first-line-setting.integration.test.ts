@@ -29,12 +29,15 @@ type Server = Awaited<ReturnType<typeof openWorkspace>>["server"];
 type Fault = "refused" | "invalid" | "unreachable" | "lost" | "garbled";
 type Sent = { title: string; paragraph_first_line?: string; expected_project_revision: string; key: string | null };
 
+/** The fake Server of the first command with each key. */
+const keyOwners = new Map<string, Server>();
+
 /**
  * A model of the Project of the Server for the Update Project commands of the page: it applies a command at the current
  * revision, and it answers each other command with a conflict. A retry with the key of an applied command gets the
- * replay of its answer (`crates/storyos-adapter-postgres/src/command_sequence/skeleton.rs`). A command whose
- * Challenge the fake did not issue is unexpected: it has the keys of a command of an earlier test. `faults` gives the next answers that
- * are a refusal of the Server (status 503), a refusal of the Challenge of the attempt (status 422), or no answer, before
+ * replay of its answer (`crates/storyos-adapter-postgres/src/command_sequence/skeleton.rs`). A command with
+ * the key of an earlier test is unexpected. `faults` gives the next answers that are a 503 of the Server, a refusal of
+ * the command (status 401), or no answer, before
  * the command applies, or no answer (`lost`) or a 200 whose body is not JSON (`garbled`) after it applies. A promise in
  * `holds` holds the next answer.
  */
@@ -53,13 +56,15 @@ function projectModel(server: Server) {
     model.sent.push({ title: input.title, ...(input.paragraph_first_line === undefined ? {}
       : { paragraph_first_line: input.paragraph_first_line }), expected_project_revision: input.expected_project_revision,
     key: new Headers(init?.headers).get("idempotency-key") });
-    if (!server.challengeKeys.has(new Headers(init?.headers).get("idempotency-key") ?? "")) {
-      server.unexpected.push(`${UPDATE} with a Challenge that the fake did not issue`);
-      throw new Error("the Update Project has a Challenge that the fake did not issue");
+    const key = new Headers(init?.headers).get("idempotency-key") ?? "";
+    if ((keyOwners.get(key) ?? server) !== server) {
+      server.unexpected.push(`${UPDATE} with the key of an earlier test`);
+      throw new Error("the Update Project has the key of an earlier test");
     }
+    keyOwners.set(key, server);
     model.open += 1;
     try {
-      return await modelAnswer(input, new Headers(init?.headers).get("idempotency-key") ?? "");
+      return await modelAnswer(input, key);
     } finally {
       model.open -= 1;
     }
@@ -71,9 +76,9 @@ function projectModel(server: Server) {
     const fault = model.faults.shift();
     if (fault === "unreachable") throw new TypeError("Failed to fetch");
     if (fault === "invalid") {
-      // The Challenge of the attempt is invalid or expired: the command did not apply.
-      return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
-        message: "The command challenge is invalid or expired." }, 422);
+      // The command did not apply.
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "authentication_required",
+        message: "Authentication is required." }, 401);
     }
     if (fault === "refused") {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
@@ -295,7 +300,7 @@ it("sends the choice that waits after the replay of an applied change, with no r
       server: ["indented", 3], unexpected: [] });
 });
 
-// The first attempt gets no answer, and the Server refuses the Challenge of the retry: the command did not apply, but
+// The first attempt gets no answer, and the Server refuses the retry: the command did not apply, but
 // the page does not know that. The read gives 空两格, so the change of 顶格 is not saved, and the choice of 空两格 that
 // waits has its value: it ends the sentence, and nothing more goes.
 it("reads the Project after no answer and a refused retry, and ends the choice that waits with the value of the read",
@@ -341,12 +346,12 @@ it("keeps the sentence when the read after an unknown result fails, and reads at
     server: "indented", unexpected: [] });
 });
 
-// The Server refuses the Challenge of the command, or it gives a 503 or no answer to the command and its one retry. A
-// refusal is known: it keeps the earlier choice with "not saved", and the next press has new keys. After a 503 or no
+// The Server refuses the command, or it gives a 503 or no answer, each also to the one retry. A
+// refusal is known: it keeps the earlier choice with "not saved". After a 503 or no
 // answer, the page does not know the result: it reads the Project, which gives the earlier choice, with the sentence of
 // an unknown result. The next press sends the same command with the same key, and its answer ends the sentence.
 it.each([
-  { fault: "a refused Challenge", faults: ["invalid"] as Fault[], sentence: "段落首行未保存。请重试。", sent: 1, reads: 0 },
+  { fault: "a refusal", faults: ["invalid", "invalid"] as Fault[], sentence: "段落首行未保存。请重试。", sent: 2, reads: 0 },
   { fault: "a 503", faults: ["refused", "refused"] as Fault[], sentence: "无法确认是否已保存，请再试一次。", sent: 2, reads: 1 },
   { fault: "no answer", faults: ["unreachable", "unreachable"] as Fault[], sentence: "无法确认是否已保存，请再试一次。",
     sent: 2, reads: 1 },
@@ -367,7 +372,7 @@ it.each([
     unexpected: workspace.server.unexpected }).toEqual({
     failed: { shown: { manuscript: "indented", pressed: ["indented"], failure: sentence }, sent, reads: projectReads },
     last: { manuscript: "flush", pressed: ["flush"], failure: undefined },
-    sent: Array(sent + 1).fill(ask("Project A", "1", "flush")), sameKey: sent === 2, unexpected: [] });
+    sent: Array(sent + 1).fill(ask("Project A", "1", "flush")), sameKey: true, unexpected: [] });
 });
 
 // Another tab renamed the Project. The first action names the revision that the tab holds and gets a conflict, so the
@@ -498,7 +503,7 @@ it("sends a message to the writing assistant while a change of the default first
 // while the read of the Project waits: a read that gives the asked value keeps the card closed, and a read that gives
 // another value or fails shows it again (#2395, decision A).
 it.each([
-  { name: "a refused Challenge", faults: ["invalid"] as Fault[], refuseRead: false, card: true,
+  { name: "a refusal", faults: ["invalid", "invalid"] as Fault[], refuseRead: false, card: true,
     shown: { manuscript: "indented", pressed: ["indented"], failure: "段落首行未保存。请重试。" } },
   { name: "a 503 and a read of the earlier value", faults: ["refused", "refused"] as Fault[], refuseRead: false,
     card: true, shown: { manuscript: "indented", pressed: ["indented"], failure: "无法确认是否已保存，请再试一次。" } },
@@ -509,7 +514,7 @@ it.each([
 ])("shows the card again at 正文 after a close when the change ends with $name", async ({ faults, refuseRead, card,
   shown: expected }) => {
   const { workspace, model, end } = await start(faults);
-  const unknown = faults.length > 1;
+  const unknown = faults[0] !== "invalid";
   if (refuseRead) workspace.server.refuse.add(`GET ${P}`);
   else if (unknown) workspace.server.holdAnswer(`GET ${P}`);
   click('[data-first-line-choice="flush"]');
@@ -522,6 +527,8 @@ it.each([
     await expect.poll(cardShown).toBe(false);
     workspace.server.release(`GET ${P}`);
   } else {
+    // The card knows the wait after the next frame. Before issue 2669, the Challenge request gave it that time.
+    await new Promise(requestAnimationFrame);
     click("[data-return-to-writing]");
     await expect.poll(cardShown).toBe(false);
     end();

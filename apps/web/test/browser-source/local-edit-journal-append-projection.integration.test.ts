@@ -349,8 +349,6 @@ it("keeps newer captured input visible when an earlier Author Edit settles", asy
   const responseGate = new Promise<void>((resolve) => { release = resolve; });
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = String(input);
-    if (path.endsWith("/anti-forgery-challenges")) return Response.json({ nonce: "a".repeat(64),
-      expires_at: new Date(Date.now() + 60_000).toISOString(), limit_profile_revision: "storyos.foundation.absolute.v1" });
     if (path.includes("/editor-sessions/")) return Response.json(canonical);
     if (!path.endsWith("/manuscript/author-edits")) throw new Error(`Unexpected request ${path}`);
     const request = JSON.parse(String(init?.body));
@@ -414,8 +412,6 @@ it("keeps input that the author types before the effects of a settled projection
   let submissions = 0;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = String(input);
-    if (path.endsWith("/anti-forgery-challenges")) return Response.json({ nonce: "a".repeat(64),
-      expires_at: new Date(Date.now() + 60_000).toISOString(), limit_profile_revision: "storyos.foundation.absolute.v1" });
     if (path.includes("/editor-sessions/")) return Response.json(canonical);
     if (!path.endsWith("/manuscript/author-edits")) throw new Error(`No request handler: ${path}`);
     // Subsequent input stays in the Journal. This test monitors only the first settlement.
@@ -524,8 +520,6 @@ it("shows a changed Journal projection before its install completes", async () =
   let canonical = { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" };
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = String(input);
-    if (path.endsWith("/anti-forgery-challenges")) return Response.json({ nonce: "a".repeat(64),
-      expires_at: new Date(Date.now() + 60_000).toISOString(), limit_profile_revision: "storyos.foundation.absolute.v1" });
     if (path.includes("/editor-sessions/")) return Response.json(canonical);
     if (!path.endsWith("/manuscript/author-edits")) throw new Error(`Unexpected request ${path}`);
     const request = JSON.parse(String(init?.body));

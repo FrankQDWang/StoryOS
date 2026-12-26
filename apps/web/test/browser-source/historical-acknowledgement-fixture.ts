@@ -66,15 +66,6 @@ function tree(volumes: Volume[]) {
   };
 }
 
-/** A Challenge as the Server issues it: it expires 5 minutes after its issue. */
-export function challenge() {
-  return {
-    nonce: "a".repeat(64),
-    expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
-    limit_profile_revision: "storyos.foundation.absolute.v1",
-  };
-}
-
 export function historicalProblem(message: string): Response {
   return jsonResponse({
     schema_id: "storyos.problem.v1",
@@ -105,9 +96,6 @@ export function emptyProjectRoute(volumes: Volume[], command: Route): Route {
     if (method === "GET" && path === `/api/v1/projects/${LISTED_PROJECT}`) return jsonResponse(emptyProject());
     if (method === "GET" && path === `/api/v1/projects/${LISTED_PROJECT}/manuscript/tree`) {
       return jsonResponse(tree(volumes));
-    }
-    if (path === `/api/v1/projects/${LISTED_PROJECT}/anti-forgery-challenges` && method === "POST") {
-      return jsonResponse(challenge());
     }
     return command(method, path);
   };
@@ -153,9 +141,6 @@ export function openedChapterRoute(scenario: Scenario, treeRevision: string, cha
           : [{ volume_id: VOLUME, title: "Volume A", order: "1", chapters }],
       });
     }
-    if (path === `/api/v1/projects/${PROJECT}/anti-forgery-challenges` && method === "POST") {
-      return jsonResponse(challenge());
-    }
     if (path === `/api/v1/projects/${PROJECT}/editor-sessions` && method === "POST") {
       return jsonResponse(scenario.session);
     }
@@ -193,8 +178,7 @@ export async function closeOpenedChapter(scenario: Scenario, openDatabases: Set<
   await deleteJournal(scenario.journalName);
 }
 
-/** Expects that the client sent the command `entry` one time and asked for one Command Challenge. */
-export function expectOneCommandAndChallenge(methods: readonly string[], entry: string): void {
+/** Expects that the client sent the command `entry` one time. */
+export function expectOneCommand(methods: readonly string[], entry: string): void {
   expect(methods.filter((sent) => sent === entry)).toEqual([entry]);
-  expect(methods.filter((sent) => sent.includes("anti-forgery-challenges"))).toHaveLength(1);
 }

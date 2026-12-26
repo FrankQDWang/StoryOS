@@ -173,8 +173,7 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
 // fake record.
 /**
  * A fake Server that answers only the exact requests of the test: the open Proposal list and the read of `proposal`,
- * each with the value of `server` at the request, and the Command Challenge and Author Edit of the input, which it
- * holds. It records each other request.
+ * each with the value of `server` at the request, and the Author Edit of the input, which it holds. It records each other request.
  */
 function exactServer(workspace: EditorReadyState,
   server: { proposal: Proposal; list: Proposal[]; held?: Promise<void> }, listAnswer?: Promise<void>) {
@@ -183,8 +182,7 @@ function exactServer(workspace: EditorReadyState,
   const unexpected: string[] = [];
   const reads: string[] = [];
   const asked: string[] = [];
-  const held = new Set([`POST /api/v1/projects/${project}/anti-forgery-challenges`,
-    `POST /api/v1/projects/${project}/manuscript/author-edits`]);
+  const held = new Set([`POST /api/v1/projects/${project}/manuscript/author-edits`]);
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const name = `${init?.method ?? "GET"} ${url.pathname}${url.search}`;
@@ -362,7 +360,7 @@ async function withHeldReference(locate: boolean, steps: (context: HeldReference
       operation_id: secondOperation })) }] : [];
   // Each answer of a read that the display reports: `list` or `proposals`, failed or not.
   const answers: string[] = [];
-  const fake = decisionServer(test.workspace, open, [], others, [], { otherChapters: [OTHER_CHAPTER] });
+  const fake = decisionServer(test.workspace, open, [], others, { otherChapters: [OTHER_CHAPTER] });
   const record = fakeRecord(SHOWN(run));
   addDraftReferences(scope, [{ moved: false, label: { chapter: "第 1 章", part: { kind: "paragraphs", first: 1,
     last: 1 }, candidate: true }, reference: { kind: "proposal_candidate_text", chapter_id: chapterId,

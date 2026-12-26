@@ -7,7 +7,7 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission }
   from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { COMMANDS, accepted, rejected, server, withdrawn, type Planned, type Route } from "./decision-page-fake.ts";
+import { accepted, rejected, server, withdrawn, type Planned, type Route } from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { SECOND_BLOCK, candidateFor, openBlocksWorkspace, page, renderTab, stored, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
@@ -45,8 +45,6 @@ function secondRecoveryConflict(workspace: EditorReadyState): Proposal {
 const unavailable = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
   message: "The Project store is unavailable." }, 503);
 
-const AUTHOR_EDITS_TEMPLATE = "/api/v1/projects/{project_id}/manuscript/author-edits";
-
 /**
  * The fake of `decision-page-fake.ts` for the decisions and the Proposal reads, with a few answers in its place. Each
  * answer matches the method and the full path. Each other request goes to the fake, which puts a request that it
@@ -55,20 +53,10 @@ const AUTHOR_EDITS_TEMPLATE = "/api/v1/projects/{project_id}/manuscript/author-e
  *   request, they wait with no answer, get the 503 of `unavailable`, or wait until `release` and then get that 503.
  * - `failList` gives that 503 to the next read of the open list.
  * - `read` gives that 503 to the next read of its Proposal, at once or (`hold`) after `release`.
- * - `hold` keeps each Command Challenge request and each command of a decision route until `release`.
+ * - `hold` keeps each command of a decision route until `release`.
  * Each read of the open list or of a Proposal that ends, and each report of the display of the end of its reads
  * (`onSuggestionReads`), gets the next number of `order`. `settled` uses them.
  */
-/** The route template of a Command Challenge request, or `undefined` when its body is not a JSON object with one. */
-async function routeTemplate(request: Request) {
-  try {
-    const body: unknown = JSON.parse(await request.clone().text());
-    return typeof body === "object" && body !== null && "route_template" in body ? body.route_template : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Planned[], others: Proposal[] = [],
   edits: "wait" | "503" | "hold" = "wait") {
   const fake = server(workspace, proposal, plans, others);
@@ -83,8 +71,6 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
   const answer = async (request: Request, input: RequestInfo | URL, init: RequestInit | undefined) => {
     const { pathname } = new URL(request.url);
     const name = `${request.method} ${pathname}`;
-    const challenge = request.method === "POST" && pathname === `${project}/anti-forgery-challenges`;
-    const template = challenge ? await routeTemplate(request) : undefined;
     const outcome = request.method === "GET" && pathname.startsWith(`${project}/manuscript/author-edit-outcomes/`);
     if ((request.method === "POST" && pathname === `${project}/manuscript/author-edits`) || outcome) {
       authorEdits.push(outcome ? "outcome" : "command");
@@ -104,8 +90,8 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
       if (read.hold) await held();
       return unavailable();
     }
-    if (control.hold !== undefined && (template === COMMANDS[control.hold].template
-      || (request.method === "POST" && pathname === `${project}/proposals/${proposal.proposal_id}/${control.hold}`))) {
+    if (control.hold !== undefined && request.method === "POST"
+      && pathname === `${project}/proposals/${proposal.proposal_id}/${control.hold}`) {
       await held();
     }
     return serve(input, init);
@@ -241,7 +227,7 @@ async function settled(transport: Transport) {
 
 /** What one refused click leaves: everything but the page is as on `2e916820`. */
 async function after(workspace: EditorReadyState, transport: Transport, tab: Tab, calls: string[], from: number) {
-  return { requests: transport.requests.slice(from), challenges: transport.challengeKeys.length,
+  return { requests: transport.requests.slice(from),
     commands: transport.commands.length, calls, stored: await stored(workspace), unexpected: transport.unexpected,
     failures: tab.failures.length };
 }
@@ -268,7 +254,7 @@ it.each([
       expect({ status: statusText(tab.host, proposal), controls: page(tab.host).controls,
         editable: page(tab.host).editable, ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: CHANGED, controls: before.controls, editable: "true",
-          requests: [LIST(workspace), READ(workspace, proposal)], challenges: 0, commands: 0, calls: [], stored: [],
+          requests: [LIST(workspace), READ(workspace, proposal)], commands: 0, calls: [], stored: [],
           unexpected: [], failures: 0 });
       expect(transport.authorEdits).toEqual([]);
     });
@@ -293,7 +279,7 @@ it("Withdrawal: a click during an IME composition shows the condition and then t
         await settled(transport);
         expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
           .toEqual({ status: `${RECOVERY}${INPUT}`, requests: [LIST(workspace), READ(workspace, proposal)],
-            challenges: 0, commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
+            commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
       });
     } finally {
       await test.close();
@@ -318,7 +304,7 @@ it.each([
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: INPUT, requests: [LIST(workspace), READ(workspace, proposal)],
-          challenges: 0, commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
+          commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
     });
   } finally {
     await test.close();
@@ -347,7 +333,7 @@ it.each([
         ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: NOT_SAVED, authorEdits: ["command", "outcome"], requests: [LIST(workspace)],
           // The save waits for an answer, and the editor does not stop (#2579).
-          challenges: 0, commands: 0, calls: ["onDecisionEnd"], stored: [], unexpected: [],
+          commands: 0, calls: ["onDecisionEnd"], stored: [], unexpected: [],
           failures: 0 });
     });
   } finally {
@@ -368,7 +354,7 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
       await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).not.toBe(RECOVERY);
       expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
-        .toEqual({ status: `${RECOVERY}${COPY_FAILED}`, requests: [READ(workspace, proposal)], challenges: 0,
+        .toEqual({ status: `${RECOVERY}${COPY_FAILED}`, requests: [READ(workspace, proposal)],
           commands: 0, calls: [],
           stored: [], unexpected: [], failures: 0 });
     });
@@ -521,7 +507,7 @@ it("a Withdrawal click while a decision of another Proposal runs keeps the sente
 
 // Rule 2: an Accept or a Reject click that returns because another decision of the display runs is not a refusal
 // (block-proposal-display.tsx:570, :768). The first Proposal gets the sentence of the text that is not saved. Then a
-// Withdrawal of the second Proposal waits at its Command Challenge, so that decision runs during the click.
+// Withdrawal of the second Proposal waits at its command, so that decision runs during the click.
 it.each([
   { name: "Accept", label: "接受" },
   { name: "Reject", label: "拒绝" },
@@ -694,7 +680,7 @@ it.each([
         await scriptClick(await controlOf(tab.host, proposal, label));
         await expect.poll(() => calls).toContain("onDecisionEnd");
         expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
-          .toEqual({ status: null, requests: [LIST(workspace), READ(workspace, proposal)], challenges: 0, commands: 0,
+          .toEqual({ status: null, requests: [LIST(workspace), READ(workspace, proposal)], commands: 0,
             calls: ["onAccepted false", "onDecisionEnd"], stored: [], unexpected: [], failures: 0 });
       });
     } finally {
@@ -728,7 +714,7 @@ it.each([
     try {
       await display(workspace, [proposal], transport, async (tab, calls) => {
         const from = transport.requests.length;
-        // The Challenge waits until the `act` of the click ends: it would throw the error of a later render (issue 2313).
+        // The command waits until the `act` of the click ends: it would throw the error of a later render (issue 2313).
         transport.control.hold = route;
         try {
           await scriptClick(await controlOf(tab.host, proposal, label));
@@ -743,9 +729,8 @@ it.each([
         const command = `POST /api/v1/projects/${workspace.partition.project_scope.project_id}/proposals/`
           + `${proposal.proposal_id}/${route}`;
         expect({ ...await after(workspace, transport, tab, calls, from), rejections, errors }).toEqual({
-          requests: [`POST /api/v1/projects/${workspace.partition.project_scope.project_id}/anti-forgery-challenges`,
-            command, command], challenges: 1, commands: 2, calls: ["onAccepted false", "onDecisionEnd"],
-          stored: ["flight delivery_unknown nonce"], unexpected: [], failures: 0, rejections: [],
+          requests: [command, command], commands: 2, calls: ["onAccepted false", "onDecisionEnd"],
+          stored: ["flight delivery_unknown"], unexpected: [], failures: 0, rejections: [],
           errors: ["Uncaught TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked"] });
       });
     } finally {
@@ -757,12 +742,11 @@ it.each([
 
 const OTHER_PROJECT = "/api/v1/projects/018f0000-0000-7001-8000-0000002190ff";
 const OTHER_ID = "018f0000-0000-7001-8000-0000002190fe";
-const JSON_TYPE = { "content-type": "application/json" };
 
 type Paths = { project: string; list: string; proposal: string };
 
 // The wrapper of the fake answers only the method and the full path of each of its routes. Each other request goes
-// to the fake, which refuses it into `unexpected` with its reason, and the planned answer stays. Criterion 6: a
+// to the fake, which refuses it into `unexpected`, and the planned answer stays. Criterion 6: a
 // refusal row proves that the fake refuses, so its `unexpected` has the one entry of its request.
 it.each([
   { name: "a POST of the open list", plan: "list", method: "POST", path: ({ list }: Paths) => list },
@@ -787,16 +771,6 @@ it.each([
     path: () => `${OTHER_PROJECT}/manuscript/author-edits` },
   { name: "a longer path of the Author Edits", plan: "edits", method: "POST",
     path: ({ project }: Paths) => `${project}/manuscript/author-edits/x` },
-  { name: "an Edit Challenge of another Project", plan: "edits", method: "POST",
-    path: () => `${OTHER_PROJECT}/anti-forgery-challenges`,
-    body: JSON.stringify({ route_template: AUTHOR_EDITS_TEMPLATE }) },
-  { name: "a Challenge with an empty body", plan: "edits", method: "POST",
-    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`, body: "", reason: "unreadable" },
-  { name: "a Challenge whose body is not JSON", plan: "edits", method: "POST",
-    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`, body: "route_template", reason: "unreadable" },
-  { name: "a Challenge of an Author Edit", plan: "edits", method: "POST",
-    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`,
-    body: JSON.stringify({ route_template: AUTHOR_EDITS_TEMPLATE }), reason: "challenge" },
   { name: "the Rejection of another Proposal", plan: "hold", method: "POST",
     path: ({ project }: Paths) => `${project}/proposals/${OTHER_ID}/rejections` },
   { name: "the Rejection in another Project", plan: "hold", method: "POST",
@@ -805,10 +779,7 @@ it.each([
     path: ({ proposal }: Paths) => `${proposal}/rejections` },
   { name: "a longer path of the Rejection", plan: "hold", method: "POST",
     path: ({ proposal }: Paths) => `${proposal}/rejections/x` },
-  { name: "a Challenge of another decision", plan: "hold", method: "POST",
-    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`,
-    body: JSON.stringify({ route_template: COMMANDS.acceptances.template }), reason: "challenge" },
-])("the wrapper refuses $name", async ({ plan, method, path, body, reason = "" }) => {
+])("the wrapper refuses $name", async ({ plan, method, path }) => {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
@@ -823,16 +794,11 @@ it.each([
     }
     if (plan === "hold") transport.control.hold = "rejections";
     const before = { ...transport.control, held: transport.control.held.length };
-    // The fake gives the error of the browser for a body that is not JSON, and its text changes with the browser.
-    const browserError = await new Request(location.origin, { method, body: body ?? null }).json()
-      .then(() => "", (error: Error) => error.message);
-    const unreadable = reason === "unreadable" ? `unreadable: ${browserError}` : reason;
-    await expect(transport.fetchImpl(`${location.origin}${target}`,
-      { method, ...body === undefined ? {} : { body, headers: JSON_TYPE } })).rejects.toThrow();
+    await expect(transport.fetchImpl(`${location.origin}${target}`, { method })).rejects.toThrow();
     expect({ control: { ...transport.control, held: transport.control.held.length }, authorEdits: transport.authorEdits,
       requests: transport.requests, unexpected: transport.unexpected })
       .toEqual({ control: before, authorEdits: [], requests: [`${method} ${target}`],
-        unexpected: [`${method} ${location.origin}${target} ${unreadable}`] });
+        unexpected: [`${method} ${location.origin}${target} `] });
   } finally {
     await test.close();
   }

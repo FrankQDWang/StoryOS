@@ -19,7 +19,7 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
     const proposalRevisionId = "018f0000-0000-7001-8000-000000000103";
     const validationReceiptId = "018f0000-0000-7001-8000-000000000104";
     const authoritativeRevisionId = workspace.session.base_snapshot.authoritative_head_revision_id;
-    const sent: { body: string; key: string; nonce: string }[] = [];
+    const sent: { body: string; key: string }[] = [];
     let denyNext = false;
     let corruptNext = false;
     let terminalNext = false;
@@ -27,16 +27,11 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
     let ambiguousPosts = 0;
     const fetchImpl: typeof fetch = async (input, init) => {
       const path = new URL(input instanceof Request ? input.url : input).pathname;
-      if (path.endsWith("/anti-forgery-challenges")) {
-        return jsonResponse({ nonce: "b".repeat(64),
-          expires_at: "2026-12-13T08:05:00.000Z" });
-      }
       if (!path.endsWith("/acceptances")) throw new Error(`Unexpected request: ${path}`);
       const headers = new Headers(init?.headers);
       const body = String(init?.body);
       const key = headers.get("idempotency-key") ?? "";
-      const nonce = headers.get("x-storyos-anti-forgery") ?? "";
-      sent.push({ body, key, nonce });
+      sent.push({ body, key });
       if (path.split("/").at(-2) === ambiguousProposalId) {
         ambiguousPosts += 1;
         if (ambiguousPosts === 1) throw new TypeError("Connection lost");

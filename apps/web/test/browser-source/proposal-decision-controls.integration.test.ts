@@ -53,9 +53,6 @@ function answerAcceptance(workspace: EditorReadyState, proposal: Proposal, effec
   const next = [...effects];
   return async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({ nonce: "b".repeat(64), expires_at: "2026-12-13T08:05:00.000Z" });
-    }
     const effect = next.shift();
     if (!path.endsWith("/acceptances") || effect === undefined) return jsonResponse({ code: "service_unavailable" }, 503);
     const request = JSON.parse(String(init?.body)) as AcceptProposalRequest;
@@ -82,9 +79,6 @@ function answerAcceptance(workspace: EditorReadyState, proposal: Proposal, effec
 function answerRejection(workspace: EditorReadyState, proposal: Proposal): typeof fetch {
   return async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({ nonce: "b".repeat(64), expires_at: "2026-12-13T08:05:00.000Z" });
-    }
     if (!path.endsWith("/rejections")) return jsonResponse({ code: "service_unavailable" }, 503);
     const request = JSON.parse(String(init?.body)) as RejectProposalOperationsRequest;
     const input_ = request.reject_proposal_operations_input;
@@ -324,9 +318,6 @@ it("rejects an open Block Proposal whose target Block is not in the Chapter Head
     if (path.endsWith(`/proposals/${open.proposal_id}`)) {
       return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: server.proposal });
     }
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({ nonce: "b".repeat(64), expires_at: "2026-12-13T08:05:00.000Z" });
-    }
     if (!path.endsWith("/rejections")) throw new Error(`No request handler: ${path}`);
     const body = JSON.parse(String(options?.body)) as RejectProposalOperationsRequest;
     rejections.push(body);
@@ -384,9 +375,6 @@ const ACCEPTED_REVISION = "018f0000-0000-7001-8000-000000001972";
 function answerWithdrawal(workspace: EditorReadyState, proposal: Proposal): typeof fetch {
   return async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({ nonce: "b".repeat(64), expires_at: "2026-12-13T08:05:00.000Z" });
-    }
     if (!path.endsWith("/withdrawals")) return jsonResponse({ code: "service_unavailable" }, 503);
     const request = JSON.parse(String(init?.body)) as WithdrawProposalRequest;
     const input_ = request.withdraw_proposal_input;
@@ -405,7 +393,7 @@ function answerWithdrawal(workspace: EditorReadyState, proposal: Proposal): type
 
 /**
  * A Server of one Proposal for one decision. It serves only the open Proposal list of the Chapter, the read of the
- * Proposal, a Challenge, and the `decision` command of the Proposal, which `answer` answers. It records each other
+ * Proposal, and the `decision` command of the Proposal, which `answer` answers. It records each other
  * request in `unexpected` and throws. After the decision, the Proposal read gives `decided` and the list read gives
  * `listAfter`. The fake holds the first list read and the first Proposal read after the decision until `release` of
  * the read. `answered(name)` is true when the page read the body of that read after the decision.
@@ -415,7 +403,6 @@ function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const list = `GET ${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
   const read = `GET ${project}/proposals/${proposal.proposal_id}`;
-  const challenge = `POST ${project}/anti-forgery-challenges`;
   const command = `POST ${project}/proposals/${proposal.proposal_id}/${decision}`;
   const state = { proposal, list: { proposals: [proposal], completeness: "complete" } as OpenProposalListAnswer,
     hold: [] as string[], decided: false };
@@ -454,9 +441,9 @@ function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided
       return recorded(read, after, jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope,
         proposal: state.proposal }));
     }
-    if (name !== challenge && name !== command) return refuse(name);
+    if (name !== command) return refuse(name);
     const response = await answer(input, init);
-    if (name === command && response.ok) {
+    if (response.ok) {
       Object.assign(state, { proposal: decided, list: listAfter, hold: [list, read], decided: true });
     }
     return response;
@@ -664,9 +651,7 @@ it.each([{ decision: "a resolved Rejection retry", command: "rejections", lost: 
       await expect.poll(() => [server.held(), status()]).toEqual([1, sentence]);
       server.release(server.list);
       await expect.poll(status).toBe(undefined);
-      const project = server.read.slice(4, server.read.indexOf("/proposals"));
-      expect(requests.slice(from)).toEqual([...lost > 0 ? [] : [`POST ${project}/anti-forgery-challenges`],
-        `POST ${server.read.slice(4)}/${command}`, server.list, server.read]);
+      expect(requests.slice(from)).toEqual([`POST ${server.read.slice(4)}/${command}`, server.list, server.read]);
     } finally { await tab.unmount(); await test.close(); }
   });
 });

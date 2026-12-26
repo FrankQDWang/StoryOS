@@ -1,10 +1,10 @@
-import { cancelAgentRun, createProjectCommandChallenge, digestCancelAgentRun, digestPauseAgentRun, digestSteerAgentRun,
-  pauseAgentRun, RELEASE_1_OPERATIONS, steerAgentRun } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { cancelAgentRun, pauseAgentRun, RELEASE_1_OPERATIONS, steerAgentRun } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CancelAgentRunRequest, GetAgentRunResponse, PauseAgentRunRequest, ProjectScope, SelectionReference,
   SteerAgentRunRequest } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
+import { NO_HEADER } from "./owned-command.ts";
 import { isProjectDeleted } from "./project-deleted.ts";
 
 type Target = { scope: ProjectScope; runId: string; conversationId: string; idempotencyKey: string };
@@ -99,18 +99,9 @@ export function freezeRunControl(context: AssistantContext, run: Pick<GetAgentRu
 export async function submitRunControl(context: AssistantContext, intent: RunControlIntent) {
   if (context.scope.owner_user_id !== intent.scope.owner_user_id
     || context.scope.project_id !== intent.scope.project_id) throw new Error("Run control Scope changed");
-  const options = { baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, projectId: intent.scope.project_id };
-  const digest = intent.kind === "pause" ? await digestPauseAgentRun(intent.request, context.cryptoImpl)
-    : intent.kind === "cancel" ? await digestCancelAgentRun(intent.request, context.cryptoImpl)
-    : await digestSteerAgentRun(intent.request, context.cryptoImpl);
   const commandKind = ({ pause: "pauseAgentRun", cancel: "cancelAgentRun", guidance: "steerAgentRun" } as const)[intent.kind];
-  const operation = RELEASE_1_OPERATIONS[commandKind];
-  const challenge = await createProjectCommandChallenge({ ...options, request: { method: operation.method,
-    route_template: operation.routeTemplate,
-    command_schema: intent.request.command_schema, canonical_command_digest: digest,
-    idempotency_key: intent.idempotencyKey } });
-  const command = { ...options, runId: intent.runId, idempotencyKey: intent.idempotencyKey,
-    antiForgery: challenge.nonce };
+  const command = { ...NO_HEADER, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, projectId: intent.scope.project_id,
+    runId: intent.runId, idempotencyKey: intent.idempotencyKey };
   const response = intent.kind === "pause" ? await pauseAgentRun({ ...command, request: intent.request })
     : intent.kind === "cancel" ? await cancelAgentRun({ ...command, request: intent.request })
     : await steerAgentRun({ ...command, request: intent.request });
