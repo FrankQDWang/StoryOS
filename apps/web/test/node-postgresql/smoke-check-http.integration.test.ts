@@ -31,8 +31,6 @@ const STATE_CHANGING = new Set(CATALOG.filter((operation) => operation.method !=
   && operation.operation_id !== "searchManuscript").map((operation) => operation.operation_id));
 const NONCE = /^[0-9a-f]{64}$/;
 
-// Requests of another site
-
 const JSON_TYPE = "application/json";
 /** The Origin headers, the content type, and the answer of each request. */
 const OTHER_SITE: [string, string[], string, [number, string]][] = [

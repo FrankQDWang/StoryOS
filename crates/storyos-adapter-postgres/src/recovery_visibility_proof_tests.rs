@@ -145,7 +145,6 @@ pub(crate) async fn open_isolated_proof(
         )
         .await
         .unwrap();
-    // The store examines the proof in the first group of each command.
     write_proof(&admin, &packaged_identity()).await.unwrap();
     (
         IsolatedProofDatabase {
