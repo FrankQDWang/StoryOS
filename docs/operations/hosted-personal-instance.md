@@ -79,7 +79,7 @@ The Server keeps the binding of the session in its memory. The start of the proc
 
 ## The upgrade
 
-1. On the Mac, build the new Linux package, and run `push.sh` with the new archive.
+1. On the Mac, run `make check-full` one time on the release commit ([Delivery](../agents/delivery.md#check-evidence-line)). After a fix, the whole check does not run again unless the fix has `area=whole`, so the release commit can be later than the commit of the whole check. Then build the new Linux package, and run `push.sh` with the new archive.
 2. **(author)** On the VPS, run `sudo sh storyos-deploy/upgrade.sh storyos-deploy/<archive>`.
 3. **(author)** On the VPS, run the `install.sh` command that `push.sh` prints. `upgrade.sh` does not write the Caddyfile, and `install.sh` writes it from the template of the new scripts and reloads Caddy. When the Caddyfile changes, `install.sh` also restarts the Server and the Worker. When nothing changed, the run changes nothing. `make verify-personal-instance` runs this step on an instance with the Caddyfile that does not compress the event streams (ADR 0113).
 

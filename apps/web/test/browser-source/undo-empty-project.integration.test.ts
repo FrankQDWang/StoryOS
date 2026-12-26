@@ -324,6 +324,26 @@ it("takes a new first Chapter back in its editor, and then the command before it
   expect(workspace.server.undoInputs.map((input) => "editor_session_id" in input)).toEqual([true, false]);
 });
 
+it("shows the first Chapter in each frame of the switch to its editor, also before the tree read of the workspace", async () => {
+  const workspace = await emptied();
+  const TREE = `GET ${P}/manuscript/tree`;
+  await click(`[data-create-chapter-menu="${VOLUME}"]`);
+  await click('[data-chapter-placement="append"]');
+  workspace.server.hold(TREE);
+  await userEvent.keyboard("First{Enter}");
+  await expect.poll(() => page().chapters).toEqual(["First"]);
+  const lists = new Set<string>();
+  const look = new MutationObserver(() => { lists.add(page().chapters.join()); });
+  look.observe(document.body, { subtree: true, childList: true, characterData: true });
+  await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
+  await expect.poll(() => workspace.server.isHeld(TREE)).toBe(true);
+  const shown = page().chapters;
+  look.disconnect();
+  workspace.server.release(TREE);
+  expect({ lists: [...lists], shown }).toEqual({ lists: ["First"], shown: ["First"] });
+  await rests();
+});
+
 it.each(["an Undo", "the next command of the tree"])("ends the sentence of a refused delete at %s", async (way) => {
   const workspace = await emptied();
   await createVolume("Later");

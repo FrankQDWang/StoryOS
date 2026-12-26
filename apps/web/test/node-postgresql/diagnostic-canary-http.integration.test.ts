@@ -180,13 +180,11 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
     assert.ok(routes.includes(route), `no request span for ${route} in ${JSON.stringify(routes)}`);
   }
   assert.ok(requests.every((line) => typeof line.span?.status === "number"), output);
-  // The Author Edit admits and settles in one span, and its exact retry replays the stored identifiers.
-  const edits = closedSpans(lines, "admit_and_settle")
+  // The Author Edit has one span, and its exact retry replays the stored identifiers.
+  const edits = closedSpans(lines, "settle_in_one_transaction")
     .filter((line) => line.span?.command_id === editCommandId);
   assert.deepEqual(
     edits.map((line) => [line.span?.outcome, line.span?.command_id]),
     [["authoritative_applied", editCommandId], ["replayed", editCommandId]],
   );
-  assert.deepEqual(closedSpans(lines, "settle_admitted_command"), []);
-  assert.deepEqual(closedSpans(lines, "replay_settled"), []);
 });

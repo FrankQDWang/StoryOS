@@ -355,7 +355,7 @@ async fn a_row_that_did_not_move_comes_before_the_error_of_a_later_statement() {
         &writer.admin,
         "storyos.authoritative_heads",
         &when,
-        writer.failing(Fault::Insert("authoritative_commits"), save()),
+        writer.failing(Fault::Read("passage_index_work", "mark_generation"), save()),
     )
     .await;
     let base = with_skipped_update(

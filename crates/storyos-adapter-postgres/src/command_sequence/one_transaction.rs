@@ -11,8 +11,8 @@ use super::idempotency_key::{KeyState, claim_key};
 use super::records::{ProjectRead, read_project};
 use super::skeleton::{challenge_problem, record_ids, record_result};
 use super::{
-    AdmissionWrite, Classification, CommandError as _, ProjectCommand, SettledCommand,
-    replay_receipt, settle_classified, unavailable,
+    AdmissionWrite, AppliedVariant, Classification, CommandError as _, ProjectCommand,
+    SettledCommand, replay_receipt, settle_classified, unavailable,
 };
 use crate::PostgresProjectReader;
 use crate::project_command_transaction::TransactionKind;
@@ -31,7 +31,8 @@ pub(crate) trait ReadsWithItsKey: ProjectCommand {
 /// Settles one command in one transaction, or replays the Receipt of its key. The snapshot of the
 /// transaction comes before the locks of its reads, so a transaction that waited for another
 /// command, or for another request with its key, can fail to serialize. It then runs one more time
-/// and sees the committed state.
+/// and sees the committed state. An Admission that writes no row is always a binding conflict, and
+/// `CommandSpec::contention_refusal` has no use here.
 #[tracing::instrument(skip_all, fields(
     command_kind = C::SPEC.kind.diagnostic(),
     project_id = envelope.project_scope.project_id.diagnostic(),
@@ -45,6 +46,12 @@ pub(crate) async fn settle_in_one_transaction<C: ReadsWithItsKey>(
     envelope: &ProjectCommandEnvelope,
     command: &C,
 ) -> Result<SettledCommand<C>, C::Error> {
+    const {
+        assert!(
+            AppliedVariant::all_name_kind(C::SPEC.applied, C::SPEC.kind),
+            "a Forward applied variant names the Forward command of the command kind"
+        );
+    }
     record_ids(
         &envelope.ids.command_id,
         &envelope.ids.author_command_admission_id,

@@ -66,6 +66,45 @@ const CASES: [Case; 6] = [
     ),
 ];
 
+/// The rows of the first case as the earlier admit step wrote them: the used Command Challenge, and
+/// the Admission with no Receipt.
+fn open_admission() -> String {
+    let key = "018f0000-0000-7001-8000-000000002300";
+    let id = |last: u8| format!("'018f0000-0000-7001-8000-0000000023a{last}'");
+    format!(
+        "INSERT INTO storyos.project_command_challenges
+           (owner_user_id, project_id, command_kind, idempotency_key,
+            client_session_binding_digest, client_session_generation, client_contract_revision,
+            security_policy_revision, limit_profile_revision, challenge_rate_policy_revision,
+            challenge_rate_window_started_at, method, route_template, command_schema,
+            canonical_command_digest, nonce_digest, expires_at, consumed_at)
+         VALUES ('{OWNER}', '{PROJECT}', 'applyAuthorEdit', '{key}', 'binding', 1, 'client',
+                 'security', 'limit', 'rate', now(), 'POST', 'route', 'schema', 'digest',
+                 'nonce open', now() + interval '5 minutes', now());
+         INSERT INTO storyos.author_command_admissions
+           (owner_user_id, project_id, author_command_admission_id, command_id, editor_session_id,
+            client_session_binding_ref, client_session_generation, client_contract_revision,
+            security_policy_revision, action_class, method, route_template, command_schema,
+            command_kind, canonical_command_digest, idempotency_key, challenge_consumed_at,
+            challenge_expires_at, correlation_id, chapter_object_id,
+            expected_authoritative_revision_id, expected_proposal_head_revision_ids, target_refs,
+            observed_ownership_partition, editor_contract_revision, undo_group_id,
+            completed_intent_record_id, local_intent_sequence, command_payload)
+         VALUES ('{OWNER}', '{PROJECT}', {}, {}, {}, 'binding', 1, 'client', 'security',
+                 'direct_editor_action', 'POST', 'route', 'schema', 'applyAuthorEdit', 'digest',
+                 '{key}', now(), now() + interval '5 minutes', {}, {}, {}, '{{}}', '{{}}',
+                 'authoritative', 'editor', {}, {}, 1, '{{}}');",
+        id(1),
+        id(2),
+        id(3),
+        id(4),
+        id(5),
+        id(6),
+        id(7),
+        id(8),
+    )
+}
+
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn migration_0023_closes_the_save_keys_that_can_have_no_effect() {
@@ -98,6 +137,7 @@ async fn migration_0023_closes_the_save_keys_that_can_have_no_effect() {
             ));
         }
     }
+    statements.push_str(&open_admission());
     run_without_foreign_keys(&admin, &statements).await;
     for source in crate::storage_activation::EMBEDDED_SOURCES
         .iter()

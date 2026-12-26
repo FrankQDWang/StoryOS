@@ -25,6 +25,7 @@ import type {
 } from "./editor-types.ts";
 import { keepTextsWithNoChapter, startEditorWorkspace, type EditorWorkspaceOpening, type OtherChapter } from "./editor-session.ts";
 import { setOwnedCurrentChapter } from "./set-current-chapter.ts";
+import { countTreeRead } from "./manuscript-tree-read.ts";
 import { startProjectReads, type ProjectReads } from "./project-reads.ts";
 
 const { release_identity: expectedIdentity, required_capabilities: expectedCapabilities, ...expectedProtocol } = RELEASE_1_PROTOCOL_PROFILE;
@@ -266,6 +267,7 @@ async function openProjectWorkspace(
     const discarded = used === undefined && early !== undefined
       ? (await Promise.all([early.chapter, early.opening.abandon()]))[0] : undefined;
     if (open.kind === "empty") {
+      const treeSequence = countTreeRead();
       const treeValue: unknown = await getManuscriptTree({ ...queryOptions, projectId });
       const treeView = treeValue as {
         project_scope?: { owner_user_id?: unknown; project_id?: unknown };
@@ -287,7 +289,7 @@ async function openProjectWorkspace(
       // A failure keeps the Journal for the next open.
       await keepTextsWithNoChapter({ baseUrl, fetchImpl, project, profile, indexedDBImpl, cryptoImpl, tree, editor,
         shown }).catch(() => {});
-      return { kind: "empty-project-ready", profile, project, revision, tree };
+      return { kind: "empty-project-ready", profile, project, revision, tree, treeSequence };
     }
     // Only the first open of a page takes over a closed tab (ADR 0122). A reopen is of a page that has its editor.
     const opening = used?.opening ?? startEditorWorkspace({ baseUrl, project, profile, fetchImpl, indexedDBImpl,

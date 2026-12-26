@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Tests of scripts/check-lanes.py (issues 1711, 1712) and scripts/browser-vitest.sh (issues 1734, 1741).
 
-CHECK_LANES_SCRIPT gives another runner to test, for example the runner of an earlier commit.
+CHECK_LANES_SCRIPT gives another runner to test (scripts/lane_test_tools.py).
 """
 
 import contextlib
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -22,8 +21,8 @@ import unittest
 import unittest.mock
 import uuid
 
-ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
-RUNNER = os.environ.get("CHECK_LANES_SCRIPT", str(ROOT / "scripts/check-lanes.py"))
+from lane_test_tools import ROOT, RUNNER, run_lanes, runner_module, wait_for
+
 # scripts/dev-postgres.sh names each container of a `with` run storyos-check-<checkout id>-<pid>.
 CHECKOUT_ID = hashlib.sha256(os.path.realpath(ROOT).encode()).hexdigest()[:20]
 IMAGE_LINE = re.search(r"^storyos_postgres_image=(\S+)$",
@@ -39,11 +38,6 @@ def runner(*lanes, **options):
         arguments += ["--lane", lane]
     return subprocess.Popen(arguments, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, **options)
-
-
-def wait_for(path):
-    """A shell loop that waits at most 60 s for the file."""
-    return f"i=0; while [ ! -e {path} ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done"
 
 
 def docker_names(command, field="{{.Name}}"):
@@ -95,9 +89,9 @@ class StopTests(unittest.TestCase):
             if alive(pid):
                 send(os.kill, pid, signal.SIGKILL)
 
-    def wait_for_sleep(self):
-        deadline = time.monotonic() + 60
-        while not pids_of(self.sleep) and time.monotonic() < deadline:
+    def wait_for_sleep(self, process):
+        """Wait until the sleep of a lane of the runner `process` runs. Only the end of the runner ends the wait."""
+        while not pids_of(self.sleep) and process.poll() is None:
             time.sleep(0.1)
         self.watched += pids_of(self.sleep)
         self.assertTrue(self.watched, f"{self.sleep} did not start")
@@ -147,16 +141,17 @@ class StopTests(unittest.TestCase):
 
     def test_an_interruption_stops_a_lane_of_only_sleep(self):
         process = runner(f"lanes-test-sleep={self.sleep}", start_new_session=True)
-        self.wait_for_sleep()
+        self.wait_for_sleep(process)
         output = self.interrupt(process)
         for pid in self.watched:
             self.assert_gone(pid, output)
 
     def test_a_failed_lane_stops_a_lane_of_only_sleep(self):
-        started = self.directory / "started"
-        process = runner(f"lanes-test-sleep=touch {started}; {self.sleep}",
-                         f"lanes-test-sleep-fails={wait_for(started)}; sleep 1; exit 1")
-        self.wait_for_sleep()
+        # The second lane fails only after this test saw the sleep, so the order does not depend on the machine.
+        seen = self.directory / "seen"
+        process = runner(f"lanes-test-sleep={self.sleep}", f"lanes-test-sleep-fails={wait_for(seen)}; exit 1")
+        self.wait_for_sleep(process)
+        seen.touch()
         output, _ = process.communicate(timeout=120)
         self.assertEqual(process.returncode, 1, output)
         for pid in self.watched:
@@ -181,9 +176,8 @@ class StopTests(unittest.TestCase):
         # The trap keeps the lane for 2 s after SIGTERM, so the runner scans the processes during that time.
         process = runner(f"lanes-test-slow=trap 'sleep 2; exit 143' TERM; echo $$ > {lane_pid}; {self.sleep} & wait",
                          start_new_session=True)
-        self.wait_for_sleep()
-        deadline = time.monotonic() + 60
-        while not lane_pid.exists() and time.monotonic() < deadline:
+        self.wait_for_sleep(process)
+        while not lane_pid.exists() and process.poll() is None:
             time.sleep(0.1)
         self.watched.append(int(lane_pid.read_text()))
         # Ctrl-C in a terminal sends SIGINT to each process of the foreground process group.
@@ -212,27 +206,6 @@ class BrowserStartTests(unittest.TestCase):
         self.assertGreaterEqual(starts[1] - starts[0], gap)
 
 
-def runner_module():
-    """Load the runner as a module, for the tests of its functions."""
-    spec = importlib.util.spec_from_file_location("check_lanes", RUNNER)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def run_lanes(module, lanes, root=ROOT, final_checks=()):
-    """Run the lanes in this process. Return the exit code, the output, and the time of the run."""
-    handlers = {number: signal.getsignal(number) for number in module.STOP_SIGNALS}
-    output, began = io.StringIO(), time.monotonic()
-    try:
-        with contextlib.redirect_stdout(output):
-            code = module.run(root, lanes, list(final_checks))
-    finally:
-        for number, handler in handlers.items():
-            signal.signal(number, handler)
-    return code, output.getvalue(), time.monotonic() - began
-
-
 class FunctionTests(unittest.TestCase):
     def test_a_screenshot_directory_is_not_a_test_file(self):
         web = Path(tempfile.mkdtemp(prefix="storyos-test-files-"))
@@ -248,9 +221,9 @@ class FunctionTests(unittest.TestCase):
             files = Path(directory) / "apps/web/test/browser-source"
             files.mkdir(parents=True)
 
-            def lanes():
+            def lanes(selected=None):
                 return {lane.name: [Path(argument).name for argument in lane.command if argument.endswith(".test.ts")]
-                        for lane in module.browser_source_lanes(Path(directory))}
+                        for lane in module.browser_source_lanes(Path(directory), selected)}
 
             for name in ("a", "b"):
                 (files / f"{name}.test.ts").touch()
@@ -270,6 +243,10 @@ class FunctionTests(unittest.TestCase):
                                        "browser-source-1": ["a.test.ts", "c.test.ts"],
                                        "browser-source-2": ["b.test.ts", "d.test.ts"],
                                        "browser-source-3": ["bb.test.ts"]})
+            # The files of a changed area go into one shard for each browser that can run.
+            selected = [f"test/browser-source/{name}.test.ts" for name in ("d", "a", "b")]
+            self.assertEqual(lanes(selected), {"browser-source-1": ["a.test.ts", "d.test.ts"],
+                                               "browser-source-2": ["b.test.ts"]})
 
     def test_the_project_scope_lanes_wait_for_the_build_lane(self):
         # The PostgreSQL shards come from the build lane. When the release package is up to date, a project-scope
@@ -417,14 +394,15 @@ class FunctionTests(unittest.TestCase):
                  ("vitest-test", lambda: module.vitest_lane(root, "vitest-test", "browser-exact-dist", files),
                   {"vitest-test.json": [(file, 0) for file in files]}))
         for name, lane, outputs in cases:
+            made = lane()
             for output, suites in outputs.items():
                 (reports / output).write_text(report(suites))
             with self.assertRaisesRegex(ValueError, "has no passing test", msg=name):
-                lane().passed("")
+                made.passed("")
             # The same report with one passing test in each file passes, so the check refuses only the missing tests.
             for output, suites in outputs.items():
                 (reports / output).write_text(report([(file, 1) for file, _ in suites]))
-            self.assertEqual(lane().passed(""), [], name)
+            self.assertEqual(made.passed(""), [], name)
 
     def test_a_failed_container_removal_does_not_stop_the_removal_of_networks_and_volumes(self):
         module, removed = runner_module(), []
@@ -442,6 +420,8 @@ class FunctionTests(unittest.TestCase):
         self.assertEqual(removed, ["network", "volume"])
 
 
+# A browser-vitest.sh that runs no browser. It writes a report in which a file of failures.json fails as many times as
+# the file has there, and it records each run.
 # The output of Vitest 4.1.11 for a run that connected to no browser session (issue 1728).
 NO_BROWSER = ('Error: Failed to connect to the browser session "b63626c2" [browser-exact-dist (chromium)] within the '
               "timeout.\n\n Test Files   (1)\n      Tests  no tests\n     Errors  1 error\n")
@@ -820,10 +800,11 @@ class BrowserVitestTests(unittest.TestCase):
             with self.subTest(runs=len(record) // 2):
                 root, _, env = fake_browser_vitest_root(answers)
                 report = root / "target/check/browser-source.json"
+                # The fake writes no report, so the start of the lane does not remove this one.
+                lane = module.vitest_lane(root, "browser-source", "browser-source", [file])
                 report.write_text(json.dumps({"testResults": [{"name": str(root / "apps/web" / file),
                                                                "assertionResults": [{"status": "passed"}]}]}))
-                lane = module.vitest_lane(root, "browser-source", "browser-source", [file])
-                lane.env = env
+                lane.env, lane.reports = env, list
                 code, text, _ = run_lanes(module, [lane], root)
                 run = (f"run --dir {root}/apps/web exec vitest run --project browser-source {file} "
                        "--passWithNoTests=false --allowOnly=false --reporter=default --reporter=json "

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of scripts/verify-web-style-values.py (issues 2316, 2343, 2345, and 2355), on source directories that the tests write.
 
-make check and make check-full run these tests after the make check-fast steps."""
+make check-full runs these tests, and make check runs them for a change of the script."""
 
 import importlib.util
 from pathlib import Path

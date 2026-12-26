@@ -24,7 +24,9 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
-import { stoppedFetch } from "./decision-request-limit.ts";
+import { type AuthorQueue, createAuthorQueue } from "./author-queue.ts";
+import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
+import { sendQueuedChapterUpdate } from "./update-chapter.ts";
 import { acceptedProjectState, hasStoredDecision } from "./editor-session.ts";
 import {
   CHAPTER_SWITCH_WAITING_SENTENCE,
@@ -139,6 +141,7 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   /** The caret that the first editor of the workspace starts with. */
   startCaret?: EditorSelection | undefined;
   heldPresses: HeldPresses;
+  authorQueue: AuthorQueue;
 }
 
 /** The commands of the editor part that the contents list and the assistant panel start. */
@@ -331,11 +334,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setDecisionCalls((calls) => [...calls, { proposalId, phase: "waits", end }]);
     return end;
   }, [commandBegins, onDecisionPhase]);
-  const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { void readTree(); },
+  const changes = useTreeChanges(props.authorQueue, undefined, { shown: shownWork, read: () => { void readTree(); },
     begins: commandBegins, failed: (told) => { histories.waiting.end(told); }, ready: () => editor.current?.undoAnswer(),
     applied: (action, change) => {
-      histories.treeChanged(action, change.kind === "create-chapter" ? change.id
-        : change.kind === "delete" && change.id === currentChapterId ? true : undefined);
+      histories.treeChanged(action, change?.kind === "create-chapter" ? change.id
+        : change?.kind === "delete" && change.id === currentChapterId ? true : undefined);
     } });
   const { tree, shown: shownTree } = changes;
   // The names of the Chapters on the page. The tree has a rename at the click, and a read of the Chapter can be from
@@ -1893,6 +1896,7 @@ function EmptyProjectReadyView({
   project,
   name,
   tree: openedTree,
+  treeSequence,
   baseUrl,
   fetchImpl,
   cryptoImpl,
@@ -1900,17 +1904,20 @@ function EmptyProjectReadyView({
   onChapterCreated,
   open,
   heldPresses,
+  authorQueue,
   unsavedNotice,
   settingsControl,
   searchTimers,
 }: {
   heldPresses: HeldPresses;
+  authorQueue: AuthorQueue;
   settingsControl: SettingsControl;
   searchTimers: ChallengeAdmissionTimers | undefined;
   project: GetProjectResponse;
   /** The title and the revision of the Project, with a waiting rename over them. */
   name: ProjectChange;
   tree: GetManuscriptTreeResponse;
+  treeSequence: number;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -1927,15 +1934,12 @@ function EmptyProjectReadyView({
     chapterTitles: new Map(), currentChapterId: undefined, timers: searchTimers });
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view.
-  const opens = useRef(0);
-  const ownChanges = useTreeChanges(() => opens.current, openedTree);
-  useLayoutEffect(() => { ownChanges.take(opens.current, openedTree); }, [openedTree]);
+  const ownChanges = useTreeChanges(authorQueue, openedTree);
+  useLayoutEffect(() => { ownChanges.take(treeSequence, openedTree); }, [openedTree]);
   const undo = useEmptyProjectUndo({ projectId: project.project.project_id, opened: openedTree, changes: ownChanges,
-    open: { read: () => { opens.current += 1; return open.read(); }, show: open.show }, waiting: heldPresses,
-    baseUrl, fetchImpl, cryptoImpl });
+    open, waiting: heldPresses, baseUrl, fetchImpl, cryptoImpl });
   const { changes } = undo;
   const { tree } = changes;
-  const reopen = (openAgain: () => void) => { opens.current += 1; openAgain(); };
   const failure = undo.sentence ?? addressNotice;
   // A Project with no Chapter has no Chapter to open from the address.
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId: undefined, canChangeCurrentChapter: false,
@@ -1967,8 +1971,8 @@ function EmptyProjectReadyView({
             baseUrl={baseUrl}
             fetchImpl={fetchImpl}
             cryptoImpl={cryptoImpl}
-            onChapterCreated={() => reopen(onChapterCreated)}
-            onVolumeUpdated={() => reopen(onVolumeCreated)}
+            onChapterCreated={onChapterCreated}
+            onVolumeUpdated={onVolumeCreated}
             onRemoveChapter={(chapterId) => {
               const change = changes.begin({ kind: "delete", item: "chapter", id: chapterId });
               if (change === undefined) return;
@@ -1989,7 +1993,7 @@ function EmptyProjectReadyView({
                   return;
                 }
                 change.applied(undefined, removed.receipt.author_action_sequence);
-                reopen(onChapterCreated);
+                onChapterCreated();
               }).catch((error: unknown) => {
                 change.end("told");
                 undo.tell(historicalAcknowledgementUnavailable(error)
@@ -2016,7 +2020,7 @@ function EmptyProjectReadyView({
                   return;
                 }
                 change.applied(undefined, removed.receipt.author_action_sequence);
-                reopen(onVolumeCreated);
+                onVolumeCreated();
               }).catch((error: unknown) => {
                 change.end("told");
                 undo.tell(historicalAcknowledgementUnavailable(error)
@@ -2323,6 +2327,13 @@ function Stage1View({
   const proposalNavigation = useRef<ProposalNavigation>({ sequence: 0, queue: Promise.resolve() });
   const proposalLocatorStore = useRef(new Map<string, ProposalLocator[]>());
   const [heldPresses] = useState(() => new HeldPresses());
+  const [authorQueue] = useState(() => createAuthorQueue({
+    started: lastTreeRead,
+    read: (projectId) => startTreeRead({ baseUrl, projectId,
+      fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}) }),
+    send: (request, key) => sendQueuedChapterUpdate({ baseUrl, fetchImpl, cryptoImpl }, request, key),
+    newKey: () => uuidV7(cryptoImpl),
+  }));
   // The next workspace of this Project starts with the caret at the start of its Chapter.
   const [caretProjectId, setCaretProjectId] = useState<string>();
   // Another tab or browser deleted the open Project (ADR 0120): the tab shows only that, and it removes its copies.
@@ -2415,6 +2426,7 @@ function Stage1View({
         startCaret={caretProjectId === current.project.project.project_id ? CHAPTER_START : undefined}
         settingsControl={settings.control}
         heldPresses={heldPresses}
+        authorQueue={authorQueue}
       />
     </>;
   }
@@ -2427,6 +2439,7 @@ function Stage1View({
         searchTimers={searchTimers}
         name={name!}
         tree={current.tree}
+        treeSequence={current.treeSequence}
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}
@@ -2456,6 +2469,7 @@ function Stage1View({
         unsavedNotice={unsavedNotice}
         settingsControl={settings.control}
         heldPresses={heldPresses}
+        authorQueue={authorQueue}
       />
     </>;
   }

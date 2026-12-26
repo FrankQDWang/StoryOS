@@ -401,6 +401,8 @@ interface EmptyProjectReadyState {
   /** The revision of the Project in the list of the open. A rename changes it. */
   revision: string;
   tree: GetManuscriptTreeResponse;
+  /** The number of the read of `tree`. */
+  treeSequence: number;
 }
 
 export interface ProjectReadyState {

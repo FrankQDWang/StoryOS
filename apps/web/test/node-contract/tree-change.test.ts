@@ -26,8 +26,6 @@ const outline = (tree: GetManuscriptTreeResponse) => tree.volumes.map((volume) =
 ]);
 
 const ROWS: { name: string; change: TreeChange; outline: ReturnType<typeof outline> }[] = [
-  { name: "a rename of a Chapter", change: { kind: "rename", item: "chapter", id: "a2", title: "New" },
-    outline: [["A:Volume A@1", ["a1:One@1", "a2:New@2", "a3:Three@3"]], ["B:Volume B@2", []]] },
   { name: "a rename of a Volume", change: { kind: "rename", item: "volume", id: "B", title: "New" },
     outline: [["A:Volume A@1", ["a1:One@1", "a2:Two@2", "a3:Three@3"]], ["B:New@2", []]] },
   { name: "a move up of the last Chapter", change: { kind: "move", item: "chapter", id: "a3", order: "2" },

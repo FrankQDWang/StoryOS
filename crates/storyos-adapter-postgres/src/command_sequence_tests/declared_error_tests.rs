@@ -120,7 +120,10 @@ async fn author_edit_declared_errors(
     };
     let sqlstate = match &contention {
         ProjectCommandError::Unavailable(source) => database_code(source.as_ref()),
-        _ => None,
+        ProjectCommandError::BindingConflict
+        | ProjectCommandError::InvalidChallenge
+        | ProjectCommandError::MissingProject
+        | ProjectCommandError::HistoricalAcknowledgementUnavailable => None,
     };
     (
         AuthorEdit::SPEC.kind,

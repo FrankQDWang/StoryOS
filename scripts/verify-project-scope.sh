@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-# The parts of make check-full after the steps of make check. scripts/check-lanes.py --project-scope runs each
-# part in a lane after the release package:
+# Parts of make check-full. scripts/check-lanes.py runs each part in a lane after the release package, and make check
+# runs the journeys that the changed area selects:
 #   scripts/verify-project-scope.sh activation      The storage activation checks.
 #   scripts/verify-project-scope.sh provider        The storage activation checks on the image of the hosted provider.
 #   scripts/verify-project-scope.sh journeys FILE...  The exact-dist journeys FILE, paths relative to apps/web.
@@ -981,17 +981,20 @@ run_journeys() {
   prepare_server_database "$container"
   reset_exact_dist_fixture "$container"
   journey_run=0
+  journey_failed=0
   if [ -n "$ai_disabled_files" ]; then
     start_ai_disabled_exact_dist_server
     # shellcheck disable=SC2086
-    run_journey_files "$STORYOS_AI_DISABLED_SERVER" $ai_disabled_files
+    run_journey_files "$STORYOS_AI_DISABLED_SERVER" $ai_disabled_files || journey_failed=1
   fi
   if [ -n "$model_files" ]; then
     start_exact_dist_server
     # shellcheck disable=SC2086
-    run_journey_files "$STORYOS_DEV_SERVER" $model_files
+    run_journey_files "$STORYOS_DEV_SERVER" $model_files || journey_failed=1
   fi
   stop_exact_dist_server
+  # A failed journey does not stop the second group, so each file has a result.
+  return "$journey_failed"
 }
 
 run_journey_files() {

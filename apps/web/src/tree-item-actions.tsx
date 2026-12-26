@@ -8,6 +8,7 @@ import { Menu, placeOf, type MenuOpening, type MenuRow } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { givesKeyToComposition } from "./composing.ts";
 import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveUpSymbol, RenameSymbol } from "./ui-symbols.tsx";
+import type { ActFailure } from "./author-queue.ts";
 import { updateOwnedChapter } from "./update-chapter.ts";
 import { updateOwnedVolume } from "./update-volume.ts";
 import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
@@ -25,6 +26,14 @@ const TREE_ITEM = {
     deleteLabel: "删除卷", confirmLabel: "确认删除此卷？",
   },
 } as const;
+
+const UNCONFIRMED_RENAME_SENTENCE = "重命名未确认，标题已保留。请按 Enter 重试。";
+const CHAPTER_RENAME_SENTENCES: Readonly<Record<ActFailure, string>> = {
+  refused: "无法重命名章节。",
+  conflicted: TREE_CHANGED_SENTENCE,
+  unconfirmed: UNCONFIRMED_RENAME_SENTENCE,
+  historical: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
+};
 
 /** The rename, move, and delete-confirm actions of one Chapter or one Volume of the manuscript tree. */
 export function TreeItemActions({
@@ -83,22 +92,40 @@ export function TreeItemActions({
   const [pendingRemoval, setPendingRemoval] = useState(false);
   // A failed rename gives the typed text back to the form (ADR 0123).
   const [failure, setFailure] = useState<{ sentence: string; title?: string; focus: boolean }>();
+  // The last rename of this Chapter. A later one that ends with no sentence makes the sentence of an earlier one false.
+  const lastRename = useRef({});
   const currentOrder = Number(order);
   const canMove = Number.isInteger(currentOrder) && currentOrder >= 1;
-  // While another change of the tree waits, a submit sends nothing and the form stays open.
+  const closeForm = () => { setFailure(undefined); setEditing(false); setMenu(undefined); };
+  const failRename = (sentence: string, typed: string) => {
+    setFailure({ sentence, title: typed, focus: focusIsFree() });
+    setEditing(true);
+  };
+  const submitTitle = (typed: string) => {
+    if (kind === "volume") { submitUpdate(typed, order); return; }
+    const after = typed.trim();
+    if (!after || changes.refuses()) return;
+    closeForm();
+    const own = {};
+    if (changes.renameChapter({ target: itemId, before: title, after }, (end) => {
+      if (end.kind === "applied") onUpdated();
+      else if (lastRename.current === own) failRename(CHAPTER_RENAME_SENTENCES[end.kind], typed);
+    })) lastRename.current = own;
+  };
+  // While another change of the tree waits, a move or the rename of a Volume sends nothing and the form stays open.
   const submitUpdate = (typed: string, nextOrder: string) => {
     const nextTitle = typed.trim();
     if (pending.current || !nextTitle) return;
     const move = nextOrder !== order;
     const change = changes.begin(move ? { kind: "move", item: kind, id: itemId, order: nextOrder }
-      : { kind: "rename", item: kind, id: itemId, title: nextTitle });
+      : { kind: "rename", item: "volume", id: itemId, title: nextTitle });
     if (change === undefined) return;
     pending.current = true;
-    setFailure(undefined); setEditing(false); setMenu(undefined);
+    closeForm();
     const fail = (sentence: string) => {
       change.end();
-      setFailure({ sentence, focus: focusIsFree(), ...(move ? {} : { title: typed }) });
-      if (!move) setEditing(true);
+      if (move) setFailure({ sentence, focus: focusIsFree() });
+      else failRename(sentence, typed);
     };
     const update = { baseUrl, fetchImpl, cryptoImpl, projectId, title: nextTitle, order: nextOrder,
       expectedTreeRevision };
@@ -110,10 +137,10 @@ export function TreeItemActions({
         change.applied(undefined, updated.receipt.author_action_sequence);
         onUpdated();
       } else if (updated.effect.kind === "conflicted") fail(TREE_CHANGED_SENTENCE);
-      else fail(move ? `无法移动${text.noun}。` : `无法重命名${text.noun}。`);
+      else fail(move ? `无法移动${text.noun}。` : "无法重命名卷。");
     }).catch((error: unknown) => {
       fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-        : move ? "移动未确认。请重试。" : "重命名未确认，标题已保留。请按 Enter 重试。");
+        : move ? "移动未确认。请重试。" : UNCONFIRMED_RENAME_SENTENCE);
     }).finally(() => { pending.current = false; });
   };
   const content = <>
@@ -122,13 +149,13 @@ export function TreeItemActions({
         {...data(`rename-${kind}`)}
         onSubmit={(event) => {
           event.preventDefault();
-          submitUpdate(String(new FormData(event.currentTarget).get(`${kind}-title`) ?? ""), order);
+          submitTitle(String(new FormData(event.currentTarget).get(`${kind}-title`) ?? ""));
         }}
       >
         <label>
           <input autoFocus={failure?.focus ?? true} name={`${kind}-title`} aria-label={text.titleLabel} required
             maxLength={1024} defaultValue={failure?.title ?? title}
-            onBlur={(event) => { if (leftField(event.currentTarget)) submitUpdate(event.currentTarget.value, order); }}
+            onBlur={(event) => { if (leftField(event.currentTarget)) submitTitle(event.currentTarget.value); }}
             onKeyDown={(event) => {
               if (givesKeyToComposition(event)) return;
               if (event.key === "Escape" && !pending.current) { setEditing(false); setFailure(undefined); }

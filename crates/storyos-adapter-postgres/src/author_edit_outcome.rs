@@ -69,8 +69,13 @@ impl PostgresProjectReader {
             self.begin(&transaction.client, scope, TransactionKind::Project),
             close_key(&transaction.client, &binding),
         );
-        begun.map_err(unavailable)?;
-        let key = key?;
+        let key = match begun.map_err(unavailable).and(key) {
+            Ok(key) => key,
+            Err(error) => {
+                transaction.rollback().await.map_err(unavailable)?;
+                return Err(error);
+            }
+        };
         transaction.commit().await.map_err(unavailable)?;
         match key {
             KeyState::Closed => Ok(ApplyAuthorEditOutcome::Closed),

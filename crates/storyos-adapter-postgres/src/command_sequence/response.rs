@@ -204,7 +204,7 @@ async fn settle_fence_without_response(
     command_kind: &'static str,
 ) -> Result<(), ProjectCommandError> {
     let scope = &envelope.project_scope;
-    client
+    let settled = client
         .execute(
             "UPDATE storyos.command_idempotency
                 SET outcome_kind = 'settled', result_reference = $3
@@ -220,6 +220,9 @@ async fn settle_fence_without_response(
         )
         .await
         .map_err(unavailable)?;
+    if settled != 1 {
+        return Err(unavailable("the idempotency key did not settle"));
+    }
     Ok(())
 }
 
