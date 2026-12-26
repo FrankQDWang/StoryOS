@@ -348,39 +348,31 @@ def one_test_passed(name):
     return passed
 
 
-def crate_arguments(area):
-    return ["--workspace"] if area is None or area.all_crates else [
-        argument for name in sorted(area.crates) for argument in ("-p", name)]
-
-
-def build_lane(area=None):
-    """The Rust tests that need no database, of all crates or of the crates of the area."""
-    crates = " ".join(crate_arguments(area))
-    # Cargo refuses the documentation tests of a crate with no library.
-    documented = "--workspace" if area is None or area.all_crates else " ".join(
-        f"-p {name}" for name in sorted(area.libraries))
-    commands = [f"cargo test {crates} --all-targets --all-features --no-fail-fast"]
-    if documented:
-        commands.append(f"cargo test {documented} --doc --all-features")
+def build_lane():
+    """The Rust tests that need no database, of all crates also for a changed area: all 977 tests take approximately 8 s,
+    and with `-p` Cargo compiles the dependencies again, because the crates of the area select other features."""
+    documentation = "cargo test --workspace --doc --all-features"
 
     def failed(log):
-        names = cargo_failures(log)
         # The documentation tests did not start after a failure of the first command.
-        return {name: Lane(f"build-again-{index}", ["sh", "-ec", "; ".join([
-            f"cargo test {crates} --lib --bins --tests --all-features -- --exact {shlex.quote(name)}", *commands[1:]])],
-            passed=one_test_passed(name)) for index, name in enumerate(names, 1)}
+        return {name: Lane(f"build-again-{index}", ["sh", "-ec", (
+            f"cargo test --workspace --lib --bins --tests --all-features -- --exact {shlex.quote(name)}; "
+            f"{documentation}")], passed=one_test_passed(name)) for index, name in enumerate(cargo_failures(log), 1)}
 
-    return Lane("build", ["sh", "-ec", "; ".join(commands)], failed=failed)
+    return Lane("build", ["sh", "-ec", "cargo test --workspace --all-targets --all-features --no-fail-fast; "
+                          f"{documentation}"], failed=failed)
 
 
-def postgres_lanes(root, final_checks, area=None):
+def postgres_lanes(root, final_checks):
     """The tests that need a database: the two test binaries of the store, and the ignored library tests. A plan lane builds the list of the ignored tests; then one lane for each shard runs its part."""
     shards = []
+    # The build lane makes this program, so these lanes do not need the release package.
+    storage = {"STORYOS_STORAGE_BIN": str(root / "target/debug/storyos-storage")}
 
     def again(name, test, directory, binary):
         shards.append(name)
         command = f"cd {shlex.quote(directory)}; {shlex.quote(binary)} --ignored --nocapture --exact {shlex.quote(test)}"
-        return Lane(name, with_postgres(root, "sh", "-ec", command))
+        return Lane(name, with_postgres(root, "sh", "-ec", command), env=storage)
 
     def plan(log):
         tests = []
@@ -412,18 +404,17 @@ def postgres_lanes(root, final_checks, area=None):
                                 f"--exact {shlex.join(selected)}")
             name = f"postgres-{index + 1}"
             shards.append(name)
-            lanes.append(Lane(name, with_postgres(root, "sh", "-ec", "; ".join(commands)),
+            lanes.append(Lane(name, with_postgres(root, "sh", "-ec", "; ".join(commands)), env=storage,
                               failed=lambda log, name=name, binaries=binaries: {
                                   test: again(f"{name}-again-{index}", test, *binaries[test])
                                   for index, test in enumerate(cargo_failures(log), 1)}))
         return lanes
 
     store = [Lane(f"postgres-{name.replace('_', '-').removeprefix('project-command-')}", with_postgres(
-        root, "cargo", "test", *crate_arguments(area), "--all-features", "--test", name, "--", "--ignored",
-        "--nocapture"), after=("build", "package")) for name in ("project_scope", "project_command_challenge")]
-    return [*store, Lane("postgres-plan", ["cargo", "test", *crate_arguments(area), "--all-targets", "--all-features",
-                                           "--no-run", "--message-format=json"],
-                         after=("build", "package"), passed=plan)]
+        root, "cargo", "test", "--workspace", "--all-features", "--test", name, "--", "--ignored", "--nocapture"),
+        after=("build",), env=storage) for name in ("project_scope", "project_command_challenge")]
+    return [*store, Lane("postgres-plan", ["cargo", "test", "--workspace", "--all-targets", "--all-features", "--no-run",
+                                           "--message-format=json"], after=("build",), passed=plan)]
 
 
 def compare_postgres_counts(root, shards, listed):
@@ -468,7 +459,7 @@ def area_lanes(root, area, final_checks):
     package_tests = sorted(web & set(PACKAGE_TESTS))
     lanes = tool_lanes(root, area.tools)
     if area.crates:
-        lanes.append(build_lane(area))
+        lanes.append(build_lane())
     if source := of("browser-source"):
         lanes += browser_source_lanes(root, source)
     if package_tests:
@@ -476,7 +467,7 @@ def area_lanes(root, area, final_checks):
     if http := of("node-postgresql", "node-process-cut"):
         lanes.append(phases_lane(root, files=http))
     if STORE_CRATE in area.crates:
-        lanes += postgres_lanes(root, final_checks, area)
+        lanes += postgres_lanes(root, final_checks)
     if journeys := of("browser-exact-dist"):
         lanes += [journey_lane(root, f"journeys-{index + 1}", files)
                   for index, files in enumerate(journey_shards(journeys))]

@@ -7,7 +7,8 @@ repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 
 checkout_id=$(printf '%s' "$repository_root" | shasum -a 256 | cut -c 1-20)
 container="storyos-dev-postgres-$checkout_id"
-storage_bin="$repository_root/target/release-package/storyos-storage"
+# scripts/check-lanes.py gives the program of the test build, so that a check of Rust files makes no release package.
+storage_bin=${STORYOS_STORAGE_BIN:-$repository_root/target/release-package/storyos-storage}
 
 print_env() {
   printf "export STORYOS_TEST_DATABASE_URL='%s'\n" "$(postgres_runtime_url "$container")"

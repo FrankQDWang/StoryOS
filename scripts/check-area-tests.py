@@ -35,14 +35,14 @@ GRAPH = {"tests": {MENU: ["apps/web/src/menu.ts"], FLOW: [PAGE, "apps/web/src/me
          "config": ["apps/web/vitest.config.ts", "apps/web/test/support/commands.ts"]}
 
 
-def package(name, uses=(), tests_use=(), kind="lib"):
-    return {"name": name, "targets": [{"kind": [kind]}], "dependencies": [
+def package(name, uses=(), tests_use=()):
+    return {"name": name, "dependencies": [
         *({"name": use, "path": use, "kind": None} for use in uses),
         *({"name": use, "path": use, "kind": "dev"} for use in tests_use), {"name": "serde", "kind": None}]}
 
 
 PACKAGES = [package("core"), package("store", ["core"]), package("server", ["store"]),
-            package("tool", tests_use=["core"], kind="bin")]
+            package("tool", tests_use=["core"])]
 
 
 class SelectTests(unittest.TestCase):

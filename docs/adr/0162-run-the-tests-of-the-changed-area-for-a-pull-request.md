@@ -34,6 +34,7 @@ WALL
 
 ## Consequences
 
+- A Rust change runs the 977 tests that need no database for all crates, because they take approximately 8 s. With `-p`, Cargo compiled the dependencies again for 113 s, because each set of crates selects other features. Only a change of the store or of a crate below it runs the tests with PostgreSQL. No release package is built, unless an HTTP test or a journey runs.
 - A fault that only an unchanged flow test finds shows at the whole check before the install, also a fault of the wire contract after a change of only Rust files. The author accepts this price.
 - `make check-full` now has each test. The earlier tier between the two, with no journeys and no drills, is removed.
 - A Rust test that fails runs again by its name, because a Rust test file is not a unit of `cargo test`. A lane that is not a test file, for example a drill or a build, has no second run.

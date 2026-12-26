@@ -84,7 +84,6 @@ def packages(root):
         "directory": Path(package["manifest_path"]).resolve().parent.relative_to(Path(root).resolve()).as_posix(),
         "uses": {item["name"] for item in package["dependencies"] if item.get("path") and item["kind"] != "dev"},
         "tests_use": {item["name"] for item in package["dependencies"] if item.get("path")},
-        "library": any("lib" in target["kind"] for target in package["targets"]),
     } for package in metadata["packages"]}
 
 
@@ -171,6 +170,4 @@ def select(root, area, paths, more_tests=()):
     area.focused -= area.changed
     area.named -= area.changed | area.focused
     area.crates = with_dependents(changed_crates, crates) if changed_crates else set()
-    area.libraries = {name for name in area.crates if crates[name]["library"]}
-    area.all_crates = area.crates == set(crates)
     return area
