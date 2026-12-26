@@ -8,7 +8,6 @@ import { test } from "vitest";
 
 import {
   cancelAgentRun,
-  digestCancelAgentRun,
   digestPauseAgentRun,
   digestUpdateProjectAssistance,
   activityStream,

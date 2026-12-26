@@ -7,20 +7,18 @@ import { test } from "vitest";
 import {
   applyAuthorEdit, createEditorSession, createProject, createProjectChallenge,
   createProjectCommandChallenge, digestApplyAuthorEdit, digestCreateEditorSession,
-  digestUpdateProject, getApplyAuthorEditOutcome, getChapter, getEditorSession, getManuscriptTree, getProject,
-  listProjects, updateProject,
+  digestUpdateProject, getApplyAuthorEditOutcome, getChapter, getEditorSession, getProject, updateProject,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   ApplyAuthorEditRequest,
   ApplyAuthorEditEffect,
   CreateEditorSessionRequest,
   CreateProjectChallengeRequest,
-  CreateProjectCommandChallengeRequest,
   DomainReceiptResult,
   UpdateProjectRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
-import { PROJECT_A, USER_A, USER_B, UUID_V7, challenged, createEmpty, freshNamespace, id,
+import { PROJECT_A, USER_A, USER_B, UUID_V7, freshNamespace, id,
   problemCode, sanitizedProtocolFailure, startServer } from "../support/http-harness.ts";
 import {
   queryStoryOSPostgres as queryPostgres,

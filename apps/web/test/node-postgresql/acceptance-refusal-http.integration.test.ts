@@ -1,19 +1,14 @@
 // Verification: {"phase":"http-main","after":["apps/web/test/node-postgresql/reject-proposal-operations-http.integration.test.ts"]}
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { test } from "vitest";
-import { acceptProposal, createEditorSession, digestAcceptProposal, digestCreateEditorSession,
-  getProposal, digestExportProjectArchive, exportProjectArchive, getExportOperation,
+import { acceptProposal, getProposal, exportProjectArchive, getExportOperation,
   getChapter,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { BINDING, id, drainLeftoverWork, challenged, prepare,
+import { BINDING, id, drainLeftoverWork, prepare,
   admitProse, reviseCandidate, seedAcceptanceCondition, settleOnce, USER_A } from "../support/acceptance.ts";
 import { zipStoreFiles } from "../support/archive.ts";
 import { UNUSED_NONCE, queryStoryOSPostgres, sessionFetch, requireStoryOSProtocolError, stopStoryOSServer } from "../support/node-integration.ts";
-import { TestProject, TestServer, UUID_V7, archivedTables, createStory, freshNamespace, openProposal, openedProposal, problemOf,
-  rejection, startServer, waitFor } from "../support/http-harness.ts";
-import type { CommandInput } from "../support/http-harness.ts";
+import { TestProject, TestServer, archivedTables, createStory, freshNamespace, openProposal, startServer } from "../support/http-harness.ts";
 
 test("a refused Acceptance writes no row, and a refusal row of an earlier release stays readable", async () => {
   let started = await startServer();
