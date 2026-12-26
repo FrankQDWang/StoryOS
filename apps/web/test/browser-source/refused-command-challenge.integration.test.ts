@@ -16,16 +16,11 @@ import {
 import type { WithdrawProposalRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { readAcceptanceJournal } from "../../src/acceptance-journal.ts";
-import { createOwnedChapter } from "../../src/create-chapter.ts";
-import { createOwnedVolume } from "../../src/create-volume.ts";
-import { deleteOwnedChapter } from "../../src/delete-chapter.ts";
-import { deleteOwnedVolume } from "../../src/delete-volume.ts";
 import { requestOwnedHumanReadableExport } from "../../src/export-human-readable.ts";
 import { rejectDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
 import { renameOwnedProject } from "../../src/rename-project.ts";
 import { setOwnedCurrentChapter } from "../../src/set-current-chapter.ts";
-import { updateOwnedChapter } from "../../src/update-chapter.ts";
-import { updateOwnedVolume } from "../../src/update-volume.ts";
+import { type SendTries, sendTreeCommand, type TreeRequest } from "../../src/tree-command.ts";
 import { withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposal.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
@@ -161,19 +156,6 @@ async function withdrawCommand(_projectId: string, fetchImpl: typeof fetch): Pro
 const COMMANDS: Record<string, (projectId: string, fetchImpl: typeof fetch) => Command | Promise<Command>> = {
   "rename-project": (projectId, fetchImpl) => ({ digest: digestUpdateProject, send: () => renameOwnedProject({
     ...connection(projectId, fetchImpl), title: "Title", expectedProjectRevision: "4" }) }),
-  "create-volume": (projectId, fetchImpl) => ({ digest: digestCreateVolume, send: () => createOwnedVolume({
-    ...connection(projectId, fetchImpl), title: "Volume", expectedTreeRevision: "4" }) }),
-  "update-volume": (projectId, fetchImpl) => ({ digest: digestUpdateVolume, send: () => updateOwnedVolume({
-    ...connection(projectId, fetchImpl), volumeId: VOLUME, title: "Volume", order: "1", expectedTreeRevision: "4" }) }),
-  "delete-volume": (projectId, fetchImpl) => ({ digest: digestDeleteVolume, send: () => deleteOwnedVolume({
-    ...connection(projectId, fetchImpl), volumeId: VOLUME, expectedTreeRevision: "4" }) }),
-  "create-chapter": (projectId, fetchImpl) => ({ digest: digestCreateChapter, send: () => createOwnedChapter({
-    ...connection(projectId, fetchImpl), volumeId: VOLUME, title: "Chapter", expectedTreeRevision: "4" }) }),
-  "update-chapter": (projectId, fetchImpl) => ({ digest: digestUpdateChapter, send: () => updateOwnedChapter({
-    ...connection(projectId, fetchImpl), chapterId: CHAPTER, title: "Chapter", order: "1",
-    expectedTreeRevision: "4" }) }),
-  "delete-chapter": (projectId, fetchImpl) => ({ digest: digestDeleteChapter, send: () => deleteOwnedChapter({
-    ...connection(projectId, fetchImpl), chapterId: CHAPTER, expectedTreeRevision: "4" }) }),
   "set-current-chapter": (projectId, fetchImpl) => ({ digest: digestSetCurrentChapter,
     send: () => setOwnedCurrentChapter({ ...connection(projectId, fetchImpl), chapterId: CHAPTER,
       expectedCurrentChapterId: VOLUME, expectedTargetRevisionId: REVISION, editorSessionId: SESSION }) }),
@@ -181,6 +163,16 @@ const COMMANDS: Record<string, (projectId: string, fetchImpl: typeof fetch) => C
     send: () => requestOwnedHumanReadableExport(connection(projectId, fetchImpl)) }),
   "withdraw-block-proposal": withdrawCommand,
 };
+
+const ON = { projectId: "", expectedTreeRevision: "4" };
+const TREE_COMMANDS: { digest: Digest; request: TreeRequest }[] = [
+  { digest: digestCreateVolume, request: { kind: "create-volume", ...ON, title: "Volume" } },
+  { digest: digestUpdateVolume, request: { kind: "update-volume", ...ON, volumeId: VOLUME, title: "Volume", order: "1" } },
+  { digest: digestDeleteVolume, request: { kind: "delete-volume", ...ON, volumeId: VOLUME } },
+  { digest: digestCreateChapter, request: { kind: "create-chapter", ...ON, volumeId: VOLUME, title: "Chapter" } },
+  { digest: digestUpdateChapter, request: { kind: "update-chapter", ...ON, chapterId: CHAPTER, title: "Chapter", order: "1" } },
+  { digest: digestDeleteChapter, request: { kind: "delete-chapter", ...ON, chapterId: CHAPTER } },
+];
 
 let projects = 0;
 /** A module keeps its flights for the life of the page, so each test has its own Project. */
@@ -318,6 +310,37 @@ it.each(FLIGHT_TABLE_MODULES)("%s keeps a newer flight when a refusal of the old
     { step: "command", key: 2, nonce: SECOND_NONCE },
     { step: "command", key: 2, nonce: SECOND_NONCE },
   ]);
+});
+
+// The queue of the page keeps the key of a command of the tree (ADR 0164). The Server refuses a request with that key and
+// another digest, and the digest has the correlation.
+describe.each(TREE_COMMANDS)("$request.kind of the queue", ({ digest, request }) => {
+  const KEY = "018f0000-0000-7001-8000-000000169711";
+  const start = (script: Script) => {
+    const projectId = nextProject();
+    const server = fakeServer({ digest }, script);
+    return { server, send: (tries: SendTries) => sendTreeCommand({ baseUrl: location.origin, fetchImpl: server.fetchImpl,
+      cryptoImpl: crypto }, { ...request, projectId }, KEY, tries) };
+  };
+
+  it("sends the same command with the same key again, also in a later call", async () => {
+    const { server, send } = start((sent) => sent < 3 ? "unavailable" : "accepted");
+    await expect(send("twice")).rejects.toMatchObject({ status: 503 });
+    expect(await send("once")).toEqual(server.accepted[0]);
+    expect({ sent: server.sent, correlations: new Set(server.correlations).size }).toEqual({ sent: [
+      { step: "challenge", key: 1, nonce: null },
+      { step: "command", key: 1, nonce: FIRST_NONCE },
+      { step: "command", key: 1, nonce: FIRST_NONCE },
+      { step: "challenge", key: 1, nonce: null },
+      { step: "command", key: 1, nonce: FIRST_NONCE },
+    ], correlations: 1 });
+  });
+
+  it("sends nothing again after a refused Challenge", async () => {
+    const { server, send } = start(refusesFirstKey);
+    await expect(send("twice")).rejects.toMatchObject({ status: 422 });
+    expect(server.sent.map(({ step }) => step)).toEqual(["challenge", "command"]);
+  });
 });
 
 it("settles a Rejection after a refused Challenge, and sends the next try with a new key, Challenge, and correlation "

@@ -1,16 +1,12 @@
 import { useRef, useState } from "react";
 
-import {
-  HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
-  historicalAcknowledgementUnavailable,
-} from "./historical-acknowledgement.ts";
+import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement.ts";
 import { Menu, placeOf, type MenuOpening, type MenuRow } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { givesKeyToComposition } from "./composing.ts";
 import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveUpSymbol, RenameSymbol } from "./ui-symbols.tsx";
-import type { ActFailure } from "./author-queue.ts";
-import { updateOwnedChapter } from "./update-chapter.ts";
-import { updateOwnedVolume } from "./update-volume.ts";
+import type { ActFailure, SentRequest } from "./author-queue.ts";
+import type { AuthorAct } from "./tree-acts.ts";
 import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 
 const MENU_WIDTH = 172;
@@ -27,51 +23,42 @@ const TREE_ITEM = {
   },
 } as const;
 
-const UNCONFIRMED_RENAME_SENTENCE = "重命名未确认，标题已保留。请按 Enter 重试。";
-const CHAPTER_RENAME_SENTENCES: Readonly<Record<ActFailure, string>> = {
-  refused: "无法重命名章节。",
+const failureSentence = (act: "rename" | "move", noun: string, failure: ActFailure): string => ({
+  refused: act === "move" ? `无法移动${noun}。` : `无法重命名${noun}。`,
   conflicted: TREE_CHANGED_SENTENCE,
-  unconfirmed: UNCONFIRMED_RENAME_SENTENCE,
+  unconfirmed: act === "move" ? "移动未确认。请重试。" : "重命名未确认，标题已保留。请按 Enter 重试。",
   historical: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
-};
+})[failure];
 
 /** The rename, move, and delete-confirm actions of one Chapter or one Volume of the manuscript tree. */
 export function TreeItemActions({
   kind,
-  projectId,
   itemId,
   title,
   order,
-  itemCount,
-  expectedTreeRevision,
+  above,
+  below,
   selectedChapterId,
   onSelectChapter,
   onChapterPointer,
   onRemove,
-  baseUrl,
-  fetchImpl,
-  cryptoImpl,
   changes,
   onUpdated,
   creationRows,
 }: {
   kind: "chapter" | "volume";
-  projectId: string;
   itemId: string;
   title: string;
   order: string;
-  /** The number of items in the list of this item. */
-  itemCount: number;
-  expectedTreeRevision: string;
+  /** The items beside this one in its list. */
+  above: string | undefined;
+  below: string | undefined;
   /** Only a Chapter can be selected. */
   selectedChapterId?: string | undefined;
   onSelectChapter?: ((chapterId: string) => void) | undefined;
   /** The pointer came onto (`inside`) or left the button of a Chapter. */
   onChapterPointer?: ((chapterId: string, inside: boolean) => void) | undefined;
   onRemove?: ((itemId: string) => void) | undefined;
-  baseUrl: string;
-  fetchImpl: typeof fetch;
-  cryptoImpl: Crypto;
   changes: TreeChanges;
   /** Runs after an applied answer. It reads the tree. */
   onUpdated: () => void;
@@ -83,7 +70,6 @@ export function TreeItemActions({
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<MenuOpening>();
   const control = useRef<HTMLButtonElement>(null);
-  const pending = useRef(false);
   const openMenu = (event: React.MouseEvent) => {
     event.preventDefault(); event.stopPropagation();
     if (event.type !== "contextmenu" && menu !== undefined) { setMenu(undefined); return; }
@@ -91,57 +77,33 @@ export function TreeItemActions({
   };
   const [pendingRemoval, setPendingRemoval] = useState(false);
   // A failed rename gives the typed text back to the form (ADR 0123).
-  const [failure, setFailure] = useState<{ sentence: string; title?: string; focus: boolean }>();
-  // The last rename of this Chapter. A later one that ends with no sentence makes the sentence of an earlier one false.
-  const lastRename = useRef({});
-  const currentOrder = Number(order);
-  const canMove = Number.isInteger(currentOrder) && currentOrder >= 1;
+  const [failure, setFailure] = useState<{ sentence: string; title?: string; focus: boolean; lost?: SentRequest | undefined }>();
+  // The last act of each kind. A later one that ends with no sentence makes the sentence of an earlier one false.
+  const last = useRef<{ rename?: object; move?: object }>({});
   const closeForm = () => { setFailure(undefined); setEditing(false); setMenu(undefined); };
-  const failRename = (sentence: string, typed: string) => {
-    setFailure({ sentence, title: typed, focus: focusIsFree() });
-    setEditing(true);
+  const send = (act: Extract<AuthorAct, { kind: "rename" | "move" }>, typed?: string) => {
+    const own = {};
+    // An Enter with the same title sends the same request again, so the page gets the Author Action of a lost answer.
+    const lost = act.kind === "rename" && failure?.title?.trim() === act.after ? failure.lost : undefined;
+    if (changes.add(act, (end) => {
+      if (end.kind === "applied") onUpdated();
+      else if (last.current[act.kind] === own) {
+        setFailure({ sentence: failureSentence(act.kind, text.noun, end.kind), focus: focusIsFree(), lost: end.lost,
+          ...typed === undefined ? {} : { title: typed } });
+        if (typed !== undefined) setEditing(true);
+      }
+    }, lost)) last.current[act.kind] = own;
   };
   const submitTitle = (typed: string) => {
-    if (kind === "volume") { submitUpdate(typed, order); return; }
     const after = typed.trim();
     if (!after || changes.refuses()) return;
     closeForm();
-    const own = {};
-    if (changes.renameChapter({ target: itemId, before: title, after }, (end) => {
-      if (end.kind === "applied") onUpdated();
-      else if (lastRename.current === own) failRename(CHAPTER_RENAME_SENTENCES[end.kind], typed);
-    })) lastRename.current = own;
+    send({ kind: "rename", item: kind, target: itemId, before: title, after }, typed);
   };
-  // While another change of the tree waits, a move or the rename of a Volume sends nothing and the form stays open.
-  const submitUpdate = (typed: string, nextOrder: string) => {
-    const nextTitle = typed.trim();
-    if (pending.current || !nextTitle) return;
-    const move = nextOrder !== order;
-    const change = changes.begin(move ? { kind: "move", item: kind, id: itemId, order: nextOrder }
-      : { kind: "rename", item: "volume", id: itemId, title: nextTitle });
-    if (change === undefined) return;
-    pending.current = true;
+  const move = (side: "before" | "after", of: string) => {
+    if (changes.refuses()) return;
     closeForm();
-    const fail = (sentence: string) => {
-      change.end();
-      if (move) setFailure({ sentence, focus: focusIsFree() });
-      else failRename(sentence, typed);
-    };
-    const update = { baseUrl, fetchImpl, cryptoImpl, projectId, title: nextTitle, order: nextOrder,
-      expectedTreeRevision };
-    void change.send<Awaited<ReturnType<typeof updateOwnedChapter | typeof updateOwnedVolume>>>(() => kind === "chapter"
-      ? updateOwnedChapter({ ...update, chapterId: itemId })
-      : updateOwnedVolume({ ...update, volumeId: itemId })
-    ).then((updated) => {
-      if (updated.effect.kind === "authoritative_applied" || updated.effect.kind === "no_effect") {
-        change.applied(undefined, updated.receipt.author_action_sequence);
-        onUpdated();
-      } else if (updated.effect.kind === "conflicted") fail(TREE_CHANGED_SENTENCE);
-      else fail(move ? `无法移动${text.noun}。` : "无法重命名卷。");
-    }).catch((error: unknown) => {
-      fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-        : move ? "移动未确认。请重试。" : UNCONFIRMED_RENAME_SENTENCE);
-    }).finally(() => { pending.current = false; });
+    send({ kind: "move", item: kind, target: itemId, side, of });
   };
   const content = <>
     {editing ? (
@@ -158,7 +120,7 @@ export function TreeItemActions({
             onBlur={(event) => { if (leftField(event.currentTarget)) submitTitle(event.currentTarget.value); }}
             onKeyDown={(event) => {
               if (givesKeyToComposition(event)) return;
-              if (event.key === "Escape" && !pending.current) { setEditing(false); setFailure(undefined); }
+              if (event.key === "Escape") { setEditing(false); setFailure(undefined); }
             }} />
         </label>
       </form>
@@ -179,10 +141,10 @@ export function TreeItemActions({
         { rows: [
           { key: "rename", label: "重命名", symbol: <RenameSymbol />, opensField: true, data: data(`begin-rename-${kind}`),
             onChoose: () => { setFailure(undefined); setEditing(true); } },
-          { key: "up", label: "上移", symbol: <MoveUpSymbol />, disabled: !canMove || currentOrder <= 1, data: data(`${kind}-move`, "up"),
-            onChoose: () => submitUpdate(title, String(currentOrder - 1)) },
-          { key: "down", label: "下移", symbol: <MoveDownSymbol />, disabled: !canMove || currentOrder >= itemCount,
-            data: data(`${kind}-move`, "down"), onChoose: () => submitUpdate(title, String(currentOrder + 1)) },
+          { key: "up", label: "上移", symbol: <MoveUpSymbol />, disabled: above === undefined, data: data(`${kind}-move`, "up"),
+            onChoose: () => move("before", above!) },
+          { key: "down", label: "下移", symbol: <MoveDownSymbol />, disabled: below === undefined,
+            data: data(`${kind}-move`, "down"), onChoose: () => move("after", below!) },
         ] },
       ]}
       deletes={onRemove === undefined ? undefined : { key: "delete", label: text.deleteLabel, symbol: <DeleteSymbol />,

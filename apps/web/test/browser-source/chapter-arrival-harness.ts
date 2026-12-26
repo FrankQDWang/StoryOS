@@ -13,6 +13,7 @@ import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
+import updateVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-volume.json";
 import type { AgentRunStatus, AuthorEditPrimitive, FirstLine, ManuscriptBlock } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -105,7 +106,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `lostSwitch`, the next `lostSwitch` responses of a switch do not arrive, after the fake answered each one. A repeat
  * with the same idempotency key gets the response of the first one. The Server does not get the next `unreachableSwitch`
  * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
- * removal of Chapter C applies as `deleteElsewhere` does, and a create of a Chapter at the end of Volume A applies as Chapter D. As on the Server
+ * removal of a Chapter applies as `deleteElsewhere` does, and a create of a Chapter at the end of Volume A applies as Chapter D. As on the Server
  * (`create_chapter.rs` of `storyos-core`), the create conflicts on an earlier tree revision, and keeps the Current
  * Chapter (`CreateChapterCurrent::PreserveExisting`). `createRevisions` has the tree revision of each create. Each applied
  * tree command gives the next tree revision.
@@ -419,9 +420,8 @@ export function arrivalServer() {
         chapter: { chapter_id: chapterId, title: text.title, current_revision: revisionOf(text) } });
     }
     // The Server does not find a deleted Chapter.
-    if (name === READ_C && server.deleteChapter && texts[CHAPTER_C] === undefined
-      || name === `GET ${P}/chapters/${CHAPTER}` && texts[CHAPTER] === undefined
-      || [...removed.keys()].some((id) => texts[id] === undefined && name === openProposals(id))) {
+    if ([...removed.keys()].some((id) => texts[id] === undefined
+      && (name === `GET ${P}/chapters/${id}` || name === openProposals(id)))) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     const listed = Object.keys(texts).find((id) => name === openProposals(id));
@@ -835,16 +835,28 @@ export function arrivalServer() {
         effect: { ...createVolumeFixture.effect, volume_id: created.id, title, order: String(server.laterVolumes.length + 1),
           tree_revision: String(treeRevision) } });
     }
-    if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {
+    if (name === `PATCH ${P}/volumes/${VOLUME}` && server.undoEdits) {
+      const { title, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
+        update_volume_input: { title: string; expected_tree_revision: string } }).update_volume_input;
+      if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
+      const prior = server.volumeTitle;
+      const author_action_sequence = treeAction(() => { server.volumeTitle = prior; });
+      server.volumeTitle = title;
+      treeRevision += 1;
+      return jsonResponse({ ...updateVolumeFixture, receipt: { ...updateVolumeFixture.receipt, author_action_sequence },
+        effect: { ...updateVolumeFixture.effect, volume_id: VOLUME, title, order: "1", tree_revision: String(treeRevision) } });
+    }
+    const deleted = Object.keys(texts).find((id) => name === `DELETE ${P}/chapters/${id}`);
+    if (deleted !== undefined && server.deleteChapter) {
       const { expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
         delete_chapter_input: { expected_tree_revision: string } }).delete_chapter_input;
       if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
       const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,
         PROJECT)) as typeof deleteChapterFixture;
-      const author_action_sequence = server.deleteAsAction(CHAPTER_C);
+      const author_action_sequence = server.deleteAsAction(deleted);
       return jsonResponse({ ...reply, project: { ...reply.project, open: open() },
         receipt: { ...reply.receipt, author_action_sequence },
-        effect: { ...reply.effect, chapter_id: CHAPTER_C, volume_id: VOLUME, tree_revision: String(treeRevision) } });
+        effect: { ...reply.effect, chapter_id: deleted, volume_id: VOLUME, tree_revision: String(treeRevision) } });
     }
     const switchInput = name !== SWITCH ? undefined : (JSON.parse(String(init?.body)) as {
       set_current_chapter_input: { chapter_id: string; expected_current_chapter_id: string } }).set_current_chapter_input;

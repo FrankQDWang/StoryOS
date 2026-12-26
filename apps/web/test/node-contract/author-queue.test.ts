@@ -1,37 +1,42 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
+import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
-import {
-  type GetManuscriptTreeResponse, StoryOSProtocolError, type UpdateChapterResponse,
-} from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { type ActEnd, createAuthorQueue, shownWith } from "../../src/author-queue.ts";
-import { type ChapterUpdate, sendQueuedChapterUpdate } from "../../src/update-chapter.ts";
+import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
+import { type CreateChapterResponse, type DeleteChapterResponse, StoryOSProtocolError, type UpdateChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { type ActEnd, createAuthorQueue, type QueueView, type SentRequest, shownWith } from "../../src/author-queue.ts";
+import type { Tree } from "../../src/tree-acts.ts";
+import { type SendTries, sendTreeCommand, type TreeRequest, type TreeResponse } from "../../src/tree-command.ts";
 
 // The queue of the acts of the author (ADR 0164): each state of an entry against each answer of the Server.
 
+const created = createChapterFixture as CreateChapterResponse & { effect: { kind: "authoritative_applied" } };
+const deleted = deleteChapterFixture as DeleteChapterResponse & { effect: { kind: "authoritative_applied" } };
 type Titles = { a: string; b: string; c?: string };
-const tree = ({ a, b, c }: Titles, revision: string): GetManuscriptTreeResponse => ({
+const tree = ({ a, b, c }: Titles, revision: string): Tree => ({
   ...treeFixture, snapshot: { ...treeFixture.snapshot, snapshot_kind: "canonical" }, tree_revision: revision,
   volumes: [{ volume_id: "V", title: "V", order: "1", chapters: [
     { chapter_id: "a", title: a, order: "1" }, { chapter_id: "b", title: b, order: "2" },
     ...(c === undefined ? [] : [{ chapter_id: "c", title: c, order: "3" }])] }],
 });
-const titles = (shown: GetManuscriptTreeResponse) => shown.volumes[0]!.chapters.map((chapter) => chapter.title).join(" ");
+const titles = (shown: Tree) => shown.volumes[0]!.chapters.map((chapter) => chapter.title).join(" ");
 const problem = (status: number, code: string) => Object.assign(new StoryOSProtocolError(), { code: "command_http_error",
   status, responseBody: JSON.stringify({ schema_id: "storyos.problem.v1", code }) });
 
-type Answer = "applied" | "no_effect" | "refused" | "conflicted" | "4xx" | "no answer" | "historical";
+type Answer = "applied" | "no_effect" | "refused" | "conflicted" | "4xx" | "no answer" | "lost" | "historical";
 
 /**
  * A page with the Chapters `a` and `b`, with their identities as titles, on a Server that gives `answers` in their order
- * and applies each rename after them. `other` changes the Server tree before the first answer. A read fails with
- * `readFails`. With `holds`, each send waits for `release`.
+ * and applies each command after them. "lost" applies it and gives no answer: the Server then gives the stored answer for
+ * the same key. `other` changes the Server tree before the first answer. A read fails with `readFails`. With `holds`, each
+ * send waits for `release`. `c` is the title of one more Chapter.
  */
-function page({ answers = [], other, readFails = false, holds = false }: {
-  answers?: Answer[]; other?: Partial<Titles>; readFails?: boolean; holds?: boolean;
+function page({ answers = [], other, readFails = false, holds = false, c }: {
+  answers?: Answer[]; other?: Partial<Titles>; readFails?: boolean; holds?: boolean; c?: string;
 } = {}) {
-  let now: Titles = { a: "a", b: "b" };
+  let now: Titles = { a: "a", b: "b", ...c === undefined ? {} : { c } };
+  const stored = new Map<string, TreeResponse>();
   let revision = 3;
   let action = 40;
   let reads = 0;
@@ -42,10 +47,17 @@ function page({ answers = [], other, readFails = false, holds = false }: {
   /** The titles whose end says that no tree came after the failure. */
   const unread: string[] = [];
   const gates: (() => void)[] = [];
-  const send = async (request: ChapterUpdate, key: string): Promise<UpdateChapterResponse> => {
-    sent.push(`${key} ${request.chapterId}=${request.title} at ${request.expectedTreeRevision}`);
+  const send = async (request: TreeRequest, key: string, tries: SendTries): Promise<TreeResponse> => {
+    if (request.kind === "delete-chapter") {
+      sent.push(`${key} delete ${request.chapterId} at ${request.expectedTreeRevision}`);
+      await new Promise<void>((resolve) => { gates.push(resolve); });
+      return { ...deleted, effect: { ...deleted.effect, chapter_id: request.chapterId, tree_revision: String(revision += 1) } };
+    }
+    if (request.kind !== "update-chapter" && request.kind !== "create-chapter") throw new Error(`unexpected ${request.kind}`);
+    const target = request.kind === "update-chapter" ? request.chapterId : "c";
+    sent.push(`${key} ${target}=${request.title} at ${request.expectedTreeRevision}${tries === "once" ? " again" : ""}`);
     if (holds) await new Promise<void>((resolve) => { gates.push(resolve); });
-    const answer = answers.shift() ?? (request.expectedTreeRevision === String(revision) ? "applied" : "conflicted");
+    const answer = answers.shift() ?? (stored.has(key) || request.expectedTreeRevision === String(revision) ? "applied" : "conflicted");
     if (answer === "4xx") throw problem(400, "invalid_request");
     if (answer === "historical") throw problem(409, "historical_acknowledgement_unavailable");
     if (answer === "no answer") throw new TypeError("Failed to fetch");
@@ -53,10 +65,17 @@ function page({ answers = [], other, readFails = false, holds = false }: {
     if (answer === "no_effect") return { ...response, effect: { kind: answer, reason: "unchanged" } };
     if (answer === "refused") return { ...response, effect: { kind: answer, reason: "invalid_title" } };
     if (answer === "conflicted") return { ...response, effect: { kind: answer, reason: "stale_tree_revision" } };
-    change({ [request.chapterId]: request.title });
-    return { ...response, receipt: { ...response.receipt, author_action_sequence: String(action += 1) },
-      effect: { kind: "authoritative_applied", chapter_id: request.chapterId, title: request.title, order: request.order,
-        tree_revision: String(revision), project_activity_position: "4" } };
+    if (!stored.has(key)) {
+      change({ [target]: request.title });
+      const receipt = { ...response.receipt, author_action_sequence: String(action += 1) };
+      stored.set(key, request.kind === "create-chapter"
+        ? { ...created, receipt: { ...created.receipt, author_action_sequence: String(action) },
+          effect: { ...created.effect, chapter_id: "c", tree_revision: String(revision) } }
+        : { ...response, receipt, effect: { kind: "authoritative_applied", chapter_id: target, title: request.title,
+          order: request.order, tree_revision: String(revision), project_activity_position: "4" } });
+    }
+    if (answer === "lost") throw new TypeError("Failed to fetch");
+    return stored.get(key)!;
   };
   const queue = createAuthorQueue({ started: () => reads, send, newKey: () => `k${keys += 1}`,
     read: () => ({ sequence: reads += 1,
@@ -67,10 +86,14 @@ function page({ answers = [], other, readFails = false, holds = false }: {
     const { confirmed, entries } = queue.snapshot();
     return titles(shownWith(confirmed!, entries));
   };
+  /** The view of the page with these steps. It takes the end of each act. */
+  const around = (steps: QueueView["steps"], ended: QueueView["ended"] = () => {}) => queue.around({ steps, ended });
   return {
-    queue, sent, ends, unread, shown, change,
+    queue, around, sent, ends, unread, shown, change,
+    /** The number of a tree read that starts now. */
+    start: () => reads += 1,
     rename: (target: string, before: string, after: string) =>
-      queue.add({ kind: "rename-chapter", target, before, after }, (end) => {
+      queue.add({ kind: "rename", item: "chapter", target, before, after }, (end) => {
         ends[after] = end.kind === "applied" ? `applied ${end.action}` : end.kind;
         if (end.kind !== "applied" && !end.treeRead) unread.push(after);
       }),
@@ -96,10 +119,19 @@ const ROWS: { name: string; setup: Parameters<typeof page>[0]; first: string;
   { name: "conflicted, and the later tree has another title at the second target", setup: { other: { b: "X" } }, first: "conflicted",
     needs: { second: "conflicted", shown: "a X", sent: ["k1 a=A at 3"] },
     free: { second: "conflicted", shown: "a X", sent: ["k1 a=A at 3"] } },
-  { name: "with no answer, and the Server does not have it", setup: { answers: ["no answer"] }, first: "unconfirmed",
-    needs: { second: "unconfirmed", shown: "a b", sent: ["k1 a=A at 3"] }, free: { second: "applied 41", shown: "a B", sent: GOES_AT(3) } },
-  { name: "with no answer, and the Server has it", setup: { answers: ["no answer"], other: { a: "A" } }, first: "applied null",
-    needs: { second: "applied 41", shown: "AA b", sent: GOES_ON(4) }, free: { second: "applied 41", shown: "A B", sent: GOES_AT(4) } },
+  { name: "with no answer, and the Server does not have it", setup: { answers: ["no answer", "no answer"] }, first: "unconfirmed",
+    needs: { second: "unconfirmed", shown: "a b", sent: ["k1 a=A at 3", "k1 a=A at 3 again"] },
+    free: { second: "applied 41", shown: "a B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 b=B at 3"] } },
+  { name: "with no answer, and applied by the request after the tree read", setup: { answers: ["no answer"] }, first: "applied 41",
+    needs: { second: "applied 42", shown: "AA b", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 a=AA at 4"] },
+    free: { second: "applied 42", shown: "A B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 b=B at 4"] } },
+  // The request after the tree read gives the Author Action.
+  { name: "with a lost answer", setup: { answers: ["lost"] }, first: "applied 41",
+    needs: { second: "applied 42", shown: "AA b", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 a=AA at 4"] },
+    free: { second: "applied 42", shown: "A B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 b=B at 4"] } },
+  { name: "with no answer three times, and the read shows it", setup: { answers: ["lost", "no answer"] }, first: "applied null",
+    needs: { second: "applied 42", shown: "AA b", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 a=AA at 4"] },
+    free: { second: "applied 42", shown: "A B", sent: ["k1 a=A at 3", "k1 a=A at 3 again", "k2 b=B at 4"] } },
   { name: "with no answer, and the read of the tree fails", setup: { answers: ["no answer"], readFails: true }, first: "unconfirmed",
     needs: { second: "unconfirmed", shown: "a b", sent: ["k1 a=A at 3"] }, free: { second: "applied 41", shown: "a B", sent: GOES_AT(3) } },
   { name: "settled before, with an answer that the Server cannot give again", setup: { answers: ["historical"] }, first: "historical",
@@ -173,8 +205,7 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
   });
 
   it("ends an entry that does not fit at the read after a refusal, before the entry in front of it goes", async () => {
-    const at = page({ answers: ["refused"], holds: true });
-    at.queue.landed(1, tree({ a: "a", b: "b", c: "c" }, "3"));
+    const at = page({ answers: ["refused"], holds: true, c: "c" });
     at.rename("a", "a", "A");
     at.rename("b", "b", "B");
     at.rename("c", "c", "C");
@@ -200,56 +231,176 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
 
   it("ends an entry that another browser did before its turn, and one whose target it changed, with no request", async () => {
     const at = page();
-    let end!: () => void;
-    at.queue.waitFor(new Promise<void>((resolve) => { end = resolve; }));
+    let begin!: () => void;
+    let arrive!: () => void;
+    const begins = new Promise<void>((resolve) => { begin = resolve; });
+    const turn = new Promise<void>((resolve) => { arrive = resolve; });
+    at.around(async (_act, go) => { arrive(); await begins; await go(); });
     at.rename("a", "a", "A");
     at.rename("b", "b", "B");
-    at.queue.take(9, tree({ a: "A", b: "X" }, "5"));
-    end();
+    await turn;
+    expect([at.shown(), at.sent]).toEqual(["A B", []]);
+    at.queue.take(at.start(), tree({ a: "A", b: "X" }, "5"));
+    begin();
     await at.rest();
     expect({ ends: at.ends, sent: at.sent, shown: at.shown() }).toEqual({ ends: { A: "applied null", B: "conflicted" }, sent: [], shown: "A X" });
   });
 
-  it("sends nothing before the end of a command that is no kind yet, and the title shows", async () => {
+  it("sends the next act after the steps of the view, and refuses an act that the view does not send", async () => {
     const at = page();
-    let end!: () => void;
-    at.queue.waitFor(new Promise<void>((resolve) => { end = resolve; }));
+    const steps: string[] = [];
+    at.around(async (act, go) => {
+      if (act.kind !== "rename" || act.target === "b") return;
+      steps.push(`${act.after} begins, ${at.sent.length} sent`);
+      const end = await go();
+      // Time for a send that must not go: the queue sends in the tasks after an end.
+      for (let task = 0; task < 5; task += 1) await Promise.resolve();
+      steps.push(`${act.after} ${end.kind}, ${at.sent.length} sent`);
+    });
     at.rename("a", "a", "A");
-    await new Promise((resolve) => { setTimeout(resolve); });
-    expect([at.shown(), at.sent]).toEqual(["A b", []]);
-    end();
-    await at.rest();
-    expect(at.sent).toEqual(["k1 a=A at 3"]);
+    at.rename("b", "b", "B");
+    at.rename("a", "A", "AA");
+    await vi.waitUntil(() => !at.queue.snapshot().runs);
+    expect({ steps, ends: at.ends, sent: at.sent, shown: at.shown() }).toEqual({
+      steps: ["A begins, 0 sent", "A applied, 1 sent", "AA begins, 1 sent", "AA applied, 2 sent"],
+      ends: { A: "applied 41", B: "refused", AA: "applied 42" }, sent: GOES_ON(4).map((line) => line.replace("k2", "k3")), shown: "AA b" });
   });
 
-  it("shows an act one time when a read has it before its answer, and drops a read from before the landing", async () => {
+  it("goes on after steps of the view that fail before the send and after the end", async () => {
+    const at = page();
+    at.around(async (act, go) => {
+      if (act.target === "a") throw new Error("the step before the send fails");
+      await go();
+      throw new Error("the step after the end fails");
+    });
+    at.rename("a", "a", "A");
+    at.rename("b", "b", "B");
+    await vi.waitUntil(() => !at.queue.snapshot().runs);
+    expect({ ends: at.ends, shown: at.shown() }).toEqual({ ends: { A: "refused", B: "applied 41" }, shown: "a B" });
+  });
+
+  it("gives the end of an act to the view of that moment, and not to the view of the press", async () => {
     const at = page({ holds: true });
+    const got: string[] = [];
+    const view = (name: string) => at.around(async (_act, go) => { await go(); },
+      ({ act }, end) => { got.push(`${name} ${act.target} ${end.kind}, press ${Object.keys(at.ends).length}`); });
+    view("first");
     at.rename("a", "a", "A");
     await vi.waitUntil(() => at.sent.length === 1);
-    expect(at.queue.take(2, tree({ a: "A", b: "b" }, "4"))).toBe(true);
-    expect(at.shown()).toBe("A b");
+    view("second");
     await at.release();
     await at.rest();
-    // The queue started no read, so the number 1 is of a read from before the landing.
-    expect([at.queue.take(1, tree({ a: "a", b: "b" }, "3")), at.shown()]).toEqual([false, "A b"]);
+    expect(got).toEqual(["second a applied, press 0"]);
+  });
+
+  it("takes no tree read during a request, and none from before the landing", async () => {
+    const at = page({ holds: true });
+    const early = at.start();
+    at.rename("a", "a", "A");
+    await vi.waitUntil(() => at.sent.length === 1);
+    // Each of these reads can have the act, and then a create would show two times.
+    const during = [at.queue.take(early, tree({ a: "A", b: "X" }, "4")), at.queue.take(at.start(), tree({ a: "A", b: "X" }, "4"))];
+    expect([during, at.shown()]).toEqual([[false, false], "A b"]);
+    await at.release();
+    await at.rest();
+    expect([at.queue.take(early, tree({ a: "a", b: "b" }, "3")), at.shown()]).toEqual([false, "A b"]);
+    expect([at.queue.take(at.start(), tree({ a: "A", b: "Y" }, "4")), at.shown()]).toEqual([true, "A Y"]);
+  });
+
+  // The rows of the page are the shown Chapters and one row for each create with no answer.
+  it.each([
+    { name: "a create", act: { kind: "create-chapter", target: "k", volumeId: "V", title: "New" } as const,
+      later: { a: "a", b: "b", c: "New" }, rows: "a b New" },
+    { name: "a delete", act: { kind: "delete", item: "chapter", target: "c" } as const, c: "c",
+      later: { a: "a", b: "b", c: "c" }, rows: "a b" },
+  ])("shows the rows of $name at each moment when a read starts after its send and comes before its answer", async ({ act, c, later, rows }) => {
+    const at = page({ holds: true, ...c === undefined ? {} : { c } });
+    const moments = new Set<string>();
+    const look = () => moments.add([at.shown(), ...at.queue.snapshot().entries.flatMap((entry) =>
+      entry.act.kind === "create-chapter" ? [entry.act.title] : [])].join(" "));
+    at.queue.subscribe(look);
+    at.queue.add(act, () => {});
+    await vi.waitUntil(() => at.sent.length === 1);
+    const [first, second] = [at.start(), at.start()];
+    const taken = [at.queue.take(first, tree(later, "4"))];
+    look();
+    await at.release();
+    await at.rest();
+    // The second read started before the answer too, and it comes after it.
+    taken.push(at.queue.take(second, tree(later, "4")));
+    look();
+    expect({ moments: [...moments], taken }).toEqual({ moments: [rows], taken: [false, false] });
+  });
+
+  it("gives the request of a create with no answer to its end, and sends the same request again for it", async () => {
+    const at = page({ answers: ["lost", "no answer"] });
+    const create = { kind: "create-chapter", target: "k", volumeId: "V", title: "New" } as const;
+    const ends: ActEnd[] = [];
+    at.queue.add(create, (end) => { ends.push(end); });
+    await at.rest();
+    const lost: SentRequest = { key: "k1", request: { kind: "create-chapter", projectId: treeFixture.project_scope.project_id,
+      expectedTreeRevision: "3", volumeId: "V", placement: undefined, title: "New" } };
+    expect(ends).toEqual([{ kind: "unconfirmed", treeRead: true, lost }]);
+    // Another command goes before the author sends the create again.
+    at.rename("a", "a", "A");
+    await at.rest();
+    at.queue.add(create, (end) => { ends.push(end); }, lost);
+    await at.rest();
+    // The stored answer has the tree revision 4, and the page has 5 and the Chapter.
+    expect({ end: ends[1], shown: at.shown(), revision: at.queue.snapshot().confirmed?.tree_revision })
+      .toEqual({ end: { kind: "applied", action: "41", id: "c" }, shown: "A b New", revision: "5" });
+    at.rename("b", "b", "B");
+    await at.rest();
+    expect({ sent: at.sent, ends: at.ends }).toEqual({ sent: ["k1 c=New at 3", "k1 c=New at 3 again", "k2 a=A at 4", "k1 c=New at 3",
+      "k3 b=B at 5"], ends: { A: "applied 42", B: "applied 43" } });
+  });
+
+  it("sends a kept request also when its place is gone from the tree, because only the Server knows its result", async () => {
+    const at = page({ answers: ["refused"] });
+    const lost: SentRequest = { key: "kept", request: { kind: "create-chapter", projectId: "p", expectedTreeRevision: "3",
+      volumeId: "V", placement: { kind: "after", chapter_id: "gone" }, title: "New" } };
+    at.rename("a", "a", "A");
+    at.queue.add({ kind: "create-chapter", target: "k", volumeId: "V", placement: { kind: "after", chapter_id: "gone" }, title: "New" },
+      (end) => { at.ends.New = end.kind; }, lost);
+    await at.rest();
+    expect({ sent: at.sent, ends: at.ends }).toEqual({ sent: ["k1 a=A at 3", "kept c=New at 3"], ends: { A: "refused", New: "applied" } });
+  });
+
+  it("keeps the lost request of a rename out of the end of the rename that needs it", async () => {
+    const at = page({ answers: ["no answer"], readFails: true });
+    const ends: ActEnd[] = [];
+    for (const [before, after] of [["a", "A"], ["A", "AA"]] as const) {
+      at.queue.add({ kind: "rename", item: "chapter", target: "a", before, after }, (end) => { ends.push(end); });
+    }
+    await at.rest();
+    expect(ends).toEqual([{ kind: "unconfirmed", treeRead: false, lost: { key: "k1", request: expect.objectContaining({ title: "A" }) as unknown } },
+      { kind: "unconfirmed", treeRead: false }]);
   });
 });
 
+const realImmediate = setImmediate;
 describe("the requests of one entry", () => {
   const unexpected: string[] = [];
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
     expect(unexpected.splice(0)).toEqual([]);
   });
-  const REQUEST: ChapterUpdate = { projectId: "p", chapterId: "a", title: "A", order: "1", expectedTreeRevision: "3" };
+  const REQUEST: TreeRequest = { kind: "update-chapter", projectId: "p", chapterId: "a", title: "A", order: "1", expectedTreeRevision: "3" };
   const json = (body: unknown, status = 200, headers = {}) => new Response(JSON.stringify(body), { status,
     headers: { "content-type": "application/json", ...headers } });
-  /** Sends the entry. The command requests get `answers` in their order, and "hangs" gets no answer until its limit. */
-  const sends = (answers: (Response | "hangs")[]) => {
+  /**
+   * Sends the entry. The command requests get `answers` in their order, and "hangs" gets no answer until its limit. The
+   * first Challenge gets a rate limit with `limitsChallenge`.
+   */
+  const sends = (answers: (Response | "hangs")[], { tries = "twice", limitsChallenge = false }: { tries?: SendTries; limitsChallenge?: boolean } = {}) => {
+    let challenges = 0;
     const commands: { key: string | null; body: string; at: number }[] = [];
     const fetchImpl: typeof fetch = (input, init) => {
       const name = `${init?.method} ${new URL(String(input)).pathname}`;
-      if (name === "POST /api/v1/projects/p/anti-forgery-challenges") return Promise.resolve(json({ nonce: "n" }));
+      if (name === "POST /api/v1/projects/p/anti-forgery-challenges") {
+        return Promise.resolve(limitsChallenge && (challenges += 1) === 1 ? json({}, 429, { "retry-after": "4" }) : json({ nonce: "n" }));
+      }
       if (name !== "PATCH /api/v1/projects/p/chapters/a") {
         unexpected.push(name);
         throw new Error(`Unexpected request: ${name}`);
@@ -258,38 +409,61 @@ describe("the requests of one entry", () => {
       const answer = answers.shift()!;
       return answer === "hangs" ? new Promise(() => {}) : Promise.resolve(answer);
     };
-    const result = sendQueuedChapterUpdate({ baseUrl: "https://storyos.test", fetchImpl, cryptoImpl: crypto }, REQUEST, "key")
+    const result = sendTreeCommand({ baseUrl: "https://storyos.test", fetchImpl, cryptoImpl: crypto }, REQUEST, "key", tries)
       .then((response) => response.effect.kind, () => "failed");
     return { commands, result };
   };
 
-  const seconds = (commands: { at: number }[]) => commands.map(({ at }) => Math.round((at - commands[0]!.at) / 1000));
+  /** Waits for `done` with no move of the clock of the test: the digest of a command does not run on that clock. */
+  const until = async (done: () => boolean) => { while (!done()) await new Promise((resolve) => { realImmediate(resolve); }); };
+  /** The times of the commands from the start of the test, in seconds. */
+  const seconds = (commands: { at: number }[]) => commands.map(({ at }) => at / 1000);
+  beforeEach(() => { vi.useFakeTimers({ now: 0 }); });
 
   it("sends the same request again with the same key after no answer in 10 s, and ends 60 s later", async () => {
-    vi.useFakeTimers();
     const { commands, result } = sends(["hangs", "hangs"]);
-    await vi.waitUntil(() => commands.length > 0);
+    await until(() => commands.length === 1);
     let ended = false;
     void result.then(() => { ended = true; });
-    await vi.advanceTimersByTimeAsync(69_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await until(() => commands.length === 2);
+    await vi.advanceTimersByTimeAsync(59_999);
     expect([seconds(commands), ended]).toEqual([[0, 10], false]);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(1);
     expect(await result).toBe("failed");
     expect(commands.map(({ key, body }) => [key, body])).toEqual([["key", commands[0]!.body], ["key", commands[0]!.body]]);
+  });
+
+  it("sends the request after the tree read one time, with 60 s", async () => {
+    const { commands, result } = sends(["hangs"], { tries: "once" });
+    await until(() => commands.length === 1);
+    let ended = false;
+    void result.then(() => { ended = true; });
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([await result, commands.length]).toEqual(["failed", 1]);
+  });
+
+  it.each([
+    { name: "the Challenge", answers: () => [], at: [5], options: { limitsChallenge: true } },
+    { name: "the command", answers: () => [json({}, 429, { "retry-after": "4" })], at: [0, 5], options: {} },
+  ])("waits for Retry-After and one second after a rate limit of $name", async ({ answers, at, options }) => {
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    const { commands, result } = sends([...answers(), json(updateChapterFixture)], options);
+    await until(() => timers.mock.calls.some(([, time]) => time === 5_000));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(seconds(commands)).toEqual(at.slice(0, -1));
+    await vi.advanceTimersByTimeAsync(1);
+    expect([await result, seconds(commands)]).toEqual(["authoritative_applied", at]);
   });
 
   it.each([
     { name: "takes the stored answer of the same key after a status 5xx", answers: () => [json({}, 503), json(updateChapterFixture)],
       result: "authoritative_applied", at: [0, 0] },
-    { name: "waits for Retry-After after a rate limit", answers: () => [json({}, 429, { "retry-after": "4" }), json(updateChapterFixture)],
-      result: "authoritative_applied", at: [0, 5] },
     { name: "sends no second request after a refusal", answers: () => [json({}, 400)], result: "failed", at: [0] },
   ])("$name", async ({ answers, result: expected, at }) => {
-    vi.useFakeTimers();
     const { commands, result } = sends(answers());
-    await vi.waitUntil(() => commands.length > 0);
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(await result).toBe(expected);
-    expect(seconds(commands)).toEqual(at);
+    expect([await result, seconds(commands)]).toEqual([expected, at]);
   });
 });

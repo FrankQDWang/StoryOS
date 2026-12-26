@@ -647,9 +647,8 @@ it("gives the presses from before a new Chapter to no Chapter that the author op
   await userEvent.click(workspace.button(CHAPTER_B));
   await held(workspace, READ_B);
   workspace.server.release(CREATE);
-  // The new Chapter takes the place of Chapter B in the open switch, and then the author chooses Chapter B again.
+  // The click on Chapter B is later than the Enter, so the new Chapter shows in the tree and does not open.
   await expect.poll(titles).toContain("Chapter D");
-  await userEvent.click(workspace.button(CHAPTER_B));
   workspace.server.release(READ_B);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Betab", "", LEFT, "saved"]);
   expect([titles(), serverText(workspace), count(workspace, UNDO)]).toEqual([TREE, `${OLD}x`, 1]);
