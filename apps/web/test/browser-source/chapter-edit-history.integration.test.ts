@@ -1191,7 +1191,8 @@ it("takes a new Chapter back and stays in the Chapter that the author opened aft
 it("keeps a new Chapter with a letter in it, from another Chapter", async () => {
   const workspace = await start((server) => { server.deleteChapter = true; });
   await createD(workspace);
-  await userEvent.click(workspace.editor());
+  // `userEvent.click` finds the editor by the text of its section, and the statistics line changes that text.
+  await end(0);
   await userEvent.keyboard("d");
   await expect.poll(() => [body(workspace), workspace.saveState()]).toEqual(["d", "saved"]);
   await openChapter(workspace, CHAPTER, "Chapter A");

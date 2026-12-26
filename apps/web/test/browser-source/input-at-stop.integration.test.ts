@@ -22,6 +22,8 @@ const NAMES = Object.keys(STOPS) as (keyof typeof STOPS)[];
 
 /** The time in which a slow host writes the letters of one test to the Journal. */
 const WRITES = { timeout: 10_000 };
+// This limit only ends a hang. A slow host types up to 200 letters before the stop, and their writes needed 11 s there.
+const LATER_LETTERS_LIMIT = 120_000;
 const nextTask = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 const type = (text: string) => { document.execCommand("insertText", false, text); };
 
@@ -159,7 +161,7 @@ it("keeps the later letters with the text that the Server cannot give back, and 
   }
   const { body } = workspace.shown();
   expect(body.length).toBeGreaterThan("Base1".length);
-  await expect.poll(kept, WRITES).toEqual([body]);
+  await expect.poll(kept, { timeout: LATER_LETTERS_LIMIT }).toEqual([body]);
   workspace.server.reconfirmEdits = false;
   await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
   await expect.poll(() => [workspace.shown().body, workspace.shown().editable, kept()]).toEqual(["Base", true, [body]]);
@@ -167,7 +169,7 @@ it("keeps the later letters with the text that the Server cannot give back, and 
   await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Basex", "saved"]);
   await workspace.reload();
   await expect.poll(() => [workspace.shown().body, workspace.shown().editable, kept()]).toEqual(["Basex", true, [body]]);
-});
+}, 2 * LATER_LETTERS_LIMIT);
 
 it("keeps the first letter after a reload that comes after a save that needs a reconfirmation", async () => {
   const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, reconfirmEdits: true }); });
