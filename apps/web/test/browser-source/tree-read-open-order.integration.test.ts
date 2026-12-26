@@ -56,7 +56,8 @@ it("keeps the open when a tree read of the earlier open arrives after the tree r
   workspace.server.release(TREE);
   await expect.poll(() => titleB(workspace)).toBe("Renamed");
   await frames();
-  expect(count(workspace, STATISTICS) - statistics).toBe(1);
+  // The answer of the rename changes the tree of the earlier open, the open reads its own, and its tree is from the answer.
+  expect(count(workspace, STATISTICS) - statistics).toBe(3);
 });
 
 it("gives the open a tree revision when its tree read arrives after a later read, and reads the statistics again",
@@ -67,8 +68,8 @@ it("gives the open a tree revision when its tree read arrives after a later read
     await frames();
     workspace.server.release(TREE);
     await frames();
-    // The tree of the open is later than its statistics read.
-    expect([titleB(workspace), count(workspace, STATISTICS) - statistics]).toEqual(["Renamed", 2]);
+    // As above: the tree of the open is later than its statistics read.
+    expect([titleB(workspace), count(workspace, STATISTICS) - statistics]).toEqual(["Renamed", 3]);
   });
 
 it("reads the statistics one time for a switch when the tree read of a rename before it arrives first", async () => {
