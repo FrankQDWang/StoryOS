@@ -548,9 +548,9 @@ it.each(["accept", "reject"])("waits for the save of a letter when a click of %s
   const third = document.querySelectorAll("[data-manuscript-editor] > p")[2]!;
   await userEvent.click(third);
   await userEvent.keyboard("{End}!");
-  await expect.poll(() => [pressed, cardText(), workspace.server.texts[CHAPTER]!.body.split("\n")[0]], { timeout: 10_000 })
-    .toEqual([true, undefined, control === "accept" ? "First new." : "Base"]);
-  expect([workspace.server.texts[CHAPTER]!.body.endsWith("!"), seen, rows()]).toEqual([true, [], []]);
+  await expect.poll(() => [pressed, cardText(), workspace.server.texts[CHAPTER]!.body], { timeout: 10_000 })
+    .toEqual([true, undefined, `${control === "accept" ? "First new." : "Base"}\nSecond\nThird!`]);
+  expect([seen, rows()]).toEqual([[], []]);
 }, 60_000);
 
 it.each([["x{Backspace}", undefined], [`{Backspace>${"First new.".length + LIMIT}/}`, undefined], ["x", "x"]])("puts a candidate into the list only with text that a load does not give: %s", async (keys, added) => {
