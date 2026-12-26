@@ -26,7 +26,7 @@ const page = () => ({ volumes: text("[data-volume-title]"), chapters: text("[dat
 const rests = () => expect.poll(() => element("[aria-busy]"), { timeout: 5_000 }).toBeNull();
 /** The commands of the tree in the order of the requests. */
 const commands = ({ server }: Workspace) => server.requests.filter((name) => /^(POST|PATCH|DELETE) [^ ]*\/(chapters|volumes)(\/|$)/.test(name));
-const open = () => openWorkspace((server) => { Object.assign(server, { deleteChapter: true, undoEdits: true, acceptEdits: true }); });
+const open = () => openWorkspace((server) => { Object.assign(server, { deleteChapter: true, undoEdits: true, acceptEdits: true, sessionBases: true }); });
 const removes = async (id: string) => {
   await click(`[data-chapter-menu="${id}"]`);
   await click('[data-menu-row="delete"]');
@@ -146,10 +146,12 @@ it("gives a Chapter back with one sentence when the save before its delete finds
   workspace.stopIdle();
   await workspace.typeAtEnd("!");
   await removes(CHAPTER_C);
-  await expect.poll(() => [workspace.shown().editable, page()], { timeout: 5_000 }).toEqual([true, { volumes: ["Volume A"],
-    chapters: ["Chapter A", "Chapter B", "Chapter C"], sentences: ["无法删除章节。"] }]);
+  await expect.poll(() => [workspace.shown().editable, page(), commands(workspace)], { timeout: 5_000 }).toEqual([true, {
+    volumes: ["Volume A"], chapters: ["Chapter A", "Chapter B", "Chapter C"], sentences: ["无法删除章节。"] }, []]);
   await rests();
-  expect(commands(workspace)).toEqual([]);
+  // The page has the later Revision now, so the next delete goes.
+  await removes(CHAPTER_C);
+  await expect.poll(() => [commands(workspace), page().chapters], { timeout: 5_000 }).toEqual([[deletes(CHAPTER_C)], ["Chapter A", "Chapter B"]]);
 });
 
 it("sends a command of the workspace in the view with no Chapter, after the delete of the last Chapter", async () => {
