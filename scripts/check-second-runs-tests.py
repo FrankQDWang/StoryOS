@@ -2,7 +2,6 @@
 """Tests of the second runs, the lanes of a changed area, and the Check Evidence Line (issue 2666): scripts/check-lanes.py,
 scripts/check-phases.py, and scripts/check-evidence.sh."""
 
-import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -10,18 +9,8 @@ import tempfile
 import types
 import unittest
 
-ROOT = Path(__file__).resolve().parent.parent
+from lane_test_tools import ROOT, load, run_lanes, runner_module, wait_for
 
-
-def script(name):
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), ROOT / f"scripts/{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-# Its functions load the runner and run lanes in this process.
-LANES_TESTS = script("check-lanes-tests")
 FAKE_BROWSER_VITEST = """\
 import json, pathlib, sys
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -48,7 +37,7 @@ class SecondRunTests(unittest.TestCase):
     def run_files(self, failures, log="", report=True, other="exit 0"):
         """Run the files a and b in one lane beside a lane that ends with the command `other` after the runner has the
         result of the files. Return the code, the runs, the evidence fields, and the output."""
-        module, root = LANES_TESTS.runner_module(), Path(tempfile.mkdtemp(prefix="storyos-second-run-")).resolve()
+        module, root = runner_module(), Path(tempfile.mkdtemp(prefix="storyos-second-run-")).resolve()
         (root / "scripts").mkdir()
         (root / "scripts/fake.py").write_text(FAKE_BROWSER_VITEST)
         (root / "scripts/browser-vitest.sh").write_text('exec python3 "$(dirname "$0")/fake.py" "$@"\n')
@@ -69,8 +58,8 @@ class SecondRunTests(unittest.TestCase):
 
         browser.passed, browser.failed = seen(browser.passed), seen(browser.failed)
         lanes = [browser, module.Lane("other", ["sh", "-c", (
-            f"{LANES_TESTS.wait_for(root / 'seen')}; echo other >> {root}/runs; {other}")])]
-        code, output, _ = LANES_TESTS.run_lanes(module, lanes, root)
+            f"{wait_for(root / 'seen')}; echo other >> {root}/runs; {other}")])]
+        code, output, _ = run_lanes(module, lanes, root)
         evidence = root / module.EVIDENCE_FILE
         return (code, (root / "runs").read_text().splitlines(), evidence.read_text() if evidence.exists() else "", output)
 
@@ -105,7 +94,7 @@ class SecondRunTests(unittest.TestCase):
                 self.assertEqual([code, evidence], expected, output)
 
     def test_a_changed_area_gets_only_the_lanes_that_it_needs(self):
-        module, root = LANES_TESTS.runner_module(), Path(tempfile.mkdtemp(prefix="storyos-area-lanes-"))
+        module, root = runner_module(), Path(tempfile.mkdtemp(prefix="storyos-area-lanes-"))
         separate = root / "apps/web" / module.SEPARATE_BROWSER_SOURCE_FILES[0]
         separate.parent.mkdir(parents=True)
         separate.touch()
@@ -133,7 +122,7 @@ class SecondRunTests(unittest.TestCase):
             module.area_lanes(root, area, [])
 
     def test_each_lane_of_store_tests_gives_its_failed_test_one_second_run(self):
-        module = LANES_TESTS.runner_module()
+        module = runner_module()
         log = "failures:\n    one\n\ntest result: FAILED. 1 passed; 1 failed;\nerror: test failed, to rerun pass `-p x`\n"
         for lane in module.postgres_lanes(ROOT, [])[:2]:
             with self.subTest(lane.name):
@@ -152,10 +141,10 @@ class SecondRunTests(unittest.TestCase):
                  "a compile error": ("error[E0308]: mismatched types\n", [])}
         for name, (log, expected) in cases.items():
             with self.subTest(name):
-                self.assertEqual(LANES_TESTS.runner_module().cargo_failures(log), expected)
+                self.assertEqual(runner_module().cargo_failures(log), expected)
 
     def test_a_selected_phase_file_gets_the_files_that_it_needs(self):
-        module = script("check-phases")
+        module = load(ROOT / "scripts/check-phases.py")
         names = {name: f"apps/web/test/{name}.test.ts" for name in "abcd"}
         phases = [{"name": "one", "files": [names["a"], names["b"], names["c"]],
                    "after": {names["a"]: [], names["b"]: [names["a"]], names["c"]: [names["b"]]}},

@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Tests of scripts/check-lanes.py (issues 1711, 1712) and scripts/browser-vitest.sh (issues 1734, 1741).
 
-CHECK_LANES_SCRIPT gives another runner to test, for example the runner of an earlier commit.
+CHECK_LANES_SCRIPT gives another runner to test (scripts/lane_test_tools.py).
 """
 
 import contextlib
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -22,8 +21,8 @@ import unittest
 import unittest.mock
 import uuid
 
-ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
-RUNNER = os.environ.get("CHECK_LANES_SCRIPT", str(ROOT / "scripts/check-lanes.py"))
+from lane_test_tools import ROOT, RUNNER, run_lanes, runner_module, wait_for
+
 # scripts/dev-postgres.sh names each container of a `with` run storyos-check-<checkout id>-<pid>.
 CHECKOUT_ID = hashlib.sha256(os.path.realpath(ROOT).encode()).hexdigest()[:20]
 IMAGE_LINE = re.search(r"^storyos_postgres_image=(\S+)$",
@@ -39,12 +38,6 @@ def runner(*lanes, **options):
         arguments += ["--lane", lane]
     return subprocess.Popen(arguments, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, **options)
-
-
-def wait_for(path):
-    """A shell loop that waits for the file. The time limit of a lane is its only limit, because the start of a
-    process can take more than one minute on a busy machine."""
-    return f"while [ ! -e {path} ]; do sleep 0.1; done"
 
 
 def docker_names(command, field="{{.Name}}"):
@@ -211,27 +204,6 @@ class BrowserStartTests(unittest.TestCase):
                            env={**os.environ, "STORYOS_BROWSER_START_FILE": str(record)})
             starts.append(float(record.read_text()))
         self.assertGreaterEqual(starts[1] - starts[0], gap)
-
-
-def runner_module():
-    """Load the runner as a module, for the tests of its functions."""
-    spec = importlib.util.spec_from_file_location("check_lanes", RUNNER)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def run_lanes(module, lanes, root=ROOT, final_checks=()):
-    """Run the lanes in this process. Return the exit code, the output, and the time of the run."""
-    handlers = {number: signal.getsignal(number) for number in module.STOP_SIGNALS}
-    output, began = io.StringIO(), time.monotonic()
-    try:
-        with contextlib.redirect_stdout(output):
-            code = module.run(root, lanes, list(final_checks))
-    finally:
-        for number, handler in handlers.items():
-            signal.signal(number, handler)
-    return code, output.getvalue(), time.monotonic() - began
 
 
 class FunctionTests(unittest.TestCase):

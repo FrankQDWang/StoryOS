@@ -21,11 +21,12 @@ PAGE, OUTPUT = check_area.PAGE_ROOT, check_area.output
 HARNESS, COMMANDS = "apps/web/test/support/harness.ts", "apps/web/test/support/commands.ts"
 FILES = {
     "crates/core/src/lib.rs": "", "crates/store/src/lib.rs": 'include_str!("../../../docs/read.md");',
-    "crates/server/src/lib.rs": '"fixtures"', "crates/tool/src/main.rs": "", "crates/server/AGENTS.md": "",
+    "crates/server/src/lib.rs": '"fixtures"', "crates/tool/src/main.rs": '"docs/anchor.md#1-purpose"', "crates/server/AGENTS.md": "",
     "apps/web/src/menu.ts": "", PAGE: "// docs/comment.md", "apps/web/src/menu.css": "",
-    "apps/web/src/both.ts": "", HARNESS: "", COMMANDS: "", "apps/web/index.html": "", "apps/web/vite.config.ts": "",
+    "apps/web/src/both.ts": "", HARNESS: '"docs/harness.md"', COMMANDS: "", "apps/web/index.html": "", "apps/web/vite.config.ts": "",
     "apps/web/vitest.config.ts": "", MENU: '"docs/web.md"', FLOW: "", HTTP: "", JOURNEY: "", FAST: "",
     "docs/read.md": "", "docs/comment.md": "", "docs/web.md": "", "docs/script.md": "", "docs/tested.md": "",
+    "docs/anchor.md": "", "docs/harness.md": "",
     "skill-packages/one/SKILL.md": "", "fixtures/sample.json": "", "pnpm-lock.yaml": "", "Cargo.lock": "",
     "Makefile": "", "deploy/upgrade.sh": "", ".github/workflows/verify.yml": "",
     "scripts/guard.py": '"docs/tested.md"', "scripts/guard-tests.py": '"scripts/guard.py" "Makefile" "docs/tested.md"',
@@ -80,6 +81,9 @@ class SelectTests(unittest.TestCase):
             # A document runs the tests of the files that read it. A comment does not read it.
             ("docs/read.md",): ({"store", "server"}, none, none, none, []),
             ("docs/tested.md",): (none, none, none, {"scripts/guard-tests.py"}, []),
+            ("docs/anchor.md",): ({"tool"}, none, none, none, []),
+            # Only flow tests reach the reader of this document, and the reader did not change, so it has no flag.
+            ("docs/harness.md",): (none, none, none, none, []),
             ("docs/web.md",): (none, none, {MENU}, none, []),
             ("docs/comment.md", "crates/server/AGENTS.md"): (none, none, none, none, []),
             # The source of a generated file is in a crate, and a test file imports the client.
@@ -114,10 +118,15 @@ class SelectTests(unittest.TestCase):
                      "apps/web/vite.config.ts", "apps/web/vitest.config.ts", "apps/web/index.html",
                      "fixtures/sample.json", "skill-packages/one/SKILL.md", "Cargo.lock", "pnpm-lock.yaml",
                      "deploy/upgrade.sh", ".github/workflows/verify.yml", "scripts/deleted.sh",
+                     # Other files name a test file of the packaged Server in their text.
+                     *(f"apps/web/test/{name}/deleted.test.ts"
+                       for name in ("node-postgresql", "node-process-cut", "browser-exact-dist")),
                      # Only a script reads this document.
                      "docs/script.md"):
             with self.subTest(path):
-                self.assertEqual(self.select(path, "crates/core/src/lib.rs", MENU).unplaced, [path])
+                area = self.select(path, "crates/core/src/lib.rs", PAGE)
+                # Each test runs, so the page has no flag.
+                self.assertEqual((area.unplaced, area.untested), ([path], []))
         # The change does not have the source of the generated file.
         generated = "generated/openapi.yaml"
         self.assertEqual(self.select(generated, "crates/server/AGENTS.md", MENU).unplaced, [generated])

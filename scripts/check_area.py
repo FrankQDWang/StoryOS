@@ -44,7 +44,7 @@ class Area:
         self.crates, self.tools = set(), set()
         # The Web test files that the graph, the change, and the caller select.
         self.focused, self.changed, self.named = set(), set(), set()
-        # The changed Web files that no test of the run reaches.
+        # The changed Web files that no test of the run reaches. It is empty when each test runs.
         self.untested = []
         self.unplaced, self.base = [], ""
 
@@ -68,8 +68,9 @@ def is_document(path):
 
 
 def readers(root, document):
-    """The files that have the path of the document as a text value. A comment names documents that no code reads."""
-    return output(root, "git", "grep", "-l", "-I", "-E", "-e", re.escape(document) + "[\"'`]", "--", "Makefile", "crates",
+    """The files that have the path of the document as a text value, also with an anchor. A comment names documents that
+    no code reads."""
+    return output(root, "git", "grep", "-l", "-I", "-E", "-e", re.escape(document) + "[\"'`#]", "--", "Makefile", "crates",
                   "apps", "scripts", "deploy", ".github", ":!*.md", codes=(0, 1)).splitlines()
 
 
@@ -128,14 +129,16 @@ def select(root, area, paths, more_tests=()):
         crate, reached = crates_of(path, crates), tests_of(path)
         # The configuration of Vitest imports the commands of the browser tests, so each test can use this file.
         for_each_test = path in graph["config"] and path != WEB_CONFIG
-        # The files that used a deleted file are also in the change.
+        # The files that imported a deleted file are also in the change. But other files name the files of NOT_FOCUSED
+        # in their text, for example the order of the HTTP tests, so a deleted one has no place.
         exists = (root / path).exists()
-        web = reached or for_each_test or path.startswith(PRODUCT) or path.startswith(WEB_TESTS) and not exists
+        deleted = path.startswith(WEB_TESTS) and not path.startswith(NOT_FOCUSED) and not exists
+        web = reached or for_each_test or path.startswith(PRODUCT) or deleted
         changed_crates.update(crate)
         area.focused |= focused if for_each_test else reached & focused
         if path in graph["tests"]:
             area.changed.add(path)
-        elif path.startswith(WEB) and web and exists:
+        elif path in paths and path.startswith(WEB) and web and exists:
             web_files.add(path)
         if tool_test(path) and exists:
             area.tools.add(path)
@@ -153,6 +156,6 @@ def select(root, area, paths, more_tests=()):
     area.named -= area.changed | area.focused
     package_tests = {f"apps/web/{test}" for test in PACKAGE_TESTS}
     in_run = area.web | {test for test in graph["tests"] if test.startswith(FAST_TESTS)} - package_tests
-    area.untested = sorted(path for path in web_files if not tests_of(path) & in_run)
+    area.untested = [] if area.unplaced else sorted(path for path in web_files if not tests_of(path) & in_run)
     area.crates = with_dependents(changed_crates, crates) if changed_crates else set()
     return area
