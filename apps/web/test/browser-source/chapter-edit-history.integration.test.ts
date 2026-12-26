@@ -47,10 +47,13 @@ const clickRenameB = async (typedTitle = "{End}!") => {
   await click('[data-menu-row="rename"]');
   await userEvent.keyboard(`${typedTitle}{Enter}`);
 };
+/** The command of the tree ended. A press of ⌘Z before its end does nothing (ADR 0155). */
+const treeRests = () => expect.poll(() => document.querySelector('nav[aria-label="稿件目录"][aria-busy]')).toBeNull();
 async function renameB(workspace: Workspace) {
   await clickRenameB();
   await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
   await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B!");
+  await treeRests();
 }
 const titleB = (workspace: Workspace) => workspace.button(CHAPTER_B).textContent;
 
