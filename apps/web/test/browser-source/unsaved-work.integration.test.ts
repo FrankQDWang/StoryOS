@@ -346,6 +346,8 @@ it("shows one row for a candidate of a closed tab whose text the author kept bef
   server.reconfirmEdits = false;
   await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
   await expect.poll(() => [candidate(), workspace.shown().editable]).toEqual(["First new.", true]);
+  // The click finds the candidate by its text, and the row has that text too.
+  await expect.poll(() => kept().length).toBe(1);
   await typeInCandidate("a");
   await expect.poll(() => [candidate(), workspace.saveState()]).toEqual(["First new.a", "saved"]);
   sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);

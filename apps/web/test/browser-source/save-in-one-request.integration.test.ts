@@ -138,7 +138,7 @@ it("stops after HTTP 409 author_command_admission_expired, when the Query asks f
 // The Server refuses a save with U+0000, and the editor would stop at each load.
 it("leaves U+0000 out of a pasted text", async () => {
   const workspace = await open();
-  focusManuscriptEnd(workspace.editor(), window);
+  await applyTrustedInput({ operation: "click_block_end", block: 0 });
   const clipboardData = new DataTransfer();
   clipboardData.setData("text/plain", "\u0000a\u0000");
   workspace.editor().dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));

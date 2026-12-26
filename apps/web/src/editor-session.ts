@@ -526,13 +526,15 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
           sessionValue = stored.session;
         }
       }
-      if (active && chapterId !== undefined && (moved || chapterId !== currentChapterId)) {
+      const elsewhere = chapterId !== undefined && (moved || chapterId !== currentChapterId);
+      if (active && elsewhere) {
         const left = await leavesDeletedChapter(database, sessionValue, { chapterId, moved, served }).catch(() => undefined);
         if (left?.leaves) active = null;
         if (left !== undefined) sessionValue = left.session;
       }
       // The collection never takes a saved group with no installed base, so its partition gets no more input (ADR 0160).
-      const last = active ? await storedWorkspace(database, sessionValue, scope, profile, cryptoImpl, true)
+      // Only the Queries above make such a group.
+      const last = active && (loaded || elsewhere) ? await storedWorkspace(database, sessionValue, scope, profile, cryptoImpl, true)
         .catch(() => undefined) : undefined;
       if (last?.groups.some(({ settlement }) => settlement.kind === "applied_receipt_settled"
         && settlement.installed_base_snapshot === undefined) === true) {
@@ -639,8 +641,9 @@ export async function keepTextsWithNoChapter({ baseUrl, fetchImpl, project, prof
   try {
     // A load has no editor, so it reads the stored Session. When that fails, or when another page has the Session open, the
     // scan takes the text with no proof. The lock ends here, so the next open is a load of the Session.
-    locked = !!own && !holdsEditorSessionLock(own) && await lockStoredEditorSession(own).catch(() => false);
-    const workspace = editor?.kind === "editor-ready" ? { ...editor, database }
+    const live = editor?.kind === "editor-ready" ? editor : undefined;
+    locked = !live && !!own && !holdsEditorSessionLock(own) && await lockStoredEditorSession(own).catch(() => false);
+    const workspace = live ? { ...live, database }
       : own && (locked || holdsEditorSessionLock(own))
         ? await storedLostWork(database, own, scope, profile, { baseUrl, fetchImpl, cryptoImpl }).catch(() => undefined)
         : undefined;
