@@ -94,6 +94,11 @@ export class TestServer {
     return this.current.baseUrl;
   }
 
+  /** The diagnostics that the Server wrote up to now. */
+  get stderr(): string {
+    return this.current?.stderr() ?? "";
+  }
+
   fetch(session = "session-a"): typeof fetch {
     return sessionFetch(this.baseUrl, session);
   }

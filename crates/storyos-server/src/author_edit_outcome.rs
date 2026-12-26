@@ -1,14 +1,20 @@
+use axum::body::to_bytes;
 use axum::http::HeaderValue;
 use storyos_application::{
-    ApplyAuthorEditOutcome as ApplicationOutcome,
+    ApplyAuthorEditOutcome as ApplicationOutcome, ApplyAuthorEditOutcomeResolveError,
     ApplyAuthorEditRejectionReason as ApplicationRejectionReason,
     ApplyAuthorEditUnknownObservation as ApplicationUnknownObservation, EditorClientBinding,
-    ResolveApplyAuthorEditOutcome,
+    ResolveApplyAuthorEditOutcome, close_project_command_key,
 };
 
-use super::author_edit::{AuthorEditResponseIdentity, author_edit_response};
-use super::editor_session::{exact_header, session_binding_ref};
-use super::project_command_challenge::{plain_digest, valid_uuid_v7};
+use super::author_edit::{
+    AuthorEditResponseIdentity, author_edit_challenge_binding, author_edit_response, optional_nonce,
+};
+use super::command_admission::client_binding;
+use super::project_command_challenge::{
+    canonical_digest, challenge_issue, plain_digest, valid_command_digest, valid_uuid_v7,
+    validate_json_content_type,
+};
 use super::*;
 
 pub(super) async fn get_apply_author_edit_outcome(
@@ -53,49 +59,104 @@ async fn resolve_outcome_response(
         project_id,
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
-    let nonce = exact_header(headers, "x-storyos-anti-forgery")?;
-    if !valid_uuid_v7(idempotency_key)
-        || nonce.len() != 64
-        || !nonce
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    let nonce = optional_nonce(headers)?;
+    if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
     }
-    let session_handle = session_cookie(headers).ok_or_else(authentication_required)?;
-    let session_binding = state
-        .client_session_binding(session_handle)
-        .ok_or_else(authentication_required)?;
-    let secret = state
-        .config
-        .challenge_secret()
-        .filter(|secret| secret.len() >= 32)
-        .ok_or_else(challenge_store_unavailable)?;
+    let (_, client_binding) = client_binding(state, headers)?;
     let store = project_reader(state).await?;
-    let outcome = storyos_application::get_apply_author_edit_outcome(
+    let outcome = resolve_outcome(
         &store,
-        &ResolveApplyAuthorEditOutcome {
-            project_scope: scope.clone(),
-            client_binding: EditorClientBinding {
-                binding_ref: session_binding_ref(secret, session_handle),
-                session_generation: session_binding.session_generation,
-                client_contract_revision: session_binding.client_contract_revision.clone(),
-                security_policy_revision: session_binding.security_policy_revision.clone(),
-            },
-            limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
-            idempotency_key: idempotency_key.to_owned(),
-            nonce_digest: plain_digest(nonce.as_bytes()),
-        },
+        &scope,
+        client_binding,
+        idempotency_key,
+        nonce.map(|nonce| plain_digest(nonce.as_bytes())),
     )
     .await
     .map_err(|_| resource_unavailable())?;
-    let outcome = contract_outcome(&scope, outcome)?;
     Ok(contracts::GetApplyAuthorEditOutcomeResponse {
         schema_id: contracts::GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE_SCHEMA_ID.to_owned(),
         correlation_id: Uuid::now_v7().to_string(),
         project_scope: contract_scope(&scope),
-        outcome,
+        outcome: contract_outcome(&scope, outcome)?,
     })
+}
+
+/// Closes the idempotency key of one Author Edit, and gives its outcome after the close (ADR 0160).
+pub(super) async fn close_author_edit_key(
+    State(state): State<Arc<ServerState>>,
+    Path((project_id, idempotency_key)): Path<(String, String)>,
+    request: Request,
+) -> Result<Json<contracts::CloseAuthorEditKeyResponse>, ApiError> {
+    let (parts, body) = request.into_parts();
+    let headers = parts.headers;
+    let scope = authenticate_scope(
+        &state,
+        &headers,
+        &project_id,
+        RequestOriginPolicy::StateChanging,
+    )?;
+    validate_json_content_type(&headers)?;
+    let bytes = to_bytes(body, 1024 * 1024)
+        .await
+        .map_err(|_| payload_too_large())?;
+    let digest = serde_json::from_slice::<contracts::CloseAuthorEditKeyRequest>(&bytes)
+        .map_err(|_| invalid_request_shape())?
+        .canonical_command_digest;
+    let command_kind = contracts::CommandKind::ApplyAuthorEdit.as_str();
+    if !valid_uuid_v7(&idempotency_key) || !valid_command_digest(&digest, command_kind) {
+        return Err(invalid_request());
+    }
+    let (secret, client_binding) = client_binding(&state, &headers)?;
+    let store = project_reader(&state).await?;
+    let binding = author_edit_challenge_binding(
+        &scope,
+        &client_binding,
+        canonical_digest(&digest),
+        &idempotency_key,
+    );
+    close_project_command_key(&store, &challenge_issue(secret, binding))
+        .await
+        .map_err(challenge_error)?;
+    let outcome = resolve_outcome(
+        &store,
+        &scope,
+        client_binding,
+        &idempotency_key,
+        /*nonce_digest*/ None,
+    )
+    .await
+    // The Project and the key exist now, so this is a fault of the store and not a missing resource.
+    .map_err(|error| {
+        record_unavailable(&error);
+        challenge_store_unavailable()
+    })?;
+    Ok(Json(contracts::CloseAuthorEditKeyResponse {
+        schema_id: contracts::CLOSE_AUTHOR_EDIT_KEY_RESPONSE_SCHEMA_ID.to_owned(),
+        correlation_id: Uuid::now_v7().to_string(),
+        project_scope: contract_scope(&scope),
+        outcome: contract_outcome(&scope, outcome)?,
+    }))
+}
+
+async fn resolve_outcome(
+    store: &PostgresProjectReader,
+    scope: &ApplicationScope,
+    client_binding: EditorClientBinding,
+    idempotency_key: &str,
+    nonce_digest: Option<String>,
+) -> Result<ApplicationOutcome, ApplyAuthorEditOutcomeResolveError> {
+    storyos_application::get_apply_author_edit_outcome(
+        store,
+        &ResolveApplyAuthorEditOutcome {
+            project_scope: scope.clone(),
+            client_binding,
+            limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
+            idempotency_key: idempotency_key.to_owned(),
+            nonce_digest,
+        },
+    )
+    .await
 }
 
 fn contract_outcome(

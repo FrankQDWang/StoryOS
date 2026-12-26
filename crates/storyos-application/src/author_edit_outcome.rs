@@ -8,7 +8,8 @@ pub struct ResolveApplyAuthorEditOutcome {
     pub client_binding: EditorClientBinding,
     pub limit_profile_revision: String,
     pub idempotency_key: String,
-    pub nonce_digest: String,
+    /// `None` for an Author Edit with no Command Challenge request: the client has no nonce (ADR 0160).
+    pub nonce_digest: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -3,11 +3,14 @@ use sha2::{Digest, Sha256};
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditError, AuthorEditSettlement,
     AuthorEditSettlementEffect, EditorClientBinding, EditorSessionId,
-    ProjectCommandChallengeBinding,
+    ProjectCommandChallengeBinding, issue_project_command_challenge,
 };
 
-use super::editor_session::{exact_header, session_binding_ref};
-use super::project_command_challenge::{plain_digest, valid_uuid_v7, validate_json_content_type};
+use super::command_admission::{client_binding, exact_nonce};
+use super::editor_session::exact_header;
+use super::project_command_challenge::{
+    challenge_issue, plain_digest, valid_uuid_v7, validate_json_content_type,
+};
 use super::*;
 
 pub(super) struct AuthorEditResponseIdentity {
@@ -37,31 +40,27 @@ pub(super) async fn apply_author_edit(
     let body = serde_json::from_slice::<contracts::ApplyAuthorEditRequest>(&bytes)
         .map_err(|_| invalid_request_shape())?;
     validate_request(&body)?;
-    let session_handle = session_cookie(&headers).ok_or_else(authentication_required)?;
-    let session_binding = state
-        .client_session_binding(session_handle)
-        .ok_or_else(authentication_required)?;
-    if body.client_contract_revision != session_binding.client_contract_revision
-        || body.security_policy_revision != session_binding.security_policy_revision
+    let compensated_source_sequence = body
+        .compensated_source_sequence
+        .as_deref()
+        .map(str::parse)
+        .transpose()
+        .map_err(|_| invalid_request())?;
+    let local_intent_sequence = body
+        .local_intent_sequence
+        .parse()
+        .map_err(|_| invalid_request())?;
+    let (secret, client_binding) = client_binding(&state, &headers)?;
+    if body.client_contract_revision != client_binding.client_contract_revision
+        || body.security_policy_revision != client_binding.security_policy_revision
     {
         return Err(authentication_required());
     }
     let idempotency_key = exact_header(&headers, "idempotency-key")?;
-    let nonce = exact_header(&headers, "x-storyos-anti-forgery")?;
-    if !valid_uuid_v7(idempotency_key)
-        || nonce.len() != 64
-        || !nonce
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
+    let nonce = optional_nonce(&headers)?;
+    if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
     }
-    let secret = state
-        .config
-        .challenge_secret()
-        .filter(|secret| secret.len() >= 32)
-        .ok_or_else(challenge_store_unavailable)?;
-    let binding_ref = session_binding_ref(secret, session_handle);
     let canonical_command_bytes = canonical_body_bytes(&body)?;
     let digest_hex = Sha256::digest(&canonical_command_bytes).iter().fold(
         String::with_capacity(64),
@@ -71,25 +70,12 @@ pub(super) async fn apply_author_edit(
             value
         },
     );
-    let challenge_binding = ProjectCommandChallengeBinding {
-        project_scope: scope.clone(),
-        client_session_binding_digest: binding_ref.clone(),
-        client_session_generation: session_binding.session_generation,
-        client_contract_revision: session_binding.client_contract_revision.clone(),
-        security_policy_revision: session_binding.security_policy_revision.clone(),
-        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
-        challenge_rate_policy_revision: storyos_application::ChallengeRateClass::AuthorEdit
-            .policy_revision()
-            .to_owned(),
-        method: contracts::APPLY_AUTHOR_EDIT_METHOD.to_owned(),
-        route_template: contracts::APPLY_AUTHOR_EDIT_PATH.to_owned(),
-        command_schema: contracts::APPLY_AUTHOR_EDIT_REQUEST_SCHEMA_ID.to_owned(),
-        command_kind: contracts::CommandKind::ApplyAuthorEdit.as_str().to_owned(),
-        canonical_command_digest: format!(
-            "sha256:storyos.command.applyAuthorEdit.jcs.v1:{digest_hex}"
-        ),
-        idempotency_key: idempotency_key.to_owned(),
-    };
+    let challenge_binding = author_edit_challenge_binding(
+        &scope,
+        &client_binding,
+        format!("sha256:storyos.command.applyAuthorEdit.jcs.v1:{digest_hex}"),
+        idempotency_key,
+    );
     let ids = AuthorCommandAdmissionIds {
         command_id: Uuid::now_v7().to_string(),
         author_command_admission_id: Uuid::now_v7().to_string(),
@@ -98,16 +84,23 @@ pub(super) async fn apply_author_edit(
     let author_edit_units =
         storyos_application::author_edit_units_from_wire(&body.author_edit_units);
     let store = project_reader(&state).await?;
+    let nonce_digest = match nonce {
+        Some(nonce) => plain_digest(nonce.as_bytes()),
+        // The client sent no Command Challenge request, so the Server issues the Challenge to itself
+        // in a transaction of its own (ADR 0160).
+        None => {
+            let issue = challenge_issue(secret, challenge_binding.clone());
+            let challenge = issue_project_command_challenge(&store, &issue)
+                .await
+                .map_err(challenge_error)?;
+            plain_digest(challenge.nonce.as_bytes())
+        }
+    };
     let command = ApplyAuthorEditCommand {
         project_scope: scope.clone(),
-        client_binding: EditorClientBinding {
-            binding_ref,
-            session_generation: session_binding.session_generation,
-            client_contract_revision: session_binding.client_contract_revision.clone(),
-            security_policy_revision: session_binding.security_policy_revision.clone(),
-        },
+        client_binding,
         challenge_binding,
-        nonce_digest: plain_digest(nonce.as_bytes()),
+        nonce_digest,
         canonical_command_bytes,
         correlation_id: body.correlation_id.clone(),
         ids,
@@ -127,17 +120,9 @@ pub(super) async fn apply_author_edit(
         observed_ownership_partition: body.observed_ownership_partition.clone(),
         editor_contract_revision: body.editor_contract_revision.clone(),
         undo_group_id: body.undo_group_id.clone(),
-        compensated_source_sequence: body
-            .compensated_source_sequence
-            .as_deref()
-            .map(str::parse)
-            .transpose()
-            .map_err(|_| invalid_request())?,
+        compensated_source_sequence,
         completed_intent_record_id: body.completed_intent_record_id.clone(),
-        local_intent_sequence: body
-            .local_intent_sequence
-            .parse()
-            .map_err(|_| invalid_request())?,
+        local_intent_sequence,
         author_edit_units,
     };
     let settlement = store
@@ -154,6 +139,40 @@ pub(super) async fn apply_author_edit(
         },
         settlement,
     )?))
+}
+
+/// The nonce of the anti-forgery header, or `None` when the request has no such header.
+pub(super) fn optional_nonce(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
+    if !headers.contains_key("x-storyos-anti-forgery") {
+        return Ok(None);
+    }
+    exact_nonce(headers).map(Some)
+}
+
+/// The Command Challenge binding of the Author Edit with this digest and this idempotency key.
+pub(super) fn author_edit_challenge_binding(
+    scope: &ApplicationScope,
+    client: &EditorClientBinding,
+    canonical_command_digest: String,
+    idempotency_key: &str,
+) -> ProjectCommandChallengeBinding {
+    ProjectCommandChallengeBinding {
+        project_scope: scope.clone(),
+        client_session_binding_digest: client.binding_ref.clone(),
+        client_session_generation: client.session_generation,
+        client_contract_revision: client.client_contract_revision.clone(),
+        security_policy_revision: client.security_policy_revision.clone(),
+        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
+        challenge_rate_policy_revision: storyos_application::ChallengeRateClass::AuthorEdit
+            .policy_revision()
+            .to_owned(),
+        method: contracts::APPLY_AUTHOR_EDIT_METHOD.to_owned(),
+        route_template: contracts::APPLY_AUTHOR_EDIT_PATH.to_owned(),
+        command_schema: contracts::APPLY_AUTHOR_EDIT_REQUEST_SCHEMA_ID.to_owned(),
+        command_kind: contracts::CommandKind::ApplyAuthorEdit.as_str().to_owned(),
+        canonical_command_digest,
+        idempotency_key: idempotency_key.to_owned(),
+    }
 }
 
 pub(super) fn author_edit_response(
@@ -362,7 +381,10 @@ fn validate_request(body: &contracts::ApplyAuthorEditRequest) -> Result<(), ApiE
         &body.expected_authoritative_revision_id,
         &body.undo_group_id,
         &body.completed_intent_record_id,
-    ] {
+    ]
+    .into_iter()
+    .chain(&body.expected_proposal_head_revision_ids)
+    {
         valid_uuid(value)?;
     }
     if body.target_refs != [format!("manuscript:{}", body.chapter_id)] {
@@ -396,23 +418,28 @@ fn validate_request(body: &contracts::ApplyAuthorEditRequest) -> Result<(), ApiE
 
 fn canonical_body_bytes(body: &contracts::ApplyAuthorEditRequest) -> Result<Vec<u8>, ApiError> {
     let canonical =
-        canonical_json(serde_json::to_value(body).map_err(|_| invalid_request_shape())?);
+        canonical_json(serde_json::to_value(body).map_err(|_| invalid_request_shape())?)?;
     serde_json::to_vec(&canonical).map_err(|_| invalid_request_shape())
 }
 
-fn canonical_json(value: serde_json::Value) -> serde_json::Value {
-    match value {
-        serde_json::Value::Array(values) => {
-            serde_json::Value::Array(values.into_iter().map(canonical_json).collect())
-        }
+fn canonical_json(value: serde_json::Value) -> Result<serde_json::Value, ApiError> {
+    Ok(match value {
+        serde_json::Value::Array(values) => serde_json::Value::Array(
+            values
+                .into_iter()
+                .map(canonical_json)
+                .collect::<Result<_, _>>()?,
+        ),
         serde_json::Value::Object(values) => serde_json::Value::Object(
             values
                 .into_iter()
-                .map(|(key, value)| (key, canonical_json(value)))
-                .collect(),
+                .map(|(key, value)| Ok((key, canonical_json(value)?)))
+                .collect::<Result<_, ApiError>>()?,
         ),
+        // PostgreSQL cannot keep U+0000 in the `jsonb` command bytes.
+        serde_json::Value::String(text) if text.contains('\0') => return Err(invalid_request()),
         scalar => scalar,
-    }
+    })
 }
 
 fn author_edit_error(error: AuthorEditError) -> ApiError {

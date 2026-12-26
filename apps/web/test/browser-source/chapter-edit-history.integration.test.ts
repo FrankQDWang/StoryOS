@@ -47,10 +47,13 @@ const clickRenameB = async (typedTitle = "{End}!") => {
   await click('[data-menu-row="rename"]');
   await userEvent.keyboard(`${typedTitle}{Enter}`);
 };
+/** The command of the tree ended. A press of ⌘Z before its end does nothing (ADR 0155). */
+const treeRests = () => expect.poll(() => document.querySelector('nav[aria-label="稿件目录"][aria-busy]')).toBeNull();
 async function renameB(workspace: Workspace) {
   await clickRenameB();
   await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
   await expect.poll(() => workspace.button(CHAPTER_B).textContent).toBe("Chapter B!");
+  await treeRests();
 }
 const titleB = (workspace: Workspace) => workspace.button(CHAPTER_B).textContent;
 
@@ -1191,7 +1194,8 @@ it("takes a new Chapter back and stays in the Chapter that the author opened aft
 it("keeps a new Chapter with a letter in it, from another Chapter", async () => {
   const workspace = await start((server) => { server.deleteChapter = true; });
   await createD(workspace);
-  await userEvent.click(workspace.editor());
+  // `userEvent.click` finds the editor by the text of its section, and the statistics line changes that text.
+  await end(0);
   await userEvent.keyboard("d");
   await expect.poll(() => [body(workspace), workspace.saveState()]).toEqual(["d", "saved"]);
   await openChapter(workspace, CHAPTER, "Chapter A");
@@ -1809,6 +1813,9 @@ it("goes on to the text of the Chapter after 拒绝 of a candidate that the auth
     await view.ended();
     await expect.poll(() => view.card()).toBeNull();
     expect(third()).toBe(`${text}abc`);
+    // A press during these reads changes nothing (ADR 0151, rule 2). The first list without the card starts one more read.
+    await view.readAgain();
+    await view.readAgain();
     await undo();
     expect(third()).toBe(text);
     await allSaved(view);

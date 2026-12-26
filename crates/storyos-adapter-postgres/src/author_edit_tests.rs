@@ -111,7 +111,7 @@ async fn a_cut_after_the_commit_resolves_through_the_outcome_query_and_keeps_the
             client_binding: command.client_binding.clone(),
             limit_profile_revision: command.challenge_binding.limit_profile_revision.clone(),
             idempotency_key: command.challenge_binding.idempotency_key.clone(),
-            nonce_digest: command.nonce_digest.clone(),
+            nonce_digest: Some(command.nonce_digest.clone()),
         },
     )
     .await

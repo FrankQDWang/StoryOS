@@ -15,6 +15,10 @@ const CANDIDATE = { proposalId: PROPOSAL, revisionId: CANDIDATE_REVISION };
 
 type WaitEditor = Awaited<ReturnType<typeof openWaitEditor>>;
 
+// These limits only end a hang. A test with 240 Journal records or more needs up to 18 s, and more than 54 s on a busy host.
+const JOURNAL_LIMIT = 120_000;
+const JOURNAL_TEST_LIMIT = 300_000;
+
 afterAll(() => {
   expect(sessionStorage.getItem(ACTIVE_SESSION_KEY)).toBeNull();
 });
@@ -217,7 +221,7 @@ it("counts only the input in memory in the input bound, and not the group in fli
       }
     };
     const inJournal = async () => {
-      await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+      await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: JOURNAL_LIMIT }).toBe(false);
       return (await readJournalSnapshot(editor.workspace)).records.length;
     };
     type(240);
@@ -249,7 +253,7 @@ it("counts only the input in memory in the input bound, and not the group in fli
     release();
     await editor.close();
   }
-}, 90_000);
+}, JOURNAL_TEST_LIMIT);
 
 // Issue 2597: an accepted letter shows, and after the input bound the editor takes no more until the Journal has the input.
 it("accepts no letter in a candidate after the input bound", async () => {
@@ -317,9 +321,9 @@ it("keeps typing during the request of a 240-unit group in one undo group and on
   const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate });
   try {
     const body = typeRun(editor, "Base", 240);
-    await expect.poll(() => editor.authorEdits.length, { timeout: 30_000 }).toBe(1);
+    await expect.poll(() => editor.authorEdits.length, { timeout: JOURNAL_LIMIT }).toBe(1);
     typeRun(editor, body, 3, "y");
-    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: JOURNAL_LIMIT }).toBe(false);
     const followers = (await readJournalSnapshot(editor.workspace)).records
       .sort((left, right) => left.local_intent_sequence - right.local_intent_sequence).slice(240);
     release();
@@ -330,7 +334,7 @@ it("keeps typing during the request of a 240-unit group in one undo group and on
   } finally {
     await editor.close();
   }
-}, 60_000);
+}, JOURNAL_TEST_LIMIT);
 
 it("does not count a 240-unit group in the input bound while its freeze runs", async () => {
   const digests = createPausableDigestCrypto(crypto);
@@ -340,10 +344,10 @@ it("does not count a 240-unit group in the input bound while its freeze runs", a
     cryptoImpl: digests.cryptoImpl });
   try {
     let body = typeRun(editor, "Base", 238);
-    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: JOURNAL_LIMIT }).toBe(false);
     const before = digests.count();
     body = typeRun(editor, body, 1);
-    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: JOURNAL_LIMIT }).toBe(false);
     // The 240th append makes the digests of one append, and the freeze of the group starts after them.
     const freeze = digests.pauseNext(digests.count() - before);
     body = typeRun(editor, body, 1);
@@ -359,7 +363,7 @@ it("does not count a 240-unit group in the input bound while its freeze runs", a
   } finally {
     await editor.close();
   }
-}, 60_000);
+}, JOURNAL_TEST_LIMIT);
 
 it("does not count a settled group in the input bound before the controller installs its result", async () => {
   let release!: () => void;
@@ -381,11 +385,11 @@ it("does not count a settled group in the input bound before the controller inst
     } });
   try {
     let body = typeRun(editor, "Base", 200);
-    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: JOURNAL_LIMIT }).toBe(false);
     const flushed = editor.writing.flush();
     await expect.poll(() => editor.authorEdits.length).toBe(1);
     body = typeRun(editor, body, 40);
-    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: JOURNAL_LIMIT }).toBe(false);
     holdNext = true;
     release();
     await holding;
@@ -403,7 +407,7 @@ it("does not count a settled group in the input bound before the controller inst
     await hold?.release();
     await editor.close();
   }
-}, 60_000);
+}, JOURNAL_TEST_LIMIT);
 
 it("resolves a flush only after each run that followed a held request is saved", async () => {
   let release!: () => void;

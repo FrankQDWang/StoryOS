@@ -52,6 +52,7 @@ export const RELEASE_1_OPERATIONS = Object.freeze({
   getProposal: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}", requestSchema: "storyos.query.proposal.request.v1" }),
   listChapterOpenProposals: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}/open-proposals", requestSchema: "storyos.query.chapter-open-proposals.request.v1" }),
   getApplyAuthorEditOutcome: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}", requestSchema: "storyos.query.apply-author-edit-outcome.request.v1" }),
+  closeAuthorEditKey: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close", requestSchema: "storyos.command.close-author-edit-key.request.v1" }),
   getSnapshot: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/snapshots/{snapshot_id}", requestSchema: "storyos.query.snapshot.request.v1" }),
   activityStream: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/activity", requestSchema: "storyos.stream.activity-stream.request.v1" }),
   searchManuscript: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/queries/manuscript-search", requestSchema: "storyos.query.manuscript-search.request.v1" }),
@@ -436,8 +437,10 @@ export async function digestApplyAuthorEdit(request, cryptoImpl = globalThis.cry
 export async function applyAuthorEdit({ projectId, request, idempotencyKey, antiForgery, ...options } = {}) {
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("applyAuthorEdit requires projectId");
   if (!request || typeof request !== "object") throw new TypeError("applyAuthorEdit requires request");
-  if (typeof idempotencyKey !== "string" || typeof antiForgery !== "string") throw new TypeError("applyAuthorEdit requires security bindings");
-  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/author-edits`, body: request, commandHeaders: { "idempotency-key": idempotencyKey, "x-storyos-anti-forgery": antiForgery } });
+  if (typeof idempotencyKey !== "string") throw new TypeError("applyAuthorEdit requires an idempotency key");
+  const commandHeaders = { "idempotency-key": idempotencyKey };
+  if (typeof antiForgery === "string") commandHeaders["x-storyos-anti-forgery"] = antiForgery;
+  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/author-edits`, body: request, commandHeaders });
 }
 
 export async function digestAcceptProposal(request, cryptoImpl = globalThis.crypto) {
@@ -684,8 +687,16 @@ export async function listChapterOpenProposals({ projectId, chapterId, ...option
 
 export async function getApplyAuthorEditOutcome({ projectId, idempotencyKey, antiForgery, ...options } = {}) {
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("getApplyAuthorEditOutcome requires projectId");
-  if (typeof idempotencyKey !== "string" || typeof antiForgery !== "string") throw new TypeError("getApplyAuthorEditOutcome requires security bindings");
-  return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/author-edit-outcomes/${encodeURIComponent(idempotencyKey)}`, queryHeaders: { "x-storyos-anti-forgery": antiForgery } });
+  if (typeof idempotencyKey !== "string") throw new TypeError("getApplyAuthorEditOutcome requires an idempotency key");
+  const queryHeaders = typeof antiForgery === "string" ? { "x-storyos-anti-forgery": antiForgery } : {};
+  return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/author-edit-outcomes/${encodeURIComponent(idempotencyKey)}`, queryHeaders });
+}
+
+export async function closeAuthorEditKey({ projectId, idempotencyKey, request, ...options } = {}) {
+  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("closeAuthorEditKey requires projectId");
+  if (typeof idempotencyKey !== "string" || idempotencyKey.length === 0) throw new TypeError("closeAuthorEditKey requires idempotencyKey");
+  if (!request || typeof request !== "object") throw new TypeError("closeAuthorEditKey requires request");
+  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/author-edit-outcomes/${encodeURIComponent(idempotencyKey)}/close`, body: request });
 }
 
 export async function getSnapshot({ projectId, snapshotId, ...options } = {}) {

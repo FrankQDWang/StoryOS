@@ -316,7 +316,7 @@ export const storyOSBrowserCommands = {
         const block = (await editorFrame(context)).locator("[data-manuscript-editor] > :is(p, h1)").nth(request.block);
         // A click just to the right of the last character puts the caret at the end. A click on the left quarter of the
         // first character puts it at the start. The key comes with no wait (#1914).
-        const point = await block.evaluate((element, atStart) => {
+        const measure = () => block.evaluate((element, atStart) => {
           const box = element.getBoundingClientRect();
           const range = element.ownerDocument.createRange();
           const text = element.firstChild;
@@ -334,6 +334,13 @@ export const storyOSBrowserCommands = {
           return { x: first.left - box.left + first.width / 4, y: (first.top + first.bottom) / 2 - box.top,
             width: box.width };
         }, request.operation === "click_block_start");
+        // The page can replace the block during a measurement, and the old block has no size. Each one finds the block again.
+        let point = await measure();
+        for (let again = 0; point.width === 0 && again < 250; again += 1) {
+          await new Promise((resolve) => { setTimeout(resolve, 20); });
+          point = await measure();
+        }
+        if (point.width === 0) throw new Error(`the manuscript block ${request.block} has no size`);
         // The test frame can be scaled, and a click position is in the pixels of the page, not of the element.
         const scale = ((await block.boundingBox())?.width ?? point.width) / point.width;
         const position = { x: point.x * scale, y: point.y * scale };

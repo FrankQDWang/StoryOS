@@ -103,6 +103,7 @@ impl EditorRule {
 pub(super) enum Idempotency {
     None,
     BodyKeyAndChallenge,
+    PathKeyAndChallenge,
     StreamCursor,
     HeaderAndAdmissionRecord,
     /// The idempotency key and the Command Challenge, with no stored record: a retry after the commit gets 404.

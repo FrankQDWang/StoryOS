@@ -99,7 +99,8 @@ pub use web_host::router_with_web;
 use accept_proposal::accept_proposal;
 use author_edit::apply_author_edit;
 use author_edit_outcome::{
-    apply_author_edit_outcome_method_not_allowed, get_apply_author_edit_outcome,
+    apply_author_edit_outcome_method_not_allowed, close_author_edit_key,
+    get_apply_author_edit_outcome,
 };
 use cancel_agent_run::cancel_agent_run;
 use chapter::get_chapter;
@@ -595,6 +596,13 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
                 get_apply_author_edit_outcome,
             )
             .fallback(apply_author_edit_outcome_method_not_allowed),
+        )
+        .route(
+            contracts::CLOSE_AUTHOR_EDIT_KEY_PATH,
+            routing::on(
+                method_filter(contracts::CLOSE_AUTHOR_EDIT_KEY_METHOD),
+                close_author_edit_key,
+            ),
         )
         .route(
             contracts::GET_SNAPSHOT_PATH,

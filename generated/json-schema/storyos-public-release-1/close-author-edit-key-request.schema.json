@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "DigestAlgorithm": {
+      "enum": [
+        "sha256"
+      ],
+      "type": "string"
+    },
+    "DigestValue": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "$ref": "#/$defs/DigestAlgorithm"
+        },
+        "profile": {
+          "type": "string"
+        },
+        "value_hex_lowercase": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "algorithm",
+        "profile",
+        "value_hex_lowercase"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "storyos.command.close-author-edit-key.request.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The close of the idempotency key of one Author Edit, with the digest of that Author Edit.",
+  "properties": {
+    "canonical_command_digest": {
+      "$ref": "#/$defs/DigestValue"
+    }
+  },
+  "required": [
+    "canonical_command_digest"
+  ],
+  "title": "StoryOS Close Author Edit Key Request",
+  "type": "object"
+}

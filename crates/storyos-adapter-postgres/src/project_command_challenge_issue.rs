@@ -53,6 +53,39 @@ impl ProjectCommandChallengeStore for PostgresProjectReader {
             }
         }
     }
+
+    async fn close(
+        &self,
+        request: &IssueProjectCommandChallenge,
+    ) -> Result<(), ProjectCommandChallengeError> {
+        self.issue(request).await?;
+        // The issue keeps a lock on the key row, and a command locks the Challenge row before the key
+        // row. In one transaction, a close and a command of one key would be a deadlock. The end is one hour
+        // in the past, so a database clock that steps back does not open the key again.
+        let binding = &request.binding;
+        let transaction = self
+            .begin_project_command_transaction(&binding.project_scope)
+            .await?;
+        transaction
+            .client
+            .execute(
+                "UPDATE storyos.project_command_challenges
+                    SET expires_at = clock_timestamp() - interval '1 hour'
+                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                    AND command_kind = $3 AND idempotency_key = $4::text::uuid
+                    AND consumed_at IS NULL
+                    AND expires_at > clock_timestamp() - interval '1 hour'",
+                &[
+                    &binding.project_scope.owner_user_id.as_ref(),
+                    &binding.project_scope.project_id.as_ref(),
+                    &binding.command_kind,
+                    &binding.idempotency_key,
+                ],
+            )
+            .await
+            .map_err(challenge_error)?;
+        transaction.commit().await
+    }
 }
 
 /// The statements of one Command Challenge issue in the transaction of the caller. The statements
@@ -319,6 +352,9 @@ async fn count_challenge_issue(
         .map_err(challenge_error)
 }
 
+#[cfg(test)]
+#[path = "project_command_key_close_tests.rs"]
+mod key_close_tests;
 #[cfg(test)]
 #[path = "project_command_challenge_project_proof_tests.rs"]
 mod project_proof_tests;

@@ -788,7 +788,7 @@ pub(super) async fn outcome_result(
             client_binding: command.client_binding.clone(),
             limit_profile_revision: command.challenge_binding.limit_profile_revision.clone(),
             idempotency_key: command.challenge_binding.idempotency_key.clone(),
-            nonce_digest: command.nonce_digest.clone(),
+            nonce_digest: Some(command.nonce_digest.clone()),
         },
     )
     .await

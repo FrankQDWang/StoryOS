@@ -16,6 +16,7 @@ pub(super) struct OpenAdmission {
     pub command_id: String,
     pub author_command_admission_id: String,
     pub canonical_command_digest: String,
+    pub nonce_digest: String,
     pub method: String,
     pub route_template: String,
     pub command_schema: String,
@@ -284,7 +285,7 @@ fn reconstruct_command(
             canonical_command_digest: admission.canonical_command_digest.clone(),
             idempotency_key: query.idempotency_key.clone(),
         },
-        nonce_digest: query.nonce_digest.clone(),
+        nonce_digest: admission.nonce_digest.clone(),
         canonical_command_bytes: admission.payload.as_bytes().to_vec(),
         correlation_id: required_string(&payload, "correlation_id")?,
         ids: AuthorCommandAdmissionIds {

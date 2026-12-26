@@ -1,0 +1,47 @@
+# Send a Save in One Request
+
+A save of the manuscript (an Author Edit) was two requests in sequence: the request for a Command Challenge, and then the save. On the personal instance on 2026-12-25, a save took 1.6 s to 2.1 s from the first letter, and the Challenge request was 0.40 s to 0.46 s of that. Nearly all of it is the network path between the browser and the instance. The author decided on 2026-12-25 to remove the Challenge request before a save. Only the request goes: the Server issues the Challenge to itself in the request of the save. The Author Undo follows later, because it uses the same Challenge Rate Class. Each other command keeps its Challenge request.
+
+## Rules
+
+1. A save with no `X-StoryOS-Anti-Forgery` header gets its Challenge from the Server: the save handler builds the full binding, computes the nonce as the Challenge route does, runs the present issue, and then applies the save. The Server examines the full request before the issue, so a malformed save writes no row and counts nothing. A save with the header takes the path of before, because an open tab and a stored Journal send it. The stored rows of the two forms are equal, so the Export is equal.
+2. The issue stays a transaction of its own. The save is Serializable and the issue is not, and each issue of a Project locks the same rate row. In one Serializable transaction, two tabs would give each other serialization failures.
+3. The outcome Query with no header compares only the Client Session binding, the Project Scope, and the stored binding of the save, because the client has no nonce. A header that is there must be correct, as before. A key with no row gives 404, and that is no proof: the save can still arrive.
+4. After a lost answer, the client sends the same save again with the same idempotency key. The key gives one effect and one Receipt, whichever copy arrives first.
+5. Before the client puts the text at another place, it closes the key: `POST .../author-edit-outcomes/{idempotency_key}/close`, with the digest of the save. The Server issues the Challenge of the key when it is not there, and then sets the end of an unused Challenge to a time in the past. It does not change a used Challenge. The answer is the outcome after that. A later arrival of the save finds an expired, unused Challenge and is refused, so `challenge_expired_unconsumed` is the proof of ADR 0158.
+   - For a save with no Admission, only that answer proves "never". A `404`, `409`, `429`, or `503` of the close, or no answer, proves nothing, and the text stays where it is.
+   - When the outcome part fails after the two steps, the answer is `503`, because the Project and the key exist.
+   - A close from a new Client Session, for a save of an earlier one, gets `409`. The result of that save then stays unknown, as in rule 8 of ADR 0158.
+   - The Server computes the digest of a save with each absent optional field left out. A body with `proposal_target: null` or `compensated_source_sequence: null` has the digest of the body with no such field, and the close must name that digest, which is the digest of the Receipt.
+6. The close is two transactions: the issue, and then one update of the Challenge row. The two locks have the opposite order in a close and in a save: the issue locks the row of the key first, and a save locks the Challenge row first. In one transaction, a close and a save of one key gave a deadlock (`40P01`) in a test. A save that applies between the two steps stays applied, and the close gives its outcome. A Server stop between the two steps leaves an unused Challenge in time, and the next close ends it. The update sets the end one hour before now, and not to now: a database clock that steps back would open the key again after the proof.
+7. The close of a new key counts as one issue in the rate window. At the limit, it is refused with `429` and changes nothing. The close of a key that has a Challenge counts nothing and goes on at the limit.
+
+## What the Challenge Did for a Save
+
+| Function | What keeps it |
+|---|---|
+| Another site cannot send a save. | The exact Host and Origin, the `HttpOnly` and `SameSite=Strict` cookie, and the JSON content type. One layer less: the nonce no longer proves an earlier request of the page. |
+| One save has one effect. | The idempotency key and the Challenge row, as before. |
+| A key has one text. | The digest on the row of the key. The issue compares it. |
+| The binding to the session, the Project, the route, and the contract revisions. | The Challenge row, which the Server now writes from the request of the save. |
+| The page and the Server agree on the digest before the save. | The page compares the digest of the Receipt. A defect shows after the save and not before it. |
+| The rate limit of 120 in 60 s (ADR 0038). | The issue. The save route now gives the `429`, with `Retry-After`. |
+| A missing Project gives a clear 404. | The issue. |
+| A late first arrival is refused after 5 minutes. | The close, when the client gave up the save. With no close, a save that no page follows can apply late when its Chapter did not change. The author accepted this: it is the text of the author on the Revision that the author saw. |
+| An open Admission does not start work late. | The end of the Challenge, which the Admission copies. |
+| "This save can never apply." (ADR 0158) | The close. |
+| "This save was never sent." | Nothing. A failed request of a save is an unknown result, and rule 4 handles it. |
+| Only the sender reads the outcome. | The Client Session binding and the key, which is a UUIDv7. |
+
+## Considered Options
+
+- Remove the Challenge rows of a save. Rejected: it needs a migration, a new Admission rule, a new rate counter, and a new time limit of the Admission. The rows cost no request.
+- Give the next Challenge in the answer of a save. Rejected: the nonce binds the digest of a text that does not exist yet, and a pause of 5 minutes ends it.
+- Refuse a key whose UUIDv7 time is old. Rejected: it uses the clock of the browser, and a wrong clock would stop each save.
+- Close the key in each outcome Query. Rejected: a read would change a row, and rule 4 could not work.
+
+## Consequences
+
+- No migration, no change of the Journal version, and no change of the Web Client contract revision.
+- The Server must accept the save with no header before a page sends it. A return to an earlier Server needs a return to the earlier page.
+- A second send that arrives between the Admission and the Receipt of the first gets `409 idempotency_binding_conflict`, as before. It is no refusal of the save.

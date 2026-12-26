@@ -182,7 +182,8 @@ it("gives a card button, a symbol button, and each disabled control one look wit
   await expect.poll(() => document.querySelector(".export-card .card-cancel")).not.toBeNull();
   const cancel = document.querySelector(".export-card .card-cancel")!;
   const start = document.querySelector(".export-card .export-button")!;
-  const exportCard = { cancel: [cancel.getBoundingClientRect().height, getComputedStyle(cancel).borderRadius],
+  // The card can still move up, and a box during a move is not exact. The computed height has no move.
+  const exportCard = { cancel: [parseFloat(getComputedStyle(cancel).height), getComputedStyle(cancel).borderRadius],
     start: getComputedStyle(start).backgroundColor };
   await userEvent.keyboard("{Escape}");
   await expect.poll(() => document.querySelector(".export-card")).toBeNull();

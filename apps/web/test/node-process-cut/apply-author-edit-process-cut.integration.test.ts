@@ -61,10 +61,13 @@ async function projectAuthoritySnapshot() {
 }
 
 async function openCurrentWriter(baseUrl: string): Promise<GetEditorSessionResponse> {
-  const editorSessionId = await queryPostgres(`SELECT editor_session_id::text
-    FROM storyos.editor_sessions
-    WHERE owner_user_id = '${USER}'::uuid AND project_id = '${PROJECT}'::uuid
-    ORDER BY opened_at DESC, editor_session_id DESC LIMIT 1`);
+  // An earlier file opens two Editor Sessions at the same time, and only the one that wrote last has the current base.
+  const editorSessionId = await queryPostgres(`SELECT snapshot.editor_session_id::text
+    FROM storyos.editor_session_base_snapshots AS snapshot JOIN storyos.authoritative_heads AS head
+      ON (head.owner_user_id, head.project_id, head.manuscript_object_id, head.current_revision_id) =
+        (snapshot.owner_user_id, snapshot.project_id, snapshot.chapter_object_id, snapshot.authoritative_revision_id)
+    WHERE snapshot.owner_user_id = '${USER}'::uuid AND snapshot.project_id = '${PROJECT}'::uuid
+    ORDER BY snapshot.editor_session_id DESC LIMIT 1`);
   assert.match(editorSessionId, UUID);
   const session = await getEditorSession({
     baseUrl, projectId: PROJECT, editorSessionId,
