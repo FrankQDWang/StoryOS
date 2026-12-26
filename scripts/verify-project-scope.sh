@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-# The parts of make check-full after the steps of make check. scripts/check-lanes.py --project-scope runs each
-# part in a lane after the release package:
+# Parts of make check-full. scripts/check-lanes.py runs each part in a lane after the release package, and make check
+# runs the journeys that the changed area selects:
 #   scripts/verify-project-scope.sh activation      The storage activation checks.
 #   scripts/verify-project-scope.sh provider        The storage activation checks on the image of the hosted provider.
 #   scripts/verify-project-scope.sh journeys FILE...  The exact-dist journeys FILE, paths relative to apps/web.
