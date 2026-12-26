@@ -9,6 +9,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -17,11 +18,19 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+import uuid
 
 ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
-SPEC = importlib.util.spec_from_file_location("package_release", ROOT / "scripts/package-release.py")
-PACKAGE_RELEASE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(PACKAGE_RELEASE)
+
+
+def script(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), ROOT / f"scripts/{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PACKAGE_RELEASE, CHECK_LANES = script("package-release"), script("check-lanes")
 DIGEST = "sha256:" + "0" * 64
 TEST_IDENTITY = {
     "catalog_id": "storyos.persistence.release-1", "catalog_checksum": DIGEST,
@@ -119,27 +128,45 @@ class CheckLinuxPackageTests(unittest.TestCase):
         self.assertEqual(refusal, "storyos-storage did not activate the database")
         self.assertNotIn("The Linux package passed its checks", printed)
 
+    def start_a_check_that_does_not_end(self, package, **environment):
+        """Start the check with a Worker that sleeps. Return the process and the name of the container of the Worker."""
+        write_package(package, {**PASSING, "storyos-worker": "sleep 600"})
+        script = (
+            "import importlib.util, signal, sys\n"
+            "spec = importlib.util.spec_from_file_location('package_release', sys.argv[1])\n"
+            "module = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(module)\n"
+            # The handler of main(); a module with no handler gets the default action.
+            "signal.signal(signal.SIGTERM, getattr(module, 'stop_on_signal', signal.SIG_DFL))\n"
+            "module.check_linux_package(sys.argv[2])\n"
+        )
+        process = subprocess.Popen([sys.executable, "-c", script, str(ROOT / "scripts/package-release.py"), package],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   env={**os.environ, **environment})
+        worker = f"storyos-linux-package-{process.pid}-worker"
+        while worker not in package_containers():
+            self.assertIsNone(process.poll(), "the Worker check did not start")
+            time.sleep(0.2)
+        return process, worker
+
     def test_a_stop_signal_stops_the_check_and_removes_its_containers(self):
         with tempfile.TemporaryDirectory(prefix="linux-package-", dir=ROOT / "target") as package:
-            write_package(package, {**PASSING, "storyos-worker": "sleep 600"})
-            script = (
-                "import importlib.util, signal, sys\n"
-                "spec = importlib.util.spec_from_file_location('package_release', sys.argv[1])\n"
-                "module = importlib.util.module_from_spec(spec)\n"
-                "spec.loader.exec_module(module)\n"
-                # The handler of main(); a module with no handler gets the default action.
-                "signal.signal(signal.SIGTERM, getattr(module, 'stop_on_signal', signal.SIG_DFL))\n"
-                "module.check_linux_package(sys.argv[2])\n"
-            )
-            with subprocess.Popen([sys.executable, "-c", script, str(ROOT / "scripts/package-release.py"), package],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
-                worker = f"storyos-linux-package-{process.pid}-worker"
-                deadline = time.monotonic() + 60
-                while worker not in package_containers():
-                    self.assertLess(time.monotonic(), deadline, "the Worker check did not start")
-                    time.sleep(0.2)
-                process.send_signal(signal.SIGTERM)
-                self.assertEqual(process.wait(timeout=90), 128 + signal.SIGTERM)
+            process, _ = self.start_a_check_that_does_not_end(package)
+            process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.wait(timeout=90), 128 + signal.SIGTERM)
+
+    def test_the_lane_runner_removes_the_container_of_a_killed_check(self):
+        run = f"linux-package-test-{uuid.uuid4().hex}"
+        with tempfile.TemporaryDirectory(prefix="linux-package-", dir=ROOT / "target") as package:
+            process, worker = self.start_a_check_that_does_not_end(package, STORYOS_CHECK_RUN=run)
+            try:
+                process.kill()
+                process.wait()
+                self.assertIn(worker, package_containers())
+                self.assertTrue(CHECK_LANES.remove_run_resources(run))
+                self.assertNotIn(worker, package_containers())
+            finally:
+                subprocess.run(["docker", "rm", "-fv", worker], capture_output=True, check=False)
 
     def test_a_failed_container_removal_fails_the_check(self):
         refused = subprocess.CompletedProcess([], 1, stdout="", stderr="Error response from daemon: refused")

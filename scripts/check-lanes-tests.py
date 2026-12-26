@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests of scripts/check-lanes.py (issues 1711, 1712) and scripts/browser-vitest.sh (issues 1734, 1741).
+"""Tests of scripts/check-lanes.py (issues 1711, 1712, 2666), scripts/check-phases.py, scripts/check-evidence.sh, and
+scripts/browser-vitest.sh (issues 1734, 1741).
 
 CHECK_LANES_SCRIPT gives another runner to test, for example the runner of an earlier commit.
 """
@@ -42,8 +43,9 @@ def runner(*lanes, **options):
 
 
 def wait_for(path):
-    """A shell loop that waits at most 60 s for the file."""
-    return f"i=0; while [ ! -e {path} ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done"
+    """A shell loop that waits for the file. The time limit of a lane is its only limit, because the start of a
+    process can take more than one minute on a busy machine."""
+    return f"while [ ! -e {path} ]; do sleep 0.1; done"
 
 
 def docker_names(command, field="{{.Name}}"):
@@ -95,9 +97,9 @@ class StopTests(unittest.TestCase):
             if alive(pid):
                 send(os.kill, pid, signal.SIGKILL)
 
-    def wait_for_sleep(self):
-        deadline = time.monotonic() + 60
-        while not pids_of(self.sleep) and time.monotonic() < deadline:
+    def wait_for_sleep(self, process):
+        """Wait until the sleep of a lane of the runner `process` runs. Only the end of the runner ends the wait."""
+        while not pids_of(self.sleep) and process.poll() is None:
             time.sleep(0.1)
         self.watched += pids_of(self.sleep)
         self.assertTrue(self.watched, f"{self.sleep} did not start")
@@ -147,16 +149,17 @@ class StopTests(unittest.TestCase):
 
     def test_an_interruption_stops_a_lane_of_only_sleep(self):
         process = runner(f"lanes-test-sleep={self.sleep}", start_new_session=True)
-        self.wait_for_sleep()
+        self.wait_for_sleep(process)
         output = self.interrupt(process)
         for pid in self.watched:
             self.assert_gone(pid, output)
 
     def test_a_failed_lane_stops_a_lane_of_only_sleep(self):
-        started = self.directory / "started"
-        process = runner(f"lanes-test-sleep=touch {started}; {self.sleep}",
-                         f"lanes-test-sleep-fails={wait_for(started)}; sleep 1; exit 1")
-        self.wait_for_sleep()
+        # The second lane fails only after this test saw the sleep, so the order does not depend on the machine.
+        seen = self.directory / "seen"
+        process = runner(f"lanes-test-sleep={self.sleep}", f"lanes-test-sleep-fails={wait_for(seen)}; exit 1")
+        self.wait_for_sleep(process)
+        seen.touch()
         output, _ = process.communicate(timeout=120)
         self.assertEqual(process.returncode, 1, output)
         for pid in self.watched:
@@ -181,9 +184,8 @@ class StopTests(unittest.TestCase):
         # The trap keeps the lane for 2 s after SIGTERM, so the runner scans the processes during that time.
         process = runner(f"lanes-test-slow=trap 'sleep 2; exit 143' TERM; echo $$ > {lane_pid}; {self.sleep} & wait",
                          start_new_session=True)
-        self.wait_for_sleep()
-        deadline = time.monotonic() + 60
-        while not lane_pid.exists() and time.monotonic() < deadline:
+        self.wait_for_sleep(process)
+        while not lane_pid.exists() and process.poll() is None:
             time.sleep(0.1)
         self.watched.append(int(lane_pid.read_text()))
         # Ctrl-C in a terminal sends SIGINT to each process of the foreground process group.
@@ -248,9 +250,9 @@ class FunctionTests(unittest.TestCase):
             files = Path(directory) / "apps/web/test/browser-source"
             files.mkdir(parents=True)
 
-            def lanes():
+            def lanes(selected=None):
                 return {lane.name: [Path(argument).name for argument in lane.command if argument.endswith(".test.ts")]
-                        for lane in module.browser_source_lanes(Path(directory))}
+                        for lane in module.browser_source_lanes(Path(directory), selected)}
 
             for name in ("a", "b"):
                 (files / f"{name}.test.ts").touch()
@@ -270,6 +272,10 @@ class FunctionTests(unittest.TestCase):
                                        "browser-source-1": ["a.test.ts", "c.test.ts"],
                                        "browser-source-2": ["b.test.ts", "d.test.ts"],
                                        "browser-source-3": ["bb.test.ts"]})
+            # The files of a changed area go into one shard for each browser that can run.
+            selected = [f"test/browser-source/{name}.test.ts" for name in ("d", "a", "b")]
+            self.assertEqual(lanes(selected), {"browser-source-1": ["a.test.ts", "d.test.ts"],
+                                               "browser-source-2": ["b.test.ts"]})
 
     def test_the_project_scope_lanes_wait_for_the_build_lane(self):
         # The PostgreSQL shards come from the build lane. When the release package is up to date, a project-scope
@@ -417,14 +423,15 @@ class FunctionTests(unittest.TestCase):
                  ("vitest-test", lambda: module.vitest_lane(root, "vitest-test", "browser-exact-dist", files),
                   {"vitest-test.json": [(file, 0) for file in files]}))
         for name, lane, outputs in cases:
+            made = lane()
             for output, suites in outputs.items():
                 (reports / output).write_text(report(suites))
             with self.assertRaisesRegex(ValueError, "has no passing test", msg=name):
-                lane().passed("")
+                made.passed("")
             # The same report with one passing test in each file passes, so the check refuses only the missing tests.
             for output, suites in outputs.items():
                 (reports / output).write_text(report([(file, 1) for file, _ in suites]))
-            self.assertEqual(lane().passed(""), [], name)
+            self.assertEqual(made.passed(""), [], name)
 
     def test_a_failed_container_removal_does_not_stop_the_removal_of_networks_and_volumes(self):
         module, removed = runner_module(), []
@@ -440,6 +447,114 @@ class FunctionTests(unittest.TestCase):
         module.tool_output = tool_output
         self.assertFalse(module.remove_run_resources("token"))
         self.assertEqual(removed, ["network", "volume"])
+
+
+# A browser-vitest.sh that runs no browser. It writes a report in which a file of failures.json fails as many times as
+# the file has there, and it records each run.
+FAKE_BROWSER_VITEST = """\
+import json, pathlib, sys
+root = pathlib.Path(__file__).resolve().parent.parent
+files = [argument for argument in sys.argv[1:] if argument.endswith('.test.ts')]
+with open(root / 'runs', 'a') as record:
+    record.write(' '.join(files) + '\\n')
+failures = json.loads((root / 'failures.json').read_text())
+suites = []
+for file in files:
+    failed = failures.get(file, 0) > 0
+    failures[file] = failures.get(file, 0) - 1
+    suites.append({'name': str(root / 'apps/web' / file), 'status': 'failed' if failed else 'passed',
+                   'assertionResults': [{'status': 'failed' if failed else 'passed'}]})
+(root / 'failures.json').write_text(json.dumps(failures))
+print((root / 'log').read_text())
+report = next(argument for argument in sys.argv if argument.startswith('--outputFile=')).split('=')[1]
+if not (root / 'no-report').exists():
+    pathlib.Path(report).write_text(json.dumps({'testResults': suites}))
+sys.exit(1 if (root / 'log').read_text() or any(suite['status'] == 'failed' for suite in suites) else 0)
+"""
+
+
+class SecondRunTests(unittest.TestCase):
+    def run_files(self, failures, log="", report=True):
+        """Run the files a and b in one lane beside a lane that takes 1 s. Return the code, the runs, the evidence
+        fields, and the output."""
+        module, root = runner_module(), Path(tempfile.mkdtemp(prefix="storyos-second-run-")).resolve()
+        (root / "scripts").mkdir()
+        (root / "scripts/fake.py").write_text(FAKE_BROWSER_VITEST)
+        (root / "scripts/browser-vitest.sh").write_text('exec python3 "$(dirname "$0")/fake.py" "$@"\n')
+        (root / "failures.json").write_text(json.dumps({f"test/{name}.test.ts": count
+                                                        for name, count in failures.items()}))
+        (root / "log").write_text(log)
+        if not report:
+            (root / "no-report").touch()
+        lanes = [module.vitest_lane(root, "browser", "browser-source", ["test/a.test.ts", "test/b.test.ts"]),
+                 module.Lane("other", ["sh", "-c", f"sleep 1; echo other >> {root}/runs"])]
+        code, output, _ = run_lanes(module, lanes, root)
+        evidence = root / module.EVIDENCE_FILE
+        return (code, (root / "runs").read_text().splitlines(), evidence.read_text() if evidence.exists() else "", output)
+
+    def test_only_the_failed_files_run_again_alone_after_the_other_lanes(self):
+        both = "test/a.test.ts test/b.test.ts"
+        cases = {
+            "no failure": ({}, 0, [both, "other"], ""),
+            "one failure": ({"b": 1}, 0, [both, "other", "test/b.test.ts"], " second-run=test/b.test.ts"),
+            "each file fails one time": ({"a": 1, "b": 1}, 0, [both, "other", "test/a.test.ts", "test/b.test.ts"],
+                                         " second-run=test/a.test.ts second-run=test/b.test.ts"),
+            "a file fails two times": ({"b": 2}, 1, [both, "other", "test/b.test.ts"], " second-run=test/b.test.ts"),
+        }
+        for name, (failures, *expected) in cases.items():
+            with self.subTest(name):
+                *actual, output = self.run_files(failures)
+                self.assertEqual(actual, expected, output)
+
+    def test_a_failure_that_is_not_one_of_a_test_file_has_no_second_run(self):
+        error = "      Errors  1 error\n"
+        cases = {
+            "an error outside a test that names no file": ({"log": error}, 1, ""),
+            "an error outside a test that names its file": (
+                {"log": f'This error originated in "test/a.test.ts" test file.\n{error}'}, 1, " second-run=test/a.test.ts"),
+            "a run with no report": ({"report": False, "failures": {"a": 1}}, 1, ""),
+        }
+        for name, (options, *expected) in cases.items():
+            with self.subTest(name):
+                code, _, evidence, output = self.run_files(**{"failures": {}, **options})
+                self.assertEqual([code, evidence], expected, output)
+
+    def test_the_failed_tests_of_a_rust_log(self):
+        failed = ("test a::b ... FAILED\n\nfailures:\n\n---- a::b stdout ----\n    left\n\nfailures:\n    a::b\n\n"
+                  "test result: FAILED. 1 passed; 1 failed;\n")
+        to_rerun = "error: test failed, to rerun pass `-p x --lib`\n"
+        cases = {"a shard": (failed, ["a::b"]), "cargo": (failed + to_rerun, ["a::b"]),
+                 "a second binary that ended with no result": (failed + to_rerun * 2, []),
+                 "a compile error": ("error[E0308]: mismatched types\n", [])}
+        for name, (log, expected) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(runner_module().cargo_failures(log), expected)
+
+    def test_a_selected_phase_file_gets_the_files_that_it_needs(self):
+        spec = importlib.util.spec_from_file_location("check_phases", ROOT / "scripts/check-phases.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        names = {name: f"apps/web/test/{name}.test.ts" for name in "abcd"}
+        phases = [{"name": "one", "files": [names["a"], names["b"], names["c"]],
+                   "after": {names["a"]: [], names["b"]: [names["a"]], names["c"]: [names["b"]]}},
+                  {"name": "two", "files": [names["d"]], "after": {names["d"]: []}}]
+        self.assertEqual([(phase["name"], phase["files"]) for phase in module.only(phases, ["test/b.test.ts"])],
+                         [("one", [names["a"], names["b"]])])
+        with self.assertRaisesRegex(ValueError, "not a file of a shared phase: apps/web/test/e.test.ts"):
+            module.only(phases, ["test/e.test.ts"])
+
+    def test_the_evidence_line_has_the_fields_of_the_run_and_not_those_of_an_earlier_run(self):
+        root = Path(tempfile.mkdtemp(prefix="storyos-evidence-"))
+        git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+        (root / ".gitignore").write_text("target/\n")
+        for command in (["init", "-q"], ["add", "."], ["commit", "-qm", "test"]):
+            subprocess.run([*git, *command], cwd=root, check=True)
+        write = "mkdir -p target/check; printf ' area=web:1 second-run=a' > target/check/evidence"
+        for command, code, end in ((write, 0, "result=PASS .*s area=web:1 second-run=a"), ("exit 1", 1, "result=FAIL .*s")):
+            result = subprocess.run(["sh", str(ROOT / "scripts/check-evidence.sh"), "check", "sh", "-c", command],
+                                    cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertRegex(result.stdout, f"^Check Evidence Line: tier=check commit=[0-9a-f]{{40}} tree=[0-9a-f]{{40}} {end}\n$")
 
 
 # The output of Vitest 4.1.11 for a run that connected to no browser session (issue 1728).
@@ -820,9 +935,10 @@ class BrowserVitestTests(unittest.TestCase):
             with self.subTest(runs=len(record) // 2):
                 root, _, env = fake_browser_vitest_root(answers)
                 report = root / "target/check/browser-source.json"
+                # The lane removes the report of an earlier run, so the fake report comes after it.
+                lane = module.vitest_lane(root, "browser-source", "browser-source", [file])
                 report.write_text(json.dumps({"testResults": [{"name": str(root / "apps/web" / file),
                                                                "assertionResults": [{"status": "passed"}]}]}))
-                lane = module.vitest_lane(root, "browser-source", "browser-source", [file])
                 lane.env = env
                 code, text, _ = run_lanes(module, [lane], root)
                 run = (f"run --dir {root}/apps/web exec vitest run --project browser-source {file} "
