@@ -543,16 +543,32 @@ class SecondRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not a file of a shared phase: apps/web/test/e.test.ts"):
             module.only(phases, ["test/e.test.ts"])
 
-    def test_the_evidence_line_has_the_fields_of_the_run_and_not_those_of_an_earlier_run(self):
+    @staticmethod
+    def evidence_repository():
+        """A new repository with one commit. Return its directory and a command that makes a second commit."""
         root = Path(tempfile.mkdtemp(prefix="storyos-evidence-"))
-        git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+        commit = "git -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m test"
         (root / ".gitignore").write_text("target/\n")
-        for command in (["init", "-q"], ["add", "."], ["commit", "-qm", "test"]):
-            subprocess.run([*git, *command], cwd=root, check=True)
+        subprocess.run(["sh", "-ec", f"git init -q; git add .; {commit}"], cwd=root, check=True)
+        return root, commit
+
+    @staticmethod
+    def evidence(root, command):
+        return subprocess.run(["sh", str(ROOT / "scripts/check-evidence.sh"), "check", "sh", "-c", command], cwd=root,
+                              capture_output=True, text=True)
+
+    def test_a_commit_during_the_run_gives_no_evidence_line(self):
+        root, commit = self.evidence_repository()
+        first = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+        result = self.evidence(root, commit)
+        self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+        self.assertIn(f"The commit changed during the run, which started on {first}.", result.stderr)
+
+    def test_the_evidence_line_has_the_fields_of_the_run_and_not_those_of_an_earlier_run(self):
+        root, _ = self.evidence_repository()
         write = "mkdir -p target/check; printf ' area=web:1 second-run=a' > target/check/evidence"
         for command, code, end in ((write, 0, "result=PASS .*s area=web:1 second-run=a"), ("exit 1", 1, "result=FAIL .*s")):
-            result = subprocess.run(["sh", str(ROOT / "scripts/check-evidence.sh"), "check", "sh", "-c", command],
-                                    cwd=root, capture_output=True, text=True)
+            result = self.evidence(root, command)
             self.assertEqual(result.returncode, code, result.stderr)
             self.assertRegex(result.stdout, f"^Check Evidence Line: tier=check commit=[0-9a-f]{{40}} tree=[0-9a-f]{{40}} {end}\n$")
 

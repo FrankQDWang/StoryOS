@@ -16,17 +16,22 @@ if [ "$tier" != check-fast ] && dirty; then
 fi
 dirty_at_start=0
 dirty && dirty_at_start=1
+commit=$(git rev-parse HEAD)
+tree=$(git rev-parse 'HEAD^{tree}')
 started=$(date +%s)
 "$@"
 code=$?
 result=PASS
 [ "$code" -eq 0 ] || result=FAIL
-tree=$(git rev-parse HEAD^{tree})
+if [ "$(git rev-parse HEAD)" != "$commit" ]; then
+  echo "The commit changed during the run, which started on $commit. The run has no Check Evidence Line. Run it again." >&2
+  exit 1
+fi
 if [ "$dirty_at_start" -eq 1 ] || dirty; then
   tree=DIRTY
   echo "The working tree has changes. This line is not evidence for a pull request."
 fi
 printf 'Check Evidence Line: tier=%s commit=%s tree=%s result=%s time=%s duration=%ss%s\n' \
-  "$tier" "$(git rev-parse HEAD)" "$tree" "$result" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(($(date +%s) - started))" \
+  "$tier" "$commit" "$tree" "$result" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(($(date +%s) - started))" \
   "$(cat "$evidence" 2>/dev/null)"
 exit "$code"
