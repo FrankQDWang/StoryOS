@@ -25,7 +25,7 @@ A Reversal Proposal of a replaced Run stays open with its reservation: it is a d
 The admission is no Author Action, so Author Undo of an earlier action of the author can come after it. The rule is that no open change of a replaced answer comes back, and it reads the Runs, not the closure of the head:
 
 - An Undo of an Accept of an Operation of a Proposal whose source Run is replaced takes the text back and places no Proposal, also when each Operation was accepted and the admission did not close the Proposal. The Core function `undo_acceptance_link` decides the link from the facts: the source Run replaced, the head current, a Block reserved. The author gets the outcome `compensated` with no Proposal, the present form of an Undo whose Blocks another Proposal reserves. When the Undo needs a Reversal Proposal, it places it as before.
-- An Undo of a candidate edit of the author appends a Revision that keeps the closure of the head and its `superseding_run_id`, as it keeps a withdrawn head withdrawn (ADR 0069).
+- An Undo of a candidate edit of the author appends a Revision that keeps the closure of the head and its `superseding_run_id`.
 - An Undo of a Withdrawal of the author reads only a withdrawn head. A Proposal that the author withdrew before the admission is not in the set: its Blocks stay reserved, and its Undo opens it as before.
 - An Undo of a Reject takes the Reject back and opens no Operation of a Proposal whose source Run is replaced ([ADR 0157](0157-take-a-rejection-back-in-a-new-proposal-revision.md)).
 
@@ -37,7 +37,7 @@ The admission is no Author Action, so Author Undo of an earlier action of the au
 | `joinable_blocks`, `selection_references`, `create_agent_run_context`, `admitted_proposal_target`, `open_block_proposal`, the unique index of one unresolved Operation for each Block | Read only unresolved Operations, so the Block is free. |
 | `agent_run_current_candidate`, `candidate_revision_target`, `author_edit_proposal` (closure `open`) | Do not give it, so no Run revises it and the author does not edit it. |
 | Accept, Reject | Refuse it with `not_eligible`: the closure is not open. |
-| Withdraw (author and current producer) | No effect `terminal_supersession`. |
+| Withdraw | No effect `terminal_supersession`. |
 | `get_proposal`, `prose_change_location_read` | Give the closure `superseded`, so the Run read and the Conversation read show a terminal location. |
 | `command_replay`, `proposal_decision` (preserved closure) | Already accept `superseded`. Only a successful Reject writes a preserved closure. |
 | `validation_history` | Reads the Validation Receipt of the time of an Acceptance, which the closure does not write. |

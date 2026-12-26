@@ -140,20 +140,19 @@ pub struct StructureApplied<A> {
     pub authority: StructureAuthorityEvidence,
 }
 
-/// The authority records of one applied command, or their absence before the Authority History Floor.
+/// The authority records of one applied command.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AuthorityEvidence<T> {
     Settled(T),
-    /// The transition precedes the Authority History Floor and has no Author Action.
-    BeforeAuthorityHistoryFloor,
+    /// A replay found no complete authority records.
+    Absent,
 }
 
 impl<T> AuthorityEvidence<T> {
-    /// The settled authority, or `None` before the Authority History Floor.
     pub fn into_settled(self) -> Option<T> {
         match self {
             Self::Settled(authority) => Some(authority),
-            Self::BeforeAuthorityHistoryFloor => None,
+            Self::Absent => None,
         }
     }
 }

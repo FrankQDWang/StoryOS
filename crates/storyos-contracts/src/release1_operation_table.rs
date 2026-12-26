@@ -37,8 +37,6 @@ mod proposal_rows;
 mod query_rows;
 #[path = "release1_operation_rows_research_artifact.rs"]
 mod research_artifact_rows;
-#[path = "release1_operation_rows_research_source.rs"]
-mod research_source_rows;
 #[path = "release1_operation_rows_run_control.rs"]
 mod run_control_rows;
 #[path = "release1_operation_rows_run_watch.rs"]
@@ -391,8 +389,6 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &run_control_rows::PAUSE_AGENT_RUN_ROW,
     &run_control_rows::CANCEL_AGENT_RUN_ROW,
     &skill_rows::LIST_SKILLS_ROW,
-    &research_source_rows::LIST_RESEARCH_SOURCES_ROW,
-    &research_source_rows::GET_RESEARCH_SOURCE_ROW,
     &research_artifact_rows::GET_RESEARCH_ARTIFACT_ROW,
     &export_rows::EXPORT_PROJECT_ARCHIVE_ROW,
     &export_rows::EXPORT_HUMAN_READABLE_MANUSCRIPT_ROW,

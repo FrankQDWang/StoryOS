@@ -4,7 +4,6 @@ import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import type { SkillCatalogEntry } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
@@ -47,8 +46,6 @@ async function openPanel({ width = 390, height = 640, labels = [] as string[], s
       status: "completed", results: [{ kind: "answer", decision_id: "018f0000-0000-7001-8000-000000023415",
         text: ANSWER }], decision: { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000023415",
         selected: true, text: ANSWER, continuation: { kind: "absent" } } }),
-    [`GET ${PREFIX}/agent-runs/${RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope,
-      run_id: RUN, snapshots: [], gaps: [], unknown_calls: [] }),
   };
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {

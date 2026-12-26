@@ -107,12 +107,6 @@ pub(crate) async fn apply(
                  VALUES ($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,0,$5::text::uuid)",
                 &[&owner,&project,&generation_id,&target.proposal_id,&claim.run_id],
             ).await.map_err(database_error)?;
-            client.execute(
-                "INSERT INTO storyos.proposal_generation_heads (owner_user_id,project_id,proposal_id,generation_id)
-                 VALUES ($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid)
-                 ON CONFLICT (owner_user_id,project_id,proposal_id) DO UPDATE SET generation_id=EXCLUDED.generation_id",
-                &[&owner,&project,&target.proposal_id,&generation_id],
-            ).await.map_err(database_error)?;
             let (revision_id, validation_id) = super::stream_proposal_generation::persist_batch(
                 client,
                 claim,

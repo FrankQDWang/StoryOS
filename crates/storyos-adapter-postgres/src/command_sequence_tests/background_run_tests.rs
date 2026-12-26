@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use storyos_application::{
     AgentRunControlRefusal, AgentRunReadSelection, AgentRunReadStore, CancelAgentRunInput,
     ConversationSelection, PauseAgentRunInput, ProjectConversationReader, ProjectScope,
-    RefusableCommandError, ResearchSourceReadStore, SteerAgentRunInput,
+    RefusableCommandError, SteerAgentRunInput,
 };
 use storyos_core::{ACTIVE_COMPACTION_REQUEST_PREFIX, DeploymentDestination};
 
@@ -336,12 +336,6 @@ async fn a_background_run_is_not_a_run_that_the_author_can_see_or_control() {
         .await
         .unwrap()
         .is_some();
-    let sources = [&background, author].map(|run_id| store.list_research_sources(&scope, run_id));
-    let [background_sources, author_sources] = sources;
-    let sources = (
-        background_sources.await.unwrap().is_some(),
-        author_sources.await.unwrap().is_some(),
-    );
     let list = store.read_project_conversations(&scope, 50).await.unwrap();
     let listed: Vec<String> = list
         .unwrap()
@@ -375,7 +369,6 @@ async fn a_background_run_is_not_a_run_that_the_author_can_see_or_control() {
             activity_and_receipts(&admin, &background).await,
             background_reads,
             author_read,
-            sources,
             listed,
             conversation_runs,
             other_read,
@@ -387,7 +380,6 @@ async fn a_background_run_is_not_a_run_that_the_author_can_see_or_control() {
             [0, 0],
             vec![false, false],
             true,
-            (false, true),
             vec![conversation_id.clone()],
             vec![author.clone()],
             false,

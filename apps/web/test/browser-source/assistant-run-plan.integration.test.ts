@@ -2,7 +2,6 @@ import { act, createElement } from "react";
 import { afterEach, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -68,9 +67,6 @@ async function renderPanel(run: string, reads: readonly object[]) {
   const routes = new Map<string, () => Promise<Response>>([
     [`GET ${project}/assistance`, async () => jsonResponse({ ...assistanceFixture, project_scope: scope })],
     [`GET ${project}/skills`, async () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] })],
-    // A completed Run reads its research sources. This Run has none.
-    [`GET ${project}/agent-runs/${run}/research-sources`, async () => jsonResponse({ ...sourcesFixture,
-      project_scope: scope, run_id: run, snapshots: [], gaps: [], unknown_calls: [] })],
     [`GET ${project}/agent-runs/${run}`, async () => jsonResponse({ ...reads[0], run_id: run })],
   ]);
   const fetchImpl: typeof fetch = async (input, init) => {

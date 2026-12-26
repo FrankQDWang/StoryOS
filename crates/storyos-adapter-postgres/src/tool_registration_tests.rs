@@ -19,7 +19,7 @@ const SUCCESSOR: ToolRegistration = ToolRegistration {
     ..EXA_TOOL_REGISTRATION
 };
 
-/// Inserts the revision and its tools in one transaction, as the binding of a research offer does.
+/// Inserts the revision in one transaction, as the binding of a research offer does.
 async fn insert(store: &PostgresProjectReader, registration: &ToolRegistration) {
     let client = store.connect().await.unwrap();
     client.batch_execute("BEGIN").await.unwrap();
@@ -69,17 +69,6 @@ async fn drift_quarantines_one_revision_once_and_a_new_revision_carries_no_autho
     let (store, admin) = stores().await;
     insert(&store, &PINNED).await;
     insert(&store, &PINNED).await;
-    let tools: Vec<(String, String)> = admin
-        .query(
-            "SELECT tool_name, input_schema_digest FROM storyos.tool_registration_tools
-              WHERE tool_registration_revision = $1::text::uuid ORDER BY tool_name",
-            &[&PINNED.revision],
-        )
-        .await
-        .unwrap()
-        .iter()
-        .map(|row| (row.get(0), row.get(1)))
-        .collect();
     let drift = [ContractDifference::ToolRemoved {
         tool: "web_fetch_exa".to_owned(),
     }];
@@ -100,23 +89,6 @@ async fn drift_quarantines_one_revision_once_and_a_new_revision_carries_no_autho
     )
     .await;
 
-    assert_eq!(
-        tools,
-        [
-            (
-                "web_fetch_exa".to_owned(),
-                EXA_TOOL_REGISTRATION.tools[1]
-                    .input_schema_digest
-                    .to_owned()
-            ),
-            (
-                "web_search_exa".to_owned(),
-                EXA_TOOL_REGISTRATION.tools[0]
-                    .input_schema_digest
-                    .to_owned()
-            ),
-        ]
-    );
     // The first drift quarantines the revision. A later drift does not change it.
     assert_eq!((first, second), (1, 0));
     assert_eq!(
@@ -143,19 +115,14 @@ async fn drift_quarantines_one_revision_once_and_a_new_revision_carries_no_autho
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_runtime_role_never_reactivates_edits_or_extends_a_registration_revision() {
+async fn the_runtime_role_never_reactivates_or_edits_a_registration_revision() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, _admin) = stores().await;
     const REVISION: ToolRegistration = ToolRegistration {
         revision: "018f0000-0000-7001-8000-0000000e0f04",
         ..EXA_TOOL_REGISTRATION
     };
-    const ACTIVE: ToolRegistration = ToolRegistration {
-        revision: "018f0000-0000-7001-8000-0000000e0f05",
-        ..EXA_TOOL_REGISTRATION
-    };
     insert(&store, &REVISION).await;
-    insert(&store, &ACTIVE).await;
     let drift = [ContractDifference::ProtocolRevision {
         pinned: "2025-11-25".to_owned(),
         observed: "2026-06-18".to_owned(),
@@ -181,21 +148,6 @@ async fn the_runtime_role_never_reactivates_edits_or_extends_a_registration_revi
         .await
         .map_err(|error| crate::sql_state(&error));
 
-    let appended_tool = client
-        .execute(
-            "INSERT INTO storyos.tool_registration_tools
-               (tool_registration_revision, tool_name, tool_spec_revision, input_schema_digest,
-                input_contract_digest, provenance_digest)
-             SELECT tool_registration_revision, 'agent_run', tool_spec_revision,
-                    input_schema_digest, input_contract_digest, provenance_digest
-               FROM storyos.tool_registration_tools
-              WHERE tool_registration_revision = $1::text::uuid AND tool_name = 'web_fetch_exa'",
-            &[&ACTIVE.revision],
-        )
-        .await
-        .map_err(|error| crate::sql_state(&error));
-
-    assert_eq!(appended_tool, Err(Some("42501".to_owned())));
     assert_eq!(reactivated, 0);
     assert_eq!(identity_edit, Err(Some("42501".to_owned())));
     assert_eq!(

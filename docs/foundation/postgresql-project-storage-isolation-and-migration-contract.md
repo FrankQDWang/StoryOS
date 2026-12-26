@@ -65,47 +65,10 @@ creates compatibility.
 
 ### 0.1 Durable Author Command `outcome_unknown`
 
-The active format stores Author Command Admission `outcome_unknown` evidence
-in `author_command_admission_outcome_unknown_observations`. The table is an
-append-only part of `operational-admission-editor`. Each row repeats exact User
-and Project Scope and has one Scope-bound `observation_id`. A one-based
-`observation_sequence` orders rows within one Admission and has the closed
-range `1..=18446744073709551615`.
-
-No product path appends to this table. The `getApplyAuthorEditOutcome` Query
-reports `outcome_unknown` for a `pending` Admission that it cannot yet settle,
-and no row records that report. The table and the database rules below stay
-until a separate decision removes them with a migration.
-
-The append input contains only Project Scope, `author_command_admission_id`,
-`observation_id`, `last_provable_boundary`, and `reason`. PostgreSQL reads the
-exact Admission and copies its `command_id`, `command_kind`, idempotency key,
-and canonical command digest. The caller cannot supply those stored bindings.
-The closed Release 1 values are:
-
-```text
-last_provable_boundary = admission_committed
-reason = acknowledgement_missing
-reconciliation_required = true
-observed_at = PostgreSQL clock time
-```
-
-The diagnostic reason does not prove or deny a Core effect. Browser, network,
-process, cache, store availability, timeout, and a missing response are not
-settlement or authority oracles.
-
-The append locks the same scoped `command_idempotency` row that terminal
-Receipt settlement updates. A new row requires `outcome_kind = in_progress`
-and no terminal Admission settlement. The database allocates the next sequence
-while it holds that lock. If settlement wins, a new observation fails. If the
-observation wins, it commits before the later settlement. Sequence exhaustion
-fails atomically.
-
-An exact retry uses the same Scope-bound observation identity and complete
-value. It returns the original row and database time without another insert or
-sequence allocation, including after terminal settlement. A changed value or
-a new observation after settlement fails closed. Old observations stay
-immutable and inspectable after settlement.
+The `getApplyAuthorEditOutcome` Query reports `outcome_unknown` for a `pending`
+Admission that it cannot yet settle. No row records that report
+([ADR 0161](../adr/0161-delete-each-stored-record-and-each-operation-that-no-code-uses.md)),
+and the report does not change the Admission.
 
 The current lifecycle projection is exact:
 
@@ -114,13 +77,9 @@ no terminal settlement               -> pending
 ReceiptSettled terminal exists       -> ReceiptSettled
 ```
 
-No product path writes an observation row, so an observation never changes
-this projection. Terminal settlement has precedence over an existing row,
-which remains historical evidence only. The table has forced Project Scope RLS. The runtime
-role has only `SELECT` and `INSERT`. It has no `UPDATE` or `DELETE` grant.
-Appending or reading a row cannot update idempotency, consume a challenge,
-invoke Core, create a Receipt or settlement, create Activity or authority,
-grant retry permission, or report success or rejection.
+The report does not prove or deny a Core effect. Browser, network,
+process, cache, store availability, timeout, and a missing response are not
+settlement or authority oracles.
 
 ### 0.2 Named `getApplyAuthorEditOutcome` outcome relation
 
@@ -131,8 +90,7 @@ The persistence catalog records one named outcome relation for
 Receipt-first exact replay and validates applied-only Activity. The closed
 public result is `Committed | Rejected | RequiresReconfirmation | StillUnknown`.
 
-This relation does not consume the nonce, create a new Admission, or read the
-durable `outcome_unknown` table. When it observes one clean open Admission, it
+This relation does not consume the nonce or create a new Admission. When it observes one clean open Admission, it
 may complete the already-admitted `direct_editor_action` or append terminal
 `RequiresReconfirmation`. The public Query remains the protocol owner's
 settlement observation. Storage adds no public route, DTO, Problem, Event, or

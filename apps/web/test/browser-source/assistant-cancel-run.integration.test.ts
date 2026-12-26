@@ -6,7 +6,6 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -46,8 +45,6 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
     const request = `${init?.method ?? "GET"} ${path}`;
     if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (request === `GET ${PREFIX}/agent-runs/${RUN}/research-sources`) return jsonResponse({ ...sourcesFixture,
-      project_scope: scope, run_id: RUN, snapshots: [], gaps: [], unknown_calls: [] });
     if (request === `POST ${PREFIX}/anti-forgery-challenges`) {
       challenges.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return jsonResponse(challengeFixture);

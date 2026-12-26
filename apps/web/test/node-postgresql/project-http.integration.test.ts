@@ -881,17 +881,7 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       baseUrl, projectId: PROJECT_A, idempotencyKey: unknownKey,
       antiForgery: unknownChallenge.nonce, fetchImpl: browserFetch(baseUrl, "session-a"),
     };
-    const unknownObservationCount = () => queryPostgres(`SELECT count(*)
-      FROM storyos.author_command_admission_outcome_unknown_observations
-      WHERE owner_user_id = '${USER_A}'::uuid AND project_id = '${PROJECT_A}'::uuid
-        AND author_command_admission_id = '${unknownAdmission}'::uuid`);
-    assert.equal(await unknownObservationCount(), "0");
-    await queryPostgres(`INSERT INTO storyos.author_command_admission_outcome_unknown_observations
-      (owner_user_id, project_id, observation_id, author_command_admission_id, last_provable_boundary, reason)
-      VALUES ('${USER_A}'::uuid, '${PROJECT_A}'::uuid, '018f0000-0000-7001-8000-000000000067'::uuid, '${unknownAdmission}'::uuid,
-       'admission_committed', 'acknowledgement_missing')`);
-    assert.equal(await unknownObservationCount(), "1");
-    const authorityBeforeObservation = await projectAuthoritySnapshot();
+    const authorityBeforeRead = await projectAuthoritySnapshot();
     const unknownBefore = await getApplyAuthorEditOutcome(unknownOptions);
     assert.deepEqual(unknownBefore.outcome, {
       outcome_kind: "requires_reconfirmation",
@@ -899,10 +889,9 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       author_command_admission_id: unknownAdmission,
       reconfirmation_reason: "direct_edit_intent_unrecoverable",
     });
-    assert.equal(await unknownObservationCount(), "1");
     const unknownAfter = await getApplyAuthorEditOutcome(unknownOptions);
     assert.deepEqual(unknownAfter.outcome, unknownBefore.outcome);
-    assert.deepEqual(await projectAuthoritySnapshot(), authorityBeforeObservation);
+    assert.deepEqual(await projectAuthoritySnapshot(), authorityBeforeRead);
 
     // The other Editor Session names the current Revision, and its Author Edit applies.
     const otherSession = sessions[1];

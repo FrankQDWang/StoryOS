@@ -131,7 +131,7 @@ use readable_export::{
 };
 use reject_proposal_operations::reject_proposal_operations;
 use request_origin::{RequestOriginPolicy, TupleOrigin, request_origin};
-use research_source::{get_research_artifact, get_research_source, list_research_sources};
+use research_source::get_research_artifact;
 use run_watch::watch_agent_run;
 use set_current_chapter::set_current_chapter;
 use snapshot::{activity_stream, get_snapshot, snapshot_method_not_allowed};
@@ -449,20 +449,6 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
             routing::on(
                 method_filter(contracts::GET_PROJECT_CONVERSATION_METHOD),
                 get_project_conversation,
-            ),
-        )
-        .route(
-            contracts::LIST_RESEARCH_SOURCES_PATH,
-            routing::on(
-                method_filter(contracts::LIST_RESEARCH_SOURCES_METHOD),
-                list_research_sources,
-            ),
-        )
-        .route(
-            contracts::GET_RESEARCH_SOURCE_PATH,
-            routing::on(
-                method_filter(contracts::GET_RESEARCH_SOURCE_METHOD),
-                get_research_source,
             ),
         )
         .route(

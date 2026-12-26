@@ -69,11 +69,6 @@ it.each([
         decision: { kind: "absent" }, original_result_retrieval: { kind: "absent" },
         unknown_create_successor: { kind: "absent" }, ...run });
     }
-    // The panel reads the research sources of a settled Run. These tests are not about them.
-    if (name === `GET ${P}/agent-runs/${RUN}/research-sources`) {
-      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not available." },
-        404);
-    }
     unexpected.push(name);
     throw new Error(`Unexpected request ${name}`);
   };

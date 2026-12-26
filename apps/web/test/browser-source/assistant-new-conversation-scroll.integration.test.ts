@@ -7,7 +7,6 @@ import conversationFixture from "../../../../generated/golden-wire/storyos-publi
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import type { CreateAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
@@ -113,8 +112,6 @@ async function openPanel({ stored, earlier = [], runs = [], held = [], saving: s
           unknown_create_successor: { kind: "absent" } })) });
     for (const run of known) {
       if (route === `GET /agent-runs/${run.runId}`) return jsonResponse(runRead(run));
-      if (route === `GET /agent-runs/${run.runId}/research-sources`) return jsonResponse({ ...sourcesFixture,
-        project_scope: scope, run_id: run.runId, snapshots: [], gaps: [], unknown_calls: [] });
     }
     if (route === "POST /agent-runs" && creates.length === 0) {
       const request = JSON.parse(String(init?.body)) as CreateAgentRunRequest;

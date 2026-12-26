@@ -35,7 +35,6 @@ const LIST = `GET ${P}/chapters/${CHAPTER}/open-proposals`;
 const LIST_B = `GET ${P}/chapters/${CHAPTER_B}/open-proposals`;
 const RUN_READ = `GET ${P}/agent-runs/${RUN}`;
 const WATCH = `${RUN_READ}/watch`;
-const SOURCES = `${RUN_READ}/research-sources`;
 const SESSION_CREATE = `POST ${P}/editor-sessions`;
 const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const SWITCH = `PUT ${P}/current-chapter`;
@@ -254,8 +253,8 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
     if (name === `GET ${P}/activity`) return emptyActivityStream();
     if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    // The tests are not about these reads.
-    if (name === `GET ${P}/manuscript/statistics` || name === SOURCES) {
+    // The tests are not about this read.
+    if (name === `GET ${P}/manuscript/statistics`) {
       return problem(404, "resource_unavailable");
     }
     const listed = Object.keys(TEXTS).find((chapter) => name === `GET ${P}/chapters/${chapter}/open-proposals`);
@@ -296,7 +295,6 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
         decision: { kind: "advisory", decision_id: id("093"), selected: true, text: "No change.",
           continuation: { kind: "absent" } } });
     }
-    if (name === `GET ${P}/agent-runs/${VERSION}/research-sources`) return problem(404, "resource_unavailable");
     // The save of the input of the test stays in flight.
     if (name === `POST ${P}/manuscript/author-edits` && server.version !== undefined) return new Promise(() => {});
     if (name === RUN_READ && server.run !== undefined) return jsonResponse(currentRun());

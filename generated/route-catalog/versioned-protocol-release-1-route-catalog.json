@@ -19,8 +19,7 @@
       "one positive golden fixture",
       "one OpenAPI operation",
       "one TypeScript generated operation",
-      "request/response JSON Schema IDs",
-      "conditional cause profiles when the operation has multiple legal causes"
+      "request/response JSON Schema IDs"
     ],
     "every_public_event_has": [
       "one Event schema ID",
@@ -43,7 +42,7 @@
       "method+path",
       "OpenAPI operation ID",
       "TypeScript operation name",
-      "all request/response/cause JSON Schema IDs",
+      "all request/response JSON Schema IDs",
       "all operation and Event fixture IDs",
       "Event schema ID",
       "event_kind",
@@ -2167,124 +2166,22 @@
       "wire_owner": "protocol"
     },
     {
-      "action_class": "conditional_by_cause",
+      "action_class": "explicit_editor_command",
       "activity": {
         "no_effect": [],
         "pre_admission": "none",
         "success": [],
         "visibility": "only after the durable transition or async settlement named by the operation"
       },
-      "admission": "conditional_by_cause",
-      "cause_discriminator": {
-        "field": "cause",
-        "semantic_owner": "core",
-        "values": [
-          "author",
-          "current_producer"
-        ]
-      },
-      "cause_profiles": {
-        "author": {
-          "action_class": "explicit_editor_command",
-          "admission": "author_command",
-          "cause_binding": "protected_author_command_admission",
-          "editor": {
-            "session": "required"
-          },
-          "error_profile": "editor_command",
-          "idempotency": "header_and_admission_record",
-          "recovery": {
-            "requires_reconfirmation": "allowed",
-            "rule": "Only the protected author cause may use the Author Command Admission recovery path."
-          },
-          "request_schema": "storyos.command.withdraw-proposal.author-cause.request.v1",
-          "request_schema_source": "protocol",
-          "response_schema": "storyos.command.withdraw-proposal.author-cause.response.v1",
-          "response_schema_source": "protocol",
-          "semantic_cause": "AuthorCommandAdmission { action_class: explicit_editor_command }",
-          "semantic_payload": "withdrawal_reason: AuthorWithdrew",
-          "settlement": {
-            "acknowledgements": [
-              "committed",
-              "requires_reconfirmation"
-            ],
-            "http_statuses": [
-              200,
-              400,
-              401,
-              403,
-              404,
-              405,
-              409,
-              412,
-              413,
-              415,
-              422,
-              428,
-              429,
-              503
-            ],
-            "mode": "sync",
-            "operation_ref": null,
-            "settlement_query": null
-          }
-        },
-        "current_producer": {
-          "action_class": "producer_cause",
-          "admission": "none",
-          "cause_binding": "exact_proposal_producer",
-          "editor": {
-            "session": "not-applicable"
-          },
-          "error_profile": "editor_command",
-          "idempotency": "header_and_producer_cause_record",
-          "producer_types": [
-            "AgentRunDecision"
-          ],
-          "recovery": {
-            "requires_reconfirmation": "forbidden",
-            "rule": "The request binds the exact producer of the Proposal, its source AgentRun and Decision, and never fabricates an Editor Session, writer generation, or AuthorCommandAdmission."
-          },
-          "request_schema": "storyos.command.withdraw-proposal.current-producer-cause.request.v1",
-          "request_schema_source": "protocol",
-          "response_schema": "storyos.command.withdraw-proposal.current-producer-cause.response.v1",
-          "response_schema_source": "protocol",
-          "semantic_cause": "Exact producer of the Proposal: its source AgentRun and Decision",
-          "semantic_payload": "withdrawal_reason: CurrentProducerWithdrew",
-          "settlement": {
-            "acknowledgements": [
-              "committed"
-            ],
-            "http_statuses": [
-              200,
-              400,
-              401,
-              403,
-              404,
-              405,
-              409,
-              412,
-              413,
-              415,
-              422,
-              428,
-              429,
-              503
-            ],
-            "mode": "sync",
-            "operation_ref": null,
-            "settlement_query": null
-          }
-        }
-      },
+      "admission": "author_command",
       "editor": {
-        "session": "conditional_by_cause"
+        "session": "required"
       },
       "error_profile": "editor_command",
       "fixtures": {
         "positive": "storyos.golden.withdrawProposal.positive.v1"
       },
-      "idempotency": "conditional_by_cause",
+      "idempotency": "header_and_admission_record",
       "kind": "command",
       "method": "POST",
       "operation_id": "withdrawProposal",
@@ -2293,7 +2190,7 @@
         "proposal_scope_join",
         "current_open_proposal_revision",
         "expected_target_revisions",
-        "author_or_exact_current_producer_cause"
+        "explicit_editor_control"
       ],
       "schemas": {
         "request": "storyos.command.withdraw-proposal.request.v1",
@@ -2305,7 +2202,8 @@
       "semantic_owner": "core",
       "settlement": {
         "acknowledgements": [
-          "conditional_by_cause"
+          "committed",
+          "requires_reconfirmation"
         ],
         "http_statuses": [
           200,
@@ -2323,7 +2221,7 @@
           429,
           503
         ],
-        "mode": "conditional_by_cause",
+        "mode": "sync",
         "operation_ref": null,
         "settlement_query": null
       },
@@ -2993,118 +2891,6 @@
         "settlement_query": null
       },
       "shape": "skill:list",
-      "wire_owner": "protocol"
-    },
-    {
-      "action_class": "none",
-      "activity": {
-        "no_effect": [],
-        "pre_admission": "none",
-        "success": [],
-        "visibility": "only after the durable transition or async settlement named by the operation"
-      },
-      "admission": "query",
-      "editor": {
-        "session": "optional"
-      },
-      "error_profile": "query_canonical",
-      "fixtures": {
-        "positive": "storyos.golden.listResearchSources.positive.v1"
-      },
-      "idempotency": "none",
-      "kind": "query",
-      "method": "GET",
-      "operation_id": "listResearchSources",
-      "path": "/api/v1/projects/{project_id}/agent-runs/{run_id}/research-sources",
-      "preconditions": [
-        "server_derived_project_scope",
-        "run_scope_join"
-      ],
-      "schemas": {
-        "request": "storyos.query.research-sources.request.v1",
-        "request_source": "protocol",
-        "response": "storyos.query.research-sources.response.v1",
-        "response_source": "protocol",
-        "semantic_source": "context"
-      },
-      "semantic_owner": "context",
-      "settlement": {
-        "acknowledgements": [],
-        "http_statuses": [
-          200,
-          400,
-          401,
-          403,
-          404,
-          405,
-          409,
-          413,
-          415,
-          422,
-          429,
-          503
-        ],
-        "mode": "read",
-        "operation_ref": null,
-        "settlement_query": null
-      },
-      "shape": "research-source:list",
-      "wire_owner": "protocol"
-    },
-    {
-      "action_class": "none",
-      "activity": {
-        "no_effect": [],
-        "pre_admission": "none",
-        "success": [],
-        "visibility": "only after the durable transition or async settlement named by the operation"
-      },
-      "admission": "query",
-      "editor": {
-        "session": "optional"
-      },
-      "error_profile": "query_canonical",
-      "fixtures": {
-        "positive": "storyos.golden.getResearchSource.positive.v1"
-      },
-      "idempotency": "none",
-      "kind": "query",
-      "method": "GET",
-      "operation_id": "getResearchSource",
-      "path": "/api/v1/projects/{project_id}/research-sources/{source_snapshot_id}",
-      "preconditions": [
-        "server_derived_project_scope",
-        "research_source_scope_join"
-      ],
-      "schemas": {
-        "request": "storyos.query.research-source.request.v1",
-        "request_source": "protocol",
-        "response": "storyos.query.research-source.response.v1",
-        "response_source": "protocol",
-        "semantic_source": "context"
-      },
-      "semantic_owner": "context",
-      "settlement": {
-        "acknowledgements": [],
-        "http_statuses": [
-          200,
-          400,
-          401,
-          403,
-          404,
-          405,
-          409,
-          413,
-          415,
-          422,
-          429,
-          503
-        ],
-        "mode": "read",
-        "operation_ref": null,
-        "settlement_query": null
-      },
-      "shape": "research-source:read",
       "wire_owner": "protocol"
     },
     {

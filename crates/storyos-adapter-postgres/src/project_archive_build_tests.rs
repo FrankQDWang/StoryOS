@@ -49,9 +49,7 @@ async fn each_project_export_table_is_a_live_table() {
     assert_eq!(missing, Vec::<&str>::new());
 
     let listed = |name: &str| PROJECT_EXPORT_TABLES.iter().any(|table| table.name == name);
-    for global in ["tool_registration_revisions", "tool_registration_tools"] {
-        assert!(live.contains(global) && !listed(global));
-    }
+    assert!(live.contains("tool_registration_revisions") && !listed("tool_registration_revisions"));
     // The archive does not hold the Embedding Attempts of the Project (ADR 0095).
     assert!(live.contains("embedding_attempts") && !listed("embedding_attempts"));
     // StoryOS builds the passage vectors again from the Chapters, so the archive does not hold
@@ -275,7 +273,6 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
         "pinned_export_sources",
         "project_activity_events",
         "project_activity_event_payloads",
-        "author_command_admission_outcome_unknown_observations",
         "author_command_admission_reconfirmations",
         "author_command_admission_settlements",
         "domain_receipts",
