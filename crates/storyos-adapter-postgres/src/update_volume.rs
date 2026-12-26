@@ -7,6 +7,7 @@ use storyos_core::{
     UpdateVolume as CoreUpdateVolume, UpdateVolumeApplied, VolumeJoin,
     update_volume as classify_update_volume,
 };
+use tokio_postgres::Row;
 
 use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
@@ -15,8 +16,11 @@ use crate::command_sequence::{
     CurrentChapterChange, LockedProject, ProjectCommand, ReplayEffect, SessionBase, Structural,
     StructureIdentity, StructureWrite, settle_project_command, unavailable,
 };
-use crate::structural_authority_settlement::StructureTransitionSequences;
+use crate::structural_authority_settlement::{
+    StructureTransitionSequences, TreeObject, rename_object,
+};
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
+use crate::volume_storage_order::persist_volume_storage_order;
 
 impl PostgresProjectReader {
     /// Settles one Update Volume (rename and reorder) as a Manuscript Structure Transition.
@@ -29,9 +33,10 @@ impl PostgresProjectReader {
     }
 }
 
-/// The live Volume order that `classify` locks and `apply` reuses.
+/// The live Volume order, locked by `read`.
 pub(crate) struct LiveVolumes {
     ordered_ids: Vec<String>,
+    storage_keys: Vec<i64>,
     current_title: String,
     current_order: u64,
 }
@@ -53,22 +58,17 @@ impl ProjectCommand for UpdateVolumeInput {
     type Applied = UpdateVolumeApplied;
     type Plan = LiveVolumes;
     type Settlement = UpdateVolumeSettlement;
-    type Reads = ();
+    type Reads = Vec<Row>;
+    const IN_ONE_GROUP: bool = true;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
-    async fn classify(
+    async fn read(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        project: &LockedProject,
-        (): (),
-    ) -> Result<Classification<Self>, ProjectCommandError> {
-        let volumes = client
+    ) -> Result<Vec<Row>, ProjectCommandError> {
+        client
             .query(
-                "SELECT manuscript_object_id::text, title
+                "SELECT manuscript_object_id::text, title, tree_order
                    FROM storyos.manuscript_objects AS volume
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                     AND object_kind = 'volume'
@@ -86,7 +86,16 @@ impl ProjectCommand for UpdateVolumeInput {
                 ],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(unavailable)
+    }
+
+    async fn classify(
+        &self,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
+        project: &LockedProject,
+        volumes: Vec<Row>,
+    ) -> Result<Classification<Self>, ProjectCommandError> {
         let ordered_ids = volumes
             .iter()
             .map(|volume| volume.get::<_, String>(0))
@@ -118,6 +127,7 @@ impl ProjectCommand for UpdateVolumeInput {
                     applied,
                     LiveVolumes {
                         ordered_ids,
+                        storage_keys: volumes.iter().map(|volume| volume.get(2)).collect(),
                         current_title,
                         current_order,
                     },
@@ -128,43 +138,22 @@ impl ProjectCommand for UpdateVolumeInput {
 
     async fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &StructureTransitionSequences,
         live: LiveVolumes,
         applied: UpdateVolumeApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let scope = &envelope.project_scope;
-        let renamed = client
-            .execute(
-                "UPDATE storyos.manuscript_objects
-                    SET title = $3
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND manuscript_object_id = $4::text::uuid AND object_kind = 'volume'",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &applied.title,
-                    &self.volume_id.as_ref(),
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        if renamed != 1 {
-            return Err(unavailable("Volume row changed under FOR UPDATE"));
-        }
-        if live.current_order != applied.order {
+        let title = applied.title.clone();
+        let new_order = (live.current_order != applied.order).then(|| {
             let mut ids = live.ordered_ids;
             let moved = ids.remove((live.current_order - 1) as usize);
             ids.insert((applied.order - 1) as usize, moved);
-            crate::volume_storage_order::persist_volume_storage_order(client, scope, &ids)
-                .await
-                .map_err(ProjectCommandError::Unavailable)?;
-        }
-        Ok(CommandWrite {
-            rows: None,
-            profile: StructureWrite {
+            (ids, live.storage_keys)
+        });
+        Ok(CommandWrite::with_rows(
+            StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
                 identity: StructureIdentity::Volume(self.volume_id.as_ref().to_owned()),
                 current_chapter: CurrentChapterChange::Preserve,
@@ -178,8 +167,26 @@ impl ProjectCommand for UpdateVolumeInput {
                 }),
                 effect: applied,
             },
-            after_authority: None,
-        })
+            move |input: &Self, client, envelope| {
+                Box::pin(async move {
+                    let scope = &envelope.project_scope;
+                    let volume_id = input.volume_id.as_ref();
+                    let (renamed, ordered) = tokio::join!(
+                        biased;
+                        rename_object(client, scope, TreeObject::Volume, volume_id, &title),
+                        async {
+                            match &new_order {
+                                Some((ids, keys)) => {
+                                    persist_volume_storage_order(client, scope, ids, keys).await
+                                }
+                                None => Ok(()),
+                            }
+                        },
+                    );
+                    renamed.and(ordered)
+                })
+            },
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<UpdateVolumeApplied, ReplayFault> {

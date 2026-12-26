@@ -18,7 +18,7 @@ use crate::shared_tests::command_sequence_structure::{
 use crate::shared_tests::command_sequence_support::{applied, issued, seed_project, stores};
 use crate::shared_tests::set_current_chapter_authority::open_session;
 use crate::shared_tests::test_leads::block_suffix;
-use crate::statement_cache::waits::counted;
+use crate::statement_cache::waits::counted_groups;
 
 /// One Project whose tree each command changes, with the count of the waits of each command.
 struct Tree<'s> {
@@ -35,7 +35,7 @@ macro_rules! settle {
         let input = $input { expected_tree_revision: $tree.revision, $($field)* };
         let key = block_suffix($tree.base, $tree.revision as u16);
         let call = issued($tree.store, &$tree.scope, key, &$route, input).await;
-        let (settled, count) = counted($tree.store.$method(&call.envelope, &call.input)).await;
+        let (settled, count) = counted_groups($tree.store.$method(&call.envelope, &call.input)).await;
         $tree.revision += 1;
         $tree.waits.push(($name, count));
         applied(&settled.unwrap()).0
@@ -189,17 +189,17 @@ async fn each_kind_of_tree_command_on_a_warm_connection_has_a_fixed_number_of_wa
     assert_eq!(
         waits_of_each_kind(&store, /*base*/ 0x23c0).await,
         [
-            ("create a Volume", 12),
-            ("create the first Chapter", 18),
-            ("create a Chapter at the end", 18),
-            ("create a Chapter in the middle", 20),
-            ("rename a Chapter", 12),
-            ("move a Chapter", 14),
-            ("rename a Volume", 12),
-            ("move a Volume", 14),
-            ("delete a Chapter", 15),
-            ("delete the open Chapter of two Editor Sessions", 19),
-            ("delete a Volume", 13),
+            ("create a Volume", 3),
+            ("create the first Chapter", 3),
+            ("create a Chapter at the end", 3),
+            ("create a Chapter in the middle", 3),
+            ("rename a Chapter", 3),
+            ("move a Chapter", 3),
+            ("rename a Volume", 3),
+            ("move a Volume", 3),
+            ("delete a Chapter", 3),
+            ("delete the open Chapter of two Editor Sessions", 3),
+            ("delete a Volume", 3),
         ]
     );
 }
@@ -227,7 +227,8 @@ async fn a_rejection_on_a_warm_connection_has_a_fixed_number_of_waits() {
                 let input = call.input.clone();
                 let call = issued(&store, scope, key, &REJECT_PROPOSAL_OPERATIONS, input).await;
                 let (settled, waits) =
-                    counted(store.reject_proposal_operations(&call.envelope, &call.input)).await;
+                    counted_groups(store.reject_proposal_operations(&call.envelope, &call.input))
+                        .await;
                 observed.push((selected, settled.unwrap().outcome.receipt_result(), waits));
             }
         }

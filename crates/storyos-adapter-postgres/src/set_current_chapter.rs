@@ -33,9 +33,6 @@ impl PostgresProjectReader {
     }
 }
 
-/// The current Authoritative Revision of the selected Chapter, as the Receipt heads record it.
-pub(crate) struct ChapterHead(String);
-
 impl ProjectCommand for SetCurrentChapterInput {
     const SPEC: CommandSpec = CommandSpec {
         kind: CommandKind::SetCurrentChapter,
@@ -49,7 +46,7 @@ impl ProjectCommand for SetCurrentChapterInput {
     type Error = ProjectCommandError;
     type Profile = ChapterSelection;
     type Applied = String;
-    type Plan = ChapterHead;
+    type Plan = ();
     type Settlement = SetCurrentChapterSettlement;
     type Reads = ();
 
@@ -133,8 +130,7 @@ impl ProjectCommand for SetCurrentChapterInput {
                 ),
             };
         Ok(Classification {
-            outcome: outcome
-                .map_applied(|chapter_id| (chapter_id, ChapterHead(resulting_head.clone()))),
+            outcome: outcome.map_applied(|chapter_id| (chapter_id, ())),
             admission: Admission::ExplicitEditorCommand(EditorAdmission {
                 editor_session_id: self.editor_session_id.as_ref().to_owned(),
                 chapter_object_id,
@@ -156,7 +152,7 @@ impl ProjectCommand for SetCurrentChapterInput {
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         sequences: &CurrentChapterSequences,
-        ChapterHead(chapter_revision_id): ChapterHead,
+        (): (),
         chapter_id: String,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         Ok(CommandWrite {
@@ -169,7 +165,6 @@ impl ProjectCommand for SetCurrentChapterInput {
                 editor_session_id: self.editor_session_id.as_ref().to_owned(),
                 prior_chapter_id: self.expected_current_chapter_id.clone(),
                 chapter_id,
-                chapter_revision_id,
             },
             after_authority: None,
         })

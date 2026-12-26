@@ -44,7 +44,7 @@ async fn a_command_on_a_warm_connection_has_a_fixed_number_of_waits() {
     }
 
     // The change of the Current Chapter, and the Acceptance.
-    assert_eq!(waits, [10, 12]);
+    assert_eq!(waits, [6, 12]);
 }
 
 /// Each write of a group goes before the answers of the group, and the `COMMIT` comes after them.

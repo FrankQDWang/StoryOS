@@ -17,12 +17,14 @@ pub(crate) async fn insert_first_chapter(
 ) -> Result<ChapterId, tokio_postgres::Error> {
     let volume_id = Uuid::now_v7().to_string();
     let chapter_id = Uuid::now_v7().to_string();
+    let revision_id = Uuid::now_v7().to_string();
     crate::create_volume::insert_volume(client, scope, &volume_id, &titles.volume).await?;
     crate::create_chapter::insert_last_chapter(
         client,
         scope,
         &volume_id,
         &chapter_id,
+        &revision_id,
         &titles.chapter,
     )
     .await?;

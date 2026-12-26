@@ -10,6 +10,7 @@ use storyos_core::{
     CreateChapterOpen, CreateChapterPlacement, VolumeJoin,
     create_chapter as classify_create_chapter,
 };
+use tokio_postgres::types::ToSql;
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
@@ -19,8 +20,10 @@ use crate::command_sequence::{
     CurrentChapterChange, LockedProject, ProjectCommand, ReceiptRefs, ReplayEffect, SessionBase,
     Structural, StructureIdentity, StructureWrite, settle_project_command, unavailable,
 };
+use crate::manuscript_block::{insert_only_member, insert_paragraph};
 use crate::structural_authority_settlement::StructureTransitionSequences;
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
+use crate::update_chapter::sibling_order::write_chapter_order;
 
 impl PostgresProjectReader {
     /// Settles one Create Chapter as a Manuscript Structure Transition.
@@ -33,7 +36,7 @@ impl PostgresProjectReader {
     }
 }
 
-/// The live Chapter order of the target Volume, locked by `classify`.
+/// The live Chapter order of the target Volume, locked by `read`.
 pub(crate) struct LiveChapters(Vec<String>);
 
 impl ProjectCommand for CreateChapterInput {
@@ -54,22 +57,23 @@ impl ProjectCommand for CreateChapterInput {
     type Applied = CreateChapterApplied;
     type Plan = LiveChapters;
     type Settlement = CreateChapterSettlement;
-    type Reads = ();
+    type Reads = (VolumeJoin, LiveChapters);
+    const IN_ONE_GROUP: bool = true;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
-    async fn classify(
+    async fn read(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        project: &LockedProject,
-        (): (),
-    ) -> Result<Classification<Self>, ProjectCommandError> {
+    ) -> Result<(VolumeJoin, LiveChapters), ProjectCommandError> {
         let scope = &envelope.project_scope;
-        let volume_join = match client
-            .query_opt(
+        let volume: [&(dyn ToSql + Sync); 3] = [
+            &scope.owner_user_id.as_ref(),
+            &scope.project_id.as_ref(),
+            &self.volume_id,
+        ];
+        let (volume, chapters) = tokio::join!(
+            biased;
+            client.query_opt(
                 "SELECT manuscript_object_id
                    FROM storyos.manuscript_objects AS volume
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
@@ -80,20 +84,9 @@ impl ProjectCommand for CreateChapterInput {
                          AND removal.project_id = volume.project_id
                          AND removal.volume_id = volume.manuscript_object_id
                     )",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &self.volume_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?
-        {
-            Some(_) => VolumeJoin::ExactScope,
-            None => VolumeJoin::Invalid,
-        };
-        let ordered_chapter_ids = client
-            .query(
+                &volume,
+            ),
+            client.query(
                 "SELECT manuscript_object_id::text FROM storyos.manuscript_objects AS chapter
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                     AND object_kind = 'chapter' AND parent_volume_id = $3::text::uuid
@@ -104,17 +97,25 @@ impl ProjectCommand for CreateChapterInput {
                          AND removal.chapter_id = chapter.manuscript_object_id
                     )
                   ORDER BY tree_order FOR UPDATE",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &self.volume_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?
-            .iter()
-            .map(|row| row.get::<_, String>(0))
-            .collect::<Vec<_>>();
+                &volume,
+            ),
+        );
+        let volume_join = match volume.map_err(unavailable)? {
+            Some(_) => VolumeJoin::ExactScope,
+            None => VolumeJoin::Invalid,
+        };
+        let chapters = chapters.map_err(unavailable)?;
+        let ordered_ids = chapters.iter().map(|chapter| chapter.get(0)).collect();
+        Ok((volume_join, LiveChapters(ordered_ids)))
+    }
+
+    async fn classify(
+        &self,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
+        project: &LockedProject,
+        (volume_join, LiveChapters(ordered_chapter_ids)): (VolumeJoin, LiveChapters),
+    ) -> Result<Classification<Self>, ProjectCommandError> {
         let classified = classify_create_chapter(&CoreCreateChapter {
             volume_join,
             expected_tree_revision: self.expected_tree_revision,
@@ -146,30 +147,20 @@ impl ProjectCommand for CreateChapterInput {
 
     async fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
         _sequences: &StructureTransitionSequences,
         LiveChapters(mut ordered_chapter_ids): LiveChapters,
         applied: CreateChapterApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let scope = &envelope.project_scope;
         let chapter_id = Uuid::now_v7().to_string();
-        let revision_id =
-            insert_last_chapter(client, scope, &self.volume_id, &chapter_id, &self.title)
-                .await
-                .map_err(unavailable)?;
-        if self.placement != CreateChapterPlacement::Append {
+        let revision_id = Uuid::now_v7().to_string();
+        let new_order = (self.placement != CreateChapterPlacement::Append).then(|| {
             ordered_chapter_ids.insert((applied.order - 1) as usize, chapter_id.clone());
-            crate::update_chapter::sibling_order::write_chapter_order(
-                client,
-                scope,
-                &self.volume_id,
-                &ordered_chapter_ids,
-            )
-            .await
-            .map_err(unavailable)?;
-        }
+            ordered_chapter_ids
+        });
+        let inserted = (chapter_id.clone(), revision_id.clone());
         let (current_chapter, resulting_current) = match applied.current {
             CreateChapterCurrent::SelectCreated => (
                 CurrentChapterChange::Select(chapter_id.clone()),
@@ -180,9 +171,8 @@ impl ProjectCommand for CreateChapterInput {
                 project.current_chapter_id.clone(),
             ),
         };
-        Ok(CommandWrite {
-            rows: None,
-            profile: StructureWrite {
+        Ok(CommandWrite::with_rows(
+            StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
                 identity: StructureIdentity::ChapterInitialRevision {
                     chapter_id: chapter_id.clone(),
@@ -204,8 +194,35 @@ impl ProjectCommand for CreateChapterInput {
                     order: CreateChapterPublicOrder::CanonicalSiblingOrder(applied.order),
                 },
             },
-            after_authority: None,
-        })
+            move |input: &Self, client, envelope| {
+                Box::pin(async move {
+                    let scope = &envelope.project_scope;
+                    let volume_id = &input.volume_id;
+                    let (chapter_id, revision_id) = &inserted;
+                    let (inserted, ordered) = tokio::join!(
+                        biased;
+                        insert_last_chapter(
+                            client,
+                            scope,
+                            volume_id,
+                            chapter_id,
+                            revision_id,
+                            &input.title,
+                        ),
+                        async {
+                            match &new_order {
+                                Some(ids) => {
+                                    write_chapter_order(client, scope, volume_id, ids).await
+                                }
+                                None => Ok(()),
+                            }
+                        },
+                    );
+                    inserted.map_err(unavailable)?;
+                    ordered
+                })
+            },
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<ChapterCreated, ReplayFault> {
@@ -235,19 +252,29 @@ impl ProjectCommand for CreateChapterInput {
     }
 }
 
-/// Inserts a Chapter after the last one of its Volume, with its empty first Revision. Gives the id of
-/// that Revision.
+/// Inserts a Chapter after the last one of its Volume, with its empty first Revision `revision_id`.
 pub(crate) async fn insert_last_chapter(
     client: &Client,
     scope: &ProjectScope,
     volume_id: &str,
     chapter_id: &str,
+    revision_id: &str,
     title: &str,
-) -> Result<String, tokio_postgres::Error> {
+) -> Result<(), tokio_postgres::Error> {
     let owner = scope.owner_user_id.as_ref();
     let project_id = scope.project_id.as_ref();
-    client
-        .execute(
+    let payload_id = Uuid::now_v7().to_string();
+    let block_id = Uuid::now_v7().to_string();
+    let empty: &[u8] = &[];
+    let chapter_row: [&(dyn ToSql + Sync); 5] =
+        [&owner, &project_id, &chapter_id, &title, &volume_id];
+    let payload_row: [&(dyn ToSql + Sync); 4] = [&owner, &project_id, &payload_id, &empty];
+    let revision_row: [&(dyn ToSql + Sync); 5] =
+        [&owner, &project_id, &chapter_id, &revision_id, &payload_id];
+    let head_row: [&(dyn ToSql + Sync); 4] = [&owner, &project_id, &chapter_id, &revision_id];
+    let (chapter, payload, revision, head, paragraph, member) = tokio::join!(
+        biased;
+        client.execute(
             "INSERT INTO storyos.manuscript_objects
                (owner_user_id, project_id, manuscript_object_id, object_kind, title, tree_order,
                 parent_volume_id)
@@ -256,45 +283,34 @@ pub(crate) async fn insert_last_chapter(
                FROM storyos.manuscript_objects
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND object_kind = 'chapter' AND parent_volume_id = $5::text::uuid",
-            &[&owner, &project_id, &chapter_id, &title, &volume_id],
-        )
-        .await?;
-    let payload_id = Uuid::now_v7().to_string();
-    let revision_id = Uuid::now_v7().to_string();
-    let empty: &[u8] = &[];
-    client
-        .execute(
+            &chapter_row,
+        ),
+        client.execute(
             "INSERT INTO storyos.authoritative_payloads
                (owner_user_id, project_id, payload_id, canonical_bytes)
              VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4)",
-            &[&owner, &project_id, &payload_id, &empty],
-        )
-        .await?;
-    client
-        .execute(
+            &payload_row,
+        ),
+        client.execute(
             "INSERT INTO storyos.authoritative_revisions
                (owner_user_id, project_id, manuscript_object_id, revision_id, payload_id)
              VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
                      $5::text::uuid)",
-            &[&owner, &project_id, &chapter_id, &revision_id, &payload_id],
-        )
-        .await?;
-    client
-        .execute(
+            &revision_row,
+        ),
+        client.execute(
             "INSERT INTO storyos.authoritative_heads
                (owner_user_id, project_id, manuscript_object_id, current_revision_id)
              VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid)",
-            &[&owner, &project_id, &chapter_id, &revision_id],
-        )
-        .await?;
-    crate::manuscript_block::insert_paragraph_block(
-        client,
-        owner,
-        project_id,
-        chapter_id,
-        &revision_id,
-        &Uuid::now_v7().to_string(),
-    )
-    .await?;
-    Ok(revision_id)
+            &head_row,
+        ),
+        insert_paragraph(client, owner, project_id, chapter_id, &block_id),
+        insert_only_member(client, owner, project_id, chapter_id, revision_id, &block_id),
+    );
+    chapter?;
+    payload?;
+    revision?;
+    head?;
+    paragraph?;
+    member
 }

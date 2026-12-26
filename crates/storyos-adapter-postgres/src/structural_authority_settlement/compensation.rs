@@ -10,8 +10,8 @@ use frontier::load_structure_frontier;
 pub(crate) use frontier::{ObservedStructureFrontier, ObservedStructureIdentity};
 
 use super::{
-    StructureAffectedIdentity, StructureCommitBinding, StructureTransitionSequences,
-    persist_structure_commit, rebind_sessions_on_removed_chapter,
+    StructureAffectedIdentity, StructureCommitBinding, StructureTransitionSequences, TreeObject,
+    persist_structure_commit, rebind_sessions, rename_object, sessions_on_chapter,
 };
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{ActionDisposition, CommitCounters, insert_author_action};
@@ -92,10 +92,12 @@ impl CompensationAdapter for StructureCompensation {
             prior_current_chapter_id: Some(opens),
         } = &frontier.identity
         {
-            rebind_sessions_on_removed_chapter(
+            let scope = &command.project_scope;
+            let sessions = sessions_on_chapter(client, scope, chapter_id).await?;
+            rebind_sessions(
                 client,
-                &command.project_scope,
-                chapter_id,
+                scope,
+                &sessions,
                 opens,
                 sequences.project_activity_position,
             )
@@ -307,7 +309,7 @@ async fn restore_volume_update_sibling_order(
     };
     let volumes = client
         .query(
-            "SELECT manuscript_object_id::text
+            "SELECT manuscript_object_id::text, tree_order
                FROM storyos.manuscript_objects AS volume
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND object_kind = 'volume'
@@ -336,26 +338,14 @@ async fn restore_volume_update_sibling_order(
         )));
     };
     let current_order = current_index as u64 + 1;
-    let updated = client
-        .execute(
-            "UPDATE storyos.manuscript_objects
-                SET title = $3
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND manuscript_object_id = $4::text::uuid AND object_kind = 'volume'",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                prior_title,
-                volume_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    if updated != 1 {
-        return Err(ProjectCommandError::Unavailable(Box::new(
-            std::io::Error::other("Volume row changed under FOR UPDATE"),
-        )));
-    }
+    rename_object(
+        client,
+        &command.project_scope,
+        TreeObject::Volume,
+        volume_id,
+        prior_title,
+    )
+    .await?;
     if current_order == *prior_order {
         return Ok(());
     }
@@ -367,10 +357,14 @@ async fn restore_volume_update_sibling_order(
     let mut ids = ordered_ids;
     let moved = ids.remove(current_index);
     ids.insert((*prior_order - 1) as usize, moved);
-    crate::volume_storage_order::persist_volume_storage_order(client, &command.project_scope, &ids)
-        .await
-        .map_err(ProjectCommandError::Unavailable)?;
-    Ok(())
+    let keys: Vec<i64> = volumes.iter().map(|volume| volume.get(1)).collect();
+    crate::volume_storage_order::persist_volume_storage_order(
+        client,
+        &command.project_scope,
+        &ids,
+        &keys,
+    )
+    .await
 }
 
 async fn restore_chapter_update_sibling_order(
@@ -434,26 +428,14 @@ async fn restore_chapter_update_sibling_order(
         )));
     };
     let current_order = current_index as u64 + 1;
-    let updated = client
-        .execute(
-            "UPDATE storyos.manuscript_objects
-                SET title = $3
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND manuscript_object_id = $4::text::uuid AND object_kind = 'chapter'",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                prior_title,
-                chapter_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    if updated != 1 {
-        return Err(ProjectCommandError::Unavailable(Box::new(
-            std::io::Error::other("Chapter row changed under FOR UPDATE"),
-        )));
-    }
+    rename_object(
+        client,
+        &command.project_scope,
+        TreeObject::Chapter,
+        chapter_id,
+        prior_title,
+    )
+    .await?;
     if current_order == *prior_order {
         return Ok(());
     }
@@ -465,39 +447,13 @@ async fn restore_chapter_update_sibling_order(
     let mut ids = ordered_ids;
     let moved = ids.remove(current_index);
     ids.insert((*prior_order - 1) as usize, moved);
-    client
-        .execute(
-            "UPDATE storyos.manuscript_objects
-                SET tree_order = tree_order + 1000000
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND object_kind = 'chapter' AND parent_volume_id = $3::text::uuid",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &parent_volume_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    for (index, live_chapter_id) in ids.iter().enumerate() {
-        let tree_order = (index + 1).to_string();
-        client
-            .execute(
-                "UPDATE storyos.manuscript_objects
-                    SET tree_order = $3::text::bigint
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND manuscript_object_id = $4::text::uuid AND object_kind = 'chapter'",
-                &[
-                    &command.project_scope.owner_user_id.as_ref(),
-                    &command.project_scope.project_id.as_ref(),
-                    &tree_order,
-                    live_chapter_id,
-                ],
-            )
-            .await
-            .map_err(undo_database_error)?;
-    }
-    Ok(())
+    crate::update_chapter::sibling_order::write_chapter_order(
+        client,
+        &command.project_scope,
+        &parent_volume_id,
+        &ids,
+    )
+    .await
 }
 
 fn compensation_commit_binding(frontier: &ObservedStructureFrontier) -> StructureCommitBinding<'_> {

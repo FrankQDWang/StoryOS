@@ -7,7 +7,7 @@ use super::records::insert_applied_activity;
 use super::{ActionDisposition, PersistFacts, PersistInput, insert_author_action, unavailable};
 use crate::structural_authority_settlement::{
     StructureCommitBinding, StructureTransitionSequences, persist_structure_commit,
-    rebind_sessions_on_removed_chapter, update_session_base,
+    rebind_sessions, update_session_bases,
 };
 
 /// The settlement facts that `Structural` and `ChapterSelection` read: the locked Project facts
@@ -28,21 +28,19 @@ impl PersistInput for StructuralInput {
     }
 }
 
-/// The Editor Session base Snapshots that move to the new canonical Snapshot.
+/// The Editor Session base Snapshots that move.
 pub(super) enum SessionBaseRebind<'a> {
     Keep,
-    /// The base of each Editor Session on the removed Chapter moves to the current head of the
-    /// Chapter.
-    SessionsOnRemovedChapter {
-        removed_chapter_id: &'a str,
+    /// The base of each Editor Session moves to the Head of the Chapter and to a Snapshot of its own.
+    Sessions {
+        editor_session_ids: &'a [String],
         chapter_id: &'a str,
     },
-    /// The base of the Editor Session moves to the Chapter Revision. A missing session base is a
-    /// binding conflict.
+    /// The base of the Editor Session moves to the Head of the Chapter and to the canonical Snapshot
+    /// of the settlement. A missing session base is a binding conflict.
     Session {
         editor_session_id: &'a str,
         chapter_id: &'a str,
-        revision_id: &'a str,
     },
 }
 
@@ -71,7 +69,7 @@ pub(super) struct StructuralRecords<'a> {
 }
 
 /// Writes the guarded Project update, the Activity record, the Authoritative Commit, the Forward
-/// Author Action, the canonical Snapshot, and the session base rebind, in this order.
+/// Author Action, the canonical Snapshot, and the session base rebind. They go together, in this order.
 pub(super) async fn persist_structural_records(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
@@ -80,106 +78,104 @@ pub(super) async fn persist_structural_records(
     let scope = &envelope.project_scope;
     let ids = &envelope.ids;
     let prior = records.input;
-    let updated = client
-        .execute(
-            "UPDATE storyos.projects
-                SET tree_revision = $3::text::bigint, current_chapter_id = $5::text::uuid
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND tree_revision = $4::text::bigint
-                AND current_chapter_id IS NOT DISTINCT FROM $6::text::uuid",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &records.resulting_tree_revision.to_string(),
-                &prior.tree_revision.to_string(),
-                &records.resulting_current_chapter_id,
-                &prior.current_chapter_id,
-            ],
+    let position = records.project_activity_position;
+    let commit_id = records
+        .commit
+        .as_ref()
+        .map(|commit| commit.sequences.authoritative_commit_id.as_str());
+    let project = async {
+        client
+            .execute(
+                "UPDATE storyos.projects
+                    SET tree_revision = $3::text::bigint, current_chapter_id = $5::text::uuid
+                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                    AND tree_revision = $4::text::bigint
+                    AND current_chapter_id IS NOT DISTINCT FROM $6::text::uuid",
+                &[
+                    &scope.owner_user_id.as_ref(),
+                    &scope.project_id.as_ref(),
+                    &records.resulting_tree_revision.to_string(),
+                    &prior.tree_revision.to_string(),
+                    &records.resulting_current_chapter_id,
+                    &prior.current_chapter_id,
+                ],
+            )
+            .await
+    };
+    let commit = async {
+        let Some(StructureCommit { sequences, binding }) = records.commit else {
+            return Ok(());
+        };
+        persist_structure_commit(
+            client,
+            scope,
+            sequences,
+            &ids.author_command_admission_id,
+            &ids.receipt_id,
+            binding,
         )
         .await
-        .map_err(unavailable)?;
-    if updated != 1 {
+    };
+    let session_base = async {
+        match records.session_base {
+            SessionBaseRebind::Keep => Ok(()),
+            SessionBaseRebind::Sessions {
+                editor_session_ids,
+                chapter_id,
+            } => rebind_sessions(client, scope, editor_session_ids, chapter_id, position).await,
+            SessionBaseRebind::Session {
+                editor_session_id,
+                chapter_id,
+            } => {
+                let moved = update_session_bases(
+                    client,
+                    scope,
+                    &[editor_session_id],
+                    &[records.snapshot_id],
+                    chapter_id,
+                    position,
+                )
+                .await?;
+                match moved {
+                    1 => Ok(()),
+                    _ => Err(ProjectCommandError::BindingConflict),
+                }
+            }
+        }
+    };
+    let activity_fields = [records.activity_field];
+    let (updated, activity, commit, action, snapshot, session_base) = tokio::join!(
+        biased;
+        project,
+        insert_applied_activity(
+            client,
+            envelope,
+            prior.activity_kind,
+            position,
+            records.project_activity_event_id,
+            records.activity,
+            &activity_fields,
+        ),
+        commit,
+        insert_author_action(
+            client,
+            scope,
+            records.author_action_sequence,
+            &ActionDisposition::Forward,
+            commit_id,
+            &ids.receipt_id,
+        ),
+        crate::snapshot::persist_canonical_snapshot(client, scope, records.snapshot_id, position),
+        session_base,
+    );
+    if updated.map_err(unavailable)? != 1 {
         return Err(unavailable(
             "tree revision or Current Chapter changed under FOR UPDATE",
         ));
     }
-    insert_applied_activity(
-        client,
-        envelope,
-        prior.activity_kind,
-        records.project_activity_position,
-        records.project_activity_event_id,
-        records.activity,
-        &[records.activity_field],
-    )
-    .await?;
-    let authoritative_commit_id = match records.commit {
-        Some(StructureCommit { sequences, binding }) => {
-            persist_structure_commit(
-                client,
-                scope,
-                sequences,
-                &ids.author_command_admission_id,
-                &ids.receipt_id,
-                binding,
-            )
-            .await
-            .map_err(unavailable)?;
-            Some(sequences.authoritative_commit_id.as_str())
-        }
-        None => None,
-    };
-    insert_author_action(
-        client,
-        scope,
-        records.author_action_sequence,
-        &ActionDisposition::Forward,
-        authoritative_commit_id,
-        &ids.receipt_id,
-    )
-    .await?;
-    crate::snapshot::persist_canonical_snapshot(
-        client,
-        scope,
-        records.snapshot_id,
-        records.project_activity_position,
-    )
-    .await
-    .map_err(unavailable)?;
-    match records.session_base {
-        SessionBaseRebind::Keep => {}
-        SessionBaseRebind::SessionsOnRemovedChapter {
-            removed_chapter_id,
-            chapter_id,
-        } => {
-            rebind_sessions_on_removed_chapter(
-                client,
-                scope,
-                removed_chapter_id,
-                chapter_id,
-                records.project_activity_position,
-            )
-            .await?;
-        }
-        SessionBaseRebind::Session {
-            editor_session_id,
-            chapter_id,
-            revision_id,
-        } => {
-            let moved = update_session_base(
-                client,
-                scope,
-                editor_session_id,
-                chapter_id,
-                revision_id,
-                records.snapshot_id,
-                records.project_activity_position,
-            )
-            .await?;
-            if moved != 1 {
-                return Err(ProjectCommandError::BindingConflict);
-            }
-        }
-    }
-    Ok(())
+    activity?;
+    commit.map_err(unavailable)?;
+    action?;
+    snapshot.map_err(unavailable)?;
+    session_base
 }

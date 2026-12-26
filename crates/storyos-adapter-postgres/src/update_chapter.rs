@@ -7,6 +7,7 @@ use storyos_core::{
     ChapterJoin, UpdateChapter as CoreUpdateChapter, UpdateChapterApplied,
     update_chapter as classify_update_chapter,
 };
+use tokio_postgres::Row;
 
 use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
@@ -15,10 +16,13 @@ use crate::command_sequence::{
     CurrentChapterChange, LockedProject, ProjectCommand, ReplayEffect, SessionBase, Structural,
     StructureIdentity, StructureWrite, settle_project_command, unavailable,
 };
-use crate::structural_authority_settlement::StructureTransitionSequences;
+use crate::structural_authority_settlement::{
+    StructureTransitionSequences, TreeObject, rename_object,
+};
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
 
 pub(crate) mod sibling_order;
+use sibling_order::write_chapter_order;
 
 impl PostgresProjectReader {
     /// Settles one Update Chapter (rename and reorder) as a Manuscript Structure Transition.
@@ -31,7 +35,7 @@ impl PostgresProjectReader {
     }
 }
 
-/// The live sibling order of the target Chapter, locked by `classify`.
+/// The live sibling order of the target Chapter, locked by `read`.
 pub(crate) struct LiveSiblings {
     ordered_ids: Vec<String>,
     parent_volume_id: String,
@@ -56,20 +60,15 @@ impl ProjectCommand for UpdateChapterInput {
     type Applied = UpdateChapterApplied;
     type Plan = LiveSiblings;
     type Settlement = UpdateChapterSettlement;
-    type Reads = ();
+    type Reads = Vec<Row>;
+    const IN_ONE_GROUP: bool = true;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
-    async fn classify(
+    async fn read(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        project: &LockedProject,
-        (): (),
-    ) -> Result<Classification<Self>, ProjectCommandError> {
-        let chapters = client
+    ) -> Result<Vec<Row>, ProjectCommandError> {
+        client
             .query(
                 "SELECT manuscript_object_id::text, title, parent_volume_id::text
                    FROM storyos.manuscript_objects AS chapter
@@ -89,7 +88,16 @@ impl ProjectCommand for UpdateChapterInput {
                 ],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(unavailable)
+    }
+
+    async fn classify(
+        &self,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
+        project: &LockedProject,
+        chapters: Vec<Row>,
+    ) -> Result<Classification<Self>, ProjectCommandError> {
         let target = chapters
             .iter()
             .find(|chapter| chapter.get::<_, String>(0) == self.chapter_id.as_ref());
@@ -142,43 +150,22 @@ impl ProjectCommand for UpdateChapterInput {
 
     async fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &StructureTransitionSequences,
         siblings: LiveSiblings,
         applied: UpdateChapterApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let scope = &envelope.project_scope;
-        let renamed = client
-            .execute(
-                "UPDATE storyos.manuscript_objects
-                    SET title = $3
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND manuscript_object_id = $4::text::uuid AND object_kind = 'chapter'",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &applied.title,
-                    &self.chapter_id.as_ref(),
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        if renamed != 1 {
-            return Err(unavailable("Chapter row changed under FOR UPDATE"));
-        }
-        if siblings.current_order != applied.order {
+        let title = applied.title.clone();
+        let new_order = (siblings.current_order != applied.order).then(|| {
             let mut ids = siblings.ordered_ids;
             let moved = ids.remove((siblings.current_order - 1) as usize);
             ids.insert((applied.order - 1) as usize, moved);
-            sibling_order::write_chapter_order(client, scope, &siblings.parent_volume_id, &ids)
-                .await
-                .map_err(unavailable)?;
-        }
-        Ok(CommandWrite {
-            rows: None,
-            profile: StructureWrite {
+            (siblings.parent_volume_id, ids)
+        });
+        Ok(CommandWrite::with_rows(
+            StructureWrite {
                 resulting_tree_revision: applied.tree_revision,
                 identity: StructureIdentity::Chapter(self.chapter_id.as_ref().to_owned()),
                 current_chapter: CurrentChapterChange::Preserve,
@@ -192,8 +179,26 @@ impl ProjectCommand for UpdateChapterInput {
                 }),
                 effect: applied,
             },
-            after_authority: None,
-        })
+            move |input: &Self, client, envelope| {
+                Box::pin(async move {
+                    let scope = &envelope.project_scope;
+                    let chapter_id = input.chapter_id.as_ref();
+                    let (renamed, ordered) = tokio::join!(
+                        biased;
+                        rename_object(client, scope, TreeObject::Chapter, chapter_id, &title),
+                        async {
+                            match &new_order {
+                                Some((volume_id, ids)) => {
+                                    write_chapter_order(client, scope, volume_id, ids).await
+                                }
+                                None => Ok(()),
+                            }
+                        },
+                    );
+                    renamed.and(ordered)
+                })
+            },
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<UpdateChapterApplied, ReplayFault> {
