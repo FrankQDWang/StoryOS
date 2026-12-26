@@ -110,16 +110,15 @@ it("takes the letter from after the click on a rename back, and keeps the rename
   await rests(workspace, { text: `${OLD}x`, tree: RENAMED });
 });
 
-it("does a ⇧⌘Z that came during a rename which changes nothing", async () => {
+it("does a ⇧⌘Z after a rename to the same name, which sends no command", async () => {
   const workspace = await typed();
   await undo();
   await rests(workspace, {});
-  await renameWaits(workspace, "{End}");
+  await rename("{End}");
   await redo();
-  expect([body(workspace), workspace.footer()]).toEqual([OLD, ""]);
-  workspace.server.release(RENAME_B);
   await expect.poll(() => body(workspace)).toBe(`${OLD}x`);
   await rests(workspace, { text: `${OLD}x` });
+  expect(count(workspace, RENAME_B)).toBe(0);
 });
 
 it("does a press of a held key during a rename no time", async () => {
