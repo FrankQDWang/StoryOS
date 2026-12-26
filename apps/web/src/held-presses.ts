@@ -60,6 +60,14 @@ export class HeldPresses {
     if (waited && told === undefined) queueMicrotask(() => { this.tell?.(); });
   }
 
+  /** Ends each press of the Chapter `chapterId`, which the author left. Gives true when a ⌘Z was one of them. */
+  endOf(chapterId: string): boolean {
+    const left = this.#presses.filter((press) => press.chapterId === chapterId);
+    this.#presses = this.#presses.filter((press) => press.chapterId !== chapterId);
+    this.#changed();
+    return left.some(({ move }) => move === "undo");
+  }
+
   /** The page itself goes from the Chapter `from` to `to`, and the presses of `from` go with it. */
   goTo(from: string, to: string | undefined): void {
     this.#presses = this.#presses.map((press) => press.chapterId === from ? { ...press, chapterId: to } : press);

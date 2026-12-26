@@ -2,8 +2,9 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
+import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { CHALLENGE, CHAPTER_B, CHAPTER_C, P, READ_B, UNDO, VOLUME, openProposals } from "./chapter-arrival-harness.ts";
+import { CHALLENGE, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, UNDO, VOLUME, openProposals } from "./chapter-arrival-harness.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { CHAPTER, createBrowserScenario } from "./scenario.ts";
 import { NEW, OLD, PART, READY, WAITING, body, buttons, count, end, fromRun, heldUndo, redo, serverText, start, undo }
@@ -418,6 +419,20 @@ it("sends no undo when a command of the tree comes before its request", async ()
   await rests(workspace, expected);
 });
 
+it("takes a letter back at the press while the undo from before it still runs", async () => {
+  const workspace = await renamed();
+  workspace.server.hold(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  await end(2);
+  await userEvent.keyboard("q");
+  expect(body(workspace)).toBe(`${OLD}xq`);
+  await undo();
+  expect([body(workspace), workspace.footer(), count(workspace, UNDO)]).toEqual([`${OLD}x`, "", 1]);
+  workspace.server.release(UNDO);
+  await expect.poll(() => [body(workspace), workspace.saveState()]).toEqual([`${OLD}x`, "saved"]);
+});
+
 it("shows the undo of an old change that went out before a command of the tree", async () => {
   const workspace = await beforeLoad();
   workspace.server.holdAnswer(UNDO);
@@ -522,6 +537,39 @@ it.each([["names the Chapter of a press", "x", LEFT], ["names no Chapter with no
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Betab", "", alert, "saved"]);
   await expect.poll(titles).toEqual(TREE);
   expect([serverText(workspace), count(workspace, UNDO)]).toEqual([`${OLD}${text}`, 1]);
+});
+
+it("does the press in a Chapter after a press of the Chapter that the author left", async () => {
+  const workspace = await stepInB();
+  await letter(workspace, 2, "x");
+  await click("[data-proposal-reject]");
+  await expect.poll(() => [cards(), workspace.saveState(), workspace.shown().editable]).toEqual([[], "saved", true]);
+  workspace.server.hold(UNDO);
+  await undo();
+  await heldUndo(workspace);
+  await undo();
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await undo();
+  workspace.server.release(UNDO);
+  await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", LEFT, "saved"]);
+  expect([serverText(workspace), count(workspace, UNDO)]).toEqual([`${OLD}x`, 1]);
+});
+
+it("does a ⇧⌘Z from the open of a search result in the Chapter of the result", async () => {
+  const workspace = await stepInB();
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter B", false]);
+  await undo();
+  await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", undefined, "saved"]);
+  await userEvent.click(workspace.button(CHAPTER));
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter A", false]);
+  await searchManuscriptFor(document, "Beta");
+  workspace.server.hold(SWITCH);
+  await click('[data-search-query="Beta"] [data-search-match]');
+  await held(workspace, SWITCH);
+  await redo();
+  workspace.server.release(SWITCH);
+  await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Betab", "", undefined, "saved"]);
 });
 
 it("keeps a press through a switch whose two answers do not come", async () => {

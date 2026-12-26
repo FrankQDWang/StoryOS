@@ -482,8 +482,8 @@ export function ManuscriptEditor({
         return move === "undo" || heldPresses()?.undoWaits === true || history?.next("redo") !== undefined;
       }
       const next = history === undefined ? undefined : nextMove(editor.state, history, move, rests);
-      return next === "step" || move === "undo" && next !== "waits" && arrivalRef.current === undefined
-        && current?.canUndo(next === "act") === true;
+      return next === "step" || move === "undo" && (next === "waits" || arrivalRef.current !== undefined
+        || current?.canUndo(next === "act") === true);
     },
     run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
     focus: () => { editor?.view.focus(); },
@@ -495,15 +495,20 @@ export function ManuscriptEditor({
    */
   const needsResult = (move: HistoryMove, current: EditorSessionWritingController): boolean => {
     const { undoing, undone } = current.snapshot();
-    if (editor === null || current.waiting.runs !== undefined || undoing || undone?.answered === false) return true;
+    if (editor === null || undoing || undone?.answered === false) return true;
     const next = history === undefined ? undefined : nextMove(editor.state, history, move, rests);
+    // After input, an Undo can still run while the page takes that input back.
+    if (current.waiting.runs !== undefined && (next !== "step" || history?.next(move)?.candidate === true)) return true;
     if (next === "waits") return undone !== undefined || candidatesReadRef.current?.() === true;
     return undone !== undefined && history !== undefined
       && (next !== "step" || history.next(move)?.candidate === true);
   };
-  /** As at rest, such a ⇧⌘Z does nothing, so the page does not keep it before a later press. */
-  const nothingToRedo = () => heldPresses()?.next === undefined && heldPresses()?.runs === undefined
-    && history?.next("redo") === undefined;
+  /**
+   * As at rest, such a ⇧⌘Z does nothing, so the page does not keep it before a later press. While a Chapter opens, the
+   * press has no Chapter, and the page does not know its steps.
+   */
+  const nothingToRedo = () => pressChapterRef.current?.() !== undefined && heldPresses()?.next === undefined
+    && heldPresses()?.runs === undefined && history?.next("redo") === undefined;
   /** Does each held press whose result the page can have now. The first press that must wait keeps the ones after it. */
   const doingRef = useRef(false);
   const doWaiting = () => {
@@ -514,6 +519,7 @@ export function ManuscriptEditor({
     if (composingRef.current || editor.view.composing) return;
     doingRef.current = true;
     const current = writingRef.current;
+    let leftChapter: string | undefined;
     try {
       for (let press = held.next; press !== undefined && !historyWaits(); press = held.next) {
         const { move, chapterId } = press;
@@ -530,10 +536,12 @@ export function ManuscriptEditor({
         // The author left the Chapter of the press. Only a command of the tree goes back from each Chapter.
         const left = chapterId !== undefined && history?.chapterId !== undefined && chapterId !== history.chapterId
           && !(move === "undo" && history.nextIsOfTree());
-        if (left || history !== undefined && nextMove(editor.state, history, move, rests) === "waits") {
-          const named = left && move === "undo";
-          held.end(named ? "told" : undefined);
-          if (named) onFailureRef.current?.(new AuthorUndoLaterChapterError(chapterId, true));
+        if (left) {
+          if (held.endOf(chapterId)) leftChapter = chapterId;
+          continue;
+        }
+        if (history !== undefined && nextMove(editor.state, history, move, rests) === "waits") {
+          held.end();
           return;
         }
         held.take();
@@ -541,6 +549,8 @@ export function ManuscriptEditor({
       }
     } finally {
       doingRef.current = false;
+      // A later press of this Chapter ends an earlier sentence, so this one comes after it.
+      if (leftChapter !== undefined) onFailureRef.current?.(new AuthorUndoLaterChapterError(leftChapter, true));
     }
   };
   /** New input changes the Author Undo Frontier, so a press that waits and an Undo whose command did not go out end. */

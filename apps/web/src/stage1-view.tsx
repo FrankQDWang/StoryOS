@@ -688,12 +688,15 @@ function ProjectEditorView({
   // Also for an end between the read of the Journal by the open and the start of this part.
   const decisionEnds = decisionCalls.filter((call) => call.phase === "ended").length;
   useLayoutEffect(() => { if (decisionEnds > 0) writing?.decisionEnded(); }, [writing, decisionEnds]);
+  const handsOverRef = useRef(false);
   // Ends the hand-over: each held edit goes to the normal capture entry in its order, or the notice shows the input.
   const endHandOver = (typed: ArrivalInput, capture: boolean) => {
     handOverRef.current = undefined;
     typed.stop();
     if (capture && writing !== undefined && !readOnlyRef.current && !navigationCommandRef.current) {
+      handsOverRef.current = true;
       for (const item of typed.held()) writing.capture(item.edit, item.origin, item.blocks, item.mark);
+      handsOverRef.current = false;
       typed.end("saved");
     } else {
       showUnsaved(typed);
@@ -740,8 +743,10 @@ function ProjectEditorView({
       if (writing === undefined) return;
       if (selectedChapterIdRef.current !== currentChapterId) return;
       const now = writing.snapshot();
-      // Each input gives a new projection, and the end of the Undo gives none.
-      if (now.local && now.projection !== shown?.projection || now.undoing && !undoing) endUndoSentence();
+      // Each input gives a new projection, and the end of the Undo gives none. The hand-over is no new act of the author.
+      if (now.local && now.projection !== shown?.projection && !handsOverRef.current || now.undoing && !undoing) {
+        endUndoSentence();
+      }
       undoing = now.undoing;
       // A refusal of a click during the stop of the input bound does not show after it.
       if (stops && !now.inputStopped) setSwitchRecovery(undefined);
@@ -791,7 +796,7 @@ function ProjectEditorView({
     if (next.kind === "chapter-kept" || !placed) {
       keptRef.current = shown;
       if (!placed) setSaveState("needs_attention");
-      histories.waiting.end();
+      histories.waiting.end(placed ? undefined : "told");
     } else {
       // The new editor of the same Chapter selects a place that this editor did not select, on the later Revision.
       const unselected = unselectedPlaceRef.current;
@@ -1447,9 +1452,10 @@ function ProjectEditorView({
     setEditorFailure(error instanceof Error ? error.message : "Manuscript editor failed");
   };
   onEditorFailureRef.current = onEditorFailure;
+  const stopShowsRef = useRef(() => false);
   useLayoutEffect(() => {
-    // An editor in 需要处理 has no later try, and it shows that.
-    const tell = () => { if (saveStateRef.current !== "needs_attention") showUndoSentence(AUTHOR_UNDO_UNCHANGED_MESSAGE); };
+    // A stopped editor has no later try, and it shows its own reason.
+    const tell = () => { if (!stopShowsRef.current()) showUndoSentence(AUTHOR_UNDO_UNCHANGED_MESSAGE); };
     histories.waiting.tell = tell;
     return () => { if (histories.waiting.tell === tell) histories.waiting.tell = undefined; };
   }, [histories]);
@@ -1580,6 +1586,10 @@ function ProjectEditorView({
   /** True while the page can go on to another Chapter. */
   const pageOpens = () => switchWaitRef.current !== undefined || undoOpensRef.current !== undefined
     || navigationRuns(proposalNavigation);
+  /** The editor takes no input, and the page shows the reason. */
+  const stopShows = () => saveState === "needs_attention" || inputStopped || !pageOpens() && (resultUnknown || !catchingUp
+    && (readOnly || selectedChapterId !== currentChapterId));
+  stopShowsRef.current = stopShows;
   // A message to the assistant targets the Current Chapter, so the author cannot send one during the arrival.
   const sendable = selectedChapterId === currentChapterId && !readOnly && !inputStopped && !resultUnknown && arrival === undefined
     && handOver === undefined;
@@ -1711,9 +1721,8 @@ function ProjectEditorView({
           onUndoTree={onUndoTree}
           undoOpens={() => undoOpensRef.current !== undefined}
           commandRuns={() => structureInFlightRef.current || treeOrDecisionRuns() || navigationRuns(proposalNavigation)}
-          editorStopped={() => decisionCalls.every((call) => call.phase === "ended") && (saveState === "needs_attention"
-            || inputStopped || keptRef.current !== undefined || !pageOpens() && (resultUnknown || !catchingUp
-              && (readOnly || selectedChapterId !== currentChapterId)))}
+          editorStopped={() => decisionCalls.every((call) => call.phase === "ended")
+            && (stopShows() || keptRef.current !== undefined)}
           pressChapter={() => pageOpens() ? undefined : selectedChapterId}
           blocks={editorBlocks}
           arrival={handOver}
