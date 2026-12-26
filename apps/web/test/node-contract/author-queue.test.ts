@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
@@ -378,9 +378,11 @@ describe("the queue of the acts of the author (ADR 0164)", () => {
   });
 });
 
+const realImmediate = setImmediate;
 describe("the requests of one entry", () => {
   const unexpected: string[] = [];
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
     expect(unexpected.splice(0)).toEqual([]);
   });
@@ -412,55 +414,56 @@ describe("the requests of one entry", () => {
     return { commands, result };
   };
 
-  const seconds = (commands: { at: number }[]) => commands.map(({ at }) => Math.round((at - commands[0]!.at) / 1000));
+  /** Waits for `done` with no move of the clock of the test: the digest of a command does not run on that clock. */
+  const until = async (done: () => boolean) => { while (!done()) await new Promise((resolve) => { realImmediate(resolve); }); };
+  /** The times of the commands from the start of the test, in seconds. */
+  const seconds = (commands: { at: number }[]) => commands.map(({ at }) => at / 1000);
+  beforeEach(() => { vi.useFakeTimers({ now: 0 }); });
 
   it("sends the same request again with the same key after no answer in 10 s, and ends 60 s later", async () => {
-    vi.useFakeTimers();
     const { commands, result } = sends(["hangs", "hangs"]);
-    await vi.waitUntil(() => commands.length > 0);
+    await until(() => commands.length === 1);
     let ended = false;
     void result.then(() => { ended = true; });
-    await vi.advanceTimersByTimeAsync(69_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await until(() => commands.length === 2);
+    await vi.advanceTimersByTimeAsync(59_999);
     expect([seconds(commands), ended]).toEqual([[0, 10], false]);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(1);
     expect(await result).toBe("failed");
     expect(commands.map(({ key, body }) => [key, body])).toEqual([["key", commands[0]!.body], ["key", commands[0]!.body]]);
   });
 
   it("sends the request after the tree read one time, with 60 s", async () => {
-    vi.useFakeTimers();
     const { commands, result } = sends(["hangs"], { tries: "once" });
-    await vi.waitUntil(() => commands.length > 0);
+    await until(() => commands.length === 1);
     let ended = false;
     void result.then(() => { ended = true; });
-    await vi.advanceTimersByTimeAsync(59_000);
+    await vi.advanceTimersByTimeAsync(59_999);
     expect(ended).toBe(false);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(1);
     expect([await result, commands.length]).toEqual(["failed", 1]);
   });
 
-  it("waits for Retry-After after a rate limit of the Challenge", async () => {
-    vi.useFakeTimers();
-    const start = Date.now();
-    const { commands, result } = sends([json(updateChapterFixture)], { limitsChallenge: true });
-    await vi.advanceTimersByTimeAsync(4_900);
-    expect(commands).toEqual([]);
-    await vi.waitUntil(() => commands.length > 0);
-    expect([await result, Math.round((commands[0]!.at - start) / 1000)]).toEqual(["authoritative_applied", 5]);
+  it.each([
+    { name: "the Challenge", answers: () => [], at: [5], options: { limitsChallenge: true } },
+    { name: "the command", answers: () => [json({}, 429, { "retry-after": "4" })], at: [0, 5], options: {} },
+  ])("waits for Retry-After and one second after a rate limit of $name", async ({ answers, at, options }) => {
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    const { commands, result } = sends([...answers(), json(updateChapterFixture)], options);
+    await until(() => timers.mock.calls.some(([, time]) => time === 5_000));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(seconds(commands)).toEqual(at.slice(0, -1));
+    await vi.advanceTimersByTimeAsync(1);
+    expect([await result, seconds(commands)]).toEqual(["authoritative_applied", at]);
   });
 
   it.each([
     { name: "takes the stored answer of the same key after a status 5xx", answers: () => [json({}, 503), json(updateChapterFixture)],
       result: "authoritative_applied", at: [0, 0] },
-    { name: "waits for Retry-After after a rate limit", answers: () => [json({}, 429, { "retry-after": "4" }), json(updateChapterFixture)],
-      result: "authoritative_applied", at: [0, 5] },
     { name: "sends no second request after a refusal", answers: () => [json({}, 400)], result: "failed", at: [0] },
   ])("$name", async ({ answers, result: expected, at }) => {
-    vi.useFakeTimers();
     const { commands, result } = sends(answers());
-    await vi.waitUntil(() => commands.length > 0);
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(await result).toBe(expected);
-    expect(seconds(commands)).toEqual(at);
+    expect([await result, seconds(commands)]).toEqual([expected, at]);
   });
 });

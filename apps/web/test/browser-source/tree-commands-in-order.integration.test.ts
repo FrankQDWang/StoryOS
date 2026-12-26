@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CHAPTER_B, CHAPTER_C, openWorkspace, P, SWITCH, UNDO, useArrivalWorkspace, VOLUME } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, CHAPTER_C, openWorkspace, P, RETURN_C, seedRun, SWITCH, UNDO, useArrivalWorkspace, VOLUME } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 
 // Two commands of the tree, where the end of the first one changes the editor or the view (ADR 0164, #2676). The fake
@@ -26,7 +26,10 @@ const page = () => ({ volumes: text("[data-volume-title]"), chapters: text("[dat
 const rests = () => expect.poll(() => element("[aria-busy]"), { timeout: 5_000 }).toBeNull();
 /** The commands of the tree in the order of the requests. */
 const commands = ({ server }: Workspace) => server.requests.filter((name) => /^(POST|PATCH|DELETE) [^ ]*\/(chapters|volumes)(\/|$)/.test(name));
-const open = () => openWorkspace((server) => { Object.assign(server, { deleteChapter: true, undoEdits: true, acceptEdits: true, sessionBases: true }); });
+const open = (prepare: (server: Workspace["server"]) => void = () => {}) => openWorkspace((server) => {
+  Object.assign(server, { deleteChapter: true, undoEdits: true, acceptEdits: true, sessionBases: true });
+  prepare(server);
+});
 const removes = async (id: string) => {
   await click(`[data-chapter-menu="${id}"]`);
   await click('[data-menu-row="delete"]');
@@ -106,18 +109,21 @@ it.each(["before", "after"])("goes to the Chapter of a click during the open of 
     chapters: ["Chapter A", "Chapter B", "Chapter C", "First", "Second"], sentences: [] }]);
 });
 
-it("stays in the Chapter that the author chose after the Enter of a new Chapter, when that one lands after the switch", async () => {
-  const workspace = await open();
+it.each([
+  { choice: "a row of the tree", to: "Chapter B", click: (workspace: Workspace) => userEvent.click(workspace.button(CHAPTER_B)) },
+  { choice: "a candidate in the assistant panel", to: "Chapter C", click: () => click("[data-proposal-return]") },
+])("stays in the Chapter of $choice that the author chose after the Enter of a new Chapter", async ({ to, click: choose }) => {
+  const workspace = await open((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); });
   workspace.server.hold(CREATE);
   await newChapter();
   await userEvent.keyboard("First{Enter}");
   await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
-  await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: "Chapter B", editable: true });
+  await choose(workspace);
+  await expect.poll(() => workspace.ready(), { timeout: 5_000 }).toMatchObject({ title: to, editable: true });
   workspace.server.release(CREATE);
   await rests();
   await frames(20);
-  expect([workspace.shown().title, page().chapters.at(-1)]).toEqual(["Chapter B", "First"]);
+  expect([workspace.shown().title, page().chapters.at(-1)]).toEqual([to, "First"]);
 });
 
 it("takes no letter during the Undo of the second of two deletes, because the Server opens its Chapter", async () => {

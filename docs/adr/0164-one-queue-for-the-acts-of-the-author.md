@@ -33,7 +33,7 @@ The kinds are the commands of the manuscript tree: the rename, the move, the del
   - In a Project with no Chapter, no form of a new Chapter opens during the create of the first one, and the tree takes no command during an Undo.
   - A delete reads no tree before its command. When another browser changed the tree, the delete fails with its sentence, and the next one goes on the new tree.
   - The sentence of a command that fails after the change between the workspace and the view with no Chapter is lost, and with it the title of a create. The tree shows the state of the Server.
-  - A click on a Chapter does nothing while a delete waits, and a new Chapter does not open then.
+  - A click on a Chapter does nothing while a delete waits, and a new Chapter does not open then. That click is a choice too, so a new Chapter whose Enter came before the click does not open after the delete.
   - A move of the item directly below a row that waits for its create goes one place too far, because the new row has no id.
   - A create with no answer, then another command, and then an Enter in its form shows that the tree changed, when the Server does not have the create. The next Enter works.
   - A delete directly after ⌘Z of a tree command can fail with its sentence until the tree read of that Undo comes.
