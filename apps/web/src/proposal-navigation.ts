@@ -46,7 +46,7 @@ export function navigateProposal(options: {
   cryptoImpl: Crypto;
   /** The command of the navigation went out. Until its answer, the Server can move the Editor Session base. */
   onCommandSent: () => void;
-  /** The quiet step ended. False when the page opens another Chapter for an Author Undo, and keeps the navigation. */
+  /** False when an Author Undo took the open Chapter away in the quiet step. The navigation then ends. */
   goesOn: () => boolean;
   /**
    * The command of the navigation ended, also when a later choice of the author made the navigation stale.

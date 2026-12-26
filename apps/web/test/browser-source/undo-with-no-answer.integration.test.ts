@@ -17,7 +17,7 @@ useArrivalWorkspace();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 const UNDOING = "正在撤销…";
-const open = () => openWorkspace((server) => { Object.assign(server, { acceptEdits: true, undoEdits: true }); });
+const open = () => openWorkspace((server) => { Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true }); });
 const page = (workspace: Workspace) => {
   const { body, editable, alert } = workspace.shown();
   return { body, editable, alert, footer: workspace.footer(), renamed: workspace.button(CHAPTER_B).textContent === "Chapter B!" };
@@ -40,11 +40,8 @@ async function oldLetter() {
   return workspace;
 }
 /** A rename as the latest act. The author can type during its Undo. */
-async function renamed(prepare: (server: Workspace["server"]) => void = () => {}) {
-  const workspace = await openWorkspace((server) => {
-    Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true });
-    prepare(server);
-  });
+async function renamed() {
+  const workspace = await open();
   await rename();
   await shows(workspace, { renamed: true });
   await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
@@ -269,59 +266,39 @@ it("waits again for an Undo that goes out during the last read before a switch",
     .toEqual([[UNDO, UNDO, SWITCH], "Chapter B", "Chapter B"]);
 });
 
-const candidateInC = (server: Workspace["server"]) => { seedRun(server, CHAPTER_C, [RETURN_C]); };
-const LATER = [["a Chapter", ({ button }: Workspace) => userEvent.click(button(CHAPTER_C))],
-  ["a candidate", () => click("[data-proposal-return]")]] as const;
-it.each(LATER)("opens only %s that the author selects last while a lost Undo runs", async (_name, select) => {
-  const workspace = await renamed(candidateInC);
-  const { server } = workspace;
-  workspace.stopIdle();
-  server.refuse.add(UNDO);
-  await undo();
-  await expect.poll(() => server.undoKeys.length).toBe(1);
-  await userEvent.click(workspace.button(CHAPTER_B));
-  await select(workspace);
-  await moment();
-  comesBack(workspace);
-  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])
-    .toEqual(["Chapter C", false, true]);
-  expect([order(workspace), server.switches.map(([, to]) => to), count(workspace, READ_B)]).toEqual([[UNDO, UNDO, SWITCH], [CHAPTER_C], 0]);
-});
-
-it("stays in the open Chapter when the author selects it last while a lost Undo runs", async () => {
-  const workspace = await renamed();
-  workspace.stopIdle();
-  workspace.server.refuse.add(UNDO);
-  await undo();
-  await expect.poll(() => workspace.server.undoKeys.length).toBe(1);
-  for (const chapter of [CHAPTER_B, CHAPTER]) await userEvent.click(workspace.button(chapter));
-  comesBack(workspace);
-  await shows(workspace, {});
-  await moment();
-  expect([order(workspace), workspace.ready().title]).toEqual([[UNDO, UNDO], "Chapter A"]);
-});
-
 const deletesC = async () => {
   await click(`[data-chapter-menu="${CHAPTER_C}"]`);
   await click('[data-menu-row="delete"]');
   await click("[data-confirm-delete-chapter]");
 };
 const REMOVE = `DELETE ${P}/chapters/${CHAPTER_C}`;
-it.each([["a deletion", "a switch", "无法删除章节：请等当前的章节操作完成。"],
-  ["a Chapter", "a deletion", "现在不能打开这个章节，请等当前的章节操作完成。"]])(
-  "says that %s must wait while %s waits for a lost Undo", async (later, _first, sentence) => {
+const DELETE_WAITS = "无法删除章节：请等当前的章节操作完成。";
+const CHAPTER_WAITS = "现在不能打开这个章节，请等当前的章节操作完成。";
+const opensOf = (chapter: string) => ({ button }: Workspace) => userEvent.click(button(chapter));
+const [opensA, opensB, opensC] = [CHAPTER, CHAPTER_B, CHAPTER_C].map(opensOf) as [Act, Act, Act];
+type Act = (workspace: Workspace) => Promise<unknown>;
+it.each<[string, Act, Act, string | undefined, string]>([
+  ["refuses a deletion while a switch waits", opensB, deletesC, DELETE_WAITS, SWITCH],
+  ["drops the click on another Chapter while a deletion waits", deletesC, opensB, CHAPTER_WAITS, REMOVE],
+  ["drops the click on another Chapter while a switch waits", opensB, opensC, CHAPTER_WAITS, SWITCH],
+  ["shows no sentence at the open Chapter while a deletion waits", deletesC, opensA, undefined, REMOVE],
+  ["shows no sentence at a second click on the Chapter of a switch that waits", opensB, opensB, undefined, SWITCH],
+])("%s for a lost Undo", async (_name, first, later, sentence, sent) => {
   const workspace = await renamed();
   const { server } = workspace;
   workspace.stopIdle();
   server.refuse.add(UNDO);
   await undo();
   await expect.poll(() => server.undoKeys.length).toBe(1);
-  const opensB = () => userEvent.click(workspace.button(CHAPTER_B));
-  for (const act of later === "a deletion" ? [opensB, deletesC] : [deletesC, opensB]) await act();
-  await expect.poll(() => workspace.shown().alert).toBe(sentence);
+  await first(workspace);
+  await later(workspace);
+  await moment();
+  expect(workspace.shown().alert).toBe(sentence);
   comesBack(workspace);
-  await expect.poll(() => [order(workspace), count(workspace, REMOVE)])
-    .toEqual(later === "a deletion" ? [[UNDO, UNDO, SWITCH], 0] : [[UNDO, UNDO], 1]);
+  const commands = () => server.requests.filter((name) => [UNDO, SWITCH, REMOVE].includes(name));
+  await expect.poll(commands).toContain(sent);
+  await moment();
+  expect([commands(), server.switches.map(([, to]) => to)]).toEqual([[UNDO, UNDO, sent], sent === SWITCH ? [CHAPTER_B] : []]);
 });
 
 it("takes a deletion back with the press from after it when a rate limit stopped the Undo before it", async () => {
@@ -340,11 +317,11 @@ it("takes a deletion back with the press from after it when a rate limit stopped
     .toEqual(["Chapter C", "Chapter B!", ""]);
 });
 
-it.each([["the selected Chapter", undefined], ...LATER] as const)(
-  "opens %s after a lost Undo that took the open one away", async (name, select) => {
+it.each([["the selected Chapter", "Chapter B"], ["the Chapter that the author selects after the answer", "Chapter C"],
+  ["the next Chapter and no candidate", "Chapter A"]])("opens %s after a lost Undo that took the open one away", async (_name, title) => {
   const workspace = await openWorkspace((server) => {
     Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true });
-    candidateInC(server);
+    seedRun(server, CHAPTER_C, [RETURN_C]);
   });
   await userEvent.click(document.querySelector("[data-add-chapter]")!);
   await userEvent.click(document.querySelector('[data-chapter-placement="append"]')!);
@@ -355,20 +332,22 @@ it.each([["the selected Chapter", undefined], ...LATER] as const)(
   workspace.server.refuse.add(UNDO);
   await undo();
   await expect.poll(() => workspace.server.undoKeys.length).toBe(1);
-  await (name === "a candidate" ? select!(workspace) : userEvent.click(workspace.button(CHAPTER_B)));
+  await (title === "Chapter A" ? click("[data-proposal-return]") : opensB(workspace));
   await moment();
   workspace.server.hold(`GET ${P}`);
+  // The last read of the switch ends after the later selection.
+  const journal = await holdJournalStore(workspace.journal, "intents");
   comesBack(workspace);
   await expect.poll(() => workspace.server.isHeld(`GET ${P}`)).toBe(true);
-  // The answer came, and the author can still select another Chapter.
-  if (name === "a Chapter") await select!(workspace);
+  if (title === "Chapter C") await opensC(workspace);
+  await journal.release();
   await moment();
   // Nothing goes on beside the open of the next Chapter.
   expect([count(workspace, READ_B), count(workspace, READ_C)]).toEqual([0, 0]);
   workspace.server.release(`GET ${P}`);
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable, workspace.shown().alert])
-    .toEqual([select === undefined ? "Chapter B" : "Chapter C", false, true, undefined]);
+    .toEqual([title, false, true, undefined]);
   await moment();
   // The first switch is the open of the new Chapter.
-  expect([keys(workspace), order(workspace)]).toEqual([1, [SWITCH, UNDO, UNDO, SWITCH]]);
+  expect([keys(workspace), order(workspace)]).toEqual([1, [SWITCH, UNDO, UNDO, ...title === "Chapter A" ? [] : [SWITCH]]]);
 });
