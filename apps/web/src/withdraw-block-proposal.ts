@@ -8,6 +8,7 @@ import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
 import { decisionFetch, decisionLockName, type DecisionMarks } from "./proposal-decision-flow.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
 import { NO_HEADER } from "./owned-command.ts";
+import { nothingApplied } from "./refused-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
 const SCHEMA = "storyos.local-edit-journal.withdraw-proposal.v1";
@@ -22,6 +23,7 @@ type WithdrawRecord = {
   idempotency_key: string;
   request: WithdrawProposalRequest;
   digest: DigestValue;
+  /** A settled record with no `response` is of a Withdrawal that the Server refused, so it did not apply. */
   settlement: "unresolved" | "settled";
   response?: WithdrawProposalResponse;
 };
@@ -111,7 +113,8 @@ async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl
     await putRecord(options.workspace.database, { ...record, settlement: "settled", response });
     return response;
   } catch (error) {
-    await putRecord(options.workspace.database, { ...record, settlement: "unresolved" });
+    await putRecord(options.workspace.database, { ...record,
+      settlement: nothingApplied(error) ? "settled" : "unresolved" });
     throw error;
   }
 }
@@ -164,7 +167,7 @@ export async function withdrawDisplayedBlockProposal(options: WithdrawTarget): P
 }
 
 export async function retryPendingDisplayedWithdraw(options: Pick<WithdrawTarget, "baseUrl"
-  | "fetchImpl" | "cryptoImpl" | "workspace" | "proposalId" | "marks">): Promise<WithdrawProposalResponse> {
+  | "fetchImpl" | "workspace" | "proposalId" | "marks">): Promise<WithdrawProposalResponse> {
   if (globalThis.navigator?.locks === undefined) {
     throw new Error("Protected Withdrawal transport lock is unavailable");
   }
@@ -203,11 +206,6 @@ type DisplayedWithdrawControl = {
   marks?: DecisionMarks | undefined;
 };
 
-function withdrawFailureMessage(error: unknown): string {
-  return error instanceof Error && error.message.startsWith("请先")
-    ? error.message : "撤回结果尚未确认。请重试同一操作。";
-}
-
 export const WITHDRAWN_MESSAGE = "已撤回，正文保持不变。";
 const UNCHANGED = { conflicted: "正文已变化，撤回未完成。", no_effect: "此次撤回没有改变候选文字。",
   refused: "撤回未生效，请检查当前候选文字。" } as const;
@@ -216,6 +214,15 @@ export const WITHDRAW_UNCHANGED_MESSAGES: readonly string[] = Object.values(UNCH
 
 function withdrawEffectMessage(kind: WithdrawProposalResponse["effect"]["kind"]): string {
   return kind === "resolved" ? WITHDRAWN_MESSAGE : UNCHANGED[kind];
+}
+
+/** Shows the failure of a Withdrawal. After a refusal that proves that nothing applied, the page opens again. */
+async function withdrawFailed(input: DisplayedWithdrawControl, proposalId: string, error: unknown): Promise<void> {
+  const refused = nothingApplied(error);
+  input.report(proposalId, refused ? UNCHANGED.refused : error instanceof Error && error.message.startsWith("请先")
+    ? error.message : "撤回结果尚未确认。请重试同一操作。");
+  input.refresh();
+  if (refused) await input.onAccepted().catch(() => {});
 }
 
 export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
@@ -269,8 +276,7 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
     } catch (error) {
       // The display is gone, and nothing of the page changes (#2188 rule 4).
       if (input.marks?.cancelled === true) return;
-      input.report(input.target.proposalId, withdrawFailureMessage(error));
-      input.refresh();
+      await withdrawFailed(input, input.target.proposalId, error);
     } finally {
       if (input.marks?.cancelled !== true) input.markIdle();
       else input.endAfterCancel?.();
@@ -288,8 +294,7 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
   void (async () => {
     try {
       const response = await retryPendingDisplayedWithdraw({
-        baseUrl: input.baseUrl, fetchImpl: input.fetchImpl, cryptoImpl: input.cryptoImpl,
-        workspace, proposalId: input.proposalId, marks: input.marks,
+        baseUrl: input.baseUrl, fetchImpl: input.fetchImpl, workspace, proposalId: input.proposalId, marks: input.marks,
       });
       input.report(input.proposalId, withdrawEffectMessage(response.effect.kind));
       if (response.effect.kind === "resolved") {
@@ -298,8 +303,7 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
       input.refresh();
       await input.onAccepted();
     } catch (error) {
-      input.report(input.proposalId, withdrawFailureMessage(error));
-      input.refresh();
+      await withdrawFailed(input, input.proposalId, error);
     } finally {
       input.markIdle();
     }

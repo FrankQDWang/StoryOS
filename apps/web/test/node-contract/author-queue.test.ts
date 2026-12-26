@@ -409,7 +409,7 @@ describe("the requests of one entry", () => {
     return { commands, result };
   };
 
-  /** Waits for `done` with no move of the clock of the test: the digest of a command does not run on that clock. */
+  /** Waits for `done` with no move of the clock of the test. */
   const until = async (done: () => boolean) => { while (!done()) await new Promise((resolve) => { realImmediate(resolve); }); };
   /** The times of the commands from the start of the test, in seconds. */
   const seconds = (commands: { at: number }[]) => commands.map(({ at }) => at / 1000);

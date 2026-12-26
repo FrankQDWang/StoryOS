@@ -17,11 +17,15 @@ const NO_CHAPTER_LINE = "还没有章。请在左侧上方的 ＋ 菜单中先�
 
 const CREATE = "POST /api/v1/projects";
 
+type Creation = { prospective_project_id: string; create_project_input: { first_chapter?: unknown } };
+
 /**
  * A Server with no Project, or with one that has the Volumes `titles` and no Chapter. The first answer of each request in
  * `lost` does not arrive, after the Server did the request. The read of a Project that the page created stays open.
  */
 function fakeServer(titles: readonly string[] | undefined, lost: readonly string[] = []) {
+  // The first creation gives the ID of its Project.
+  let project = titles === undefined ? undefined : PROJECT;
   const creations: unknown[] = [];
   const opens: string[] = [];
   const sent: Record<string, string[]> = { [CREATE]: [] };
@@ -36,13 +40,15 @@ function fakeServer(titles: readonly string[] | undefined, lost: readonly string
         correlation_id: "018f0000-0000-7001-8000-000000199010", owner_user_id: OWNER,
         projects: titles === undefined ? []
           : [{ project_scope: SCOPE, title: "New Novel", revision: "1", open: { kind: "empty" } }] });
-      case "POST /api/v1/projects":
-        creations.push((JSON.parse(String(init?.body)) as { create_project_input: { first_chapter?: unknown } })
-          .create_project_input.first_chapter);
-        return jsonResponse({ project_scope: SCOPE,
-          project: { project_id: PROJECT, title: "New Novel",
+      case "POST /api/v1/projects": {
+        const creation = JSON.parse(String(init?.body)) as Creation;
+        creations.push(creation.create_project_input.first_chapter);
+        project ??= creation.prospective_project_id;
+        return jsonResponse({ project_scope: { ...SCOPE, project_id: project },
+          project: { project_id: project, title: "New Novel",
             open: { kind: "current_chapter", current_chapter_id: CHAPTER } } });
-      case `GET ${P}`:
+      }
+      case `GET /api/v1/projects/${project}`:
         opens.push(request);
         if (titles === undefined) return new Promise<Response>(() => {});
         return jsonResponse({ schema_id: "storyos.query.project.response.v1",
@@ -105,8 +111,10 @@ it.each<[string, string[]]>([
   expect({
     creations: [...new Set(server.creations.map((first) => JSON.stringify(first)))],
     sends: Object.values(server.sent).map((sends) => [sends.length, new Set(sends).size]),
+    opens: server.opens.map((request) => /^GET \/api\/v1\/projects\/[0-9a-f-]{36}$/.test(request)),
     unexpected: server.unexpected,
   }).toEqual({
+    opens: [true],
     creations: ['{"volume_title":"第一卷","chapter_title":"第一章"}'],
     // A repeat is the exact request: the same key and the same body, which has the ID of the new Project.
     sends: [[lost.includes(CREATE) ? 2 : 1, 1]],

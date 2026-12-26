@@ -1,6 +1,6 @@
 import type { AcceptProposalRefusalReason, BlockProposalInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { ACCEPTANCE_REFUSED_SENTENCE, recoveryStatus, type SessionPosture } from "./proposal-recovery-surface.ts";
+import { recoveryStatus, type SessionPosture } from "./proposal-recovery-surface.ts";
 import { NO_EFFECT_PROBLEM_CODES } from "./proposal-card-controls.ts";
 
 /** The Core refusal of the latest Acceptance of a Proposal Revision. `earlier` marks a refusal that the Local Edit Journal kept from an earlier page. */
@@ -69,7 +69,7 @@ export function ProposalDecisionStatus({
         : pendingWithdraw
           ? "撤回结果尚未确认。请重试同一操作。"
           : noEffect && !clicked
-            ? ACCEPTANCE_REFUSED_SENTENCE
+            ? "上次接受请求已被拒绝，候选文字仍保留。"
             : pendingAcceptance
               ? proposal?.operation_resolution === "applied"
                 ? "正文已变化；此次接受结果尚未确认。请重试同一操作。"
@@ -82,8 +82,7 @@ export function ProposalDecisionStatus({
                   : [(acceptanceRefusal?.reason === "chapter_too_large" && !acceptanceRefusal.earlier
                     && !clicked ? refusalText(acceptanceRefusal) : undefined) ?? recoveryStatus(proposal, posture, clicked)
                     ?? (acceptanceRefusal === undefined || clicked ? undefined : refusalText(acceptanceRefusal)),
-                  // The status of a refused Editor Session says the same with its reason.
-                  posture === "blocked" && refusedClick === ACCEPTANCE_REFUSED_SENTENCE ? undefined : refusedClick]
+                  refusedClick]
                     .filter((part) => part !== undefined).join("") || undefined);
   if (message === undefined) return null;
   return (

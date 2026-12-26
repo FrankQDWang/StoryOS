@@ -972,7 +972,7 @@ function ProjectEditorView({
   // The author edits the selected Chapter, so the selection sets the Current Chapter (ADR 0026). The result is true
   // when the command changed the Current Chapter and the workspace opens again at the Chapter. `place` is the match of
   // a search result: the editor of its Chapter selects it.
-  // A selection in the contents during that time replaces only the Arriving Chapter of a switch.
+  // A selection in the contents while a structure command or a switch works replaces only the Arriving Chapter of a switch.
   const takesSelection = () => !structureRuns() || newestRef.current !== undefined;
   // With `leaves`, the page itself goes from that Chapter to the new one, so the presses of ⌘Z go with it.
   const madeRef = useRef<{ from: string; to: string }>(undefined);

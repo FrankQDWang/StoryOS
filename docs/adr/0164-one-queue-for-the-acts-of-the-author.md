@@ -25,7 +25,7 @@ The kinds are the commands of the manuscript tree: the rename, the move, the del
 ## Consequences
 
 - After a refused rename, a second name typed for the same Chapter stays in the field and needs one more Enter, because it needs the first one (rule 3).
-- A save and an Author Undo still wait after a status 429, which the Server no longer gives (ADR 0165). The change that puts the text into this queue replaces the sender of the save, and it deletes that wait and its tests.
+- A save and the Author Undo of an Editor Session still wait after a status 429, which the Server no longer gives (ADR 0165). The change that puts the text into this queue replaces the sender of the save, and it deletes that wait and its tests.
 - Limits, with no fix:
   - The sentence of a failed rename goes with its row when the read shows that another browser deleted the Chapter.
   - A command that the Server applies after the read of rule 5 shows only at the next read.

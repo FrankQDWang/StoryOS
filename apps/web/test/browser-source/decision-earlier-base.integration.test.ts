@@ -260,24 +260,22 @@ it.each(CONTROLS)("ends %s that the Server refuses with no effect, and the page 
   find();
   await workspace.reload();
   await expect.poll(() => waits(workspace, control)).toEqual(waiting(control));
-  let refuses = true;
   const keys: string[] = [];
+  // The Server gives a repeat of the refused key the same answer.
   reroute(workspace.server, ROUTES[control], (before, init) => {
     keys.push(keyOf(init));
-    if (!refuses) return before(init);
-    refuses = false;
+    if (keys.at(-1) !== keys[0]) return before(init);
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid", message: "No." }, 422);
   });
   await retry(control);
-  if (control === "withdraw") {
-    // A Withdrawal keeps its record, so the author sends it again.
-    await expect.poll(() => keys.length).toBe(1);
-    await expect.poll(() => waits(workspace, control)).toEqual(waiting(control));
-    await retry(control);
-    await expect.poll(() => [keys.length, new Set(keys).size]).toEqual([2, 1]);
-  }
-  await expect.poll(() => [workspace.shown().body, page(workspace), cards()])
-    .toEqual(["Base\nSecond\nThird elsewhere", READY, [FIRST_PART.operation_id]]);
+  await expect.poll(() => [workspace.shown().body, page(workspace), cards(), sentences()])
+    .toEqual(["Base\nSecond\nThird elsewhere", READY, [FIRST_PART.operation_id], [{
+      accept: "上次接受请求已被拒绝，候选文字仍保留。", reject: "此次拒绝未生效，请检查当前候选文字。",
+      withdraw: `${CONFLICT}撤回未生效，请检查当前候选文字。` }[control]]]);
+  // The next click is a new command.
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => [cards(), page(workspace)]).toEqual([[], READY]);
+  expect([keys.length, new Set(keys).size]).toEqual([2, 2]);
 });
 
 it.each([false, true])("keeps the text beside an open Withdrawal, and the retry saves it: applied %s", async (received) => {

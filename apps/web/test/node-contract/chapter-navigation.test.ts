@@ -170,9 +170,15 @@ test("selectedChapterSurface keeps pending bytes on the current Chapter", () => 
 
 test("a Set Current Chapter after a refused Editor Session has a new key with the next Editor Session", async () => {
   const sent: { key: string | null; session: string }[] = [];
+  const unexpected: string[] = [];
   const send = (editorSessionId: string) => setOwnedCurrentChapter({ baseUrl: "http://storyos.test", cryptoImpl: crypto,
     projectId: "p", chapterId: CHAPTER_B, expectedCurrentChapterId: "a", expectedTargetRevisionId: REVISION_B, editorSessionId,
-    fetchImpl: async (_input, init) => {
+    fetchImpl: async (input, init) => {
+      const request = `${init?.method} ${new URL(String(input)).pathname}`;
+      if (request !== "PUT /api/v1/projects/p/current-chapter") {
+        unexpected.push(request);
+        throw new Error(`unexpected request: ${request}`);
+      }
       sent.push({ key: new Headers(init?.headers).get("idempotency-key"), session: (JSON.parse(String(init?.body)) as
         { set_current_chapter_input: { editor_session_id: string } }).set_current_chapter_input.editor_session_id });
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid", message: "No." }, 422);
@@ -181,4 +187,5 @@ test("a Set Current Chapter after a refused Editor Session has a new key with th
   await send("second");
   assert.deepEqual(sent.map(({ session }) => session), ["first", "second"]);
   assert.notEqual(sent[0]!.key, sent[1]!.key);
+  assert.deepEqual(unexpected, []);
 });

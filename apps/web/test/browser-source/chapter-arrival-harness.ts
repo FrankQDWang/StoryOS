@@ -933,8 +933,9 @@ export function arrivalServer() {
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     server.requests.push(name);
-    // No request has a nonce (ADR 0165).
-    if (requestHeaders(init).get("x-storyos-anti-forgery")) server.unexpected.push(`${name} with a nonce`);
+    // No request has a nonce (ADR 0165). The generated client still sends an empty one, but not for a save and an Undo.
+    const nonce = requestHeaders(init).get("x-storyos-anti-forgery");
+    if (nonce || nonce !== null && (name === AUTHOR_EDITS || name === UNDO || name.includes("/author-edit-outcomes/"))) server.unexpected.push(`${name} with a nonce`);
     if (name === AUTHOR_EDITS) sentKeys.add(requestHeaders(init).get("idempotency-key") ?? "");
     if (server.silent?.(name) === true) {
       // A request of no known route is unexpected also here. A route of `routes` can have an effect, so it does not run.

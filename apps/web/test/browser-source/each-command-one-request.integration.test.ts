@@ -58,11 +58,11 @@ it("changes a setting of the Project with one request", async () => {
   await click('[data-first-line-choice="flush"]');
   await expect.poll(() => workspace.server.answered.includes(UPDATE)).toBe(true);
   await expect.poll(() => page(workspace)).toEqual(READY);
-  expect(commands(workspace, before)).toEqual([UPDATE]);
+  expect([commands(workspace, before), workspace.server.unexpected]).toEqual([[UPDATE], []]);
 });
 
 it("starts a Run with one request", async () => {
   const { workspace } = await sendMessage();
-  expect([commands(workspace).filter((name) => name.startsWith("POST") && !name.endsWith("/editor-sessions")),
+  expect([commands(workspace).filter((name) => name !== `POST ${P}/editor-sessions`),
     workspace.server.unexpected]).toEqual([[RUN_START], []]);
 });

@@ -1,5 +1,6 @@
 /**
- * The longest time of one command that the page sends by itself for a decision, from its start to the end of its answer. Then the decision has no known result, and its retry shows (#2562).
+ * The longest time of one command that the page sends by itself for a decision, from its start to the end of its answer.
+ * Then the decision has no known result, and its retry shows (#2562).
  */
 export const DECISION_SEND_LIMIT_MS = 10_000;
 /**

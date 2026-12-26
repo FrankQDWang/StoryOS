@@ -5,8 +5,8 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance }
   from "../../src/proposal-decision-flow.ts";
-import { acceptCall, accepted, mounted, REFUSED, refusedByTheFake, rejectCall, rejected, server, type Answer }
-  from "./decision-page-fake.ts";
+import { acceptCall, accepted, mounted, REFUSED, refusedByTheFake, rejectCall, rejected, server, withdrawn, WITHDRAWAL_REFUSED,
+  type Answer } from "./decision-page-fake.ts";
 import { decide, historyId, writeKnownProblemOfB277a50e } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
@@ -265,3 +265,5 @@ const OTHER_REFUSED: typeof REFUSED = [
 
 it.each([...REFUSED, ...OTHER_REFUSED])("the fake refuses each request that the Server or a native `fetch` refuses: %s",
   (name, native, call) => refusedByTheFake(name, native, call, (workspace) => [appliedProposal(workspace)]));
+it.each(WITHDRAWAL_REFUSED)("the fake refuses %s", (name, native, call) =>
+  refusedByTheFake(name, native, call, () => [], [withdrawn({ kind: "resolved" })]));
