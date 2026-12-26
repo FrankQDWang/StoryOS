@@ -376,7 +376,7 @@ async fn a_background_run_is_not_a_run_that_the_author_can_see_or_control() {
         ),
         (
             ["missing_run"; 3],
-            vec![[0, 0, 0, 1]; 3],
+            vec![[0, 0, 0]; 3],
             [0, 0],
             vec![false, false],
             true,

@@ -32,7 +32,6 @@ pub struct OpenEditorSession {
     pub snapshot_id: String,
     pub client_binding: EditorClientBinding,
     pub challenge_binding: ProjectCommandChallengeBinding,
-    pub nonce_digest: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -75,7 +74,7 @@ pub enum EditorSessionError {
     BindingConflict,
     /// The fence of an exact retry predates the capture of the first acknowledgement (ADR 0032).
     HistoricalAcknowledgementUnavailable,
-    InvalidChallenge,
+    MissingProject,
     Unavailable(Box<dyn std::error::Error + Send + Sync>),
 }
 
@@ -85,9 +84,7 @@ impl std::fmt::Display for EditorSessionError {
             Self::BindingConflict => formatter.write_str("The Editor Session binding conflicts"),
             Self::HistoricalAcknowledgementUnavailable => formatter
                 .write_str("The original Editor Session acknowledgement cannot be recovered"),
-            Self::InvalidChallenge => {
-                formatter.write_str("The Editor Session challenge is invalid")
-            }
+            Self::MissingProject => formatter.write_str("The Project is not in exact Scope"),
             Self::Unavailable(_) => formatter.write_str("The Editor Session store is unavailable"),
         }
     }
@@ -99,7 +96,7 @@ impl std::error::Error for EditorSessionError {
             Self::Unavailable(source) => Some(source.as_ref()),
             Self::BindingConflict
             | Self::HistoricalAcknowledgementUnavailable
-            | Self::InvalidChallenge => None,
+            | Self::MissingProject => None,
         }
     }
 }

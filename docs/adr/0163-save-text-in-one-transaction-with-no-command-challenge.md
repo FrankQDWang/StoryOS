@@ -1,6 +1,6 @@
 # Save Text in One Transaction With No Command Challenge
 
-A save was three transactions and 19 round trips to the database: the Server issued a Command Challenge to itself ([ADR 0160](0160-send-a-save-in-one-request.md)), admitted the save, and settled it. A save is now one Serializable transaction of three round trips: the reads, the writes, and the `COMMIT`. The Challenge proved nothing that the row of the idempotency key and the checks of the request do not prove, and with one transaction there is no open Admission that a recovery must complete. This record replaces the part of ADR 0160 on the Challenge of a save, and the rate limit of a save of ADR 0038.
+A save was three transactions and 19 round trips to the database: the Server issued a Command Challenge to itself ([ADR 0160](0160-send-a-save-in-one-request.md)), admitted the save, and settled it. A save is now one Serializable transaction of three round trips: the reads, the writes, and the `COMMIT`. The Challenge proved nothing that the row of the idempotency key and the checks of the request do not prove, and with one transaction there is no open Admission that a recovery must complete. [ADR 0165](0165-admit-each-command-with-no-command-challenge.md) does the same for each other command. This record replaces the part of ADR 0160 on the Challenge of a save, and the rate limit of a save of ADR 0038.
 
 ## Rules
 

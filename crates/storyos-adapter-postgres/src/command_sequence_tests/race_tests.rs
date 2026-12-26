@@ -1,0 +1,241 @@
+//! Two requests of one Project at the same time, and a command that loses its race (ADR 0165).
+
+use std::future::Future;
+
+use storyos_application::{
+    AuthorEditSettlementEffect, ChapterId, ProjectScope, UpdateChapterInput, UpdateProjectInput,
+    create_editor_session,
+};
+use storyos_core::TransitionOutcome;
+
+use crate::PostgresProjectReader;
+use crate::create_agent_run_tests::{named_store, wait_for_row_lock_of};
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
+use crate::shared_tests::command_sequence_structure::{UPDATE_CHAPTER, update_chapter_call};
+use crate::shared_tests::command_sequence_support::{
+    issued, settlement_rows, stores, two_chapter_writer,
+};
+use crate::shared_tests::command_sequence_undo::session_chapter_head;
+use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
+use crate::shared_tests::failing_write::with_trigger;
+use crate::shared_tests::set_current_chapter_authority::open_session_request;
+use crate::statement_cache::Client;
+
+fn named(name: &str) -> PostgresProjectReader {
+    named_store(&std::env::var("STORYOS_TEST_DATABASE_URL").unwrap(), name)
+}
+
+/// Runs `first` until the command of `names[0]` waits at its write of the counters, where it holds
+/// the Project, and `second` until the command of `names[1]` waits for the Project.
+async fn in_turn<A, B>(
+    admin: &Client,
+    scope: &ProjectScope,
+    names: [&str; 2],
+    first: impl Future<Output = A>,
+    second: impl Future<Output = B>,
+) -> (A, B) {
+    let (_, gate) = stores().await;
+    let project_id = scope.project_id.as_ref();
+    let counters = "storyos.scope_counters";
+    gate.batch_execute(&format!(
+        "BEGIN; SELECT 1 FROM {counters} WHERE project_id = '{project_id}' FOR UPDATE"
+    ))
+    .await
+    .unwrap();
+    let pid = gate.query_one("SELECT pg_backend_pid()", &[]).await;
+    let pid = pid.unwrap().get(/*idx*/ 0);
+    let second = async {
+        let first_pid = wait_for_row_lock_of(admin, names[0], pid, counters).await;
+        let open_gate = async {
+            wait_for_row_lock_of(admin, names[1], first_pid, "storyos.projects").await;
+            gate.batch_execute("ROLLBACK").await.unwrap();
+        };
+        tokio::join!(second, open_gate).0
+    };
+    tokio::join!(first, second)
+}
+
+/// A rename and a save of one Project run at the same time, in each order. Each one applies: the one
+/// that waited runs again on the committed state.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_rename", "storyos_one_save"];
+    let [rename_store, save_store] = names.map(named);
+    for (base, save_is_first) in [(0x16e0, false), (0x17e0, true)] {
+        let (scope, chapter, _, _, session) = two_chapter_writer(&store, base).await;
+        let head = session_chapter_head(&admin, &session).await;
+        let suffix = format!("{:04x}", base + 9);
+        let edit = NamedEdit {
+            editor_session_id: &session,
+            chapter_id: &chapter,
+            expected_revision_id: &head,
+            suffix: &suffix,
+            local_intent_sequence: 1,
+            text: "x",
+            proposal_target: None,
+        };
+        let save = named_edit_command(&store, &scope, edit).await;
+        let input = UpdateChapterInput {
+            chapter_id: ChapterId::new(&chapter),
+            title: "Renamed".to_owned(),
+            order: 1,
+            expected_tree_revision: 4,
+        };
+        let rename = issued(&store, &scope, base + 10, &UPDATE_CHAPTER, input).await;
+        let rename = async {
+            let renamed = rename_store.update_chapter(&rename.envelope, &rename.input);
+            matches!(
+                renamed.await.unwrap().outcome,
+                TransitionOutcome::Applied(_)
+            )
+        };
+        let save = async {
+            let saved = save_store.apply_author_edit(&save).await.unwrap().effect;
+            matches!(
+                saved,
+                AuthorEditSettlementEffect::AuthoritativeApplied { .. }
+            )
+        };
+        let applied = if save_is_first {
+            in_turn(&admin, &scope, [names[1], names[0]], save, rename).await
+        } else {
+            in_turn(&admin, &scope, names, rename, save).await
+        };
+        assert_eq!(applied, (true, true));
+    }
+}
+
+/// Holds the row of the Project with `lock` until two sessions of `name` wait. Gives the count of
+/// these sessions that wrote a key before they waited.
+async fn while_two_wait(admin: &Client, scope: &ProjectScope, lock: &str, name: &str) -> i64 {
+    let (_, gate) = stores().await;
+    let project_id = scope.project_id.as_ref();
+    gate.batch_execute(&format!(
+        "BEGIN; SELECT 1 FROM storyos.projects WHERE project_id = '{project_id}' FOR {lock}"
+    ))
+    .await
+    .unwrap();
+    let both_wait = async {
+        loop {
+            let row = admin
+                .query_one(
+                    "SELECT count(DISTINCT activity.pid), count(DISTINCT key.pid)
+                       FROM pg_stat_activity AS activity
+                       LEFT JOIN pg_locks AS key
+                         ON key.pid = activity.pid AND key.mode = 'RowExclusiveLock'
+                        AND key.relation = 'storyos.command_idempotency'::regclass
+                      WHERE activity.application_name LIKE '%' || $1::text
+                        AND activity.wait_event_type = 'Lock'",
+                    &[&name],
+                )
+                .await
+                .unwrap();
+            if row.get::<_, i64>(/*idx*/ 0) == 2 {
+                return row.get(/*idx*/ 1);
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let keys = tokio::time::timeout(std::time::Duration::from_secs(/*secs*/ 10), both_wait).await;
+    gate.batch_execute("ROLLBACK").await.unwrap();
+    keys.expect("two sessions must wait")
+}
+
+/// The insert of a key takes a key share of the Project row, so two commands that both have a key
+/// cannot both lock that row. A command that waits for the row has no key, and then both apply.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_command_locks_its_project_before_it_claims_its_key() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let rename = update_chapter_call(&store, /*base*/ 0x18e0).await;
+    let scope = &rename.envelope.project_scope;
+    let input = UpdateProjectInput {
+        title: "Renamed Novel".to_owned(),
+        expected_revision: 1,
+        listing: None,
+        paragraph_first_line: None,
+    };
+    let title = issued(&store, scope, 0x18eb, &UPDATE_PROJECT, input).await;
+    let name = "storyos_two_commands";
+    let waiting = named(name);
+    let (keys, renamed, titled) = tokio::join!(
+        biased;
+        while_two_wait(&admin, scope, "KEY SHARE", name),
+        waiting.update_chapter(&rename.envelope, &rename.input),
+        waiting.update_project(&title.envelope, &title.input),
+    );
+    assert_eq!((keys, renamed.is_ok(), titled.is_ok()), (0, true, true));
+}
+
+/// The key of the first request waits for the Project row, so the second request with that key
+/// waits for the first one, and then it gives the same Editor Session.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn two_requests_with_one_key_open_one_editor_session() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, ..) = two_chapter_writer(&store, /*base*/ 0x19e0).await;
+    let [request, mut repeat] = {
+        let first = open_session_request(&store, &scope, "19ea").await;
+        [first, open_session_request(&store, &scope, "19eb").await].map(|mut request| {
+            // The largest generation keeps its value in the store.
+            request.client_binding.session_generation = u64::MAX;
+            request.challenge_binding.client_session_generation = u64::MAX;
+            request
+        })
+    };
+    repeat.challenge_binding = request.challenge_binding.clone();
+    let name = "storyos_two_sessions";
+    let waiting = named(name);
+    let (keys, opened, repeated) = tokio::join!(
+        biased;
+        while_two_wait(&admin, &scope, "UPDATE", name),
+        create_editor_session(&waiting, &request),
+        create_editor_session(&waiting, &repeat),
+    );
+    assert_eq!((keys, opened.unwrap()), (2, repeated.unwrap()));
+}
+
+/// PostgreSQL refuses the `COMMIT` of a rename one time. The rename runs again and applies one time.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_rename_whose_commit_fails_one_time_applies_one_time() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let rename = update_chapter_call(&store, /*base*/ 0x1aa0).await;
+    let receipt_id = &rename.envelope.ids.receipt_id;
+    // A sequence keeps its value after a rollback.
+    admin
+        .batch_execute("CREATE SEQUENCE public.storyos_commits")
+        .await
+        .unwrap();
+    let trigger = [
+        "storyos_fail_one_commit",
+        "AFTER INSERT ON storyos.domain_receipts DEFERRABLE INITIALLY DEFERRED",
+        &format!("NEW.receipt_id = '{receipt_id}'::uuid"),
+        "IF nextval('public.storyos_commits') = 1 THEN
+           RAISE EXCEPTION 'injected' USING ERRCODE = 'serialization_failure';
+         END IF;
+         RETURN NULL;",
+    ];
+    let renamed = store.update_chapter(&rename.envelope, &rename.input);
+    let renamed = with_trigger(&admin, trigger, renamed).await;
+    let runs = admin
+        .query_one("SELECT last_value FROM public.storyos_commits", &[])
+        .await;
+    admin
+        .batch_execute("DROP SEQUENCE public.storyos_commits")
+        .await
+        .unwrap();
+    let applied = matches!(renamed.unwrap().outcome, TransitionOutcome::Applied(_));
+    let [receipts, ..] = settlement_rows(&admin, receipt_id).await;
+    assert_eq!(
+        (applied, runs.unwrap().get(/*idx*/ 0), receipts),
+        (true, 2_i64, 1)
+    );
+}

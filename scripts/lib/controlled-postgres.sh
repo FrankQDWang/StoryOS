@@ -11,12 +11,6 @@ storyos_postgres_initdb_args=--locale=C.UTF-8
 storyos_provider_postgres_image=supabase/postgres:17.12.0.002@sha256:0b64586fb84124b9070525a6528616594a1aa84a75d84cd4c3d43acc8de3ba92
 storyos_provider_postgres_initdb_args="--allow-group-access --locale-provider=icu --encoding=UTF-8 --icu-locale=en_US.UTF-8"
 
-# Earlier stages use the 10-per-minute Command Challenge budget of the fixture Project.
-reset_command_challenge_rate_windows() {
-  docker exec "$1" psql -X -v ON_ERROR_STOP=1 -U postgres \
-    -c "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0" >/dev/null
-}
-
 # Starts the container $1 from the image $2, or from storyos_postgres_image when $2 is empty. The arguments after $2
 # go to the PostgreSQL server, for example "-c fsync=off". In a run of scripts/check-lanes.py, the container gets
 # the label of the run, so that the runner removes only the containers of its own run. With

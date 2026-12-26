@@ -7,7 +7,6 @@ import {
   createChapter,
   createEditorSession,
   createProject,
-  createProjectChallenge,
   createVolume,
   digestApplyAuthorEdit,
   digestCreateChapter,
@@ -27,11 +26,12 @@ import {
   diagnosticLines,
 } from "../support/diagnostic-canary.ts";
 import {
-  requireStoryOSProtocolError,
+  UNUSED_NONCE,
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
 import { BINDING, USER_A, challenged, startServer } from "../support/http-harness.ts";
+import { uuidV7 } from "../../src/client-identity.ts";
 
 
 function id(suffix: string): string {
@@ -43,6 +43,7 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
   const text = canary("text");
   const query = canary("query");
   const secret = canary("challenge-secret");
+  const nonce = canary("nonce");
   const applicationName = canary("database").replaceAll("-", "_");
   const databaseUrl = canaryDatabaseUrl(applicationName);
   let editCommandId = "";
@@ -57,9 +58,8 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
     const createRequest = {
       command_schema: "storyos.command.create-project.request.v1" as const,
       create_project_input: { title, ...BINDING, correlation_id: id("11") },
-      idempotency_key: createKey,
     };
-    const created = await createProjectChallenge({ baseUrl, request: createRequest, fetchImpl });
+    const projectId = uuidV7();
     const create = (antiForgery: string) => createProject({
       baseUrl,
       fetchImpl,
@@ -67,15 +67,13 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
       antiForgery,
       request: {
         command_schema: createRequest.command_schema,
-        prospective_project_id: created.prospective_project_id,
+        prospective_project_id: projectId,
         create_project_input: createRequest.create_project_input,
       },
     });
-    const first = await create(created.nonce);
-    const retried = await create(created.nonce);
-    assert.deepEqual(retried, first);
-    await assert.rejects(create(canary("nonce")), (error) => (requireStoryOSProtocolError(error).status ?? 0) >= 400);
-    const projectId = created.prospective_project_id;
+    const first = await create(UNUSED_NONCE);
+    // No command reads the header, and no diagnostic shows it.
+    assert.deepEqual(await create(nonce), first);
     const command = { baseUrl, fetchImpl, projectId };
 
     const volumeRequest = {
@@ -167,7 +165,7 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
     await stopRealServer(server);
   }
   const output = stderr();
-  assertNoCanary(output, [title, text, query, secret, applicationName, databaseUrl, id("05")]);
+  assertNoCanary(output, [title, text, query, secret, nonce, applicationName, databaseUrl, id("05")]);
   const lines = diagnosticLines(output);
   assert.deepEqual(lines.filter((line) => !line.target.startsWith("storyos")), []);
   const requests = closedSpans(lines, "request_span");

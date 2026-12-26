@@ -65,7 +65,7 @@ fn answer<A, N: Debug, C: Debug, R: Debug, P, Z>(
 }
 
 /// The fake model of the tool loop profile. While the Create request `race` of the Run is out,
-/// a second connection holds the Challenge row of the author command, so the command begins its
+/// a second connection holds the Project row, so the author command begins its
 /// Serializable transaction and waits. Then the Worker commits the record of that request. The
 /// row is released at the prepare of the next request, which waits for the answer, or when the
 /// Run settles.
@@ -85,16 +85,10 @@ impl RaceAt<'_> {
         self.holder.batch_execute("BEGIN").await.unwrap();
         self.holder
             .execute(
-                "SELECT 1 FROM storyos.project_command_challenges
+                "SELECT 1 FROM storyos.projects
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND command_kind = $3 AND idempotency_key = $4::text::uuid
-                  FOR UPDATE",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &self.binding.command_kind,
-                    &self.binding.idempotency_key,
-                ],
+                  FOR KEY SHARE",
+                &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
             )
             .await
             .unwrap();
@@ -119,7 +113,7 @@ impl RaceAt<'_> {
         };
         tokio::time::timeout(Duration::from_secs(/*secs*/ 30), blocked)
             .await
-            .expect("the author command waits for the Challenge row");
+            .expect("the author command waits for the Project row");
     }
 
     async fn release(&self) {

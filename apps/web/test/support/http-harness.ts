@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -11,16 +10,16 @@ import { afterAll, beforeAll } from "vitest";
 import * as client from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateEditorSessionResponse, DigestValue, GetProposalResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, challenged, drainLeftoverWork, id, inspectRun, issueChallenge, postRun,
+import { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, challenged, drainLeftoverWork, id, inspectRun, postRun,
   prepare, produced, rewriteChapter, runRequest, runWorker, selected, settleOnce, settleRun, steeringInputs, timelineSubruns,
   timelineToolUses } from "./acceptance.ts";
 import { zipStoreFiles } from "./archive.ts";
 import { SECURITY_POLICY_REVISION } from "../../src/client-identity.ts";
 import { createEmptyProject, queryStoryOSPostgres, requireStoryOSProtocolError, sessionFetch, startStoryOSServer,
-  stopStoryOSServer, withChallengeBudget } from "./node-integration.ts";
+  stopStoryOSServer, UNUSED_NONCE } from "./node-integration.ts";
 import type { StoryOSServer } from "./node-integration.ts";
 
-export { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, challenged, drainLeftoverWork, id, inspectRun, issueChallenge, postRun,
+export { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, challenged, drainLeftoverWork, id, inspectRun, postRun,
   prepare, produced, rewriteChapter, runRequest, runWorker, selected, settleOnce, settleRun, steeringInputs, timelineSubruns,
   timelineToolUses };
 
@@ -148,23 +147,15 @@ interface Delivered<Op extends ProjectCommandId> {
   readonly body: string;
 }
 
-/** One project command with a solved Command Challenge. Each `send` uses the same idempotency key and nonce. */
+/** One project command. Each `send` uses the same idempotency key. */
 interface Challenged<Op extends ProjectCommandId> {
   readonly key: string;
-  readonly nonce: string;
   send(options?: { request?: CommandRequest<Op>; session?: string; fetchImpl?: typeof fetch }): Promise<Delivered<Op>>;
 }
 
 interface Sent<Op extends ProjectCommandId> extends Delivered<Op> {
   readonly command: Challenged<Op>;
 }
-
-const ROUTES: ReadonlyMap<string, { method: string; path: string }> = new Map(
-  (JSON.parse(readFileSync(join(repositoryRoot,
-    "generated/route-catalog/versioned-protocol-release-1-route-catalog.json"), "utf8")) as {
-    operations: { operation_id: string; method: string; path: string }[];
-  }).operations.map((operation) => [operation.operation_id, operation]),
-);
 
 function clientFunction<Call>(name: string): Call {
   const value = (client as Record<string, unknown>)[name];
@@ -183,21 +174,18 @@ class Keys {
   }
 }
 
-/** One Project of one session. It gives fresh keys and sends project commands through their Command Challenge. */
+/** One Project of one session. It gives fresh keys and sends project commands. */
 export class TestProject {
   readonly server: TestServer;
   readonly projectId: string;
   readonly session: string;
   private readonly keys: Keys;
-  /** False keeps the challenge rate window of the Project as the Server wrote it (a live run). */
-  readonly resetChallengeBudget: boolean;
 
-  constructor(server: TestServer, projectId: string, session: string, keys = new Keys(), resetChallengeBudget = true) {
+  constructor(server: TestServer, projectId: string, session: string, keys = new Keys()) {
     this.server = server;
     this.projectId = projectId;
     this.session = session;
     this.keys = keys;
-    this.resetChallengeBudget = resetChallengeBudget;
   }
 
   get baseUrl(): string {
@@ -220,34 +208,16 @@ export class TestProject {
 
   /** The same Project as another session sees it. */
   as(session: string): TestProject {
-    return new TestProject(this.server, this.projectId, session, undefined, this.resetChallengeBudget);
+    return new TestProject(this.server, this.projectId, session);
   }
 
+  /** One command with its idempotency key. It asks for no Command Challenge (ADR 0165). */
   async challenge<Op extends ProjectCommandId>(operation: Op, input: CommandInput<Op>): Promise<Challenged<Op>> {
-    const route = ROUTES.get(operation);
-    assert.ok(route, `the route catalog has no ${operation}`);
-    const digest = clientFunction<(request: CommandRequest<Op>) => Promise<DigestValue>>(
-      `digest${operation.charAt(0).toUpperCase()}${operation.slice(1)}`);
     const { request } = input;
     const key = input.key ?? this.key();
-    const digested = await digest(request);
-    const issue = () => client.createProjectCommandChallenge({
-      baseUrl: this.baseUrl,
-      projectId: this.projectId,
-      fetchImpl: this.fetchImpl,
-      request: {
-        method: route.method,
-        route_template: route.path,
-        command_schema: (request as { command_schema: string }).command_schema,
-        canonical_command_digest: digested,
-        idempotency_key: key,
-      },
-    });
-    const challenge = this.resetChallengeBudget ? await withChallengeBudget(this.projectId, issue) : await issue();
     const send = clientFunction<(options: object) => Promise<CommandResponse<Op>>>(operation);
     return {
       key,
-      nonce: challenge.nonce,
       send: async (options = {}) => {
         let body = "";
         const inner = options.fetchImpl ?? this.server.fetch(options.session ?? this.session);
@@ -262,7 +232,7 @@ export class TestProject {
           projectId: this.projectId,
           fetchImpl: capturing,
           idempotencyKey: key,
-          antiForgery: challenge.nonce,
+          antiForgery: UNUSED_NONCE,
           request: options.request ?? request,
         });
         return { response, body };
@@ -270,24 +240,10 @@ export class TestProject {
     };
   }
 
-  /** Solves the Command Challenge and sends the command once. */
+  /** Sends the command once. */
   async send<Op extends ProjectCommandId>(operation: Op, input: CommandInput<Op>): Promise<Sent<Op>> {
     const command = await this.challenge(operation, input);
     return { ...await command.send(), command };
-  }
-
-  /** Sends the command once with a fresh key and a nonce that no Command Challenge issued. */
-  async sendUnchallenged<Op extends ProjectCommandId>(operation: Op, input: CommandInput<Op>,
-    session = this.session): Promise<CommandResponse<Op>> {
-    const send = clientFunction<(options: object) => Promise<CommandResponse<Op>>>(operation);
-    return send({ ...input.path, baseUrl: this.baseUrl, projectId: this.projectId,
-      fetchImpl: this.server.fetch(session), idempotencyKey: this.key(), antiForgery: "0".repeat(64),
-      request: input.request });
-  }
-
-  /** Solves the Command Challenge as this session and sends the command once from another session. */
-  async sendAs<Op extends ProjectCommandId>(session: string, operation: Op, input: CommandInput<Op>): Promise<Delivered<Op>> {
-    return (await this.challenge(operation, input)).send({ session });
   }
 
   async openEditorSession(): Promise<CreateEditorSessionResponse> {
@@ -319,7 +275,7 @@ export async function createEmpty(baseUrl: string, session: string, idempotencyK
 }
 
 export async function createProject(server: TestServer,
-  options: { title: string; session?: string; resetChallengeBudget?: boolean }): Promise<TestProject> {
+  options: { title: string; session?: string }): Promise<TestProject> {
   const session = options.session ?? "session-a";
   const keys = new Keys();
   const projectId = await createEmptyProject({
@@ -329,7 +285,7 @@ export async function createProject(server: TestServer,
     correlationId: keys.next(),
     title: options.title,
   });
-  return new TestProject(server, projectId, session, keys, options.resetChallengeBudget ?? true);
+  return new TestProject(server, projectId, session, keys);
 }
 
 /** Creates a Project with one Volume and one Chapter for each title. The first Chapter is the Current Chapter. */
@@ -418,7 +374,7 @@ export function rejection({ story, opened, before, editorSessionId }: OpenedProp
 }
 
 /** Exports the Project archive through the Worker and returns a reader of its canonical tables. */
-export async function archivedTables(story: TestStory): Promise<(table: string) => unknown[]> {
+export async function archivedTables(story: TestProject): Promise<(table: string) => unknown[]> {
   const archive = await story.send("exportProjectArchive", { request: {
     command_schema: "storyos.command.export-project-archive.request.v1",
     export_project_archive_input: { ...story.binding(), archive_profile: "storyos.project-export.v1",
@@ -703,14 +659,12 @@ export async function eventPayloadDigest(payload: unknown): Promise<DigestValue>
 
 // Worker settlement
 
-/** Proves that another session cannot send the command. The Challenge route answers 404 with no owner identity, and
- * the command route refuses the Challenge of the owner. */
+/** Proves that another session cannot send the command. The answer has no owner identity. */
 export async function assertForeignRefused<Op extends ProjectCommandId>(project: TestProject, operation: Op,
   input: CommandInput<Op>, session = "session-b"): Promise<void> {
-  const challenge = await problemOf(project.as(session).send(operation, input));
-  const command = await problemOf(project.sendAs(session, operation, input));
-  assert.deepEqual([challenge.status, command.status, command.code], [404, 422, "challenge_invalid"]);
-  for (const { body } of [challenge, command]) assert.ok(!body.includes(USER_A));
+  const { status, code, body } = await problemOf(project.as(session).send(operation, input));
+  assert.deepEqual([status, code], [404, "resource_unavailable"]);
+  assert.ok(!body.includes(USER_A));
 }
 
 /** Polls `probe` until `match` holds. */

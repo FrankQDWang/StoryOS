@@ -323,7 +323,7 @@ pub(super) const GET_PROJECT_ROW: OperationRow = OperationRow {
 const GET_PROTOCOL_PROFILE_NOTES: &str =
     "Project-free profile discovery; no Project Scope or session authority is returned.";
 
-const CREATE_PROJECT_CHALLENGE_NOTES: &str = "Allocates only a prospective ProjectId and one challenge-bound idempotency record; it creates no Project, Admission, Receipt, or Core effect.";
+const CREATE_PROJECT_CHALLENGE_NOTES: &str = "Gives a new prospective ProjectId and a constant nonce that no command reads. It writes no row (ADR 0165).";
 
 const CREATE_PROJECT_TITLES: &[&str] = &[
     "/$defs/CreateProjectInput/properties/title",

@@ -13,7 +13,6 @@ pub struct ProjectCommandEnvelope {
     pub project_scope: ProjectScope,
     pub client_binding: EditorClientBinding,
     pub challenge_binding: ProjectCommandChallengeBinding,
-    pub nonce_digest: String,
     pub canonical_command_bytes: Vec<u8>,
     pub correlation_id: String,
     pub ids: AuthorCommandAdmissionIds,
@@ -57,8 +56,8 @@ impl std::error::Error for ProjectCommandError {
 /// The error of a project command that declares a refusal before its Admission.
 #[derive(Debug)]
 pub enum RefusableCommandError<R> {
-    /// The command refused before its Admission. It wrote no row, and the Command Challenge
-    /// stays unused.
+    /// The command refused before its Admission. It wrote no row, so its idempotency
+    /// key has no effect.
     RefusedBeforeAdmission(R),
     Command(ProjectCommandError),
 }

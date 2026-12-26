@@ -24,6 +24,7 @@ use crate::shared_tests::command_sequence_support::{
 use crate::shared_tests::command_sequence_undo::{latest_forward, session_chapter_head};
 use crate::shared_tests::postgres_container::PostgresContainer;
 use crate::shared_tests::set_current_chapter_authority::open_session;
+use crate::storage_ledger::write_proof;
 
 const ADMIN_URL: &str = "STORYOS_TEST_UPGRADE_ADMIN_URL";
 const OWNER: &str = "018f0000-0000-7001-8000-000000000001";
@@ -51,7 +52,7 @@ async fn an_active_database_of_an_earlier_package_takes_the_upgrade_edge() {
         StorageActivation::Active
     );
     let admin = connect(&admin_url).await;
-    let (project_id, chapter_id) = write_project_with_chapter(&admin, &admin_url).await;
+    let (project_id, chapter_id) = write_as_earlier_package(&admin, &admin_url, &earlier).await;
     let undo_rows = undo_rows(&admin).await;
     // One applied Undo and one conflicted Undo, each with its Admission and its Receipt.
     assert_eq!(undo_rows.len(), 4);
@@ -376,6 +377,48 @@ async fn a_failing_new_file_keeps_the_earlier_state(
         .unwrap()
         .get(0);
     assert_eq!(probe, None);
+}
+
+/// Writes the rows with the store of this package, so the database has its proof for that time. A
+/// schema before `0023` requires a Command Challenge. It does not for that time, and then each
+/// Admission of the Project gets one.
+async fn write_as_earlier_package(
+    admin: &Client,
+    admin_url: &str,
+    earlier: &PackagedIdentity,
+) -> (String, String) {
+    const SHAPE: &str = "CONSTRAINT author_command_admissions_command_shape";
+    const TRIGGER: &str = "TRIGGER author_command_admissions_create_project_challenge";
+    let admissions = "ALTER TABLE storyos.author_command_admissions";
+    let shape: String = admin
+        .query_one(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint
+              WHERE conname = 'author_command_admissions_command_shape'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    let [relax, restore] = if shape.contains("challenge_consumed_at IS NOT NULL") {
+        [
+            format!("{admissions} DROP {SHAPE}; {admissions} DISABLE {TRIGGER}"),
+            format!(
+                "UPDATE storyos.author_command_admissions
+                    SET challenge_consumed_at = issued_at,
+                        challenge_expires_at = issued_at + interval '5 minutes'
+                  WHERE command_kind <> 'createProject';
+                 {admissions} ADD {SHAPE} {shape}; {admissions} ENABLE {TRIGGER}"
+            ),
+        ]
+    } else {
+        ["SELECT 1", "SELECT 1"].map(str::to_owned)
+    };
+    write_proof(admin, &packaged_identity()).await.unwrap();
+    admin.batch_execute(&relax).await.unwrap();
+    let written = write_project_with_chapter(admin, admin_url).await;
+    run_without_foreign_keys(admin, &restore).await;
+    write_proof(admin, earlier).await.unwrap();
+    written
 }
 
 /// Sets the password of the runtime role and writes one Project with one Chapter through the store.

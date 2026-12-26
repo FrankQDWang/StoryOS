@@ -1,6 +1,7 @@
 // Verification: {"phase":"http-main","after":[]}
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { afterAll, test } from "vitest";
 
 import * as client from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -10,21 +11,76 @@ import { BINDING, USER_A, addVolume, createProject, createStory, deleteMemoryEnt
   freshNamespace, id, openProposal, problemOf, seedMemoryEntry, serverForFile, settleOnce, updateMemoryEntryInput,
 } from "../support/http-harness.ts";
 import type { CommandInput, ProjectCommandId, TestProject, TestStory } from "../support/http-harness.ts";
-import { queryStoryOSPostgres } from "../support/node-integration.ts";
+import { UNUSED_NONCE, queryStoryOSPostgres } from "../support/node-integration.ts";
+import { uuidV7 } from "../../src/client-identity.ts";
 
 // The Smoke Check table. Each row proves only that its route answers: the route exists, a request with no
-// session is refused, a project command with no Command Challenge proof is refused, and the response has the declared
-// schema. A row expects a declared refusal only when a Profile Probe or a kept file proves the success path. A read that
-// is bound to the latest Project Snapshot also proves its expired-Snapshot answer.
+// session is refused, a project command of another User is refused, and the response has the declared schema. A row
+// expects a declared refusal only when a Profile Probe or a kept file proves the success path. A read that is bound to
+// the latest Project Snapshot also proves its expired-Snapshot answer. Each state-changing route also refuses the
+// requests that another site can make a browser send, and a repeat of a command gives its stored answer (ADR 0165).
 const server = serverForFile();
 afterAll(() => drainLeftoverWork());
 
 const CATALOG = (JSON.parse(readFileSync(new URL(
   "../../../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json", import.meta.url), "utf8")) as {
-  operations: { operation_id: string; schemas: { response: string } }[];
+  operations: { operation_id: string; method: string; schemas: { response: string } }[];
 }).operations;
 const RESPONSE_SCHEMA = new Map(CATALOG.map((operation) => [operation.operation_id, operation.schemas.response]));
+/** Each route that is no GET changes state, but the search, which is a query with a body. */
+const STATE_CHANGING = new Set(CATALOG.filter((operation) => operation.method !== "GET"
+  && operation.operation_id !== "searchManuscript").map((operation) => operation.operation_id));
 const NONCE = /^[0-9a-f]{64}$/;
+
+const JSON_TYPE = "application/json";
+/** The Origin headers, the content type, and the answer of each request. */
+const OTHER_SITE: [string, string[], string, [number, string]][] = [
+  ["no Origin", [], JSON_TYPE, [403, "request_site_refused"]],
+  ["another Origin", ["https://elsewhere.example"], JSON_TYPE, [403, "request_site_refused"]],
+  ["an opaque Origin", ["null"], JSON_TYPE, [403, "request_site_refused"]],
+  ["two Origins", ["PAGE", "PAGE"], JSON_TYPE, [403, "request_site_refused"]],
+  ["a form", ["PAGE"], "application/x-www-form-urlencoded", [415, "unsupported_content_type"]],
+];
+
+/** A fetch with the session of the author. The Referer is always that of the page, because it permits a read only. */
+function otherSiteFetch(origins: string[], contentType: string): typeof fetch {
+  return (input, init) => new Promise((resolve, reject) => {
+    const page = server.baseUrl;
+    const body = String(init?.body ?? "");
+    // `fetch` joins two headers of one name, so this request sends the raw headers.
+    const headers = ["host", new URL(page).host, "cookie", "storyos_session=session-a", "referer", `${page}/`,
+      "content-type", contentType, "content-length", String(Buffer.byteLength(body)),
+      ...origins.flatMap((origin) => ["origin", origin === "PAGE" ? page : origin])];
+    new Headers(init?.headers).forEach((value, name) => {
+      if (name !== "content-type") headers.push(name, value);
+    });
+    const request = httpRequest(String(input), { method: init?.method, headers }, (response) => {
+      response.setEncoding("utf8");
+      let text = "";
+      response.on("data", (chunk) => { text += chunk; });
+      response.on("end", () => resolve(new Response(text, { status: response.statusCode ?? 0,
+        headers: { "content-type": response.headers["content-type"] ?? "" } })));
+    });
+    request.on("error", reject);
+    request.end(body);
+  });
+}
+
+/** Proves that the route of `call` refuses each request of `OTHER_SITE` and writes no row. */
+async function refusesOtherSites(call: (fetchImpl: typeof fetch) => Promise<unknown>): Promise<void> {
+  const rows = () => queryStoryOSPostgres(`SELECT json_build_array(
+    (SELECT count(*) FROM storyos.projects), (SELECT count(*) FROM storyos.editor_sessions),
+    (SELECT count(*) FROM storyos.command_idempotency), (SELECT count(*) FROM storyos.create_project_idempotency),
+    (SELECT count(*) FROM storyos.author_command_admissions), (SELECT count(*) FROM storyos.domain_receipts))::text`);
+  const before = await rows();
+  const answers = [];
+  for (const [name, origins, contentType] of OTHER_SITE) {
+    const { status, code } = await problemOf(call(otherSiteFetch(origins, contentType)));
+    answers.push([name, [status, code]]);
+  }
+  assert.deepEqual(answers, OTHER_SITE.map(([name, , , answer]) => [name, answer]));
+  assert.equal(await rows(), before);
+}
 
 // Fixtures
 
@@ -446,16 +502,18 @@ const COMMANDS: CommandRows = {
 
 async function checkCommand<Op extends ProjectCommandId>(operation: Op, row: CommandRow<Op>): Promise<void> {
   const { project, input } = await row.arrange();
-  const anonymous = await problemOf(project.sendUnchallenged(operation, input, ""));
+  const anonymous = await problemOf(project.as("").send(operation, input));
   const foreign = await problemOf(project.as("session-b").send(operation, input));
   assert.deepEqual([anonymous.status, anonymous.code, foreign.status], [401, "authentication_required", 404]);
-  // An Author Edit has no Command Challenge (ADR 0163).
-  if (operation !== "applyAuthorEdit") {
-    const unproved = await problemOf(project.sendUnchallenged(operation, input));
-    assert.deepEqual([unproved.status, unproved.code], [422, "challenge_invalid"]);
-  }
   assert.ok(!foreign.body.includes(USER_A));
-  const { response } = await project.send(operation, input);
+  const command = await project.challenge(operation, input);
+  await refusesOtherSites((fetchImpl) => command.send({ fetchImpl }));
+  const { response } = await command.send();
+  if (operation !== "deleteProject") {
+    // A repeat gives no Editor Session state (ADR 0106). A delete also removes its key.
+    const { editor_session_state: _state, ...stored } = response as object & { editor_session_state?: unknown };
+    assert.deepEqual((await command.send()).response, stored);
+  }
   assert.partialDeepStrictEqual(response, { schema_id: RESPONSE_SCHEMA.get(operation), ...row.expected });
 }
 
@@ -486,16 +544,9 @@ const READS: Record<string, ReadRow> = {
     call: async (_, fetchImpl) => {
       const key = id(freshNamespace());
       const request = createProjectRequest(key);
-      const issued = await client.createProjectChallenge({ baseUrl: server.baseUrl, fetchImpl: server.fetch(), request });
-      const send = (antiForgery: string, sender = fetchImpl) => client.createProject({ baseUrl: server.baseUrl,
-        fetchImpl: sender,
-        idempotencyKey: key, antiForgery, request: { command_schema: request.command_schema,
-          prospective_project_id: issued.prospective_project_id, create_project_input: request.create_project_input } });
-      const unproved = await problemOf(send("0".repeat(64), server.fetch()));
-      const foreign = await problemOf(send(issued.nonce, server.fetch("session-b")));
-      assert.deepEqual([unproved.status, unproved.code, foreign.status], [422, "challenge_invalid", 422]);
-      assert.ok(!foreign.body.includes(USER_A));
-      return send(issued.nonce);
+      return client.createProject({ baseUrl: server.baseUrl, fetchImpl, idempotencyKey: key, antiForgery: UNUSED_NONCE,
+        request: { command_schema: request.command_schema, prospective_project_id: uuidV7(),
+          create_project_input: request.create_project_input } });
     },
     access: "user",
   },
@@ -510,6 +561,7 @@ const READS: Record<string, ReadRow> = {
         idempotency_key: story.key(),
       } }),
     shape: (challenge) => assert.match((challenge as { nonce: string }).nonce, NONCE),
+    access: "user",
   },
   listProjects: {
     call: async (_, fetchImpl) => {
@@ -582,7 +634,7 @@ const READS: Record<string, ReadRow> = {
   },
   getApplyAuthorEditOutcome: {
     call: ({ story, edit }, fetchImpl) => client.getApplyAuthorEditOutcome({ ...scope(story), fetchImpl,
-      idempotencyKey: edit.key, antiForgery: edit.nonce }),
+      idempotencyKey: edit.key }),
   },
   closeAuthorEditKey: {
     call: ({ story }, fetchImpl) => client.closeAuthorEditKey({ ...scope(story), fetchImpl, idempotencyKey: story.key(),
@@ -633,6 +685,7 @@ async function checkRead(operation: string, row: ReadRow): Promise<void> {
     assert.equal(foreign.status, 404);
     assert.ok(!foreign.body.includes(USER_A));
   }
+  if (STATE_CHANGING.has(operation)) await refusesOtherSites((fetchImpl) => row.call(fixture, fetchImpl));
   const response = await row.call(fixture, server.fetch());
   if (row.shape === undefined) {
     assert.equal((response as { schema_id?: string }).schema_id, RESPONSE_SCHEMA.get(operation));
@@ -653,6 +706,7 @@ async function checkRead(operation: string, row: ReadRow): Promise<void> {
 test("the Smoke Check table has one row for each operation of the Route Catalog", () => {
   assert.deepEqual([...Object.keys(COMMANDS), ...Object.keys(READS)].sort(),
     CATALOG.map((operation) => operation.operation_id).sort());
+  assert.ok(Object.keys(COMMANDS).every((operation) => STATE_CHANGING.has(operation)));
 });
 
 for (const [operation, row] of Object.entries(COMMANDS)) {

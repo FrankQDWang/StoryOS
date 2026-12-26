@@ -37,7 +37,7 @@ test("updateChapter applies, replays, refuses, and conflicts", async () => {
 
   const changed = updateChapterInput(story, chapterId, "Changed Retry", "2", "5");
   const { status, code } = await problemOf(applied.command.send({ request: changed.request }));
-  assert.deepEqual({ status, code }, { status: 422, code: "challenge_invalid" });
+  assert.deepEqual({ status, code }, { status: 409, code: "idempotency_binding_conflict" });
 
   const stale = await story.send("updateChapter", updateChapterInput(story, chapterId, "Chapter B", "2", "4"));
   assert.deepEqual(stale.response.effect, { kind: "conflicted", reason: "stale_tree_revision" });

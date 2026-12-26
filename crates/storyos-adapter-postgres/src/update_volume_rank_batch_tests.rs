@@ -42,8 +42,7 @@ async fn removed_volume_state(
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn volume_rank_batch_keeps_sparse_order_and_removed_volume_rows() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (mut store, admin) = stores().await;
-    store.challenge_rate_clock_unix_seconds = Some(60);
+    let (store, admin) = stores().await;
     let scope = seed_project(&store, "6870").await;
     let mut volumes = Vec::new();
     for index in 0..4 {
@@ -181,7 +180,6 @@ async fn volume_rank_batch_keeps_sparse_order_and_removed_volume_rows() {
             (4, 1, 3),
         ),
     ] {
-        store.challenge_rate_clock_unix_seconds = Some(120 + index as i64 * 60);
         if index == 3 {
             admin
                 .execute(

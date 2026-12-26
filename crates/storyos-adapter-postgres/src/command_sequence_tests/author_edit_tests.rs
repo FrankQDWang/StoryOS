@@ -1,5 +1,3 @@
-use std::marker::PhantomData;
-
 use crate::statement_cache::Client;
 use storyos_application::{
     ApplyAuthorEditCommand, ApplyAuthorEditOutcome, AuthorCommandAdmissionIds,
@@ -22,7 +20,7 @@ use crate::shared_tests::command_sequence_acceptance::{
     acceptable_proposal, advance_chapter_head, seed_condition,
 };
 use crate::shared_tests::command_sequence_agent_run::seed_run;
-use crate::shared_tests::command_sequence_rollback::{Failing, FailurePoint, WrappedSpec};
+use crate::shared_tests::command_sequence_rollback::{Failing, FailurePoint};
 use crate::shared_tests::command_sequence_secondary_operation::{
     BLOCK_EDIT, CandidateEdit, PRIMARY_TEXT, chapter_blocks, earlier_base_proposal, edit_block,
     edit_operation_candidate, one_operation_proposal, proposal_head_revision,
@@ -421,7 +419,6 @@ async fn a_failing_author_edit_leaves_no_row_and_the_same_request_applies_later(
             let failing = Failing {
                 command: AuthorEdit::new(&command),
                 at,
-                spec: PhantomData::<WrappedSpec>,
             };
             let envelope = author_edit_envelope(&command);
             let failed = settle_in_one_transaction(&store, &envelope, &failing).await;

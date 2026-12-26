@@ -6,10 +6,11 @@ use crate::statement_cache::Client;
 use storyos_application::{
     AdmittedProjectCommand, ArchiveExportOperation, ArchiveExportRefusal, ArchiveExportWorkStore,
     ClaimedArchiveExport, ClaimedReadableExport, CompleteArchiveExport, CompleteReadableExport,
-    DeleteChapterInput, ExportHumanReadableManuscriptError, ExportHumanReadableManuscriptInput,
-    ExportProjectArchiveInput, PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE,
-    ProjectCommandEnvelope, ProjectCommandError, ReadableExportExtent, ReadableExportOperation,
-    ReadableExportSelectionChanged, ReadableExportWorkStore, RefusableCommandError,
+    CreateProjectError, DeleteChapterInput, ExportHumanReadableManuscriptError,
+    ExportHumanReadableManuscriptInput, ExportProjectArchiveInput,
+    PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectCommandEnvelope,
+    ProjectCommandError, ReadableExportExtent, ReadableExportOperation,
+    ReadableExportSelectionChanged, ReadableExportWorkStore, RefusableCommandError, create_project,
 };
 use storyos_core::ProjectArchiveBuildRefusal;
 use uuid::Uuid;
@@ -18,12 +19,13 @@ use crate::PostgresProjectReader;
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_structure::{
-    DELETE_CHAPTER, delete_chapter, new_chapter, new_volume,
+    DELETE_CHAPTER, create_volume_call, delete_chapter, new_chapter, new_volume,
 };
 use crate::shared_tests::command_sequence_support::{
-    CommandCall, Route, SequenceError, issued, run_without_foreign_keys, seed_project, stores,
-    with_new_request_ids,
+    CommandCall, Route, SequenceError, create_project_command, create_project_issue, issued,
+    run_without_foreign_keys, seed_project, stores, with_new_request_ids,
 };
+use crate::shared_tests::failing_write::with_skipped_update;
 
 /// The result of one Worker settlement of an admitted export.
 #[derive(Debug, PartialEq)]
@@ -225,11 +227,11 @@ async fn settle<E: ExportInput>(
 }
 
 /// Counts the Admission, operation, Pinned Export Source, Receipt, and Project Activity rows of
-/// one call, and reads its fence state and its unused Challenge count.
+/// one call, and reads its fence state.
 async fn admitted_rows<E: ExportInput>(
     admin: &Client,
     call: &CommandCall<E>,
-) -> ([i64; 6], Option<String>) {
+) -> ([i64; 5], Option<String>) {
     let row = admin
         .query_one(
             &format!(
@@ -244,8 +246,6 @@ async fn admitted_rows<E: ExportInput>(
                       WHERE idempotency_key = $1::text::uuid),
                     (SELECT count(*) FROM storyos.project_activity_event_payloads
                       WHERE project_id = $3::text::uuid),
-                    (SELECT count(*) FROM storyos.project_command_challenges
-                      WHERE idempotency_key = $1::text::uuid AND consumed_at IS NULL),
                     (SELECT outcome_kind || ' ' || coalesce(acknowledgement_format, 'none')
                        FROM storyos.command_idempotency WHERE idempotency_key = $1::text::uuid)",
                 E::OPERATIONS
@@ -259,8 +259,8 @@ async fn admitted_rows<E: ExportInput>(
         .await
         .unwrap();
     (
-        [0, 1, 2, 3, 4, 5].map(|index| row.get(index)),
-        row.get(/*idx*/ 6),
+        [0, 1, 2, 3, 4].map(|index| row.get(index)),
+        row.get(/*idx*/ 5),
     )
 }
 
@@ -275,7 +275,7 @@ async fn the_admit_step_keeps_the_fence_open_and_replays_the_first_admission() {
 async fn keeps_the_fence_open<E: ExportInput>(base: u16) {
     let (store, admin) = stores().await;
     let ready = export_call::<E>(&store, base).await;
-    let ([.., activity_before, _], _) = admitted_rows(&admin, &ready).await;
+    let ([.., activity_before], _) = admitted_rows(&admin, &ready).await;
     let first = export(&store, &ready).await.unwrap();
     let open = admitted_rows(&admin, &ready).await;
     let in_progress = export(&store, &retry(&ready)).await.unwrap();
@@ -352,7 +352,7 @@ async fn keeps_the_fence_open<E: ExportInput>(base: u16) {
     assert_eq!(
         open,
         (
-            [1, 1, 1, 0, activity_before, 0],
+            [1, 1, 1, 0, activity_before],
             Some("in_progress command_response_project.v1".to_owned())
         )
     );
@@ -372,7 +372,7 @@ async fn keeps_the_fence_open<E: ExportInput>(base: u16) {
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_failed_admission_writes_no_row_and_keeps_the_challenge_unused() {
+async fn a_failed_admission_writes_no_row() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     writes_no_row::<ExportHumanReadableManuscriptInput>(/*base*/ 0xe620).await;
     writes_no_row::<ExportProjectArchiveInput>(/*base*/ 0xc620).await;
@@ -381,7 +381,7 @@ async fn a_failed_admission_writes_no_row_and_keeps_the_challenge_unused() {
 async fn writes_no_row<E: ExportInput>(base: u16) {
     let (store, admin) = stores().await;
     let failing = export_call::<E>(&store, base).await;
-    let ([.., activity_before, _], _) = admitted_rows(&admin, &failing).await;
+    let ([.., activity_before], _) = admitted_rows(&admin, &failing).await;
     // A Pinned Export Source with the export identity fails the last work row insert.
     let scope = &failing.envelope.project_scope;
     let conflicting = format!(
@@ -413,13 +413,7 @@ async fn writes_no_row<E: ExportInput>(base: u16) {
         matches!(failed, Err(ProjectCommandError::Unavailable(_))),
         "a failed work row insert must give a store fault: {failed:?}"
     );
-    assert_eq!(
-        failed_rows,
-        (
-            [0, 0, 0, 0, activity_before, 1],
-            Some("pending none".to_owned())
-        )
-    );
+    assert_eq!(failed_rows, ([0, 0, 0, 0, activity_before], None));
     assert_eq!(after_failure.work, failing.input.work(&after_failure.work));
 }
 
@@ -533,7 +527,7 @@ async fn an_archive_build_refusal_writes_no_row_and_the_archive_pins_its_own_adm
     );
     run_without_foreign_keys(&admin, &acceptance).await;
     let refused = call.input.admit(&store, &call.envelope).await;
-    let ([admissions, operations, sources, receipts, _, unused], fence) =
+    let ([admissions, operations, sources, receipts, _], fence) =
         admitted_rows(&admin, &call).await;
     run_without_foreign_keys(
         &admin,
@@ -575,15 +569,15 @@ async fn an_archive_build_refusal_writes_no_row_and_the_archive_pins_its_own_adm
         "a family without valid provenance must refuse before the Admission: {refused:?}"
     );
     assert_eq!(
-        ([admissions, operations, sources, receipts, unused], fence),
-        ([0, 0, 0, 0, 1], Some("pending none".to_owned()))
+        ([admissions, operations, sources, receipts], fence),
+        ([0, 0, 0, 0], None)
     );
     assert_eq!(pinned, 2);
 }
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_selection_refusal_writes_no_row_and_keeps_the_challenge_unused() {
+async fn a_selection_refusal_writes_no_row() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     // The Project has a live Chapter and a deleted Chapter. Another Project has a live Chapter.
@@ -621,7 +615,7 @@ async fn a_selection_refusal_writes_no_row_and_keeps_the_challenge_unused() {
     ] {
         call.input.extent = ReadableExportExtent::SelectedChapters(vec![chapter_id]);
         let refused = call.input.admit(&store, &call.envelope).await;
-        let ([admissions, operations, sources, receipts, _, unused], fence) =
+        let ([admissions, operations, sources, receipts, _], fence) =
             admitted_rows(&admin, &call).await;
         refusals.push((
             name,
@@ -631,7 +625,7 @@ async fn a_selection_refusal_writes_no_row_and_keeps_the_challenge_unused() {
                     ReadableExportSelectionChanged
                 ))
             ),
-            [admissions, operations, sources, receipts, unused],
+            [admissions, operations, sources, receipts],
             fence,
         ));
     }
@@ -639,24 +633,23 @@ async fn a_selection_refusal_writes_no_row_and_keeps_the_challenge_unused() {
     let admitted = export(&store, &call).await.unwrap();
     settle(&store, &call, &admitted).await;
 
-    let refused_rows = ([0, 0, 0, 0, 1], Some("pending none".to_owned()));
     assert_eq!(
         refusals,
         [
-            ("unknown", true, refused_rows.0, refused_rows.1.clone()),
-            ("deleted", true, refused_rows.0, refused_rows.1.clone()),
-            ("another Project", true, refused_rows.0, refused_rows.1),
+            ("unknown", true, [0, 0, 0, 0], None),
+            ("deleted", true, [0, 0, 0, 0], None),
+            ("another Project", true, [0, 0, 0, 0], None),
         ],
         "a Chapter that the live tree of the Project does not have refuses before the Admission"
     );
 }
 
-/// The admit step of a readable export on a warm connection: the Challenge transaction, the
+/// The admit step of a readable export on a warm connection: the claim of the key, the
 /// Admission, the work rows, and the response record that `record_admitted` writes with its
 /// Project read in one statement (#2065).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_admit_step_of_a_readable_export_on_a_warm_connection_waits_13_times() {
+async fn the_admit_step_of_a_readable_export_on_a_warm_connection_waits_11_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, _admin) = stores().await;
     // The first export prepares each statement on the connection.
@@ -667,5 +660,49 @@ async fn the_admit_step_of_a_readable_export_on_a_warm_connection_waits_13_times
     let (admitted, waits) = crate::statement_cache::waits::counted(export(&store, &call)).await;
 
     admitted.unwrap();
-    assert_eq!(waits, 13);
+    assert_eq!(waits, 11);
+}
+
+/// A key row that does not change rolls the command back: a new Volume, an export, and each of the
+/// two keys of a new Project.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_key_that_does_not_settle_leaves_no_admission() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let volume = create_volume_call(&store, /*base*/ 0x1ae0).await;
+    let call = export_call::<ExportHumanReadableManuscriptInput>(&store, /*base*/ 0x1d40).await;
+    let project = |suffix| {
+        let id = format!("018f0000-0000-7001-8000-00000000{suffix}");
+        let issue = create_project_issue("018f0000-0000-7001-8000-000000000001", &id, suffix);
+        create_project_command(issue, suffix)
+    };
+    let projects = ["1d60", "1d61"].map(project);
+    let keys = [
+        &volume.envelope.challenge_binding.idempotency_key,
+        &call.envelope.challenge_binding.idempotency_key,
+        &projects[0].challenge_binding.idempotency_key,
+        &projects[1].challenge_binding.idempotency_key,
+    ];
+    let when = keys.map(|key| format!("NEW.idempotency_key = '{key}'::uuid"));
+    let command_keys = "storyos.command_idempotency";
+    let project_keys = "storyos.create_project_idempotency";
+    let volume = store.create_volume(&volume.envelope, &volume.input);
+    let volume = with_skipped_update(&admin, command_keys, &when[0], volume).await;
+    let work = with_skipped_update(&admin, command_keys, &when[1], export(&store, &call)).await;
+    let first = create_project(&store, &projects[0]);
+    let first = with_skipped_update(&admin, command_keys, &when[2], first).await;
+    let second = create_project(&store, &projects[1]);
+    let second = with_skipped_update(&admin, project_keys, &when[3], second).await;
+    assert!(matches!(volume, Err(ProjectCommandError::Unavailable(_))));
+    assert!(matches!(
+        work.map_err(SequenceError::sequence),
+        Err(ProjectCommandError::Unavailable(_))
+    ));
+    assert!(matches!(first, Err(CreateProjectError::Unavailable(_))));
+    assert!(matches!(second, Err(CreateProjectError::Unavailable(_))));
+    let admissions = "SELECT count(*) FROM storyos.author_command_admissions
+                       WHERE idempotency_key = ANY ($1::text[]::uuid[])";
+    let admissions = admin.query_one(admissions, &[&keys.to_vec()]).await;
+    assert_eq!(admissions.unwrap().get::<_, i64>(/*idx*/ 0), 0);
 }

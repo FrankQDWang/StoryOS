@@ -12,8 +12,8 @@ use axum::{Json, Router, routing};
 use secrecy::{ExposeSecret, SecretString};
 use storyos_adapter_postgres::{PostgresProjectReader, StorageActivationProofError};
 use storyos_application::{
-    DiagnosticField as _, OpenedProject, ProjectCommandChallengeError, ProjectId,
-    ProjectScope as ApplicationScope, SqlState, UserId, first_line_to_wire, open_project,
+    DiagnosticField as _, OpenedProject, ProjectId, ProjectScope as ApplicationScope, SqlState,
+    UserId, first_line_to_wire, open_project,
 };
 use storyos_contracts as contracts;
 use uuid::Uuid;
@@ -400,7 +400,10 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
         )
         .route(
             contracts::STEER_AGENT_RUN_PATH,
-            routing::on(method_filter("POST"), steer_agent_run),
+            routing::on(
+                method_filter(contracts::STEER_AGENT_RUN_METHOD),
+                steer_agent_run,
+            ),
         )
         .route(
             contracts::PAUSE_AGENT_RUN_PATH,
@@ -846,6 +849,19 @@ fn project_store_unavailable() -> ApiError {
     )
 }
 
+/// The problem of a store failure of a command: the one of the Storage Activation proof that its
+/// transaction reads, or `unavailable`.
+fn store_problem(
+    source: &(dyn std::error::Error + Send + Sync + 'static),
+    unavailable: impl FnOnce() -> ApiError,
+) -> ApiError {
+    if let Some(proof) = source.downcast_ref::<StorageActivationProofError>() {
+        return storage_activation_problem(proof);
+    }
+    record_unavailable(source);
+    unavailable()
+}
+
 /// Writes the SQLSTATE code of a store failure that a `503` response hides (ADR 0047).
 fn record_unavailable(source: &(dyn std::error::Error + 'static)) {
     tracing::warn!(
@@ -937,49 +953,6 @@ fn challenge_store_unavailable() -> ApiError {
         "challenge_store_unavailable",
         "The command challenge store is unavailable.",
     )
-}
-
-fn challenge_error(error: ProjectCommandChallengeError) -> ApiError {
-    match error {
-        ProjectCommandChallengeError::BindingConflict => problem(
-            StatusCode::CONFLICT,
-            "idempotency_binding_conflict",
-            "The idempotency key is already bound to another command.",
-        ),
-        ProjectCommandChallengeError::InvalidOrExpired => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "challenge_invalid",
-            "The command challenge is invalid or expired.",
-        ),
-        ProjectCommandChallengeError::MissingProject => resource_unavailable(),
-        ProjectCommandChallengeError::RateLimited {
-            retry_after_seconds,
-        } => {
-            let mut headers = HeaderMap::new();
-            headers.insert(
-                header::RETRY_AFTER,
-                retry_after_seconds
-                    .to_string()
-                    .parse()
-                    .expect("retry seconds must be a valid header value"),
-            );
-            ApiError(
-                StatusCode::TOO_MANY_REQUESTS,
-                Box::new((
-                    headers,
-                    Json(contracts::StoryOSProblem {
-                        schema_id: "storyos.problem.v1".to_owned(),
-                        code: "challenge_rate_limited".to_owned(),
-                        message: "The command challenge rate limit is exceeded.".to_owned(),
-                    }),
-                )),
-            )
-        }
-        ProjectCommandChallengeError::Unavailable(source) => {
-            record_unavailable(&*source);
-            challenge_store_unavailable()
-        }
-    }
 }
 
 fn problem(status: StatusCode, code: &str, message: &str) -> ApiError {

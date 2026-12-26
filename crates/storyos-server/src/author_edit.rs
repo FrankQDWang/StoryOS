@@ -37,7 +37,7 @@ pub(super) async fn apply_author_edit(
     let body = serde_json::from_slice::<contracts::ApplyAuthorEditRequest>(&bytes)
         .map_err(|_| invalid_request_shape())?;
     validate_request(&body)?;
-    let (_, client_binding) = client_binding(&state, &headers)?;
+    let client_binding = client_binding(&state, &headers)?;
     if body.client_contract_revision != client_binding.client_contract_revision
         || body.security_policy_revision != client_binding.security_policy_revision
     {
@@ -363,7 +363,7 @@ pub(super) fn author_edit_error(error: ProjectCommandError) -> ApiError {
                 "The Author Edit binding conflicts.",
             );
         }
-        // The idempotency key is closed. The code is the one of an expired Command Challenge.
+        // The idempotency key is closed. The code is the one of a refused key.
         ProjectCommandError::InvalidChallenge => {
             return problem(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -375,15 +375,13 @@ pub(super) fn author_edit_error(error: ProjectCommandError) -> ApiError {
         ProjectCommandError::HistoricalAcknowledgementUnavailable => Box::new(error),
         ProjectCommandError::Unavailable(source) => source,
     };
-    if let Some(proof) = source.downcast_ref::<StorageActivationProofError>() {
-        return storage_activation_problem(proof);
-    }
-    record_unavailable(&*source);
-    problem(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "author_edit_store_unavailable",
-        "The Author Edit store is unavailable.",
-    )
+    store_problem(&*source, || {
+        problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "author_edit_store_unavailable",
+            "The Author Edit store is unavailable.",
+        )
+    })
 }
 
 #[cfg(test)]

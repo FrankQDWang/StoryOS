@@ -77,7 +77,7 @@ test("acceptProposal applies, replays, and refuses", async () => {
 
   const changed = acceptance(story, revised, { expectedRevisionId, editorSessionId: story.key() });
   const { status, code } = await problemOf(accepted.command.send({ request: changed.request }));
-  assert.deepEqual({ status, code }, { status: 422, code: "challenge_invalid" });
+  assert.deepEqual({ status, code }, { status: 409, code: "idempotency_binding_conflict" });
   await assertForeignRefused(story, "acceptProposal", acceptance(story, revised, { expectedRevisionId, editorSessionId }));
   const wrongAdmission = await problemOf(story.send("acceptProposal",
     acceptance(story, revised, { expectedRevisionId, editorSessionId: story.key() })));

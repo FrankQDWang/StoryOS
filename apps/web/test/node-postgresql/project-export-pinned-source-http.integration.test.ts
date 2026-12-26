@@ -28,7 +28,7 @@ import {
 } from "../support/node-integration.ts";
 
 import { zipStoreFiles } from "../support/archive.ts";
-import { BINDING, USER_A, UUID_V7, challenged, createEmpty, issueChallenge, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
+import { BINDING, USER_A, UUID_V7, challenged, createEmpty, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
 
 const ARCHIVE_MEDIA =
   'application/vnd.storyos.project-archive+zip; profile="storyos.project-export.v1"';

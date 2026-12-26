@@ -41,7 +41,6 @@ test("a save ignores the anti-forgery header, and its Admission has no Command C
     const response = await again();
     assert.equal(response.effect.kind, "authoritative_applied");
     const stored = await storedCommand(story, key);
-    assert.deepEqual([stored.challenge, stored.issued], [null, null]);
     const [admission] = stored.admission as Record<string, unknown>[];
     assert.deepEqual([admission!.challenge_consumed_at, admission!.challenge_expires_at], [null, null]);
     // The stored Receipt has no Session state (ADR 0106), and the second send writes nothing.

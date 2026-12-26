@@ -54,7 +54,7 @@ async fn resolve_outcome_response(
     if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
     }
-    let (_, client_binding) = client_binding(state, headers)?;
+    let client_binding = client_binding(state, headers)?;
     let outcome = project_reader(state)
         .await?
         .author_edit_outcome(&scope, &client_binding, idempotency_key)
@@ -94,7 +94,7 @@ pub(super) async fn close_author_edit_key(
     if !valid_uuid_v7(&idempotency_key) || !valid_command_digest(&digest, command_kind) {
         return Err(invalid_request());
     }
-    let (_, client_binding) = client_binding(&state, &headers)?;
+    let client_binding = client_binding(&state, &headers)?;
     let digest = canonical_digest(&digest);
     let outcome = project_reader(&state)
         .await?

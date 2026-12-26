@@ -3,8 +3,8 @@
 use crate::PostgresProjectReader;
 use storyos_application::{
     AuthorCommandAdmissionIds, EditorClientBinding, ExportHumanReadableManuscriptInput,
-    ExportProjectArchiveInput, IssueProjectCommandChallenge, ProjectCommandChallengeBinding,
-    ProjectCommandEnvelope, ProjectScope, ReadableExportExtent, issue_project_command_challenge,
+    ExportProjectArchiveInput, ProjectCommandChallengeBinding, ProjectCommandEnvelope,
+    ProjectScope, ReadableExportExtent,
 };
 use storyos_contracts::CommandKind;
 
@@ -30,30 +30,11 @@ pub(crate) const HUMAN_READABLE_EXPORT_REQUEST_SCHEMA: &str =
 pub(crate) const HUMAN_READABLE_EXPORT_DIGEST_PROFILE: &str =
     "storyos.command.exportHumanReadableManuscript.jcs.v1";
 
-/// Issues the Command Challenge of `envelope`.
-async fn issue_challenge(store: &PostgresProjectReader, envelope: &ProjectCommandEnvelope) {
-    issue_project_command_challenge(
-        store,
-        &IssueProjectCommandChallenge {
-            binding: envelope.challenge_binding.clone(),
-            nonce: envelope
-                .nonce_digest
-                .trim_start_matches("sha256:")
-                .to_owned(),
-            nonce_digest: envelope.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
-}
-
 pub(crate) async fn admit_readable_export(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
 ) -> String {
     let (envelope, input) = readable_export_command(scope);
-    issue_challenge(store, &envelope).await;
     store
         .export_human_readable_manuscript(&envelope, &input)
         .await
@@ -66,7 +47,6 @@ pub(crate) async fn admit_archive_export(
     scope: &ProjectScope,
 ) -> String {
     let (envelope, input) = archive_export_command(scope);
-    issue_challenge(store, &envelope).await;
     store
         .export_project_archive(&envelope, &input)
         .await
@@ -96,9 +76,6 @@ fn archive_export_command(
             client_session_generation: 1,
             client_contract_revision: client_binding.client_contract_revision.clone(),
             security_policy_revision: client_binding.security_policy_revision.clone(),
-            limit_profile_revision: "storyos.foundation.absolute.v1".to_owned(),
-            challenge_rate_policy_revision:
-                "storyos.project-command-challenge-rate.fixed-window.v1".to_owned(),
             method: "POST".to_owned(),
             route_template: PROJECT_EXPORT_ROUTE.to_owned(),
             command_schema: PROJECT_EXPORT_REQUEST_SCHEMA.to_owned(),
@@ -106,7 +83,6 @@ fn archive_export_command(
             canonical_command_digest: command_digest,
             idempotency_key: fresh_id(),
         },
-        nonce_digest: format!("sha256:nonce-export-work-archive-{export_id}"),
         canonical_command_bytes,
         correlation_id: fresh_id(),
         ids: AuthorCommandAdmissionIds {
@@ -148,9 +124,6 @@ pub(crate) fn readable_export_command(
             client_session_generation: 1,
             client_contract_revision: client_binding.client_contract_revision.clone(),
             security_policy_revision: client_binding.security_policy_revision.clone(),
-            limit_profile_revision: "storyos.foundation.absolute.v1".to_owned(),
-            challenge_rate_policy_revision:
-                "storyos.project-command-challenge-rate.fixed-window.v1".to_owned(),
             method: "POST".to_owned(),
             route_template: HUMAN_READABLE_EXPORT_ROUTE.to_owned(),
             command_schema: HUMAN_READABLE_EXPORT_REQUEST_SCHEMA.to_owned(),
@@ -158,7 +131,6 @@ pub(crate) fn readable_export_command(
             canonical_command_digest: command_digest,
             idempotency_key: fresh_id(),
         },
-        nonce_digest: format!("sha256:nonce-export-work-readable-{export_id}"),
         canonical_command_bytes,
         correlation_id: fresh_id(),
         ids: AuthorCommandAdmissionIds {

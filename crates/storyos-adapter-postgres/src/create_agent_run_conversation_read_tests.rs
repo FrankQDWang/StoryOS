@@ -53,13 +53,6 @@ async fn completed_conversation(
     let blocks = blocks(admin, &revision).await;
     for (prefix, block) in prefixes[1..].iter().zip(&blocks) {
         let message = format!("{REVISE} SCRIPT:propose_block {block}");
-        // The setup issues more Shared Challenges than one window of the Project permits.
-        let window = "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-                       WHERE project_id = $1::text::uuid";
-        admin
-            .execute(window, &[&scope.project_id.as_ref()])
-            .await
-            .unwrap();
         let selection = ConversationSelection::Existing {
             conversation_id: conversation_id.clone(),
         };
@@ -196,13 +189,6 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
     ];
     let mut runs = vec![first];
     for (prefix, message, skills) in admissions {
-        // The setup issues more Shared Challenges than one window of the Project permits.
-        let window = "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-                       WHERE project_id = $1::text::uuid";
-        admin
-            .execute(window, &[&scope.project_id.as_ref()])
-            .await
-            .unwrap();
         let run = Admission {
             message,
             conversation: ConversationSelection::Existing {

@@ -67,9 +67,6 @@ pub(crate) fn export_command(
             client_session_generation: 1,
             client_contract_revision: client_binding.client_contract_revision.clone(),
             security_policy_revision: client_binding.security_policy_revision.clone(),
-            limit_profile_revision: "storyos.foundation.absolute.v1".to_owned(),
-            challenge_rate_policy_revision:
-                "storyos.project-command-challenge-rate.fixed-window.v1".to_owned(),
             method: "POST".to_owned(),
             route_template: PROJECT_EXPORT_ROUTE.to_owned(),
             command_schema: PROJECT_EXPORT_REQUEST_SCHEMA.to_owned(),
@@ -77,7 +74,6 @@ pub(crate) fn export_command(
             canonical_command_digest: command_digest,
             idempotency_key: id(4),
         },
-        nonce_digest: format!("sha256:nonce-export-reconfirm-{lead}"),
         canonical_command_bytes,
         correlation_id: id(0),
         ids: AuthorCommandAdmissionIds {

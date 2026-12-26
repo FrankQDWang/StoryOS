@@ -10,7 +10,6 @@ use crate::*;
 use storyos_application::{
     ChapterCreated, CreateChapterInput, CreateVolumeInput, EditorClientBinding, EditorSessionId,
     OpenEditorSession, ProjectScope, VolumeCreated, create_editor_session,
-    issue_project_command_challenge,
 };
 
 pub(crate) const VOLUME_BYTES: &[u8] = br#"{"expected_tree_revision":"1","title":"Volume A"}"#;
@@ -31,14 +30,10 @@ pub(crate) async fn post_volume(
     suffix: &str,
 ) -> String {
     let issue = command_issue(scope, suffix, &CREATE_VOLUME, VOLUME_DIGEST);
-    issue_project_command_challenge(store, &issue)
-        .await
-        .unwrap();
     let settlement = create_volume(
         store,
         &command_call(
-            issue.binding,
-            &issue.nonce_digest,
+            issue,
             suffix,
             VOLUME_BYTES,
             CreateVolumeInput {
@@ -75,14 +70,10 @@ pub(crate) async fn post_chapter(
         expected_tree_revision,
     } = chapter;
     let issue = command_issue(scope, suffix, &CREATE_CHAPTER, digest);
-    issue_project_command_challenge(store, &issue)
-        .await
-        .unwrap();
     let settlement = create_chapter(
         store,
         &command_call(
-            issue.binding,
-            &issue.nonce_digest,
+            issue,
             suffix,
             bytes,
             CreateChapterInput {
@@ -109,9 +100,9 @@ pub(crate) async fn open_session(
     request.editor_session_id.as_ref().to_owned()
 }
 
-/// Issues one Create Editor Session Command Challenge and returns the request that uses it.
+/// The request that opens one Editor Session.
 pub(crate) async fn open_session_request(
-    store: &PostgresProjectReader,
+    _store: &PostgresProjectReader,
     scope: &ProjectScope,
     suffix: &str,
 ) -> OpenEditorSession {
@@ -121,9 +112,6 @@ pub(crate) async fn open_session_request(
         &CREATE_EDITOR_SESSION,
         &format!("sha256:storyos.test:{suffix}"),
     );
-    issue_project_command_challenge(store, &issue)
-        .await
-        .unwrap();
     OpenEditorSession {
         project_scope: scope.clone(),
         editor_session_id: EditorSessionId::new(format!(
@@ -131,13 +119,12 @@ pub(crate) async fn open_session_request(
         )),
         snapshot_id: format!("018f0000-0000-7001-8000-00000002{suffix}"),
         client_binding: EditorClientBinding {
-            binding_ref: issue.binding.client_session_binding_digest.clone(),
-            session_generation: issue.binding.client_session_generation,
-            client_contract_revision: issue.binding.client_contract_revision.clone(),
-            security_policy_revision: issue.binding.security_policy_revision.clone(),
+            binding_ref: issue.client_session_binding_digest.clone(),
+            session_generation: issue.client_session_generation,
+            client_contract_revision: issue.client_contract_revision.clone(),
+            security_policy_revision: issue.security_policy_revision.clone(),
         },
-        challenge_binding: issue.binding,
-        nonce_digest: issue.nonce_digest,
+        challenge_binding: issue,
     }
 }
 

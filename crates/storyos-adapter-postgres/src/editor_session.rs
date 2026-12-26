@@ -1,15 +1,18 @@
 use sha2::{Digest, Sha256};
 use storyos_application::{
     EditorSession, EditorSessionError, EditorSessionLookup, EditorSessionSnapshot,
-    EditorSessionStore, OpenEditorSession, ProjectCommandChallengeError,
-    ProjectCommandChallengeTransaction, ProjectCommandChallengeUse, ProjectScope,
+    EditorSessionStore, OpenEditorSession, ProjectCommandChallengeError, ProjectCommandError,
+    ProjectScope,
 };
 
 use super::*;
+use crate::command_sequence::{KeyState, claim_key};
 use crate::editor_session_acknowledgement::{
     decode_editor_session_acknowledgement, encode_editor_session_acknowledgement,
 };
 use crate::open_author_action::latest_open_author_action;
+use crate::project_command_transaction::TransactionKind;
+use crate::storage_activation_proof::require_release1_storage_activation_proof_on;
 use storyos_application::AuthorUndoFrontierPlace;
 
 impl EditorSessionStore for PostgresProjectReader {
@@ -17,109 +20,46 @@ impl EditorSessionStore for PostgresProjectReader {
         &self,
         request: &OpenEditorSession,
     ) -> Result<EditorSession, EditorSessionError> {
-        let mut transaction = self
-            .begin_project_command_transaction(&request.project_scope)
+        let transaction = self
+            .unstarted_transaction()
             .await
             .map_err(session_challenge_error)?;
-        let challenge_use = transaction
-            .consume(&request.challenge_binding, &request.nonce_digest)
-            .await
-            .map_err(session_challenge_error)?;
-        let result = match challenge_use {
-            ProjectCommandChallengeUse::FirstUse => {
-                transaction.client.execute(
-                    "INSERT INTO storyos.editor_sessions
-                       (owner_user_id, project_id, editor_session_id, client_session_binding_ref,
-                        client_session_generation, client_contract_revision, security_policy_revision)
-                     VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5::text::numeric, $6, $7)",
-                    &[&request.project_scope.owner_user_id.as_ref(), &request.project_scope.project_id.as_ref(),
-                      &request.editor_session_id.as_ref(), &request.client_binding.binding_ref,
-                      &request.client_binding.session_generation.to_string(),
-                      &request.client_binding.client_contract_revision, &request.client_binding.security_policy_revision],
-                ).await.map_err(session_database_error)?;
-                let snapshot = transaction.client.query_opt(
-                    "INSERT INTO storyos.editor_session_base_snapshots
-                       (owner_user_id, project_id, snapshot_id, editor_session_id,
-                        chapter_object_id, authoritative_revision_id, project_activity_position)
-                     SELECT project.owner_user_id, project.project_id, $3::text::uuid, $4::text::uuid,
-                            project.current_chapter_id, head.current_revision_id,
-                            coalesce(counters.project_activity_position, 0)
-                     FROM storyos.projects AS project
-                     JOIN storyos.authoritative_heads AS head
-                       ON (head.owner_user_id, head.project_id, head.manuscript_object_id) =
-                          (project.owner_user_id, project.project_id, project.current_chapter_id)
-                     LEFT JOIN storyos.scope_counters AS counters
-                       ON (counters.owner_user_id, counters.project_id) =
-                          (project.owner_user_id, project.project_id)
-                     WHERE project.owner_user_id = $1::text::uuid AND project.project_id = $2::text::uuid
-                     RETURNING project_activity_position::text",
-                    &[&request.project_scope.owner_user_id.as_ref(), &request.project_scope.project_id.as_ref(),
-                      &request.snapshot_id, &request.editor_session_id.as_ref()],
-                ).await.map_err(session_database_error)?;
-                let Some(snapshot) = snapshot else {
-                    transaction
-                        .rollback()
-                        .await
-                        .map_err(session_challenge_error)?;
-                    return Err(EditorSessionError::BindingConflict);
-                };
-                let project_activity_position = snapshot
-                    .get::<_, String>(0)
-                    .parse::<u64>()
-                    .map_err(|error| EditorSessionError::Unavailable(Box::new(error)))?;
-                crate::snapshot::persist_canonical_snapshot(
-                    &transaction.client,
-                    &request.project_scope,
-                    &request.snapshot_id,
-                    project_activity_position,
-                )
-                .await
-                .map_err(session_database_error)?;
-                let session = read_session(
-                    &transaction.client,
-                    &request.project_scope,
-                    request.editor_session_id.as_ref(),
-                    &request.client_binding,
-                )
-                .await?
-                .ok_or(EditorSessionError::BindingConflict)?;
+        let client = &transaction.client;
+        // The results come in the order of the statements, so the first problem is the answer.
+        let (begun, proof, key) = tokio::join!(
+            biased;
+            self.begin(client, &request.project_scope, TransactionKind::Project),
+            require_release1_storage_activation_proof_on(client),
+            claim_key(client, &request.challenge_binding),
+        );
+        let session = async {
+            begun.map_err(session_challenge_error)?;
+            proof.map_err(|error| EditorSessionError::Unavailable(Box::new(error)))?;
+            match key.map_err(session_key_error)? {
+                KeyState::FirstUse => open_session(client, request).await,
+                KeyState::Settled {
+                    receipt_id: editor_session_id,
+                } => replay_session(client, request, &editor_session_id).await,
+                KeyState::InProgress | KeyState::Closed => Err(EditorSessionError::BindingConflict),
+            }
+        }
+        .await;
+        match session {
+            Ok(session) => {
                 transaction
-                    .client
-                    .execute(
-                        "UPDATE storyos.command_idempotency
-                     SET outcome_kind = 'settled', result_reference = $5,
-                         response_editor_session = $6::text::jsonb
-                     WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                       AND command_kind = $3 AND idempotency_key = $4::text::uuid",
-                        &[
-                            &request.project_scope.owner_user_id.as_ref(),
-                            &request.project_scope.project_id.as_ref(),
-                            &request.challenge_binding.command_kind,
-                            &request.challenge_binding.idempotency_key,
-                            &request.editor_session_id.as_ref(),
-                            &encode_editor_session_acknowledgement(&session),
-                        ],
-                    )
+                    .commit()
                     .await
-                    .map_err(session_database_error)?;
-                session
+                    .map_err(session_challenge_error)?;
+                Ok(session)
             }
-            ProjectCommandChallengeUse::ExactRetrySettled { result_reference } => {
-                replay_session(&transaction.client, request, &result_reference).await?
-            }
-            ProjectCommandChallengeUse::ExactRetryInProgress => {
+            Err(error) => {
                 transaction
                     .rollback()
                     .await
                     .map_err(session_challenge_error)?;
-                return Err(EditorSessionError::BindingConflict);
+                Err(error)
             }
-        };
-        transaction
-            .commit()
-            .await
-            .map_err(session_challenge_error)?;
-        Ok(result)
+        }
     }
 
     async fn read_editor_session(
@@ -193,6 +133,100 @@ macro_rules! session_query {
             $conditions
         )
     };
+}
+
+/// Opens the Editor Session of a key with no effect, and settles the key.
+async fn open_session(
+    client: &crate::statement_cache::Client,
+    request: &OpenEditorSession,
+) -> Result<EditorSession, EditorSessionError> {
+    client
+        .execute(
+            "INSERT INTO storyos.editor_sessions
+           (owner_user_id, project_id, editor_session_id, client_session_binding_ref,
+            client_session_generation, client_contract_revision, security_policy_revision)
+         VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5::text::numeric, $6, $7)",
+            &[
+                &request.project_scope.owner_user_id.as_ref(),
+                &request.project_scope.project_id.as_ref(),
+                &request.editor_session_id.as_ref(),
+                &request.client_binding.binding_ref,
+                &request.client_binding.session_generation.to_string(),
+                &request.client_binding.client_contract_revision,
+                &request.client_binding.security_policy_revision,
+            ],
+        )
+        .await
+        .map_err(session_database_error)?;
+    let snapshot = client
+        .query_opt(
+            "INSERT INTO storyos.editor_session_base_snapshots
+           (owner_user_id, project_id, snapshot_id, editor_session_id,
+            chapter_object_id, authoritative_revision_id, project_activity_position)
+         SELECT project.owner_user_id, project.project_id, $3::text::uuid, $4::text::uuid,
+                project.current_chapter_id, head.current_revision_id,
+                coalesce(counters.project_activity_position, 0)
+         FROM storyos.projects AS project
+         JOIN storyos.authoritative_heads AS head
+           ON (head.owner_user_id, head.project_id, head.manuscript_object_id) =
+              (project.owner_user_id, project.project_id, project.current_chapter_id)
+         LEFT JOIN storyos.scope_counters AS counters
+           ON (counters.owner_user_id, counters.project_id) =
+              (project.owner_user_id, project.project_id)
+         WHERE project.owner_user_id = $1::text::uuid AND project.project_id = $2::text::uuid
+         RETURNING project_activity_position::text",
+            &[
+                &request.project_scope.owner_user_id.as_ref(),
+                &request.project_scope.project_id.as_ref(),
+                &request.snapshot_id,
+                &request.editor_session_id.as_ref(),
+            ],
+        )
+        .await
+        .map_err(session_database_error)?;
+    let snapshot = snapshot.ok_or(EditorSessionError::BindingConflict)?;
+    let project_activity_position = snapshot
+        .get::<_, String>(0)
+        .parse::<u64>()
+        .map_err(|error| EditorSessionError::Unavailable(Box::new(error)))?;
+    crate::snapshot::persist_canonical_snapshot(
+        client,
+        &request.project_scope,
+        &request.snapshot_id,
+        project_activity_position,
+    )
+    .await
+    .map_err(session_database_error)?;
+    let session = read_session(
+        client,
+        &request.project_scope,
+        request.editor_session_id.as_ref(),
+        &request.client_binding,
+    )
+    .await?
+    .ok_or(EditorSessionError::BindingConflict)?;
+    let settled = client
+        .execute(
+            "UPDATE storyos.command_idempotency
+         SET outcome_kind = 'settled', result_reference = $5,
+             response_editor_session = $6::text::jsonb
+         WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+           AND command_kind = $3 AND idempotency_key = $4::text::uuid",
+            &[
+                &request.project_scope.owner_user_id.as_ref(),
+                &request.project_scope.project_id.as_ref(),
+                &request.challenge_binding.command_kind,
+                &request.challenge_binding.idempotency_key,
+                &request.editor_session_id.as_ref(),
+                &encode_editor_session_acknowledgement(&session),
+            ],
+        )
+        .await
+        .map_err(session_database_error)?;
+    if settled != 1 {
+        return Err(damaged("the key of an Editor Session did not settle"));
+    }
+    Ok(session)
 }
 
 async fn read_session(
@@ -462,16 +496,18 @@ fn damaged(message: &str) -> EditorSessionError {
     EditorSessionError::Unavailable(message.into())
 }
 
-fn session_challenge_error(error: ProjectCommandChallengeError) -> EditorSessionError {
+fn session_key_error(error: ProjectCommandError) -> EditorSessionError {
     match error {
-        ProjectCommandChallengeError::BindingConflict => EditorSessionError::BindingConflict,
-        ProjectCommandChallengeError::InvalidOrExpired
-        | ProjectCommandChallengeError::MissingProject
-        | ProjectCommandChallengeError::RateLimited { .. } => EditorSessionError::InvalidChallenge,
-        ProjectCommandChallengeError::Unavailable(source) => {
-            EditorSessionError::Unavailable(source)
-        }
+        ProjectCommandError::BindingConflict => EditorSessionError::BindingConflict,
+        ProjectCommandError::MissingProject => EditorSessionError::MissingProject,
+        ProjectCommandError::HistoricalAcknowledgementUnavailable
+        | ProjectCommandError::InvalidChallenge
+        | ProjectCommandError::Unavailable(_) => EditorSessionError::Unavailable(Box::new(error)),
     }
+}
+
+fn session_challenge_error(error: ProjectCommandChallengeError) -> EditorSessionError {
+    EditorSessionError::Unavailable(Box::new(error))
 }
 
 fn session_database_error(error: tokio_postgres::Error) -> EditorSessionError {

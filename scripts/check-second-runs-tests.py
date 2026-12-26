@@ -104,7 +104,7 @@ class SecondRunTests(unittest.TestCase):
         cases = {
             "a Web test": ({"web": {browser}}, ["browser-source-1"]),
             "the store": ({"crates": {"storyos-adapter-postgres", "storyos-server"}}, [
-                "build", "postgres-project-scope", "postgres-challenge", "postgres-plan", "documentation-tests"]),
+                "build", "postgres-project-scope", "postgres-plan", "documentation-tests"]),
             "a crate above the store": ({"crates": {"storyos-server"}}, ["build", "documentation-tests"]),
             "an HTTP test and a journey": ({"web": {http, journey}}, ["package", "phases", "journeys-1"]),
             # The steps of make check-fast run the first file, and the second file needs the release package.
@@ -124,7 +124,7 @@ class SecondRunTests(unittest.TestCase):
     def test_each_lane_of_store_tests_gives_its_failed_test_one_second_run(self):
         module = runner_module()
         log = "failures:\n    one\n\ntest result: FAILED. 1 passed; 1 failed;\nerror: test failed, to rerun pass `-p x`\n"
-        for lane in module.postgres_lanes(ROOT, [])[:2]:
+        for lane in module.postgres_lanes(ROOT, [])[:1]:
             with self.subTest(lane.name):
                 again = lane.failed(log)["one"]
                 self.assertEqual((again.name, again.command), (f"{lane.name}-again-1", [*lane.command, "--exact", "one"]))

@@ -9,7 +9,7 @@ use storyos_core::{ADVISORY_TEXT, CreateAgentRunRefusal, EarlierMessageKind, Ear
 
 use super::place_tests::answer;
 use super::supersession_tests::{PENDING, RESOLVED, pairs, proposal, stored};
-use super::{after, open_window, path, version_of};
+use super::{after, path, version_of};
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::agent_run_steering::{
@@ -65,7 +65,6 @@ impl Runs<'_> {
         place: RunPlace,
         reference: &str,
     ) -> (String, Sent) {
-        open_window(self.admin, self.scope).await;
         let message = format!("Message {index}.");
         let run_id = Admission {
             destination: authorized(),
@@ -94,7 +93,6 @@ impl Runs<'_> {
 
     /// Admits the Run of `index` in a new Conversation at `place`, with two RunSteps.
     async fn two_steps(&self, index: u16, place: RunPlace) -> String {
-        open_window(self.admin, self.scope).await;
         let run_id = Admission {
             message: "SCRIPT:blank_first",
             place,
@@ -277,7 +275,6 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
     run_capture(&store, &admin, &scope, &capture.run_id).await;
     let (foreign_scope, _, foreign) = queued_run(&store, &prefix(1), authorized()).await;
     settle(&store, &admin, &foreign_scope, &foreign, &answer("resp_f")).await;
-    open_window(&admin, &scope).await;
     let live = Admission {
         destination: authorized(),
         conversation: conversation_of(&prefix(0)),
@@ -285,7 +282,6 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
     }
     .admit(&store, &scope, &chapter_id, &prefix(2))
     .await;
-    open_window(&admin, &scope).await;
     let rejected = Admission {
         destination: authorized(),
         ..Default::default()
@@ -297,7 +293,6 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
         detail: "invalid_request".to_owned(),
     });
     settle(&store, &admin, &scope, &rejected, &refusal).await;
-    open_window(&admin, &scope).await;
     let cancelled = Admission {
         destination: authorized(),
         ..Default::default()
@@ -310,7 +305,6 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
         .await
         .unwrap();
     // A completed Run with no final answer.
-    open_window(&admin, &scope).await;
     let empty = Admission {
         message: "SCRIPT:empty_final_answer",
         ..Default::default()
@@ -356,7 +350,6 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
     ];
     let mut refusals = Vec::new();
     for (index, (named, change)) in cases.into_iter().enumerate() {
-        open_window(&admin, &scope).await;
         let mut call = Admission {
             destination: authorized(),
             place: after(named),
@@ -437,7 +430,6 @@ async fn a_branch_is_a_new_conversation_after_its_run_and_copies_or_changes_no_r
         lead,
     };
     let a2 = runs.run(1, 0, RunPlace::AfterNewest, "resp_a2").await;
-    open_window(&admin, &scope).await;
     let a3 = Admission {
         destination: authorized(),
         conversation: conversation_of(&prefix(0)),
@@ -448,7 +440,6 @@ async fn a_branch_is_a_new_conversation_after_its_run_and_copies_or_changes_no_r
     let conversation_a = format!("018f0000-0000-7001-8000-00000006{}6", prefix(0));
     let rows_before = conversation_rows(&admin, &conversation_a).await;
     let before = counts(&admin, &scope).await;
-    open_window(&admin, &scope).await;
     let call = Admission {
         destination: authorized(),
         place: after(&a1),
@@ -548,7 +539,6 @@ async fn a_version_of_the_first_run_of_a_branch_closes_only_the_changes_of_its_t
         &[PENDING],
     )
     .await;
-    open_window(&admin, &scope).await;
     let call = Admission {
         destination: authorized(),
         conversation: conversation_of(&runs.prefix(1)),

@@ -1,20 +1,12 @@
 use axum::body::to_bytes;
 use sha2::{Digest, Sha256};
-use storyos_application::{
-    CreateProjectChallengeBinding, IssueCreateProjectChallenge, ProjectId,
-    issue_create_project_challenge,
-};
 
 use super::command_admission::structure_title;
 use super::project_command_challenge::{
-    SESSION_BINDING_HMAC_PROFILE, hex_bytes, plain_digest, secret_digest, valid_uuid_v7,
+    UNUSED_NONCE, UNUSED_NONCE_EXPIRES_AT, hex_bytes, plain_digest, valid_uuid_v7,
     validate_json_content_type,
 };
 use super::*;
-
-const CREATE_PROJECT_ROUTE: &str = "/api/v1/projects";
-const CREATE_PROJECT_METHOD: &str = "POST";
-const NONCE_HMAC_PROFILE: &str = "storyos.project-command-challenge.nonce.hmac-sha256.v1";
 
 pub(super) async fn create_project_challenge(
     State(state): State<Arc<ServerState>>,
@@ -44,59 +36,14 @@ pub(super) async fn create_project_challenge(
     }
     valid_titles(&request.create_project_input)?;
     valid_uuid(&request.create_project_input.correlation_id)?;
-    let secret = state
-        .config
-        .challenge_secret()
-        .ok_or_else(challenge_store_unavailable)?;
-    if secret.len() < 32 {
-        return Err(challenge_store_unavailable());
-    }
     let prospective_project_id = Uuid::now_v7().to_string();
     let canonical_command_digest =
         create_project_command_digest(&prospective_project_id, &request.create_project_input);
-    let session_digest = secret_digest(
-        secret,
-        SESSION_BINDING_HMAC_PROFILE,
-        &[session_handle.as_bytes().to_vec()],
-    );
-    let binding = CreateProjectChallengeBinding {
-        owner_user_id: session.owner_user_id.clone(),
-        prospective_project_id: ProjectId::new(prospective_project_id),
-        client_session_binding_digest: session_digest,
-        client_session_generation: session.session_generation,
-        client_contract_revision: session.client_contract_revision.clone(),
-        security_policy_revision: session.security_policy_revision.clone(),
-        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
-        method: CREATE_PROJECT_METHOD.to_owned(),
-        route_template: CREATE_PROJECT_ROUTE.to_owned(),
-        command_schema: request.command_schema,
-        command_kind: contracts::CommandKind::CreateProject.as_str().to_owned(),
-        create_input_digest: create_input_digest(&request.create_project_input)?,
-        canonical_command_digest,
-        idempotency_key: request.idempotency_key,
-    };
-    let nonce_digest = plain_digest(
-        secret_digest(secret, NONCE_HMAC_PROFILE, &binding_parts(&binding)).as_bytes(),
-    );
-    let store = project_reader(&state).await?;
-    let issued = issue_create_project_challenge(
-        &store,
-        &IssueCreateProjectChallenge {
-            binding: binding.clone(),
-            nonce_digest,
-        },
-    )
-    .await
-    .map_err(challenge_error)?;
-    let mut returned = binding;
-    returned.prospective_project_id = issued.prospective_project_id.clone();
-    returned.canonical_command_digest = issued.canonical_command_digest.clone();
-    let nonce = secret_digest(secret, NONCE_HMAC_PROFILE, &binding_parts(&returned));
     Ok(Json(contracts::CreateProjectChallengeResponse {
-        prospective_project_id: issued.prospective_project_id.as_ref().to_owned(),
-        canonical_command_digest: digest_value(&issued.canonical_command_digest)?,
-        nonce,
-        expires_at: issued.expires_at,
+        prospective_project_id,
+        canonical_command_digest: digest_value(&canonical_command_digest)?,
+        nonce: UNUSED_NONCE.to_owned(),
+        expires_at: UNUSED_NONCE_EXPIRES_AT.to_owned(),
         limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
     }))
 }
@@ -151,24 +98,6 @@ fn canonical_json(value: serde_json::Value) -> serde_json::Value {
         ),
         scalar => scalar,
     }
-}
-
-fn binding_parts(binding: &CreateProjectChallengeBinding) -> Vec<Vec<u8>> {
-    vec![
-        binding.owner_user_id.as_ref().as_bytes().to_vec(),
-        binding.prospective_project_id.as_ref().as_bytes().to_vec(),
-        binding.client_session_binding_digest.as_bytes().to_vec(),
-        binding.client_session_generation.to_be_bytes().to_vec(),
-        binding.client_contract_revision.as_bytes().to_vec(),
-        binding.security_policy_revision.as_bytes().to_vec(),
-        binding.limit_profile_revision.as_bytes().to_vec(),
-        binding.method.as_bytes().to_vec(),
-        binding.route_template.as_bytes().to_vec(),
-        binding.command_schema.as_bytes().to_vec(),
-        binding.command_kind.as_bytes().to_vec(),
-        binding.canonical_command_digest.as_bytes().to_vec(),
-        binding.idempotency_key.as_bytes().to_vec(),
-    ]
 }
 
 fn digest_value(stored: &str) -> Result<contracts::DigestValue, ApiError> {

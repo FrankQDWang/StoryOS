@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 import { BINDING, admitRun, challenged, id, inspectRun, prepare } from "../apps/web/test/support/acceptance.ts";
-import { createEmptyProject, sessionFetch, queryStoryOSPostgres as sql, startStoryOSServer, stopStoryOSServer, withChallengeBudget }
+import { createEmptyProject, sessionFetch, queryStoryOSPostgres as sql, startStoryOSServer, stopStoryOSServer }
   from "../apps/web/test/support/node-integration.ts";
 import { createChapter, digestCreateChapter, createVolume, digestCreateVolume, getChapter }
   from "../generated/typescript/storyos-public-release-1/client.mjs";
@@ -186,7 +186,7 @@ async function scenario(page, baseUrl) {
   await page.goto(address);
   await page.locator(editor).waitFor();
   for (let i = titles.length - 1; i >= 0; --i) {
-    await withChallengeBudget(projectId, () => page.locator(current(i)).click());
+    await page.locator(current(i)).click();
     await ready(i, "");
     const before = await revision();
     await end();
@@ -228,9 +228,9 @@ async function scenario(page, baseUrl) {
 
   if (statistics) {
     const { compareStatistics } = await import("./measure-statistics.mjs");
-    result.statisticsTrial = await withChallengeBudget(projectId, () => compareStatistics({
+    result.statisticsTrial = await compareStatistics({
       mode, page, project, server, texts, measure, settle: settleStatistics, now, editor, ready, revision, installed, end, traffic,
-    }));
+    });
     return;
   }
 
@@ -271,11 +271,11 @@ async function scenario(page, baseUrl) {
     assert.ok((await stored()).body === texts[0]);
     return { input, save, intervals, undo, change };
   };
-  await withChallengeBudget(projectId, async () => { result.quiet = await measure(writing); });
+  result.quiet = await measure(writing);
   if (conversation) {
-    await withChallengeBudget(projectId, async () => {
-      writeFileSync(hold, "");
-      result.busy = await measure(async () => {
+    writeFileSync(hold, "");
+    result.busy = await measure(
+      async () => {
         // Cancel before the Tool executes. The synthetic Block IDs are only for the response of the fake.
         const targets = Array.from({ length: 100 }, (_, i) => id(`24275${i}`));
         const message = "SCRIPT:propose_block " + targets.join(" ");
@@ -307,13 +307,12 @@ async function scenario(page, baseUrl) {
         assert.equal(final.decision.kind, "absent");
         return { ...times, stop, responseBytes };
       });
-    });
     const released = now();
     while (await sql(`SELECT count(*) FROM storyos.agent_runs WHERE project_id = '${projectId}' AND wakeup_pending`) !== "0") {
       assert.ok(now() - released < 15000, "The Worker did not settle the cancelled Run.");
       await wait(50);
     }
-    await withChallengeBudget(projectId, async () => { result.recovered = await measure(writing); });
+    result.recovered = await measure(writing);
   }
 
   await settleStatistics(page, texts);

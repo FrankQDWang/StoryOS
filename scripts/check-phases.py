@@ -14,8 +14,8 @@ import sys
 
 PHASES = [
     ("http-bootstrap", "node-postgresql", None),
-    ("author-edit-process-cut", "node-process-cut", "reset_command_challenge_rate_windows"),
-    ("http-main", "node-postgresql", "reset_command_challenge_rate_windows"),
+    ("author-edit-process-cut", "node-process-cut", None),
+    ("http-main", "node-postgresql", None),
     ("readable-export-process-cut", "node-process-cut", "reload_controlled_fixture"),
     ("project-export-process-cut", "node-process-cut", "reload_controlled_fixture"),
 ]

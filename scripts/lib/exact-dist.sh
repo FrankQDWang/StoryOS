@@ -56,7 +56,6 @@ prepare_server_database() {
 
 reset_exact_dist_fixture() {
   reload_controlled_fixture "$1"
-  reset_command_challenge_rate_windows "$1"
 }
 
 # The Stage 2 AI-independent journeys run in a deployment that offers no model destination

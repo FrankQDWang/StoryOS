@@ -3,10 +3,9 @@
 
 use storyos_application::{
     AuthorEditSettlementEffect, ChapterId, EditorSessionId, ExportHumanReadableManuscriptInput,
-    IssueProjectCommandChallenge, OpenChapter, ProjectScope, ReadableExportExtent, UndoEditor,
-    UndoLatestAuthorActionInput, UpdateProjectInput, VerifiedExportArchive,
-    claim_next_archive_export, complete_archive_export, get_verified_export_archive,
-    issue_project_command_challenge, open_chapter, open_project,
+    OpenChapter, ProjectScope, ReadableExportExtent, UndoEditor, UndoLatestAuthorActionInput,
+    UpdateProjectInput, VerifiedExportArchive, claim_next_archive_export, complete_archive_export,
+    get_verified_export_archive, open_chapter, open_project,
 };
 use storyos_core::{
     AuthorEditConflict, AuthorEditPrimitive, AuthorEditUnit, FirstLine, ManuscriptBlock,
@@ -350,17 +349,6 @@ async fn the_export_archive_keeps_the_default_and_the_first_line_in_a_round_trip
     let written = read_blocks(&store, &scope, &proposal.chapter_id).await;
 
     let (export, input) = export_command(&scope, "f7");
-    issue_project_command_challenge(
-        &store,
-        &IssueProjectCommandChallenge {
-            binding: export.challenge_binding.clone(),
-            nonce: "nonce-export-first-line".to_owned(),
-            nonce_digest: export.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
     store.export_project_archive(&export, &input).await.unwrap();
     let claimed = claim_next_archive_export(&store)
         .await

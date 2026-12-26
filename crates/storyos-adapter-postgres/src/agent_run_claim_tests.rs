@@ -227,7 +227,7 @@ async fn a_command_wait_between_claims_delays_only_the_next_background_request()
     );
 }
 
-/// Hold the Challenge until the action ends. Let the command finish before the next claim.
+/// Hold the Project row until the action ends. Let the command finish before the next claim.
 async fn during_command_wait(
     store: &crate::PostgresProjectReader,
     gate: &crate::statement_cache::Client,
@@ -236,12 +236,8 @@ async fn during_command_wait(
 ) {
     gate.batch_execute("BEGIN").await.unwrap();
     gate.query_one(
-        "SELECT 1 FROM storyos.project_command_challenges
-          WHERE project_id = $1::text::uuid AND idempotency_key = $2::text::uuid FOR UPDATE",
-        &[
-            &command.envelope.project_scope.project_id.as_ref(),
-            &command.envelope.challenge_binding.idempotency_key,
-        ],
+        "SELECT 1 FROM storyos.projects WHERE project_id = $1::text::uuid FOR KEY SHARE",
+        &[&command.envelope.project_scope.project_id.as_ref()],
     )
     .await
     .unwrap();
@@ -253,7 +249,7 @@ async fn during_command_wait(
             }
         })
         .await
-        .expect("the command must wait for the Challenge row");
+        .expect("the command must wait for the Project row");
         action.await;
         gate.batch_execute("ROLLBACK").await.unwrap();
     };

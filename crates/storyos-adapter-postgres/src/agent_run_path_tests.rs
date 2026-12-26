@@ -4,10 +4,9 @@
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_application::{
-    ConversationBranchPoint, ConversationSelection, IssueProjectCommandChallenge,
-    MemoryWorkOutcome, ProjectConversationReader, ProjectScope, RunPlace, VerifiedExportArchive,
-    claim_next_archive_export, complete_archive_export, get_verified_export_archive,
-    issue_project_command_challenge, read_project_conversation,
+    ConversationBranchPoint, ConversationSelection, MemoryWorkOutcome, ProjectConversationReader,
+    ProjectScope, RunPlace, VerifiedExportArchive, claim_next_archive_export,
+    complete_archive_export, get_verified_export_archive, read_project_conversation,
 };
 use storyos_core::{ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX};
 
@@ -66,18 +65,6 @@ async fn old_form(admin: &Client, runs: &[&str]) {
         .unwrap();
 }
 
-/// The setup issues more Shared Challenges than one window of the Project permits.
-async fn open_window(admin: &Client, scope: &ProjectScope) {
-    admin
-        .execute(
-            "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-              WHERE project_id = $1::text::uuid",
-            &[&scope.project_id.as_ref()],
-        )
-        .await
-        .unwrap();
-}
-
 /// Makes the tree with the 8 prefixes of the Fixture lead `lead`, from `lead` to `lead + 7`. `a2`
 /// selects the first fixture Skill, and `a3` selects the second.
 async fn tree(store: &PostgresProjectReader, admin: &Client, lead: u16) -> Tree {
@@ -97,7 +84,6 @@ async fn tree(store: &PostgresProjectReader, admin: &Client, lead: u16) -> Tree 
         (2, "Original third.", Some(&packages[1])),
         (3, "Version of the third.", None),
     ] {
-        open_window(admin, &scope).await;
         let run_id = Admission {
             message,
             conversation: in_a(),
@@ -118,7 +104,6 @@ async fn tree(store: &PostgresProjectReader, admin: &Client, lead: u16) -> Tree 
         a.push(run_id);
     }
     let fifth = compacting("Fifth turn.");
-    open_window(admin, &scope).await;
     let a5 = Admission {
         message: &fifth,
         conversation: in_a(),
@@ -129,7 +114,6 @@ async fn tree(store: &PostgresProjectReader, admin: &Client, lead: u16) -> Tree 
     .await;
     complete(store, admin, &scope, &a5).await;
     a.push(a5);
-    open_window(admin, &scope).await;
     let b1 = Admission {
         message: "Branch turn. SCRIPT:reference-expires",
         conversation: ConversationSelection::New,
@@ -142,7 +126,6 @@ async fn tree(store: &PostgresProjectReader, admin: &Client, lead: u16) -> Tree 
     let mut b = vec![b1];
     let third = compacting("Third branch turn.");
     for (index, message) in [(6, "Branch again."), (7, third.as_str())] {
-        open_window(admin, &scope).await;
         let run_id = Admission {
             message,
             conversation: conversation_of(&prefix(5)),
@@ -615,19 +598,7 @@ async fn the_export_archive_has_the_two_columns_of_each_run() {
         )
         .await
         .unwrap();
-    open_window(&admin, &scope).await;
     let (export, input) = export_command(&scope, "d3");
-    issue_project_command_challenge(
-        &store,
-        &IssueProjectCommandChallenge {
-            binding: export.challenge_binding.clone(),
-            nonce: "nonce-export-run-path".to_owned(),
-            nonce_digest: export.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
     store.export_project_archive(&export, &input).await.unwrap();
     let claimed = claim_next_archive_export(&store).await.unwrap().unwrap();
     complete_archive_export(&store, &claimed).await.unwrap();
@@ -729,7 +700,6 @@ async fn a_version_continues_the_run_before_it_and_a_branch_carries_the_skills_o
             (3, _) => after(&runs[1]),
             (_, place) => place,
         };
-        open_window(&admin, &scope).await;
         let run_id = Admission {
             message,
             conversation,
@@ -785,7 +755,6 @@ async fn each_reader_keeps_the_line_of_rows_with_the_two_columns_null() {
         (2, "Third turn.", false),
         (3, fourth.as_str(), false),
     ] {
-        open_window(&admin, &scope).await;
         let run_id = Admission {
             message,
             conversation: conversation_of(&prefix(0)),
@@ -856,7 +825,6 @@ async fn the_memory_work_reads_the_newest_path_after_the_last_read_run() {
     };
     let mut m = vec![m1];
     let admit = async |m: &[String], index: u16, message: &str, before: usize, version: bool| {
-        open_window(&admin, &scope).await;
         Admission {
             message,
             conversation: conversation_of(&prefix(0)),
@@ -939,7 +907,6 @@ async fn an_admission_below_the_newest_run_of_its_conversation_is_busy_and_write
     let prefix = |index: u16| lead_prefix(0x4b8, index);
     let (scope, chapter_id, newest) = queued(&store, &prefix(1)).await;
     complete(&store, &admin, &scope, &newest).await;
-    open_window(&admin, &scope).await;
     let call = Admission {
         conversation: conversation_of(&prefix(1)),
         ..Default::default()

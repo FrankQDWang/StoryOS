@@ -6,7 +6,7 @@ use crate::shared_tests::command_sequence_support::{CommandCall, SequenceError, 
 use crate::statement_cache::Client;
 use storyos_application::ProjectCommandError;
 
-/// Marks the Command Challenge consumed and the Command Idempotency Fence in progress, then retries.
+/// Puts the key of `call` in progress, then retries.
 ///
 /// Returns whether the retry is a binding conflict and the rows of the retry Receipt.
 pub(crate) async fn in_progress_retry<C: ProjectCommand<Error: SequenceError>>(
@@ -14,13 +14,18 @@ pub(crate) async fn in_progress_retry<C: ProjectCommand<Error: SequenceError>>(
     admin: &Client,
     call: &CommandCall<C>,
 ) -> (bool, [i64; 5]) {
+    let binding = &call.envelope.challenge_binding;
     admin
         .batch_execute(&format!(
-            "UPDATE storyos.project_command_challenges SET consumed_at = clock_timestamp()
-              WHERE idempotency_key = '{key}';
-             UPDATE storyos.command_idempotency SET outcome_kind = 'in_progress'
-              WHERE idempotency_key = '{key}';",
-            key = call.envelope.challenge_binding.idempotency_key,
+            "INSERT INTO storyos.command_idempotency
+               (owner_user_id, project_id, command_kind, idempotency_key,
+                canonical_command_digest, outcome_kind)
+             VALUES ('{}', '{}', '{}', '{}', '{}', 'in_progress')",
+            binding.project_scope.owner_user_id.as_ref(),
+            binding.project_scope.project_id.as_ref(),
+            binding.command_kind,
+            binding.idempotency_key,
+            binding.canonical_command_digest,
         ))
         .await
         .unwrap();

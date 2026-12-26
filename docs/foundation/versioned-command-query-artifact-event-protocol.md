@@ -298,15 +298,14 @@ Origin. CORS is not anti-forgery or authorization.
 
 `GET /api/v1/protocol` is the project-free public contract query.
 `CreateProject` is the only state-changing exception to an existing Project
-row: its challenge allocates one prospective `ProjectId` under the
-authenticated User and idempotency record, after which every check and durable
-fact binds that exact prospective `ProjectScope`.
+row: its request names one prospective `ProjectId`, a UUID v7, and every check and
+durable fact binds that exact prospective `ProjectScope`.
 
 ### 5.2 State-changing requests
 
 CSRF resistance is the compound admission of exact Host, exact first-party
-Origin, current Client Session Binding generation, non-simple content type,
-and the command-bound anti-forgery challenge below. No one input substitutes
+Origin, current Client Session Binding generation, and non-simple content type.
+No one input substitutes
 for the others, and CORS remains only a browser response-sharing policy.
 
 Every state-changing request must carry exactly one Origin header field. The
@@ -316,7 +315,10 @@ other scheme, path, or query. A missing, empty, malformed, non-UTF-8, or
 repeated Origin refuses the request. A state-changing request never derives an
 origin from Referer.
 
-The first-party client obtains an anti-forgery challenge through one of:
+No command has a Command Challenge
+([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)).
+The two routes below stay for a page that still asks for one, until a later
+change removes them with the header:
 
 ```text
 POST /api/v1/anti-forgery-challenges
@@ -352,73 +354,25 @@ ProjectCommandChallenge {
 }
 ```
 
-The project-free endpoint admits only the closed `CreateProject` command
-schema. It allocates one prospective `ProjectId`, computes the canonical
-command digest from that ID plus the closed create input, and returns both; the
-later command includes and must reproduce them exactly. Every other command
-uses the project-scoped endpoint and an existing Project row.
+Both routes answer with a constant nonce that has no end, and they read and
+write no row. The project-free route gives a new prospective `ProjectId` for
+each request, and the canonical command digest from that ID plus the closed
+create input. The Server ignores the `X-StoryOS-Anti-Forgery` header.
 
-The preflight validates exact Host, first-party Origin, current Client Session
-generation, Web Client contract revision, security-policy revision, exact
-existing or prospective Project Scope, exactly one non-simple JSON content type, closed schema, digest syntax, and admission rate. JSON media-type matching is ASCII case-insensitive. The Server accepts `application/json` and an `application/*+json` subtype, with optional parameters. It rejects every repeated `Content-Type` field, including repeated equal values. It resolves one pre-domain idempotency
-record under the exact arbitration tuple from section 7.3 and binds the
-challenge to that record identity, its `idempotency_key`, canonical command
-digest, client contract, and security policy. It creates no Command, Receipt,
-domain Attempt, or authority and exposes no target-object existence. The
-returned nonce is sent only in the protected command header or the sole exact
-outcome Query header defined below, never a URL or log. The
-client performs this automatically; it is not an author setting or
-confirmation step.
-
-An `applyAuthorEdit` request uses no challenge
-([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)).
-The Server claims the idempotency record in the transaction of the command, and
-it ignores an `X-StoryOS-Anti-Forgery` header. Exact Host, Origin, Client Session
-Binding, and content type stay required.
-
-An `undoLatestAuthorAction` request can omit the header
-([ADR 0160](../adr/0160-send-a-save-in-one-request.md)). The Server then issues
-the challenge of the exact request to itself, in its own earlier transaction and
-with the same admission rate, and consumes it in the same request. A header that
-is present must be valid.
-
-The Server derives the opaque session-binding digest with profile `storyos.project-command-challenge.session-binding.hmac-sha256.v1` and the nonce with profile `storyos.project-command-challenge.nonce.hmac-sha256.v1`. Each profile uses HMAC-SHA256 with the Server challenge secret as its key. Its message starts with the profile string and then the ordered binding values. Every message value uses an unsigned 64-bit big-endian byte-length prefix followed by its exact bytes. The separate profile strings give the two derivations distinct domains. The lowercase hexadecimal result preserves the Release 1 public nonce shape. The Server never stores or discloses the HMAC key.
-
-Project-scoped challenge issuance selects one immutable admission-rate policy
-from the Server-derived Challenge Rate Class of the command kind
-([ADR 0038](../adr/0038-separate-author-edit-challenge-admission-from-shared-command-admission.md)).
-`applyAuthorEdit` and `undoLatestAuthorAction` use one counter of
-`storyos.project-command-challenge-rate.author-edit.fixed-window.v1`
-with an inclusive capacity of 120. Every other command kind uses
-`storyos.project-command-challenge-rate.fixed-window.v1` with an inclusive
-capacity of 10. The key of each counter is the Server-derived
-`(owner_user_id, project_id, client_session_generation, policy_revision)` tuple.
-PostgreSQL database time assigns each new logical challenge to one UTC-aligned
-one-minute half-open window. An eligible exact retry returns the original
-challenge and does not consume another unit. A changed-input conflict and any
-refusal before challenge insertion consume no unit. The transaction that
-inserts a new challenge locks and increments the exact rate-window row; an
-insertion over the capacity, concurrent or serial, changes nothing and returns
-`429 rate_limited` with a `Retry-After` delta-seconds value rounded up to the
-end of that database-time window. The response discloses no other Scope,
-session, counter, or request identity. A policy, key, window, capacity, or
-retry-semantics change requires a new rate-policy revision. The ADR records
-the command kinds of each class; a change of class membership does not change
-a revision. The revision controls issuance only: consumption and outcome
-queries accept the revision stored on the challenge when it is accepted for
-that command kind.
+Each state-changing route validates exact Host, first-party Origin, current
+Client Session generation, Web Client contract revision, security-policy
+revision, and exactly one non-simple JSON content type. JSON media-type matching
+is ASCII case-insensitive. The Server accepts `application/json` and an
+`application/*+json` subtype, with optional parameters. It rejects every
+repeated `Content-Type` field, including repeated equal values. A command has no
+rate limit.
 
 Every state-changing request:
 
 - uses a non-safe HTTP method and a non-simple JSON content type;
-- carries `Idempotency-Key` and `X-StoryOS-Anti-Forgery` headers. Three requests
-  are exceptions (ADR 0160, ADR 0163): `applyAuthorEdit` and `undoLatestAuthorAction` can
-  omit the second one, and `closeAuthorEditKey` has its key in the path and carries neither of them;
+- carries an `Idempotency-Key` header, but `closeAuthorEditKey` has its key in the path;
 - has a closed command schema and canonical command digest;
-- except for `applyAuthorEdit`, consumes one unguessable anti-forgery nonce bound server-side to the current
-  Client Session Binding generation, Project Scope, method, route template,
-  command kind, `idempotency_key`, canonical command digest, and exact
-  pre-domain idempotency record;
+- claims the row of its idempotency key, which has one canonical command digest;
 - for editor-bound commands, carries and validates the exact
   `editor_session_id`;
 - validates the command's author action class, trusted client-contract and
@@ -427,20 +381,12 @@ Every state-changing request:
 - creates one durable Author Command Admission before invoking an author-owned
   Core command.
 
-Nonce consumption is recorded atomically against that same idempotency record
-inside the one PostgreSQL transaction that also creates the later protected
-command's Admission and business writes. The shared consumption seam accepts
-an already-open scoped transaction; it cannot begin or commit independently.
-All protected-command writes succeed and commit together, or rollback leaves
-the nonce and idempotency record unconsumed. Challenge issuance creates the
-pending records in its own earlier transaction and never consumes the nonce.
-The anti-forgery nonce grants no reusable authority: the same digest under a
-new `idempotency_key` is a different record and cannot reuse the nonce. An exact
-transport retry may present an already consumed nonce only to resolve the same
-record, key, and digest to its in-progress or immutable prior result; it cannot
-start another admission. Another method, target, body, scope, command kind, key,
-or record conflicts. A cookie or nonce is one validated input to the Server-created
-Author Command Admission.
+The claim, the Admission, and the business writes are one PostgreSQL transaction,
+so they commit together, or a rollback leaves no row. An exact retry gives the
+in-progress or immutable prior result of the same record, key, and digest, and
+it cannot start another admission. Another body with the same key
+conflicts. A cookie is one validated input to the Server-created Author Command
+Admission.
 
 One protected Query names a command attempt by its key, `getApplyAuthorEditOutcome`:
 

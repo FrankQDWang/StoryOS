@@ -36,21 +36,17 @@ fn skill_run(
     chapter: &str,
     suffix: &str,
     skills: &Arc<SkillSet>,
-) -> (
-    IssueProjectCommandChallenge,
-    CommandCall<CreateAgentRunInput>,
-) {
+) -> CommandCall<CreateAgentRunInput> {
     let issue = issue_run(project, &format!("{suffix}1"));
     let mut call = run_command(
-        issue.binding.clone(),
-        &issue.nonce_digest,
+        issue.clone(),
         &format!("{suffix}2"),
         ConversationSelection::New,
         &format!("018f0000-0000-7001-8000-00000006{suffix}2"),
         chapter,
     );
     call.input.skills = Arc::clone(skills);
-    (issue, call)
+    call
 }
 
 /// Admits one such Run and pauses it, because later HTTP files drain all queued work.
@@ -61,10 +57,7 @@ async fn admit(
     suffix: &str,
     skills: &Arc<SkillSet>,
 ) -> CommandCall<CreateAgentRunInput> {
-    let (issue, call) = skill_run(project, &chapter(&project[34..]), suffix, skills);
-    issue_project_command_challenge(store, &issue)
-        .await
-        .unwrap();
+    let call = skill_run(project, &chapter(&project[34..]), suffix, skills);
     admitted(
         &store
             .create_agent_run(&call.envelope, &call.input)
@@ -341,10 +334,7 @@ async fn no_offer_a_refusal_an_exact_retry_and_a_failed_transaction_write_no_ski
     admit(&store, &admin, &project, "12f", &Arc::default()).await;
     assert_eq!(skill_rows(&admin, &project).await, 0);
 
-    let (issue, call) = skill_run(&project, CHAPTER, "13a", &offered);
-    issue_project_command_challenge(&store, &issue)
-        .await
-        .unwrap();
+    let call = skill_run(&project, CHAPTER, "13a", &offered);
     let refusal = store.create_agent_run(&call.envelope, &call.input).await;
     assert_eq!(refused(refusal), CreateAgentRunRefusal::InvalidChapterJoin);
     assert_eq!(skill_rows(&admin, &project).await, 0);
@@ -359,10 +349,7 @@ async fn no_offer_a_refusal_an_exact_retry_and_a_failed_transaction_write_no_ski
     assert_eq!(skill_rows(&admin, &project).await, 8);
 
     let failing = set(vec![package("plot-notes", vec![skill_md("plot-notes")])]);
-    let (issue, call) = skill_run(&project, &chapter("d1"), "13c", &failing);
-    issue_project_command_challenge(&store, &issue)
-        .await
-        .unwrap();
+    let call = skill_run(&project, &chapter("d1"), "13c", &failing);
     admin
         .batch_execute(
             "ALTER TABLE storyos.agent_run_skill_catalog_entries

@@ -1,11 +1,10 @@
 //! `acceptProposal`: one Acceptance of selected pending Proposal Operations through the command
-//! sequence (ADR 0076). A refusal before Admission retains its Pre-Admission Refusal Record
-//! (ADR 0013).
+//! sequence (ADR 0076). A refusal before Admission writes no row (ADR 0165).
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AcceptProposalInput, AcceptProposalSettlement, AcceptanceRefusalBoundary,
-    AcceptanceRefusalReason, ProjectCommandEnvelope, ProjectCommandError, RefusableCommandError,
+    AcceptProposalInput, AcceptProposalSettlement, AcceptanceRefusalReason, ProjectCommandEnvelope,
+    ProjectCommandError, RefusableCommandError,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{
@@ -36,31 +35,12 @@ pub(crate) use compensation::{
 use facts::load_proposal;
 
 impl PostgresProjectReader {
-    /// Settles one Acceptance. A refusal before Admission retains its Pre-Admission Refusal
-    /// Record in its own Serializable transaction.
     pub async fn accept_proposal(
         &self,
         envelope: &ProjectCommandEnvelope,
         input: &AcceptProposalInput,
     ) -> Result<AcceptProposalSettlement, RefusableCommandError<AcceptanceRefusalReason>> {
-        let command = AcceptProposal::new(input.clone());
-        let (reason, boundary) = match settle_project_command(self, envelope, &command).await {
-            Ok(settlement) => return Ok(settlement),
-            Err(RefusableCommandError::RefusedBeforeAdmission(reason)) => {
-                (reason, AcceptanceRefusalBoundary::WriterSession)
-            }
-            Err(RefusableCommandError::Command(ProjectCommandError::InvalidChallenge)) => (
-                AcceptanceRefusalReason::InvalidChallenge,
-                AcceptanceRefusalBoundary::Challenge,
-            ),
-            Err(RefusableCommandError::Command(error)) => {
-                return Err(RefusableCommandError::Command(error));
-            }
-        };
-        let reason = self
-            .retain_acceptance_refusal(envelope, &input.proposal_id, reason, boundary)
-            .await?;
-        Err(RefusableCommandError::RefusedBeforeAdmission(reason))
+        settle_project_command(self, envelope, &AcceptProposal::new(input.clone())).await
     }
 }
 
@@ -115,9 +95,6 @@ impl ProjectCommand for AcceptProposal {
         let loaded = load_proposal(client, &envelope.project_scope, input)
             .await?
             .ok_or(ProjectCommandError::MissingProject)?;
-        if let Some(reason) = retained_refusal(client, envelope).await? {
-            return Err(RefusableCommandError::RefusedBeforeAdmission(reason));
-        }
         let selection = classify_proposal_selection(
             &input.selected_operation_ids,
             &loaded
@@ -424,27 +401,4 @@ impl ZeroAuthority<Self> for AcceptProposal {
     ) -> Result<Option<Vec<String>>, ReplayFault> {
         Ok(Some(replay.condition_refs.clone()))
     }
-}
-
-/// The reason of a Pre-Admission Refusal Record that the idempotency key already retains.
-async fn retained_refusal(
-    client: &Client,
-    envelope: &ProjectCommandEnvelope,
-) -> Result<Option<AcceptanceRefusalReason>, ProjectCommandError> {
-    client
-        .query_opt(
-            "SELECT reason FROM storyos.acceptance_refusals
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND idempotency_key = $3::text::uuid",
-            &[
-                &envelope.project_scope.owner_user_id.as_ref(),
-                &envelope.project_scope.project_id.as_ref(),
-                &envelope.challenge_binding.idempotency_key,
-            ],
-        )
-        .await
-        .map_err(unavailable)?
-        .map(|row| crate::acceptance_refusal::parse_reason(row.get(/*idx*/ 0)))
-        .transpose()
-        .map_err(unavailable)
 }

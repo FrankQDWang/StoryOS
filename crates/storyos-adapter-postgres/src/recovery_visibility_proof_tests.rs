@@ -1,8 +1,10 @@
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{create_project_command, create_project_issue};
+use crate::storage_activation::packaged_identity;
+use crate::storage_ledger::write_proof;
 use std::path::PathBuf;
-use storyos_application::{CreateProjectCommand, create_project, issue_create_project_challenge};
+use storyos_application::{CreateProjectCommand, create_project};
 use tokio_postgres::NoTls;
 
 use crate::statement_cache::Client;
@@ -143,6 +145,7 @@ pub(crate) async fn open_isolated_proof(
         )
         .await
         .unwrap();
+    write_proof(&admin, &packaged_identity()).await.unwrap();
     (
         IsolatedProofDatabase {
             cluster_admin_url,
@@ -193,22 +196,18 @@ async fn connect_admin(admin_url: &str) -> Client {
 }
 
 async fn create_empty_project(store: &PostgresProjectReader, suffix: &str) -> String {
-    let issue = create_project_issue(
+    let binding = create_project_issue(
         USER_A,
         &format!("018f0000-0000-7001-8000-00000000{suffix}"),
         suffix,
     );
-    let issued = issue_create_project_challenge(store, &issue).await.unwrap();
-    let mut binding = issue.binding.clone();
-    binding.prospective_project_id = issued.prospective_project_id.clone();
-    binding.canonical_command_digest = issued.canonical_command_digest.clone();
     create_project(
         store,
         &CreateProjectCommand {
             canonical_command_bytes: br#"{"title":"Lawful Empty"}"#.to_vec(),
             title: TITLE.to_owned(),
             first_chapter: None,
-            ..create_project_command(binding.clone(), &issue.nonce_digest, suffix)
+            ..create_project_command(binding.clone(), suffix)
         },
     )
     .await
