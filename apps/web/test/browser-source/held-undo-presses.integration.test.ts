@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, VOLUME, openProposals }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals }
   from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, cards, click, keyOf, reroute, useDecisionPage, type Workspace }
@@ -307,6 +307,24 @@ it("does a press while the page opens a later text of another tab", async () => 
   await rests(workspace, { text: `${OLD}~` });
 });
 
+it("does a press whose first read waits when the page finds a later text of another tab", async () => {
+  const workspace = await renamed();
+  const { server } = workspace;
+  const read = `GET ${P}/chapters/${CHAPTER}`;
+  server.hold(read);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await held(workspace, read);
+  server.editElsewhere(CHAPTER);
+  server.hold(SESSION_READ);
+  await undo();
+  await held(workspace, SESSION_READ);
+  server.release(read);
+  await expect.poll(() => count(workspace, SESSION_READ)).toBeGreaterThan(1);
+  server.release(SESSION_READ);
+  await expect.poll(() => body(workspace)).toBe(`${OLD}x~`);
+  await rests(workspace, { text: `${OLD}x~`, undos: 1 });
+});
+
 it("does a press during the first checks of a Chapter that opened", async () => {
   // The page knows the Proposal from its Run, so the editor waits for its read.
   const workspace = await typed(fromRun);
@@ -410,15 +428,19 @@ it("shows the sentence of a delete that failed, and no second one, for a press d
   await rests(workspace, { text: `${OLD}x`, alert: "无法删除章节。" });
 });
 
-it("sends no undo when a command of the tree comes before its request", async () => {
+it.each(["before its request", "in its wait after a rate limit"])("sends no undo when a command of the tree comes %s", async (time) => {
   const workspace = await renamed();
-  workspace.server.hold(CHALLENGE);
+  const limited = time !== "before its request";
+  if (limited) workspace.server.limited = true;
+  else workspace.server.hold(SESSION_READ);
   await undo();
-  await held(workspace, CHALLENGE);
+  if (limited) await expect.poll(() => workspace.waits.length).toBe(1);
+  else await held(workspace, SESSION_READ);
   await createVolume();
-  const expected = { text: `${OLD}x`, tree: [...RENAMED, "New"], alert: UNCHANGED };
+  const expected = { text: `${OLD}x`, tree: [...RENAMED, "New"], alert: UNCHANGED, undos: limited ? 1 : 0 };
   await rests(workspace, expected);
-  workspace.server.release(CHALLENGE);
+  if (limited) workspace.waits[0]!();
+  else workspace.server.release(SESSION_READ);
   await treeRests();
   await rests(workspace, expected);
 });
@@ -433,6 +455,19 @@ it("takes a letter back at the press while the undo from before it still runs", 
   expect([body(workspace), workspace.footer(), count(workspace, UNDO)]).toEqual([`${OLD}x`, "", 1]);
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), workspace.saveState()]).toEqual([`${OLD}x`, "saved"]);
+});
+
+// A 接受 opens the page again, and the undo needs its editor part until its result (ADR 0160).
+it("keeps 接受 disabled after a letter until the undo from before it has its result", async () => {
+  const workspace = await renamed();
+  workspace.server.holdAnswer(UNDO);
+  await undo();
+  await held(workspace, UNDO);
+  await letter(workspace, 2, "q");
+  expect(buttons()).toEqual(WAITING);
+  workspace.server.release(UNDO);
+  await expect.poll(buttons).toEqual(READY);
+  await rests(workspace, { text: `${OLD}xq`, undos: 1 });
 });
 
 it("shows the undo of an old change that went out before a command of the tree", async () => {
@@ -467,8 +502,13 @@ it.each(["another tab was first", "no answer comes"])(
   await userEvent.keyboard("q");
   expect(body(workspace)).toBe(`${OLD}xq`);
   workspace.server.release(UNDO);
-  await expect.poll(() => [workspace.shown().alert, workspace.footer(), workspace.saveState()]).toEqual([UNCHANGED, "", "saved"]);
-  workspace.server.refuse.clear();
+  if (cause === "no answer comes") {
+    await expect.poll(() => [count(workspace, UNDO) > 1, workspace.saveState()]).toEqual([true, "saved"]);
+    expect(workspace.shown().alert).toBeUndefined();
+    workspace.server.refuse.clear();
+  }
+  await expect.poll(() => [workspace.shown().alert, workspace.footer(), workspace.saveState()], { timeout: 10_000 })
+    .toEqual([UNCHANGED, "", "saved"]);
   await undo();
   await expect.poll(() => [body(workspace), workspace.footer()]).toEqual([`${OLD}x`, ""]);
 });

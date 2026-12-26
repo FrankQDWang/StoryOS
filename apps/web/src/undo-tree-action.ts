@@ -1,8 +1,8 @@
-import { digestUndoLatestAuthorAction, RELEASE_1_OPERATIONS, undoLatestAuthorAction }
+import { RELEASE_1_OPERATIONS, undoLatestAuthorAction }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { UndoLatestAuthorActionResponse }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { type CommandFlight, sendOwnedCommand, waitAfterRateLimit } from "./owned-command.ts";
+import { type CommandFlight, sendCommandInOneRequest, waitAfterRateLimit } from "./owned-command.ts";
 
 const inFlightUndos = new Map<string, CommandFlight>();
 
@@ -16,20 +16,21 @@ export async function undoOwnedTreeAction(options: {
   cryptoImpl: Crypto;
   projectId: string;
   frontier: string;
+  /** False after the end of the view. A refused Undo then does not go again. */
+  isLive: () => boolean;
 }): Promise<UndoLatestAuthorActionResponse> {
-  return sendOwnedCommand({
+  return sendCommandInOneRequest({
     ...options,
     flights: inFlightUndos,
     identity: `${options.projectId}\n${options.frontier}`,
-    method: RELEASE_1_OPERATIONS.undoLatestAuthorAction.method,
-    routeTemplate: RELEASE_1_OPERATIONS.undoLatestAuthorAction.routeTemplate,
-    name: "Author Undo",
     request: (envelope) => ({
       command_schema: RELEASE_1_OPERATIONS.undoLatestAuthorAction.requestSchema,
       undo_latest_author_action_input: { expected_author_undo_frontier_sequence: options.frontier, ...envelope },
     }),
-    digest: digestUndoLatestAuthorAction,
     send: undoLatestAuthorAction,
-    beforeRetry: waitAfterRateLimit,
+    beforeRetry: async (error, flight) => {
+      await waitAfterRateLimit(error, flight);
+      if (!options.isLive()) throw error;
+    },
   });
 }

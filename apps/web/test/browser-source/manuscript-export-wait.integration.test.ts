@@ -9,7 +9,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { captureDownloads } from "../support/download-capture.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, CHAPTER_D, CHAPTER_E, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, CHAPTER_D, CHAPTER_E, P, PROPOSAL, READ_B, SESSION_READ, SWITCH, UNDO, openProposals, openWorkspace,
   VOLUME, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, type AnswerWorkspace } from "./decision-answer-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -164,18 +164,15 @@ it.each([
     prepare: suggestAndApply,
     start: clickAccept },
   // Input abandons the Undo of a rename before its command, so the Undo no longer shows, and the save of the input goes.
-  { name: "an Author Undo that input abandons", held: CHALLENGE, input: "Base!", opened: "Chapter A",
+  { name: "an Author Undo that input abandons", held: SESSION_READ, input: "Base!", opened: "Chapter A",
     prepare: (server: Server) => { server.undoEdits = true; server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
       await rename();
-      await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
-      workspace.server.release(CHALLENGE);
       await expect.poll(() => [workspace.button(CHAPTER_B).textContent, document.querySelector("[aria-busy]")])
         .toEqual(["Chapter B!", null]);
-      workspace.server.hold(CHALLENGE);
       focusManuscriptEnd(workspace.editor(), window);
       await applyTrustedInput({ operation: "undo_latest_author_action" });
-      await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+      await expect.poll(() => workspace.server.isHeld(SESSION_READ)).toBe(true);
       await workspace.typeAtEnd("!");
     } },
   // The Arrival Input goes to the editor part of the Arriving Chapter, which saves it after the switch.
@@ -324,9 +321,9 @@ it.each([
   { name: "an Accept with no known result", held: ACCEPT,
     prepare: suggest,
     start: clickAccept },
-  { name: "an Author Undo with no known result", held: UNDO,
+  { name: "an Author Undo whose answer the page does not know", held: UNDO,
     prepare: (server: Server) => {
-      Object.assign(server, { undo: true, undoAnswer: () => { throw new TypeError("Failed to fetch"); } });
+      Object.assign(server, { undo: true, undoAnswer: { status: "ok" } });
     },
     start: async (workspace: Workspace) => {
       focusManuscriptEnd(workspace.editor(), window);

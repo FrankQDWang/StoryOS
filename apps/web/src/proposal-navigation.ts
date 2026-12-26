@@ -46,6 +46,8 @@ export function navigateProposal(options: {
   cryptoImpl: Crypto;
   /** The command of the navigation went out. Until its answer, the Server can move the Editor Session base. */
   onCommandSent: () => void;
+  /** False when an Author Undo took the open Chapter away in the quiet step. The navigation then ends. */
+  goesOn: () => boolean;
   /**
    * The command of the navigation ended, also when a later choice of the author made the navigation stale.
    */
@@ -66,8 +68,8 @@ export function navigateProposal(options: {
       const moved = options.writing !== undefined && navigation.movedBy === options.writing;
       const quiet = moved
         ? options.writing!.hasIncompleteInput() ? { kind: "refused", reason: undefined } as const : { kind: "ran" } as const
-        : await options.writing?.runAfterQuiesce("settled", async () => undefined);
-      if (!latest()) return;
+        : await options.writing?.runAfterQuiesce("settled", async () => { options.writing!.abandonUndo("command"); });
+      if (!options.goesOn() || !latest()) return;
       if (quiet?.kind === "refused" && (quiet.reason === "decision_runs" || quiet.reason === "decision_unconfirmed")) {
         throw new Error(chapterSwitchRecoveryMessage(quiet.reason));
       }

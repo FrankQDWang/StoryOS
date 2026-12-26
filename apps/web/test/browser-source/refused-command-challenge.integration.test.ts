@@ -8,7 +8,6 @@ import {
   digestExportHumanReadableManuscript,
   digestRejectProposalOperations,
   digestSetCurrentChapter,
-  digestUndoLatestAuthorAction,
   digestUpdateChapter,
   digestUpdateProject,
   digestUpdateVolume,
@@ -17,17 +16,14 @@ import {
 import type { WithdrawProposalRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { readAcceptanceJournal } from "../../src/acceptance-journal.ts";
-import { createChallengeAdmissionWait } from "../../src/challenge-admission-wait.ts";
 import { createOwnedChapter } from "../../src/create-chapter.ts";
 import { createOwnedVolume } from "../../src/create-volume.ts";
 import { deleteOwnedChapter } from "../../src/delete-chapter.ts";
 import { deleteOwnedVolume } from "../../src/delete-volume.ts";
 import { requestOwnedHumanReadableExport } from "../../src/export-human-readable.ts";
-import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { rejectDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
 import { renameOwnedProject } from "../../src/rename-project.ts";
 import { setOwnedCurrentChapter } from "../../src/set-current-chapter.ts";
-import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action.ts";
 import { updateOwnedChapter } from "../../src/update-chapter.ts";
 import { updateOwnedVolume } from "../../src/update-volume.ts";
 import { withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposal.ts";
@@ -59,12 +55,10 @@ const CHALLENGE_ROUTE = /^\/api\/v1\/projects\/([^/]+)\/anti-forgery-challenges$
 type Exchange = { step: "challenge" | "command"; key: number; nonce: string | null };
 type Accepted = (request: unknown, idempotencyKey: string) => unknown;
 type Digest = (request: never, cryptoImpl?: Crypto) => Promise<unknown>;
-type Command = { send: () => Promise<unknown>; digest: Digest; read?: unknown; accepted?: Accepted;
+type Command = { send: () => Promise<unknown>; digest: Digest; accepted?: Accepted;
   close?: () => Promise<void>;
   /** The module does not repeat a failed send by itself, so the next call of the author repeats it. */
-  repeatsOnNextCall?: true;
-  /** The result of a send whose Challenge the Server refused, of a module that gives a result and no error. */
-  refused?: unknown };
+  repeatsOnNextCall?: true };
 type Answer = "challenge_invalid" | "unavailable" | "accepted";
 /** The answer to the command number `sent` (from 1), which has the idempotency key number `key`. */
 type Script = (sent: number, key: number) => Answer | Promise<Answer>;
@@ -93,7 +87,6 @@ function fakeServer(command: Partial<Command>, script: Script) {
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
-    if (method === "GET") return jsonResponse(command.read);
     const text = String(init?.body);
     if (path.endsWith("/anti-forgery-challenges")) {
       const project = CHALLENGE_ROUTE.exec(path)?.[1];
@@ -145,19 +138,6 @@ function fakeServer(command: Partial<Command>, script: Script) {
 const connection = (projectId: string, fetchImpl: typeof fetch) => (
   { baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, projectId });
 
-async function undoCommand(_projectId: string, fetchImpl: typeof fetch): Promise<Command> {
-  const test = await openJournalAppendTestWorkspace();
-  const { workspace } = test;
-  const projection = await rebuildPendingProjection(workspace);
-  return { close: test.close, digest: digestUndoLatestAuthorAction,
-    read: { ...workspace.session, author_undo_frontier_sequence: "3" },
-    accepted: () => ({ effect: { kind: "unavailable", reason: "no_frontier" } }),
-    refused: { unchanged: true, earlierBase: false },
-    send: () => undoOwnedLatestAuthorAction({ workspace, projection, baseUrl: location.origin, fetchImpl,
-      cryptoImpl: crypto, isCurrent: () => true, challengeAdmission: createChallengeAdmissionWait(),
-      onChallengeWait: () => {} }) };
-}
-
 async function withdrawCommand(_projectId: string, fetchImpl: typeof fetch): Promise<Command> {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
@@ -199,7 +179,6 @@ const COMMANDS: Record<string, (projectId: string, fetchImpl: typeof fetch) => C
       expectedCurrentChapterId: VOLUME, expectedTargetRevisionId: REVISION, editorSessionId: SESSION }) }),
   "export-human-readable": (projectId, fetchImpl) => ({ digest: digestExportHumanReadableManuscript,
     send: () => requestOwnedHumanReadableExport(connection(projectId, fetchImpl)) }),
-  "undo-latest-author-action": undoCommand,
   "withdraw-block-proposal": withdrawCommand,
 };
 
@@ -275,8 +254,7 @@ describe.each(Object.keys(COMMANDS))("%s", (name) => {
   it("sends the next try with a new idempotency key and a new Challenge after a refused Challenge", async () => {
     const { server, command } = await connected(name, refusesFirstKey);
     try {
-      if (command.refused !== undefined) expect(await command.send()).toEqual(command.refused);
-      else await expect(command.send()).rejects.toMatchObject({ status: 422 });
+      await expect(command.send()).rejects.toMatchObject({ status: 422 });
       expect(await command.send()).toEqual(server.accepted[0]);
       expect(server.accepted).toHaveLength(1);
       expect(server.sent).toEqual([
@@ -308,8 +286,7 @@ describe.each(Object.keys(COMMANDS))("%s", (name) => {
   });
 });
 
-const FLIGHT_TABLE_MODULES = Object.keys(COMMANDS)
-  .filter((name) => name !== "undo-latest-author-action" && name !== "withdraw-block-proposal");
+const FLIGHT_TABLE_MODULES = Object.keys(COMMANDS).filter((name) => name !== "withdraw-block-proposal");
 
 it.each(FLIGHT_TABLE_MODULES)("%s keeps a newer flight when a refusal of the old flight comes late", async (name) => {
   let refuseFirst = () => {};

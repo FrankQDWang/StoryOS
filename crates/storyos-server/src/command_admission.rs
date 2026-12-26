@@ -13,7 +13,7 @@ use storyos_core::ReceiptResult;
 
 use super::editor_session::{exact_header, session_binding_ref};
 use super::project_command_challenge::{
-    hex_bytes, plain_digest, valid_uuid_v7, validate_json_content_type,
+    hex_bytes, issue_in_the_request, plain_digest, valid_uuid_v7, validate_json_content_type,
 };
 use super::*;
 
@@ -168,6 +168,8 @@ impl ProjectCommandRequest for contracts::WithdrawProposalRequest {
 /// Whether a request carries the anti-forgery nonce of a Command Challenge.
 pub(super) enum AntiForgery {
     Required,
+    /// A request with no header gets its Command Challenge from the Server (ADR 0160).
+    IssuedWhenAbsent,
     /// The request consumes no Command Challenge, as the current-producer Withdrawal.
     Absent,
 }
@@ -264,16 +266,28 @@ fn bound_session<'a>(
     Ok((session_handle, session))
 }
 
-/// The idempotency key, the anti-forgery nonce, and the Command Challenge secret of the request.
+/// Where the Command Challenge nonce of an admitted request comes from.
+enum ChallengeNonce<'a> {
+    Sent(&'a str),
+    /// The Server issues the Command Challenge in this request (ADR 0160).
+    IssuedHere,
+    /// The command consumes no Command Challenge.
+    NotUsed,
+}
+
+/// The idempotency key, the source of the nonce, and the Command Challenge secret of the request.
 fn challenge_headers<'a>(
     state: &'a ServerState,
     headers: &'a HeaderMap,
     anti_forgery: &AntiForgery,
-) -> Result<(&'a str, &'a str, &'a [u8]), ApiError> {
+) -> Result<(&'a str, ChallengeNonce<'a>, &'a [u8]), ApiError> {
     let idempotency_key = exact_header(headers, "idempotency-key")?;
     let nonce = match anti_forgery {
-        AntiForgery::Required => exact_nonce(headers)?,
-        AntiForgery::Absent => "",
+        AntiForgery::Required => ChallengeNonce::Sent(exact_nonce(headers)?),
+        AntiForgery::IssuedWhenAbsent => {
+            optional_nonce(headers)?.map_or(ChallengeNonce::IssuedHere, ChallengeNonce::Sent)
+        }
+        AntiForgery::Absent => ChallengeNonce::NotUsed,
     };
     if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
@@ -281,8 +295,16 @@ fn challenge_headers<'a>(
     Ok((idempotency_key, nonce, challenge_secret(state)?))
 }
 
+/// The nonce of the anti-forgery header, or `None` when the request has no such header.
+pub(super) fn optional_nonce(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
+    if !headers.contains_key("x-storyos-anti-forgery") {
+        return Ok(None);
+    }
+    exact_nonce(headers).map(Some)
+}
+
 /// The nonce of the anti-forgery header.
-pub(super) fn exact_nonce(headers: &HeaderMap) -> Result<&str, ApiError> {
+fn exact_nonce(headers: &HeaderMap) -> Result<&str, ApiError> {
     let nonce = exact_header(headers, "x-storyos-anti-forgery")?;
     if nonce.len() != 64
         || !nonce
@@ -381,34 +403,43 @@ pub(super) async fn admit_body<
         .map_err(|_| invalid_request_shape())?;
     let digest_hex = hex_bytes(&Sha256::digest(&canonical_command_bytes));
     let store = project_reader(state).await?;
-    let envelope = ProjectCommandEnvelope {
+    let challenge_binding = ProjectCommandChallengeBinding {
         project_scope: scope.clone(),
+        client_session_binding_digest: binding_ref.clone(),
+        client_session_generation: session.session_generation,
+        client_contract_revision: session.client_contract_revision.clone(),
+        security_policy_revision: session.security_policy_revision.clone(),
+        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
+        challenge_rate_policy_revision: ChallengeRateClass::for_command_kind(
+            route.command_kind.as_str(),
+        )
+        .policy_revision()
+        .to_owned(),
+        method: route.method.to_owned(),
+        route_template: route.path.to_owned(),
+        command_schema: body.command_schema().to_owned(),
+        command_kind: route.command_kind.as_str().to_owned(),
+        canonical_command_digest: format!("sha256:{}:{digest_hex}", route.digest_profile),
+        idempotency_key: idempotency_key.to_owned(),
+    };
+    let nonce_digest = match nonce {
+        ChallengeNonce::Sent(nonce) => plain_digest(nonce.as_bytes()),
+        // Each check of the request comes before the issue, so a malformed request writes no row.
+        ChallengeNonce::IssuedHere => {
+            issue_in_the_request(&store, secret, &challenge_binding).await?
+        }
+        ChallengeNonce::NotUsed => plain_digest(b""),
+    };
+    let envelope = ProjectCommandEnvelope {
+        project_scope: scope,
         client_binding: EditorClientBinding {
-            binding_ref: binding_ref.clone(),
+            binding_ref,
             session_generation: session.session_generation,
             client_contract_revision: session.client_contract_revision.clone(),
             security_policy_revision: session.security_policy_revision.clone(),
         },
-        challenge_binding: ProjectCommandChallengeBinding {
-            project_scope: scope,
-            client_session_binding_digest: binding_ref,
-            client_session_generation: session.session_generation,
-            client_contract_revision: session.client_contract_revision.clone(),
-            security_policy_revision: session.security_policy_revision.clone(),
-            limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
-            challenge_rate_policy_revision: ChallengeRateClass::for_command_kind(
-                route.command_kind.as_str(),
-            )
-            .policy_revision()
-            .to_owned(),
-            method: route.method.to_owned(),
-            route_template: route.path.to_owned(),
-            command_schema: body.command_schema().to_owned(),
-            command_kind: route.command_kind.as_str().to_owned(),
-            canonical_command_digest: format!("sha256:{}:{digest_hex}", route.digest_profile),
-            idempotency_key: idempotency_key.to_owned(),
-        },
-        nonce_digest: plain_digest(nonce.as_bytes()),
+        challenge_binding,
+        nonce_digest,
         canonical_command_bytes,
         correlation_id: body.correlation_id().to_owned(),
         ids: AuthorCommandAdmissionIds {

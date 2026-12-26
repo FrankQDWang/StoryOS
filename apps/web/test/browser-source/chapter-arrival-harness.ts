@@ -92,7 +92,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * the Server refuses the Undo, or answers it with `undoAnswer`, which can be a function that also changes the fake.
  * `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
  * list. The Server does not find the Proposal itself. `effect` is the effect of each switch, which then changes nothing.
- * With `limited`, the Server refuses the next Challenge, or the next save, with a Challenge rate limit.
+ * With `limited`, the Server refuses the next Challenge, the next save, or the next Undo with a Challenge rate limit.
  * With `emptyAfterSwitch`, the switch response names its Chapter, and each later
  * read of the Project gives a Project with no Current Chapter. With `truncated`, each list of open suggestions is not
  * complete.
@@ -478,7 +478,7 @@ export function arrivalServer() {
       };
       return server.closeAnswer === undefined ? read() : server.closeAnswer(read);
     }
-    if ((name === CHALLENGE || name === AUTHOR_EDITS) && server.limited) {
+    if ([CHALLENGE, AUTHOR_EDITS, UNDO].includes(name) && server.limited) {
       server.limited = false;
       return rateLimitedAnswer();
     }
@@ -940,8 +940,8 @@ export function arrivalServer() {
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     server.requests.push(name);
-    // A save and the read of its outcome have no nonce, because the page asks for no Challenge of a save (ADR 0160).
-    if ((name === AUTHOR_EDITS || name.includes("/author-edit-outcomes/")) && requestHeaders(init).has("x-storyos-anti-forgery")) {
+    // A save, the read of its outcome, and an Undo have no nonce, because the page asks for no Challenge of them (ADR 0160).
+    if ((name === AUTHOR_EDITS || name === UNDO || name.includes("/author-edit-outcomes/")) && requestHeaders(init).has("x-storyos-anti-forgery")) {
       server.unexpected.push(`${name} with a nonce`);
     }
     if (name === AUTHOR_EDITS) sentKeys.add(requestHeaders(init).get("idempotency-key") ?? "");
@@ -965,7 +965,8 @@ export function arrivalServer() {
     }
     const undone = undoKey === undefined ? undefined : undoReplies.get(undoKey);
     const response = lostEdit ? undefined : undone?.clone() ?? await answer(name, init);
-    if (undoKey !== undefined && response !== undefined) undoReplies.set(undoKey, response.clone());
+    // A refusal is no Receipt, and a route of a test gives its own answers.
+    if (undoKey !== undefined && response?.ok === true && !server.routes.has(name)) undoReplies.set(undoKey, response.clone());
     if (name === AUTHOR_EDITS && server.saveAnswer === undefined && response?.ok === true) {
       const { editor_session_state: _state, ...stored } = await response.clone().json() as Record<string, unknown>;
       committed.set(`GET ${P}/manuscript/author-edit-outcomes/${requestHeaders(init).get("idempotency-key")}`, stored);

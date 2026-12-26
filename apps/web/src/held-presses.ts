@@ -41,11 +41,19 @@ export class HeldPresses {
     this.#changed();
   }
 
-  /** The undo of `press` took nothing back yet, so it is the next one again. */
-  putBack(press: HeldPress): void {
-    if (this.#presses[0]?.move === "redo") this.#presses.shift();
-    else this.#presses.unshift(press);
+  /** The undo of `press` took nothing back yet, so it is the next one again. False when a ⇧⌘Z took it away. */
+  putBack(press: HeldPress): boolean {
+    const waits = this.#presses[0]?.move !== "redo";
+    if (waits) this.#presses.unshift(press);
+    else this.#presses.shift();
     this.#changed();
+    return waits;
+  }
+
+  /** Ends the next press alone, and tells it: the presses after it came after the command that ends it. */
+  endNext(): void {
+    this.take();
+    queueMicrotask(() => { this.tell?.(); });
   }
 
   /**

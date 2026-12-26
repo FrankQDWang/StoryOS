@@ -8,9 +8,9 @@ use storyos_application::{
 };
 
 use super::author_edit::{
-    AuthorEditResponseIdentity, author_edit_challenge_binding, author_edit_response, optional_nonce,
+    AuthorEditResponseIdentity, author_edit_challenge_binding, author_edit_response,
 };
-use super::command_admission::client_binding;
+use super::command_admission::{client_binding, optional_nonce};
 use super::project_command_challenge::{
     canonical_digest, challenge_issue, plain_digest, valid_command_digest, valid_uuid_v7,
     validate_json_content_type,

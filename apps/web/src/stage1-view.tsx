@@ -644,7 +644,7 @@ function ProjectEditorView({
     handOverRef.current = undefined;
   }, []);
   // The wait of the current switch, from the click to its end. Closing the view ends it.
-  const switchWaitRef = useRef<{ wait: ChallengeAdmissionWait; waiting: boolean } | undefined>(undefined);
+  const switchWaitRef = useRef<{ wait: ChallengeAdmissionWait; waiting: boolean; chapterId: string } | undefined>(undefined);
   useEffect(() => () => { switchWaitRef.current?.wait.cancel(); }, []);
   // The newest selection in the contents during a switch with no Arrival Input. Only its Chapter gets an editor.
   const newestRef = useRef<string | undefined>(undefined);
@@ -777,7 +777,7 @@ function ProjectEditorView({
   // The tab found a later Revision: it opens again on it with its text, and shows no sentence (ADR 0107).
   // One catch-up runs for each editor part. It waits for an open IME composition, ends input, and makes the editor
   // read-only. It lets the captured input enter the Journal and the submission in flight settle, and closes the
-  // controller before the reopen. The close abandons an Author Undo, so the Undo is not sent after the reopen. The
+  // controller before the reopen. An Author Undo that is not sent ends first, and the next editor part does its press. The
   // reopen uses `chapter`, or else the read of a front check in flight. When the reopen keeps the Chapter and opens
   // nothing, or no place takes its input, the editor stays read-only with its text, and the next return to the front reads the Chapter and opens
   // again (`keptRef`).
@@ -816,6 +816,7 @@ function ProjectEditorView({
       writing.endInput();
       // The editor is read-only at once, so no input comes after the end of input.
       flushSync(() => { setCatchingUp(true); });
+      writing.abandonUndo("command");
       await writing.whenIdle();
       const read = chapter ?? await front;
       const shown = { blocks: writing.snapshot().projection.blocks, candidates: writing.candidatesInMemory(),
@@ -984,6 +985,11 @@ function ProjectEditorView({
           proposalNavigation.sequence += 1;
           setArrival(chapterId);
         }
+      } else if (writing?.undoInProgress() === true && chapterId !== selectedChapterIdRef.current
+        && (earlier === undefined || place === undefined && chapterId !== earlier.chapterId)) {
+        // The switch or the deletion waits for the result of an Author Undo, and drops the click. A switch takes the
+        // Chapter of a search result.
+        setSwitchRecovery(CHAPTER_BUSY_SENTENCE);
       }
       return Promise.resolve(false);
     }
@@ -1021,7 +1027,7 @@ function ProjectEditorView({
     const editorSessionId = state.editor.session.editor_session.editor_session_id;
     const generation = switchGenerationRef.current + 1;
     switchGenerationRef.current = generation;
-    const active = { wait: createChallengeAdmissionWait(writingTimers), waiting: false };
+    const active = { wait: createChallengeAdmissionWait(writingTimers), waiting: false, chapterId };
     switchWaitRef.current = active;
     // The arrival ends the earlier editor. During an IME composition the quiet step refuses, and an Author Undo ends
     // with its editor, so then the earlier editor stays as today.
@@ -1067,6 +1073,14 @@ function ProjectEditorView({
           setSwitchWaiting(undefined);
           return writing.runAfterQuiesce("settled", async (settled) => {
             if (generation !== switchGenerationRef.current) return;
+            // An Author Undo that waits after a rate limit is not sent. The editor part of after the switch does its press.
+            writing.abandonUndo("command");
+            // The Undo before the switch took this Chapter away, so the selection waits for the open of the next one. A
+            // later selection is already there.
+            if (undoOpensRef.current !== undefined) {
+              waitingStore.current ??= { chapterId: goal(), contents, place, leaves };
+              return;
+            }
             // The switch writes the settled base of the Chapter that the tab leaves.
             copies.write(currentChapterId, { title: selectedChapter.chapter.title,
               revisionId: settled.authoritative_revision_id, blocks: editorParagraphs(settled.blocks) });
@@ -1330,7 +1344,10 @@ function ProjectEditorView({
   const removeFromTree = (noun: "章节" | "卷", item: { item: "chapter" | "volume"; id: string },
     remove: (expectedTreeRevision: string) => Promise<{ effect: { kind: string }; receipt: { author_action_sequence: string | null } }>) => {
     if (tree === undefined) return;
-    if (structureInFlightRef.current) return;
+    if (structureInFlightRef.current) {
+      setSwitchRecovery(`无法删除${noun}：请等当前的章节操作完成。`);
+      return;
+    }
     if (handOverComposing()) {
       setSwitchRecovery(`无法删除${noun}：请先完成当前输入。`);
       return;
@@ -1353,6 +1370,8 @@ function ProjectEditorView({
       try {
         const quiet = await runWhenQuiet("settled", async () => {
           if (generation !== switchGenerationRef.current) return;
+          // A rate limit put an Undo from before the command back to "not sent".
+          if (writing?.abandonUndo("command") === true) histories.waiting.endNext();
           const latestTree = await getManuscriptTree({
             baseUrl,
             projectId: state.project.project.project_id,
@@ -1515,6 +1534,7 @@ function ProjectEditorView({
       refuseHandOver();
       navigateProposal({ state, destination,
         navigation: proposalNavigation, writing, baseUrl, fetchImpl, cryptoImpl,
+        goesOn: () => undoOpensRef.current === undefined,
         onCommandSent: () => {
           navigationCommandsRef.current += 1;
           navigationEndRef.current = new Promise((resolve) => { navigationEndedRef.current = resolve; });
@@ -1535,7 +1555,9 @@ function ProjectEditorView({
         },
         onOpened: (next, focus, notice) => {
           keepUndoSentence(); onProposalOpened(next, focus, notice);
-        }, onFailure: setSwitchRecovery, onLocator: openedProposal,
+        },
+        // It makes a new object also for an equal sentence, and a press that waits goes on at this draw.
+        onFailure: setSwitchRecovery, onLocator: openedProposal,
       });
     },
   };

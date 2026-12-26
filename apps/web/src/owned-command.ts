@@ -32,7 +32,23 @@ export type CommandSend<Request> = {
   request: Request;
 };
 
-export type OwnedCommand<Request extends { command_schema: string }, Response> = {
+type SentCommand<Request> = Omit<CommandSend<Request>, "antiForgery">;
+
+export type OwnedCommand<Request extends { command_schema: string }, Response> = CommandIntent<Request> & {
+  method: "POST" | "PATCH" | "PUT" | "DELETE";
+  routeTemplate: string;
+  /** The command name in the error when a Challenge gives no nonce. */
+  name: string;
+  digest: (request: Request, cryptoImpl: Crypto) => Promise<DigestValue>;
+  send: (command: CommandSend<Request>) => Promise<Response>;
+};
+
+/** The Server gives the command its Challenge in the same request (ADR 0160). */
+export type CommandInOneRequest<Request extends { command_schema: string }, Response> = CommandIntent<Request> & {
+  send: (command: SentCommand<Request>) => Promise<Response>;
+};
+
+type CommandIntent<Request extends { command_schema: string }> = {
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -41,13 +57,7 @@ export type OwnedCommand<Request extends { command_schema: string }, Response> =
   flights: Map<string, CommandFlight>;
   /** The key of the intent in `flights`. */
   identity: string;
-  method: "POST" | "PATCH" | "PUT" | "DELETE";
-  routeTemplate: string;
-  /** The command name in the error when a Challenge gives no nonce. */
-  name: string;
   request: (envelope: CommandEnvelope) => Request;
-  digest: (request: Request, cryptoImpl: Crypto) => Promise<DigestValue>;
-  send: (command: CommandSend<Request>) => Promise<Response>;
   /** Whether `error` ends the command without the one retry. The default is `endsWithoutRetry`. */
   endsCommand?: (error: unknown) => boolean;
   /** Runs before the one retry. */
@@ -71,7 +81,7 @@ export async function withOneRetry<Result>(send: () => Promise<Result>): Promise
   }
 }
 
-/** After a Challenge rate limit (status 429), waits for Retry-After and one more second, and forgets the nonce. */
+/** After a rate limit (status 429) of the Challenge or of the command, waits for Retry-After and one more second, and forgets the nonce. */
 export async function waitAfterRateLimit(error: unknown, flight: CommandFlight): Promise<void> {
   if (!(error instanceof StoryOSProtocolError) || error.status !== 429) return;
   delete flight.nonce;
@@ -84,8 +94,23 @@ export async function waitAfterRateLimit(error: unknown, flight: CommandFlight):
  * Sends the command of one intent: a Challenge when the flight has no nonce, then the command. After a failed send,
  * one retry uses the same flight, unless `endsCommand` says that the error ends the command.
  */
-export async function sendOwnedCommand<Request extends { command_schema: string }, Response>(
+export function sendOwnedCommand<Request extends { command_schema: string }, Response>(
   command: OwnedCommand<Request, Response>,
+): Promise<Response> {
+  return inFlight(command, async (sent, flight) =>
+    command.send({ ...sent, antiForgery: await nonceOf(command, sent.request, flight) }));
+}
+
+/** As `sendOwnedCommand`, with no Challenge request. */
+export function sendCommandInOneRequest<Request extends { command_schema: string }, Response>(
+  command: CommandInOneRequest<Request, Response>,
+): Promise<Response> {
+  return inFlight(command, command.send);
+}
+
+async function inFlight<Request extends { command_schema: string }, Response>(
+  command: CommandIntent<Request>,
+  deliver: (sent: SentCommand<Request>, flight: CommandFlight) => Promise<Response>,
 ): Promise<Response> {
   const { flights, identity } = command;
   const flight = flights.get(identity) ?? {
@@ -93,7 +118,13 @@ export async function sendOwnedCommand<Request extends { command_schema: string 
     correlationId: uuidV7(command.cryptoImpl),
   };
   flights.set(identity, flight);
-  const send = () => forgettingRefusedFlight(flights, identity, flight, () => submit(command, flight));
+  const request = command.request({
+    client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+    security_policy_revision: SECURITY_POLICY_REVISION,
+    correlation_id: flight.correlationId,
+  });
+  const send = () => forgettingRefusedFlight(flights, identity, flight, () => deliver({ baseUrl: command.baseUrl,
+    projectId: command.projectId, fetchImpl: command.fetchImpl, idempotencyKey: flight.idempotencyKey, request }, flight));
   try {
     const result = await send();
     forgetFlight(flights, identity, flight);
@@ -109,15 +140,11 @@ export async function sendOwnedCommand<Request extends { command_schema: string 
   }
 }
 
-async function submit<Request extends { command_schema: string }, Response>(
+async function nonceOf<Request extends { command_schema: string }, Response>(
   command: OwnedCommand<Request, Response>,
+  request: Request,
   flight: CommandFlight,
-): Promise<Response> {
-  const request = command.request({
-    client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
-    security_policy_revision: SECURITY_POLICY_REVISION,
-    correlation_id: flight.correlationId,
-  });
+): Promise<string> {
   if (flight.nonce === undefined) {
     const challenge = await createProjectCommandChallenge({
       baseUrl: command.baseUrl,
@@ -137,12 +164,5 @@ async function submit<Request extends { command_schema: string }, Response>(
   if (nonce === undefined) {
     throw new Error(`the ${command.name} challenge nonce is missing`);
   }
-  return command.send({
-    baseUrl: command.baseUrl,
-    projectId: command.projectId,
-    fetchImpl: command.fetchImpl,
-    idempotencyKey: flight.idempotencyKey,
-    antiForgery: nonce,
-    request,
-  });
+  return nonce;
 }

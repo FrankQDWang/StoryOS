@@ -2349,6 +2349,7 @@
       "idempotency": "header_and_admission_record",
       "kind": "command",
       "method": "POST",
+      "notes": "A command with no anti-forgery header gets its Command Challenge from the Server in the same request (ADR 0160). The same command again with the same key has one effect and one Receipt.",
       "operation_id": "undoLatestAuthorAction",
       "path": "/api/v1/projects/{project_id}/author-actions/undo",
       "preconditions": [

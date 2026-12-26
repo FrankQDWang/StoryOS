@@ -146,6 +146,20 @@ pub(super) fn challenge_issue(
     }
 }
 
+/// Issues the Command Challenge of a command whose client sent no Challenge request, in a transaction
+/// of its own (ADR 0160). Gives the digest of its nonce.
+pub(super) async fn issue_in_the_request(
+    store: &PostgresProjectReader,
+    secret: &[u8],
+    binding: &ProjectCommandChallengeBinding,
+) -> Result<String, ApiError> {
+    let challenge =
+        issue_project_command_challenge(store, &challenge_issue(secret, binding.clone()))
+            .await
+            .map_err(challenge_error)?;
+    Ok(plain_digest(challenge.nonce.as_bytes()))
+}
+
 /// The nonce input of the binding under one rate policy revision.
 fn binding_parts(binding: &ProjectCommandChallengeBinding, revision: &str) -> Vec<Vec<u8>> {
     vec![

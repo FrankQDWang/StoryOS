@@ -1,8 +1,8 @@
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHAPTER_B, CHAPTER_C, P, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHALLENGE, CHAPTER_B, CHAPTER_C, P, UNDO, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 
 // Issue 2589 (ADR 0155): ⌘Z and the ⋯ in a Project with no Chapter take the commands of the tree back.
@@ -71,6 +71,7 @@ it.each(["the key", "the key after a reload", "the ⋯"])("gives the deleted onl
   const workspace = await emptied();
   if (way === "the key after a reload") await workspace.reload();
   await rests();
+  const before = workspace.server.requests.length;
   if (way === "the ⋯") {
     await menu(true);
     await click('[data-menu-row="undo"]');
@@ -78,9 +79,61 @@ it.each(["the key", "the key after a reload", "the ⋯"])("gives the deleted onl
   await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
   await expect.poll(workspace.shown).toMatchObject({ title: "Chapter C", body: "Gamma", editable: true });
   expect(page()).toEqual({ ...EMPTY, chapters: ["Chapter C"], empty: false });
+  await rests();
+  // No Command Challenge request goes out for the Undo (ADR 0160).
+  expect(workspace.server.requests.slice(before).filter((name) => name === UNDO || name === CHALLENGE)).toEqual([UNDO]);
   // The request has no Editor Session and no expected Head.
   expect(workspace.server.undoInputs.map((input) => Object.keys(input).sort())).toEqual([["client_contract_revision",
     "correlation_id", "expected_author_undo_frontier_sequence", "security_policy_revision"]]);
+});
+
+it.each(["the end of the wait", "the end of the page"])("sends an Undo again after a rate limit, but not after the end of the page: %s", async (way) => {
+  const workspace = await emptied();
+  const setTimer = globalThis.setTimeout;
+  const waits: (() => void)[] = [];
+  // Retry-After is 7 s, and the page waits one second more.
+  const clock = vi.spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, timeout?: number) =>
+    timeout === 8_000 ? waits.push(callback) : setTimer(callback, timeout)) as typeof setTimeout);
+  try {
+    workspace.server.limited = true;
+    await key();
+    await expect.poll(() => waits.length).toBe(1);
+    if (way === "the end of the page") await workspace.reload();
+    waits[0]!();
+    if (way === "the end of the page") await shows({});
+    else await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
+    await rests();
+    expect([undos(workspace), new Set(workspace.server.undoKeys).size]).toEqual([way === "the end of the page" ? 1 : 2, 1]);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("deletes the only Chapter after the result of a lost Undo", async () => {
+  const workspace = await open();
+  await createVolume("Later");
+  await shows({ volumes: ["Volume A", "Later"], chapters: ["Chapter C"], empty: false });
+  await rests();
+  workspace.stopIdle();
+  workspace.server.refuse.add(UNDO);
+  await key();
+  await expect.poll(() => undos(workspace)).toBe(1);
+  await click(`[data-chapter-menu="${CHAPTER_C}"]`);
+  await click('[data-menu-row="delete"]');
+  await click("[data-confirm-delete-chapter]");
+  // Time for a request that must not go out yet.
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  const removal = `DELETE ${P}/chapters/${CHAPTER_C}`;
+  const order = () => workspace.server.requests.filter((name) => name === UNDO || name === removal);
+  expect(order()).toEqual([UNDO]);
+  workspace.server.refuse.clear();
+  dispatchEvent(new Event("online"));
+  await shows({});
+  await rests();
+  expect([order(), new Set(workspace.server.undoKeys).size]).toEqual([[UNDO, UNDO, removal], 1]);
+  // The next press takes the delete back.
+  await key();
+  await expect.poll(() => element("[data-manuscript-editor]")).not.toBeNull();
 });
 
 it("goes on in the editor with the step before the delete", async () => {

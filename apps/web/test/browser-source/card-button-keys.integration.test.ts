@@ -7,7 +7,7 @@ import type { FirstLine } from "../../../../generated/typescript/storyos-public-
 import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
-import { CHALLENGE, UNDO, openWorkspace, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { UNDO, openWorkspace, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { accepted, rejected, server, withdrawn, type FakeOptions } from "./decision-page-fake.ts";
 import { frames } from "./frames.ts";
 import { THIRD_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
@@ -218,6 +218,6 @@ describe("in the full workspace", () => {
     await applyTrustedInput({ operation: "undo_latest_author_action" });
     await expect.poll(() => workspace.server.answered.filter((name) => name === UNDO).length).toBe(1);
     await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);
-    expect(workspace.server.requests.slice(sent).filter((name) => name.startsWith("POST"))).toEqual([CHALLENGE, UNDO]);
+    expect(workspace.server.requests.slice(sent).filter((name) => name.startsWith("POST"))).toEqual([UNDO]);
   });
 });

@@ -504,8 +504,10 @@ export async function digestUndoLatestAuthorAction(request, cryptoImpl = globalT
 export async function undoLatestAuthorAction({ projectId, request, idempotencyKey, antiForgery, ...options } = {}) {
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("undoLatestAuthorAction requires projectId");
   if (!request || typeof request !== "object") throw new TypeError("undoLatestAuthorAction requires request");
-  if (typeof idempotencyKey !== "string" || typeof antiForgery !== "string") throw new TypeError("undoLatestAuthorAction requires security bindings");
-  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/author-actions/undo`, body: request, commandHeaders: { "idempotency-key": idempotencyKey, "x-storyos-anti-forgery": antiForgery } });
+  if (typeof idempotencyKey !== "string") throw new TypeError("undoLatestAuthorAction requires an idempotency key");
+  const commandHeaders = { "idempotency-key": idempotencyKey };
+  if (typeof antiForgery === "string") commandHeaders["x-storyos-anti-forgery"] = antiForgery;
+  return commandJson({ ...options, method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/author-actions/undo`, body: request, commandHeaders });
 }
 
 export async function digestCreateAgentRun(request, cryptoImpl = globalThis.crypto) {

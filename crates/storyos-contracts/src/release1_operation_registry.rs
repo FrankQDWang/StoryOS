@@ -90,7 +90,7 @@ pub(super) enum ClientOverride {
     /// `createEditorSession`: the request digest covers only these request fields.
     DigestFields(&'static [&'static str]),
     /// `withdrawProposal`: the current-producer cause sends no anti-forgery header.
-    /// `applyAuthorEdit`: a save with no Command Challenge request sends none (ADR 0160).
+    /// `applyAuthorEdit` and `undoLatestAuthorAction`: a command with no Command Challenge request sends none (ADR 0160).
     OptionalAntiForgery,
     /// `getAgentRun`, `getStatistics`: one optional query parameter.
     OptionalQueryParameter(&'static str),

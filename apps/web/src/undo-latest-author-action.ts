@@ -1,13 +1,13 @@
 import {
-  createProjectCommandChallenge,
-  digestUndoLatestAuthorAction,
   getEditorSession,
   RELEASE_1_OPERATIONS,
+  StoryOSProtocolError,
   undoLatestAuthorAction,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { ChallengeAdmissionWait } from "./challenge-admission-wait.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
-import { challengeRefused, refusedByStoryOS } from "./refused-command.ts";
+import { isNoAnswer } from "./no-answer.ts";
+import { challengeRefused, commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
+import type { RetryPauses } from "./retry-pauses.ts";
 import type {
   EditorBaseSnapshot,
   GetEditorSessionResponse,
@@ -22,14 +22,6 @@ const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
 const positiveU64 = (value: unknown): value is string =>
   typeof value === "string" && U64.test(value) && BigInt(value) > 0n
     && BigInt(value) <= 18446744073709551615n;
-
-type UndoSubmission = {
-  idempotencyKey: string;
-  correlationId: string;
-  nonce?: string;
-  /** A request of this Undo went out, and no answer proves that the Server changed nothing. */
-  open?: boolean;
-};
 
 /** The Undo changed nothing at the Server. With `earlierBase`, the base of the page can be an earlier one. */
 export type UndoUnchanged = { unchanged: true; earlierBase: boolean };
@@ -81,16 +73,20 @@ export function laterChapter(session: GetEditorSessionResponse): string | undefi
   return chapterId == null || chapterId === session.base_snapshot.chapter_id ? undefined : chapterId;
 }
 
-export async function undoOwnedLatestAuthorAction(options: {
+export interface AuthorUndo {
   workspace: EditorReadyState;
   /** The projection that the editor shows when the Undo starts. */
   projection: PendingEditProjection;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
+  /** False when input, or the end of the editor part, ended the wait for this Undo. */
   isCurrent: () => boolean;
-  challengeAdmission: ChallengeAdmissionWait;
-  onChallengeWait: () => void;
+  /** True after the close of the editor part. An Undo with no result then ends. */
+  isGone?: () => boolean;
+  pauses: RetryPauses;
+  /** The Server refused the only request of the Undo with a rate limit, so the Undo waits and is not sent now. */
+  onRateLimit?: () => void;
   /** The only Author Undo Frontier that this Undo can take back. */
   after?: string | null | undefined;
   /** The Author Undo Frontier that the read gave, also when input abandoned the Undo. */
@@ -101,7 +97,10 @@ export async function undoOwnedLatestAuthorAction(options: {
   onSend?: () => void;
   /** The Server answered the Undo. The read of the Editor Session after the answer did not start. */
   onAnswer?: (answer: UndoLatestAuthorActionResponse) => void;
-}): Promise<UndoLatestAuthorActionResponse | UndoUnchanged | undefined> {
+}
+
+export async function undoOwnedLatestAuthorAction(options: AuthorUndo):
+  Promise<UndoLatestAuthorActionResponse | UndoUnchanged | undefined> {
   // An editor that needs attention keeps its state.
   if (options.projection.save_state === "needs_attention") return undefined;
   if (options.projection.save_state !== "saved") return UNCHANGED;
@@ -133,103 +132,87 @@ export async function undoOwnedLatestAuthorAction(options: {
   const frontier = canonical.author_undo_frontier_sequence;
   const expectedHead = canonical.base_snapshot.authoritative_head_revision_id;
   if (!positiveU64(frontier) || options.keeps?.(frontier) === true) return undefined;
-  const flight: UndoSubmission = {
-    idempotencyKey: uuidV7(options.cryptoImpl),
-    correlationId: uuidV7(options.cryptoImpl),
-  };
-  const submit = async () => {
-    const settled = await submitUndo(options, frontier, expectedHead, flight);
-    options.onAnswer?.(settled);
-    if (settled.effect.kind === "conflicted") return { unchanged: true, earlierBase: true } as const;
-    // The reopen at another Chapter installs its own base, so the page keeps the base of its Chapter until then.
-    if (settled.effect.kind === "reversal_required"
-      || settled.effect.kind === "compensated" && !leavesChapter(settled, base.chapter_id)) {
-      await refreshSessionAfterCompensation(options);
-    }
-    return settled;
-  };
-  const ended = (error: unknown): UndoUnchanged => {
-    if (flight.open || !options.isCurrent() || historicalAcknowledgementUnavailable(error)) throw error;
-    return UNCHANGED;
-  };
+  let settled: UndoLatestAuthorActionResponse;
   try {
-    return await submit();
+    settled = await sendUndo(options, frontier, expectedHead);
   } catch (error) {
-    if (!options.isCurrent() || historicalAcknowledgementUnavailable(error) || challengeRefused(error)) return ended(error);
-    return await submit().catch(ended);
+    if (historicalAcknowledgementUnavailable(error) || !refusedByStoryOS(error)) throw error;
+    return UNCHANGED;
   }
+  options.pauses.restart();
+  options.onAnswer?.(settled);
+  if (settled.effect.kind === "conflicted") return { unchanged: true, earlierBase: true };
+  // The reopen at another Chapter installs its own base, so the page keeps the base of its Chapter until then.
+  if (options.isCurrent() && (settled.effect.kind === "reversal_required"
+    || settled.effect.kind === "compensated" && !leavesChapter(settled, base.chapter_id))) {
+    await refreshSessionAfterCompensation(options);
+  }
+  return settled;
 }
 
-async function refreshSessionAfterCompensation(options: {
-  workspace: EditorWorkspace;
-  baseUrl: string;
-  fetchImpl: typeof fetch;
-  isCurrent: () => boolean;
-}): Promise<void> {
-  const canonical = await getEditorSession({
+async function refreshSessionAfterCompensation(options: AuthorUndo): Promise<void> {
+  const read = () => getEditorSession({
     baseUrl: options.baseUrl,
     projectId: options.workspace.partition.project_scope.project_id,
     editorSessionId: options.workspace.partition.editor_session_id,
     fetchImpl: options.fetchImpl,
   });
-  if (!options.isCurrent()) throw new Error("Undo view changed");
+  let canonical: GetEditorSessionResponse | undefined;
+  while (canonical === undefined) {
+    try {
+      canonical = await read();
+    } catch (error) {
+      if (!isNoAnswer(error) || !options.isCurrent()) throw error;
+      await options.pauses.wait();
+    }
+    if (!options.isCurrent()) throw new Error("Undo view changed");
+  }
   await installAuthoritativeBaseSnapshot(options.workspace, canonical.base_snapshot);
   if (!options.isCurrent()) throw new Error("Undo view changed");
   options.workspace.session = canonical;
 }
 
-async function submitUndo(
-  options: {
-    workspace: EditorWorkspace;
-    baseUrl: string;
-    fetchImpl: typeof fetch;
-    cryptoImpl: Crypto;
-    isCurrent: () => boolean;
-    challengeAdmission: ChallengeAdmissionWait;
-    onChallengeWait: () => void;
-    onSend?: () => void;
-  },
-  frontier: string,
-  expectedHead: string,
-  flight: UndoSubmission,
-): Promise<UndoLatestAuthorActionResponse> {
-  const request = undoRequest(options.workspace, frontier, expectedHead, flight.correlationId);
-  if (flight.nonce === undefined) {
-    const challenge = await options.challengeAdmission.retry(async () => createProjectCommandChallenge({
-      baseUrl: options.baseUrl,
-      projectId: options.workspace.partition.project_scope.project_id,
-      fetchImpl: options.fetchImpl,
-      request: {
-        method: RELEASE_1_OPERATIONS.undoLatestAuthorAction.method,
-        route_template: RELEASE_1_OPERATIONS.undoLatestAuthorAction.routeTemplate,
-        command_schema: request.command_schema,
-        canonical_command_digest: await digestUndoLatestAuthorAction(
-          request,
-          options.cryptoImpl,
-        ),
-        idempotency_key: flight.idempotencyKey,
-      },
-    }), options.onChallengeWait);
-    if (challenge === undefined) throw new Error("Undo view changed");
-    flight.nonce = challenge.nonce;
+/** An earlier request of the Undo is lost, and the Server refuses each later one, so no answer tells what the Undo did. */
+class UnknownUndoError extends Error {}
+
+/**
+ * Sends the Undo until an answer tells what it did, each time with the same idempotency key (ADR 0160). A refusal proves
+ * that it changed nothing only while no earlier request is lost. A refused Command Challenge proves it for each request
+ * of the key.
+ */
+async function sendUndo(options: AuthorUndo, frontier: string, expectedHead: string): Promise<UndoLatestAuthorActionResponse> {
+  const idempotencyKey = uuidV7(options.cryptoImpl);
+  const request = undoRequest(options.workspace, frontier, expectedHead, uuidV7(options.cryptoImpl));
+  for (let lost = false; ;) {
+    // Input or the end of the editor part ends an Undo that is not sent, and not one with a lost request.
+    if (lost ? options.isGone?.() === true : !options.isCurrent()) throw new Error("Undo view changed");
+    options.onSend?.();
+    try {
+      return await undoLatestAuthorAction({
+        baseUrl: options.baseUrl,
+        projectId: options.workspace.partition.project_scope.project_id,
+        fetchImpl: options.fetchImpl,
+        idempotencyKey,
+        request,
+      });
+    } catch (error) {
+      if (historicalAcknowledgementUnavailable(error) || challengeRefused(error)
+        || !(error instanceof StoryOSProtocolError) && !isNoAnswer(error)) throw error;
+      if (!refusedByStoryOS(error)) {
+        lost = true;
+        await options.pauses.wait();
+        continue;
+      }
+      if (commandRefusalCode(error) !== "challenge_rate_limited") {
+        throw lost ? new UnknownUndoError("The result of the Author Undo is not known", { cause: error }) : error;
+      }
+      if (!lost) {
+        if (!options.isCurrent()) throw error;
+        options.onRateLimit?.();
+      }
+      await options.pauses.wait((error as StoryOSProtocolError).retryAfterSeconds ?? 1);
+    }
   }
-  // An abandoned Undo is never sent, also when its Challenge request completed after the abandon.
-  if (!options.isCurrent()) throw new Error("Undo view changed");
-  const lost = flight.open;
-  flight.open = true;
-  options.onSend?.();
-  return undoLatestAuthorAction({
-    baseUrl: options.baseUrl,
-    projectId: options.workspace.partition.project_scope.project_id,
-    fetchImpl: options.fetchImpl,
-    idempotencyKey: flight.idempotencyKey,
-    antiForgery: flight.nonce,
-    request,
-  }).catch((error: unknown) => {
-    // A refusal of the repeat says nothing about a first request that was lost.
-    if (!lost && refusedByStoryOS(error)) flight.open = false;
-    throw error;
-  });
 }
 
 function undoRequest(workspace: EditorWorkspace, frontier: string, expectedHead: string, correlationId: string): UndoLatestAuthorActionRequest {

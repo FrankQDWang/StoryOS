@@ -313,17 +313,31 @@ it("takes the rename before the 接受 back with a second press, after the answe
   expect(count(workspace, UNDO)).toBe(2);
 });
 
-it("shows the accepted text when the undo has no known result", async () => {
+it("shows the accepted text when the page does not know the answer of the undo", async () => {
   const workspace = await start();
   await accepted(workspace);
   workspace.server.hold(UNDO);
   workspace.server.undoEdits = false;
-  workspace.server.routes.set(UNDO, lostAnswer);
+  workspace.server.routes.set(UNDO, () => jsonResponse({ status: "ok" }));
   await undo();
   await heldUndo(workspace);
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), workspace.saveState(), workspace.shown().editable, cards()])
     .toEqual([NEW, "needs_attention", false, []]);
+});
+
+it("keeps the earlier text while the undo has no answer, and takes input when the network comes back", async () => {
+  const workspace = await start();
+  await accepted(workspace);
+  workspace.server.refuse.add(UNDO);
+  await undo();
+  await expect.poll(() => workspace.server.undoKeys.length).toBeGreaterThan(1);
+  expect([body(workspace), workspace.shown().editable, workspace.shown().alert]).toEqual([OLD, false, undefined]);
+  workspace.server.refuse.clear();
+  dispatchEvent(new Event("online"));
+  await expect.poll(() => [body(workspace), serverText(workspace), workspace.saveState(), workspace.shown().editable, buttons()])
+    .toEqual([OLD, OLD, "saved", true, READY]);
+  expect(new Set(workspace.server.undoKeys).size).toBe(1);
 });
 
 it("opens the later Revision of another tab", async () => {

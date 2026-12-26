@@ -3,13 +3,13 @@ use sha2::{Digest, Sha256};
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditError, AuthorEditSettlement,
     AuthorEditSettlementEffect, EditorClientBinding, EditorSessionId,
-    ProjectCommandChallengeBinding, issue_project_command_challenge,
+    ProjectCommandChallengeBinding,
 };
 
-use super::command_admission::{client_binding, exact_nonce};
+use super::command_admission::{client_binding, optional_nonce};
 use super::editor_session::exact_header;
 use super::project_command_challenge::{
-    challenge_issue, plain_digest, valid_uuid_v7, validate_json_content_type,
+    issue_in_the_request, plain_digest, valid_uuid_v7, validate_json_content_type,
 };
 use super::*;
 
@@ -86,15 +86,7 @@ pub(super) async fn apply_author_edit(
     let store = project_reader(&state).await?;
     let nonce_digest = match nonce {
         Some(nonce) => plain_digest(nonce.as_bytes()),
-        // The client sent no Command Challenge request, so the Server issues the Challenge to itself
-        // in a transaction of its own (ADR 0160).
-        None => {
-            let issue = challenge_issue(secret, challenge_binding.clone());
-            let challenge = issue_project_command_challenge(&store, &issue)
-                .await
-                .map_err(challenge_error)?;
-            plain_digest(challenge.nonce.as_bytes())
-        }
+        None => issue_in_the_request(&store, secret, &challenge_binding).await?,
     };
     let command = ApplyAuthorEditCommand {
         project_scope: scope.clone(),
@@ -139,14 +131,6 @@ pub(super) async fn apply_author_edit(
         },
         settlement,
     )?))
-}
-
-/// The nonce of the anti-forgery header, or `None` when the request has no such header.
-pub(super) fn optional_nonce(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
-    if !headers.contains_key("x-storyos-anti-forgery") {
-        return Ok(None);
-    }
-    exact_nonce(headers).map(Some)
 }
 
 /// The Command Challenge binding of the Author Edit with this digest and this idempotency key.
