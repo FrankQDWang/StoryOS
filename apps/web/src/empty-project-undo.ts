@@ -4,9 +4,10 @@ import { flushSync } from "react-dom";
 import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ControlledProjectState } from "./editor-types.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
+import type { HeldPresses } from "./held-presses.ts";
 import type { HistoryControls } from "./manuscript-more.tsx";
 import { fieldsOf } from "./project-fields.ts";
-import type { TreeChange, TreeChanges } from "./tree-change.ts";
+import type { NewTreeItem, TreeChange, TreeChangeEnd, TreeChanges } from "./tree-change.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
 import { undoOwnedTreeAction } from "./undo-tree-action.ts";
@@ -20,16 +21,17 @@ export interface ProjectOpen {
 
 /**
  * The Author Undo of a Project with no Chapter: the key, the ⋯, and the sentence of the view. It takes back only
- * commands of the tree, and these have no redo. Each press during an Undo counts, as in the editor (ADR 0152). A press
- * during a command of the tree does nothing, and during an Undo the view takes no command of the tree. When a Chapter
- * opens, this view ends with its waiting presses.
+ * commands of the tree, and these have no redo. Each press counts, as in the editor (ADR 0152): it waits for an Undo or
+ * a command of the tree that runs. During an Undo the view takes no command of the tree. When a Chapter opens, its editor
+ * goes on with the presses that wait.
  */
-export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl, fetchImpl, cryptoImpl }: {
+export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting, baseUrl, fetchImpl, cryptoImpl }: {
   projectId: string;
   /** The tree of the last open. It has the Author Undo Frontier. */
   opened: GetManuscriptTreeResponse;
   changes: TreeChanges<GetManuscriptTreeResponse>;
   open: ProjectOpen;
+  waiting: HeldPresses;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -38,9 +40,6 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
   // The tree reads the ref at each render, and the state gives it that render.
   const [, setRuns] = useState(false);
   const runs = useRef(false);
-  const presses = useRef(0);
-  // The element that had the focus at the latest press.
-  const pressedAt = useRef<Element | null>(null);
   const live = useRef(false);
   const frontier = useRef<string | null | undefined>(undefined);
   useLayoutEffect(() => { frontier.current = opened.author_undo_frontier_sequence; });
@@ -74,32 +73,41 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
     const read = answered || fieldsOf(next) !== undefined;
     if (read) flushSync(() => { open.show(next, pressed); });
     // Another frontier after a lost answer can be this Undo or a command of another tab, so no waiting press goes on.
-    if (!answered) presses.current = 0;
+    if (!answered) waiting.end();
     return answered || !read || frontier.current === source ? told : undefined;
   };
-  const undo = async (first: string) => {
+  const undo = async () => {
     runs.current = true;
     setRuns(true);
     setSentence(undefined);
-    for (let source: string | null | undefined = first; source != null; source = frontier.current) {
-      const told = await undoOne(source, pressedAt.current);
+    for (let press = waiting.next; press !== undefined && frontier.current != null; press = waiting.next) {
+      waiting.take();
+      if (press.move === "redo") continue;
+      const told = await undoOne(frontier.current, press.pressed);
       if (!live.current) return;
-      if (told !== undefined) setSentence(told);
-      if (told !== undefined || presses.current === 0) break;
-      presses.current -= 1;
+      if (told !== undefined) {
+        setSentence(told);
+        waiting.end();
+      }
     }
-    presses.current = 0;
+    waiting.end();
     runs.current = false;
     setRuns(false);
   };
   // A new row that waits for its command goes before a press, also when that command ended and the row is not sent yet.
-  const ready = () => !runs.current && !changes.waits() && changes.newRows.length === 0
-    && opened.author_undo_frontier_sequence != null;
+  const rests = () => !runs.current && !changes.waits() && changes.newRows.length === 0;
+  const ready = () => rests() && opened.author_undo_frontier_sequence != null;
   const press = (move: "undo" | "redo", pressed: Element | null) => {
-    pressedAt.current = pressed;
-    if (runs.current) presses.current = Math.max(0, presses.current + (move === "undo" ? 1 : -1));
-    else if (move === "undo" && ready()) void undo(opened.author_undo_frontier_sequence!);
+    if (move === "redo" && !waiting.undoWaits) return;
+    waiting.hold({ move, pressed });
+    doWaiting();
   };
+  const doWaiting = () => {
+    if (waiting.next === undefined || !rests()) return;
+    if (ready()) void undo();
+    else waiting.end();
+  };
+  useEffect(doWaiting);
   const controls = useRef<HistoryControls>(null);
   useImperativeHandle(controls, () => ({ can: (move) => move === "undo" && ready(), run: press }));
   const pressed = useEffectEvent((event: KeyboardEvent) => {
@@ -125,7 +133,23 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, baseUrl,
       begin: (change: TreeChange) => {
         if (refuses()) return undefined;
         setSentence(undefined);
-        return changes.begin(change);
+        const begun = changes.begin(change);
+        let applied = false;
+        return begun === undefined ? undefined : { ...begun,
+          applied: (...options: Parameters<TreeChangeEnd["applied"]>) => {
+            applied = true;
+            begun.applied(...options);
+          },
+          // The Server refused the command, so a press that waited for it has nothing to take back.
+          end: () => {
+            if (!applied) waiting.end();
+            begun.end();
+          } };
+      },
+      // A press that waits goes before a later command, and the page has no tree for that command.
+      shows: (item: NewTreeItem) => {
+        if (waiting.end()) setSentence(AUTHOR_UNDO_UNCHANGED_MESSAGE);
+        return changes.shows(item);
       } },
   };
 }

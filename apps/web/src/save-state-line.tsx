@@ -25,8 +25,8 @@ export function SaveStateText({ state, revision, settlements, opening, undoing }
     const timer = setTimeout(() => setSlow(true), SLOW_SAVE_MS);
     return () => clearTimeout(timer);
   }, [saving, revision, settlements]);
-  return opening ? "正在打开本章…"
-    : undoing ? "正在撤销…"
+  return undoing ? "正在撤销…"
+    : opening ? "正在打开本章…"
     : state === "saved" ? null
     : saving ? (slow ? "保存中" : null)
     : state === "needs_attention" ? "需要处理"

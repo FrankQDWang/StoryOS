@@ -208,10 +208,12 @@ type WaitingRow = { sent: () => void; end: (end: WorkEnd) => void };
 /**
  * `work` gets each change as work of the page (#2342). A change that the Server did not apply leaves the tree unknown,
  * so a tree read that starts after its end is work too: `read` starts it. `begins` runs at the submit of each change,
- * also of a row that waits, and again when the change starts. `ready` gives the wait before its command, or `undefined`.
+ * also of a row that waits, and again with `waited` when the change of that row starts. `failed` runs at the end of a
+ * change that the Server did not apply. `ready` gives the wait before its command, or `undefined`.
  * `applied` runs at its answer with the Author Action.
  */
-type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: () => void; ready: () => Promise<void> | undefined;
+type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: (waited: boolean) => void; failed: () => void;
+  ready: () => Promise<void> | undefined;
   applied: (action: string | null) => void };
 /** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
 export function useTreeChanges(started: () => number, initial: Tree): TreeChanges<Tree>;
@@ -254,7 +256,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
     refuses: () => false,
     shows: (item) => {
       const row = { ...item };
-      work?.begins();
+      work?.begins(false);
       setWaitingRows((rows) => [...rows, row]);
       const end = work?.shown.start();
       const hide = () => { setWaitingRows((rows) => rows.filter((each) => each !== row)); };
@@ -279,7 +281,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
       if (now.record !== undefined || now.tree === undefined) return undefined;
       const token = {};
       put({ ...now, record: { token, change: next, base: now.tree, clickedAt: started() } });
-      work?.begins();
+      work?.begins("key" in next && waitingRows.some((row) => row.key === next.key));
       let phase: "waiting" | "applied" | "ended" = "waiting";
       const own = work?.shown.start();
       const ends = own === undefined ? [] : [own];
@@ -313,6 +315,7 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
           phase = "ended";
           if (was === "waiting") {
             done("not_saved");
+            work?.failed();
             readAgain();
           }
           if (was === "ended" || at === undefined) return;

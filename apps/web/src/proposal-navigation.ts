@@ -53,6 +53,8 @@ export function navigateProposal(options: {
   onOpened: (state: ControlledProjectState, focus?: ProposalFocus, notice?: string) => void;
   onLocator: (locator: ProposalLocator) => void;
   onFailure: (message: string) => void;
+  /** The navigation does not run any more. */
+  onEnded: () => void;
 }): void {
   const { navigation, destination, state, baseUrl, fetchImpl, cryptoImpl } = options;
   const sequence = ++navigation.sequence;
@@ -153,6 +155,7 @@ export function navigateProposal(options: {
       if (latest()) options.onFailure(error instanceof Error ? error.message : "无法打开候选位置。");
     } finally {
       if (navigation.running === sequence) navigation.running = undefined;
+      options.onEnded();
     }
   });
 }

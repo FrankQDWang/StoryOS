@@ -148,6 +148,23 @@ it("does nothing at a press during a command of the tree, also when the Server r
   expect([undos(workspace), page()]).toEqual([0, EMPTY]);
 });
 
+it("takes a new Volume back that is on its way at the press, and then the command before it", async () => {
+  const workspace = await emptied();
+  await createVolume("One");
+  await shows({ volumes: ["Volume A", "One"] });
+  await rests();
+  workspace.server.holdAnswer(VOLUMES);
+  await createVolume("Two");
+  await expect.poll(() => workspace.server.isHeld(VOLUMES)).toBe(true);
+  await key();
+  await key();
+  expect([undos(workspace), page().volumes]).toEqual([0, ["Volume A", "One", "Two"]]);
+  workspace.server.release(VOLUMES);
+  await shows({});
+  await rests();
+  expect(undos(workspace)).toBe(2);
+});
+
 const NEW_VOLUME = '[name="volume-title"]';
 const volumeRequests = ({ server }: Workspace) => server.requests.filter((name) => name === VOLUMES).length;
 const menuVolume = async () => {
@@ -217,6 +234,23 @@ it.each([
   await userEvent.click(element(field)!);
   await userEvent.keyboard("{Enter}");
   await expect.poll(sent).toBe(before + 1);
+});
+
+it("goes on with the second press when the Undo in the editor leaves the Project with no Chapter", async () => {
+  const workspace = await emptied();
+  await createVolume("Later");
+  await rests();
+  await click(`[data-create-chapter-menu="${VOLUME}"]`);
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("First{Enter}");
+  await expect.poll(() => [page().chapters, element("[data-manuscript-editor]") !== null]).toEqual([["First"], true]);
+  await expect.poll(workspace.saveState).toBe("saved");
+  await rests();
+  await key();
+  await key();
+  await shows({});
+  await rests();
+  expect(undos(workspace)).toBe(2);
 });
 
 it("takes a new first Chapter back in its editor, and then the command before it with no Chapter", async () => {
