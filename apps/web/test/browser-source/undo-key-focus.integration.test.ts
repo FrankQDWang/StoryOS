@@ -477,6 +477,18 @@ it.each([
   workspace.server.release(READ_C);
 });
 
+it("does a press one time after the opening of the Chapter of a result that fails", async () => {
+  const workspace = await typed((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); server.undoAnswer = barrier; });
+  workspace.server.hold(READ_C);
+  await click("[data-proposal-return]");
+  await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
+  treeCommand(workspace);
+  expect(await undo()).toEqual({ cancelled: true, undoing: true });
+  workspace.server.refuse.add(READ_C);
+  workspace.server.release(READ_C);
+  await expect.poll(() => [seen(workspace).undos, workspace.shown().alert, undoing()]).toEqual([1, BARRIER, false]);
+});
+
 it("does a press in another Chapter one time, after the answer of 撤回", async () => {
   const workspace = await typed((server) => { withdrawable(server); server.undoAnswer = barrier; });
   workspace.server.holdAnswer(WITHDRAW);

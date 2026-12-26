@@ -68,6 +68,16 @@ it("counts each press during a rename, and a ⇧⌘Z takes the last one away", a
   await rests(workspace, { undos: 1 });
 });
 
+it("keeps a rename when ⇧⌘Z takes the press during it away", async () => {
+  const workspace = await heldRename();
+  await undo();
+  await redo();
+  expect(workspace.footer()).not.toBe(UNDOING);
+  workspace.server.release(RENAME_B);
+  await treeRests();
+  await rests(workspace, { text: `${OLD}x`, tree: RENAMED });
+});
+
 it("takes the letter from after the click on a rename back, and keeps the rename", async () => {
   const workspace = await heldRename();
   await end(1);
