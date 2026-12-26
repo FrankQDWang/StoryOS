@@ -33,10 +33,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-// The journey sends 14 Shared Command Challenges: 5 for the Project, the Volume, and the Chapters, 8 for Set Current
-// Chapter, and 1 for the removal of a Chapter. The Server gives 10 in one minute, so a switch or the removal can wait
-// for the Retry-After, at most 61 s (#1679). Each wait for a switch or a removal, and the time limit of the journey,
-// permit that wait.
+/** The longest time of a switch or of a removal of a Chapter. */
 const SWITCH_WAIT = 75_000;
 
 /** The text of each block of the Chapter as the Server stores it. */

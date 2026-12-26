@@ -74,10 +74,7 @@ async function create(frame: HTMLIFrameElement, name: string, titles: string[]):
   await expect.poll(() => documentRoot.querySelector("form[data-create-chapter]")).toBeNull();
 }
 
-/**
- * Loads the Project again, and returns the shown Chapter with its text and the stored text of each Chapter. The Server
- * reads take no Command Challenge, so a journey stays below the limit of Shared Challenges of one Project.
- */
+/** Loads the Project again, and returns the shown Chapter with its text and the stored text of each Chapter. */
 async function afterNewLoad(frame: HTMLIFrameElement): Promise<{ shown: string[]; stored: Record<string, string> }> {
   const root = appRoot(frame);
   const projectId = root.querySelector("[data-project-id]")!.getAttribute("data-project-id")!;
@@ -94,9 +91,6 @@ async function afterNewLoad(frame: HTMLIFrameElement): Promise<{ shown: string[]
   return { shown: [reloaded.querySelector("h2")?.textContent ?? "",
     manuscriptBody(reloaded.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!)], stored };
 }
-
-// Each creation of a Chapter after the first is two Shared Command Challenges (Create Chapter and Set Current
-// Chapter). A Project takes 10 of them in one minute, so the entries of the tree are in two Projects.
 
 it("the author creates Chapters from the Volume row of an empty Project and from each Chapter row menu, and each opens", async () => {
   await page.viewport(1487, 1058);
