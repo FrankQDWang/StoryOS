@@ -61,6 +61,7 @@ use skeleton::{ChallengeUse, FirstUse, consume_challenge, record_ids, record_res
 pub(crate) use structural::{
     CurrentChapterChange, SessionBase, Structural, StructureIdentity, StructureWrite,
 };
+use surface::Effect;
 pub(crate) use surface::{
     AppliedReceipt, Classification, Classified, CommandSpec, CommandWrite, Conflict, NoEffect,
     ProfileSequences, ProjectCommand, Refusal, SettledCommand, ZeroEffect,
@@ -417,7 +418,7 @@ async fn settle_classified<C: ProjectCommand>(
 }
 
 /// Replays the Domain Receipt `receipt_id` of one settled command.
-pub(crate) async fn replay_receipt<C: ProjectCommand>(
+async fn replay_receipt<C: ProjectCommand>(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,
     command: &C,
@@ -441,6 +442,22 @@ fn replay_command<C: ProjectCommand>(
     replay: &CommandReplay,
 ) -> Result<SettledCommand<C>, ReplayFault> {
     command.check_replay_binding(replay)?;
+    decode_replay::<C>(
+        replay,
+        || command.decode(replay),
+        || {
+            let zero = command.zero_authority();
+            zero.map_or(Ok(None), |zero| zero.decode_zero_authority_effect(replay))
+        },
+    )
+}
+
+/// Decodes a replay with the applied effect and the zero-authority effect of its command.
+pub(crate) fn decode_replay<C: ProjectCommand>(
+    replay: &CommandReplay,
+    decode: impl FnOnce() -> Result<Effect<C>, ReplayFault>,
+    decode_zero: impl FnOnce() -> Result<Option<ZeroEffect<C>>, ReplayFault>,
+) -> Result<SettledCommand<C>, ReplayFault> {
     let outcome = replay.outcome::<NoEffect<C>, Conflict<C>, Refusal<C>>(C::SPEC.applied)?;
     let zero_authority_effect = match &outcome {
         TransitionOutcome::Applied(()) => None,
@@ -452,13 +469,12 @@ fn replay_command<C: ProjectCommand>(
                     "a zero-authority Receipt has an Author Action".into(),
                 ));
             }
-            let zero = command.zero_authority();
-            zero.map_or(Ok(None), |zero| zero.decode_zero_authority_effect(replay))?
+            decode_zero()?
         }
     };
     let outcome = match outcome {
         TransitionOutcome::Applied(()) => {
-            TransitionOutcome::Applied(C::Profile::replay(|| command.decode(replay), replay)?)
+            TransitionOutcome::Applied(C::Profile::replay(decode, replay)?)
         }
         TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
         TransitionOutcome::Conflicted(reason) => TransitionOutcome::Conflicted(reason),

@@ -16,7 +16,9 @@ use super::profile::{
     AuthorEditWrite,
 };
 use super::reads::read_author_edit;
-use super::replay::{AUTHOR_EDIT_REPLAY_EFFECT, check_replay_records, replayed_record};
+use super::replay::{
+    AUTHOR_EDIT_REPLAY_EFFECT, check_replay_records, replayed_effect, replayed_zero_effect,
+};
 use super::{ClassifiedAuthorEdit, classify_author_edit};
 use crate::author_edit_proposal::ProposalEditContext;
 use crate::command_replay::{CommandReplay, ReplayFault};
@@ -277,14 +279,7 @@ impl ProjectCommand for AuthorEdit<'_> {
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<AuthorEditEffect, ReplayFault> {
-        let effect = replay.effect();
-        Ok(AuthorEditEffect {
-            record: replayed_record(replay)?,
-            proposal_revision_id: match replay.result_kind() {
-                "proposal_revised" => Some(effect.required("proposal_revision_id")?),
-                _ => None,
-            },
-        })
+        replayed_effect(replay)
     }
 
     fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
@@ -297,14 +292,7 @@ impl<'a> ZeroAuthority<AuthorEdit<'a>> for AuthorEdit<'a> {
         &self,
         replay: &CommandReplay,
     ) -> Result<Option<AuthorEditZeroEffect>, ReplayFault> {
-        Ok(Some(AuthorEditZeroEffect {
-            record: replayed_record(replay)?,
-            current_authoritative_revision_id: replay
-                .resulting_heads
-                .first()
-                .cloned()
-                .ok_or_else(|| ReplayFault::Unavailable("the Receipt has no head".into()))?,
-        }))
+        replayed_zero_effect(replay).map(Some)
     }
 }
 

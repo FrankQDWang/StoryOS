@@ -419,12 +419,12 @@ async fn a_save_runs_two_times_at_most() {
     assert_eq!(tab.rows().await, (0, 0, None));
 }
 
-/// The payload of a save from before ADR 0107 has the v1 form, which names a writer generation. A
-/// payload that does not have the digest of its key is damaged evidence, and not a key with no
-/// effect.
+/// The payload of a save from before ADR 0107 has the v1 form, which names a writer generation. An
+/// Admission with another digest, and a key in a state that no command writes, are damaged
+/// evidence, and not a key with no effect.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_reads_a_stored_v1_payload_and_refuses_a_damaged_one() {
+async fn the_outcome_reads_a_save_of_the_v1_form_and_refuses_damaged_rows() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let tab = Tab::open(/*base*/ 0x4c80).await;
     let saved = tab.save.send(&tab.store).await.unwrap().unwrap();
@@ -452,19 +452,87 @@ async fn the_outcome_reads_a_stored_v1_payload_and_refuses_a_damaged_one() {
     assert_eq!(outcome.settlement.ids, saved.ids);
     assert_eq!(outcome.canonical_command_digest, digest);
 
-    let damaged = format!(
-        "UPDATE storyos.author_command_admissions
-            SET command_payload = jsonb_set(command_payload, '{{local_intent_sequence}}', '\"2\"')
-          {of_key}"
-    );
-    run_without_foreign_keys(&tab.admin, &damaged).await;
     let command = &tab.save.0;
     let key = &command.challenge_binding.idempotency_key;
-    let refused = tab
-        .store
-        .author_edit_outcome(&command.project_scope, &command.client_binding, key)
-        .await;
-    assert!(matches!(refused, Err(ProjectCommandError::Unavailable(_))));
+    for damaged in [
+        "UPDATE storyos.author_command_admissions SET canonical_command_digest = 'other'",
+        "UPDATE storyos.command_idempotency SET outcome_kind = 'in_progress'",
+    ] {
+        run_without_foreign_keys(&tab.admin, &format!("{damaged} {of_key}")).await;
+        let refused = tab
+            .store
+            .author_edit_outcome(&command.project_scope, &command.client_binding, key)
+            .await;
+        assert!(
+            matches!(refused, Err(ProjectCommandError::Unavailable(_))),
+            "{damaged}: {refused:?}"
+        );
+    }
+    let command = &tab.save.0;
+    let closed = tab.store.close_author_edit_key(
+        &command.project_scope,
+        &command.client_binding,
+        key,
+        digest,
+    );
+    assert!(matches!(
+        closed.await,
+        Err(ProjectCommandError::Unavailable(_))
+    ));
+}
+
+/// The `COMMIT` of a save fails one time to serialize, and the second run applies. Another fault of
+/// the `COMMIT` ends the save with no row.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_whose_commit_fails_has_one_effect_or_none() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    for (base, failure, rows) in [
+        (
+            0x4f00,
+            "nextval('storyos.test_commits') = 1 THEN RAISE EXCEPTION 'commit' USING ERRCODE = '40001'",
+            (1, 1, Some("settled".to_owned())),
+        ),
+        (
+            0x3b00,
+            "nextval('storyos.test_commits') > 0 THEN RAISE EXCEPTION 'commit' USING ERRCODE = '53100'",
+            (0, 0, None),
+        ),
+    ] {
+        let tab = Tab::open(base).await;
+        let fault = format!(
+            "CREATE SEQUENCE storyos.test_commits;
+             CREATE FUNCTION storyos.test_commit() RETURNS trigger LANGUAGE plpgsql
+               SECURITY DEFINER AS $$
+               BEGIN
+                 IF NEW.project_id = '{{project}}' AND {failure}; END IF;
+                 RETURN NULL;
+               END $$;
+             CREATE CONSTRAINT TRIGGER test_commit AFTER INSERT ON storyos.domain_receipts
+               DEFERRABLE INITIALLY DEFERRED
+               FOR EACH ROW EXECUTE FUNCTION storyos.test_commit()"
+        );
+        tab.hold(&fault).await;
+        tab.release().await;
+        let saved = tab.save.send(&tab.store).await.unwrap();
+        let commits: i64 = tab
+            .admin
+            .query_one("SELECT last_value FROM storyos.test_commits", &[])
+            .await
+            .unwrap()
+            .get(/*idx*/ 0);
+        tab.admin
+            .batch_execute(
+                "DROP FUNCTION storyos.test_commit() CASCADE; DROP SEQUENCE storyos.test_commits",
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (saved.is_ok(), commits),
+            if rows.0 == 1 { (true, 2) } else { (false, 1) }
+        );
+        assert_eq!(tab.rows().await, rows);
+    }
 }
 
 /// Another command took numbers of the Project after the snapshot of the save. The save runs one
@@ -483,8 +551,7 @@ async fn a_save_beside_another_command_of_the_project_applies() {
     assert_eq!(tab.rows().await, (1, 1, Some("settled".to_owned())));
 }
 
-/// ADR 0114: the close gives its connection back before the outcome Query takes one. A path that
-/// held two connections stops at the time limit.
+/// ADR 0114: a path that held two connections stops at the time limit.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_save_and_its_close_run_with_a_pool_of_one_connection() {

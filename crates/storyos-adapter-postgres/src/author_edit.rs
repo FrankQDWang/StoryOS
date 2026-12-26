@@ -12,9 +12,7 @@ use storyos_core::{
 
 use super::*;
 
-use crate::command_sequence::{
-    SettledCommand, replay_receipt, settle_in_one_transaction, unavailable,
-};
+use crate::command_sequence::{SettledCommand, settle_in_one_transaction, unavailable};
 
 mod compensation;
 mod profile;
@@ -27,6 +25,7 @@ pub(crate) use compensation::{
     load_revision_evidence,
 };
 pub(crate) use profile::AuthorEditProfileApplied;
+pub(crate) use replay::read_settled_author_edit;
 pub(crate) use sequence::AuthorEdit;
 
 #[derive(Debug)]
@@ -46,18 +45,6 @@ impl PostgresProjectReader {
     ) -> Result<AuthorEditSettlement, ProjectCommandError> {
         let envelope = author_edit_envelope(command);
         settle_in_one_transaction(self, &envelope, &AuthorEdit::new(command))
-            .await
-            .and_then(author_edit_settlement)
-    }
-
-    /// Replays the Receipt `receipt_id` of one settled Author Edit.
-    pub(crate) async fn replay_author_edit(
-        &self,
-        command: &ApplyAuthorEditCommand,
-        receipt_id: &str,
-    ) -> Result<AuthorEditSettlement, ProjectCommandError> {
-        let envelope = author_edit_envelope(command);
-        replay_receipt(self, &envelope, &AuthorEdit::new(command), receipt_id)
             .await
             .and_then(author_edit_settlement)
     }

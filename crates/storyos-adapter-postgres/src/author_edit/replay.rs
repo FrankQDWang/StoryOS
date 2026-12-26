@@ -1,7 +1,62 @@
 //! The replay checks and the effect query of `applyAuthorEdit` (ADR 0076).
 
-use super::sequence::AuthorEditRecord;
-use crate::command_replay::{CommandReplay, ReplayFault};
+use storyos_application::{CommittedApplyAuthorEdit, ProjectCommandChallengeBinding};
+
+use super::author_edit_settlement;
+use super::sequence::{AuthorEdit, AuthorEditEffect, AuthorEditRecord, AuthorEditZeroEffect};
+use crate::command_replay::{CommandReplay, EffectKey, ReplayFault, read_replay_on};
+use crate::command_sequence::{ReplayEffect, decode_replay};
+use crate::statement_cache::Client;
+
+/// The settled Author Edit of a key, from its Receipt and its Admission. There is no request to
+/// compare, so each difference is damaged evidence.
+pub(crate) async fn read_settled_author_edit(
+    client: &Client,
+    binding: &ProjectCommandChallengeBinding,
+    receipt_id: &str,
+) -> Result<CommittedApplyAuthorEdit, ReplayFault> {
+    let effect = ReplayEffect::Query(AUTHOR_EDIT_REPLAY_EFFECT);
+    let settled = async {
+        let replay = read_replay_on(
+            client,
+            binding,
+            receipt_id,
+            /*request*/ None,
+            &effect,
+            EffectKey::Receipt,
+        )
+        .await?;
+        let effect = replay.effect();
+        let expected_authoritative_revision_id = effect.required("expected_head")?;
+        if !replay.admission_matches
+            || !replay.fence_digest_matches
+            || effect.required("admission_expected_revision_id")?
+                != expected_authoritative_revision_id
+        {
+            return Err(ReplayFault::BindingConflict);
+        }
+        check_replay_records(&replay)?;
+        let settled = decode_replay::<AuthorEdit>(
+            &replay,
+            || replayed_effect(&replay),
+            || replayed_zero_effect(&replay).map(Some),
+        )?;
+        Ok(CommittedApplyAuthorEdit {
+            correlation_id: effect.required("correlation_id")?,
+            canonical_command_digest: binding.canonical_command_digest.clone(),
+            idempotency_key: binding.idempotency_key.clone(),
+            expected_authoritative_revision_id,
+            settlement: author_edit_settlement(settled)
+                .map_err(|error| ReplayFault::Unavailable(error.into()))?,
+        })
+    };
+    settled.await.map_err(|fault| match fault {
+        ReplayFault::BindingConflict => {
+            ReplayFault::Unavailable("the stored Author Edit is damaged".into())
+        }
+        fault => fault,
+    })
+}
 
 /// Requires the Receipt and authority records of a settled Author Edit, as `main` wrote them.
 /// Another record is damaged evidence.
@@ -54,8 +109,31 @@ pub(super) fn check_replay_records(replay: &CommandReplay) -> Result<(), ReplayF
     Ok(())
 }
 
+pub(super) fn replayed_effect(replay: &CommandReplay) -> Result<AuthorEditEffect, ReplayFault> {
+    Ok(AuthorEditEffect {
+        record: replayed_record(replay)?,
+        proposal_revision_id: match replay.result_kind() {
+            "proposal_revised" => Some(replay.effect().required("proposal_revision_id")?),
+            _ => None,
+        },
+    })
+}
+
+pub(super) fn replayed_zero_effect(
+    replay: &CommandReplay,
+) -> Result<AuthorEditZeroEffect, ReplayFault> {
+    Ok(AuthorEditZeroEffect {
+        record: replayed_record(replay)?,
+        current_authoritative_revision_id: replay
+            .resulting_heads
+            .first()
+            .cloned()
+            .ok_or_else(|| ReplayFault::Unavailable("the Receipt has no head".into()))?,
+    })
+}
+
 /// The recorded facts of a settled Author Edit.
-pub(super) fn replayed_record(replay: &CommandReplay) -> Result<AuthorEditRecord, ReplayFault> {
+fn replayed_record(replay: &CommandReplay) -> Result<AuthorEditRecord, ReplayFault> {
     let effect = replay.effect();
     Ok(AuthorEditRecord {
         completed_intent_record_id: effect.required("completed_intent_record_id")?,
@@ -138,6 +216,7 @@ pub(super) const AUTHOR_EDIT_REPLAY_EFFECT: &str = "SELECT jsonb_build_object(
         'admission_chapter_id', admission.chapter_object_id::text,
         'admission_expected_revision_id', admission.expected_authoritative_revision_id::text,
         'admission_target_refs', to_jsonb(admission.target_refs),
+        'correlation_id', admission.correlation_id::text,
         'completed_intent_record_id', admission.completed_intent_record_id::text,
         'local_intent_sequence', admission.local_intent_sequence::text,
         'proposal_revision_id', receipt.proposal_revision_ids[1]::text)::text
