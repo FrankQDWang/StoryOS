@@ -1,6 +1,6 @@
 use storyos_application::{
-    ApplyAuthorEditCommand, AuthorEditError, AuthorEditSettlement, AuthorEditSettlementEffect,
-    ProjectCommandEnvelope,
+    ApplyAuthorEditCommand, AuthorEditSettlement, AuthorEditSettlementEffect,
+    ProjectCommandEnvelope, ProjectCommandError,
 };
 use storyos_core::{
     ApplyAuthorEdit, ApplyAuthorEditOutcome, ApplyVersionedAuthorEdit, AuthorEditApplied,
@@ -12,10 +12,11 @@ use storyos_core::{
 
 use super::*;
 
-use crate::command_sequence::{SettledCommand, admit_and_settle, settle_admitted_command};
+use crate::command_sequence::{SettledCommand, settle_in_one_transaction, unavailable};
 
 mod compensation;
 mod profile;
+mod reads;
 mod replay;
 mod sequence;
 mod takes_back;
@@ -24,7 +25,8 @@ pub(crate) use compensation::{
     load_revision_evidence,
 };
 pub(crate) use profile::AuthorEditProfileApplied;
-pub(crate) use sequence::{AuthorEdit, AuthorEditFailure};
+pub(crate) use replay::read_settled_author_edit;
+pub(crate) use sequence::AuthorEdit;
 
 #[derive(Debug)]
 pub(crate) struct ClassifiedAuthorEdit {
@@ -35,55 +37,16 @@ pub(crate) struct ClassifiedAuthorEdit {
     pub candidate_text: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum AuthorEditFault {
-    None,
-    AfterAdmissionBeforeCore,
-    CoreBeforeCommit,
-    CoreAfterCommitBeforeAcknowledgement,
-}
-
 impl PostgresProjectReader {
-    /// Settles one Author Edit through the admit step and the settle step (ADR 0076).
+    /// Settles one Author Edit in one transaction (ADR 0163).
     pub async fn apply_author_edit(
         &self,
         command: &ApplyAuthorEditCommand,
-    ) -> Result<AuthorEditSettlement, AuthorEditError> {
-        self.apply_author_edit_with_fault(command, AuthorEditFault::None)
-            .await
-    }
-
-    pub(crate) async fn apply_author_edit_with_fault(
-        &self,
-        command: &ApplyAuthorEditCommand,
-        fault: AuthorEditFault,
-    ) -> Result<AuthorEditSettlement, AuthorEditError> {
+    ) -> Result<AuthorEditSettlement, ProjectCommandError> {
         let envelope = author_edit_envelope(command);
-        let author_edit = AuthorEdit::new(command, fault);
-        let settled = admit_and_settle(self, &envelope, &author_edit, || {
-            if fault == AuthorEditFault::AfterAdmissionBeforeCore {
-                return Err(AuthorEditFailure(fault_error("CFP-ADMISSION-BEFORE-CORE")));
-            }
-            Ok(())
-        })
-        .await
-        .map_err(|AuthorEditFailure(error)| error)?;
-        acknowledged(settled, fault)
-    }
-
-    /// Settles one admitted Author Edit through the settle step. The outcome Query gives no Editor
-    /// Session state (ADR 0106), so this settlement reads no Editor Session.
-    pub(crate) async fn complete_admitted_author_edit(
-        &self,
-        command: &ApplyAuthorEditCommand,
-        fault: AuthorEditFault,
-    ) -> Result<AuthorEditSettlement, AuthorEditError> {
-        let envelope = author_edit_envelope(command);
-        let edit = AuthorEdit::new(command, fault).without_session();
-        let settled = settle_admitted_command(self, &envelope, &edit)
+        settle_in_one_transaction(self, &envelope, &AuthorEdit::new(command))
             .await
-            .map_err(|AuthorEditFailure(error)| error)?;
-        acknowledged(settled, fault)
+            .and_then(author_edit_settlement)
     }
 }
 
@@ -93,33 +56,19 @@ pub(crate) fn author_edit_envelope(command: &ApplyAuthorEditCommand) -> ProjectC
         project_scope: command.project_scope.clone(),
         client_binding: command.client_binding.clone(),
         challenge_binding: command.challenge_binding.clone(),
-        nonce_digest: command.nonce_digest.clone(),
+        // The command has no Command Challenge (ADR 0163).
+        nonce_digest: String::new(),
         canonical_command_bytes: command.canonical_command_bytes.clone(),
         correlation_id: command.correlation_id.clone(),
         ids: command.ids.clone(),
     }
 }
 
-/// The acknowledgement of one settled Author Edit, or the fault after its commit.
-fn acknowledged(
-    settled: SettledCommand<AuthorEdit<'_>>,
-    fault: AuthorEditFault,
-) -> Result<AuthorEditSettlement, AuthorEditError> {
-    if fault == AuthorEditFault::CoreAfterCommitBeforeAcknowledgement {
-        return Err(fault_error("CFP-CORE-AFTER-COMMIT-BEFORE-ACK"));
-    }
-    author_edit_settlement(settled)
-}
-
 /// The application settlement of one settled or replayed Author Edit.
-pub(crate) fn author_edit_settlement(
+fn author_edit_settlement(
     settled: SettledCommand<AuthorEdit<'_>>,
-) -> Result<AuthorEditSettlement, AuthorEditError> {
-    let missing = || {
-        AuthorEditError::Unavailable(Box::new(std::io::Error::other(
-            "the Author Edit acknowledgement is incomplete",
-        )))
-    };
+) -> Result<AuthorEditSettlement, ProjectCommandError> {
+    let missing = || unavailable("the Author Edit acknowledgement is incomplete");
     let zero = settled.zero_authority_effect;
     let mut editor_session = None;
     let (effect, record) = match settled.outcome {
@@ -183,56 +132,6 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
         })
 }
 
-pub(super) fn parse_u64(value: String) -> Result<u64, AuthorEditError> {
-    value
-        .parse::<u64>()
-        .map_err(|error| AuthorEditError::Unavailable(Box::new(error)))
-}
-
-pub(super) fn author_edit_database_error(error: tokio_postgres::Error) -> AuthorEditError {
-    AuthorEditError::Unavailable(Box::new(error))
-}
-
-fn fault_error(point: &'static str) -> AuthorEditError {
-    AuthorEditError::Unavailable(Box::new(std::io::Error::other(point)))
-}
-
-/// The facts of an Author Edit that need no answer about the head of its Chapter.
-struct AuthorEditReads {
-    proposals: super::author_edit_proposal::LoadedProposalHeads,
-    /// The Blocks of the expected Revision, in order. `None` for an edit that uses no Blocks.
-    expected_member_ids: Option<Vec<String>>,
-}
-
-/// Reads the facts of `command` together, in one trip to the database.
-async fn author_edit_reads(
-    client: &crate::statement_cache::Client,
-    command: &ApplyAuthorEditCommand,
-) -> Result<AuthorEditReads, AuthorEditError> {
-    let (proposals, expected_member_ids) = tokio::join!(
-        biased;
-        super::author_edit_proposal::load_chapter_proposal_heads(client, command),
-        async {
-            match uses_versioned_payload(command) {
-                true => crate::manuscript_block::load_revision_member_ids(
-                    client,
-                    command.project_scope.owner_user_id.as_ref(),
-                    command.project_scope.project_id.as_ref(),
-                    &command.chapter_id,
-                    &command.expected_authoritative_revision_id,
-                )
-                .await
-                .map(Some),
-                false => Ok(None),
-            }
-        },
-    );
-    Ok(AuthorEditReads {
-        proposals: proposals?,
-        expected_member_ids: expected_member_ids.map_err(author_edit_database_error)?,
-    })
-}
-
 pub(super) fn uses_versioned_payload(command: &ApplyAuthorEditCommand) -> bool {
     command.author_edit_units.iter().any(|unit| {
         unit.normalized_primitives.iter().any(|primitive| {
@@ -254,21 +153,10 @@ async fn classify_author_edit(
     command: &ApplyAuthorEditCommand,
     current_revision_id: &str,
     current_body: String,
-    reads: Option<AuthorEditReads>,
-) -> Result<ClassifiedAuthorEdit, AuthorEditError> {
+    loaded: super::author_edit_proposal::LoadedProposalHeads,
+    expected_member_ids: Option<Vec<String>>,
+) -> Result<ClassifiedAuthorEdit, ProjectCommandError> {
     let uses_versioned_payload = uses_versioned_payload(command);
-    // The reads with the head failed, so each fact has its own read at the place where it is used.
-    let AuthorEditReads {
-        proposals: loaded,
-        expected_member_ids,
-    } = match reads {
-        Some(reads) => reads,
-        None => AuthorEditReads {
-            proposals: super::author_edit_proposal::load_chapter_proposal_heads(client, command)
-                .await?,
-            expected_member_ids: None,
-        },
-    };
     let current_ownership = loaded.ownership.clone();
     if !uses_versioned_payload
         && loaded.context.is_none()
@@ -333,7 +221,7 @@ async fn classify_author_edit(
             &current_body,
         )
         .await
-        .map_err(author_edit_database_error)?,
+        .map_err(unavailable)?,
     };
     let edit = ApplyVersionedAuthorEdit {
         chapter_id: command.chapter_id.clone(),

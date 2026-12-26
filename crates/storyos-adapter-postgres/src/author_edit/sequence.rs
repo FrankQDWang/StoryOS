@@ -1,9 +1,10 @@
-//! `applyAuthorEdit` through the admit step and the settle step of the command sequence
-//! (ADR 0076).
+//! `applyAuthorEdit` in the command sequence (ADR 0076). It settles in one transaction (ADR 0163).
+
+use std::time::SystemTime;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    ApplyAuthorEditCommand, AuthorEditCommandSettlement, AuthorEditError, ProjectCommandEnvelope,
+    ApplyAuthorEditCommand, AuthorEditCommandSettlement, ProjectCommandEnvelope,
     ProjectCommandError,
 };
 use storyos_contracts::CommandKind;
@@ -11,64 +12,23 @@ use storyos_core::{AuthorEditApplied, StoredChapter, TransitionOutcome, chapter_
 use uuid::Uuid;
 
 use super::profile::{
-    AuthorEditProfile, AuthorEditProfileApplied, AuthorEditSelector, AuthorEditWrite, project_error,
+    AppendedProposalRevision, AuthorEditProfile, AuthorEditProfileApplied, AuthorEditSelector,
+    AuthorEditWrite,
 };
-use super::replay::{AUTHOR_EDIT_REPLAY_EFFECT, check_replay_records, replayed_record};
-use super::takes_back::{candidate_disposition, chapter_disposition};
-use super::{
-    AuthorEditFault, ClassifiedAuthorEdit, author_edit_reads, classify_author_edit, fault_error,
+use super::reads::{AuthorEditReads, read_author_edit};
+use super::replay::{
+    AUTHOR_EDIT_REPLAY_EFFECT, check_replay_records, replayed_effect, replayed_zero_effect,
 };
-use crate::author_edit_proposal::{ProposalEditContext, append_proposal_revision_as};
+use super::{ClassifiedAuthorEdit, classify_author_edit};
+use crate::author_edit_proposal::ProposalEditContext;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
-    ActionDisposition, Admission, AdmittedCommand, AdmittedRefusal, AppliedReceipt, AppliedVariant,
-    Classification, CommandError, CommandResponse, CommandSpec, CommandWrite,
-    DirectEditorAdmission, LockedProject, ProfileSequences, ProjectCommand, ReceiptHeads,
-    ReceiptRefs, ReplayEffect, RevisionBase, RevisionMembers, RevisionWrite, ZeroAuthority,
-    ZeroReceipt, unavailable,
+    ActionDisposition, Admission, AppliedReceipt, AppliedVariant, Classification, CommandResponse,
+    CommandSpec, CommandWrite, CommitCounters, DirectEditorAdmission, LockedProject,
+    ProfileSequences, ProjectCommand, ReadsWithItsKey, ReceiptHeads, ReceiptRefs, ReplayEffect,
+    RevisionBase, RevisionMembers, RevisionWrite, ZeroAuthority, ZeroReceipt,
 };
 use crate::undo_compensation::{AuthorEditVariant, ForwardCommand};
-
-/// The settlement error of an Author Edit. The sequence error is the Author Edit error.
-pub(crate) struct AuthorEditFailure(pub(crate) AuthorEditError);
-
-impl From<ProjectCommandError> for AuthorEditFailure {
-    fn from(error: ProjectCommandError) -> Self {
-        Self(match error {
-            ProjectCommandError::BindingConflict | ProjectCommandError::MissingProject => {
-                AuthorEditError::BindingConflict
-            }
-            ProjectCommandError::InvalidChallenge => AuthorEditError::InvalidChallenge,
-            ProjectCommandError::HistoricalAcknowledgementUnavailable => {
-                AuthorEditError::Unavailable(Box::new(std::io::Error::other(
-                    "the Author Edit acknowledgement is unavailable",
-                )))
-            }
-            ProjectCommandError::Unavailable(source) => AuthorEditError::Unavailable(source),
-        })
-    }
-}
-
-impl From<AuthorEditError> for AuthorEditFailure {
-    fn from(error: AuthorEditError) -> Self {
-        Self(error)
-    }
-}
-
-impl CommandError for AuthorEditFailure {
-    fn sequence_error(&self) -> Option<&ProjectCommandError> {
-        None
-    }
-
-    fn reason_code(&self) -> &'static str {
-        match self.0 {
-            AuthorEditError::BindingConflict => "binding_conflict",
-            AuthorEditError::InvalidChallenge => "invalid_challenge",
-            AuthorEditError::AdmissionExpired => "admission_expired",
-            AuthorEditError::Unavailable(_) => "unavailable",
-        }
-    }
-}
 
 /// The facts that the acknowledgement of every Author Edit outcome records.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -95,6 +55,9 @@ pub(crate) struct AuthorEditZeroEffect {
 /// The locked facts of an applied Author Edit that `apply` and the profile reuse.
 pub(crate) struct AuthorEditPlan {
     kind: AuthorEditSelector,
+    /// The last used numbers of the Project, and the due time of the capture of the Chapter.
+    counters: CommitCounters,
+    capture_due_at: Option<SystemTime>,
     current_revision_id: String,
     successor: Option<StoredChapter>,
     disposition: ActionDisposition,
@@ -106,33 +69,24 @@ impl AuthorEditPlan {
     pub(super) fn kind(&self) -> AuthorEditSelector {
         self.kind
     }
+
+    pub(super) fn counters(&self) -> CommitCounters {
+        self.counters
+    }
 }
 
-/// One Author Edit command. It has its fault point for the process-cut tests.
+/// One Author Edit command.
 pub(crate) struct AuthorEdit<'a> {
     pub(crate) command: &'a ApplyAuthorEditCommand,
-    pub(crate) fault: AuthorEditFault,
     /// The identity of a Proposal Revision that the edit can append.
     proposal_revision_id: String,
-    /// The settlement has the Editor Session state after a base move (ADR 0106).
-    reports_session: bool,
 }
 
 impl<'a> AuthorEdit<'a> {
-    pub(crate) fn new(command: &'a ApplyAuthorEditCommand, fault: AuthorEditFault) -> Self {
+    pub(crate) fn new(command: &'a ApplyAuthorEditCommand) -> Self {
         Self {
             command,
-            fault,
             proposal_revision_id: Uuid::now_v7().to_string(),
-            reports_session: true,
-        }
-    }
-
-    /// The same edit with no Editor Session state in its settlement, so it reads no Editor Session.
-    pub(crate) fn without_session(self) -> Self {
-        Self {
-            reports_session: false,
-            ..self
         }
     }
 
@@ -141,30 +95,6 @@ impl<'a> AuthorEdit<'a> {
             completed_intent_record_id: self.command.completed_intent_record_id.clone(),
             local_intent_sequence: self.command.local_intent_sequence,
         }
-    }
-
-    /// The error of an Admission that the head query does not find: expired, or a binding conflict.
-    async fn diagnose_closed_admission(&self, client: &Client) -> AuthorEditFailure {
-        let command = self.command;
-        let diagnosis = client
-            .query_one(
-                "SELECT EXISTS (
-                   SELECT 1 FROM storyos.author_command_admissions
-                    WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                      AND author_command_admission_id = $3::text::uuid
-                      AND challenge_expires_at <= clock_timestamp())",
-                &[
-                    &command.project_scope.owner_user_id.as_ref(),
-                    &command.project_scope.project_id.as_ref(),
-                    &command.ids.author_command_admission_id,
-                ],
-            )
-            .await;
-        AuthorEditFailure(match diagnosis {
-            Ok(row) if row.get::<_, bool>(/*idx*/ 0) => AuthorEditError::AdmissionExpired,
-            Ok(_) => AuthorEditError::BindingConflict,
-            Err(error) => AuthorEditError::Unavailable(Box::new(error)),
-        })
     }
 
     fn direct_editor_admission(&self) -> Admission {
@@ -187,7 +117,7 @@ impl<'a> AuthorEdit<'a> {
 }
 
 impl ProjectCommand for AuthorEdit<'_> {
-    const SPEC: CommandSpec<AuthorEditFailure> = CommandSpec {
+    const SPEC: CommandSpec<ProjectCommandError> = CommandSpec {
         kind: CommandKind::ApplyAuthorEdit,
         applied: &[
             AppliedVariant::Forward(ForwardCommand::AuthorEdit(
@@ -207,7 +137,7 @@ impl ProjectCommand for AuthorEdit<'_> {
         contention_refusal: None,
         receipt_payload: "{}",
     };
-    type Error = AuthorEditFailure;
+    type Error = ProjectCommandError;
     type Profile = AuthorEditProfile;
     type Plan = AuthorEditPlan;
     type Applied = AuthorEditApplied;
@@ -221,194 +151,9 @@ impl ProjectCommand for AuthorEdit<'_> {
         client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-    ) -> Result<Classification<Self>, AuthorEditFailure> {
-        let command = self.command;
-        let scope = &command.project_scope;
-        // The Admission, the Chapter head under its lock, and whether the Project has the Chapter.
-        let head = async {
-            client
-                .query_opt(
-                    "SELECT head.current_revision_id::text,
-                        convert_from(payload.canonical_bytes, 'UTF8'),
-                        EXISTS (
-                          SELECT 1 FROM storyos.chapter_removal_decisions AS removal
-                           WHERE (removal.owner_user_id, removal.project_id, removal.chapter_id) =
-                                 (admission.owner_user_id, admission.project_id,
-                                  admission.chapter_object_id)
-                        )
-                   FROM storyos.author_command_admissions AS admission
-                   JOIN storyos.authoritative_heads AS head
-                     ON (head.owner_user_id, head.project_id, head.manuscript_object_id) =
-                        (admission.owner_user_id, admission.project_id,
-                         admission.chapter_object_id)
-                   JOIN storyos.authoritative_revisions AS revision
-                     ON (revision.owner_user_id, revision.project_id,
-                         revision.manuscript_object_id, revision.revision_id) =
-                        (head.owner_user_id, head.project_id,
-                         head.manuscript_object_id, head.current_revision_id)
-                   JOIN storyos.authoritative_payloads AS payload
-                     ON (payload.owner_user_id, payload.project_id, payload.payload_id) =
-                        (revision.owner_user_id, revision.project_id, revision.payload_id)
-                  WHERE admission.owner_user_id = $1::text::uuid
-                    AND admission.project_id = $2::text::uuid
-                    AND admission.author_command_admission_id = $3::text::uuid
-                    AND admission.challenge_expires_at > clock_timestamp()
-                   AND NOT EXISTS (
-                     SELECT 1 FROM storyos.author_command_admission_settlements AS settlement
-                      WHERE (settlement.owner_user_id, settlement.project_id,
-                             settlement.author_command_admission_id) =
-                            (admission.owner_user_id, admission.project_id,
-                             admission.author_command_admission_id)
-                   )
-                  FOR UPDATE OF head",
-                    &[
-                        &scope.owner_user_id.as_ref(),
-                        &scope.project_id.as_ref(),
-                        &command.ids.author_command_admission_id,
-                    ],
-                )
-                .await
-        };
-        // The other reads need no answer about the head, so they go with it. A removed Chapter and a
-        // closed Admission do not use them, so a failed one must not end the transaction. The
-        // savepoint takes it back, and the command goes on with no reads.
-        let (row, savepoint, reads, released) = tokio::join!(
-            biased;
-            head,
-            client.execute("SAVEPOINT author_edit_reads", &[]),
-            author_edit_reads(client, command),
-            client.execute("RELEASE SAVEPOINT author_edit_reads", &[]),
-        );
-        let row = row.map_err(unavailable)?;
-        savepoint.map_err(unavailable)?;
-        let reads = match (reads, released) {
-            (Ok(reads), Ok(_)) => Some(reads),
-            (Err(_), _) | (_, Err(_)) => {
-                client
-                    .batch_execute("ROLLBACK TO SAVEPOINT author_edit_reads")
-                    .await
-                    .map_err(unavailable)?;
-                None
-            }
-        };
-        let Some(row) = row else {
-            return Err(self.diagnose_closed_admission(client).await);
-        };
-        let current_revision_id: String = row.get(/*idx*/ 0);
-        let current_body: String = row.get(/*idx*/ 1);
-        let ClassifiedAuthorEdit {
-            result,
-            successor,
-            proposal_context,
-            candidate_text,
-        } = match storyos_core::removed_chapter_refusal(
-            row.get(/*idx*/ 2),
-            &command.expected_authoritative_revision_id,
-            &current_revision_id,
-        ) {
-            Some(refusal) => ClassifiedAuthorEdit {
-                result: TransitionOutcome::Refused(refusal),
-                successor: None,
-                proposal_context: None,
-                candidate_text: None,
-            },
-            None => {
-                classify_author_edit(client, command, &current_revision_id, current_body, reads)
-                    .await?
-            }
-        };
-        let candidate = proposal_context.as_ref().zip(candidate_text);
-        let disposition = match (command.compensated_source_sequence, &successor, &candidate) {
-            (Some(named), Some(chapter), _) => {
-                chapter_disposition(client, scope, &command.chapter_id, &chapter.blocks, named)
-                    .await?
-            }
-            (Some(named), None, Some((context, text))) => {
-                candidate_disposition(client, scope, context, text, named).await?
-            }
-            _ => ActionDisposition::Forward,
-        };
-        // An edit and its deletion are two open actions, and the text after them is the text before
-        // them. The Compensation writes its Revision also then, as an Author Undo does, so the
-        // lineage of the Head (ADR 0067, ADR 0068) goes to the text before the edit.
-        let result = match (result, disposition) {
-            (TransitionOutcome::NoEffect(reason), ActionDisposition::Compensation { .. }) => {
-                match (&successor, candidate) {
-                    (Some(chapter), _) => {
-                        TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
-                            body: chapter_display_body(&chapter.blocks),
-                        })
-                    }
-                    (None, Some((_, candidate_text))) => {
-                        TransitionOutcome::Applied(AuthorEditApplied::ProposalRevised {
-                            candidate_text,
-                        })
-                    }
-                    (None, None) => TransitionOutcome::NoEffect(reason),
-                }
-            }
-            (result, _) => result,
-        };
-        let heads = ReceiptHeads {
-            expected: vec![command.expected_authoritative_revision_id.clone()],
-            prior: vec![current_revision_id.clone()],
-            resulting: vec![current_revision_id.clone()],
-        };
-        let mut fields = serde_json::Map::new();
-        let outcome = match result {
-            TransitionOutcome::Applied(applied) => {
-                let kind = match &applied {
-                    AuthorEditApplied::AuthoritativeApplied { .. } => AuthorEditSelector::Revision,
-                    AuthorEditApplied::ProposalRevised { .. } => {
-                        if proposal_context.is_none() {
-                            return Err(ProjectCommandError::BindingConflict.into());
-                        }
-                        AuthorEditSelector::Proposal
-                    }
-                };
-                TransitionOutcome::Applied((
-                    applied,
-                    AuthorEditPlan {
-                        kind,
-                        current_revision_id: current_revision_id.clone(),
-                        successor,
-                        disposition,
-                        proposal_context,
-                    },
-                ))
-            }
-            TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
-            TransitionOutcome::Conflicted(reason) => {
-                fields.insert(
-                    "current_authoritative_revision_id".to_owned(),
-                    current_revision_id.clone().into(),
-                );
-                TransitionOutcome::Conflicted(reason)
-            }
-            TransitionOutcome::Refused(reason) => TransitionOutcome::Refused(reason),
-        };
-        let effect = AuthorEditZeroEffect {
-            record: self.record(),
-            current_authoritative_revision_id: current_revision_id,
-        };
-        Ok(Classification {
-            outcome,
-            admission: self.direct_editor_admission(),
-            heads,
-            zero_receipt: ZeroReceipt::Observed {
-                fields,
-                refs: ReceiptRefs::default(),
-                effect,
-            },
-        })
-    }
-
-    async fn diagnose_missing_admission(
-        &self,
-        _client: &Client,
-        _envelope: &ProjectCommandEnvelope,
-    ) -> AuthorEditFailure {
-        AuthorEditFailure(AuthorEditError::BindingConflict)
+    ) -> Result<Classification<Self>, ProjectCommandError> {
+        let reads = self.read_with_key(client).await?;
+        self.classify_reads(client, reads).await
     }
 
     fn applied_receipt(
@@ -448,8 +193,8 @@ impl ProjectCommand for AuthorEdit<'_> {
 
     async fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ProfileSequences<Self>,
         plan: AuthorEditPlan,
@@ -477,28 +222,25 @@ impl ProjectCommand for AuthorEdit<'_> {
                     disposition: plan.disposition,
                     editor_session_id: command.editor_session_id.as_ref().to_owned(),
                     session_base: RevisionBase::Required,
-                    reports_session: self.reports_session,
+                    capture_due_at: plan.capture_due_at,
+                    reports_session: true,
                 }))
             }
             AuthorEditApplied::ProposalRevised { candidate_text } => {
                 let context = plan
                     .proposal_context
                     .ok_or(ProjectCommandError::BindingConflict)?;
-                let proposal_revision_id = append_proposal_revision_as(
-                    client,
-                    &envelope.project_scope,
-                    &context,
-                    &candidate_text,
-                    self.proposal_revision_id.clone(),
-                )
-                .await
-                .map_err(project_error)?;
                 AuthorEditWrite::Proposal {
                     effect: AuthorEditEffect {
                         record,
-                        proposal_revision_id: Some(proposal_revision_id),
+                        proposal_revision_id: Some(self.proposal_revision_id.clone()),
                     },
                     disposition: plan.disposition,
+                    revision: AppendedProposalRevision {
+                        revision_id: self.proposal_revision_id.clone(),
+                        context,
+                        candidate_text,
+                    },
                 }
             }
         };
@@ -538,14 +280,7 @@ impl ProjectCommand for AuthorEdit<'_> {
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<AuthorEditEffect, ReplayFault> {
-        let effect = replay.effect();
-        Ok(AuthorEditEffect {
-            record: replayed_record(replay)?,
-            proposal_revision_id: match replay.result_kind() {
-                "proposal_revised" => Some(effect.required("proposal_revision_id")?),
-                _ => None,
-            },
-        })
+        replayed_effect(replay)
     }
 
     fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
@@ -558,32 +293,139 @@ impl<'a> ZeroAuthority<AuthorEdit<'a>> for AuthorEdit<'a> {
         &self,
         replay: &CommandReplay,
     ) -> Result<Option<AuthorEditZeroEffect>, ReplayFault> {
-        Ok(Some(AuthorEditZeroEffect {
-            record: replayed_record(replay)?,
-            current_authoritative_revision_id: replay
-                .resulting_heads
-                .first()
-                .cloned()
-                .ok_or_else(|| ReplayFault::Unavailable("the Receipt has no head".into()))?,
-        }))
+        replayed_zero_effect(replay).map(Some)
     }
 }
 
-impl AdmittedCommand for AuthorEdit<'_> {
-    fn admission(&self, _envelope: &ProjectCommandEnvelope) -> Admission {
-        self.direct_editor_admission()
+impl ReadsWithItsKey for AuthorEdit<'_> {
+    type Reads = AuthorEditReads;
+
+    async fn read_with_key(&self, client: &Client) -> Result<AuthorEditReads, ProjectCommandError> {
+        read_author_edit(client, self.command).await
     }
 
-    fn admitted_refusal(refusal: AdmittedRefusal) -> AuthorEditFailure {
-        AuthorEditFailure(match refusal {
-            AdmittedRefusal::Expired => AuthorEditError::AdmissionExpired,
+    async fn classify_reads(
+        &self,
+        client: &Client,
+        reads: AuthorEditReads,
+    ) -> Result<Classification<Self>, ProjectCommandError> {
+        let command = self.command;
+        let (expected_member_ids, capture_due_at) = match reads.blocks {
+            Some(blocks) => (
+                Some(blocks.expected_member_ids),
+                Some(blocks.capture_due_at),
+            ),
+            None => (None, None),
+        };
+        let current_revision_id = reads.head.revision_id;
+        let ClassifiedAuthorEdit {
+            result,
+            successor,
+            proposal_context,
+            candidate_text,
+        } = match storyos_core::removed_chapter_refusal(
+            reads.head.chapter_removed,
+            &command.expected_authoritative_revision_id,
+            &current_revision_id,
+        ) {
+            Some(refusal) => ClassifiedAuthorEdit {
+                result: TransitionOutcome::Refused(refusal),
+                successor: None,
+                proposal_context: None,
+                candidate_text: None,
+            },
+            None => {
+                classify_author_edit(
+                    client,
+                    command,
+                    &current_revision_id,
+                    reads.head.body,
+                    reads.proposals,
+                    expected_member_ids,
+                )
+                .await?
+            }
+        };
+        let candidate = proposal_context.as_ref().zip(candidate_text);
+        let disposition = match (reads.named_actions, &successor, &candidate) {
+            (Some(named), Some(chapter), _) => named.of_chapter(&chapter.blocks),
+            (Some(named), None, Some((_, text))) => named.of_candidate(text),
+            _ => ActionDisposition::Forward,
+        };
+        // An edit and its deletion are two open actions, and the text after them is the text before
+        // them. The Compensation writes its Revision also then, as an Author Undo does, so the
+        // lineage of the Head (ADR 0067, ADR 0068) goes to the text before the edit.
+        let result = match (result, disposition) {
+            (TransitionOutcome::NoEffect(reason), ActionDisposition::Compensation { .. }) => {
+                match (&successor, candidate) {
+                    (Some(chapter), _) => {
+                        TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
+                            body: chapter_display_body(&chapter.blocks),
+                        })
+                    }
+                    (None, Some((_, candidate_text))) => {
+                        TransitionOutcome::Applied(AuthorEditApplied::ProposalRevised {
+                            candidate_text,
+                        })
+                    }
+                    (None, None) => TransitionOutcome::NoEffect(reason),
+                }
+            }
+            (result, _) => result,
+        };
+        let heads = ReceiptHeads {
+            expected: vec![command.expected_authoritative_revision_id.clone()],
+            prior: vec![current_revision_id.clone()],
+            resulting: vec![current_revision_id.clone()],
+        };
+        let mut fields = serde_json::Map::new();
+        let outcome = match result {
+            TransitionOutcome::Applied(applied) => {
+                let kind = match &applied {
+                    AuthorEditApplied::AuthoritativeApplied { .. } => AuthorEditSelector::Revision,
+                    AuthorEditApplied::ProposalRevised { .. } => {
+                        if proposal_context.is_none() {
+                            return Err(ProjectCommandError::BindingConflict);
+                        }
+                        AuthorEditSelector::Proposal
+                    }
+                };
+                TransitionOutcome::Applied((
+                    applied,
+                    AuthorEditPlan {
+                        kind,
+                        counters: reads.counters,
+                        capture_due_at,
+                        current_revision_id: current_revision_id.clone(),
+                        successor,
+                        disposition,
+                        proposal_context,
+                    },
+                ))
+            }
+            TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
+            TransitionOutcome::Conflicted(reason) => {
+                fields.insert(
+                    "current_authoritative_revision_id".to_owned(),
+                    current_revision_id.clone().into(),
+                );
+                TransitionOutcome::Conflicted(reason)
+            }
+            TransitionOutcome::Refused(reason) => TransitionOutcome::Refused(reason),
+        };
+        let effect = AuthorEditZeroEffect {
+            record: self.record(),
+            current_authoritative_revision_id: current_revision_id,
+        };
+        Ok(Classification {
+            outcome,
+            admission: self.direct_editor_admission(),
+            heads,
+            zero_receipt: ZeroReceipt::Observed {
+                fields,
+                refs: ReceiptRefs::default(),
+                effect,
+            },
         })
-    }
-
-    fn before_commit(&self) -> Result<(), AuthorEditFailure> {
-        if self.fault == AuthorEditFault::CoreBeforeCommit {
-            return Err(AuthorEditFailure(fault_error("CFP-CORE-BEFORE-COMMIT")));
-        }
-        Ok(())
     }
 }

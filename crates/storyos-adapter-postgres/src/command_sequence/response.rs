@@ -43,7 +43,21 @@ pub(crate) enum ResponseValue {
 const ADMIT_RESPONSE: &str = "the admit step records only the Command-response Project";
 
 impl CommandResponse {
-    /// Reads the response record after the writes of a first use, and settles the fence.
+    /// Settles the fence of a command with no response record. No write of the command comes into
+    /// it, so it goes with the Receipt.
+    pub(super) async fn settle_with_the_receipt(
+        self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+        command_kind: &'static str,
+    ) -> Result<(), ProjectCommandError> {
+        match self {
+            Self::Project | Self::ProjectAssistance => Ok(()),
+            Self::None => settle_fence_without_response(client, envelope, command_kind).await,
+        }
+    }
+
+    /// Reads the response record after the writes of a first use, and settles its fence.
     pub(super) async fn settle<P: TryFrom<ResponseValue>>(
         self,
         client: &Client,
@@ -78,10 +92,7 @@ impl CommandResponse {
                     assistance,
                 })
             }
-            Self::None => {
-                settle_fence_without_response(client, envelope, command_kind).await?;
-                ResponseValue::None
-            }
+            Self::None => ResponseValue::None,
         };
         P::try_from(value).map_err(|_| unavailable(RESPONSE_MISMATCH))
     }
@@ -193,7 +204,7 @@ async fn settle_fence_without_response(
     command_kind: &'static str,
 ) -> Result<(), ProjectCommandError> {
     let scope = &envelope.project_scope;
-    client
+    let settled = client
         .execute(
             "UPDATE storyos.command_idempotency
                 SET outcome_kind = 'settled', result_reference = $3
@@ -209,6 +220,9 @@ async fn settle_fence_without_response(
         )
         .await
         .map_err(unavailable)?;
+    if settled != 1 {
+        return Err(unavailable("the idempotency key did not settle"));
+    }
     Ok(())
 }
 

@@ -13,7 +13,7 @@ use crate::undo_compensation::{
     allocate_compensation_action,
 };
 use crate::undo_frontier::proposal_head_restores;
-use crate::undo_latest_author_action::{undo_database_error, undo_from_author_edit};
+use crate::undo_latest_author_action::undo_database_error;
 
 /// Appends a Proposal Revision that restores the candidate of the edited Operation. When the Operation stays rejected,
 /// the Compensation writes only its Author Action (ADR 0157).
@@ -85,13 +85,7 @@ impl CompensationAdapter for ProposalEditCompensation {
             &frontier.restored_candidate_text,
             frontier.compensation_revision_id.clone(),
         )
-        .await
-        .map_err(|error| match error {
-            storyos_application::AuthorEditError::BindingConflict => {
-                ProjectCommandError::BindingConflict
-            }
-            other => undo_from_author_edit(other),
-        })?;
+        .await?;
         settle_proposal_compensation(
             client,
             command,

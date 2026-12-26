@@ -66,9 +66,17 @@ pub(crate) async fn with_hidden_column<T>(
     result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
+/// Makes the counter statement of a command return a number that the command did not use.
+pub(crate) const MOVES_THE_COUNTERS: [&str; 4] = [
+    "storyos_move_counters",
+    "BEFORE UPDATE ON storyos.scope_counters",
+    "true",
+    "NEW.author_action_sequence := NEW.author_action_sequence + 1; RETURN NEW;",
+];
+
 /// Runs `body` while a trigger exists, with a function of the same name. A panic of `body` also
 /// removes it.
-async fn with_trigger<T>(
+pub(crate) async fn with_trigger<T>(
     admin: &Client,
     [name, event, when, action]: [&str; 4],
     body: impl Future<Output = T>,

@@ -1,14 +1,18 @@
+use std::marker::PhantomData;
+
 use crate::statement_cache::Client;
 use storyos_application::{
-    ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditError, AuthorEditProposalTarget,
-    AuthorEditSettlement, AuthorEditSettlementEffect, EditorSessionId, UndoEditor,
+    ApplyAuthorEditCommand, ApplyAuthorEditOutcome, AuthorCommandAdmissionIds,
+    AuthorEditProposalTarget, AuthorEditSettlement, AuthorEditSettlementEffect,
+    CommittedApplyAuthorEdit, EditorSessionId, ProjectCommandError, UndoEditor,
     UndoLatestAuthorActionInput,
 };
 use storyos_core::{AuthorEditConflict, AuthorEditRefusal, TransitionOutcome};
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
-use crate::author_edit::AuthorEditFault;
+use crate::author_edit::{AuthorEdit, author_edit_envelope};
+use crate::command_sequence::settle_in_one_transaction;
 use crate::shared_tests::create_volume_authority::{
     NamedEdit, adjusted_edit_command, named_edit_command,
 };
@@ -18,6 +22,7 @@ use crate::shared_tests::command_sequence_acceptance::{
     acceptable_proposal, advance_chapter_head, seed_condition,
 };
 use crate::shared_tests::command_sequence_agent_run::seed_run;
+use crate::shared_tests::command_sequence_rollback::{Failing, FailurePoint, WrappedSpec};
 use crate::shared_tests::command_sequence_secondary_operation::{
     BLOCK_EDIT, CandidateEdit, PRIMARY_TEXT, chapter_blocks, earlier_base_proposal, edit_block,
     edit_operation_candidate, one_operation_proposal, proposal_head_revision,
@@ -87,7 +92,7 @@ const RECORDS: [(&str, [i64; 5], Option<&str>); 9] = [
     ("proposal_revised", [1, 1, 0, 0, 0], Some("compensation")),
 ];
 
-/// The Author Edit of `edit` in a new Project, with its issued Command Challenge.
+/// The Author Edit of `edit` in a new Project.
 async fn edit_command(
     store: &PostgresProjectReader,
     admin: &Client,
@@ -340,15 +345,15 @@ async fn disposition(admin: &Client, receipt_id: &str) -> Option<String> {
         .map(|row| row.get(/*idx*/ 0))
 }
 
-/// Counts the Admission and settlement rows and reads the fence state of one command.
-async fn admission_state(admin: &Client, command: &ApplyAuthorEditCommand) -> (i64, i64, String) {
+/// Counts the Admission, settlement, and idempotency key rows of one command.
+async fn admission_rows(admin: &Client, command: &ApplyAuthorEditCommand) -> [i64; 3] {
     let row = admin
         .query_one(
             "SELECT (SELECT count(*) FROM storyos.author_command_admissions
                       WHERE author_command_admission_id = $1::text::uuid),
                     (SELECT count(*) FROM storyos.author_command_admission_settlements
                       WHERE author_command_admission_id = $1::text::uuid),
-                    (SELECT outcome_kind FROM storyos.command_idempotency
+                    (SELECT count(*) FROM storyos.command_idempotency
                       WHERE command_kind = 'applyAuthorEdit'
                         AND idempotency_key = $2::text::uuid)",
             &[
@@ -358,7 +363,7 @@ async fn admission_state(admin: &Client, command: &ApplyAuthorEditCommand) -> (i
         )
         .await
         .unwrap();
-    (row.get(/*idx*/ 0), row.get(/*idx*/ 1), row.get(/*idx*/ 2))
+    [0, 1, 2].map(|index| row.get(index))
 }
 
 #[tokio::test]
@@ -393,9 +398,11 @@ async fn every_author_edit_outcome_replays_its_first_settlement_and_writes_only_
     );
 }
 
+/// A save that fails before its Receipt or after its last write leaves no row, and the same request
+/// then applies.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_failing_settle_step_rolls_back_every_row_and_a_later_settle_step_completes_it() {
+async fn a_failing_author_edit_leaves_no_row_and_the_same_request_applies_later() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
@@ -404,70 +411,37 @@ async fn a_failing_settle_step_rolls_back_every_row_and_a_later_settle_step_comp
     ];
     for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
-        let failed = store
-            .apply_author_edit_with_fault(&command, AuthorEditFault::CoreBeforeCommit)
-            .await;
-        assert!(
-            matches!(&failed, Err(AuthorEditError::Unavailable(source))
-                if source.to_string() == "CFP-CORE-BEFORE-COMMIT"),
-            "{edit:?}"
+        // Only an applied save has a write after its Receipt.
+        let applied = !matches!(
+            edit,
+            Edit::Unchanged | Edit::StaleHead | Edit::InvalidSelection | Edit::ChapterTooLarge
         );
-        let after_failure = (
-            settlement_rows(&admin, &command.ids.receipt_id).await,
-            admission_state(&admin, &command).await,
-        );
+        let points = [FailurePoint::Classify, FailurePoint::AfterAuthority];
+        for at in points.into_iter().take(1 + usize::from(applied)) {
+            let failing = Failing {
+                command: AuthorEdit::new(&command),
+                at,
+                spec: PhantomData::<WrappedSpec>,
+            };
+            let envelope = author_edit_envelope(&command);
+            let failed = settle_in_one_transaction(&store, &envelope, &failing).await;
+            assert!(failed.is_err(), "{edit:?} {at:?}");
+            assert_eq!(
+                (
+                    settlement_rows(&admin, &command.ids.receipt_id).await,
+                    admission_rows(&admin, &command).await,
+                ),
+                ([0; 5], [0; 3]),
+                "{edit:?} {at:?}"
+            );
+        }
         let settled = store
-            .complete_admitted_author_edit(&command, AuthorEditFault::None)
+            .apply_author_edit(&exact_retry(&command))
             .await
             .unwrap();
-        observed.push((
-            after_failure,
-            result_kind(&admin, &settled.ids.receipt_id).await,
-            settled.editor_session.is_none(),
-        ));
+        observed.push(result_kind(&admin, &settled.ids.receipt_id).await);
     }
-    // The settlement of the outcome Query reads no Editor Session (ADR 0106).
-    let expected = RECORDS.map(|(kind, _rows, _disposition)| {
-        (
-            ([0; 5], (1, 0, "in_progress".to_owned())),
-            kind.to_owned(),
-            true,
-        )
-    });
-    assert_eq!(observed, expected);
-}
-
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_cut_after_the_admit_step_leaves_one_admission_and_an_exact_retry_conflicts() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let mut observed = Vec::new();
-    let bases: [u16; EDITS.len()] = [
-        0x38c0, 0x38d0, 0x38e0, 0x38f0, 0x3900, 0x3910, 0xff60, 0xff70, 0xfa30,
-    ];
-    for (edit, base) in EDITS.into_iter().zip(bases) {
-        let command = edit_command(&store, &admin, edit, base).await;
-        let cut = store
-            .apply_author_edit_with_fault(&command, AuthorEditFault::AfterAdmissionBeforeCore)
-            .await;
-        assert!(
-            matches!(&cut, Err(AuthorEditError::Unavailable(source))
-                if source.to_string() == "CFP-ADMISSION-BEFORE-CORE"),
-            "{edit:?}"
-        );
-        let after_cut = admission_state(&admin, &command).await;
-        let retry = store.apply_author_edit(&exact_retry(&command)).await;
-        observed.push((
-            after_cut,
-            matches!(retry, Err(AuthorEditError::BindingConflict)),
-            settlement_rows(&admin, &command.ids.receipt_id).await,
-        ));
-    }
-    assert_eq!(
-        observed,
-        vec![((1, 0, "in_progress".to_owned()), true, [0; 5]); EDITS.len()]
-    );
+    assert_eq!(observed, RECORDS.map(|(kind, ..)| kind));
 }
 
 #[tokio::test]
@@ -538,7 +512,7 @@ async fn an_author_edit_replay_needs_no_response_record_and_damaged_evidence_is_
         run_without_foreign_keys(&admin, &damage(&first.ids.receipt_id)).await;
         observed.push(matches!(
             store.apply_author_edit(&exact_retry(&command)).await,
-            Err(AuthorEditError::Unavailable(_))
+            Err(ProjectCommandError::Unavailable(_))
         ));
     }
     assert_eq!(observed, vec![true; 4]);
@@ -557,7 +531,7 @@ async fn replay_past_receipt_checks(
     admin: &Client,
     command: &ApplyAuthorEditCommand,
     damage: &str,
-) -> Result<AuthorEditSettlement, AuthorEditError> {
+) -> Result<AuthorEditSettlement, ProjectCommandError> {
     assert!(
         admin.batch_execute(damage).await.is_err(),
         "the Receipt shape checks must refuse: {damage}"
@@ -757,8 +731,8 @@ async fn a_replay_refuses_a_changed_binding_and_fails_on_a_damaged_receipt_shape
             }
         };
         observed.push(match replayed {
-            Err(AuthorEditError::BindingConflict) => "binding_conflict",
-            Err(AuthorEditError::Unavailable(_)) => "unavailable",
+            Err(ProjectCommandError::BindingConflict) => "binding_conflict",
+            Err(ProjectCommandError::Unavailable(_)) => "unavailable",
             other => panic!("the replay of {edit:?} must fail, got {other:?}"),
         });
     }
@@ -773,176 +747,51 @@ async fn a_replay_refuses_a_changed_binding_and_fails_on_a_damaged_receipt_shape
     );
 }
 
-/// The outcome query of one Author Edit, as the Server sends it after a cut.
-pub(super) async fn outcome_result(
+/// The outcome of one Author Edit, as the Server gives it to a page that lost the answer.
+async fn outcome(
     store: &PostgresProjectReader,
     command: &ApplyAuthorEditCommand,
-) -> Result<
-    storyos_application::ApplyAuthorEditOutcome,
-    storyos_application::ApplyAuthorEditOutcomeResolveError,
-> {
-    storyos_application::get_apply_author_edit_outcome(
-        store,
-        &storyos_application::ResolveApplyAuthorEditOutcome {
-            project_scope: command.project_scope.clone(),
-            client_binding: command.client_binding.clone(),
-            limit_profile_revision: command.challenge_binding.limit_profile_revision.clone(),
-            idempotency_key: command.challenge_binding.idempotency_key.clone(),
-            nonce_digest: Some(command.nonce_digest.clone()),
-        },
-    )
-    .await
-}
-
-pub(super) async fn outcome(
-    store: &PostgresProjectReader,
-    command: &ApplyAuthorEditCommand,
-) -> storyos_application::ApplyAuthorEditOutcome {
-    outcome_result(store, command).await.unwrap()
-}
-
-/// The Receipt facts of one settlement that do not depend on its identities.
-async fn receipt_facts(
-    admin: &Client,
-    settlement: &AuthorEditSettlement,
-) -> (String, [i64; 5], Option<String>) {
-    let body = match &settlement.effect {
-        storyos_application::AuthorEditSettlementEffect::AuthoritativeApplied { body, .. } => {
-            Some(body.clone())
-        }
-        _ => None,
-    };
-    (
-        result_kind(admin, &settlement.ids.receipt_id).await,
-        settlement_rows(admin, &settlement.ids.receipt_id).await,
-        body,
-    )
+) -> Result<Option<ApplyAuthorEditOutcome>, ProjectCommandError> {
+    let key = &command.challenge_binding.idempotency_key;
+    store
+        .author_edit_outcome(&command.project_scope, &command.client_binding, key)
+        .await
 }
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_query_settles_a_cut_admission_with_the_receipt_of_an_uninterrupted_edit() {
+async fn the_outcome_query_gives_the_receipt_of_each_author_edit() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut recovered = Vec::new();
-    let mut uninterrupted = Vec::new();
-    let cut_bases: [u16; EDITS.len()] = [
+    let bases: [u16; EDITS.len()] = [
         0x3a00, 0x3a10, 0x3a20, 0x3a30, 0x3a40, 0x3a50, 0xff80, 0xff90, 0xf860,
     ];
-    let direct_bases: [u16; EDITS.len()] = [
-        0x3b00, 0x3b10, 0x3b20, 0x3b30, 0x3b40, 0x3b50, 0xffa0, 0xffb0, 0xf870,
-    ];
-    for ((edit, cut_base), direct_base) in EDITS.into_iter().zip(cut_bases).zip(direct_bases) {
-        let command = edit_command(&store, &admin, edit, cut_base).await;
-        store
-            .apply_author_edit_with_fault(&command, AuthorEditFault::AfterAdmissionBeforeCore)
-            .await
-            .expect_err("the cut must stop after the admit step");
-        let storyos_application::ApplyAuthorEditOutcome::Committed(committed) =
-            outcome(&store, &command).await
-        else {
-            panic!("the outcome query must settle the open Admission of {edit:?}");
-        };
-        // A second outcome query replays the same settlement.
+    for (edit, base) in EDITS.into_iter().zip(bases) {
+        let command = edit_command(&store, &admin, edit, base).await;
+        let first = store.apply_author_edit(&command).await.unwrap();
+        let key = &command.challenge_binding;
         assert_eq!(
-            outcome(&store, &command).await,
-            storyos_application::ApplyAuthorEditOutcome::Committed(Box::new(
-                storyos_application::CommittedApplyAuthorEdit {
-                    settlement: replayed_form(&committed.settlement),
-                    ..(*committed).clone()
+            outcome(&store, &command).await.unwrap(),
+            Some(ApplyAuthorEditOutcome::Committed(Box::new(
+                CommittedApplyAuthorEdit {
+                    correlation_id: command.correlation_id.clone(),
+                    canonical_command_digest: key.canonical_command_digest.clone(),
+                    idempotency_key: key.idempotency_key.clone(),
+                    expected_authoritative_revision_id: command
+                        .expected_authoritative_revision_id
+                        .clone(),
+                    settlement: replayed_form(&first),
                 }
-            )),
+            ))),
             "{edit:?}"
         );
-        recovered.push(receipt_facts(&admin, &committed.settlement).await);
-
-        let direct = edit_command(&store, &admin, edit, direct_base).await;
-        let settled = store.apply_author_edit(&direct).await.unwrap();
-        uninterrupted.push(receipt_facts(&admin, &settled).await);
     }
-    assert_eq!(recovered, uninterrupted);
 }
 
+/// The outcome Query does not read the stored request, so only the repeat finds a change of it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_query_settles_an_expired_or_unrecoverable_admission_as_requires_reconfirmation()
- {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let mut observed = Vec::new();
-    let mut expected = Vec::new();
-    for (base, damage, reconfirmation_reason) in [
-        (
-            0x3c00,
-            "UPDATE storyos.author_command_admissions
-                SET challenge_expires_at = challenge_consumed_at
-              WHERE author_command_admission_id = '{admission}';
-             UPDATE storyos.project_command_challenges SET expires_at = consumed_at
-              WHERE command_kind = 'applyAuthorEdit' AND idempotency_key = '{key}'",
-            storyos_application::ApplyAuthorEditReconfirmationReason::AdmissionExpired,
-        ),
-        (
-            0x99e0,
-            "UPDATE storyos.author_command_admissions
-                SET command_payload = command_payload - 'author_edit_units'
-              WHERE author_command_admission_id = '{admission}'",
-            storyos_application::ApplyAuthorEditReconfirmationReason::DirectEditIntentUnrecoverable,
-        ),
-    ] {
-        let command = edit_command(&store, &admin, Edit::Prose, base).await;
-        store
-            .apply_author_edit_with_fault(&command, AuthorEditFault::AfterAdmissionBeforeCore)
-            .await
-            .expect_err("the cut must stop after the admit step");
-        run_without_foreign_keys(
-            &admin,
-            &damage
-                .replace("{admission}", &command.ids.author_command_admission_id)
-                .replace("{key}", &command.challenge_binding.idempotency_key),
-        )
-        .await;
-        let queried = [
-            outcome(&store, &command).await,
-            outcome(&store, &command).await,
-        ];
-        let row = admin
-            .query_one(
-                "SELECT (SELECT count(*) FROM storyos.domain_receipts
-                          WHERE author_command_admission_id = $1::text::uuid),
-                        (SELECT count(*) FROM storyos.author_command_admission_reconfirmations
-                          WHERE author_command_admission_id = $1::text::uuid)",
-                &[&command.ids.author_command_admission_id],
-            )
-            .await
-            .unwrap();
-        observed.push((
-            queried,
-            row.get::<_, i64>(/*idx*/ 0),
-            row.get::<_, i64>(/*idx*/ 1),
-            admission_state(&admin, &command).await,
-        ));
-        let requires_reconfirmation =
-            storyos_application::ApplyAuthorEditOutcome::RequiresReconfirmation(
-                storyos_application::RequiresReconfirmationApplyAuthorEdit {
-                    command_id: command.ids.command_id.clone(),
-                    author_command_admission_id: command.ids.author_command_admission_id.clone(),
-                    reconfirmation_reason,
-                },
-            );
-        // The Admission has one reconfirmation, no Receipt, and no Receipt settlement.
-        expected.push((
-            [requires_reconfirmation.clone(), requires_reconfirmation],
-            0,
-            1,
-            (1, 0, "settled".to_owned()),
-        ));
-    }
-    assert_eq!(observed, expected);
-}
-
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_query_fails_on_a_changed_command_payload_or_a_corrupt_commit() {
+async fn a_repeat_finds_a_changed_stored_request_and_the_outcome_query_a_corrupt_commit() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
@@ -967,15 +816,23 @@ async fn the_outcome_query_fails_on_a_changed_command_payload_or_a_corrupt_commi
             &damage.replace("{receipt}", &command.ids.receipt_id),
         )
         .await;
-        observed.push(
-            outcome_result(&store, &command)
-                .await
-                .map_err(|error| error.to_string()),
-        );
+        observed.push([
+            outcome(&store, &command).await.err(),
+            store.apply_author_edit(&exact_retry(&command)).await.err(),
+        ]);
     }
-    assert_eq!(
-        observed,
-        vec![Err("Apply Author Edit outcome resolution is unavailable".to_owned()); 2]
+    assert!(
+        matches!(
+            observed.as_slice(),
+            [
+                [None, Some(ProjectCommandError::BindingConflict)],
+                [
+                    Some(ProjectCommandError::Unavailable(_)),
+                    Some(ProjectCommandError::Unavailable(_))
+                ],
+            ]
+        ),
+        "{observed:?}"
     );
 }
 
@@ -1247,43 +1104,6 @@ async fn an_admission_payload_cannot_carry_a_draft_retry_source() {
             "23514",
             Some("author_command_admissions_no_draft_retry_source")
         )
-    );
-}
-
-/// ADR 0114: the outcome query of a cut Admission settles it and then replays it with one
-/// connection of the pool at a time. A path that held two connections stops at the time limit.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_query_settles_and_replays_with_a_pool_of_one_connection() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let command = edit_command(&store, &admin, Edit::Prose, /*base*/ 0xc6b0).await;
-    store
-        .apply_author_edit_with_fault(&command, AuthorEditFault::AfterAdmissionBeforeCore)
-        .await
-        .expect_err("the cut must stop after the admit step");
-    let one_connection =
-        store.with_max_connections(crate::MaxConnections::new(std::num::NonZeroU16::MIN));
-    let limit = std::time::Duration::from_secs(10);
-
-    let settled = tokio::time::timeout(limit, outcome(&one_connection, &command))
-        .await
-        .expect("the open Admission settles with one connection");
-    let replayed = tokio::time::timeout(limit, outcome(&one_connection, &command))
-        .await
-        .expect("the settled Admission replays with one connection");
-
-    let storyos_application::ApplyAuthorEditOutcome::Committed(committed) = settled else {
-        panic!("the outcome query must settle the open Admission: {settled:?}");
-    };
-    assert_eq!(
-        replayed,
-        storyos_application::ApplyAuthorEditOutcome::Committed(Box::new(
-            storyos_application::CommittedApplyAuthorEdit {
-                settlement: replayed_form(&committed.settlement),
-                ..(*committed).clone()
-            }
-        ))
     );
 }
 

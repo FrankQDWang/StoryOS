@@ -13,7 +13,7 @@ use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, ApplyAuthorEditCommand,
-    ChallengeRateClass, CreateChapterInput, EditorSessionStore, ProjectScope,
+    CreateChapterInput, EditorSessionStore, ProjectScope,
 };
 use storyos_core::{
     AuthorEditPrimitive, AuthorEditUnit, CreateChapterPlacement, SelectionSnapshot,
@@ -198,9 +198,6 @@ pub(crate) async fn write_blocks(
         proposal_target: None,
     };
     adjusted_edit_command(store, scope, edit, |command| {
-        // The Author Edit class keeps the Shared Challenges of the Project for the Runs.
-        command.challenge_binding.challenge_rate_policy_revision =
-            ChallengeRateClass::AuthorEdit.policy_revision().to_owned();
         command.author_edit_units = vec![AuthorEditUnit {
             normalized_primitives: primitives,
             selection_snapshot: SelectionSnapshot {

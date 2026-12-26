@@ -1,10 +1,10 @@
 //! A save that names the Author Actions that it takes back (ADR 0150).
 
 use storyos_application::{
-    ApplyAuthorEditCommand, ApplyAuthorEditOutcome, AuthorCommandAdmissionIds,
-    AuthorEditProposalTarget, AuthorEditSettlement, AuthorEditSettlementEffect,
-    AuthorUndoFrontierPlace, ChapterId, CreateVolumeInput, DeleteChapterInput, EditorSessionId,
-    ProjectScope, RejectProposalOperationsInput, RejectionNote, SetCurrentChapterInput, UndoEditor,
+    ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditProposalTarget,
+    AuthorEditSettlement, AuthorEditSettlementEffect, AuthorUndoFrontierPlace, ChapterId,
+    CreateVolumeInput, DeleteChapterInput, EditorSessionId, ProjectScope,
+    RejectProposalOperationsInput, RejectionNote, SetCurrentChapterInput, UndoEditor,
     UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement, UpdateChapterInput, VolumeId,
 };
 use storyos_core::{
@@ -15,7 +15,6 @@ use uuid::Uuid;
 
 use super::first_line::read_blocks;
 use crate::PostgresProjectReader;
-use crate::author_edit::AuthorEditFault;
 use crate::open_author_action::latest_open_author_action;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{
@@ -193,7 +192,6 @@ impl<'a> Page<'a> {
                 receipt_id: id(),
             };
             command.challenge_binding.idempotency_key = id();
-            command.nonce_digest = format!("sha256:nonce-{}", id());
             command.correlation_id = id();
             command.undo_group_id = id();
             command.completed_intent_record_id = id();
@@ -945,33 +943,6 @@ async fn an_exact_retry_gives_the_first_answer_after_taken_back_saves() {
     );
 }
 
-/// The process stops between the Admission and the settlement of a save. The outcome Query settles
-/// it from the stored command, with the action that the save names.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_query_of_a_cut_save_takes_back_what_the_save_names() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    let (mut page, _chapter_b) = Page::open(&store, &admin, 0xdeb0).await;
-    let before = page.text().await;
-    let (letter, _) = page.save((0, 0, "a"), None).await;
-    let command = page.save_command((0, 1, ""), Some(letter)).await;
-    store
-        .apply_author_edit_with_fault(&command, AuthorEditFault::AfterAdmissionBeforeCore)
-        .await
-        .expect_err("the cut must stop after the admit step");
-    let ApplyAuthorEditOutcome::Committed(committed) =
-        super::author_edit::outcome(&store, &command).await
-    else {
-        panic!("the outcome Query must settle the save");
-    };
-    let (sequence, _) = page.saved(&committed.settlement);
-    assert_eq!(
-        (page.action(sequence).await, page.text().await),
-        (compensation(letter), before)
-    );
-}
-
 /// A structure change and the undo of a letter come at the same time. When PostgreSQL ends one of
 /// them, the page sends it again, so it sees the other one. The structure change is open in each
 /// order.
@@ -1234,8 +1205,7 @@ async fn the_undo_of_a_removal_keeps_a_chapter_that_the_author_opened_after_it()
     assert_eq!(removals, 0);
 }
 
-/// The settlement of one save, as the page gets it after a race. When the settlement fails, the
-/// outcome Query settles the save. When the Admission fails, the page sends the save again.
+/// The settlement of one save, as the page gets it after a race. The page sends a failed save again.
 async fn settled_or_recovered(
     store: &PostgresProjectReader,
     command: &ApplyAuthorEditCommand,
@@ -1243,11 +1213,6 @@ async fn settled_or_recovered(
     for _ in 0..10 {
         if let Ok(settled) = store.apply_author_edit(command).await {
             return settled;
-        }
-        if let Ok(ApplyAuthorEditOutcome::Committed(committed)) =
-            super::author_edit::outcome_result(store, command).await
-        {
-            return committed.settlement;
         }
     }
     panic!("the save must settle");

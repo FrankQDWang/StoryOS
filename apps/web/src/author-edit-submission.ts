@@ -81,6 +81,12 @@ const REFUSED_BEFORE_ISSUE: readonly (string | undefined)[] = ["invalid_request"
  */
 const changedNothing = (error: unknown): boolean =>
   refusedByStoryOS(error) && REFUSED_BEFORE_ISSUE.includes(commandRefusalCode(error));
+/**
+ * Tells if the save does not fit its Editor Session, for example after a new login. The Server keeps no row of the key, so the
+ * outcome stays 404, and only the close ends the save (ADR 0163).
+ */
+const bindingRefused = (error: unknown): boolean =>
+  refusedByStoryOS(error) && commandRefusalCode(error) === "idempotency_binding_conflict";
 
 async function canonicalBodyDigest(body: string, cryptoImpl: Crypto): Promise<string> {
   const digest = new Uint8Array(await cryptoImpl.subtle.digest(
@@ -600,6 +606,8 @@ export async function submitOnePendingAuthorEdit({
   const settleFromCommandResponse = (options: Parameters<typeof settleAuthorEditResponse>[0]) =>
     settleAuthorEditResponse({ ...options, onSettled });
   const rebuilt = () => journalTurn(() => rebuildPendingProjection(workspace), "settlement");
+  const closeKey = (group: JournalSubmissionGroup) => reconcileLostAcknowledgement({ workspace, group, baseUrl, fetchImpl,
+    cryptoImpl, settleFromCommandResponse, journalTurn, close: true });
   /**
    * Reads the outcome of a save with no known result. When the Server has no Admission of the save, the stored request goes
    * again with its key, so the Server does it one time (ADR 0159, ADR 0160).
@@ -607,7 +615,7 @@ export async function submitOnePendingAuthorEdit({
   const recover = async (lost: JournalSubmissionGroup): Promise<void> => {
     const known = await reconcileLostAcknowledgement({ workspace, group: lost, baseUrl, fetchImpl, cryptoImpl,
       settleFromCommandResponse, journalTurn });
-    if (known.kind === "no_answer" || known.kind === "settled") return;
+    if (known.kind !== "not_received" && known.kind !== "still_unknown") return;
     const group = known.kind === "still_unknown" ? known.group : lost;
     if (group.reconciliation?.strongest.kind === "admission_committed") return;
     const attemptId = await journalTurn(() => beginExactRetry(workspace, group), "send");
@@ -623,10 +631,8 @@ export async function submitOnePendingAuthorEdit({
       await end({ kind: "delivery_unknown", evidence: error instanceof TypeError ? "connection_lost" : "response_unreadable" });
       if (statusOf(error) === RATE_LIMITED) throw error;
       // The Server refuses each copy of this save before it issues the Challenge, so no Challenge ends the group. The close does.
-      if (changedNothing(error)) {
-        await reconcileLostAcknowledgement({ workspace, group, baseUrl, fetchImpl, cryptoImpl, settleFromCommandResponse,
-          journalTurn, close: true });
-      }
+      if (changedNothing(error)) await closeKey(group);
+      else if (bindingRefused(error) && (await closeKey(group)).kind === "closed") throw error;
       return;
     }
     await end({ kind: "response_observed" });
@@ -675,7 +681,9 @@ export async function submitOnePendingAuthorEdit({
       // Persist the unresolved evidence. A refusal does not settle an older command.
       const current = await journalTurn(() => markOutcomeQueryUnresolved(workspace, group));
       if (statusOf(error) === RATE_LIMITED) throw error;
-      if (current.settlement.kind === "unsettled") await recover(current);
+      if (current.settlement.kind !== "unsettled") return rebuilt();
+      if (!bindingRefused(error)) await recover(current);
+      else if ((await closeKey(current)).kind === "closed") throw error;
       return rebuilt();
     }
     await settleFromCommandResponse({

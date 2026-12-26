@@ -10,7 +10,7 @@ use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
 use storyos_adapter_fake_destination::FakeEmbeddings;
 use storyos_application::{
-    ApplyAuthorEditCommand, ChallengeRateClass, EditorSessionStore, PassageIndexStep, ProjectScope,
+    ApplyAuthorEditCommand, EditorSessionStore, PassageIndexStep, ProjectScope,
     claim_next_passage_index_work, step_passage_index_work,
 };
 use storyos_core::{
@@ -121,9 +121,6 @@ pub(crate) async fn edit_at(
         proposal_target: None,
     };
     adjusted_edit_command(store, &chapter.scope, edit, |command| {
-        // The Author Edit class keeps the Shared Challenges of the Project for the Runs.
-        command.challenge_binding.challenge_rate_policy_revision =
-            ChallengeRateClass::AuthorEdit.policy_revision().to_owned();
         command.author_edit_units = vec![AuthorEditUnit {
             normalized_primitives: primitives,
             selection_snapshot: SelectionSnapshot {

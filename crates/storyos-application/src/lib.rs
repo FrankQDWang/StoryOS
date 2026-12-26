@@ -45,7 +45,9 @@ mod model_rejection;
 mod model_stream_commit;
 mod tool_gateway;
 mod tool_gateway_ports;
-pub use author_edit_wire::{author_edit_units_from_wire, first_line_from_wire, first_line_to_wire};
+pub use author_edit_wire::{
+    author_edit_binding, author_edit_from_wire, first_line_from_wire, first_line_to_wire,
+};
 mod author_edit_outcome;
 mod diagnostics;
 pub use diagnostics::{
@@ -97,16 +99,10 @@ mod withdraw_proposal;
 
 pub use author_edit::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditCommandSettlement,
-    AuthorEditError, AuthorEditProposalTarget, AuthorEditSettlement, AuthorEditSettlementEffect,
+    AuthorEditProposalTarget, AuthorEditSettlement, AuthorEditSettlementEffect,
     AuthoritativeAppliedIds,
 };
-pub use author_edit_outcome::{
-    ApplyAuthorEditOutcome, ApplyAuthorEditOutcomeResolveError, ApplyAuthorEditOutcomeResolver,
-    ApplyAuthorEditReconfirmationReason, ApplyAuthorEditRejectionReason,
-    ApplyAuthorEditUnknownObservation, CommittedApplyAuthorEdit,
-    RequiresReconfirmationApplyAuthorEdit, ResolveApplyAuthorEditOutcome,
-    get_apply_author_edit_outcome,
-};
+pub use author_edit_outcome::{ApplyAuthorEditOutcome, CommittedApplyAuthorEdit};
 
 pub use accept_proposal::{AcceptProposalInput, AcceptProposalSettlement};
 pub use agent_run_control::{
@@ -481,13 +477,6 @@ pub trait ProjectCommandChallengeStore: Sync {
         &self,
         request: &IssueProjectCommandChallenge,
     ) -> impl Future<Output = Result<ProjectCommandChallenge, ProjectCommandChallengeError>> + Send;
-
-    /// Closes the idempotency key of `request`: an unused Challenge of the key expires now, and a key
-    /// with no Challenge gets one that is expired. A used Challenge does not change (ADR 0160).
-    fn close(
-        &self,
-        request: &IssueProjectCommandChallenge,
-    ) -> impl Future<Output = Result<(), ProjectCommandChallengeError>> + Send;
 }
 
 /// Consumes a challenge inside a caller-owned Project command transaction.
@@ -507,13 +496,6 @@ pub async fn issue_project_command_challenge(
     request: &IssueProjectCommandChallenge,
 ) -> Result<ProjectCommandChallenge, ProjectCommandChallengeError> {
     store.issue(request).await
-}
-
-pub async fn close_project_command_key(
-    store: &impl ProjectCommandChallengeStore,
-    request: &IssueProjectCommandChallenge,
-) -> Result<(), ProjectCommandChallengeError> {
-    store.close(request).await
 }
 
 impl ProjectScope {

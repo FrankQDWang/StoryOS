@@ -148,6 +148,7 @@ pub(super) async fn insert_activity_payload(
 }
 
 /// The scope sequences of one applied outcome with an Authoritative Commit.
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) struct CommitCounters {
     pub(crate) author_action_sequence: u64,
     pub(crate) authoritative_commit_sequence: u64,
@@ -178,12 +179,43 @@ pub(crate) async fn allocate_commit_counters(
         )
         .await
         .map_err(unavailable)?;
+    commit_counters(&row)
+}
+
+fn commit_counters(row: &tokio_postgres::Row) -> Result<CommitCounters, ProjectCommandError> {
     let counter = |index: usize| row.get::<_, String>(index).parse().map_err(unavailable);
     Ok(CommitCounters {
         author_action_sequence: counter(/*index*/ 0)?,
         authoritative_commit_sequence: counter(/*index*/ 1)?,
         project_activity_position: counter(/*index*/ 2)?,
     })
+}
+
+/// Reads the last used numbers of the scope and locks them, so that a command knows its numbers
+/// before the allocation, which goes with its writes.
+pub(crate) async fn read_commit_counters(
+    client: &Client,
+    scope: &ProjectScope,
+) -> Result<CommitCounters, ProjectCommandError> {
+    let row = client
+        .query_opt(
+            "SELECT author_action_sequence::text, authoritative_commit_sequence::text,
+                    project_activity_position::text
+               FROM storyos.scope_counters
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                FOR UPDATE",
+            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
+        )
+        .await
+        .map_err(unavailable)?;
+    match row {
+        Some(row) => commit_counters(&row),
+        None => Ok(CommitCounters {
+            author_action_sequence: 0,
+            authoritative_commit_sequence: 0,
+            project_activity_position: 0,
+        }),
+    }
 }
 
 /// Inserts the Author Action of one `authoritative_applied` outcome. A Current Chapter change has
@@ -225,8 +257,8 @@ pub(crate) async fn insert_author_action(
 pub(super) enum ProjectRead {
     /// The read locks the row `FOR UPDATE`.
     Locked,
-    /// The read takes no lock, for the steps of a direct editor action. Another command of the
-    /// Project can then settle while an admitted edit waits for its Chapter head.
+    /// The read takes no lock, for a direct editor action. The insert of its key row holds a key
+    /// share of the Project.
     Unlocked,
 }
 
