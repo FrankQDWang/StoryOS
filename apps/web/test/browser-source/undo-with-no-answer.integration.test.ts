@@ -231,9 +231,16 @@ it("does the press of an Undo that waits after a rate limit in the Chapter that 
   workspace.server.limited = true;
   await undo();
   await expect.poll(() => workspace.waits.length).toBe(1);
-  await opens(workspace, "Chapter B");
-  await expect.poll(() => [order(workspace), workspace.button(CHAPTER_B).textContent, workspace.footer(), workspace.shown().alert])
-    .toEqual([[UNDO, SWITCH, UNDO], "Chapter B", "", undefined]);
+  workspace.server.hold(SWITCH);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
+  // The end of the Retry-After sends no Undo beside the switch.
+  workspace.waits[0]!();
+  await moment();
+  expect(order(workspace)).toEqual([UNDO, SWITCH]);
+  workspace.server.release(SWITCH);
+  await expect.poll(() => [order(workspace), workspace.ready().title, workspace.button(CHAPTER_B).textContent, workspace.footer(),
+    workspace.shown().alert]).toEqual([[UNDO, SWITCH, UNDO], "Chapter B", "Chapter B", "", undefined]);
   expect(keys(workspace)).toBe(2);
 });
 
