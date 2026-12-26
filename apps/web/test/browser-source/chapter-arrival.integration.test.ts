@@ -998,9 +998,9 @@ it("shows the Arrival Input in a notice when the author removes a Chapter while 
     .toEqual({ ...READY, alert: "无法删除章节。", save: "saved", notice: "Beta?" });
   workspace.server.release(openProposals(CHAPTER_B));
   await expect.poll(() => workspace.server.answered.includes(openProposals(CHAPTER_B))).toBe(true);
-  // The owned command sends the refused removal one more time. No Author Edit goes out.
+  // The page reads the tree after the refused removal. No Author Edit goes out.
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    [`GET ${P}/manuscript/tree`, CHALLENGE, remove, remove]);
+    [CHALLENGE, remove, `GET ${P}/manuscript/tree`]);
 });
 
 it("opens no Chapter for a Proposal navigation that started before a selection, and hands the input over", async () => {

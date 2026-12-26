@@ -14,7 +14,8 @@ import {
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
 import { DownloadSymbol } from "./ui-symbols.tsx";
-import type { NewTreeItem, TreeChanges } from "./tree-change.ts";
+import type { NewTreeItem } from "./tree-acts.ts";
+import type { TreeChanges } from "./tree-change.ts";
 import { WorkspaceCard } from "./workspace-card.tsx";
 
 type ExportOutcome =

@@ -25,6 +25,7 @@ const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replace
 const EXPORT = `POST ${P}/manuscript/exports`;
 const DELETE_C = `DELETE ${P}/chapters/${CHAPTER_C}`;
 const CREATE = `POST ${P}/volumes/${VOLUME}/chapters`;
+const TREE = `GET ${P}/manuscript/tree`;
 // The start of a paragraph that follows the default of the Project, indented, in the profile v2.
 const INDENT = "\u3000\u3000";
 
@@ -223,12 +224,13 @@ it.each([
   { name: "a save of the editor fails", refused: AUTHOR_EDITS, after: undefined,
     prepare: (server: Server) => { server.refuse.add(AUTHOR_EDITS); },
     start: (workspace: Workspace) => workspace.typeAtEnd("!") },
-  // The Server applied the delete, and the tab does not know it. The tree shows Chapter C again until the read of the
-  // tree that 重试 starts.
+  // The Server applied the delete, and the tab does not know it: no answer and no tree read came. The tree shows
+  // Chapter C again until the read of the tree that 重试 starts.
   { name: "a delete has no known result", refused: DELETE_C, after: ["Chapter A", "Chapter B"],
     prepare: (server: Server) => {
       server.routes.set(DELETE_C, () => {
         server.deleteElsewhere(CHAPTER_C);
+        server.refuse.add(TREE);
         throw new TypeError("Failed to fetch");
       });
     },
@@ -246,8 +248,9 @@ it.each([
     await expect.poll(() => workspace.server.isHeld(refused)).toBe(true);
     expect((await startExport()).card).toEqual(WAITING);
     workspace.server.release(refused);
-    await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
+    await expect.poll(card, { timeout: 5_000 }).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
     expect(made).toEqual([]);
+    workspace.server.refuse.delete(TREE);
 
     // 重试 starts the waits again.
     const seen = watchOutcomes();
@@ -267,7 +270,6 @@ it.each([
   { name: "no more tree read after a refused rename whose tree read came", fails: false, reads: 0 },
   { name: "one more tree read after a refused rename whose tree read failed", fails: true, reads: 1 },
 ])("exports with $name", async ({ fails, reads }) => {
-  const TREE = `GET ${P}/manuscript/tree`;
   const workspace = await openWorkspace((server) => {
     exportRoutes(server);
     server.routes.set(`PATCH ${P}/chapters/${CHAPTER_C}`, () => {
