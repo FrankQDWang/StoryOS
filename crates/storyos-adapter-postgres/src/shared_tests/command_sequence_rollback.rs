@@ -11,9 +11,7 @@ use crate::command_sequence::{
 use crate::shared_tests::command_sequence_support::{CommandCall, SequenceError, settlement_rows};
 use crate::statement_cache::Client;
 use std::fmt::Debug;
-use std::marker::PhantomData;
 use storyos_application::{ProjectCommandEnvelope, ProjectCommandError};
-use storyos_contracts::CommandKind;
 use storyos_core::ReceiptResult;
 
 #[derive(Clone, Copy, Debug)]
@@ -23,7 +21,6 @@ pub(crate) enum FailurePoint {
     AfterAuthority,
     /// A serialization failure of the store after the classify step.
     ContendedClassify,
-    NoFailure,
 }
 
 /// The failure that `Failing` injects, identified by its step.
@@ -38,38 +35,13 @@ impl std::fmt::Display for Injected {
 
 impl std::error::Error for Injected {}
 
-/// The command spec that `Failing` declares for the wrapped command `C`.
-pub(crate) trait DeclaredSpec<C: ProjectCommand>: Send + Sync {
-    const SPEC: CommandSpec<C::Error>;
-}
-
-/// The spec of the wrapped command.
-pub(crate) struct WrappedSpec;
-
-impl<C: ProjectCommand> DeclaredSpec<C> for WrappedSpec {
-    const SPEC: CommandSpec<C::Error> = C::SPEC;
-}
-
-/// The spec of the wrapped command with the Create Project kind, which no Project Command Challenge
-/// has, so the Admission insert writes no row.
-pub(crate) struct UnchallengedKind;
-
-impl<C: ProjectCommand> DeclaredSpec<C> for UnchallengedKind {
-    const SPEC: CommandSpec<C::Error> = CommandSpec {
-        kind: CommandKind::CreateProject,
-        applied: &[],
-        ..C::SPEC
-    };
-}
-
 /// A project command that fails after one step has written its rows.
-pub(crate) struct Failing<C, S = WrappedSpec> {
+pub(crate) struct Failing<C> {
     pub(crate) command: C,
     pub(crate) at: FailurePoint,
-    pub(crate) spec: PhantomData<S>,
 }
 
-impl<C: ProjectCommand, S: DeclaredSpec<C>> Failing<C, S> {
+impl<C: ProjectCommand> Failing<C> {
     async fn after_classify(
         &self,
         client: &Client,
@@ -78,20 +50,18 @@ impl<C: ProjectCommand, S: DeclaredSpec<C>> Failing<C, S> {
         match self.at {
             FailurePoint::Classify => Err(unavailable(Injected("classify")).into()),
             FailurePoint::ContendedClassify => Err(serialization_failure(client).await.into()),
-            FailurePoint::Apply | FailurePoint::AfterAuthority | FailurePoint::NoFailure => {
-                Ok(Classification {
-                    outcome: classified.outcome,
-                    admission: classified.admission,
-                    heads: classified.heads,
-                    zero_receipt: classified.zero_receipt,
-                })
-            }
+            FailurePoint::Apply | FailurePoint::AfterAuthority => Ok(Classification {
+                outcome: classified.outcome,
+                admission: classified.admission,
+                heads: classified.heads,
+                zero_receipt: classified.zero_receipt,
+            }),
         }
     }
 }
 
-impl<C: ProjectCommand, S: DeclaredSpec<C>> ProjectCommand for Failing<C, S> {
-    const SPEC: CommandSpec<C::Error> = S::SPEC;
+impl<C: ProjectCommand> ProjectCommand for Failing<C> {
+    const SPEC: CommandSpec<C::Error> = C::SPEC;
     type Error = C::Error;
     type Profile = C::Profile;
     type Plan = C::Plan;
@@ -142,8 +112,7 @@ impl<C: ProjectCommand, S: DeclaredSpec<C>> ProjectCommand for Failing<C, S> {
             FailurePoint::Apply => Err(unavailable(Injected("apply"))),
             FailurePoint::Classify
             | FailurePoint::AfterAuthority
-            | FailurePoint::ContendedClassify
-            | FailurePoint::NoFailure => Ok(CommandWrite::after_authority(
+            | FailurePoint::ContendedClassify => Ok(CommandWrite::after_authority(
                 profile,
                 move |failing: &Self, client, envelope, applied| {
                     // The applied value need not be `Sync`, so only the inner future holds it.
@@ -160,8 +129,7 @@ impl<C: ProjectCommand, S: DeclaredSpec<C>> ProjectCommand for Failing<C, S> {
                             }
                             FailurePoint::Classify
                             | FailurePoint::Apply
-                            | FailurePoint::ContendedClassify
-                            | FailurePoint::NoFailure => Ok(()),
+                            | FailurePoint::ContendedClassify => Ok(()),
                         }
                     })
                 },
@@ -182,7 +150,7 @@ impl<C: ProjectCommand, S: DeclaredSpec<C>> ProjectCommand for Failing<C, S> {
     }
 }
 
-impl<C: ProjectCommand, S: DeclaredSpec<C>> ZeroAuthority<Self> for Failing<C, S> {
+impl<C: ProjectCommand> ZeroAuthority<Self> for Failing<C> {
     fn zero_authority_rows(&self, outcome: &ZeroOutcome<'_, Self>) -> ZeroAuthorityRows {
         self.command
             .zero_authority()
@@ -228,7 +196,7 @@ impl<C: ProjectCommand, S: DeclaredSpec<C>> ZeroAuthority<Self> for Failing<C, S
     }
 }
 
-impl<C: ReadsWithItsKey, S: DeclaredSpec<C>> ReadsWithItsKey for Failing<C, S> {
+impl<C: ReadsWithItsKey> ReadsWithItsKey for Failing<C> {
     type Reads = C::Reads;
 
     async fn read_with_key(&self, client: &Client) -> Result<C::Reads, C::Error> {
@@ -260,8 +228,8 @@ async fn serialization_failure(client: &Client) -> ProjectCommandError {
 }
 
 /// The zero-authority outcome of the wrapped command.
-pub(crate) fn inner_outcome<'a, C: ProjectCommand, S: DeclaredSpec<C>>(
-    outcome: &ZeroOutcome<'a, Failing<C, S>>,
+pub(crate) fn inner_outcome<'a, C: ProjectCommand>(
+    outcome: &ZeroOutcome<'a, Failing<C>>,
 ) -> ZeroOutcome<'a, C> {
     match outcome {
         ZeroOutcome::NoEffect(reason) => ZeroOutcome::NoEffect(*reason),
@@ -288,7 +256,6 @@ pub(crate) async fn failed_then_settled<C: ProjectCommand<Error: SequenceError> 
         let failing = Failing {
             command: call.input.clone(),
             at,
-            spec: PhantomData::<WrappedSpec>,
         };
         let injected = match settle_project_command(store, &call.envelope, &failing)
             .await
@@ -311,7 +278,7 @@ pub(crate) async fn failed_then_settled<C: ProjectCommand<Error: SequenceError> 
         ));
     }
     let Ok(settled) = settle_project_command(store, &call.envelope, &call.input).await else {
-        panic!("the unused Command Challenge must still settle");
+        panic!("the unused key must still settle");
     };
     (failures, settled.outcome.receipt_result())
 }

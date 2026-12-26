@@ -2,19 +2,23 @@
 //! that starts with a write, and the keys that the claim of a command meets (#2065).
 
 use storyos_application::{
-    CreateProjectError, EditorSessionError, Project, ProjectCommandError, ProjectId,
-    create_editor_session, create_project,
+    AuthorEditSettlementEffect, ChapterId, CreateProjectError, EditorSessionError, Project,
+    ProjectCommandError, ProjectId, UpdateChapterInput, create_editor_session, create_project,
 };
+use storyos_core::TransitionOutcome;
 
+use crate::create_agent_run_tests::{named_store, wait_for_row_lock_of};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{ACCEPT_PROPOSAL, acceptable_proposal};
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_structure::{
-    create_volume_call, set_current_chapter_call, update_chapter_call,
+    UPDATE_CHAPTER, create_volume_call, set_current_chapter_call, update_chapter_call,
 };
 use crate::shared_tests::command_sequence_support::{
-    create_project_command, create_project_issue, issued, seed_project, stores,
+    create_project_command, create_project_issue, issued, seed_project, stores, two_chapter_writer,
 };
+use crate::shared_tests::command_sequence_undo::session_chapter_head;
+use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
 use crate::shared_tests::failing_write::{FAILED_WRITE, sqlstate, with_failing_write};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
@@ -52,7 +56,95 @@ async fn a_command_on_a_warm_connection_has_a_fixed_number_of_waits() {
     }
 
     // The change of the Current Chapter, the Acceptance, the Rejection, and the rename.
-    assert_eq!(waits, [12, 14, 11, 13]);
+    assert_eq!(waits, [11, 13, 11, 13]);
+}
+
+/// A rename and a save of one Project run at the same time, in each order. The first one holds the
+/// Project at its write of the counters, and the second one waits there. Each one applies.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL").unwrap();
+    for (base, save_is_first) in [(0x16e0, true), (0x17e0, false)] {
+        let (scope, chapter, _, _, session) = two_chapter_writer(&store, base).await;
+        let head = session_chapter_head(&admin, &session).await;
+        let suffix = format!("{:04x}", base + 9);
+        let edit = NamedEdit {
+            editor_session_id: &session,
+            chapter_id: &chapter,
+            expected_revision_id: &head,
+            suffix: &suffix,
+            local_intent_sequence: 1,
+            text: "x",
+            proposal_target: None,
+        };
+        let save = named_edit_command(&store, &scope, edit).await;
+        let input = UpdateChapterInput {
+            chapter_id: ChapterId::new(&chapter),
+            title: "Renamed".to_owned(),
+            order: 1,
+            expected_tree_revision: 4,
+        };
+        let rename = issued(&store, &scope, base + 10, &UPDATE_CHAPTER, input).await;
+        let (_, gate) = stores().await;
+        let project_id = scope.project_id.as_ref();
+        let counters = format!("storyos.scope_counters WHERE project_id = '{project_id}'");
+        gate.batch_execute(&format!("BEGIN; SELECT 1 FROM {counters} FOR UPDATE"))
+            .await
+            .unwrap();
+        let gate_pid = gate
+            .query_one("SELECT pg_backend_pid()", &[])
+            .await
+            .unwrap();
+        let names = ["storyos_one_save", "storyos_one_rename"];
+        let [save_store, rename_store] = names.map(|name| named_store(&runtime_url, name));
+        let [first, second] = if save_is_first {
+            names
+        } else {
+            [names[1], names[0]]
+        };
+        let (second_starts, start) = tokio::sync::watch::channel(false);
+        let turn = async |is_first: bool| {
+            if !is_first {
+                start.clone().wait_for(|starts| *starts).await.unwrap();
+            }
+        };
+
+        let (saved, renamed, ()) = tokio::join!(
+            async {
+                turn(save_is_first).await;
+                save_store.apply_author_edit(&save).await
+            },
+            async {
+                turn(!save_is_first).await;
+                rename_store
+                    .update_chapter(&rename.envelope, &rename.input)
+                    .await
+            },
+            async {
+                let counters = "storyos.scope_counters";
+                let holder = gate_pid.get(/*idx*/ 0);
+                let first_pid = wait_for_row_lock_of(&admin, first, holder, counters).await;
+                second_starts.send(true).unwrap();
+                wait_for_row_lock_of(&admin, second, first_pid, "storyos.projects").await;
+                gate.batch_execute("ROLLBACK").await.unwrap();
+            },
+        );
+
+        assert!(
+            matches!(
+                saved.unwrap().effect,
+                AuthorEditSettlementEffect::AuthoritativeApplied { .. }
+            ),
+            "the save, first: {save_is_first}"
+        );
+        assert!(
+            matches!(renamed.unwrap().outcome, TransitionOutcome::Applied(_)),
+            "the rename, save first: {save_is_first}"
+        );
+    }
 }
 
 /// A pending key of an old page had a Command Challenge and has no effect, so its command applies.

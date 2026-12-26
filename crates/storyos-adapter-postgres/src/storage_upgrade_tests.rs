@@ -24,6 +24,7 @@ use crate::shared_tests::command_sequence_support::{
 use crate::shared_tests::command_sequence_undo::{latest_forward, session_chapter_head};
 use crate::shared_tests::postgres_container::PostgresContainer;
 use crate::shared_tests::set_current_chapter_authority::open_session;
+use crate::storage_ledger::write_proof;
 
 const ADMIN_URL: &str = "STORYOS_TEST_UPGRADE_ADMIN_URL";
 const OWNER: &str = "018f0000-0000-7001-8000-000000000001";
@@ -51,7 +52,10 @@ async fn an_active_database_of_an_earlier_package_takes_the_upgrade_edge() {
         StorageActivation::Active
     );
     let admin = connect(&admin_url).await;
+    // The store of this package writes the rows, so the database has its proof for that time.
+    write_proof(&admin, &packaged_identity()).await.unwrap();
     let (project_id, chapter_id) = write_project_with_chapter(&admin, &admin_url).await;
+    write_proof(&admin, &earlier).await.unwrap();
     let undo_rows = undo_rows(&admin).await;
     // One applied Undo and one conflicted Undo, each with its Admission and its Receipt.
     assert_eq!(undo_rows.len(), 4);

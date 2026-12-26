@@ -647,7 +647,7 @@ async fn a_selection_refusal_writes_no_row() {
 /// Project read in one statement (#2065).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_admit_step_of_a_readable_export_on_a_warm_connection_waits_12_times() {
+async fn the_admit_step_of_a_readable_export_on_a_warm_connection_waits_11_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, _admin) = stores().await;
     // The first export prepares each statement on the connection.
@@ -658,5 +658,5 @@ async fn the_admit_step_of_a_readable_export_on_a_warm_connection_waits_12_times
     let (admitted, waits) = crate::statement_cache::waits::counted(export(&store, &call)).await;
 
     admitted.unwrap();
-    assert_eq!(waits, 12);
+    assert_eq!(waits, 11);
 }

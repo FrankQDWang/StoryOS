@@ -5,11 +5,11 @@ cd "$repository_root"
 # The groups of the test name pattern, and the count of the tests that must pass in each group (issue 2269). A new
 # title of a selected test then stops the seed with the name of its group.
 groups='acceptProposal retains |2
-Acceptance retains a session-changed refusal|1
+a refused Acceptance writes no row|1
 partial Acceptance preserves |2'
-# The rows that the groups make: the two retained conditions of the first group, and the refusal rows of the second.
+# The rows that the groups make: the two retained conditions of the first group, and the seeded refusal row of the second.
 expected_conditions=2
-expected_refusals=3
+expected_refusals=1
 pattern="^($(printf '%s\n' "$groups" | cut -d '|' -f 1 | paste -sd '|' -))"
 count_rows() {
   docker exec "$STORYOS_TEST_POSTGRES_CONTAINER" psql -XAt -v ON_ERROR_STOP=1 -U postgres \
@@ -51,7 +51,7 @@ conditions=$(($(count_rows proposal_validation_conditions) - conditions_before))
 }
 refusals=$(($(count_rows acceptance_refusals) - refusals_before))
 [ "$refusals" = "$expected_refusals" ] || {
-  printf "Recovery seed: the group 'Acceptance retains a session-changed refusal' made %s refusals, not %s\n" \
+  printf "Recovery seed: the group 'a refused Acceptance writes no row' made %s refusals, not %s\n" \
     "$refusals" "$expected_refusals" >&2
   exit 1
 }

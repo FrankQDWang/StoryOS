@@ -1,5 +1,4 @@
 use super::sequence_rows::sequence_rows;
-use std::marker::PhantomData;
 use storyos_contracts::CommandKind;
 
 use crate::statement_cache::Client;
@@ -16,9 +15,7 @@ use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::invalid_acceptance_call;
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
-use crate::shared_tests::command_sequence_rollback::{
-    Failing, FailurePoint, UnchallengedKind, WrappedSpec,
-};
+use crate::shared_tests::command_sequence_rollback::{Failing, FailurePoint};
 use crate::shared_tests::command_sequence_support::{CommandCall, stores, two_chapter_writer};
 use crate::shared_tests::command_sequence_undo::{
     Case as UndoCase, session_chapter_head, undo_call,
@@ -29,12 +26,13 @@ use crate::shared_tests::command_sequence_undo::{
 struct DeclaredErrors {
     /// The reason code of a serialization failure, and the SQLSTATE of a store fault.
     contention: (&'static str, Option<String>),
-    /// The reason code of an Admission insert that writes no row.
-    missing_admission: &'static str,
+    /// The reason code of an Admission insert that writes no row, because the Editor Session has
+    /// another client binding. A command with no Editor Session has no such error.
+    missing_admission: Option<&'static str>,
 }
 
-/// Settles the call once with a serialization failure after its classify step, and once with an
-/// Admission insert that writes no row. Returns the command kind and both errors.
+/// Settles the call once with a serialization failure after its classify step, and once from
+/// another Client Session. Returns the command kind and both errors.
 async fn declared_errors<C: ProjectCommand + Clone>(
     store: &PostgresProjectReader,
     call: &CommandCall<C>,
@@ -42,20 +40,13 @@ async fn declared_errors<C: ProjectCommand + Clone>(
     let contended = Failing {
         command: call.input.clone(),
         at: FailurePoint::ContendedClassify,
-        spec: PhantomData::<WrappedSpec>,
     };
     let Err(contention) = settle_project_command(store, &call.envelope, &contended).await else {
         panic!("a contended {} must fail", C::SPEC.kind.as_str());
     };
-    let unadmitted = Failing {
-        command: call.input.clone(),
-        at: FailurePoint::NoFailure,
-        spec: PhantomData::<UnchallengedKind>,
-    };
-    let Err(missing_admission) = settle_project_command(store, &call.envelope, &unadmitted).await
-    else {
-        panic!("an unadmitted {} must fail", C::SPEC.kind.as_str());
-    };
+    let mut envelope = call.envelope.clone();
+    envelope.client_binding.binding_ref = "sha256:session-b".to_owned();
+    let unadmitted = settle_project_command(store, &envelope, &call.input).await;
     let sqlstate = match contention.sequence_error() {
         Some(ProjectCommandError::Unavailable(source)) => database_code(source.as_ref()),
         Some(_) | None => None,
@@ -64,7 +55,7 @@ async fn declared_errors<C: ProjectCommand + Clone>(
         C::SPEC.kind,
         DeclaredErrors {
             contention: (contention.reason_code(), sqlstate),
-            missing_admission: missing_admission.reason_code(),
+            missing_admission: unadmitted.err().map(|error| error.reason_code()),
         },
     )
 }
@@ -108,7 +99,6 @@ async fn author_edit_declared_errors(
         &Failing {
             command: AuthorEdit::new(&contended),
             at: FailurePoint::ContendedClassify,
-            spec: PhantomData::<WrappedSpec>,
         },
     )
     .await
@@ -129,7 +119,7 @@ async fn author_edit_declared_errors(
         AuthorEdit::SPEC.kind,
         DeclaredErrors {
             contention: (contention.reason_code(), sqlstate),
-            missing_admission: missing_admission.reason_code(),
+            missing_admission: Some(missing_admission.reason_code()),
         },
     )
 }
@@ -174,53 +164,49 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
         author_edit_declared_errors(&store, &admin, /*base*/ 0x8c10).await,
     ]);
     let expected = [
-        (CommandKind::CreateVolume, None, "invalid_challenge"),
-        (CommandKind::UpdateVolume, None, "invalid_challenge"),
-        (CommandKind::DeleteVolume, None, "invalid_challenge"),
-        (CommandKind::CreateChapter, None, "invalid_challenge"),
-        (CommandKind::UpdateChapter, None, "invalid_challenge"),
-        (CommandKind::DeleteChapter, None, "invalid_challenge"),
-        (CommandKind::UpdateProject, None, "invalid_challenge"),
-        (CommandKind::SetCurrentChapter, None, "invalid_challenge"),
+        (CommandKind::CreateVolume, None, None),
+        (CommandKind::UpdateVolume, None, None),
+        (CommandKind::DeleteVolume, None, None),
+        (CommandKind::CreateChapter, None, None),
+        (CommandKind::UpdateChapter, None, None),
+        (CommandKind::DeleteChapter, None, None),
+        (CommandKind::UpdateProject, None, None),
         (
-            CommandKind::UpdateProjectAssistance,
+            CommandKind::SetCurrentChapter,
             None,
-            "invalid_challenge",
+            Some("invalid_challenge"),
         ),
-        (
-            CommandKind::UpdateProjectInstruction,
-            None,
-            "invalid_challenge",
-        ),
-        (CommandKind::DeleteMemoryEntry, None, "invalid_challenge"),
-        (CommandKind::UpdateMemoryEntry, None, "invalid_challenge"),
+        (CommandKind::UpdateProjectAssistance, None, None),
+        (CommandKind::UpdateProjectInstruction, None, None),
+        (CommandKind::DeleteMemoryEntry, None, None),
+        (CommandKind::UpdateMemoryEntry, None, None),
         (
             CommandKind::RejectProposalOperations,
             None,
-            "invalid_challenge",
+            Some("invalid_challenge"),
         ),
-        (CommandKind::WithdrawProposal, None, "invalid_challenge"),
-        (CommandKind::PauseAgentRun, None, "invalid_challenge"),
-        (CommandKind::CancelAgentRun, None, "invalid_challenge"),
         (
-            CommandKind::CreateAgentRun,
-            Some("conversation_busy"),
-            "invalid_challenge",
+            CommandKind::WithdrawProposal,
+            None,
+            Some("invalid_challenge"),
         ),
-        (CommandKind::SteerAgentRun, None, "invalid_challenge"),
-        (CommandKind::AcceptProposal, None, "invalid_challenge"),
+        (CommandKind::PauseAgentRun, None, None),
+        (CommandKind::CancelAgentRun, None, None),
+        (CommandKind::CreateAgentRun, Some("conversation_busy"), None),
+        (CommandKind::SteerAgentRun, None, None),
+        (CommandKind::AcceptProposal, None, Some("invalid_challenge")),
         (
             CommandKind::RejectProposalOperations,
             None,
-            "invalid_challenge",
+            Some("invalid_challenge"),
         ),
-        (CommandKind::AcceptProposal, None, "invalid_challenge"),
+        (CommandKind::AcceptProposal, None, Some("invalid_challenge")),
         (
             CommandKind::UndoLatestAuthorAction,
             None,
-            "invalid_challenge",
+            Some("invalid_challenge"),
         ),
-        (CommandKind::ApplyAuthorEdit, None, "binding_conflict"),
+        (CommandKind::ApplyAuthorEdit, None, Some("binding_conflict")),
     ]
     .map(|(kind, contention_refusal, missing_admission)| {
         let contention = contention_refusal.map_or_else(

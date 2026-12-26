@@ -1,6 +1,8 @@
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{create_project_command, create_project_issue};
+use crate::storage_activation::packaged_identity;
+use crate::storage_ledger::write_proof;
 use std::path::PathBuf;
 use storyos_application::{CreateProjectCommand, create_project};
 use tokio_postgres::NoTls;
@@ -143,6 +145,8 @@ pub(crate) async fn open_isolated_proof(
         )
         .await
         .unwrap();
+    // The store examines the proof in the first group of each command.
+    write_proof(&admin, &packaged_identity()).await.unwrap();
     (
         IsolatedProofDatabase {
             cluster_admin_url,

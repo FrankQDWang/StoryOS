@@ -6,16 +6,16 @@ Each command asked the Server for a Command Challenge first, a value that only i
 
 1. **Three checks stay against a request of another site**, on each route that changes state: the exact Origin (no Origin, another one, `null`, or two of them get `403`), the `HttpOnly` and `SameSite=Strict` cookie, and the JSON content type (`415`). The Smoke Check table sends these requests to each route of the Route Catalog that is no `GET`, so a new route enters the test with its row.
 2. **The row of the key decides.** A command claims its idempotency key in the first group of its one Serializable transaction, after the lock of its Project. A repeat gives the stored answer. One key has one command digest, and another digest gets `409 idempotency_binding_conflict`.
-3. **The lock of the Project comes before the claim.** The insert of a key takes a key share of the Project, and two commands that both hold one cannot both lock the row.
+3. **The lock of the Project comes before the claim.** The insert of a key takes a key share of the Project, and two commands that both hold one cannot both lock the row. A save claims its key first, because it never locks that row.
 4. **The claim runs one more time** after a contention, because its snapshot comes before its locks. So a repeat that waited for the first request gives the answer of that request, and not the contention refusal of the command.
 5. **A refusal of an Acceptance before its Admission writes no row.** It bound a Challenge. The table stays, and the page and the archive still show its rows.
-6. **The Server ignores the header, and both Challenge routes answer with a constant value** and no database, for a page that is open during the upgrade. A later change removes the header, the routes, and the tables.
+6. **The Server ignores the header, and both Challenge routes answer with a constant value** and no database, for a page that is open during the upgrade. The value, 64 zeros, is no secret and no check. A later change removes the header, the routes, and the tables.
 
 ## What a command loses
 
 - **One layer against a forged request.** The checks of rule 1 are the only ones.
 - **The rate limit of ADR 0038**, with no replacement. StoryOS has one author for each instance.
-- **The end after 5 minutes.** A request that arrives late applies when its expected Revision, tree revision, or Author Undo Frontier is still the current one.
+- **The end after 5 minutes.** A request that arrives late applies when its key has no effect and its expected Revision, tree revision, or Author Undo Frontier is still the current one. A message has no such field, so its Run can start later than the press. This Limit is accepted, with no time check.
 - **The Client Session of the key.** Any Client Session of the User repeats a command.
 - **The reload of a refused Acceptance.** The page shows the refusal of its own request only.
 

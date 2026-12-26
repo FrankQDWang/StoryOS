@@ -94,7 +94,8 @@ pub(super) async fn use_key<F: FirstUse>(
 
 /// Begins the transaction of one command, locks its Project, and claims its key, in one group. The
 /// lock of the Project comes first: the insert of a key takes a key share of the Project, and two
-/// commands that both hold one cannot both lock the row.
+/// commands that both hold one cannot both lock the row. A save claims its key first, because it
+/// never locks the row, so its key share stops this lock only until the save ends.
 async fn claim(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,

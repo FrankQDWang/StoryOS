@@ -58,7 +58,7 @@ async fn delete_run(admin: &Client, project: &str, run_id: &str) {
     }
 }
 
-fn named_store(database_url: &str, application_name: &str) -> PostgresProjectReader {
+pub(crate) fn named_store(database_url: &str, application_name: &str) -> PostgresProjectReader {
     let separator = if database_url.contains('?') { '&' } else { '?' };
     PostgresProjectReader::new(format!(
         "{database_url}{separator}application_name={application_name}"
@@ -67,7 +67,7 @@ fn named_store(database_url: &str, application_name: &str) -> PostgresProjectRea
 
 /// Waits until the backend of `application_name` waits for a row lock of `holder` only on a row of
 /// `relation`, and returns the backend process ID. A serializable predicate lock does not count.
-async fn wait_for_row_lock_of(
+pub(crate) async fn wait_for_row_lock_of(
     monitor: &Client,
     application_name: &str,
     holder: i32,
