@@ -30,3 +30,4 @@ The first kind is the rename of a Chapter. The other commands of the tree keep t
   - A landing can put its revision over a later read when another browser changed the tree. The next read corrects it.
   - `Escape` in the form of a rename does nothing while a move of the same row waits, and a blur then sends the typed name.
   - A throw in the function that an entry calls at its end stops the queue. No such function throws.
+  - A rename of the first Chapter of a Project that goes before the first tree read of the workspace gets a conflict and shows its sentence, because the landing of the create keeps the tree revision of before the create. A create that is a kind lands with the revision of its answer.
