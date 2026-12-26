@@ -5,7 +5,7 @@ import "../support/short-poll.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { focusManuscriptEnd, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, openWorkspace, refusedChallenge } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, asksToStay, openWorkspace, refusedSave } from "./chapter-arrival-harness.ts";
 import { ONE, open, useDecisionPage } from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
 
@@ -16,7 +16,7 @@ type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 type Server = Workspace["server"];
 const STOPS = {
   "the Server gives an answer that the page does not know": [AUTHOR_EDITS, (server: Server) => { server.editRefusal = "a_reason_of_a_later_release"; }],
-  "the Server refuses the Challenge": [CHALLENGE, (server: Server) => { server.challengeAnswer = refusedChallenge; }],
+  "the Server refuses the save before it looks at the text": [AUTHOR_EDITS, (server: Server) => { server.saveAnswer = refusedSave; }],
 } as const;
 const NAMES = Object.keys(STOPS) as (keyof typeof STOPS)[];
 
@@ -83,9 +83,9 @@ it.each(NAMES)("keeps each letter from before the stop when %s", async (name) =>
   await workspace.reload();
   await expect.poll(() => workspace.shown().body).not.toBe("");
   expect([later > 0 && later < 200, workspace.shown().body]).toEqual([true, body]);
-  if (name !== "the Server refuses the Challenge") return;
-  // When the Server gives the Challenge, the next load saves the letters.
-  workspace.server.challengeAnswer = undefined;
+  if (name !== "the Server refuses the save before it looks at the text") return;
+  // When the Server takes the save, the next load saves the letters.
+  workspace.server.saveAnswer = undefined;
   await workspace.reload();
   await expect.poll(() => [workspace.shown().body, workspace.saveState(), workspace.server.texts[CHAPTER]!.body]).toEqual([body, "saved", body]);
 });
@@ -150,11 +150,11 @@ it("does nothing with the read of its check after the page closed", async () => 
 
 it("keeps the later letters with the text that the Server cannot give back, and goes on after the choice of the author", async () => {
   const workspace = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, reconfirmEdits: true }); });
-  workspace.server.hold(CHALLENGE);
+  workspace.server.hold(AUTHOR_EDITS);
   focusManuscriptEnd(workspace.editor(), window);
   type("1");
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
-  workspace.server.release(CHALLENGE);
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  workspace.server.release(AUTHOR_EDITS);
   for (let later = 0; manuscriptIsEditable(workspace.editor()) && later < 200; later += 1) {
     type("abcdefghij"[later % 10]!);
     await nextTask();

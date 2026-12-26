@@ -143,9 +143,9 @@ export const ParagraphFirstLine = createContext<FirstLine>("indented");
 const blockForm = (block: ManuscriptParagraph) =>
   `${block.manuscript_block_id}:${block.block_kind ?? "paragraph"}:${block.first_line ?? ""}`;
 
+type CandidateEdit = NonNullable<ReturnType<typeof capturedCandidateEdit>["edit"]>;
 /** The text of a candidate before and after an edit, as the history has it. */
-const candidateTexts = ({ proposal, priorText, resultingBody }:
-  NonNullable<ReturnType<typeof capturedCandidateEdit>["edit"]>) => {
+const candidateTexts = ({ proposal, priorText, resultingBody }: CandidateEdit) => {
   const owner = `${proposal.proposalId}:${proposal.operationId}`;
   return { candidate: true, before: candidateText(owner, priorText), after: candidateText(owner, resultingBody) };
 };
@@ -197,6 +197,18 @@ export function ManuscriptEditor({
   onEditLimitRef.current = onEditLimit;
   const observedBlocksRef = useRef<ManuscriptParagraph[]>(blocks.map((block) => ({ ...block })));
   const capturedInputRef = useRef(0);
+  const candidateInputRef = useRef(0);
+  const captureCandidate = (sink: Pick<ArrivalSink, "capture"> | undefined, { proposal, priorText, from, to, text,
+    resultingBody }: CandidateEdit, origin: Parameters<ArrivalSink["capture"]>[1], mark: InputMark) => {
+    candidateInputRef.current += 1;
+    sink?.capture({
+      kind: "candidate_selection",
+      target: { proposal_id: proposal.proposalId, operation_id: proposal.operationId, revision_id: proposal.revisionId,
+        manuscript_block_id: proposal.blockId },
+      expectedProposalHeads: proposal.expectedHeads,
+      priorText, from, to, text, resultingBody,
+    }, origin, undefined, mark);
+  };
   const composingRef = useRef(false);
   const [cardShown, setCardShown] = useState(false);
   const focusedProposalRef = useRef<string | undefined>(undefined);
@@ -377,7 +389,7 @@ export function ManuscriptEditor({
       writingRef.current?.abandonUndo(mark);
       const candidate = capturedCandidateEditFromTransaction(transaction);
       if (candidate !== undefined) {
-        const { proposal, priorText, from, to, text, resultingBody } = candidate;
+        const { from, to, text } = candidate;
         const origin = originFromTransaction(transaction, { from, to, text });
         const composing = current.view.composing || composingRef.current;
         if (composing && candidateCompositionDirtyRef.current) return;
@@ -387,17 +399,7 @@ export function ManuscriptEditor({
           return;
         }
         record(candidateTexts(candidate), origin !== "paste" && origin !== "cut" && origin !== "drop" && text !== "\n");
-        writingRef.current?.capture({
-          kind: "candidate_selection",
-          target: {
-            proposal_id: proposal.proposalId,
-            operation_id: proposal.operationId,
-            revision_id: proposal.revisionId,
-            manuscript_block_id: proposal.blockId,
-          },
-          expectedProposalHeads: proposal.expectedHeads,
-          priorText, from, to, text, resultingBody,
-        }, origin, undefined, mark);
+        captureCandidate(writingRef.current, candidate, origin, mark);
         return;
       }
       if (current.view.composing || composingRef.current) {
@@ -658,6 +660,13 @@ export function ManuscriptEditor({
     return (proposal.focused ?? false) === focused && inputRefused === undefined ? proposal
       : { ...proposal, focused, ...(inputRefused === undefined ? {} : { inputRefused }) };
   });
+  const candidateInputAtRender = candidateInputRef.current;
+  // Author input in a candidate after this render is newer than these cards. The render for that input shows them again.
+  const showCards = (showsChange?: boolean) => {
+    if (editor !== null && candidateInputRef.current === candidateInputAtRender) {
+      projectBlockProposals(editor, cardsOf(proposals), showsChange);
+    }
+  };
   useEffect(() => {
     // A projection during IME composition replaces the composed text. The capture at its end renders again.
     if (editor === null || editor.view.composing || composingRef.current) return;
@@ -668,7 +677,7 @@ export function ManuscriptEditor({
       proposalJumpRef.current = { focus: focusProposal, shown: showsJump(focusProposal) };
     }
     const shown = jumpShown();
-    projectBlockProposals(editor, cardsOf(proposals), writing?.snapshot().undoing);
+    showCards(writing?.snapshot().undoing);
     if (!editable) { focusedProposalRef.current = undefined; return; }
     const caret = acceptedCaretRef.current;
     acceptedCaretRef.current = undefined;
@@ -817,7 +826,7 @@ export function ManuscriptEditor({
         || written?.projection.save_state === "saved" && written.projection.unsettled_intent_count === 0)))) {
       hydrateManuscriptBlocks(editor, blocks, rendered === undefined ? undefined : changedEnd(rendered, blocks),
         written?.undoing === true || written?.undone !== undefined);
-      projectBlockProposals(editor, cardsOf(proposals));
+      showCards();
     }
     textTakenRef.current = textGiven;
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)
@@ -923,23 +932,12 @@ export function ManuscriptEditor({
           return;
         }
         if (captured.edit !== undefined) {
-          const { proposal, priorText, from, to, text, resultingBody } = captured.edit;
+          const { proposal, from, to, text, resultingBody } = captured.edit;
           if (candidateEditLimit(proposal.expectedHeads.length, from, to, text, resultingBody) !== undefined) {
             refuseComposed(event.data);
             return;
           }
-          const mark = recordComposed(candidateTexts(captured.edit));
-          sink.capture({
-            kind: "candidate_selection",
-            target: {
-              proposal_id: proposal.proposalId,
-              operation_id: proposal.operationId,
-              revision_id: proposal.revisionId,
-              manuscript_block_id: proposal.blockId,
-            },
-            expectedProposalHeads: proposal.expectedHeads,
-            priorText, from, to, text, resultingBody,
-          }, "composition_confirmation", undefined, mark);
+          captureCandidate(sink, captured.edit, "composition_confirmation", recordComposed(candidateTexts(captured.edit)));
         }
         return;
       }

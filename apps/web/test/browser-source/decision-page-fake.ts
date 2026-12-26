@@ -16,8 +16,7 @@ import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson, withdrawalAn
 import { sha256 } from "./chapter-arrival-harness.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
-import { createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, withOpenProposalList }
-  from "./scenario.ts";
+import { createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, withOpenProposalList } from "./scenario.ts";
 
 // The fake Server of the page tests of the decisions (#2183, #2186, #2188): one Proposal that the decisions change, and
 // other Proposals that only the list and the reads give.
@@ -166,7 +165,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   // A list or a read of the Proposal that answers 503 project_store_unavailable.
   const failing = { list: false, read: false };
   const editorSession = createBrowserScenario().session;
-  const challenges = new Map<string, { nonce: string; route: Route | "author-edits"; digest: string }>();
+  const challenges = new Map<string, { nonce: string; route: Route; digest: string }>();
   const unexpected: string[] = [];
   const events: string[] = [];
   const commands: { route: string; key: string; nonce: string; correlation: string }[] = [];
@@ -335,9 +334,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       if (!sendsJson(request)) return refuse(request, "content type");
       const body = await request.json() as { method?: string; route_template?: string; command_schema?: string;
         canonical_command_digest?: { value_hex_lowercase?: string }; idempotency_key?: string };
-      const route = body.route_template === AUTHOR_EDIT.routeTemplate && body.command_schema === AUTHOR_EDIT.requestSchema
-        ? "author-edits" as const : (Object.keys(COMMANDS) as Route[]).find((name) =>
-          COMMANDS[name].template === body.route_template && COMMANDS[name].schema === body.command_schema);
+      const route = (Object.keys(COMMANDS) as Route[]).find((name) =>
+        COMMANDS[name].template === body.route_template && COMMANDS[name].schema === body.command_schema);
       const key = body.idempotency_key ?? "";
       const digest = body.canonical_command_digest?.value_hex_lowercase ?? "";
       if (route === undefined || body.method !== "POST" || !UUID_V7.test(key) || !/^[0-9a-f]{64}$/.test(digest)) {
@@ -354,10 +352,10 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       }
       if (plan === "revoked") return rejectRevoked();
       if (plan !== "ok") return rateLimited(plan);
-      if (route !== "author-edits" && options.holdDecisions === true) {
+      if (options.holdDecisions === true) {
         await new Promise<void>((resolve) => { holds.decisions.push(resolve); });
       }
-      if (route !== "author-edits") state.challenges += 1;
+      state.challenges += 1;
       const nonce = challenges.get(key)?.nonce ?? (challenges.size + 1).toString(16).padStart(64, "0");
       challenges.set(key, { nonce, route, digest });
       return jsonResponse({ nonce, expires_at: "2026-12-09T08:05:00.000Z",
@@ -365,13 +363,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     }
     if (method === "POST" && url.pathname === `${project}/manuscript/author-edits`) {
       const key = request.headers.get("idempotency-key") ?? "";
-      const challenge = challenges.get(key);
-      const body = await request.clone().text();
-      if (challenge?.route !== "author-edits"
-        || challenge.nonce !== (request.headers.get("x-storyos-anti-forgery") ?? "") || !sendsJson(request)
-        || challenge.digest !== (await digestApplyAuthorEdit(JSON.parse(body) as ApplyAuthorEditRequest))
-          .value_hex_lowercase) {
-        return refuse(request, "not the Challenge of its key");
+      if (!UUID_V7.test(key) || request.headers.has("x-storyos-anti-forgery") || !sendsJson(request)) {
+        return refuse(request, "a save has its key and no Challenge");
       }
       return authorEdit(request, key);
     }

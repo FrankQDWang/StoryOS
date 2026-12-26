@@ -285,7 +285,8 @@ async function openProjectWorkspace(
         || !Array.isArray(treeView?.volumes)) throw new Error("Manuscript tree Scope mismatch");
       const tree = treeValue as GetManuscriptTreeResponse;
       // A failure keeps the Journal for the next open.
-      await keepTextsWithNoChapter({ project, profile, indexedDBImpl, cryptoImpl, tree, editor, shown }).catch(() => {});
+      await keepTextsWithNoChapter({ baseUrl, fetchImpl, project, profile, indexedDBImpl, cryptoImpl, tree, editor,
+        shown }).catch(() => {});
       return { kind: "empty-project-ready", profile, project, revision, tree };
     }
     // Only the first open of a page takes over a closed tab (ADR 0122). A reopen is of a page that has its editor.

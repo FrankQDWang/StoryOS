@@ -95,18 +95,17 @@ it("saves sustained Chinese composition, idle pauses, and Block boundaries witho
   const challenges = requests.filter((entry) => entry.name.endsWith("/anti-forgery-challenges"));
   const authorEdits = requests.filter((entry) => entry.name.endsWith("/manuscript/author-edits"));
   console.info(JSON.stringify({ issue: 880, elapsedSeconds, challengeRequests: challenges.length,
-    authorEditRequests: authorEdits.length,
-    challengeStatuses: [...new Set(challenges.map((entry) => entry.responseStatus))] }));
+    authorEditRequests: authorEdits.length }));
   const chapter = await getChapter({ baseUrl: childWindow.location.origin, projectId, chapterId,
     fetchImpl: childWindow.fetch.bind(childWindow) });
 
   expect({
     authorEditRequests: authorEdits.length,
-    challengeStatuses: [...new Set(challenges.map((entry) => entry.responseStatus))],
+    challengeRequests: challenges.length,
     text: chapter.chapter.current_revision.blocks.map((block) => block.text),
   }).toEqual({
     authorEditRequests: ROUNDS * (PHRASES.length + 4),
-    challengeStatuses: [200],
+    challengeRequests: 0,
     text: ["我们写作。".repeat(ROUNDS)],
   });
 });

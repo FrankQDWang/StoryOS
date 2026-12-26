@@ -139,7 +139,8 @@ export type SubmissionSettlement =
       authoritative_commit_id: string;
       author_action_sequence: string;
       project_activity_position: string;
-      installed_base_snapshot: EditorBaseSnapshot;
+      /** Not there when the base of the Session had left the Chapter before the page read the result (ADR 0160). */
+      installed_base_snapshot?: EditorBaseSnapshot;
     })
   | (Record<string, unknown> & {
       kind: "zero_authority_receipt_settled";
@@ -281,16 +282,10 @@ export interface TransportCapsule extends Record<string, unknown> {
   canonical_command_digest: DigestValue;
   digest_profile: string;
   exact_client_controlled_headers: Record<string, string>;
-  challenge_expires_at: string;
+  /** Only a decision has it, and a save that a page sent with a Challenge request (ADR 0160). */
+  challenge_expires_at?: string;
   committed_before_send_at: string;
   disposition: { kind: "available" };
-}
-
-export interface AvailableCommandProof {
-  nonce: string;
-  expiresAt: string;
-  idempotencyKey: string;
-  capsule: TransportCapsule;
 }
 
 /** The text that a page shows of its Chapter at a reopen. */
@@ -307,7 +302,7 @@ export interface OutcomeQueryAttempt extends Record<string, unknown> {
   journal_submission_group_id: string;
   exact_transport_retry_capsule_id: string;
   request_identity: {
-    method: "GET";
+    method: "GET" | "POST";
     route_template: string;
     request_schema: string;
     idempotency_key: string;

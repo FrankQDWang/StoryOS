@@ -36,12 +36,12 @@ import {
   jsonResponse,
   requestHeaders,
   requestResult,
-  requireDigestValue,
   requireEditorReady,
   requireRecord,
   requireRequestBody,
   requireString,
   trackDatabase,
+  saveDigest,
 } from "./scenario.ts";
 import { transactionResult } from "../../src/indexed-db-request.ts";
 
@@ -90,10 +90,6 @@ it("recovers ApplyAuthorEdit from a persisted capsule after reload, with a secon
     counts.paths.push(path);
     expect(path).not.toMatch(/draft/i);
     if (path.endsWith("/anti-forgery-challenges")) {
-      const request = requireRequestBody(init);
-      if (request.command_schema === "storyos.command.apply-author-edit.request.v2") {
-        commandDigest = requireDigestValue(request.canonical_command_digest, "command digest");
-      }
       return jsonResponse({
         nonce: NONCE,
         expires_at: EXPIRES,
@@ -103,6 +99,7 @@ it("recovers ApplyAuthorEdit from a persisted capsule after reload, with a secon
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) return jsonResponse(canonicalSession);
     if (path.endsWith("/manuscript/author-edits")) {
+      commandDigest = await saveDigest(init);
       lastEdit = requireRequestBody(init);
       lastIdempotencyKey = requestHeaders(init).get("idempotency-key") ?? undefined;
       counts.authorEdits += 1;
@@ -112,7 +109,7 @@ it("recovers ApplyAuthorEdit from a persisted capsule after reload, with a secon
       counts.outcomes += 1;
       expect(init?.method).toBe("GET");
       expect(init?.body).toBeUndefined();
-      expect(requestHeaders(init).get("x-storyos-anti-forgery")).toBe(NONCE);
+      expect(requestHeaders(init).has("x-storyos-anti-forgery")).toBe(false);
       if (outcomeMode === "unavailable") throw new Error("simulated query unavailable");
       let response: GetApplyAuthorEditOutcomeResponse;
       if (outcomeMode === "rejected") {

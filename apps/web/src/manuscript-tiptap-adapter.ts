@@ -780,8 +780,10 @@ function endOfBlockAbove(view: EditorView, clientY: number): number | undefined 
 function dispatchPlainTextReplacement(
   view: EditorView,
   origin: "paste" | "cut" | "drop",
-  text: string,
+  data: string,
 ): void {
+  // The Server refuses a save with U+0000, so the character does not come into the manuscript.
+  const text = data.replaceAll("\0", "");
   const previous = readManuscriptParagraphs(view.state.doc);
   if (previous === undefined) return;
   narrowToFirstOwner(view);

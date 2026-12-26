@@ -16,7 +16,8 @@ type AppliedSettlement = Extract<
   SubmissionSettlement,
   { kind: "applied_receipt_settled" }
 >;
-type AppliedSubmissionGroup = JournalSubmissionGroup & { settlement: AppliedSettlement };
+type AppliedSubmissionGroup = JournalSubmissionGroup
+  & { settlement: AppliedSettlement & Required<Pick<AppliedSettlement, "installed_base_snapshot">> };
 
 function fencesKey(partitionId: string) {
   return `collection_fences:${partitionId}`;

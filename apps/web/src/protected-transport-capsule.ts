@@ -1,7 +1,6 @@
 import { RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { JOURNAL_DATABASE_VERSION } from "./local-edit-journal.ts";
 import type {
-  AvailableCommandProof,
   EditorWorkspace,
   JournalSubmissionGroup,
   OutcomeQueryAttempt,
@@ -13,12 +12,15 @@ import { requestResult, transactionResult } from "./indexed-db-request.ts";
 const CAPSULE_STORE = "transport_capsules";
 const ATTEMPT_STORE = "transport_attempts";
 const QUERY_ATTEMPT_STORE = "outcome_query_attempts";
+/** The stores of the evidence that a save went out. */
+export const SEND_STORES: readonly string[] = [CAPSULE_STORE, ATTEMPT_STORE];
 
-function availableProof(
+/** The nonce of a save that an earlier page sent is not read: each save now goes with no Challenge (ADR 0160). */
+function availableCapsule(
   value: unknown,
   workspace: EditorWorkspace,
   group: JournalSubmissionGroup,
-): AvailableCommandProof | null {
+): TransportCapsule | null {
   const capsule = value as TransportCapsule | undefined;
   const headers = capsule?.exact_client_controlled_headers;
   if (capsule?.disposition?.kind !== "available"
@@ -36,34 +38,26 @@ function availableProof(
       !== JSON.stringify(group.frozen_request_digest)
     || capsule.digest_profile !== group.digest_profile
     || headers?.["Idempotency-Key"] !== group.idempotency_key
-    || typeof headers?.["X-StoryOS-Anti-Forgery"] !== "string"
-    || headers["X-StoryOS-Anti-Forgery"].length === 0
-    || headers?.["Content-Type"] !== "application/json"
-    || typeof capsule.challenge_expires_at !== "string") {
+    || headers?.["Content-Type"] !== "application/json") {
     return null;
   }
-  return {
-    nonce: headers["X-StoryOS-Anti-Forgery"],
-    expiresAt: capsule.challenge_expires_at,
-    idempotencyKey: headers["Idempotency-Key"],
-    capsule,
-  };
+  return capsule;
 }
 
-export async function readAvailableCommandProof(
+/** The capsule of `group`, which tells that its save went out. */
+export async function readSendCapsule(
   workspace: EditorWorkspace,
   group: JournalSubmissionGroup,
-): Promise<AvailableCommandProof | null> {
+): Promise<TransportCapsule | null> {
   if (!workspace.database.objectStoreNames.contains(CAPSULE_STORE)) return null;
   const transaction = workspace.database.transaction(CAPSULE_STORE, "readonly");
   const capsules = await requestResult(
     transaction.objectStore(CAPSULE_STORE).index("group")
       .getAll(group.journal_submission_group_id),
   ) as unknown[];
-  const proofs = capsules.map((capsule) => availableProof(capsule, workspace, group))
-    .filter((proof) => proof !== null);
-  if (proofs.length !== 1) return null;
-  return proofs[0]!;
+  const available = capsules.map((capsule) => availableCapsule(capsule, workspace, group))
+    .filter((capsule) => capsule !== null);
+  return available.length === 1 ? available[0]! : null;
 }
 
 /**
@@ -73,22 +67,20 @@ export async function readAvailableCommandProof(
  */
 export async function groupNeverSent(workspace: EditorWorkspace, group: JournalSubmissionGroup): Promise<boolean> {
   if (group.settlement.kind !== "unsettled" || group.reconciliation !== undefined) return false;
-  const transaction = workspace.database.transaction([CAPSULE_STORE, ATTEMPT_STORE], "readonly");
-  const counts = await Promise.all([CAPSULE_STORE, ATTEMPT_STORE].map((store) =>
+  return !await wentOut(workspace.database.transaction([...SEND_STORES], "readonly"), group);
+}
+
+/** Tells if the Journal has evidence of a send of `group`. `transaction` has the `SEND_STORES`. */
+export async function wentOut(transaction: IDBTransaction, group: JournalSubmissionGroup): Promise<boolean> {
+  const counts = await Promise.all(SEND_STORES.map((store) =>
     requestResult(transaction.objectStore(store).index("group").count(group.journal_submission_group_id))));
-  return counts.every((count) => count === 0);
+  return counts.some((count) => count > 0);
 }
 
 export async function commitProtectedTransportSend(
   workspace: EditorWorkspace,
   group: JournalSubmissionGroup,
-  challenge: unknown,
 ) {
-  const challengeValue = challenge as { nonce?: unknown; expires_at?: unknown } | undefined;
-  if (typeof challengeValue?.nonce !== "string"
-    || typeof challengeValue.expires_at !== "string") {
-    throw new Error("Author Edit acknowledgement does not converge");
-  }
   const committedAt = new Date();
   const startedAt = new Date(committedAt.getTime() + 1);
   const capsule: TransportCapsule = {
@@ -109,10 +101,8 @@ export async function commitProtectedTransportSend(
     digest_profile: group.digest_profile,
     exact_client_controlled_headers: {
       "Idempotency-Key": group.idempotency_key,
-      "X-StoryOS-Anti-Forgery": challengeValue.nonce,
       "Content-Type": "application/json",
     },
-    challenge_expires_at: challengeValue.expires_at,
     committed_before_send_at: committedAt.toISOString(),
     disposition: { kind: "available" },
   };
@@ -161,13 +151,30 @@ export async function commitProtectedTransportSend(
 }
 
 /**
- * Records one more send of the stored request of `group`, and gives its proof. It gives `undefined`, and nothing goes to
- * the Server, when the Journal has no proof, or when another reader recorded an Admission or a result after `group`.
+ * Takes the evidence of the first send of `group` back, after an answer that tells that this one copy changed nothing.
+ * The group is then a group that never went to the Server. After a second send it changes nothing.
+ */
+export async function takeBackFirstSend(workspace: EditorWorkspace, group: JournalSubmissionGroup): Promise<void> {
+  const transaction = workspace.database.transaction(["submission_groups", ...SEND_STORES], "readwrite");
+  const [durable, ...keys] = await Promise.all([
+    requestResult(transaction.objectStore("submission_groups").get(group.journal_submission_group_id)),
+    ...SEND_STORES.map((store) => requestResult(transaction.objectStore(store).index("group")
+      .getAllKeys(group.journal_submission_group_id)))]) as [JournalSubmissionGroup | undefined, ...IDBValidKey[][]];
+  if (durable?.settlement.kind === "unsettled" && durable.reconciliation === undefined
+    && keys.every((found) => found.length === 1)) {
+    for (const [index, store] of SEND_STORES.entries()) transaction.objectStore(store).delete(keys[index]![0]!);
+  }
+  await transactionResult(transaction);
+}
+
+/**
+ * Records one more send of the stored request of `group`. It gives `undefined`, and nothing goes to the Server, when the
+ * Journal has no capsule, or when another reader recorded an Admission or a result after `group`.
  */
 export async function beginExactRetry(workspace: EditorWorkspace, group: JournalSubmissionGroup)
-  : Promise<{ proof: AvailableCommandProof; attemptId: string } | undefined> {
-  const proof = await readAvailableCommandProof(workspace, group);
-  if (proof === null) return undefined;
+  : Promise<string | undefined> {
+  const capsule = await readSendCapsule(workspace, group);
+  if (capsule === null) return undefined;
   const transaction = workspace.database.transaction(["submission_groups", ATTEMPT_STORE], "readwrite");
   const attempts = transaction.objectStore(ATTEMPT_STORE);
   const [stored, rows] = await Promise.all([
@@ -175,8 +182,8 @@ export async function beginExactRetry(workspace: EditorWorkspace, group: Journal
     requestResult(attempts.index("group").getAll(group.journal_submission_group_id)),
   ]);
   const durable = stored as JournalSubmissionGroup | undefined;
-  if (durable?.settlement.kind !== "unsettled"
-    || durable.reconciliation?.strongest.kind !== "challenge_issued") return undefined;
+  if (durable?.settlement.kind !== "unsettled" || durable.reconciliation === undefined
+    || durable.reconciliation.strongest.kind === "admission_committed") return undefined;
   const earlier = (rows as { transport_attempt_id: string; attempt_ordinal: number; outcome: { kind: string } }[])
     .sort((left, right) => left.attempt_ordinal - right.attempt_ordinal);
   const last = earlier.at(-1);
@@ -190,27 +197,28 @@ export async function beginExactRetry(workspace: EditorWorkspace, group: Journal
     journal_submission_group_id: group.journal_submission_group_id,
     attempt_ordinal: earlier.length + 1,
     attempt_kind: { kind: "exact_retry", replay_of_transport_attempt_id: earlier[0]?.transport_attempt_id },
-    exact_transport_retry_capsule_id: proof.capsule.exact_transport_retry_capsule_id,
+    exact_transport_retry_capsule_id: capsule.exact_transport_retry_capsule_id,
     started_at: new Date().toISOString(),
     outcome: { kind: "in_flight" },
   });
   await transactionResult(transaction);
-  return { proof, attemptId };
+  return attemptId;
 }
 
 export async function beginOutcomeQueryAttempt(
   workspace: EditorWorkspace,
   group: JournalSubmissionGroup,
   capsule: TransportCapsule,
+  operation: "getApplyAuthorEditOutcome" | "closeAuthorEditKey",
 ) {
   const attempt: OutcomeQueryAttempt = {
     outcome_query_attempt_id: uuidV7(workspace.cryptoImpl),
     journal_submission_group_id: group.journal_submission_group_id,
     exact_transport_retry_capsule_id: capsule.exact_transport_retry_capsule_id,
     request_identity: {
-      method: RELEASE_1_OPERATIONS.getApplyAuthorEditOutcome.method,
-      route_template: RELEASE_1_OPERATIONS.getApplyAuthorEditOutcome.routeTemplate,
-      request_schema: RELEASE_1_OPERATIONS.getApplyAuthorEditOutcome.requestSchema,
+      method: RELEASE_1_OPERATIONS[operation].method,
+      route_template: RELEASE_1_OPERATIONS[operation].routeTemplate,
+      request_schema: RELEASE_1_OPERATIONS[operation].requestSchema,
       idempotency_key: group.idempotency_key,
     },
     started_at: new Date().toISOString(),

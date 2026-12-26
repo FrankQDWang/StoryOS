@@ -85,7 +85,6 @@ function fakeServer(allowed: readonly string[],
   const requests: string[] = [];
   const refused = new Set<string>();
   const nonces: (string | null)[] = [];
-  const challenges: Record<string, unknown>[] = [];
   const edits: { body: Record<string, unknown>; key: string | null }[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
@@ -118,7 +117,6 @@ function fakeServer(allowed: readonly string[],
       return jsonResponse({ ...read as object, schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (name === CHALLENGE) {
-      challenges.push(requireRequestBody(init));
       return jsonResponse({ nonce: "b".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
         limit_profile_revision: scenario.profile.limit_profile_revision });
     }
@@ -132,7 +130,7 @@ function fakeServer(allowed: readonly string[],
       correlation_id: "018f0000-0000-7001-8000-000000000082", project_scope: scenario.project.project_scope,
       outcome: { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" } }) : new Promise<Response>(() => {});
   };
-  return { fetchImpl, requests, refused, challenges, edits, nonces };
+  return { fetchImpl, requests, refused, edits, nonces };
 }
 
 async function sha256(text: string): Promise<string> {
@@ -176,7 +174,7 @@ it("shows the unsent text of a version 5 Journal, and the next save sends its gr
   await restore(fixture);
   const unsent = rows(fixture, "submission_groups").find((group) =>
     (group.settlement as { kind: string }).kind === "unsettled")!;
-  const server = fakeServer([SESSION_READ, CHALLENGE, AUTHOR_EDIT]);
+  const server = fakeServer([SESSION_READ, AUTHOR_EDIT]);
 
   const state = await openStored(server);
   expect(state.openedProjection.body).toBe("Base!?");
@@ -190,9 +188,9 @@ it("shows the unsent text of a version 5 Journal, and the next save sends its gr
 
   const { body, key } = server.edits[0]!;
   const frozen = unsent.frozen_request_body as Record<string, unknown>;
-  expect({ requests: server.requests, challenge: server.challenges[0]!.command_schema, schema: body.command_schema,
+  expect({ requests: server.requests, schema: body.command_schema,
     writer: "writer_generation" in body, units: body.author_edit_units, newKey: key !== unsent.idempotency_key })
-    .toEqual({ requests: [SESSION_READ, CHALLENGE, AUTHOR_EDIT], challenge: V2, schema: V2, writer: false,
+    .toEqual({ requests: [SESSION_READ, AUTHOR_EDIT], schema: V2, writer: false,
       units: frozen.author_edit_units, newKey: true });
 });
 
@@ -201,7 +199,7 @@ it("keeps the text of the author that has the partition identifier", async () =>
   await restore(fixture);
   const [partition] = rows(fixture, "partitions");
   const [group] = rows(fixture, "submission_groups");
-  const server = fakeServer([SESSION_READ, CHALLENGE, AUTHOR_EDIT]);
+  const server = fakeServer([SESSION_READ, AUTHOR_EDIT]);
 
   const state = await openStored(server);
   expect(state.openedProjection.body).toBe(`Base${String(partition!.journal_partition_id)}`);
@@ -210,7 +208,7 @@ it("keeps the text of the author that has the partition identifier", async () =>
   await expect.poll(() => server.edits.length).toBe(1);
 
   expect({ requests: server.requests, units: server.edits[0]!.body.author_edit_units }).toEqual({
-    requests: [SESSION_READ, CHALLENGE, AUTHOR_EDIT],
+    requests: [SESSION_READ, AUTHOR_EDIT],
     units: (group!.frozen_request_body as Record<string, unknown>).author_edit_units });
 });
 
@@ -336,7 +334,7 @@ it("puts the text of the version 5 rows in one Author Edit when a second tab ope
       cryptoImpl: crypto });
     await expect.poll(() => server.edits.length).toBe(1);
     expect({ requests: server.requests, editor: server.edits[0]!.body.editor_session_id }).toEqual({
-      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE, CHALLENGE, SESSION_CREATE, CHALLENGE, AUTHOR_EDIT],
+      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE, CHALLENGE, SESSION_CREATE, AUTHOR_EDIT],
       editor: NEW_SESSION });
   });
 
@@ -518,7 +516,6 @@ it.each([["an unresolved outcome Query", sentFixture], ["a POST in flight", inFl
   const fixture = recorded as Fixture;
   await restore(fixture);
   const [sent] = rows(fixture, "submission_groups");
-  const [capsule] = rows(fixture, "transport_capsules");
   const server = fakeServer([SESSION_READ, `${OUTCOME}${String(sent!.idempotency_key)}`]);
 
   const state = await openStored(server);
@@ -527,10 +524,10 @@ it.each([["an unresolved outcome Query", sentFixture], ["a POST in flight", inFl
     cryptoImpl: crypto });
   await expect.poll(() => server.nonces.length).toBe(1);
 
-  // The outcome Query names the idempotency key and the nonce of the version 5 send.
+  // The outcome Query names the idempotency key of the version 5 send, and no nonce (ADR 0160).
   expect({ requests: server.requests, nonces: server.nonces }).toEqual({
     requests: [SESSION_READ, `${OUTCOME}${String(sent!.idempotency_key)}`],
-    nonces: [(capsule!.exact_client_controlled_headers as Record<string, string>)["X-StoryOS-Anti-Forgery"]] });
+    nonces: [null] });
 });
 
 /**

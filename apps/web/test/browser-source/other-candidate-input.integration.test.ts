@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, asksToStay, refusedChallenge } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, asksToStay, refusedSave } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, OTHER_PART, PROPOSAL_READ, THIRD_PART, TWO, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
@@ -15,7 +15,7 @@ const texts = () => parts().map((part) => part.textContent);
 /** Two parts of one Proposal, and one part of another Proposal. */
 async function open(fields: object = {}) {
   const workspace = await openPage({ ...TWO, bundle_policy: "none" }, (server) => {
-    Object.assign(server, { undoEdits: true, keepsOutcomes: true }, fields);
+    Object.assign(server, { undoEdits: true }, fields);
     suggestOther(server);
   });
   await saves(workspace, ["First new.", "Second new.", "Third new."]);
@@ -75,16 +75,16 @@ it.each([["another part", 1, OTHER_PART], ["another Proposal", 2, THIRD_PART]] a
 
 it("keeps the letters in the second part over a reload when the save of the first one stops the editor", async () => {
   const workspace = await open();
-  workspace.server.hold(CHALLENGE);
+  workspace.server.hold(AUTHOR_EDITS);
   await typeIn(0, "a");
-  await isHeld(workspace, CHALLENGE);
+  await isHeld(workspace, AUTHOR_EDITS);
   await typeIn(1, "bc");
-  workspace.server.challengeAnswer = refusedChallenge;
-  workspace.server.release(CHALLENGE);
+  workspace.server.saveAnswer = refusedSave;
+  workspace.server.release(AUTHOR_EDITS);
   await expect.poll(workspace.footer).toBe("需要处理");
   expect(texts()).toEqual(["First new.a", "Second new.bc", "Third new."]);
   await expect.poll(asksToStay).toBe(false);
-  workspace.server.challengeAnswer = undefined;
+  workspace.server.saveAnswer = undefined;
   await workspace.reload();
   await saves(workspace, ["First new.a", "Second new.bc", "Third new."]);
 });
@@ -149,12 +149,12 @@ const EARLIER: Record<string, readonly [(workspace: Workspace) => Promise<void>,
     await typeIn(1, "p");
     await isHeld(workspace);
     await typeIn(0, "a");
-    server.hold(CHALLENGE);
+    server.hold(AUTHOR_EDITS);
     server.release(AUTHOR_EDITS);
-    await isHeld(workspace, CHALLENGE);
+    await isHeld(workspace, AUTHOR_EDITS);
     await workspace.reload();
     server.holdAnswer(AUTHOR_EDITS);
-    server.release(CHALLENGE);
+    server.release(AUTHOR_EDITS);
     await isHeld(workspace);
   }, "First new.a", "Second new.p"],
 };

@@ -48,10 +48,10 @@ import {
   jsonResponse,
   requestHeaders,
   requestResult,
-  requireDigestValue,
   requireEditorReady,
   requireRequestBody,
   requireString,
+  saveDigest,
 } from "./scenario.ts";
 import { transactionResult } from "../../src/indexed-db-request.ts";
 
@@ -315,9 +315,9 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
     readonly request: Record<string, unknown>;
   }> = [];
   const challengeRequests: Record<string, unknown>[] = [];
-  let failAuthorEditChallenge = true;
+  let refuseAuthorEdit = true;
   let corruptAuthorEditAcknowledgement = true;
-  let authorEditDigest: DigestValue | undefined;
+  let authorEditDigest: DigestValue;
   let canonicalSession: GetEditorSessionResponse = {
     ...scenario.session,
     schema_id: "storyos.query.editor-session.response.v2",
@@ -344,15 +344,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     requestPaths.push(path);
     if (path.endsWith("/anti-forgery-challenges")) {
-      const request = requireRequestBody(init);
-      challengeRequests.push(request);
-      if (request.command_schema === "storyos.command.apply-author-edit.request.v2") {
-        authorEditDigest = requireDigestValue(request.canonical_command_digest, "command digest");
-        if (failAuthorEditChallenge) {
-          failAuthorEditChallenge = false;
-          throw new Error("simulated pre-send challenge failure");
-        }
-      }
+      challengeRequests.push(requireRequestBody(init));
       return jsonResponse({
         nonce: "a".repeat(64),
         expires_at: "2026-08-13T08:05:00.000Z",
@@ -364,8 +356,12 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
     if (path.endsWith("/manuscript/author-edits")) {
       const request = requireRequestBody(init);
       const idempotencyKey = requestHeaders(init).get("idempotency-key");
-      if (!idempotencyKey || !authorEditDigest) {
-        throw new Error("the admitted Author Edit identity is unavailable");
+      if (!idempotencyKey) throw new Error("the Author Edit has no key");
+      authorEditDigest = await saveDigest(init);
+      authorEditRequests.push({ idempotencyKey, request });
+      if (refuseAuthorEdit) {
+        refuseAuthorEdit = false;
+        return jsonResponse({ schema_id: "storyos.problem.v1", code: "invalid_request", message: "Refused." }, 400);
       }
       const zeroAuthorityResult = nextZeroAuthorityResult;
       const secondEdit = request.expected_authoritative_revision_id === FIRST_REVISION;
@@ -375,7 +371,6 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
         : "018f0000-0000-7001-8000-000000000035";
       const position = secondEdit ? "2" : "1";
       const body = secondEdit ? "Base!?+" : "Base!?";
-      authorEditRequests.push({ idempotencyKey, request });
       const responseDigest: DigestValue = corruptAuthorEditAcknowledgement
         ? { ...authorEditDigest, value_hex_lowercase: "0".repeat(64) }
         : authorEditDigest;
@@ -669,7 +664,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
       baseUrl: location.origin,
       fetchImpl,
       cryptoImpl: crypto,
-    })).rejects.toThrow(/simulated pre-send challenge failure/);
+    })).rejects.toMatchObject({ status: 400 });
     await expect(submitOnePendingAuthorEdit({
       workspace,
       baseUrl: location.origin,
@@ -687,7 +682,8 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
       unsettled_intent_count: 0,
       authoritative_revision_id: FIRST_REVISION,
     });
-    expect(authorEditRequests).toHaveLength(1);
+    expect(authorEditRequests).toHaveLength(2);
+    expect(authorEditRequests[0]).toEqual(authorEditRequests[1]);
     expect(authorEditRequests[0]?.request.author_edit_units).toEqual([
       replaceBlockUnit(4, 4, "!"),
       replaceBlockUnit(5, 5, "?"),
@@ -695,10 +691,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
     const editChallenges = challengeRequests.filter(
       (request) => request.command_schema === "storyos.command.apply-author-edit.request.v2",
     );
-    expect(editChallenges).toHaveLength(2);
-    expect(editChallenges[0]?.idempotency_key).toBe(editChallenges[1]?.idempotency_key);
-    expect(editChallenges[0]?.canonical_command_digest)
-      .toEqual(editChallenges[1]?.canonical_command_digest);
+    expect(editChallenges).toEqual([]);
     expect(workspace.session).toEqual(freshSession);
 
     projection = await appendAuthorEdit(workspace, {
@@ -983,7 +976,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
     ]);
     expect([...finalJournal.covered]).toEqual([1, 2, 3]);
 
-    const challengeCountBeforeCoverageFailures = challengeRequests.length;
+    const saveCountBeforeCoverageFailures = authorEditRequests.length;
     const originalGroups = structuredClone(finalJournal.groups);
     const coverageFailures: Array<(groups: JournalSubmissionGroup[]) => void> = [
       (groups) => { groups.shift(); },
@@ -1029,7 +1022,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
         fetchImpl,
         cryptoImpl: crypto,
       })).rejects.toThrow(/corrupt/);
-      expect(challengeRequests).toHaveLength(challengeCountBeforeCoverageFailures);
+      expect(authorEditRequests).toHaveLength(saveCountBeforeCoverageFailures);
       await replaceGroups(workspace, originalGroups);
     }
 
@@ -1063,7 +1056,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
           "018f0000-0000-7001-8000-000000000099";
       },
     ];
-    const challengeCountBeforeHistoricalFailures = challengeRequests.length;
+    const saveCountBeforeHistoricalFailures = authorEditRequests.length;
     for (const corrupt of historicalPolicyFailures) {
       const records = structuredClone(originalRecords);
       corrupt(records);
@@ -1074,7 +1067,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
         fetchImpl,
         cryptoImpl: crypto,
       })).rejects.toThrow(/corrupt/);
-      expect(challengeRequests).toHaveLength(challengeCountBeforeHistoricalFailures);
+      expect(authorEditRequests).toHaveLength(saveCountBeforeHistoricalFailures);
       await replaceRecords(workspace, originalRecords);
     }
 
@@ -1106,7 +1099,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
       undoGroupId: limitUndoGroupId,
       createdAt: "2026-08-15T09:00:00.240Z",
     })).rejects.toThrow(/requires prior group settlement/);
-    const challengeCountBeforeLimitFreeze = challengeRequests.length;
+    const saveCountBeforeLimitFreeze = authorEditRequests.length;
     // Count Journal validation separately from the frozen request and coverage hashes.
     let journalDigestCalls = 0;
     workspace.cryptoImpl = withDigest(crypto, (algorithm, data) => {
@@ -1119,7 +1112,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
     expect(limitGroup.covered_sequence_range).toEqual({ first: 1, last: 240 });
     expect(limitGroup.ordered_coverage).toHaveLength(240);
     expect(limitGroup.frozen_request_body.author_edit_units).toHaveLength(240);
-    expect(challengeRequests).toHaveLength(challengeCountBeforeLimitFreeze);
+    expect(authorEditRequests).toHaveLength(saveCountBeforeLimitFreeze);
     await deleteWorkspace(workspace);
 
     const zeroCases = [{
@@ -1159,7 +1152,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
         unsettled_intent_count: 1,
         authoritative_revision_id: baseBeforeZero.base_snapshot.authoritative_head_revision_id,
       });
-      const challengeCountBeforeZero = challengeRequests.length;
+      const saveCountBeforeZero = authorEditRequests.length;
       nextZeroAuthorityResult = zeroCase.result;
       expect(await submitOnePendingAuthorEdit({
         workspace,
@@ -1173,7 +1166,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
         authoritative_revision_id: baseBeforeZero.base_snapshot.authoritative_head_revision_id,
       });
       expect(workspace.session).toEqual(baseBeforeZero);
-      expect(challengeRequests).toHaveLength(challengeCountBeforeZero + 1);
+      expect(authorEditRequests).toHaveLength(saveCountBeforeZero + 1);
       const zeroJournal = await validateJournalSnapshot(
         workspace,
         await readJournalSnapshot(workspace),

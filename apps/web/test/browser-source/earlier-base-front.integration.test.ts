@@ -23,7 +23,7 @@ import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEdita
 import {
   CHAPTER, OWNER, PROJECT, REVISION, SESSION, closeTrackedDatabases, createAppliedAuthorEditResponse,
   createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestHeaders, requestResult,
-  requireRequestBody, trackDatabase,
+  rateLimitedAnswer, requireRequestBody, trackDatabase,
 } from "./scenario.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
@@ -85,8 +85,8 @@ type Outcome = "committed" | "rejected" | "still_unknown" | "unavailable";
  * A fake Server of one Project. The Chapter starts at the base Revision, and `writeInOtherTab` gives it a later
  * Revision of another tab. An Author Edit on an earlier Revision gets `stale_authoritative_head`. With `applies`, an
  * Author Edit on the current Revision of this tab (the base, or a Revision of `applies`) applies and gives the next
- * Revision of `applies`; else it gets no response, so the test sees that it went out. A Command Challenge waits for
- * `gates.challenge`, when the test gives it. With `readHeadAtRequest`, a
+ * Revision of `applies`; else it gets no response, so the test sees that it went out. With `limited`, an Author Edit gets
+ * HTTP 429, and the Server records nothing of it. With `readHeadAtRequest`, a
  * Chapter read gives the head at its request, before its gate. The first creation gives the Editor Session on the base, the second one a new Editor Session on the
  * current Revision. A Chapter read waits for `gates.chapter`, a Project read for `gates.project`, an Author Edit on
  * the base for `gates.edit`, and a creation after the first for `gates.creation`, when the test gives them.
@@ -108,12 +108,11 @@ function fakeServer(applies?: Revision | Revision[]) {
   // `unavailable` names the exact requests that the Server answers with 503, and `refused` those that it answers with
   // 404, one time for each entry.
   const hooks: { beforeSwitch: (() => void)[]; beforeProjectRead: (() => void)[]; readHeadAtRequest?: boolean;
-    conflict?: "ownership_changed" | "proposal_head_present"; refusal?: "target_mismatch"; lostResponse?: boolean; outcome?: Outcome; unavailable: string[];
+    conflict?: "ownership_changed" | "proposal_head_present"; refusal?: "target_mismatch"; lostResponse?: boolean; limited?: boolean; outcome?: Outcome; unavailable: string[];
     refused: string[] } = { beforeSwitch: [], beforeProjectRead: [], unavailable: [], refused: [] };
   // The response of the applied Author Edit that did not come back, for the outcome Query.
   let lost: unknown;
-  const gates: { chapter?: Promise<void>; project?: Promise<void>; edit?: Promise<void>; creation?: Promise<void>;
-    challenge?: Promise<void> } = {};
+  const gates: { chapter?: Promise<void>; project?: Promise<void>; edit?: Promise<void>; creation?: Promise<void> } = {};
   // The head of the Chapter and the base of the stored Editor Session, with their activity positions.
   // `storedChapter` is the Chapter of the base of the stored Editor Session on the Server.
   const world = { head: BASE, position: 0, stored: BASE, storedPosition: 0, current: CHAPTER,
@@ -207,7 +206,6 @@ function fakeServer(applies?: Revision | Revision[]) {
         chapter: { ...scenario.chapter.chapter, current_revision: head } });
     }
     if (route === CHALLENGE) {
-      await gates.challenge;
       return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
         limit_profile_revision: scenario.profile.limit_profile_revision });
     }
@@ -253,6 +251,7 @@ function fakeServer(applies?: Revision | Revision[]) {
           chapters: [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" },
             { chapter_id: CHAPTER_B, title: "Chapter B", order: "2" }] }] });
     }
+    if (route === AUTHOR_EDIT && hooks.limited === true) return rateLimitedAnswer();
     if (route === AUTHOR_EDIT) {
       const request = requireRequestBody(init);
       edits.push(request);
@@ -979,32 +978,32 @@ it("opens the Chapter that another tab set current at a load when the tab has no
 });
 
 /**
- * Types "无人" in Chapter A and starts its save. `held` holds the Command Challenge of the save, or else the save, and
- * the page closes. The request log stays, so each count covers each page.
+ * Types "无人" in Chapter A and starts its save. `held` gives the save HTTP 429, so its group never went to the Server, or
+ * else holds the save, and the page closes. The request log stays, so each count covers each page.
  */
-async function closeDuringSave(server: ReturnType<typeof fakeServer>, held: "challenge" | "edit", after?: string) {
-  const { timers, fire } = manualTimers();
+async function closeDuringSave(server: ReturnType<typeof fakeServer>, held: "limited" | "edit", after?: string) {
+  const { timers, fire, due } = manualTimers();
   await withView(server, async (root) => {
     await type(root, "无人");
     await expect.poll(() => unsettled(root)).toBe("1");
-    const challenges = count(server, CHALLENGE);
-    if (held === "challenge") server.gates.challenge = new Promise(() => {});
+    server.hooks.limited = held === "limited";
     fire();
-    await expect.poll(() => held === "challenge" ? count(server, CHALLENGE) : count(server, AUTHOR_EDIT))
-      .toBe(held === "challenge" ? challenges + 1 : 1);
+    await expect.poll(() => count(server, AUTHOR_EDIT)).toBe(1);
+    // The page has the answer when it sets the timer of the next send.
+    if (held === "limited") await expect.poll(() => due()).toBe(1);
     // Input after the send is a record that follows the group in the Journal.
     if (after !== undefined) {
       await type(root, after);
       await expect.poll(() => unsettled(root)).toBe("2");
     }
   }, timers);
-  delete server.gates.challenge;
+  delete server.hooks.limited;
   // The page closed, so the browser ended its lock of the Editor Session.
   releaseEditorSession(SESSION);
 }
 
 /** Runs `closeDuringSave`, and then another tab sets Chapter B current. */
-async function closeDuringSaveAndSetB(server: ReturnType<typeof fakeServer>, held: "challenge" | "edit") {
+async function closeDuringSaveAndSetB(server: ReturnType<typeof fakeServer>, held: "limited" | "edit") {
   await closeDuringSave(server, held);
   server.setCurrentInOtherTab(CHAPTER_B);
 }
@@ -1029,12 +1028,11 @@ async function withReload(server: ReturnType<typeof fakeServer>, timers: Challen
   }
 }
 
-// The real-Server journey `chapter_switch_load_challenge` proves the stored text after a new load.
 it("sets its Chapter current again at a load and sends the group that never went to the Server when the page closed "
-  + "before the Challenge answered", async () => {
+  + "in the wait of a rate limit", async () => {
   const server = fakeServer(revision(APPLIED_REVISION, "雨夜。", "渡口。无人"));
-  await closeDuringSaveAndSetB(server, "challenge");
-  expect(count(server, AUTHOR_EDIT)).toBe(0);
+  await closeDuringSaveAndSetB(server, "limited");
+  expect(server.edits.length).toBe(0);
 
   const { timers, fire } = manualTimers();
   await withView(server, async (root) => {
@@ -1044,14 +1042,14 @@ it("sets its Chapter current again at a load and sends the group that never went
     await expect.poll(() => root.querySelector("[data-save-state]")?.getAttribute("data-authoritative-revision-id"))
       .toBe(APPLIED_REVISION);
   }, timers, true);
-  expect({ edits: count(server, AUTHOR_EDIT), switches: server.switches, unexpected: server.unexpected }).toEqual({
+  expect({ edits: server.edits.length, switches: server.switches, unexpected: server.unexpected }).toEqual({
     edits: 1, switches: [{ chapter_id: CHAPTER, expected_current_chapter_id: CHAPTER_B, expected_target_revision_id: REVISION,
       editor_session_id: SESSION }], unexpected: [] });
 });
 
 it("puts the text of the group that never went to the Server on the later Revision of its Chapter at a load", async () => {
   const server = fakeServer();
-  await closeDuringSaveAndSetB(server, "challenge");
+  await closeDuringSaveAndSetB(server, "limited");
   server.writeInOtherTab();
 
   const { timers, fire } = manualTimers();
@@ -1060,9 +1058,9 @@ it("puts the text of the group that never went to the Server on the later Revisi
       save: "saving", failure: "", stored: NEW_SESSION });
     // The save of the text goes out one time, in the new Editor Session on the later Revision.
     fire();
-    await expect.poll(() => count(server, AUTHOR_EDIT)).toBe(1);
+    await expect.poll(() => server.edits.length).toBe(1);
   }, timers, true);
-  expect({ requests: count(server, AUTHOR_EDIT),
+  expect({ requests: server.edits.length,
     editors: server.edits.map((edit) => [edit.editor_session_id, edit.expected_authoritative_revision_id]),
     switches: server.switches.length, unexpected: server.unexpected }).toEqual({
     requests: 1, editors: [[NEW_SESSION, LATER_REVISION]], switches: 1, unexpected: [] });

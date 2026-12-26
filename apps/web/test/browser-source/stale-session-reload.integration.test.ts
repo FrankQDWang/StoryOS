@@ -322,8 +322,7 @@ it("keeps the stored Editor Session and its input on the base of the Session at 
   + "that went out with no result", async () => {
   const server = await prepare(undefined, false, async (workspace: EditorReadyState) => {
     await appendAuthorEdit(workspace, EDIT);
-    await commitProtectedTransportSend(workspace, await freezeOneIntentSubmission(workspace),
-      { nonce: "a".repeat(64), expires_at: "2026-08-15T09:00:00.000Z" });
+    await commitProtectedTransportSend(workspace, await freezeOneIntentSubmission(workspace));
   });
   const records = await journalRows("intents");
 
