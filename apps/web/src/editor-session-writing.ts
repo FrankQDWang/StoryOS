@@ -434,7 +434,7 @@ export function createEditorSessionWritingController({
       const { shown } = waiting;
       backs = shownBacks(shown);
       waiting.show(backs.length);
-      // A press that showed waits behind no command. When its change is not there any more, it ends with the ones after it.
+      // A press that showed waits behind no command. When its change is gone, it ends with the ones after it.
       const keeps = Math.max(backs.length, goesOn === undefined ? 0 : 1);
       if (shown > keeps) waiting.endHidden(undefined, keeps);
     }
