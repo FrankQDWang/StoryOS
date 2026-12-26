@@ -2,6 +2,8 @@
 //! with its Commit, Author Action, Activity record, session base, and canonical Snapshot
 //! (ADR 0076).
 
+use std::time::SystemTime;
+
 use crate::statement_cache::Client;
 use storyos_application::{
     AuthoritativeAppliedIds, ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
@@ -77,9 +79,29 @@ pub(crate) struct RevisionWrite<E> {
     /// The Editor Session whose base Snapshot moves to the new Revision.
     pub(crate) editor_session_id: String,
     pub(crate) session_base: RevisionBase,
+    /// The due time of the capture of the Chapter, when the command read its facts. With `None`,
+    /// the profile reads them.
+    pub(crate) capture_due_at: Option<SystemTime>,
     /// The response of the command has the Editor Session state after a base move (ADR 0106). The
     /// response of Author Undo has no state, so Undo reads no Editor Session.
     pub(crate) reports_session: bool,
+}
+
+impl RevisionSequences {
+    /// New identities, and the numbers `counters` that the command took.
+    pub(crate) fn new(counters: CommitCounters) -> Self {
+        Self {
+            author_action_sequence: counters.author_action_sequence,
+            authoritative_commit_sequence: counters.authoritative_commit_sequence,
+            project_activity_position: counters.project_activity_position,
+            ids: AuthoritativeAppliedIds {
+                revision_id: Uuid::now_v7().to_string(),
+                payload_id: Uuid::now_v7().to_string(),
+                authoritative_commit_id: Uuid::now_v7().to_string(),
+                project_activity_event_id: Uuid::now_v7().to_string(),
+            },
+        }
+    }
 }
 
 pub(crate) struct AuthoritativeRevision;
@@ -89,22 +111,9 @@ impl SingleRecordSet for AuthoritativeRevision {
         client: &Client,
         scope: &ProjectScope,
     ) -> Result<RevisionSequences, ProjectCommandError> {
-        let CommitCounters {
-            author_action_sequence,
-            authoritative_commit_sequence,
-            project_activity_position,
-        } = allocate_commit_counters(client, scope).await?;
-        Ok(RevisionSequences {
-            author_action_sequence,
-            authoritative_commit_sequence,
-            project_activity_position,
-            ids: AuthoritativeAppliedIds {
-                revision_id: Uuid::now_v7().to_string(),
-                payload_id: Uuid::now_v7().to_string(),
-                authoritative_commit_id: Uuid::now_v7().to_string(),
-                project_activity_event_id: Uuid::now_v7().to_string(),
-            },
-        })
+        allocate_commit_counters(client, scope)
+            .await
+            .map(RevisionSequences::new)
     }
 }
 

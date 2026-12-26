@@ -1,34 +1,116 @@
 //! The disposition of a save that names the Author Actions that it takes back (ADR 0150).
 
-use storyos_application::{ProjectCommandError, ProjectScope};
+use storyos_application::{ApplyAuthorEditCommand, AuthorEditProposalTarget, ProjectCommandError};
 use storyos_core::{ManuscriptBlock, OpenAuthorAction, author_edit_takes_back};
 
-use crate::author_edit_proposal::ProposalEditContext;
 use crate::command_sequence::{ActionDisposition, unavailable};
-use crate::manuscript_block::load_revision_blocks;
+use crate::manuscript_block::blocks_from_stored_payload;
 use crate::open_author_action::open_author_actions;
 use crate::statement_cache::Client;
 
-/// The disposition of a save of `chapter_id` that names `source_sequence` and gives the Blocks
-/// `blocks`. The transaction is Serializable, and it updates the counters of the Project after this
-/// read. So it fails when an action that this read does not have takes a sequence before the save.
-pub(super) async fn chapter_disposition(
-    client: &Client,
-    scope: &ProjectScope,
-    chapter_id: &str,
-    blocks: &[ManuscriptBlock],
+/// The open Author Actions of the Project from the one that a save names.
+pub(super) struct NamedActions {
     source_sequence: u64,
-) -> Result<ActionDisposition, ProjectCommandError> {
-    let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
-    let rows = client
+    /// The latest action comes first.
+    open: Vec<OpenAuthorAction>,
+    /// The text before the named action, or `None` when no action of the target has the sequence.
+    before: Option<TextBefore>,
+}
+
+enum TextBefore {
+    Chapter(Vec<ManuscriptBlock>),
+    Candidate(String),
+}
+
+impl NamedActions {
+    /// The disposition of a save that gives the Blocks `blocks` to its Chapter.
+    pub(super) fn of_chapter(&self, blocks: &[ManuscriptBlock]) -> ActionDisposition {
+        self.disposition(
+            matches!(&self.before, Some(TextBefore::Chapter(before)) if before == blocks),
+        )
+    }
+
+    /// The disposition of a save that gives `text` to its candidate (ADR 0154). The save changes only
+    /// the text of one Operation, so the rule compares that text, and not the Head of the Proposal.
+    pub(super) fn of_candidate(&self, text: &str) -> ActionDisposition {
+        self.disposition(
+            matches!(&self.before, Some(TextBefore::Candidate(before)) if before == text),
+        )
+    }
+
+    fn disposition(&self, restores_text: bool) -> ActionDisposition {
+        let source_sequence = self.source_sequence;
+        match author_edit_takes_back(source_sequence, &self.open, restores_text) {
+            true => ActionDisposition::Compensation { source_sequence },
+            false => ActionDisposition::Forward,
+        }
+    }
+}
+
+/// Reads the open actions of a save that names one. The transaction is Serializable, and it locks
+/// the counters of the Project after this read. So it fails when an action that this read does not
+/// have takes a sequence before the save.
+pub(super) async fn named_actions(
+    client: &Client,
+    command: &ApplyAuthorEditCommand,
+) -> Result<Option<NamedActions>, ProjectCommandError> {
+    let Some(source_sequence) = command.compensated_source_sequence else {
+        return Ok(None);
+    };
+    let floor = source_sequence.to_string();
+    let rows = match &command.proposal_target {
+        None => chapter_actions(client, command, &floor).await,
+        Some(target) => candidate_actions(client, command, target, &floor).await,
+    }
+    .map_err(unavailable)?;
+    let mut open = Vec::with_capacity(rows.len());
+    for row in &rows {
+        open.push(OpenAuthorAction {
+            sequence: row
+                .get::<_, String>(/*idx*/ 0)
+                .parse()
+                .map_err(unavailable)?,
+            edits_target: row.get(/*idx*/ 1),
+        });
+    }
+    let before = rows.last().and_then(|row| {
+        let text: String = row.get::<_, Option<_>>(/*idx*/ 2)?;
+        Some(match command.proposal_target {
+            None => {
+                let member_ids: Vec<String> = row.get(/*idx*/ 3);
+                TextBefore::Chapter(blocks_from_stored_payload(&text, &member_ids))
+            }
+            Some(_) => TextBefore::Candidate(text),
+        })
+    });
+    Ok(Some(NamedActions {
+        source_sequence,
+        open,
+        before,
+    }))
+}
+
+async fn chapter_actions(
+    client: &Client,
+    command: &ApplyAuthorEditCommand,
+    floor: &str,
+) -> Result<Vec<tokio_postgres::Row>, tokio_postgres::Error> {
+    client
         .query(
             concat!(
                 "SELECT open_action.author_action_sequence::text,
                         coalesce(receipt.command_kind = 'applyAuthorEdit'
                           AND receipt.result_kind = 'authoritative_applied'
                           AND commit.manuscript_object_id = $3::text::uuid, false),
-                        commit.prior_revision_id::text,
-                        convert_from(payload.canonical_bytes, 'UTF8')
+                        convert_from(payload.canonical_bytes, 'UTF8'),
+                        ARRAY(
+                          SELECT member.manuscript_block_id::text
+                            FROM storyos.manuscript_revision_members AS member
+                           WHERE (member.owner_user_id, member.project_id,
+                                  member.manuscript_object_id, member.revision_id) =
+                                 (prior.owner_user_id, prior.project_id,
+                                  prior.manuscript_object_id, prior.revision_id)
+                           ORDER BY member.block_order)
                    FROM (",
                 open_author_actions!(owner: "$1::text::uuid", project: "$2::text::uuid",
                     last: "18446744073709551615", floor: "$4::text"),
@@ -51,36 +133,23 @@ pub(super) async fn chapter_disposition(
                         (prior.owner_user_id, prior.project_id, prior.payload_id)
                ORDER BY open_action.author_action_sequence DESC"
             ),
-            &[&owner, &project, &chapter_id, &source_sequence.to_string()],
+            &[
+                &command.project_scope.owner_user_id.as_ref(),
+                &command.project_scope.project_id.as_ref(),
+                &command.chapter_id,
+                &floor,
+            ],
         )
         .await
-        .map_err(unavailable)?;
-    let before: Option<(String, String)> = rows
-        .last()
-        .and_then(|row| row.get::<_, Option<_>>(/*idx*/ 2).zip(row.get(/*idx*/ 3)));
-    let restores_text = match before {
-        Some((revision_id, payload)) => {
-            load_revision_blocks(client, owner, project, chapter_id, &revision_id, &payload)
-                .await
-                .map_err(unavailable)?
-                == blocks
-        }
-        None => false,
-    };
-    disposition(source_sequence, &rows, restores_text)
 }
 
-/// The disposition of a save of the candidate of `context` that names `source_sequence` and gives
-/// `text` (ADR 0154). The save changes only the text of one Operation, so the rule compares that
-/// text, and not the Head of the Proposal.
-pub(super) async fn candidate_disposition(
+async fn candidate_actions(
     client: &Client,
-    scope: &ProjectScope,
-    context: &ProposalEditContext,
-    text: &str,
-    source_sequence: u64,
-) -> Result<ActionDisposition, ProjectCommandError> {
-    let rows = client
+    command: &ApplyAuthorEditCommand,
+    target: &AuthorEditProposalTarget,
+    floor: &str,
+) -> Result<Vec<tokio_postgres::Row>, tokio_postgres::Error> {
+    client
         .query(
             concat!(
                 "SELECT open_action.author_action_sequence::text,
@@ -102,40 +171,12 @@ pub(super) async fn candidate_disposition(
                ORDER BY open_action.author_action_sequence DESC"
             ),
             &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &context.proposal_id,
-                &source_sequence.to_string(),
-                &context.operation_id,
+                &command.project_scope.owner_user_id.as_ref(),
+                &command.project_scope.project_id.as_ref(),
+                &target.proposal_id,
+                &floor,
+                &target.operation_id,
             ],
         )
         .await
-        .map_err(unavailable)?;
-    let before: Option<String> = rows.last().and_then(|row| row.get(/*idx*/ 2));
-    disposition(source_sequence, &rows, before.as_deref() == Some(text))
-}
-
-/// Each row has the sequence of an open action, and whether it edits the text of the save.
-fn disposition(
-    source_sequence: u64,
-    rows: &[tokio_postgres::Row],
-    restores_text: bool,
-) -> Result<ActionDisposition, ProjectCommandError> {
-    let mut open = Vec::with_capacity(rows.len());
-    for row in rows {
-        open.push(OpenAuthorAction {
-            sequence: row
-                .get::<_, String>(/*idx*/ 0)
-                .parse()
-                .map_err(unavailable)?,
-            edits_target: row.get(/*idx*/ 1),
-        });
-    }
-    Ok(
-        if author_edit_takes_back(source_sequence, &open, restores_text) {
-            ActionDisposition::Compensation { source_sequence }
-        } else {
-            ActionDisposition::Forward
-        },
-    )
 }

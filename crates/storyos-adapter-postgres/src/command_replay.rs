@@ -435,39 +435,49 @@ pub(crate) async fn read_command_replay(
     effect: &ReplayEffect,
     effect_key: EffectKey,
 ) -> Result<CommandReplay, ReplayFault> {
-    let (row, effect) = read_snapshot(store, &binding.project_scope, async |client| {
-        let owner_user_id = binding.project_scope.owner_user_id.as_ref();
-        let project_id = binding.project_scope.project_id.as_ref();
-        let row = client
-            .query_opt(
-                REPLAY_SQL,
-                &[
-                    &owner_user_id,
-                    &project_id,
-                    &receipt_id,
-                    &binding.command_kind,
-                    &binding.canonical_command_digest,
-                    &binding.idempotency_key,
-                    &canonical_command_bytes,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        let effect = match (effect, effect_key, &row) {
-            (ReplayEffect::NoQuery, _, _)
-            | (ReplayEffect::Query(_), EffectKey::Admission, None) => None,
-            (ReplayEffect::Query(sql), EffectKey::Receipt, _) => {
-                read_effect(client, sql, &binding.project_scope, receipt_id).await?
-            }
-            (ReplayEffect::Query(sql), EffectKey::Admission, Some(row)) => {
-                let admission_id = row.get::<_, String>(/*idx*/ 1);
-                read_effect(client, sql, &binding.project_scope, &admission_id).await?
-            }
-        };
-        Ok((row, effect))
+    read_snapshot(store, &binding.project_scope, async |client| {
+        let request = Some(canonical_command_bytes);
+        read_replay_on(client, binding, receipt_id, request, effect, effect_key).await
     })
-    .await?;
-    let row = row.ok_or(ReplayFault::BindingConflict)?;
+    .await
+}
+
+/// Reads the settled acknowledgement evidence of a Receipt in the transaction of `client`. With no
+/// `request`, the replay does not compare the stored request with one.
+pub(crate) async fn read_replay_on(
+    client: &crate::statement_cache::Client,
+    binding: &ProjectCommandChallengeBinding,
+    receipt_id: &str,
+    request: Option<&[u8]>,
+    effect: &ReplayEffect,
+    effect_key: EffectKey,
+) -> Result<CommandReplay, ReplayFault> {
+    let row = client
+        .query_opt(
+            REPLAY_SQL,
+            &[
+                &binding.project_scope.owner_user_id.as_ref(),
+                &binding.project_scope.project_id.as_ref(),
+                &receipt_id,
+                &binding.command_kind,
+                &binding.canonical_command_digest,
+                &binding.idempotency_key,
+                &request,
+            ],
+        )
+        .await
+        .map_err(unavailable)?
+        .ok_or(ReplayFault::BindingConflict)?;
+    let effect = match (effect, effect_key) {
+        (ReplayEffect::NoQuery, _) => None,
+        (ReplayEffect::Query(sql), EffectKey::Receipt) => {
+            read_effect(client, sql, &binding.project_scope, receipt_id).await?
+        }
+        (ReplayEffect::Query(sql), EffectKey::Admission) => {
+            let admission_id = row.get::<_, String>(/*idx*/ 1);
+            read_effect(client, sql, &binding.project_scope, &admission_id).await?
+        }
+    };
     let authority = match (
         row.get::<_, Option<String>>(9),
         row.get::<_, Option<String>>(10),
@@ -651,10 +661,10 @@ const REPLAY_SQL: &str = "SELECT receipt.command_id::text,
         idempotency.canonical_command_digest = receipt.command_digest,
         action.disposition,
         NULL, -- ADR 0073 removed this Draft column. The later indexes stay.
-        (admission.command_kind, admission.canonical_command_digest, admission.idempotency_key,
-         admission.command_payload) =
-        (receipt.command_kind, receipt.command_digest, receipt.idempotency_key,
-         convert_from($7::bytea, 'UTF8')::jsonb),
+        (admission.command_kind, admission.canonical_command_digest, admission.idempotency_key) =
+        (receipt.command_kind, receipt.command_digest, receipt.idempotency_key)
+          AND CASE WHEN $7::bytea IS NULL THEN true
+                   ELSE admission.command_payload = convert_from($7::bytea, 'UTF8')::jsonb END,
         revision.revision_id::text,
         revision.payload_id::text,
         convert_from(revision_payload.canonical_bytes, 'UTF8'),

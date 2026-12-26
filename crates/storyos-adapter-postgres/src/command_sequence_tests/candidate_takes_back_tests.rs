@@ -2,8 +2,9 @@
 
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditProposalTarget,
-    AuthorEditSettlement, AuthorEditSettlementEffect,
+    AuthorEditSettlement, AuthorEditSettlementEffect, ProjectCommandError,
 };
+use tokio_postgres::error::SqlState;
 use uuid::Uuid;
 
 use super::proposal_acceptance_undo_chain::{accept, derivable_proposal};
@@ -14,7 +15,12 @@ use crate::shared_tests::command_sequence_secondary_operation::{
     TwoOperationProposal, operation_candidates, proposal_head_revision, two_operation_proposal,
 };
 use crate::shared_tests::command_sequence_support::{run_without_foreign_keys, stores};
+use crate::shared_tests::failing_write::{
+    FAILED_WRITE, MOVES_THE_COUNTERS, sqlstate, with_failing_write, with_hidden_column,
+    with_skipped_update, with_trigger,
+};
 use crate::statement_cache::Client;
+use crate::statement_cache::waits::counted;
 
 /// The index of the first part of the group and of the second one.
 const FIRST: usize = 0;
@@ -486,6 +492,102 @@ async fn an_exact_retry_of_the_undo_in_a_candidate_gives_the_first_answer() {
     assert_eq!(store.apply_author_edit(&again).await.unwrap(), settled);
     assert_eq!(
         author.page.action(saved(&settled)).await,
+        compensation(letter)
+    );
+}
+
+/// The membership and the reservation of the Block, and the pending Operation, go in a second group
+/// of reads, so a save of a candidate has one more round trip than a save of the Chapter (ADR 0163).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_of_a_candidate_takes_four_round_trips_on_a_warm_connection() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut author = CandidatePage::open(&store, &admin, 0xfc70).await;
+    let mut waits = [0; 2];
+    // The first pass prepares each statement on the connection.
+    for _ in 0..2 {
+        let letter = author.command(FIRST, (0, 0, "a"), None).await;
+        let (settled, letter_waits) = counted(store.apply_author_edit(&letter)).await;
+        let named = saved(&settled.unwrap());
+        let back = author.command(FIRST, (0, 1, ""), Some(named)).await;
+        let (settled, back_waits) = counted(store.apply_author_edit(&back)).await;
+        let back = saved(&settled.unwrap());
+        assert_eq!(author.page.action(back).await, compensation(named));
+        waits = [letter_waits, back_waits];
+    }
+    assert_eq!(waits, [4, 4]);
+}
+
+/// Each failed save of the candidate has the same request and leaves no row, and a serialization
+/// failure gives the second run.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_failed_statement_of_a_candidate_save_gives_its_own_error() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut author = CandidatePage::open(&store, &admin, 0x3b40).await;
+    let letter = author.save(FIRST, (0, 0, "a"), None).await;
+    let command = author.command(FIRST, (0, 1, ""), Some(letter)).await;
+    let when = format!(
+        "NEW.project_id = '{}'::uuid",
+        author.page.scope.project_id.as_ref()
+    );
+    let save = || store.apply_author_edit(&command);
+    let failed = |saved: Result<AuthorEditSettlement, ProjectCommandError>| match saved {
+        Err(ProjectCommandError::Unavailable(source)) => sqlstate(source.as_ref()),
+        other => panic!("the save must fail, got {other:?}"),
+    };
+    let named = (
+        "storyos.proposal_revisions",
+        "prior_operation_candidate_text",
+    );
+    let read = with_hidden_column(&admin, named, save()).await;
+    assert_eq!(failed(read), Some(SqlState::UNDEFINED_COLUMN));
+    for (event, table) in [
+        ("INSERT", "storyos.proposal_revisions"),
+        ("UPDATE", "storyos.proposal_heads"),
+        ("INSERT", "storyos.validation_receipts"),
+        ("UPDATE", "storyos.proposal_operations"),
+    ] {
+        let write = with_failing_write(&admin, table, event, &when, save()).await;
+        assert_eq!(failed(write), Some(FAILED_WRITE), "{event} {table}");
+    }
+    let counters = with_trigger(&admin, MOVES_THE_COUNTERS, save()).await;
+    assert_eq!(failed(counters), None);
+    for table in ["storyos.proposal_heads", "storyos.proposal_operations"] {
+        let skipped = with_skipped_update(&admin, table, &when, save()).await;
+        assert!(
+            matches!(skipped, Err(ProjectCommandError::BindingConflict)),
+            "{table}: {skipped:?}"
+        );
+    }
+
+    admin
+        .batch_execute("CREATE SEQUENCE public.storyos_runs")
+        .await
+        .unwrap();
+    let one_failure = [
+        "storyos_first_run",
+        "BEFORE INSERT ON storyos.proposal_revisions",
+        &when,
+        "IF nextval('public.storyos_runs') = 1 THEN
+           RAISE EXCEPTION 'first run' USING ERRCODE = 'serialization_failure';
+         END IF;
+         RETURN NEW;",
+    ];
+    let settled = with_trigger(&admin, one_failure, save()).await;
+    let runs = admin
+        .query_one("SELECT last_value FROM public.storyos_runs", &[])
+        .await
+        .unwrap();
+    admin
+        .batch_execute("DROP SEQUENCE public.storyos_runs")
+        .await
+        .unwrap();
+    assert_eq!(runs.get::<_, i64>(/*idx*/ 0), 2);
+    assert_eq!(
+        author.page.action(saved(&settled.unwrap())).await,
         compensation(letter)
     );
 }
