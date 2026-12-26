@@ -281,6 +281,8 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
     const kept = next ? "Base!" : "Gamma!";
     if (shows === "no Chapter") {
       await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: [kept] });
+      // The text goes to the list after the close of its key, and not at the next load.
+      expect(server.closes.length).toBe(work === WORKS[1] ? 1 : 0);
       makeFirst(server);
       await workspace.reload(real);
     }

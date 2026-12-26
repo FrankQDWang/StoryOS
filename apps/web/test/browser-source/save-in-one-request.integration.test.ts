@@ -155,6 +155,8 @@ it.each(["first", "later", "first, from a proxy,"])("waits for Retry-After at HT
   if (send !== "later") await type(workspace, "a");
   await expect.poll(() => workspace.waits.length).toBe(1);
   expect([...page(workspace), (await store(workspace, "transport_capsules")).length]).toEqual(["Basea", true, "saving", send === "first" ? 0 : 1]);
+  // During the wait, the page sends nothing more for a first send.
+  if (send !== "later") expect([server.saveKeys.length, outcomeReads(workspace)]).toEqual([1, 0]);
   server.saveAnswer = undefined;
   workspace.waits[0]!();
   await savesOnce(workspace);
