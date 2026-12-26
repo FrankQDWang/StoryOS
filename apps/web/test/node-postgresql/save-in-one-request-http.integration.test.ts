@@ -68,6 +68,22 @@ test("a malformed save writes no row", async () => {
   }
 });
 
+// ADR 0163: these three checks are the only ones against a save of another site.
+test("a save with no Origin, from another Origin, or with a form content type writes no row", async () => {
+  const { story, save } = await writer(server, "Other Site Novel");
+  const body = JSON.stringify(save("雨落。"));
+  const json = "application/json";
+  for (const [headers, answer] of [[{ "content-type": json }, [403, "request_site_refused"]],
+    [{ origin: "https://elsewhere.example", "content-type": json }, [403, "request_site_refused"]],
+    [{ origin: story.baseUrl, "content-type": "application/x-www-form-urlencoded" }, [415, "unsupported_content_type"]]] as const) {
+    const key = story.key();
+    const response = await fetch(`${story.baseUrl}/api/v1/projects/${story.projectId}/manuscript/author-edits`, { method: "POST", body,
+      headers: { cookie: "storyos_session=session-a", "idempotency-key": key, ...headers } });
+    assert.deepEqual([response.status, (await response.json()).code], answer);
+    assert.deepEqual(await storedCommand(story, key), NOTHING_STORED);
+  }
+});
+
 test("a close checks the Origin and the digest, refuses the late save, and gives the Receipt of a used key", async () => {
   const { story, save } = await writer(server, "Closed Key Novel");
   const [lost, used] = [save("迟到。"), save("保存。")];
@@ -89,35 +105,27 @@ test("a close checks the Origin and the digest, refuses the late save, and gives
   assert.deepEqual(await close(story, usedKey, used), { outcome_kind: "committed", response: receipt });
 });
 
-test("a save, a close, and an outcome read give 503 when the store fails, and the same save then applies", async () => {
+test("a save and a close give 503 when the store fails, and the same save then applies", async () => {
   const { story, save } = await writer(server, "Failed Store Novel");
   const request = save("雨落。");
   const key = story.key();
-  await queryStoryOSPostgres(`CREATE SEQUENCE storyos.test_key_runs;
-    CREATE FUNCTION storyos.test_key_fault() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
-      BEGIN IF NEW.project_id = '${story.projectId}'::uuid THEN PERFORM nextval('storyos.test_key_runs');
+  await queryStoryOSPostgres(`CREATE FUNCTION storyos.test_key_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.project_id = '${story.projectId}'::uuid THEN
         RAISE EXCEPTION 'key fault' USING ERRCODE = 'serialization_failure'; END IF; RETURN NEW; END $$;
     CREATE TRIGGER test_key_fault BEFORE INSERT ON storyos.command_idempotency
       FOR EACH ROW EXECUTE FUNCTION storyos.test_key_fault();`);
   try {
-    // The Server runs a save one more time after 40001. A rollback keeps the value of the sequence.
-    for (const [failed, runs] of [[send, "2"], [close, "3"]] as const) {
+    for (const failed of [send, close]) {
       const before = server.stderr.length;
       assert.deepEqual(await refusal(failed(story, key, request)), [503, "author_edit_store_unavailable"]);
       assert.match(server.stderr.slice(before), /the store is unavailable.*40001|40001.*the store is unavailable/);
-      assert.equal(await queryStoryOSPostgres("SELECT last_value FROM storyos.test_key_runs"), runs);
     }
   } finally {
     await queryStoryOSPostgres(`DROP TRIGGER test_key_fault ON storyos.command_idempotency;
-      DROP FUNCTION storyos.test_key_fault(); DROP SEQUENCE storyos.test_key_runs;`);
+      DROP FUNCTION storyos.test_key_fault();`);
   }
   assert.deepEqual(await storedCommand(story, key), NOTHING_STORED);
   assert.equal((await send(story, key, request)).effect.kind, "authoritative_applied");
-  // Damaged evidence is a store fault, and not a key with no effect.
-  await queryStoryOSPostgres(`UPDATE storyos.author_command_admissions
-    SET command_payload = jsonb_set(command_payload, '{local_intent_sequence}', '"2"')
-    WHERE project_id = '${story.projectId}'::uuid AND idempotency_key = '${key}'::uuid`);
-  assert.deepEqual(await refusal(outcome(story, key)), [503, "author_edit_store_unavailable"]);
 });
 
 test("a save and a close for a Project that is not there or of another User give 404", async () => {

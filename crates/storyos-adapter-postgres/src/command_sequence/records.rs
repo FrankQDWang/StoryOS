@@ -225,8 +225,8 @@ pub(crate) async fn insert_author_action(
 pub(super) enum ProjectRead {
     /// The read locks the row `FOR UPDATE`.
     Locked,
-    /// The read takes no lock, for the steps of a direct editor action. Another command of the
-    /// Project can then settle while an admitted edit waits for its Chapter head.
+    /// The read takes no lock, for a direct editor action. Another command of the Project can then
+    /// settle while the edit waits for its Chapter head.
     Unlocked,
 }
 

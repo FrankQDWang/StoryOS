@@ -76,11 +76,8 @@ const problemBody = (code: string, word = "Acceptance") => JSON.stringify({ sche
   message: SERVER_MESSAGES[code]?.(word) ?? `The ${code} problem.` });
 /** The status and the body of each answer of the Server or a proxy that proves nothing, for the word of the kind. */
 const SERVER_ANSWERS: Record<"409 binding" | "400" | "502 proxy", [number, (word: string) => string, string]> = {
-  // A resend while the first send is admitted and not settled (crates/storyos-adapter-postgres/src/lib.rs:396,
-  // crates/storyos-adapter-postgres/src/command_sequence/settle.rs:80-82, crates/storyos-server/src/
-  // command_admission.rs:499-502, lib.rs:961-971). An Acceptance has no such state: its Challenge, its Admission, and its
-  // Receipt are one transaction (accept_proposal.rs, `settle_project_command`), so this answer proves that it did not
-  // apply (#2562).
+  // An Acceptance has its Challenge, its Admission, and its Receipt in one transaction (accept_proposal.rs,
+  // `settle_project_command`), so this answer proves that it did not apply (#2562).
   "409 binding": [409, (word) => JSON.stringify({ schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",
     message: `The ${word} binding conflicts.` }), "application/json"],
   // crates/storyos-server/src/lib.rs:878-884.

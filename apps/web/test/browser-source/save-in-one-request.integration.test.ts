@@ -65,7 +65,7 @@ it.each([[400, "invalid_request"], [401, "authentication_required"], [403, "requ
   });
 
 const UNKNOWN: [string, () => Response][] = [
-  ...([[409, "idempotency_binding_conflict"], [500, "internal"], [503, "author_edit_store_unavailable"]] as const)
+  ...([[500, "internal"], [503, "author_edit_store_unavailable"]] as const)
     .map(([status, code]): [string, () => Response] => [`${status} ${code}`, problem(status, code)]),
   ...[404, 413, 422].map((status): [string, () => Response] => [`${status} of a proxy`, proxy(status)])];
 it.each(UNKNOWN)("reads the outcome after HTTP %s for the first send, and the text stays in the editor", async (_name, answer) => {
@@ -114,6 +114,21 @@ it.each([[400, "invalid_request"], [404, "resource_unavailable"], [422, "invalid
     await workspace.reload(true);
     await savesOnce(workspace, 2);
   });
+
+// ADR 0163: this refusal keeps no row of the key, so the outcome stays 404. The close ends the save.
+it.each(["first", "later"])("closes the key after HTTP 409 idempotency_binding_conflict for the %s send, and the editor stops", async (send) => {
+  const workspace = await open();
+  const { server } = workspace;
+  if (send === "later") await losesFirst(workspace);
+  server.saveAnswer = problem(409, "idempotency_binding_conflict");
+  server.refuse.delete(AUTHOR_EDITS);
+  if (send === "first") await type(workspace, "a");
+  await expect.poll(() => page(workspace), { timeout: 5_000 }).toEqual(["Basea", false, "needs_attention"]);
+  expect([server.closes.map(({ key }) => key), new Set(server.saveKeys).size]).toEqual([server.saveKeys.slice(0, 1), 1]);
+  server.saveAnswer = undefined;
+  await workspace.reload(true);
+  await savesOnce(workspace, 2);
+});
 
 // The Server gives these answers for a key with a Challenge row, and the Query then has its end.
 it("puts the text in a new save after HTTP 422 challenge_invalid, when the Query gives the proof", async () => {

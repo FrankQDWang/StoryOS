@@ -11,7 +11,9 @@ use tokio::task::JoinHandle;
 
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_support::{stores, two_chapter_writer};
+use crate::shared_tests::command_sequence_support::{
+    run_without_foreign_keys, stores, two_chapter_writer,
+};
 use crate::shared_tests::command_sequence_undo::session_chapter_head;
 use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
 use crate::statement_cache::Client;
@@ -54,6 +56,37 @@ impl Tab {
             ))
             .await
             .unwrap();
+    }
+
+    /// Runs `work` between the snapshot of the save and its claim of the key. Gives the result of the
+    /// save, and the number of claims.
+    async fn save_after<T>(
+        &self,
+        work: impl AsyncFnOnce() -> T,
+    ) -> (Result<AuthorEditSettlement, ProjectCommandError>, T, i64) {
+        self.hold(HOLD_FIRST_CLAIM).await;
+        self.release().await;
+        let save = self.save.send(&self.store);
+        self.wait_for_blocked(1).await;
+        let worked = work().await;
+        self.admin
+            .batch_execute("SELECT pg_advisory_unlock(2667)")
+            .await
+            .unwrap();
+        let saved = save.await.unwrap();
+        let claims = self
+            .admin
+            .query_one("SELECT last_value FROM storyos.test_claims", &[])
+            .await
+            .unwrap()
+            .get(/*idx*/ 0);
+        self.admin
+            .batch_execute(
+                "DROP FUNCTION storyos.test_claim() CASCADE; DROP SEQUENCE storyos.test_claims",
+            )
+            .await
+            .unwrap();
+        (saved, worked, claims)
     }
 
     async fn release(&self) {
@@ -114,6 +147,20 @@ impl Tab {
         (row.get(/*idx*/ 0), row.get(/*idx*/ 1), row.get(/*idx*/ 2))
     }
 }
+
+/// Holds the first claim of a key by the save of the Project, after the snapshot of its transaction.
+/// Each later claim goes on. The sequence counts the claims, and a rollback keeps its value.
+const HOLD_FIRST_CLAIM: &str = "SELECT pg_advisory_lock(2667);
+    CREATE SEQUENCE storyos.test_claims;
+    CREATE FUNCTION storyos.test_claim() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+      BEGIN
+        IF NEW.project_id = '{project}' AND nextval('storyos.test_claims') = 1 THEN
+          PERFORM pg_advisory_xact_lock(2667);
+        END IF;
+        RETURN NEW;
+      END $$;
+    CREATE TRIGGER test_claim BEFORE INSERT ON storyos.command_idempotency
+      FOR EACH ROW EXECUTE FUNCTION storyos.test_claim()";
 
 const LOCK_HEADS: &str = "SELECT 1 FROM storyos.authoritative_heads
                            WHERE project_id = '{project}' FOR UPDATE";
@@ -301,6 +348,123 @@ async fn a_repeat_after_a_new_login_gives_the_receipt() {
     assert_eq!(repeated.ids, saved.ids);
     let outcome = repeat.outcome(&tab.store).await;
     assert_eq!(receipt(outcome), saved.ids.receipt_id);
+}
+
+/// The close commits after the snapshot of the save, and before its claim. The second run of the
+/// save sees the closed key.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_whose_key_closes_after_its_snapshot_is_refused() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let tab = Tab::open(/*base*/ 0x2c40).await;
+    let (saved, closed, claims) = tab
+        .save_after(async || tab.save.close(&tab.store).await)
+        .await;
+
+    assert_eq!(closed.unwrap().unwrap(), ApplyAuthorEditOutcome::Closed);
+    assert!(
+        matches!(saved, Err(ProjectCommandError::InvalidChallenge)),
+        "{saved:?}"
+    );
+    assert_eq!(claims, 3);
+    assert_eq!(tab.rows().await, (0, 0, Some("closed".to_owned())));
+}
+
+/// The same request commits after the snapshot of the save, and before its claim.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_whose_key_settles_after_its_snapshot_gives_the_receipt() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let tab = Tab::open(/*base*/ 0xdeb0).await;
+    let (saved, other, claims) = tab
+        .save_after(async || tab.save.again().send(&tab.store).await)
+        .await;
+
+    assert_eq!(saved.unwrap().ids, other.unwrap().unwrap().ids);
+    assert_eq!(claims, 3);
+    assert_eq!(tab.rows().await, (1, 1, Some("settled".to_owned())));
+}
+
+/// A second serialization failure ends the save.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_runs_two_times_at_most() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let tab = Tab::open(/*base*/ 0x4c60).await;
+    let fault = "CREATE SEQUENCE storyos.test_runs;
+        CREATE FUNCTION storyos.test_run() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+          BEGIN
+            IF NEW.project_id = '{project}' THEN
+              PERFORM nextval('storyos.test_runs');
+              RAISE EXCEPTION 'run' USING ERRCODE = 'serialization_failure';
+            END IF;
+            RETURN NEW;
+          END $$;
+        CREATE TRIGGER test_run BEFORE INSERT ON storyos.command_idempotency
+          FOR EACH ROW EXECUTE FUNCTION storyos.test_run()";
+    tab.hold(fault).await;
+    tab.release().await;
+    let failed = tab.save.send(&tab.store).await.unwrap();
+    let runs = tab
+        .admin
+        .query_one("SELECT last_value FROM storyos.test_runs", &[])
+        .await
+        .unwrap();
+    tab.admin
+        .batch_execute("DROP FUNCTION storyos.test_run() CASCADE; DROP SEQUENCE storyos.test_runs")
+        .await
+        .unwrap();
+    assert!(matches!(failed, Err(ProjectCommandError::Unavailable(_))));
+    assert_eq!(runs.get::<_, i64>(/*idx*/ 0), 2);
+    assert_eq!(tab.rows().await, (0, 0, None));
+}
+
+/// The payload of a save from before ADR 0107 has the v1 form, which names a writer generation. A
+/// payload that does not have the digest of its key is damaged evidence, and not a key with no
+/// effect.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_outcome_reads_a_stored_v1_payload_and_refuses_a_damaged_one() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let tab = Tab::open(/*base*/ 0x4c80).await;
+    let saved = tab.save.send(&tab.store).await.unwrap().unwrap();
+    let mut payload: serde_json::Value =
+        serde_json::from_slice(&tab.save.0.canonical_command_bytes).unwrap();
+    payload["command_schema"] = "storyos.command.apply-author-edit.request.v1".into();
+    payload["writer_generation"] = "1".into();
+    let digest = crate::author_edit::sha256_hex(&serde_json::to_vec(&payload).unwrap());
+    let digest = format!("sha256:storyos.command.applyAuthorEdit.jcs.v1:{digest}");
+    let of_key = format!(
+        "WHERE idempotency_key = '{}'",
+        tab.save.0.challenge_binding.idempotency_key
+    );
+    let stored_form = format!(
+        "UPDATE storyos.author_command_admissions
+            SET command_payload = '{payload}', canonical_command_digest = '{digest}' {of_key};
+         UPDATE storyos.domain_receipts SET command_digest = '{digest}' {of_key};
+         UPDATE storyos.command_idempotency SET canonical_command_digest = '{digest}' {of_key}"
+    );
+    run_without_foreign_keys(&tab.admin, &stored_form).await;
+    let Some(ApplyAuthorEditOutcome::Committed(outcome)) = tab.save.outcome(&tab.store).await
+    else {
+        panic!("the save of the v1 form has a Receipt");
+    };
+    assert_eq!(outcome.settlement.ids, saved.ids);
+    assert_eq!(outcome.canonical_command_digest, digest);
+
+    let damaged = format!(
+        "UPDATE storyos.author_command_admissions
+            SET command_payload = jsonb_set(command_payload, '{{local_intent_sequence}}', '\"2\"')
+          {of_key}"
+    );
+    run_without_foreign_keys(&tab.admin, &damaged).await;
+    let command = &tab.save.0;
+    let key = &command.challenge_binding.idempotency_key;
+    let refused = tab
+        .store
+        .author_edit_outcome(&command.project_scope, &command.client_binding, key)
+        .await;
+    assert!(matches!(refused, Err(ProjectCommandError::Unavailable(_))));
 }
 
 /// Another command took numbers of the Project after the snapshot of the save. The save runs one

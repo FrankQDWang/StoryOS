@@ -9,10 +9,19 @@ A save was three transactions and 19 round trips to the database: the Server iss
 3. **The close writes `closed` on the row of a key with no effect.** A save that runs ends first, and the close then gives its Receipt. No save of a closed key applies. The public contract still names this result `challenge_expired_unconsumed`, and a save with a closed key gets `422 challenge_invalid`.
 4. **The outcome Query writes nothing.** It gives the Receipt, or the closed key, or `404` for a key with no effect. A failure of the store gives `503`.
 5. **The `COMMIT` goes alone**, after the Server has examined each answer and each row count of the writes.
-6. **The Server runs a save one more time** when PostgreSQL ends its transaction for another one (`40001`), and a second such end gives `503`. The snapshot of a save starts before it waits for a lock, so a save that waited for another command of the Project fails its first run.
-7. **A save has no rate limit.** The Server ignores the `X-StoryOS-Anti-Forgery` header of a save, a close, and an outcome Query, because a page that is open during the upgrade can send it. Any Client Session of the User reads the outcome of a key.
+6. **The Server runs a save one more time** after a serialization failure (`40001`), a unique violation (`23505`), or a deadlock (`40P01`), and a second one gives `503`. The snapshot of a save starts before it waits for a lock, so a save that waited for another command of the Project fails its first run.
+7. **A save has no rate limit.** The Server ignores the `X-StoryOS-Anti-Forgery` header of a save, a close, and an outcome Query, because a page that is open during the upgrade can send it.
+8. **A save that does not fit its Editor Session ends.** Its `409` keeps no row of the key, so the outcome is `404`. The page closes the key and stops the editor, and the next load sends the text as a new save.
 
-The upgrade closes each key of a save whose Admission had no Receipt, so its save cannot apply later. The text is in the Local Edit Journal of the page.
+The upgrade closes each key of a save whose Admission had no Receipt, and each key whose Challenge expired with no use, so its save cannot apply later. The text is in the Local Edit Journal of the page.
+
+## What a save loses
+
+- **The end after 5 minutes.** A copy of a save that arrives late applies at any time, when its expected Revision is still the Head and no close came first. This Limit is accepted: the text is the text of the author, on the Revision that the author saw.
+- **One layer against a forged request.** The three checks of rule 1 are the only ones.
+- **The Client Session of the key.** Any Client Session of the User repeats a save, closes its key, and reads its outcome.
+- **Two checks of a repeat.** A repeat no longer compares `completed_intent_record_id` and `local_intent_sequence` with the stored Admission. Both are in the command digest, which it compares.
+- **The span of the outcome Query.** The Query runs no command, so it writes no command span.
 
 ## Considered options
 

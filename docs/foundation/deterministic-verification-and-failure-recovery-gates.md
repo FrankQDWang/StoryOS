@@ -692,8 +692,7 @@ or a source-line fault hook.
   `Committed | Rejected | RequiresReconfirmation | StillUnknown` result. Compare
   the complete Receipt, Activity, Journal, queue, capsule, and authority
   snapshot. Only the safe GET may repeat while the Journal is unresolved. The
-  Query may complete the already-admitted command; it still creates no new
-  reconciliation command or POST Attempt.
+  Query writes nothing (ADR 0163).
 - **`DVG-09` replay/retention corpus.** Exercise cursor resume, retained
   duplicates, generation handoff, cursor-too-old/resync, compaction Evidence
   Floor, post-Seal Mailbox dedupe, historical wire preservation,

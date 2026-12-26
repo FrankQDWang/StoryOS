@@ -14,23 +14,31 @@ const LOCK = 2667;
 const lockCount = (granted: boolean) => queryStoryOSPostgres(`SELECT count(*) FROM pg_locks
   WHERE locktype = 'advisory' AND objid = ${LOCK} AND ${granted ? "" : "NOT "}granted`);
 
-/** Stops the save of the Project in the trigger `when` until the returned function runs. */
+/** Stops the save of the Project in the trigger `when` until the returned function runs. A later call of it does nothing. */
 async function hold(projectId: string, when: string): Promise<() => Promise<void>> {
   const holder = spawn("docker", ["exec", "-i", process.env.STORYOS_TEST_POSTGRES_CONTAINER!, "psql", "-XAt", "-U", "postgres"],
     { stdio: ["pipe", "ignore", "inherit"] });
-  holder.stdin.write(`SELECT pg_advisory_lock(${LOCK});\n`);
-  await waitFor(() => lockCount(true), (count) => count === "1");
-  await queryStoryOSPostgres(`CREATE FUNCTION storyos.test_cut() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN IF NEW.project_id = '${projectId}'::uuid THEN PERFORM pg_advisory_xact_lock(${LOCK}); END IF; RETURN NEW; END $$;
-    CREATE ${when} FOR EACH ROW EXECUTE FUNCTION storyos.test_cut();`);
-  return async () => {
+  const release = async () => {
     const closed = once(holder, "close");
     holder.stdin.end();
     await closed;
     // The database ends the transaction of the stopped Server.
     await waitFor(async () => await lockCount(false) + await lockCount(true), (counts) => counts === "00");
-    await queryStoryOSPostgres("DROP FUNCTION storyos.test_cut() CASCADE");
+    await queryStoryOSPostgres("DROP FUNCTION IF EXISTS storyos.test_cut() CASCADE");
   };
+  let released: Promise<void> | undefined;
+  const releaseOnce = () => released ??= release();
+  try {
+    holder.stdin.write(`SELECT pg_advisory_lock(${LOCK});\n`);
+    await waitFor(() => lockCount(true), (count) => count === "1");
+    await queryStoryOSPostgres(`CREATE FUNCTION storyos.test_cut() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN IF NEW.project_id = '${projectId}'::uuid THEN PERFORM pg_advisory_xact_lock(${LOCK}); END IF; RETURN NEW; END $$;
+      CREATE ${when} FOR EACH ROW EXECUTE FUNCTION storyos.test_cut();`);
+  } catch (error) {
+    await releaseOnce();
+    throw error;
+  }
+  return releaseOnce;
 }
 
 /** The place of the cut, and whether the database has the effect of the save after it. */
@@ -43,6 +51,7 @@ const CUTS: readonly [string, string | undefined, boolean][] = [
 
 test.each(CUTS)("a Server that stops %s of a save leaves one effect after the same request again", async (_name, when, applied) => {
   let started = await startServer();
+  let release: (() => Promise<void>) | undefined;
   try {
     const { story, save } = await writer(TestServer.at(started.baseUrl), "Cut Save Novel");
     const request = save("雨落。");
@@ -51,7 +60,7 @@ test.each(CUTS)("a Server that stops %s of a save leaves one effect after the sa
     const send = () => applyAuthorEdit({ baseUrl, projectId, fetchImpl, idempotencyKey, request });
     const outcome = () => getApplyAuthorEditOutcome({ baseUrl, projectId, fetchImpl, idempotencyKey });
 
-    const release = when === undefined ? undefined : await hold(projectId, when);
+    if (when !== undefined) release = await hold(projectId, when);
     const lost = send().then(() => "answered", () => "lost");
     if (release === undefined) assert.equal(await lost, "answered");
     else await waitFor(() => lockCount(false), (count) => count === "1");
@@ -75,5 +84,6 @@ test.each(CUTS)("a Server that stops %s of a save leaves one effect after the sa
       WHERE project_id = '${projectId}'::uuid AND command_kind = 'applyAuthorEdit'`), "1");
   } finally {
     if (started.server.signalCode === null) await stopStoryOSServer(started.server);
+    await release?.();
   }
 });
