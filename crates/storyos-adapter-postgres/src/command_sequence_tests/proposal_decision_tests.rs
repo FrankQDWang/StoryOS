@@ -1,6 +1,5 @@
 use crate::statement_cache::Client;
 use tokio_postgres::error::SqlState;
-use uuid::Uuid;
 
 use storyos_application::ProjectScope;
 use storyos_core::{AcceptProposalRefusal, TransitionOutcome};
@@ -14,8 +13,8 @@ use crate::shared_tests::command_sequence_acceptance::{
 };
 use crate::shared_tests::command_sequence_damaged_evidence::{ReplayError, damaged_replay};
 use crate::shared_tests::command_sequence_proposal_decision::{
-    reject_proposal_operations, reject_proposal_operations_call, withdraw_proposal,
-    withdraw_proposal_call,
+    reject_proposal_operations, reject_proposal_operations_call, select_a_later_operation_first,
+    withdraw_proposal, withdraw_proposal_call,
 };
 use crate::shared_tests::command_sequence_support::{
     CommandCall, SequenceError, issued, replayed_outcome, run_without_foreign_keys, stores,
@@ -127,21 +126,7 @@ async fn a_multi_operation_rejection_replays_the_resolution_of_its_first_selecte
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut call = reject_proposal_operations_call(&store, &admin, /*base*/ 0x7c50).await;
-    let first_operation = call.input.selected_pending_operation_ids[0].clone();
-    let later_operation = Uuid::now_v7().to_string();
-    run_without_foreign_keys(
-        &admin,
-        &format!(
-            "INSERT INTO storyos.proposal_operations
-               (owner_user_id, project_id, proposal_id, operation_id, manuscript_block_id,
-                resolution, reservation_state, candidate_text)
-             SELECT owner_user_id, project_id, proposal_id, '{later_operation}',
-                    gen_random_uuid(), resolution, reservation_state, candidate_text
-               FROM storyos.proposal_operations WHERE operation_id = '{first_operation}'"
-        ),
-    )
-    .await;
-    call.input.selected_pending_operation_ids = vec![later_operation, first_operation];
+    select_a_later_operation_first(&admin, &mut call).await;
     let (result_kind, _rows) =
         replayed_outcome(&store, &admin, &call, reject_proposal_operations).await;
     assert_eq!(result_kind, "proposal_operations_resolved");
