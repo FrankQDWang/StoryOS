@@ -494,6 +494,17 @@ it("does a press one time after the opening of the Chapter of a result that fail
   await expect.poll(() => [seen(workspace).undos, workspace.shown().alert, undoing()]).toEqual([1, BARRIER, false]);
 });
 
+it("shows only why the editor stopped when a press waited for an opening with no answer", async () => {
+  const workspace = await typed((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); server.lostSwitch = 2; });
+  workspace.server.hold(SWITCH);
+  await click("[data-proposal-return]");
+  await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
+  expect(await undo()).toEqual({ cancelled: true, undoing: true });
+  workspace.server.release(SWITCH);
+  await expect.poll(() => [workspace.shown().alert, workspace.shown().editable, undoing()])
+    .toEqual(["无法打开写作会话。", false, false]);
+});
+
 it("does a press in another Chapter one time, after the answer of 撤回", async () => {
   const workspace = await typed((server) => { withdrawable(server); server.undoAnswer = barrier; });
   workspace.server.holdAnswer(WITHDRAW);

@@ -267,6 +267,9 @@ it("ends a press with a sentence when the read of the card with the next step fa
   workspace.server.release(list);
   await expect.poll(() => [workspace.footer(), workspace.shown().alert]).toEqual(["", UNCHANGED]);
   expect(count(workspace, UNDO)).toBe(1);
+  // The next press shows the sentence too, so its row is active.
+  await click("[data-manuscript-more]");
+  await click('[data-manuscript-menu] [data-menu-row="undo"]');
 });
 
 it("does a press while the page opens a later text of another tab", async () => {
@@ -537,6 +540,22 @@ it.each([["names the Chapter of a press", "x", LEFT], ["names no Chapter with no
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Betab", "", alert, "saved"]);
   await expect.poll(titles).toEqual(TREE);
   expect([serverText(workspace), count(workspace, UNDO)]).toEqual([`${OLD}${text}`, 1]);
+});
+
+it("keeps the sentence of a letter in an arriving Chapter when its editor takes the letter", async () => {
+  const workspace = await stepInB();
+  workspace.server.holdAnswer(RENAME_B);
+  await rename();
+  await held(workspace, RENAME_B);
+  await undo();
+  await arrives(workspace);
+  await end(0);
+  await userEvent.keyboard("q");
+  await expect.poll(() => workspace.shown().alert).toBe(UNCHANGED);
+  workspace.server.release(RENAME_B);
+  workspace.server.release(READ_B);
+  await expect.poll(() => [...inB(workspace), workspace.server.texts[CHAPTER_B]!.body])
+    .toEqual(["Chapter B", "Betabq", "", UNCHANGED, "saved", "Betabq"]);
 });
 
 it("does the press in a Chapter after a press of the Chapter that the author left", async () => {

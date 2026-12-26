@@ -171,6 +171,18 @@ it("follows the state in an open menu", async () => {
   await follows(true, false);
 });
 
+it("has 撤销 in an arriving Chapter with no change, because the press waits there", async () => {
+  const workspace = await start();
+  await workspace.copy(CHAPTER_B);
+  const read = `GET ${P}/chapters/${CHAPTER_B}`;
+  workspace.server.hold(read);
+  await userEvent.click(workspace.button(CHAPTER_B));
+  await expect.poll(() => [workspace.ready().title, workspace.shown().editable]).toEqual(["Chapter B", true]);
+  await shows(true, false);
+  workspace.server.release(read);
+  await expect.poll(() => "arriving" in workspace.ready()).toBe(false);
+});
+
 it("keeps 撤销 in an open menu while a switch waits for the rate limit", async () => {
   const workspace = await start();
   await typeAtEnd("a");
