@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 
 import type {
-  DigestValue,
   GetEditorSessionResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -30,9 +29,10 @@ import {
   jsonResponse,
   requestHeaders,
   requestResult,
-  requireDigestValue,
   requireRequestBody,
   trackDatabase,
+  saveDigest,
+  rateLimitedAnswer,
 } from "./scenario.ts";
 
 const AUTHOR_EDIT_SCHEMA = "storyos.command.apply-author-edit.request.v2";
@@ -76,10 +76,9 @@ function rateLimitedServer(scenario: ReturnType<typeof createBrowserScenario>,
   let session: GetEditorSessionResponse = { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" };
   let head = session.base_snapshot.authoritative_head_revision_id;
   let body = session.base_snapshot.materialized_revision.body;
-  const challengeKeys: string[] = [];
+  const sends: string[] = [];
   const authorEdits: string[] = [];
   const saved: number[] = [];
-  let digest: DigestValue | undefined;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     if (path === "/api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
@@ -106,16 +105,6 @@ function rateLimitedServer(scenario: ReturnType<typeof createBrowserScenario>,
       });
     }
     if (path.endsWith("/anti-forgery-challenges")) {
-      const request = requireRequestBody(init);
-      if (request.command_schema === AUTHOR_EDIT_SCHEMA) {
-        challengeKeys.push(String(request.idempotency_key));
-        digest = requireDigestValue(request.canonical_command_digest, "command digest");
-        if (challengeKeys.length === 1 && mode === "rate_limit") {
-          return new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
-            code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
-          { status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
-        }
-      }
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-08-15T08:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
@@ -129,8 +118,11 @@ function rateLimitedServer(scenario: ReturnType<typeof createBrowserScenario>,
           command_id: "018f0000-0000-7001-8000-000000000311",
           author_command_admission_id: "018f0000-0000-7001-8000-000000000312", reconciliation_required: true } } });
     }
-    if (path.endsWith("/manuscript/author-edits") && digest !== undefined) {
+    if (path.endsWith("/manuscript/author-edits")) {
       const idempotencyKey = requestHeaders(init).get("idempotency-key") ?? "";
+      sends.push(idempotencyKey);
+      if (sends.length === 1 && mode === "rate_limit") return rateLimitedAnswer();
+      const commandDigest = await saveDigest(init);
       const request = requireRequestBody(init);
       authorEdits.push(idempotencyKey);
       if (mode === "unknown_outcome") throw new TypeError("Failed to fetch");
@@ -147,13 +139,13 @@ function rateLimitedServer(scenario: ReturnType<typeof createBrowserScenario>,
         materialized_payload_digest: { algorithm: "sha256", profile: "storyos.canonical-payload.sha256.v1",
           value_hex_lowercase: await sha256Hex(body) },
         created_at: "2026-08-15T08:00:00.000Z" } };
-      return jsonResponse(createAppliedAuthorEditResponse({ request, commandDigest: digest, idempotencyKey,
+      return jsonResponse(createAppliedAuthorEditResponse({ request, commandDigest, idempotencyKey,
         commandId: id("a2"), authorCommandAdmissionId: id("a3"), receiptId: id("a4"), authoritativeRevisionId: head,
         authoritativeCommitId: id("a7"), projectActivityPosition: String(index), priorRevisionId: prior, body }));
     }
     throw new Error(`unexpected fetch ${init?.method ?? "GET"} ${path}`);
   };
-  return { fetchImpl, challengeKeys, authorEdits, saved };
+  return { fetchImpl, sends, authorEdits, saved };
 }
 
 function boundHarness(mode: "rate_limit" | "unknown_outcome" = "rate_limit") {
@@ -226,7 +218,7 @@ it("takes more input than one save has during a Challenge wait, and saves all of
     fireIdle(timers);
     await expect.poll(() => timers.some((timer) => timer.timeout === 7_000)).toBe(true);
     const inputs = await typeMany(root);
-    expect({ inputs, ...stopState(root), challenges: server.challengeKeys.length, authorEdits: server.authorEdits })
+    expect({ inputs, ...stopState(root), challenges: server.sends.length, authorEdits: server.authorEdits })
       .toEqual({ inputs: 260, ...WAITS, challenges: 1, authorEdits: [] });
     await expect.poll(() => journalIntentCount(scenario.journalName), { timeout: 30_000 }).toBe(261);
     unmount();
@@ -239,10 +231,10 @@ it("takes more input than one save has during a Challenge wait, and saves all of
       .toEqual({ body, ...WAITS, unsettled: "261" });
     await savesAll(root, reloadTimers);
     // The frozen group goes first with its original key. The input of the wait follows it in full saves.
-    expect({ body: manuscriptBody(manuscriptEditor(root, window)), challengeKeys: server.challengeKeys.slice(0, 2),
+    expect({ body: manuscriptBody(manuscriptEditor(root, window)), sends: server.sends.slice(0, 2),
       first: server.authorEdits[0], saved: server.saved })
-      .toEqual({ body, challengeKeys: [server.challengeKeys[0], server.challengeKeys[0]],
-        first: server.challengeKeys[0], saved: [1, 240, 20] });
+      .toEqual({ body, sends: [server.sends[0], server.sends[0]],
+        first: server.sends[0], saved: [1, 240, 20] });
   } finally {
     await cleanup();
   }

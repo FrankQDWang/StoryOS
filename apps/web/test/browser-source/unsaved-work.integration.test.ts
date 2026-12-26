@@ -5,7 +5,7 @@ import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, SWITCH, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { failWrite } from "./failed-write.ts";
 import { frames } from "./frames.ts";
@@ -22,9 +22,11 @@ const kept = () => [...document.querySelectorAll("[data-local-recovery] article"
 const candidate = () => document.querySelector(".block-proposal-text")?.textContent;
 const pause = () => new Promise((resolve) => { setTimeout(resolve, AUTHOR_EDIT_BATCH_IDLE_MS + 50); });
 const open = () => openPage(ONE, (server) => {
-  Object.assign(server, { undoEdits: true, sessionBases: true, keepsOutcomes: true });
+  Object.assign(server, { undoEdits: true, sessionBases: true });
 });
 const isHeld = ({ server }: Workspace, name: string) => expect.poll(() => server.isHeld(name)).toBe(true);
+/** The first save gets HTTP 429, so it never went to the Server. The wait of `Retry-After` does not end. */
+const isLimited = (workspace: Workspace) => expect.poll(() => workspace.waits.length).toBe(1);
 const typeInCandidate = async (text: string) => {
   await userEvent.click(document.querySelector(".block-proposal-text")!);
   await userEvent.keyboard(`{End}${text}`);
@@ -169,22 +171,38 @@ it.each([
 ] as const)("%s a letter in a candidate that did not go when another tab %s", async (_does, act, body, card, rows) => {
   const workspace = await open();
   const { server } = workspace;
-  server.hold(CHALLENGE);
+  server.limited = true;
   await typeInCandidate("a");
-  await isHeld(workspace, CHALLENGE);
+  await isLimited(workspace);
   if (act.startsWith("saved")) server.editElsewhere(CHAPTER);
   if (act.endsWith("current")) server.moveTo(CHAPTER_B);
   await workspace.reload(true);
   await goesOn(workspace, body, card, [...rows]);
 });
 
+// The Server can have this save, so the tab opens its Chapter with no command, and sends the same save again. It then has
+// no open work, so the next load opens the Chapter of the other tab.
+it("saves a letter in a candidate that was on its way when another tab set Chapter B current", async () => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.hold(AUTHOR_EDITS);
+  await typeInCandidate("a");
+  await isHeld(workspace, AUTHOR_EDITS);
+  server.moveTo(CHAPTER_B);
+  await workspace.reload(true);
+  await expect.poll(() => [workspace.shown().body, candidate(), workspace.saveState(), kept()]).toEqual([BASE, "First new.a", "saved", []]);
+  expect([new Set(server.saveKeys).size, server.requests.includes(SWITCH)]).toEqual([1, false]);
+  await workspace.reload(true);
+  await goesOn(workspace, "Beta", undefined, []);
+});
+
 // The request of the own Chapter fails, so the text that the page can save goes to no list, and the next load saves it.
 it.each(["the Chapter", "a candidate"])("saves a letter in %s that did not go at the load after a failed Set Current Chapter", async (owner) => {
   const workspace = await open();
   const { server } = workspace;
-  server.hold(CHALLENGE);
+  server.limited = true;
   await (owner === "a candidate" ? typeInCandidate("a") : typeInText("a"));
-  await isHeld(workspace, CHALLENGE);
+  await isLimited(workspace);
   server.moveTo(CHAPTER_B);
   server.refuse.add(SWITCH);
   await workspace.reload(true);
@@ -199,15 +217,15 @@ const lines = (text: string) => Array.from({ length: 1100 }, (_, index) => `${te
 it.each(["no load", "a load"])("puts text that does not fit into the list after a save of another tab, with %s", async (load) => {
   const workspace = await open();
   const { server } = workspace;
-  server.hold(CHALLENGE);
+  server.hold(AUTHOR_EDITS);
   await paste(workspace, lines("a"));
-  await isHeld(workspace, CHALLENGE);
+  await isHeld(workspace, AUTHOR_EDITS);
   await paste(workspace, lines("b"));
   await expect.poll(() => [workspace.shown().body.endsWith("b1099"), asksToStay()]).toEqual([true, false]);
   const text = workspace.shown().body;
   server.editElsewhere(CHAPTER);
   if (load === "a load") await workspace.reload(true);
-  else server.release(CHALLENGE);
+  else server.release(AUTHOR_EDITS);
   await goesOn(workspace, `${BASE}~`, "First new.", [[TEXT, text]]);
 });
 
@@ -241,9 +259,9 @@ it("puts a letter in a candidate of a save with no Admission into the list", asy
 it("puts a letter in a candidate and text that does not fit into one row each", async () => {
   const workspace = await open();
   const { server } = workspace;
-  server.hold(CHALLENGE);
+  server.hold(AUTHOR_EDITS);
   await typeInCandidate("a");
-  await isHeld(workspace, CHALLENGE);
+  await isHeld(workspace, AUTHOR_EDITS);
   await paste(workspace, lines("a"));
   await paste(workspace, lines("b"));
   await expect.poll(() => [workspace.shown().body.endsWith("b1099"), asksToStay()]).toEqual([true, false]);
@@ -454,7 +472,7 @@ it.each(WINDOWS.flatMap((end) => OWNERS.map((owner) => [owner, end] as const)))(
   "keeps the text of a composition in %s that is open at a refusal when %s", async (owner, end) => {
     const inCandidate = owner === "a candidate";
     const workspace = inCandidate ? await open()
-      : await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, undoEdits: true, sessionBases: true, keepsOutcomes: true }); });
+      : await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, undoEdits: true, sessionBases: true }); });
     const { server } = workspace;
     server.editRefusal = "invalid_selection";
     server.holdAnswer(AUTHOR_EDITS);
@@ -551,9 +569,9 @@ it.each((Object.keys(SESSIONS) as (keyof typeof SESSIONS)[]).flatMap((session) =
     // "a" is in a group that never went to the Server, and "b" is in no group.
     if (alone) workspace.stopIdle();
     else {
-      server.hold(CHALLENGE);
+      server.limited = true;
       await typeInText("a");
-      await isHeld(workspace, CHALLENGE);
+      await isLimited(workspace);
     }
     await typeInText("b");
     await expect.poll(() => [workspace.shown().body, asksToStay()]).toEqual([alone ? `${BASE}b` : `${BASE}ab`, false]);

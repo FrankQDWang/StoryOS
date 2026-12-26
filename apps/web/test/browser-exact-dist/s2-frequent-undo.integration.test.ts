@@ -80,21 +80,20 @@ it("keeps the editor writable through frequent undo of the page between Author E
   const authorEdits = requests.filter((entry) => entry.name.endsWith("/manuscript/author-edits"));
   console.info(JSON.stringify({ issue: 888, elapsedSeconds, undoRequests: undos.length,
     undoRequestsPerMinute: undos.length / (elapsedSeconds / 60), authorEditRequests: authorEdits.length,
-    challengeRequests: challenges.length,
-    challengeStatuses: [...new Set(challenges.map((entry) => entry.responseStatus))] }));
+    challengeRequests: challenges.length }));
   const chapter = await getChapter({ baseUrl: childWindow.location.origin, projectId, chapterId,
     fetchImpl: childWindow.fetch.bind(childWindow) });
 
   expect({
     undoRequests: undos.length,
     authorEditRequests: authorEdits.length,
-    challengeStatuses: [...new Set(challenges.map((entry) => entry.responseStatus))],
+    challengeRequests: challenges.length,
     editable: editor.getAttribute("contenteditable"),
     text: chapter.chapter.current_revision.blocks.map((block) => block.text),
   }).toEqual({
     undoRequests: 0,
     authorEditRequests: ROUNDS * 3,
-    challengeStatuses: [200],
+    challengeRequests: 0,
     editable: "true",
     text: ["我们".repeat(ROUNDS)],
   });

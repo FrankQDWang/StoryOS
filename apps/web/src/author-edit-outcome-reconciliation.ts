@@ -1,4 +1,4 @@
-import { getApplyAuthorEditOutcome }
+import { closeAuthorEditKey, getApplyAuthorEditOutcome, StoryOSProtocolError }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorBaseSnapshot }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -16,7 +16,7 @@ import { JOURNAL_DATABASE_VERSION } from "./local-edit-journal.ts";
 import {
   beginOutcomeQueryAttempt,
   completeOutcomeQueryUnavailable,
-  readAvailableCommandProof,
+  readSendCapsule,
 } from "./protected-transport-capsule.ts";
 import { NoAnswerError } from "./no-answer.ts";
 import { uuidV7 } from "./client-identity.ts";
@@ -314,7 +314,8 @@ function closedOutcome(payload: unknown): ClosedOutcome | null {
   };
   // The v1 form is the form before ADR 0106. No outcome form has the Editor Session state.
   if ((candidate?.schema_id !== "storyos.query.apply-author-edit-outcome.response.v1"
-      && candidate?.schema_id !== "storyos.query.apply-author-edit-outcome.response.v2")
+      && candidate?.schema_id !== "storyos.query.apply-author-edit-outcome.response.v2"
+      && candidate?.schema_id !== "storyos.command.close-author-edit-key.response.v1")
     || !UUID.test((candidate?.correlation_id ?? "") as string)
     || !candidate?.outcome
     || typeof candidate.outcome !== "object") {
@@ -415,12 +416,21 @@ export async function markOutcomeQueryUnresolved(
   });
 }
 
-/** The result of one read of an outcome. Only `still_unknown` has an answer that leaves the group unsettled. */
-type OutcomeRead = { kind: "no_answer" } | { kind: "settled" } | { kind: "still_unknown"; group: JournalSubmissionGroup };
+/**
+ * The result of one read of an outcome. `not_received` and `still_unknown` are answers that leave the group unsettled. With
+ * `not_received`, the Server has no row of the key, and the save can still arrive (ADR 0160).
+ */
+type OutcomeRead = { kind: "no_answer" } | { kind: "not_received" } | { kind: "settled" }
+  | { kind: "still_unknown"; group: JournalSubmissionGroup };
 
+/**
+ * Reads the outcome of `group` and settles it. With `close`, it first closes the key, so the Server refuses a save that
+ * arrives later.
+ */
 export async function reconcileLostAcknowledgement({
-  workspace, group, baseUrl, fetchImpl, cryptoImpl, settleFromCommandResponse, journalTurn = (step) => step(),
+  workspace, group, baseUrl, fetchImpl, cryptoImpl, settleFromCommandResponse, journalTurn = (step) => step(), close,
 }: {
+  close?: true | undefined;
   workspace: EditorWorkspace;
   group: JournalSubmissionGroup;
   baseUrl: string;
@@ -432,45 +442,46 @@ export async function reconcileLostAcknowledgement({
   journalTurn?: JournalTurn;
 }): Promise<OutcomeRead> {
   const begun = await journalTurn(async () => {
-    const available = await readAvailableCommandProof(workspace, group);
-    return available && { proof: available, attempt: await beginOutcomeQueryAttempt(workspace, group, available.capsule) };
+    const available = await readSendCapsule(workspace, group);
+    return available && { capsule: available, attempt: await beginOutcomeQueryAttempt(workspace, group, available,
+      close ? "closeAuthorEditKey" : "getApplyAuthorEditOutcome") };
   });
   if (!begun) return { kind: "no_answer" };
-  const { proof, attempt } = begun;
+  const { capsule, attempt } = begun;
   let payload: unknown;
   let captured = "";
+  let unanswered: OutcomeRead = { kind: "no_answer" };
   try {
-    payload = await getApplyAuthorEditOutcome({
+    const read = {
       baseUrl,
       projectId: workspace.partition.project_scope.project_id,
       idempotencyKey: group.idempotency_key,
-      antiForgery: proof.nonce,
-      fetchImpl: async (url, options) => {
+      fetchImpl: async (url: RequestInfo | URL, options?: RequestInit) => {
         const response = await fetchImpl(url, options);
         captured = await response.clone().text();
         return response;
       },
-    });
-  } catch {
+    };
+    payload = await (close ? closeAuthorEditKey({ ...read, request: { canonical_command_digest: group.frozen_request_digest } })
+      : getApplyAuthorEditOutcome(read));
+  } catch (error) {
     payload = null;
+    if (error instanceof StoryOSProtocolError && error.status === 404) unanswered = { kind: "not_received" };
   }
   const closed = payload ? closedOutcome(payload) : null;
   if (!closed) {
     await journalTurn(() => completeOutcomeQueryUnavailable(
       workspace, group, attempt, payload ? "invalid_envelope" : "delivery_unknown",
     ));
-    return { kind: "no_answer" };
+    return unanswered;
   }
   const validatedPayload = payload as ValidatedOutcomeEnvelope;
-  if (JSON.stringify(validatedPayload.project_scope) !== JSON.stringify(group.project_scope)
-    || (closed.kind === "still_unknown"
-      && closed.strongest.kind === "challenge_issued"
-      && closed.strongest.expires_at !== proof.expiresAt)) {
+  if (JSON.stringify(validatedPayload.project_scope) !== JSON.stringify(group.project_scope)) {
     await journalTurn(() => completeOutcomeQueryUnavailable(workspace, group, attempt, "invalid_envelope"));
     throw new Error("Author Edit acknowledgement does not converge");
   }
   const durableQuery = {
-    group, attempt, capsule: proof.capsule, payload: validatedPayload, captured, closed,
+    group, attempt, capsule, payload: validatedPayload, captured, closed,
   };
   if (closed.kind === "committed") {
     try {

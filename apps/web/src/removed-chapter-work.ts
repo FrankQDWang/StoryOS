@@ -1,5 +1,6 @@
 import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { EditorWorkspace, JournalIntentRecord, ValidatedJournalSnapshot, ShownText } from "./editor-types.ts";
+import type { EditorWorkspace, JournalIntentRecord, JournalSubmissionGroup, ValidatedJournalSnapshot, ShownText }
+  from "./editor-types.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 import { flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
 import { chaptersWithOpenWork, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
@@ -14,15 +15,18 @@ const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.s
  * not the Chapter of the base asks the Server for the manuscript tree, which lists each Chapter that is not removed.
  * The work existed before the read, so a Chapter that the tree does not list was removed. For each such Chapter, the
  * partition gets one recovery row for each target with the text after its last record, and the rows close the work.
- * A Chapter with a group whose outcome is not known keeps its work. The value tells if the check wrote rows. With `own`,
+ * Before the text of a group whose outcome is not known goes to a row, `closeKey` closes its key (ADR 0160). A Chapter with a
+ * group that stays unknown keeps its work. The value tells if the check wrote rows. With `own`,
  * the check has the Chapter of the base too, because it is possible that the Server removed that one. `own.shown` is
- * the text that the page shows of it, with the input that is not in the Journal. Only the tree tells that a Chapter is removed:
+ * the text that the page shows of it, with the input that is not in the Journal. `own.left` is the Chapter that the tab
+ * leaves also when it is listed again, so the keys of its groups close too. Only the tree tells that a Chapter is removed:
  * the Server gives the refusal `target_mismatch` for other reasons too.
  */
-export async function closeRemovedChapterWork(workspace: EditorWorkspace, { readTree, read, own }: {
+export async function closeRemovedChapterWork(workspace: EditorWorkspace, { readTree, read, own, closeKey }: {
+  closeKey?: ((group: JournalSubmissionGroup) => Promise<void>) | undefined;
   readTree: () => Promise<GetManuscriptTreeResponse>;
   read?: ValidatedJournalSnapshot;
-  own?: { shown?: ShownText | undefined };
+  own?: { shown?: ShownText | undefined; left?: unknown };
 }): Promise<boolean> {
   const snapshot = read ?? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const base = workspace.session.base_snapshot;
@@ -30,13 +34,22 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace, { read
   const lastSequence = (chapterId: string) => Math.max(0, ...snapshot.records
     .filter((record) => record.chapter_object_id === chapterId).map((record) => record.local_intent_sequence));
   const open = [...chaptersWithOpenWork(snapshot, base)]
-    .filter(([chapterId, unknown]) => !unknown
+    .filter(([chapterId, unknown]) => (!unknown || closeKey !== undefined)
       && (own !== undefined || chapterId !== base.chapter_id)
       && !closedByRemoval(snapshot, chapterId, lastSequence(chapterId)));
   if (open.length === 0) return false;
   const listed = workspace.listedChapters = new Set((await readTree()).volumes.flatMap((volume) =>
     volume.chapters.map((chapter) => chapter.chapter_id)));
-  const removed = open.map(([chapterId]) => chapterId).filter((chapterId) => !listed.has(chapterId));
+  const gone = open.filter(([chapterId]) => !listed.has(chapterId));
+  const lost = open.filter(([chapterId, unknown]) => unknown && (!listed.has(chapterId) || chapterId === own?.left))
+    .map(([chapterId]) => chapterId);
+  if (closeKey !== undefined && lost.length > 0) {
+    for (const group of snapshot.groups) {
+      if (group.settlement.kind === "unsettled" && lost.includes(group.frozen_request_body.chapter_id)) await closeKey(group);
+    }
+    return closeRemovedChapterWork(workspace, { readTree, ...(own === undefined ? {} : { own }) });
+  }
+  const removed = gone.map(([chapterId]) => chapterId);
   if (removed.length === 0) return false;
   // The recovery list already shows the text of a group that the author kept.
   const kept = retainedRecoverySequences(snapshot);

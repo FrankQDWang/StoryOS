@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, SWITCH, openWorkspace, suggestBlockEdit, useArrivalWorkspace }
+import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, suggestBlockEdit, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER, createAppliedAuthorEditResponse, jsonResponse } from "./scenario.ts";
 
@@ -137,15 +137,15 @@ it("keeps a letter that came during a save with no change on the later text of a
   hold.wait = new Promise((resolve) => { release = resolve; });
   await press("x{Backspace}");
   await expect.poll(() => answers).toEqual(["no effect"]);
-  // The save of the letter starts after the answer and waits for its Challenge, so only the Journal has the letter.
-  workspace.server.hold(CHALLENGE);
+  // The save of the letter starts after the answer and gets HTTP 429, so only the Journal has the letter.
+  workspace.server.limited = true;
   await applyTrustedInput({ operation: "click_block_end", block: 1 });
   await userEvent.keyboard("w");
   const count = () => document.querySelector("[data-unsettled-intent-count]")?.getAttribute("data-unsettled-intent-count");
   await expect.poll(count).toBe("3");
   release();
   await expect.poll(count).toBe("1");
-  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await expect.poll(() => workspace.waits.length).toBe(1);
   const { server } = workspace;
   server.acceptEdits = true;
   server.editElsewhere(CHAPTER);

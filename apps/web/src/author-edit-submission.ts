@@ -1,9 +1,9 @@
 import {
   applyAuthorEdit,
-  createProjectCommandChallenge,
   digestApplyAuthorEdit,
   getEditorSession,
   RELEASE_1_OPERATIONS,
+  StoryOSProtocolError,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   ApplyAuthorEditRequest,
@@ -48,7 +48,8 @@ import {
 import {
   beginExactRetry,
   commitProtectedTransportSend,
-  readAvailableCommandProof,
+  readSendCapsule,
+  takeBackFirstSend,
 } from "./protected-transport-capsule.ts";
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
 import { finishTransportAttempt } from "./acceptance-transport.ts";
@@ -67,6 +68,16 @@ const positiveU64 = (value: unknown): value is string => boundedU64(value) && Bi
 const answerOf = <Answer>(request: Promise<Answer>): Promise<Answer> => request.catch((error: unknown) => {
   throw isNoAnswer(error) ? new NoAnswerError("The request of a save got no answer", { cause: error }) : error;
 });
+
+const RATE_LIMITED = 429;
+const statusOf = (error: unknown): unknown => error instanceof StoryOSProtocolError ? error.status : undefined;
+const REFUSED_BEFORE_ISSUE: readonly unknown[] = [400, 401, 403, 404, 413, 415, RATE_LIMITED];
+/**
+ * Tells if the Server gave this answer before it issued the Challenge of the save, so this one copy changed nothing (ADR
+ * 0160). After a second send, the answer tells nothing about the first. A 422 is also the answer for a closed key.
+ */
+const changedNothing = (error: unknown): boolean => REFUSED_BEFORE_ISSUE.includes(statusOf(error))
+  || statusOf(error) === 422 && String((error as StoryOSProtocolError).responseBody).includes('"invalid_request_shape"');
 
 async function canonicalBodyDigest(body: string, cryptoImpl: Crypto): Promise<string> {
   const digest = new Uint8Array(await cryptoImpl.subtle.digest(
@@ -544,17 +555,18 @@ async function settleAuthorEditResponse({
  * Sends the protected outcome Query of an Author Edit group that went out with no known result, and settles the group
  * with the answer. After a load, the contract permits only this Query before each other command of the Editor Session
  * (`web-editor-session-synchronization-and-recovery-semantics.md`, `DeliveryUnknown`). A group with no available
- * capsule also becomes unresolved with no Query, so its save sends no fresh Command Challenge and no replay.
+ * capsule also becomes unresolved with no Query, so its save does not go again. With `close`, the Query also closes the key:
+ * the page does this before it puts the text of the group at another place (ADR 0160).
  */
 export async function queryLostOutcome(workspace: EditorWorkspace, group: JournalSubmissionGroup, { baseUrl,
-  fetchImpl, cryptoImpl }: { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto }): Promise<void> {
+  fetchImpl, cryptoImpl }: { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto }, close?: true): Promise<void> {
   const unresolved = group.reconciliation?.kind === "outcome_query_unresolved";
-  if (!unresolved && !await readAvailableCommandProof(workspace, group)) {
+  if (!unresolved && !await readSendCapsule(workspace, group)) {
     await markOutcomeQueryUnresolved(workspace, group);
     return;
   }
   await reconcileLostAcknowledgement({ workspace, group: unresolved ? group : await markOutcomeQueryUnresolved(workspace,
-    group), baseUrl, fetchImpl, cryptoImpl, settleFromCommandResponse: settleAuthorEditResponse });
+    group), baseUrl, fetchImpl, cryptoImpl, settleFromCommandResponse: settleAuthorEditResponse, close });
 }
 
 /**
@@ -579,25 +591,27 @@ export async function submitOnePendingAuthorEdit({
     settleAuthorEditResponse({ ...options, onSettled });
   const rebuilt = () => journalTurn(() => rebuildPendingProjection(workspace), "settlement");
   /**
-   * Reads the outcome of a save with no known result. When the Server has only the Challenge of the save, the stored
-   * request goes again with its key and its Challenge, so the Server does it one time (ADR 0159).
+   * Reads the outcome of a save with no known result. When the Server has no Admission of the save, the stored request goes
+   * again with its key, so the Server does it one time (ADR 0159, ADR 0160).
    */
   const recover = async (lost: JournalSubmissionGroup): Promise<void> => {
     const known = await reconcileLostAcknowledgement({ workspace, group: lost, baseUrl, fetchImpl, cryptoImpl,
       settleFromCommandResponse, journalTurn });
-    if (known.kind !== "still_unknown" || known.group.reconciliation?.strongest.kind !== "challenge_issued") return;
-    const { group } = known;
-    const retry = await journalTurn(() => beginExactRetry(workspace, group), "send");
-    if (retry === undefined) return;
+    if (known.kind === "no_answer" || known.kind === "settled") return;
+    const group = known.kind === "still_unknown" ? known.group : lost;
+    const attemptId = await journalTurn(() => beginExactRetry(workspace, group), "send");
+    if (attemptId === undefined) return;
     const end = (outcome: Parameters<typeof finishTransportAttempt>[2]) =>
-      journalTurn(() => finishTransportAttempt(workspace.database, retry.attemptId, outcome));
+      journalTurn(() => finishTransportAttempt(workspace.database, attemptId, outcome));
     let response: unknown;
     try {
       response = await applyAuthorEdit({ baseUrl, projectId: workspace.partition.project_scope.project_id,
-        request: group.frozen_request_body, idempotencyKey: group.idempotency_key, antiForgery: retry.proof.nonce, fetchImpl });
+        request: group.frozen_request_body, idempotencyKey: group.idempotency_key, fetchImpl });
     } catch (error) {
       // The next call reads the outcome first.
-      return end({ kind: "delivery_unknown", evidence: error instanceof TypeError ? "connection_lost" : "response_unreadable" });
+      await end({ kind: "delivery_unknown", evidence: error instanceof TypeError ? "connection_lost" : "response_unreadable" });
+      if (statusOf(error) === RATE_LIMITED) throw error;
+      return;
     }
     await end({ kind: "response_observed" });
     await settleFromCommandResponse({ workspace, group, response, baseUrl, fetchImpl, cryptoImpl, journalTurn });
@@ -617,8 +631,8 @@ export async function submitOnePendingAuthorEdit({
       // The controller counts the group before the next append.
       onFrozen?.(group);
       const alreadyUnresolved = group.reconciliation?.kind === "outcome_query_unresolved";
-      const proof = alreadyUnresolved ? null : await readAvailableCommandProof(workspace, group);
-      const unresolved = alreadyUnresolved ? group : proof ? await markOutcomeQueryUnresolved(workspace, group) : undefined;
+      const sent = !alreadyUnresolved && await readSendCapsule(workspace, group) !== null;
+      const unresolved = alreadyUnresolved ? group : sent ? await markOutcomeQueryUnresolved(workspace, group) : undefined;
       return { kind: "frozen" as const, group, unresolved };
     });
     if (frozen.kind === "attention") return frozen.projection;
@@ -627,19 +641,7 @@ export async function submitOnePendingAuthorEdit({
       await recover(unresolved);
       return rebuilt();
     }
-    const challenge = await answerOf(createProjectCommandChallenge({
-      baseUrl,
-      projectId: workspace.partition.project_scope.project_id,
-      request: {
-        method: group.method,
-        route_template: group.route_template,
-        command_schema: group.command_schema,
-        canonical_command_digest: group.frozen_request_digest,
-        idempotency_key: group.idempotency_key,
-      },
-      fetchImpl,
-    }));
-    await journalTurn(() => commitProtectedTransportSend(workspace, group, challenge), "send");
+    await journalTurn(() => commitProtectedTransportSend(workspace, group), "send");
     let response: unknown;
     try {
       response = await applyAuthorEdit({
@@ -647,10 +649,13 @@ export async function submitOnePendingAuthorEdit({
         projectId: workspace.partition.project_scope.project_id,
         request: group.frozen_request_body,
         idempotencyKey: group.idempotency_key,
-        antiForgery: challenge.nonce,
         fetchImpl,
       });
-    } catch {
+    } catch (error) {
+      if (changedNothing(error)) {
+        await journalTurn(() => takeBackFirstSend(workspace, group));
+        throw error;
+      }
       // Persist the unresolved evidence. A refusal does not settle an older command.
       const current = await journalTurn(() => markOutcomeQueryUnresolved(workspace, group));
       if (current.settlement.kind === "unsettled") await recover(current);

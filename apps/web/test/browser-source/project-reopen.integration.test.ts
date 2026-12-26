@@ -128,7 +128,6 @@ const REJECTION = `POST ${P}/proposals/${PROPOSAL.proposal_id}/rejections`;
 const CHALLENGE_ROUTES: Record<string, string> = {
   "POST /api/v1/projects/{project_id}/editor-sessions": SESSION_CREATE,
   "PUT /api/v1/projects/{project_id}/current-chapter": SWITCH,
-  "POST /api/v1/projects/{project_id}/manuscript/author-edits": AUTHOR_EDITS,
   "POST /api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances": ACCEPTANCE,
   "POST /api/v1/projects/{project_id}/proposals/{proposal_id}/rejections": REJECTION,
   "PATCH /api/v1/projects/{project_id}/chapters/{chapter_id}": RENAME,
@@ -2729,8 +2728,8 @@ it.each([
     // of the editor part. No decision command goes out.
     const requests = () => server.log.started.slice(from)
       .map((name) => name.startsWith(authorEditOutcomeRead("")) ? authorEditOutcomeRead("key") : name).sort();
-    await settledRequests(server, requests, [CHALLENGE, AUTHOR_EDITS, authorEditOutcomeRead("key"), PROTOCOL, PROJECT_READ,
-      LIST, openProposalsRead(CHAPTER), PROPOSAL_READ, TREE, STATISTICS, chapterRead(CHAPTER), SESSION_READ,
+    await settledRequests(server, requests, [AUTHOR_EDITS, authorEditOutcomeRead("key"), PROTOCOL, PROJECT_READ, LIST,
+      openProposalsRead(CHAPTER), PROPOSAL_READ, TREE, STATISTICS, chapterRead(CHAPTER), SESSION_READ,
       openProposalsRead(CHAPTER), ACTIVITY_READ].sort());
     expect({ during, after: status(), sameEditor: editor() === before, unexpected: server.log.unexpected })
       .toEqual({ during: "请先保存候选文字。", after: "请先保存候选文字。", sameEditor: true, unexpected: [] });

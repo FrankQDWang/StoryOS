@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { ACTIVITY, AUTHOR_EDITS, CHALLENGE, CHAPTER_B, P, asksToStay, authorWaits, openWorkspace, refusedChallenge, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, P, asksToStay, authorWaits, openWorkspace, refusedSave, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER, jsonResponse, requestResult } from "./scenario.ts";
 
 // Issue 2579: a save with no answer is a wait. The author types on, and the page saves by itself when the Server answers.
@@ -12,7 +12,7 @@ useArrivalWorkspace();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 type Server = Workspace["server"];
-const open = () => openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, keepsOutcomes: true }); });
+const open = () => openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
 const type = async (workspace: Workspace, text: string) => {
   focusManuscriptEnd(workspace.editor(), window);
   await applyTrustedInput({ operation: "insert_text", text });
@@ -33,13 +33,13 @@ const sessionRead = (workspace: Workspace) =>
 
 /** What fails, the end of the fault, and the request that the page then sends again and again. */
 const FAULTS: Record<string, readonly [start: (workspace: Workspace) => void, end: (workspace: Workspace) => void, tries: string]> = {
-  "the Challenge gets no answer": [({ server }) => { server.refuse.add(CHALLENGE); },
-    ({ server }) => { server.refuse.delete(CHALLENGE); }, CHALLENGE],
-  "the Challenge gets HTTP 503": [({ server }) => { server.challengeAnswer = unavailable; },
-    ({ server }) => { server.challengeAnswer = undefined; }, CHALLENGE],
-  "the Challenge gets a page of a proxy": [({ server }) => { server.challengeAnswer = () => new Response("<html>", { status: 200 }); },
-    ({ server }) => { server.challengeAnswer = undefined; }, CHALLENGE],
-  "the save does not reach the Server": [({ server }) => { server.refuse.add(AUTHOR_EDITS); server.outcomes = "challenge_issued"; },
+  "the save gets HTTP 503": [({ server }) => { server.saveAnswer = unavailable; },
+    ({ server }) => { server.saveAnswer = undefined; }, AUTHOR_EDITS],
+  "the save gets a page of a proxy": [({ server }) => { server.saveAnswer = () => new Response("<html>", { status: 200 }); },
+    ({ server }) => { server.saveAnswer = undefined; }, AUTHOR_EDITS],
+  "the save does not reach the Server": [({ server }) => { server.refuse.add(AUTHOR_EDITS); server.outcomes = "not_received"; },
+    ({ server }) => { server.refuse.delete(AUTHOR_EDITS); }, AUTHOR_EDITS],
+  "the Server has only the Challenge of the save": [({ server }) => { server.refuse.add(AUTHOR_EDITS); server.outcomes = "challenge_issued"; },
     ({ server }) => { server.refuse.delete(AUTHOR_EDITS); }, AUTHOR_EDITS],
   "the save and the read of its outcome get no answer": [({ server }) => { server.refuse.add(AUTHOR_EDITS); },
     ({ server }) => { server.refuse.delete(AUTHOR_EDITS); server.outcomes = "challenge_issued"; }, "outcome"],
@@ -47,8 +47,7 @@ const FAULTS: Record<string, readonly [start: (workspace: Workspace) => void, en
     workspace.server.refuse.add(sessionRead(workspace)); },
   (workspace) => { workspace.server.refuse.delete(sessionRead(workspace)); }, "outcome"],
 };
-const tries = (server: Server, name: string) => name === CHALLENGE ? server.saveKeys.length
-  : server.requests.filter((request) => request === name || name === "outcome" && request.includes("/author-edit-outcomes/")).length;
+const tries = (server: Server, name: string) => server.requests.filter((request) => request === name || name === "outcome" && request.includes("/author-edit-outcomes/")).length;
 
 it.each(Object.keys(FAULTS).flatMap((fault) => ["no load", "a load"].map((load) => [fault, load] as const)))(
   "takes input while %s, and saves it by itself with %s", async (fault, load) => {
@@ -79,9 +78,9 @@ it.each(Object.keys(FAULTS).flatMap((fault) => ["no load", "a load"].map((load) 
     expect(server.editRequests.map((request) => (request.author_edit_units as unknown[]).length)).toEqual([1, 1]);
   });
 
-it("stops the editor when the Server refuses the Challenge", async () => {
+it("stops the editor when the Server refuses the first send of a save", async () => {
   const workspace = await open();
-  workspace.server.challengeAnswer = refusedChallenge;
+  workspace.server.saveAnswer = refusedSave;
   await type(workspace, "a");
   await expect.poll(() => page(workspace)).toEqual(["Basea", false, "needs_attention", "StoryOS command failed with HTTP 422"]);
   expect(workspace.server.saveKeys.length).toBe(1);
@@ -90,11 +89,11 @@ it("stops the editor when the Server refuses the Challenge", async () => {
 it("tries again at once when the network comes back", async () => {
   const workspace = await open();
   const { server } = workspace;
-  server.refuse.add(CHALLENGE);
+  server.refuse.add(AUTHOR_EDITS);
   await type(workspace, "a");
   // After the fourth try, the next one is two seconds away.
-  await expect.poll(() => server.saveKeys.length, { timeout: 5_000 }).toBe(4);
-  server.refuse.delete(CHALLENGE);
+  await expect.poll(() => tries(server, "outcome"), { timeout: 5_000 }).toBe(4);
+  server.refuse.delete(AUTHOR_EDITS);
   window.dispatchEvent(new Event("online"));
   await expect.poll(() => page(workspace), { timeout: 1_000 }).toEqual(["Basea", true, "saved", ""]);
 });
@@ -102,15 +101,15 @@ it("tries again at once when the network comes back", async () => {
 it("opens another Chapter while a save waits, and keeps the text", async () => {
   const workspace = await open();
   const { server } = workspace;
-  server.refuse.add(CHALLENGE);
+  server.refuse.add(AUTHOR_EDITS);
   await type(workspace, "a");
-  await expect.poll(() => server.saveKeys.length).toBeGreaterThan(1);
+  await expect.poll(() => tries(server, "outcome")).toBeGreaterThan(1);
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.shown()).toEqual({ title: "Chapter A", body: "Basea", editable: true,
     alert: "无法切换章节：请先完成当前输入。" });
   await type(workspace, "b");
   await expect.poll(() => page(workspace)).toEqual(["Baseab", true, "saving", ""]);
-  server.refuse.delete(CHALLENGE);
+  server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => [server.texts[CHAPTER]!.body, ...page(workspace)], { timeout: 10_000 }).toEqual(["Baseab", "Baseab", true, "saved", ""]);
 });
 
@@ -154,14 +153,14 @@ it("takes each step of the author back with ⌘Z when one save has the letters o
     Object.assign(server, { acceptEdits: true, sessionBases: true, undoEdits: true });
   });
   const { server } = workspace;
-  server.refuse.add(CHALLENGE);
+  server.refuse.add(AUTHOR_EDITS);
   for (const letter of "abc") {
     await type(workspace, letter);
     await expect.poll(asksToStay).toBe(false);
     await expect.poll(() => server.saveKeys.length).toBeGreaterThan(0);
     authorWaits();
   }
-  server.refuse.delete(CHALLENGE);
+  server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => page(workspace), { timeout: 10_000 }).toEqual(["Baseabc", true, "saved", ""]);
   expect(server.editRequests.map((request) => (request.author_edit_units as unknown[]).length)).toEqual([1, 2]);
   for (const body of ["Baseab", "Basea", "Base"]) {

@@ -161,7 +161,7 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     .toEqual({ decision: [`POST ${project}/anti-forgery-challenges`, `POST ${project}/proposals/{id}/acceptances`],
       reopen: [`GET ${project}/activity`, `GET ${project}/chapters/{chapter}/open-proposals`,
         `GET ${project}/manuscript/statistics`, `GET ${project}/manuscript/tree`, `GET ${project}/proposals/{id}`],
-      key: [`POST ${project}/anti-forgery-challenges`, `POST ${project}/manuscript/author-edits`] });
+      key: [`POST ${project}/manuscript/author-edits`] });
 
   // The second page saves another Block on its earlier base and catches up with the Chapter without the removed Block,
   // with no sentence. A save of the Block that page 1 changed would set that Block (ADR 0107).

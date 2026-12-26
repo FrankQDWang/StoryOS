@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import deleteVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-volume.json";
 import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, SWITCH, UNDO, VOLUME, asksToStay, openWorkspace, useArrivalWorkspace }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SWITCH, UNDO, VOLUME, asksToStay, openWorkspace, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
 import { click } from "./decision-page.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
@@ -30,14 +30,16 @@ const openTab = (chapter: string, only = false, sessionBases = true) => openWork
   server.moveTo(chapter);
   Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true, sessionBases });
 });
-/** The author types "!" in the Chapter, and another tab deletes the Chapter while the save is on its way. */
+/** The author types "!" in the Chapter, and another tab deletes the Chapter while the save is on its way.
+ * With `beforeSave`, the save got HTTP 429, so it never went to the Server. */
 async function lateSave(chapters: "the only Chapter" | "one of three", prepare: (server: Server) => void = () => {},
-  beforeDelete: (server: Server) => void = () => {}, { sessionBases = false, at = AUTHOR_EDITS } = {}) {
+  beforeDelete: (server: Server) => void = () => {}, { sessionBases = false, beforeSave = false } = {}) {
   const chapter = chapters === "the only Chapter" ? CHAPTER_C : CHAPTER;
   const workspace = await openTab(chapter, chapters === "the only Chapter", sessionBases);
-  workspace.server.hold(at);
+  if (beforeSave) workspace.server.limited = true;
+  else workspace.server.hold(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");
-  await expect.poll(() => workspace.server.isHeld(at)).toBe(true);
+  await expect.poll(() => beforeSave ? workspace.waits.length === 1 : workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
   beforeDelete(workspace.server);
   workspace.server.deleteAsAction(chapter);
   prepare(workspace.server);
@@ -108,7 +110,7 @@ it("keeps the letters of the time of the conflict when a save of another tab cam
 });
 
 it("gives the text that never went to the Server back to the editor when the Chapter comes back", async () => {
-  const workspace = await lateSave("the only Chapter", undefined, undefined, { at: CHALLENGE, sessionBases: true });
+  const workspace = await lateSave("the only Chapter", undefined, undefined, { beforeSave: true, sessionBases: true });
   await workspace.reload();
   await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
   await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
@@ -119,11 +121,11 @@ it("gives the text that never went to the Server back to the editor when the Cha
 });
 
 // The text is of the deleted Chapter, so no other Chapter gets it, and the list keeps it.
-it.each([["the Server refused the save", AUTHOR_EDITS, false], ["the page loaded before the answer", AUTHOR_EDITS, true],
-  ["the page loaded before the save", CHALLENGE, true]] as const)(
-  "keeps the text in the list when the author makes another Chapter: %s", async (_name, at, loads) => {
-    const workspace = await lateSave("the only Chapter", undefined, undefined, { at, sessionBases: true });
-    await (loads ? workspace.reload() : workspace.server.release(at));
+it.each([["the Server refused the save", false, false], ["the page loaded before the answer", false, true],
+  ["the page loaded before the save", true, true]] as const)(
+  "keeps the text in the list when the author makes another Chapter: %s", async (_name, beforeSave, loads) => {
+    const workspace = await lateSave("the only Chapter", undefined, undefined, { beforeSave, sessionBases: true });
+    await (loads ? workspace.reload() : workspace.server.release(AUTHOR_EDITS));
     await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
     await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
     await makesNew();
@@ -198,6 +200,20 @@ it("opens the first Chapter that another tab made after its delete of the only o
   await goesOn(workspace, "First", "", ["Gamma!"]);
 });
 
+// The delete of the only Chapter leaves the base of the Editor Session there, so the page can install the save.
+it("puts no text into the list when the close tells that the Server did the save", async () => {
+  const workspace = await openTab(CHAPTER_C, true);
+  const { server } = workspace;
+  Object.assign(server, { lostEdits: 1, hidesOutcomes: true });
+  await workspace.typeAtEnd("!");
+  await expect.poll(() => server.requests.some((name) => name.includes("author-edit-outcomes"))).toBe(true);
+  server.deleteAsAction(CHAPTER_C);
+  makeFirst(server);
+  await workspace.reload(true);
+  await goesOn(workspace, "First", "", []);
+  expect(server.closes.map(({ key }) => key)).toEqual(server.saveKeys.slice(0, 1));
+});
+
 // The work of the stored Session at a load, and the Chapters of the Project at that load. The Server keeps the base of a
 // Session on the last Chapter of a Project, and moves it only when a delete has a next Chapter.
 const WORKS = ["text that never went out", "a save with no known result", "a save whose refusal did not arrive",
@@ -209,7 +225,7 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
   "opens the Project after a delete by another tab: %s, %s, %s", async (_name, work, shows, real) => {
     const next = shows === "the next Chapter" || shows.includes(", ");
     const workspace = await lateSave(next ? "one of three" : "the only Chapter", undefined, undefined,
-      { sessionBases: true, at: work === WORKS[0] ? CHALLENGE : AUTHOR_EDITS });
+      { sessionBases: true, beforeSave: work === WORKS[0] });
     const { server } = workspace;
     if (work === WORKS[3]) server.hold(TREE);
     if (work === WORKS[2]) server.holdAnswer(AUTHOR_EDITS);
@@ -231,6 +247,8 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
     const [title, body] = shows === "no Chapter" || shows === "a new first Chapter" ? ["First", ""]
       : shows.endsWith("one of three") ? ["Chapter A", "Base"] : next ? ["Chapter B", "Beta"]
       : ["Chapter C", work === WORKS[0] || work === WORKS[1] ? "Gamma!" : "Gamma"];
+    // The tab leaves the Editor Session, so it first closes the key of the save.
+    if (work === WORKS[1] && next) await expect.poll(() => server.closes.length).toBe(1);
     // The page asks for the result of the save again.
     if (body === "Gamma!" && work === WORKS[1]) {
       await expect.poll(() => [page(workspace), workspace.shown().body, workspace.saveState()]).toMatchObject(
@@ -241,9 +259,9 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
 it("opens the next Chapter when another tab deletes the Chapter between two reads of the open", async () => {
   const workspace = await openTab(CHAPTER);
   const { server } = workspace;
-  server.hold(CHALLENGE);
+  server.hold(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");
-  await expect.poll(() => server.isHeld(CHALLENGE)).toBe(true);
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
   server.hold(`GET ${P}/chapters/${CHAPTER}`);
   const load = workspace.reload(true);
   await expect.poll(() => server.isHeld(`GET ${P}/chapters/${CHAPTER}`)).toBe(true);
@@ -254,7 +272,7 @@ it("opens the next Chapter when another tab deletes the Chapter between two read
 });
 
 it("keeps the text when the read of the tree fails at the first open after the delete", async () => {
-  const workspace = await lateSave("the only Chapter", undefined, undefined, { at: CHALLENGE, sessionBases: true });
+  const workspace = await lateSave("the only Chapter", undefined, undefined, { beforeSave: true, sessionBases: true });
   await workspace.reload(true);
   await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
   makeFirst(workspace.server);
@@ -284,6 +302,35 @@ async function ends(workspace: Workspace, route: string) {
   expect(workspace.shown().editable).toBe(false);
   server.release(`GET ${P}`);
 }
+
+it("closes the key of a save that did not arrive when this tab then deletes the only Chapter", async () => {
+  const workspace = await openTab(CHAPTER_C, true);
+  const { server } = workspace;
+  await deletes(server, DELETE_C);
+  server.refuse.add(AUTHOR_EDITS);
+  await workspace.typeAtEnd("!");
+  await expect.poll(() => server.requests.some((name) => name.includes("author-edit-outcomes"))).toBe(true);
+  server.refuse.delete(AUTHOR_EDITS);
+  await ends(workspace, DELETE_C);
+  await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: true });
+  expect([server.closes.map(({ key }) => key), server.editRequests]).toEqual([server.saveKeys.slice(0, 1), []]);
+});
+
+it("closes no key of a save that never went out when this tab deletes the only Chapter, and sends it when the Chapter comes back", async () => {
+  const workspace = await openTab(CHAPTER_C, true);
+  const { server } = workspace;
+  await deletes(server, DELETE_C);
+  server.limited = true;
+  await workspace.typeAtEnd("!");
+  await expect.poll(() => workspace.waits.length).toBe(1);
+  await ends(workspace, DELETE_C);
+  await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
+  await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await expect.poll(() => [workspace.shown().body, workspace.saveState(), server.texts[CHAPTER_C]?.body])
+    .toEqual(["Gamma!", "saved", "Gamma!"]);
+  expect([page(workspace).kept, server.closes]).toEqual([[], []]);
+});
 
 it.each(["the only Chapter", "one of three", "the only Volume"])("keeps a letter that comes during the delete of %s by this tab", async (item) => {
   const workspace = await openTab(CHAPTER_C, item !== "one of three");

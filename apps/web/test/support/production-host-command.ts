@@ -245,9 +245,9 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
  * sets A current again, puts its text on the later Revision of A, and sends it. The journey has its own Project, so its
  * Command Challenges stay in the budget of one Project.
  *
- * With `held` "challenge" (#1964), the save of page 1 freezes its group, and page 1 leaves its document before the
- * Command Challenge answers, so the group never went to the Server. Then page 2 only selects Chapter B. The new load of
- * page 1 sets A current again with its stored Editor Session and sends the group.
+ * With `held` "save" (#1964), page 1 sends its save, the save does not reach the Server, and page 1 leaves its document.
+ * Then page 2 only selects Chapter B. The Server has no row of the save, so the new load of page 1 opens Chapter A with the
+ * text and sends the same save again, with no other command (ADR 0160).
  *
  * With `held` "response" (#1972), the Server applies the Author Edit of page 1, page 1 gets no response, and page 1
  * leaves its document, so the group has an unknown result. Then page 2 only selects Chapter B. The new load of page 1
@@ -259,7 +259,7 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
  * the group settles, and a reload shows the text on the Server.
  */
 export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserContext,
-  held: "clock" | "challenge" | "response" | "outcome_unavailable" = "clock"): Promise<void> {
+  held: "clock" | "save" | "response" | "outcome_unavailable" = "clock"): Promise<void> {
   const configured = process.env.STORYOS_DEV_SERVER;
   assert.ok(configured, "run the production journey through the Project Scope verification entry");
   const origin = new URL(configured).origin;
@@ -301,16 +301,12 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
     assert.equal(await manuscriptBody(writer), "The first block.\nThe second block.");
     // The pause moves the clock of page 1 only a little, so page 1 sees no time of the Server as late.
     if (held === "clock") await late.clock.pauseAt(Date.now() + 100);
-    // The Command Challenge of the Author Edit of page 1 gets no response. The save freezes its group before it asks.
+    // With "save", the Author Edit of page 1 does not reach the Server.
     // With "response", the Author Edit goes to the Server and its response does not come back to page 1.
     let resolveHeld = () => {};
     const requestHeld = new Promise<void>((resolve) => { resolveHeld = resolve; });
-    if (held === "challenge") {
-      await writer.route("**/anti-forgery-challenges", async (route) => {
-        if (route.request().postData()?.includes("/manuscript/author-edits")) resolveHeld();
-        else await route.continue();
-      });
-    } else if (held === "response" || held === "outcome_unavailable") {
+    if (held === "save") await writer.route("**/manuscript/author-edits", () => { resolveHeld(); });
+    else if (held === "response" || held === "outcome_unavailable") {
       await writer.route("**/manuscript/author-edits", async (route) => {
         assert.equal((await route.fetch()).status(), 200);
         resolveHeld();
@@ -382,7 +378,8 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
       return status !== null && status.getAttribute("data-editor-failure") === ""
         && status.getAttribute("data-arrival-no-open-suggestion") === "" && shown === expected;
     }, afterLoad);
-    if (held === "outcome_unavailable") {
+    if (held === "save") assert.deepEqual(commands, [`POST /api/v1/projects/${projectId}/manuscript/author-edits`]);
+    if (held === "outcome_unavailable" || held === "save") {
       // The Project keeps Chapter B current, so the reload opens B. Chapter A has the text on the Server.
       await writer.reload();
       await writer.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
@@ -400,7 +397,7 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
       FROM storyos.domain_receipts WHERE project_id = '${projectId}'::uuid AND command_kind = 'applyAuthorEdit'
       AND result_kind ${result}`));
     const [applied, conflicted] = [await count("= 'authoritative_applied'"), await count("<> 'authoritative_applied'")];
-    assert.ok(applied >= (held === "clock" ? 4 : held === "outcome_unavailable" ? 2 : 3));
+    assert.ok(applied >= (held === "clock" ? 4 : held === "response" ? 3 : 2));
     await assertProjectReceipts([projectId], { projects: 1, receipts: { createProject: 1, createVolume: 1,
       createChapter: 2, setCurrentChapter: 2, applyAuthorEdit: applied + conflicted }, authorActions: applied + 5 });
     assert.deepEqual(errors, []);

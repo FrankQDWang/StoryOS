@@ -12,7 +12,7 @@ import { OPERATION, PROPOSAL, T0, candidateTyped, openWaitEditor, typed } from "
 // Issue 2579: the tries of a save that gets no answer, and the saves of the input that waits behind it.
 
 /**
- * An editor whose Challenge gets no answer while `lost` is true, or HTTP 429 while `limited` is true. The author waits
+ * An editor whose save and whose read of its outcome get no answer while `lost` is true, or HTTP 429 while `limited` is true. The author waits
  * one second before each input, or the time of `after`. The input goes into the Chapter, or into a candidate.
  */
 async function openLostEditor(options: Partial<Parameters<typeof openWaitEditor>[0]> = {}, candidate = false, waits429 = false) {
@@ -79,17 +79,18 @@ it("waits longer after each try that gets no answer, and starts again at the sho
   // The first pause is that of the input. Then come the pauses between two tries.
   expect(await pauses(editor, 9)).toEqual([250, 250, 500, 1_000, 2_000, 4_000, 5_000, 5_000, 5_000]);
   // Input does not move the next try, and it does not start one more.
-  const before = [editor.live(), editor.challengeKeys.length];
+  // The save went out one time. Each later try reads its outcome first.
+  const before = [editor.live(), editor.reads.length];
   editor.type("b");
   editor.type("c", "composition_confirmation");
   await editor.writing.whenIdle();
-  expect([editor.live(), editor.challengeKeys.length]).toEqual(before);
+  expect([editor.live(), editor.reads.length]).toEqual(before);
 
   window.dispatchEvent(new Event("online"));
   await editor.writing.whenIdle();
-  expect(editor.challengeKeys.length).toBe(10);
+  expect(editor.reads.length).toBe(10);
   expect(await pauses(editor, 2)).toEqual([250, 500]);
-  expect(new Set(editor.challengeKeys).size).toBe(1);
+  expect([editor.sends.length, new Set([...editor.sends, ...editor.reads]).size]).toEqual([1, 1]);
 
   expect(await saves(editor)).toEqual([1, 2]);
   editor.network.lost = true;
@@ -104,12 +105,12 @@ it("sends nothing at the event online when no save waits, and after the close of
   await editor.writing.whenIdle();
   window.dispatchEvent(new Event("online"));
   await editor.writing.whenIdle();
-  expect(editor.challengeKeys.length).toBe(0);
+  expect(editor.sends.length).toBe(0);
   await editor.next();
   editor.writing.close();
   window.dispatchEvent(new Event("online"));
   await editor.writing.whenIdle();
-  expect(editor.challengeKeys.length).toBe(1);
+  expect(editor.sends.length).toBe(1);
 });
 
 it("tries again while the author writes with an input method, which composes most of the time", async () => {
@@ -120,7 +121,7 @@ it("tries again while the author writes with an input method, which composes mos
   editor.writing.setComposing(true);
   expect(editor.live()).toEqual(waiting);
   expect(await pauses(editor, 1)).toEqual([1_000]);
-  expect(editor.challengeKeys.length).toBe(4);
+  expect(editor.reads.length).toBe(4);
   const next = editor.live();
   editor.type("字", "composition_confirmation");
   editor.writing.setComposing(false);
@@ -222,7 +223,7 @@ it.each(Object.keys(ORDERS).filter((name) => !name.includes("save")))("gives eac
   expect(editor.live().map((timer) => timer.timeout)).toEqual([7_000]);
   await act(editor);
   await editor.writing.whenIdle();
-  expect([editor.challengeKeys.length, (await readJournalSnapshot(editor.workspace)).records.length])
+  expect([editor.sends.length, (await readJournalSnapshot(editor.workspace)).records.length])
     .toEqual([1, units.reduce((sum, count) => sum + count)]);
   expect(await saves(editor)).toEqual(units);
 }, 60_000);
@@ -255,10 +256,10 @@ it("tries one time at once when an action of the author needs the saved text, an
   const editor = await openLostEditor();
   editor.type("a");
   expect(await pauses(editor, 3)).toEqual([250, 250, 500]);
-  const before = editor.challengeKeys.length;
+  const before = editor.reads.length;
   editor.type("b");
   expect(await editor.writing.runAfterQuiesce("settled", async () => {})).toEqual({ kind: "refused", reason: "unsettled_input" });
-  expect([editor.live().map((timer) => timer.timeout), editor.challengeKeys.length]).toEqual([[2_000], before + 1]);
+  expect([editor.live().map((timer) => timer.timeout), editor.reads.length]).toEqual([[2_000], before + 1]);
   expect((await readJournalSnapshot(editor.workspace)).records.length).toBe(2);
 });
 
@@ -276,7 +277,7 @@ async function openLostSave() {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let asked = 0;
-  const editor = await openLostEditor({ noAnswer: () => false, loseEdit: () => lost,
+  const editor = await openLostEditor({ noAnswer: () => lost,
     outcome: async () => { asked += 1; await gate; return onlyChallenge(); } });
   editor.type("a");
   await expect.poll(() => editor.live().length).toBe(1);

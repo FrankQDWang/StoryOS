@@ -185,7 +185,7 @@ type Closed = "nothing" | "records" | "sent" | "frozen" | "conflicted" | "decisi
  */
 async function closedTab(kind: Closed) {
   await deleteJournal(scenario.journalName);
-  const server = fakeServer([SESSION_READ, CHALLENGE, AUTHOR_EDIT],
+  const server = fakeServer([SESSION_READ, AUTHOR_EDIT],
     kind === "conflicted" ? { answer: kind } : {});
   const state = await open(server, SESSION);
   if (kind === "first_line") {
@@ -203,7 +203,7 @@ async function closedTab(kind: Closed) {
   }
   if (kind === "records" || kind === "frozen") await appendAuthorEdit(state, SECOND_APPEND_EDIT);
   const sent = kind === "conflicted" || kind === "frozen" || kind === "sent";
-  expect(server.requests).toEqual(sent ? [SESSION_READ, CHALLENGE, AUTHOR_EDIT] : [SESSION_READ]);
+  expect(server.requests).toEqual(sent ? [SESSION_READ, AUTHOR_EDIT] : [SESSION_READ]);
   close(state);
   return state;
 }
@@ -589,7 +589,7 @@ it("goes on in the new Session when the page stops before it stores the new Sess
       return setItem.call(this, key, value);
     });
   });
-  const reload = fakeServer([SESSION_READ, sessionRead(NEW_SESSION), CHALLENGE, AUTHOR_EDIT]);
+  const reload = fakeServer([SESSION_READ, sessionRead(NEW_SESSION), AUTHOR_EDIT]);
   const state = await open(reload, SESSION, LATER_CHAPTER);
   void submitOnePendingAuthorEdit({ workspace: state, baseUrl: location.origin, fetchImpl: reload.fetchImpl })
     .catch(() => undefined);
@@ -598,7 +598,7 @@ it("goes on in the new Session when the page stops before it stores the new Sess
   expect({ first, body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
     requests: reload.requests, recovery: await readLocalRecovery(state), marks: (await stored()).marks }).toEqual({
     first: { stopped: "editor-read-only-recovery", requests: [SESSION_READ, CHALLENGE, SESSION_CREATE] },
-    body: "Base!?\nLater", session: NEW_SESSION, requests: [sessionRead(NEW_SESSION), CHALLENGE, AUTHOR_EDIT],
+    body: "Base!?\nLater", session: NEW_SESSION, requests: [sessionRead(NEW_SESSION), AUTHOR_EDIT],
     recovery: [], marks: { [CLOSED]: "left" } });
 });
 

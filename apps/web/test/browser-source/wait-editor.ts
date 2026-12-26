@@ -1,6 +1,5 @@
-/** The editor of the wait tests: a fake Server that can refuse a Challenge with 429 and hold a request. */
+/** The editor of the wait tests: a fake Server that can refuse a save with 429 and hold a request. */
 import type {
-  DigestValue,
   FirstLine,
   GetEditorSessionResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -23,14 +22,14 @@ import {
   deleteJournal,
   jsonResponse,
   requestHeaders,
-  requireDigestValue,
   requireEditorReady,
   requireRequestBody,
   trackDatabase,
+  saveDigest,
+  rateLimitedAnswer,
 } from "./scenario.ts";
 
 export const ACTIVE_SESSION_KEY = `active_session:${OWNER}:${PROJECT}`;
-const AUTHOR_EDIT_SCHEMA = "storyos.command.apply-author-edit.request.v2";
 export const T0 = Date.parse(FIRST_APPEND_EDIT.createdAt!);
 
 type Timer = { callback: () => void; timeout: number; cleared: boolean };
@@ -57,8 +56,7 @@ async function sha256Hex(body: string) {
 }
 
 /**
- * The Server refuses the first Author Edit Challenge with HTTP 429 and `Retry-After` 7.
- * Each later Challenge is admitted. Each Author Edit applies on the current head, or the first is conflicted.
+ * The Server refuses the first save with HTTP 429 and `Retry-After` 7. Each later save is admitted. Each Author Edit applies on the current head, or the first is conflicted.
  * A candidate Author Edit gives a new Proposal Revision and keeps the head.
  */
 export async function openWaitEditor(options: {
@@ -68,16 +66,14 @@ export async function openWaitEditor(options: {
   times: number[];
   /** The time of each input, in place of `times`. */
   now?: () => number;
-  /** With a function, each Challenge gets HTTP 429 while it gives true. */
+  /** With a function, each save gets HTTP 429 while it gives true. */
   rateLimit?: boolean | (() => boolean);
-  /** While it gives true, no request of a Challenge gets an answer. */
+  /** While it gives true, no save reaches the Server. */
   noAnswer?: () => boolean;
-  /** While it gives true, no Author Edit reaches the Server. */
-  loseEdit?: () => boolean;
-  /** The answer to the read of the outcome of an Author Edit. */
+  /** The answer to the read of the outcome of a save, in place of 404 for a save that did not arrive. */
   outcome?: () => Promise<Response>;
-  /** Holds the answer of the first Author Edit Challenge until it resolves. */
-  challengeGate?: Promise<void>;
+  /** Holds the first save on its way to the Server until it resolves. */
+  sendGate?: Promise<void>;
   authorEditGate?: Promise<void>;
   secondAuthorEditGate?: Promise<void>;
   /** Holds the Editor Session read after the first Author Edit until it resolves. */
@@ -98,28 +94,15 @@ export async function openWaitEditor(options: {
   let head = REVISION;
   let body = scenario.session.base_snapshot.materialized_revision.body;
   let canonicalSession: GetEditorSessionResponse = { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" };
-  const challengeKeys: string[] = [];
   let sessionReads = 0;
   const authorEdits: Array<{ key: string; expected: unknown; units: number; target?: unknown; heads?: unknown }> = [];
   /** The key of each request of an Author Edit, also of one that did not reach the Server. */
   const sends: string[] = [];
-  let digest: DigestValue | undefined;
+  /** The key of each read of the outcome of a save. */
+  const reads: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     if (path.endsWith("/anti-forgery-challenges")) {
-      const request = requireRequestBody(init);
-      if (request.command_schema === AUTHOR_EDIT_SCHEMA) {
-        challengeKeys.push(String(request.idempotency_key));
-        if (options.noAnswer?.() === true) throw new TypeError("Failed to fetch");
-        digest = requireDigestValue(request.canonical_command_digest, "command digest");
-        if (challengeKeys.length === 1) await options.challengeGate;
-        if (typeof options.rateLimit === "function" ? options.rateLimit()
-          : challengeKeys.length === 1 && options.rateLimit !== false) {
-          return new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
-            code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
-          { status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
-        }
-      }
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-08-15T08:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
@@ -132,10 +115,23 @@ export async function openWaitEditor(options: {
       }
       return jsonResponse(session);
     }
-    if (path.includes("/manuscript/author-edit-outcomes/") && options.outcome !== undefined) return options.outcome();
-    if (path.endsWith("/manuscript/author-edits") && digest !== undefined) {
+    if (path.includes("/manuscript/author-edit-outcomes/")) {
+      const key = path.split("/").at(-1)!;
+      reads.push(key);
+      if (options.outcome !== undefined) return options.outcome();
+      if (options.noAnswer?.() === true) throw new TypeError("Failed to fetch");
+      // The Server has no row of a save that did not arrive.
+      if (authorEdits.every((edit) => edit.key !== key)) {
+        return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+      }
+    }
+    if (path.endsWith("/manuscript/author-edits")) {
       sends.push(requestHeaders(init).get("idempotency-key") ?? "");
-      if (options.loseEdit?.() === true) throw new TypeError("Failed to fetch");
+      if (options.noAnswer?.() === true) throw new TypeError("Failed to fetch");
+      if (sends.length === 1) await options.sendGate;
+      if (typeof options.rateLimit === "function" ? options.rateLimit()
+        : sends.length === 1 && options.rateLimit !== false) return rateLimitedAnswer();
+      const digest = await saveDigest(init);
       const request = requireRequestBody(init);
       const key = requestHeaders(init).get("idempotency-key") ?? "";
       const units = request.author_edit_units as Array<{ normalized_primitives: Array<{ from: number; to: number;
@@ -218,7 +214,7 @@ export async function openWaitEditor(options: {
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; } });
   const writing = controller(workspace);
   return {
-    workspace, writing, timers, failures, challengeKeys, authorEdits, sends, open, controller,
+    workspace, writing, timers, failures, authorEdits, sends, reads, open, controller,
     sessionReads: () => sessionReads,
     async fireIdle() {
       for (const timer of timers.filter((item) => item.timeout === 250 && !item.cleared)) {
