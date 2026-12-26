@@ -1,6 +1,6 @@
 import type { AcceptProposalRefusalReason, BlockProposalInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { recoveryStatus, type SessionPosture } from "./proposal-recovery-surface.ts";
+import { ACCEPTANCE_REFUSED_SENTENCE, recoveryStatus, type SessionPosture } from "./proposal-recovery-surface.ts";
 import { NO_EFFECT_PROBLEM_CODES } from "./proposal-card-controls.ts";
 
 /** The Core refusal of the latest Acceptance of a Proposal Revision. `earlier` marks a refusal that the Local Edit Journal kept from an earlier page. */
@@ -69,7 +69,7 @@ export function ProposalDecisionStatus({
         : pendingWithdraw
           ? "撤回结果尚未确认。请重试同一操作。"
           : noEffect && !clicked
-            ? "上次接受请求已被拒绝，候选文字仍保留。"
+            ? ACCEPTANCE_REFUSED_SENTENCE
             : pendingAcceptance
               ? proposal?.operation_resolution === "applied"
                 ? "正文已变化；此次接受结果尚未确认。请重试同一操作。"

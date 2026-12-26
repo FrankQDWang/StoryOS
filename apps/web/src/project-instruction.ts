@@ -8,7 +8,6 @@ import type { ProjectScope, UpdateProjectInstructionRequest }
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 
 import { refusedWith } from "./refused-command.ts";
-import { NO_HEADER } from "./owned-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
 
@@ -76,7 +75,7 @@ export async function saveProjectInstruction(connection: Connection & {
     projectId: connection.scope.project_id };
   try {
     const saved = await updateProjectInstruction({ ...options, request,
-      idempotencyKey: flight.idempotencyKey, ...NO_HEADER });
+      idempotencyKey: flight.idempotencyKey });
     if (!sameScope(saved.project_scope, connection.scope)) return { outcome: { kind: "unknown" }, flight };
     const { effect } = saved;
     const outcome: InstructionSaveOutcome = effect.kind === "authoritative_applied"

@@ -16,7 +16,6 @@ import { branchView } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
-import { NO_HEADER } from "./owned-command.ts";
 import { chosenEffort } from "./reasoning-effort-choice.ts";
 import {
   readConversationRows, readNewestRun, type BranchPoint, type ConversationRows, type OpenedConversation,
@@ -1183,8 +1182,7 @@ export function createAssistantRequestRecord({
       store(current);
       set({ reference: current, run: undefined, shownSend: undefined });
       const command = createAgentRun({
-        baseUrl, fetchImpl, projectId: scope.project_id, idempotencyKey: current.idempotencyKey,
-        ...NO_HEADER, request,
+        baseUrl, fetchImpl, projectId: scope.project_id, idempotencyKey: current.idempotencyKey, request,
       });
       sentRecord = current.correlationId;
       commandSent = true;

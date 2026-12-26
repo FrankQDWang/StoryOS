@@ -9,7 +9,7 @@ import { ONE, READY, RECOVERY, ROUTES, SCOPE, cards, click, open, page, useDecis
 import { CHAPTER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Issue 2669: the page sends each command of the author as one request (ADR 0165). The harness records each request, and
-// a header with a nonce is unexpected. `save-in-one-request` has the save and the Chapter switch, and
+// a request with the header of a Command Challenge is unexpected. `save-in-one-request` has the save and the Chapter switch, and
 // `undo-with-no-answer` has the Undo.
 
 useDecisionPage();

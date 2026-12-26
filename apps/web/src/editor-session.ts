@@ -41,7 +41,6 @@ import { flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
 import { closeRemovedChapterWork } from "./removed-chapter-work.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-import { NO_HEADER } from "./owned-command.ts";
 import {
   holdsEditorSessionLock, lockEditorSession, lockStoredEditorSession, releaseEarlierEditorSessions, releaseEditorSession,
 } from "./editor-session-lock.ts";
@@ -208,7 +207,7 @@ type SessionCreationOptions = {
 
 function createSession({ baseUrl, project, profile, fetchImpl, cryptoImpl }: SessionCreationOptions):
   Promise<GetEditorSessionResponse> {
-  return createEditorSession({ ...NO_HEADER, baseUrl, projectId: project.project.project_id, fetchImpl,
+  return createEditorSession({ baseUrl, projectId: project.project.project_id, fetchImpl,
     idempotencyKey: uuidV7(cryptoImpl), request: {
       command_schema: RELEASE_1_OPERATIONS.createEditorSession.requestSchema,
       client_contract_revision: profile.release_identity.web_client_contract_revision,

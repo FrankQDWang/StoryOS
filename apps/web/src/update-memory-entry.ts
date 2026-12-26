@@ -8,7 +8,6 @@ import type { ProjectScope, UpdateMemoryEntryRefusalCode, UpdateMemoryEntryReque
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { sameScope } from "./project-instruction.ts";
 import { refusedWith } from "./refused-command.ts";
-import { NO_HEADER } from "./owned-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
 /** The outcome of one change of an entry, as the Memory section shows it (ADR 0132). */
@@ -74,7 +73,7 @@ export async function updateMemoryEntryOnce(connection: {
     projectId: connection.scope.project_id };
   try {
     const saved = await updateMemoryEntry({ ...options, memoryEntryId: connection.memoryEntryId, request,
-      idempotencyKey: flight.idempotencyKey, ...NO_HEADER });
+      idempotencyKey: flight.idempotencyKey });
     if (!sameScope(saved.project_scope, connection.scope)) return { outcome: { kind: "unknown" }, flight };
     const { effect } = saved;
     const outcome: MemorySaveOutcome = effect.kind === "authoritative_applied"

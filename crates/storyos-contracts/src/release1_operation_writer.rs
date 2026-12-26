@@ -12,8 +12,8 @@ use crate::release1_operation_registry::{
     ClientOverride, GeneratedSchema, OpenApiMethod, OperationKind,
 };
 use crate::release1_operation_table::{
-    AntiForgery, Fixture, Headers, OPERATION_TABLE, OperationRow, QueryValue, ResponseMedia,
-    SchemaBody, SchemaSource, apply_patches, registered_operations,
+    Fixture, Headers, OPERATION_TABLE, OperationRow, QueryValue, ResponseMedia, SchemaBody,
+    SchemaSource, apply_patches, registered_operations,
 };
 use crate::release1_route_catalog::route_catalog_bytes;
 use crate::release1_wire::json_bytes;
@@ -217,11 +217,9 @@ fn header_parameters(headers: Headers) -> String {
             "format: uuid",
         ),
         (
-            match headers.anti_forgery {
-                AntiForgery::None => None,
-                AntiForgery::Optional => Some(Requirement::Optional),
-                AntiForgery::Required => Some(Requirement::Required),
-            },
+            headers
+                .optional_anti_forgery
+                .then_some(Requirement::Optional),
             "X-StoryOS-Anti-Forgery",
             "pattern: '^[0-9a-f]{64}$'",
         ),

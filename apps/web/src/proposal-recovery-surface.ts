@@ -3,6 +3,8 @@ import type { BlockProposalInspect } from "../../../generated/typescript/storyos
 export type ProposalConditionKind = "absent" | "proposal_conflict" | "proposal_recovery_conflict";
 export type SessionPosture = "current" | "blocked" | "closed";
 
+/** The Server refused an Acceptance, and the page does not say more. */
+export const ACCEPTANCE_REFUSED_SENTENCE = "上次接受请求已被拒绝，候选文字仍保留。";
 const SESSION_NOTE = "当前编辑会话不能写入，系统不会自动提交。";
 
 export function proposalConditionKind(proposal: BlockProposalInspect): ProposalConditionKind {
@@ -36,7 +38,7 @@ export function recoveryStatus(proposal: BlockProposalInspect,
     return "当前编辑会话不能写入。候选文字仍然有效。系统不会自动提交。";
   }
   if (refusal.kind === "present" && refusal.reason === "invalid_challenge") {
-    return "上次接受请求已被拒绝，候选文字仍保留。";
+    return ACCEPTANCE_REFUSED_SENTENCE;
   }
   return undefined;
 }

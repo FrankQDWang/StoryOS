@@ -195,7 +195,7 @@ function fakeServer(workspace: EditorReadyState) {
     const kind = Object.values(KINDS).find((item) => path === `${project}/proposals/${PROPOSAL}/${item.route}`);
     if (method === "POST" && kind?.route === route && queue.length > 0 && sendsJson(request)) {
       const key = request.headers.get("idempotency-key") ?? "";
-      if (key === "" || request.headers.get("x-storyos-anti-forgery")) return refuse(request, " with no key or with a nonce");
+      if (key === "" || request.headers.has("x-storyos-anti-forgery")) return refuse(request, " with no key or with a nonce");
       sent.push("command");
       commands.push(JSON.stringify({ key, body }));
       const item = queue.shift()!;

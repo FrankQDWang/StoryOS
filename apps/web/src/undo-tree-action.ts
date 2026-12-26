@@ -27,8 +27,7 @@ export async function undoOwnedTreeAction(options: {
       command_schema: RELEASE_1_OPERATIONS.undoLatestAuthorAction.requestSchema,
       undo_latest_author_action_input: { expected_author_undo_frontier_sequence: options.frontier, ...envelope },
     }),
-    // This command has no header, also in the generated client.
-    send: ({ antiForgery: _none, ...command }) => undoLatestAuthorAction(command),
+    send: undoLatestAuthorAction,
     beforeRetry: (error) => options.isLive() ? Promise.resolve() : Promise.reject(error),
   });
 }

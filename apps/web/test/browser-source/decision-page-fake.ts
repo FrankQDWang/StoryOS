@@ -309,7 +309,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     if (route === undefined) return refuse(request, "");
     const key = request.headers.get("idempotency-key") ?? "";
     const body = await request.text();
-    if (!UUID_V7.test(key) || request.headers.get("x-storyos-anti-forgery") || !sendsJson(request)) {
+    if (!UUID_V7.test(key) || request.headers.has("x-storyos-anti-forgery") || !sendsJson(request)) {
       return refuse(request, "a decision has its key and no nonce");
     }
     const input = Object.values(JSON.parse(body) as Record<string, { correlation_id?: string;

@@ -14,7 +14,6 @@ import { createFlight, decisionInput, decisionMembers, decisionPrefix, decisionR
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import type { EditorReadyState } from "./editor-types.ts";
-import { NO_HEADER } from "./owned-command.ts";
 import { commandRefusalCode } from "./refused-command.ts";
 
 /** The lock of the decisions of one Proposal in one Journal partition. Accept, Reject, and Withdraw share it. */
@@ -76,7 +75,7 @@ type DecisionKind = {
   unresolved: string;
   frozenCommand(values: DecisionValues, workspace: EditorReadyState, correlationId: string): DecisionCommand;
   send(options: { baseUrl: string; projectId: string; proposalId: string; fetchImpl: typeof fetch;
-    idempotencyKey: string; antiForgery: string; request: DecisionFlight["request"] }): Promise<DecisionResponse>;
+    idempotencyKey: string; request: DecisionFlight["request"] }): Promise<DecisionResponse>;
   /** The schemas of an answer. The check reads them before each other field. */
   responseSchemas: string[];
   /** The terms of the check of the Receipt of an answer that only this kind has. */
@@ -296,7 +295,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
     let response: DecisionResponse;
     try {
       response = await kind.send({ baseUrl: target.baseUrl, projectId, proposalId: frozen.proposalId,
-        fetchImpl, idempotencyKey: frozen.idempotencyKey, ...NO_HEADER, request: frozen.request });
+        fetchImpl, idempotencyKey: frozen.idempotencyKey, request: frozen.request });
     } catch (error) {
       if (error instanceof FetchRejection) {
         await finishTransportAttempt(workspace.database, attempt.id,

@@ -16,16 +16,12 @@ export type CommandEnvelope = {
   correlation_id: string;
 };
 
-/** The generated client needs a value until the contract has no header. */
-export const NO_HEADER = { antiForgery: "" };
-
 /** The values that the generated client function of a command gets. */
 export type CommandSend<Request> = {
   baseUrl: string;
   projectId: string;
   fetchImpl: typeof fetch;
   idempotencyKey: string;
-  antiForgery: string;
   request: Request;
 };
 
@@ -81,7 +77,7 @@ export async function sendOwnedCommand<Request extends { command_schema: string 
     security_policy_revision: SECURITY_POLICY_REVISION,
     correlation_id: flight.correlationId,
   });
-  const send = () => command.send({ ...NO_HEADER, baseUrl: command.baseUrl, projectId: command.projectId,
+  const send = () => command.send({ baseUrl: command.baseUrl, projectId: command.projectId,
     fetchImpl: command.fetchImpl, idempotencyKey: flight.idempotencyKey, request });
   const result = await send().catch(async (error: unknown) => {
     if ((command.endsCommand ?? endsWithoutRetry)(error)) throw error;

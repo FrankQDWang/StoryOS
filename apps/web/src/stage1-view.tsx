@@ -56,7 +56,7 @@ import { AuthorUndoLaterChapterError, AuthorUndoUnavailableError, AuthorUndoUnch
   createEditorSessionWritingController } from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import type { FirstLineSetting } from "./body-text-section.tsx";
-import { NO_HEADER, withOneRetry } from "./owned-command.ts";
+import { withOneRetry } from "./owned-command.ts";
 import { fieldsOf, useProjectFields } from "./project-fields.ts";
 import {
   BlockProposalDisplay,
@@ -1971,7 +1971,6 @@ async function createNewProject(
       baseUrl: props.baseUrl,
       fetchImpl: props.fetchImpl,
       idempotencyKey,
-      ...NO_HEADER,
       request: {
         command_schema: RELEASE_1_OPERATIONS.createProject.requestSchema,
         prospective_project_id: projectId,

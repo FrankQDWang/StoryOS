@@ -7,7 +7,6 @@ import type { DeleteMemoryEntryRequest, ProjectScope }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { sameScope } from "./project-instruction.ts";
-import { NO_HEADER } from "./owned-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
 
@@ -54,7 +53,7 @@ export async function deleteMemoryEntryOnce(connection: Connection & {
     projectId: connection.scope.project_id };
   try {
     const deleted = await deleteMemoryEntry({ ...options, memoryEntryId: connection.memoryEntryId, request,
-      idempotencyKey: flight.idempotencyKey, ...NO_HEADER });
+      idempotencyKey: flight.idempotencyKey });
     if (!sameScope(deleted.project_scope, connection.scope)) return { outcome: "failed", flight };
     return { outcome: deleted.effect.kind === "conflicted" ? "changed" : "deleted", flight: undefined };
   } catch (error) {

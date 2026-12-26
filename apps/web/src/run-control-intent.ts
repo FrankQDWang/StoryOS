@@ -4,7 +4,6 @@ import type { CancelAgentRunRequest, GetAgentRunResponse, PauseAgentRunRequest, 
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
-import { NO_HEADER } from "./owned-command.ts";
 import { isProjectDeleted } from "./project-deleted.ts";
 
 type Target = { scope: ProjectScope; runId: string; conversationId: string; idempotencyKey: string };
@@ -100,7 +99,7 @@ export async function submitRunControl(context: AssistantContext, intent: RunCon
   if (context.scope.owner_user_id !== intent.scope.owner_user_id
     || context.scope.project_id !== intent.scope.project_id) throw new Error("Run control Scope changed");
   const commandKind = ({ pause: "pauseAgentRun", cancel: "cancelAgentRun", guidance: "steerAgentRun" } as const)[intent.kind];
-  const command = { ...NO_HEADER, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, projectId: intent.scope.project_id,
+  const command = { baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, projectId: intent.scope.project_id,
     runId: intent.runId, idempotencyKey: intent.idempotencyKey };
   const response = intent.kind === "pause" ? await pauseAgentRun({ ...command, request: intent.request })
     : intent.kind === "cancel" ? await cancelAgentRun({ ...command, request: intent.request })

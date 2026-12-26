@@ -12,7 +12,7 @@ use crate::release1_author_edit::{
     AuthorEditRefusalReason, AuthorEditUnit, DomainReceipt, DomainReceiptCommandKind,
     DomainReceiptProducerCause, DomainReceiptResult, NoEffectReason, SelectionSnapshot,
 };
-use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
+use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_project_activity::ProjectActivityKind;
 use crate::release1_route_catalog::{
     ActionClass, Admission, Binding, EditorRule, ErrorProfile, Idempotency, OperationCatalog,
@@ -49,14 +49,9 @@ pub(super) const APPLY_AUTHOR_EDIT_ROW: OperationRow = OperationRow {
         )
         .activity(&[ProjectActivityKind::AuthoritativeAuthorEditApplied], &[])
         .notes(APPLY_AUTHOR_EDIT_NOTES),
-    )
-    .client(ClientOverride::OptionalAntiForgery),
+    ),
     summary: "Settle one direct Author Edit",
-    headers: Headers::NONE
-        .origin()
-        .idempotency_key()
-        .optional_anti_forgery()
-        .retry_after(),
+    headers: Headers::COMMAND,
     schemas: SchemaSources::new(
         SchemaSource::typed(
             "apply-author-edit-request",
@@ -206,14 +201,9 @@ pub(super) const UNDO_LATEST_AUTHOR_ACTION_ROW: OperationRow = OperationRow {
             },
         )
         .notes(UNDO_LATEST_AUTHOR_ACTION_NOTES),
-    )
-    .client(ClientOverride::OptionalAntiForgery),
+    ),
     summary: "Undo one exact admitted Author Action",
-    headers: Headers::NONE
-        .origin()
-        .idempotency_key()
-        .optional_anti_forgery()
-        .retry_after(),
+    headers: Headers::COMMAND,
     schemas: SchemaSources::new(
         SchemaSource::typed(
             "undo-latest-author-action-request",

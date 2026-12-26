@@ -27,7 +27,7 @@ import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
 import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
   settledDisplayedAcceptance, type StoredAcceptance } from "./acceptance-journal.ts";
-import { proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
+import { ACCEPTANCE_REFUSED_SENTENCE, proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
 import { proposalCardControls, type ProposalCardFacts } from "./proposal-card-controls.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
 import { DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
@@ -55,8 +55,7 @@ export type { ProposalLocator } from "./proposal-read-cache.ts";
 
 /** The sentences of a click that sent no command (#2541, #2561). */
 /** The sentences of an Acceptance whose error answer proves that it did not apply (`notApplied` of its marks). */
-const REFUSED_SENTENCE = "上次接受请求已被拒绝，候选文字仍保留。";
-const NOT_APPLIED_SENTENCES = { refused: REFUSED_SENTENCE, session_refused: REFUSED_SENTENCE,
+const NOT_APPLIED_SENTENCES = { refused: ACCEPTANCE_REFUSED_SENTENCE, session_refused: ACCEPTANCE_REFUSED_SENTENCE,
   later_revision: NOT_ACCEPTED_SENTENCES.conflicted } as const;
 const NOT_REJECTED_SENTENCE = "此次拒绝未生效，请检查当前候选文字。";
 const CHANGED_SENTENCE = "候选文字已变化。请检查当前版本。";
@@ -741,7 +740,7 @@ export function BlockProposalDisplay({
       const settled = await settledDisplayedAcceptance(workspace, locator.proposalId);
       if (settled !== undefined && active) {
         const message = settled.kind === "refused"
-          ? REFUSED_SENTENCE
+          ? ACCEPTANCE_REFUSED_SENTENCE
           : {
             applied: "已接受，正文已更新。",
             invalid: "候选文字的验证已失效，请检查当前结果。",

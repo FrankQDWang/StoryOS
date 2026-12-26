@@ -7,7 +7,6 @@ import { RELEASE_1_PROTOCOL_PROFILE }
 import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
 import { decisionFetch, decisionLockName, type DecisionMarks } from "./proposal-decision-flow.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
-import { NO_HEADER } from "./owned-command.ts";
 import { nothingApplied } from "./refused-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
@@ -104,7 +103,6 @@ async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl
       proposalId: record.proposal_id,
       fetchImpl: limited,
       idempotencyKey: record.idempotency_key,
-      ...NO_HEADER,
       request: record.request,
     });
     if (!responseMatches(record, response)) {

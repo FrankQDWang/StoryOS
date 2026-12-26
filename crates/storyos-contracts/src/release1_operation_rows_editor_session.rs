@@ -46,7 +46,10 @@ pub(super) const CREATE_EDITOR_SESSION_ROW: OperationRow = OperationRow {
         "security_policy_revision",
     ])),
     summary: "Create one Editor Session",
-    headers: Headers::NONE.origin().idempotency_key().anti_forgery(),
+    headers: Headers::NONE
+        .origin()
+        .idempotency_key()
+        .optional_anti_forgery(),
     schemas: SchemaSources::new(
         SchemaSource::typed(
             "editor-session-create-request",

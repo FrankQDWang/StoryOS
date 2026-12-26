@@ -172,7 +172,7 @@ fn author_edit_response_v3_keeps_activity_only_on_the_applied_variant() {
     );
     assert_eq!(
         profile.release_identity.generated_client_revision,
-        "storyos.typescript-client.release-1.v34"
+        "storyos.typescript-client.release-1.v35"
     );
     let schema: serde_json::Value = serde_json::from_slice(
         &generated["generated/json-schema/storyos-public-release-1/apply-author-edit-response.schema.json"],
@@ -305,7 +305,7 @@ fn author_edit_response_v3_keeps_activity_only_on_the_applied_variant() {
     )
     .expect("generated client is UTF-8");
     assert!(generated_client.contains(
-        "export const GENERATED_CLIENT_REVISION = \"storyos.typescript-client.release-1.v34\";"
+        "export const GENERATED_CLIENT_REVISION = \"storyos.typescript-client.release-1.v35\";"
     ));
     assert!(
         generated["generated/json-schema/storyos-public-release-1/chapter-response.schema.json"]
