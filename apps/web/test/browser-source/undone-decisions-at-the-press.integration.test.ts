@@ -20,8 +20,9 @@ const SECOND_CARD = [OTHER_PART.operation_id];
 const seen = (workspace: Workspace) => [body(workspace), cards()];
 type Decision = "accept" | "reject";
 
-/** Two parts of one answer, with a decision on each one, and the letter `letter` in the third paragraph between them. */
-async function decided([first, second]: readonly [Decision, Decision], letter = "", prepare?: Parameters<typeof start>[1]) {
+/** Two parts of one answer, with a decision on each one, and the letter `letter` in the paragraph `block` between them. */
+async function decided([first, second]: readonly [Decision, Decision], letter = "", prepare?: Parameters<typeof start>[1],
+  block = 2) {
   const workspace = await start({ ...TWO, bundle_policy: "independent" }, prepare);
   const rests = () => expect.poll(() => [workspace.saveState(), workspace.shown().editable, body(workspace) === serverText(workspace)])
     .toEqual(["saved", true, true]);
@@ -29,7 +30,7 @@ async function decided([first, second]: readonly [Decision, Decision], letter = 
   await expect.poll(cards).toEqual(SECOND_CARD);
   await rests();
   if (letter !== "") {
-    await end(2);
+    await end(block);
     await userEvent.keyboard(letter);
     await rests();
   }
@@ -123,15 +124,19 @@ it.each<[string, string, string, readonly string[]]>([["a decision", "", OLD, SE
   expect([count(workspace, UNDO), seen(workspace)]).toEqual([1, [text, open]]);
 });
 
-it("shows the second press while the first Undo has no answer, and sends it after that answer", async () => {
+it.each(["has no answer", "waits after a rate limit"])("shows the second press while the first Undo %s", async (state) => {
   const workspace = await decided(["reject", "reject"]);
-  workspace.server.refuse.add(UNDO);
+  const limited = state !== "has no answer";
+  if (limited) workspace.server.limited = true;
+  else workspace.server.refuse.add(UNDO);
   await undo();
+  if (limited) await expect.poll(() => workspace.waits.length).toBe(1);
   await expect.poll(() => count(workspace, UNDO)).toBeGreaterThan(0);
   expect(await frameOfUndo(() => seen(workspace))).toEqual([OLD, TWO_PARTS]);
   expect(new Set(workspace.server.undoKeys).size).toBe(1);
   workspace.server.refuse.clear();
-  dispatchEvent(new Event("online"));
+  if (limited) workspace.waits[0]!();
+  else dispatchEvent(new Event("online"));
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
   expect(new Set(workspace.server.undoKeys).size).toBe(2);
 });
@@ -187,17 +192,19 @@ it("goes on with the later presses when the card of the first one cannot come ba
   expect(count(workspace, UNDO)).toBe(2);
 });
 
-it("puts the later text of another tab under a letter that the page took back, and loses no text", async () => {
-  const workspace = await decided(["accept", "accept"], "p");
+it("opens the later text of another tab with the text of the Server, and not with the one of the presses that show", async () => {
+  const workspace = await decided(["accept", "accept"], "p", undefined, 0);
   await pressed(workspace, 3);
   workspace.server.hold(AUTHOR_EDITS);
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
   workspace.server.editElsewhere(CHAPTER);
   workspace.server.release(AUTHOR_EDITS);
-  // The first 接受 is at the Server, so the page of the later text has it: the page did not write the text that it showed.
-  await expect.poll(() => [body(workspace), serverText(workspace), workspace.saveState(), workspace.shown().editable])
-    .toEqual([`${NEW}~`, `${NEW}~`, "saved", true]);
+  // The page took the letter back. The first 接受 stays, and the sentence tells it. The save of this fake needs the author then.
+  await expect.poll(() => [...seen(workspace), workspace.saveState(), workspace.shown().alert])
+    .toEqual([`${NEW}~`, SECOND_CARD, "needs_attention", UNCHANGED]);
+  expect(count(workspace, UNDO)).toBe(1);
 });
 
 it("exports after the last press", async () => {
@@ -276,10 +283,9 @@ it("shows a decision again after a reload when its Undo did not go out", async (
   const workspace = await decided(["reject", "reject"]);
   await pressed(workspace, 2);
   workspace.server.release(UNDO);
-  workspace.server.hold(UNDO);
   await workspace.reload();
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, SECOND_CARD));
-  workspace.server.release(UNDO);
+  expect(count(workspace, UNDO)).toBe(1);
   await undo();
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
 });

@@ -265,7 +265,7 @@ it("takes the letters after the 接受, the 接受, and the letters before it ba
   workspace.server.hold(UNDO);
   expect(await frameOfUndo(() => [body(workspace), cards()])).toEqual([`${OLD}p`, PART]);
   await heldUndo(workspace);
-  expect(await frameOfUndo(() => body(workspace))).toBe(`${OLD}p`);
+  expect(await frameOfUndo(() => body(workspace))).toBe(OLD);
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), serverText(workspace), buttons(), workspace.saveState()])
     .toEqual([OLD, OLD, READY, "saved"]);
