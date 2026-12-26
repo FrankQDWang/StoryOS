@@ -531,6 +531,15 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         if (left?.leaves) active = null;
         if (left !== undefined) sessionValue = left.session;
       }
+      // The collection never takes a saved group with no installed base, so its partition gets no more input (ADR 0160).
+      const last = active ? await storedWorkspace(database, sessionValue, scope, profile, cryptoImpl, true)
+        .catch(() => undefined) : undefined;
+      if (last?.groups.some(({ settlement }) => settlement.kind === "applied_receipt_settled"
+        && settlement.installed_base_snapshot === undefined) === true) {
+        await scanClosedTabs(database, cryptoImpl, max, { choose: false, revisions: clientRevisions(profile), own: active });
+        active = null;
+        sessionValue = undefined;
+      }
       return { kind: "started", database, active, sessionValue, creation, ...(claimed ? { claimed } : {}),
         ...(taken ? { taken } : {}) };
     } catch (error) {
@@ -862,11 +871,12 @@ const closeKeysOf = (workspace: EditorWorkspace, options: OutcomeOptions) => (gr
 async function storedLostWork(database: IDBDatabase, id: string, scope: ProjectScope, profile: Release1ProtocolProfile, {
   baseUrl, fetchImpl, cryptoImpl }: OutcomeOptions): Promise<EditorWorkspace | undefined> {
   const transaction = database.transaction(["partitions", "submission_groups"], "readonly");
-  const partition = (await requestResult(transaction.objectStore("partitions").getAll()) as JournalPartition[])
-    .find((row) => row.editor_session_id === id);
-  const groups = partition && await requestResult(transaction.objectStore("submission_groups").index("working_partition")
-    .getAll(partition.journal_partition_id)) as JournalSubmissionGroup[] | undefined;
-  if (groups?.some((group) => group.settlement.kind === "unsettled") !== true) return undefined;
+  // A Session has one partition for each set of client revisions that wrote with it.
+  const partitions = (await requestResult(transaction.objectStore("partitions").getAll()) as JournalPartition[])
+    .filter((row) => row.editor_session_id === id);
+  const groups = await Promise.all(partitions.map((row) => requestResult(transaction.objectStore("submission_groups")
+    .index("working_partition").getAll(row.journal_partition_id)) as Promise<JournalSubmissionGroup[]>));
+  if (!groups.flat().some((group) => group.settlement.kind === "unsettled")) return undefined;
   const value = await getEditorSession({ baseUrl, projectId: scope.project_id, editorSessionId: id, fetchImpl });
   return storedWorkspace(database, value, scope, profile, cryptoImpl);
 }
@@ -1085,8 +1095,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     releaseEarlierEditorSessions(session.editor_session.editor_session_id);
     const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
     // Without the tree, the work of a removed Chapter stays open until the next open.
-    const closed = await closeRemovedChapterWork(workspace, { read: snapshot, readTree,
-      closeKeys: closeKeysOf(workspace, { baseUrl, fetchImpl, cryptoImpl }) }).catch(() => true);
+    const closed = await closeRemovedChapterWork(workspace, { read: snapshot, readTree }).catch(() => false);
     const pending = await rebuildPendingProjection(workspace, closed ? undefined : snapshot);
     return { editor: { kind: "editor-ready", ...workspace, openedProjection: pending }, chapter,
       ...(atDecision ? { atDecision } : {}) };

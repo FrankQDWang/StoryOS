@@ -235,6 +235,25 @@ it.each([["one of three", "Chapter B", "Beta", ""], ["one of three, and it came 
     expect(server.closes.length).toBe(1);
   });
 
+// The delete of Chapter B moves the base back to Chapter A, at a later position than the save.
+it.each(["", "x"])("leaves the Editor Session of a save when its base left the Chapter and came back, with later text %j", async (later) => {
+  const workspace = await openTab(CHAPTER);
+  const { server } = workspace;
+  Object.assign(server, { lostEdits: 1, hidesOutcomes: true });
+  await workspace.typeAtEnd("!");
+  await expect.poll(() => server.requests.some((request) => request.includes("author-edit-outcomes"))).toBe(true);
+  if (later !== "") await workspace.typeAtEnd(later);
+  await expect.poll(() => requestResult(workspace.workspace().database.transaction("intents", "readonly")
+    .objectStore("intents").count())).toBe(1 + later.length);
+  server.deleteAsAction(CHAPTER);
+  server.undoElsewhere();
+  server.deleteElsewhere(CHAPTER_B);
+  server.hidesOutcomes = false;
+  await workspace.reload(true);
+  await goesOn(workspace, "Chapter A", "Base!", later === "" ? [] : ["Base!x"]);
+  expect([server.requests.filter((request) => request === `POST ${P}/editor-sessions`).length, server.closes]).toEqual([2, []]);
+});
+
 // The work of the stored Session at a load, and the Chapters of the Project at that load. The Server keeps the base of a
 // Session on the last Chapter of a Project, and moves it only when a delete has a next Chapter.
 const WORKS = ["text that never went out", "a save with no known result", "a save whose refusal did not arrive",

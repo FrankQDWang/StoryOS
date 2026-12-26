@@ -17,11 +17,10 @@ const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.s
  * partition gets one recovery row for each target with the text after its last record, and the rows close the work.
  * Before the text of a group whose outcome is not known goes to a row, `closeKeys` closes its key (ADR 0160). A Chapter with a
  * group that stays unknown keeps its work: the second pass has no `closeKeys`, and it leaves out each such Chapter. The value
- * tells if the check closed keys or wrote rows, so the caller reads the Journal again. With `own`,
- * the check has the Chapter of the base too, because it is possible that the Server removed that one. `own.shown` is
- * the text that the page shows of it, with the input that is not in the Journal. `own.left` is the Chapter that the tab
- * leaves also when it is listed again, so the keys of its groups close too. Only the tree tells that a Chapter is removed:
- * the Server gives the refusal `target_mismatch` for other reasons too.
+ * tells if the check wrote rows. With `own`, the check has the Chapter of the base too, because it is possible that the
+ * Server removed that one. `own.shown` is the text that the page shows of it, with the input that is not in the Journal.
+ * `own.left` is the Chapter that the tab leaves also when it is listed again, so the keys of its groups close too. Only the
+ * tree tells that a Chapter is removed: the Server gives the refusal `target_mismatch` for other reasons too.
  */
 export async function closeRemovedChapterWork(workspace: EditorWorkspace, { readTree, read, own, closeKeys }: {
   closeKeys?: ((groups: JournalSubmissionGroup[]) => Promise<void>) | undefined;
@@ -46,8 +45,7 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace, { read
     .map(([chapterId]) => chapterId);
   if (closeKeys !== undefined && lost.length > 0) {
     await closeKeys(snapshot.groups.filter((group) => lost.includes(group.frozen_request_body.chapter_id)));
-    await closeRemovedChapterWork(workspace, { readTree, ...(own === undefined ? {} : { own }) });
-    return true;
+    return closeRemovedChapterWork(workspace, { readTree, ...(own === undefined ? {} : { own }) });
   }
   const removed = gone.map(([chapterId]) => chapterId);
   if (removed.length === 0) return false;

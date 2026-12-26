@@ -182,7 +182,7 @@ const problem = (status: number, code: string) => () => jsonResponse({ schema_id
 const CLOSES: Record<string, readonly [answer: Workspace["server"]["closeAnswer"], settlement?: string]> = {
   "the proof": [undefined, "outcome_query_rejected_no_admission"],
   "the refusal of the save": [undefined, "refused"],
-  // The Editor Session no longer has a base with the text, so the group settles from the Receipt with no installed base.
+  // The Editor Session no longer has a base with the text, so the group settles with no installed base, and the tab leaves.
   "the save as done": [undefined, "applied_receipt_settled"],
   "404": [problem(404, "resource_unavailable")],
   "409": [problem(409, "idempotency_binding_conflict")],
@@ -216,7 +216,7 @@ it.each(Object.keys(CLOSES))("closes the key of a lost save before its text goes
   const saved = name === "the save as done";
   const old = { session: "session 1", records: 1, groups: [`1-1:A:${settlement ?? "unsettled"}`] };
   expect(await state(workspace, saved ? 0 : 1)).toEqual({ screen: shown("Chapter B", "Beta", "saved", "", saved ? [] : ["Base!"]),
-    journal: settlement !== undefined ? { active: "session 1", partitions: [old] }
+    journal: settlement !== undefined && !saved ? { active: "session 1", partitions: [old] }
       : { active: "session 2", partitions: [old, { session: "session 2", records: 0, groups: [] }] } });
   expect(workspace.page().querySelector("[data-local-recovery]")?.textContent?.includes(REMOVED_CHAPTER_SENTENCE) ?? false)
     .toBe(settlement !== undefined && !saved);

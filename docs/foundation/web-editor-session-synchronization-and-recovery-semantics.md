@@ -133,9 +133,11 @@ Before the open puts the text of a group with no known result into the recovery
 list because of a Delete Chapter, it closes the key of the group
 (`closeAuthorEditKey`, ADR 0160), also when the Chapter came back and when the
 Project has no Chapter. Only a terminal answer permits the row of a removed
-Chapter. `Committed` settles the group and gives no row. When the base of the
-Editor Session is on another Chapter then, the settlement has no
-`installed_base_snapshot`, and a record that follows the group stays unbound.
+Chapter. `Committed` settles the group and gives no row. At an open, the base of
+the Editor Session can be later than the save, on another Chapter or again on the
+same one. The settlement then has no `installed_base_snapshot`, a record that
+follows the group stays unbound, and the partition gets no more input: the tab
+leaves the Editor Session, and the text of such records goes to the recovery list.
 
 A page takes a Web Lock with the name of its Editor Session
 (`editorSessionLock`: `storyos-editor-session:<id>`). It ends the lock of an

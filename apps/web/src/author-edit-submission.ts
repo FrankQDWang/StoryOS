@@ -341,7 +341,7 @@ async function settleAuthorEditResponse({
   durableQuery?: DurableOutcomeQuery | undefined;
   journalTurn?: JournalTurn;
   onSettled?: ((group: JournalSubmissionGroup) => void) | undefined;
-  /** No editor shows the text of the group. The base of the Session can then be on another Chapter. */
+  /** No editor shows the text of the group. The base of the Session can then be later than the save. */
   atOpen?: boolean;
 }): Promise<void> {
   const settledResponse = response as ApplyAuthorEditResponse;
@@ -494,9 +494,10 @@ async function settleAuthorEditResponse({
     author_action_sequence: effect.author_action_sequence,
     project_activity_position: effect.project_activity_position,
   };
-  // Another tab deleted the Chapter, and that moved the base of the Session. The Receipt proves the save, and the Session
-  // has no base with its text, so the group settles with no installed base (ADR 0160).
-  if (atOpen && durableQuery && UUID.test(freshBase?.chapter_id ?? "") && freshBase.chapter_id !== request.chapter_id
+  // Another tab deleted a Chapter after the save, and that moved the base of the Session, also back to this Chapter. The
+  // Receipt proves the save, so the group settles with no installed base, and the open leaves the Session (ADR 0160).
+  if (atOpen && durableQuery && positiveU64(freshBase?.project_activity_position)
+    && BigInt(freshBase.project_activity_position) > BigInt(effect.project_activity_position)
     && JSON.stringify(canonical.editor_session) === JSON.stringify(workspace.session.editor_session)) {
     await journalTurn(() => commitOutcomeQueryWithGroup(workspace, { ...durableQuery, next: { ...rest, settlement } }),
       "settlement");
