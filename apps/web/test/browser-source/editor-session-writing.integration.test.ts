@@ -802,7 +802,7 @@ it("does not wait for a press that showed after the controller closes", async ()
     }
     writing.waiting.hold({ move: "undo", pressed: null });
     const undo = writing.undo(undefined, { blockId: BLOCK, candidates: [] });
-    writing.showHeld([], () => {});
+    writing.showHeld(() => [], () => {});
     expect(writing.waiting.shown).toBe(1);
     writing.close();
     await undo.catch(() => {});

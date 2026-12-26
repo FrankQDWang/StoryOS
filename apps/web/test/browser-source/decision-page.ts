@@ -257,7 +257,7 @@ export function suggest(server: Server, fields: object) {
  * Another open Proposal of the Chapter for the third paragraph, whose candidate the author can edit: each edit gives that
  * Proposal its next Revision, as `suggest` does (`crates/storyos-adapter-postgres/src/author_edit_proposal/revision.rs`).
  */
-export function suggestOther(server: Server) {
+export function suggestOther(server: Server, block = THIRD) {
   const P2 = "018f0000-0000-7001-8000-000000259701";
   const { operation_id: operation } = THIRD_PART;
   let [text, count] = [THIRD_PART.candidate_text, 0];
@@ -268,9 +268,9 @@ export function suggestOther(server: Server) {
   server.routes.set(`GET ${P}/proposals/${P2}`, async () => {
     const answer = await (await read(undefined) as Response).json() as { proposal: Inspect };
     return jsonResponse({ ...answer, proposal: { ...answer.proposal, proposal_id: P2, revision_id: revision(), candidate_text: text,
-      operation_id: operation, manuscript_block_id: THIRD,
+      operation_id: operation, manuscript_block_id: block,
       validation_receipt: { ...answer.proposal.validation_receipt, validation_receipt_id: receiptOf(revision()) },
-      operations: [{ ...THIRD_PART, base_text: "Third", candidate_text: text }] } });
+      operations: [{ ...THIRD_PART, manuscript_block_id: block, base_text: block === THIRD ? "Third" : "Base", candidate_text: text }] } });
   });
   const own = server.candidateEdit!;
   server.candidateEdit = async (id, primitives) => {

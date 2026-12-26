@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { createChapterHistories, OpenSaves } from "../../src/chapter-edit-history.ts";
+import { createChapterHistories } from "../../src/chapter-edit-history.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { backsAtPresses, type DecidedChange } from "../../src/undone-decision.ts";
 import { CHAPTER_B } from "./chapter-arrival-harness.ts";
@@ -82,10 +82,4 @@ it.each<[string, number, (chapter: Chapter) => unknown]>([
   const now = chapter();
   change(now);
   expect(shown(now)).toHaveLength(count);
-});
-
-it("reaches an act only below saves that one save takes back", () => {
-  const saves = new OpenSaves().at(BEFORE);
-  saves.settled("5", TEXT, undefined);
-  expect([saves.reaches(TEXT, 5n), saves.reaches(TEXT, 4n), saves.reaches(BEFORE, 4n)]).toEqual([true, false, true]);
 });

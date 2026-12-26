@@ -3,7 +3,7 @@ import type { Node } from "@tiptap/pm/model";
 import type { AuthorEditPrimitive, FirstLine, ManuscriptBlock }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
-import type { ReplaceSelectionEdit } from "./editor-types.ts";
+import type { InputOrigin, ReplaceSelectionEdit } from "./editor-types.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -604,4 +604,10 @@ export function paragraphsFromPlainTextReplacement(
     { manuscript_block_id: mintId(), text: `${parts[parts.length - 1] ?? ""}${tail}` },
     ...suffix,
   ];
+}
+
+/** The origin of an edit that puts `text` in the place of a range. */
+export function originOfReplacement({ from, to, text }: { from: number; to: number; text: string }): InputOrigin {
+  if (text.length === 0 && to > from) return "deletion";
+  return to > from ? "selection_replacement" : "typing";
 }

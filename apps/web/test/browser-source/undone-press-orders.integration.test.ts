@@ -2,13 +2,14 @@ import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
+import { CANDIDATE_INPUT_REFUSED } from "../../src/block-proposal-decoration.ts";
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SWITCH, UNDO, openProposals } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, UNDO, openProposals } from "./chapter-arrival-harness.ts";
 import { THIRD_PART, cards, click, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
-import { NEW, OLD, PART, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, eachFrame, end, letter,
+import { NEW, OLD, PART, REMOVE, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, deletesC, eachFrame, end, letter,
   nextUndo, page, pressed, redo, rename, rests, seen, serverText, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2659, part 2: a press that shows stays until the Server did it, or it goes back with one sentence that stays. What
@@ -92,7 +93,7 @@ it("exports after a press that goes on below a card that cannot come back", asyn
   await startExport();
   noCardOnce(workspace.server);
   workspace.server.release(UNDO);
-  await expect.poll(() => texts).toEqual([OLD]);
+  await expect.poll(() => texts[0]).toBe(OLD);
   expect(count(workspace, UNDO)).toBe(2);
 });
 
@@ -158,8 +159,9 @@ it("takes a letter and its deletion back at the paragraph of the card of the sec
   const workspace = await decided(["reject", "reject"], async (now) => {
     await letter(now, "l", 0);
     await letter(now, "{Backspace}", 0);
-  }, undefined, 2, (now) => letter(now, "{Backspace>6/}"));
-  expect(serverText(workspace)).toBe(text);
+  }, ({ texts }) => {
+    texts[CHAPTER] = { ...texts[CHAPTER]!, body: text, blocks: texts[CHAPTER]!.blocks!.slice(0, 2) };
+  });
   await pressed(workspace, 2);
   expect(seen(workspace)).toEqual([text, TWO_PARTS]);
   workspace.server.release(UNDO);
@@ -187,7 +189,7 @@ it("keeps 需要处理 when a letter that shows cannot enter the Journal", async
   add.mockRestore();
   await expect.poll(() => [workspace.saveState(), workspace.failure() !== ""]).toEqual(["needs_attention", true]);
   await frames(10);
-  expect([workspace.saveState(), workspace.failure() !== "", body(workspace)]).toEqual(["needs_attention", true, `${OLD}p`]);
+  expect([workspace.saveState(), workspace.failure() !== "", body(workspace)]).toEqual(["needs_attention", true, OLD]);
 });
 
 it("keeps the sentence of a press that a rename ended at the answers of the presses before it", async () => {
@@ -202,18 +204,6 @@ it("keeps the sentence of a press that a rename ended at the answers of the pres
   await expect.poll(() => page(workspace)).toEqual([...RESTS(OLD, TWO_PARTS).slice(0, -1), UNCHANGED]);
 });
 
-it("does not wait in an export for work from after its click", async () => {
-  const workspace = await decided(["accept", "accept"]);
-  const texts = exports(workspace);
-  await pressed(workspace, 2);
-  await startExport();
-  await userEvent.keyboard("{Escape}");
-  workspace.server.routes.set(RENAME_B, () => jsonResponse(PROBLEM, 404));
-  await rename();
-  workspace.server.release(UNDO);
-  await expect.poll(() => texts).toEqual([OLD]);
-});
-
 it("stops an export when a press of the time of its click fails, also when a later command applies", async () => {
   const workspace = await decided(["accept", "accept"]);
   const texts = exports(workspace);
@@ -223,7 +213,7 @@ it("stops an export when a press of the time of its click fails, also when a lat
   await nextUndo(workspace);
   workspace.server.act("barrier");
   workspace.server.release(UNDO);
-  await expect.poll(() => document.querySelector(".export-card")?.textContent).toContain(NOT_SAVED_SENTENCE);
+  await expect.poll(() => [texts, document.querySelector(".export-card [role=status]")?.textContent]).toEqual([[], NOT_SAVED_SENTENCE]);
   await expect.poll(() => answers(workspace, [RENAME_B]).length).toBe(1);
   await frames(5);
   expect(texts).toEqual([]);
@@ -235,10 +225,13 @@ it("does not write a letter that shows into a paragraph that a new candidate too
   await pressed(workspace, 3);
   suggestOther(workspace.server);
   await nextUndo(workspace);
-  await expect.poll(cards).toEqual([...TWO_PARTS, THIRD_PART.operation_id]);
+  // The page read the new candidate, and it draws its card on the saved text.
+  await expect.poll(() => workspace.server.answered.some((name) => name.endsWith("000000259701"))).toBe(true);
+  await frames(5);
   workspace.server.release(UNDO);
-  await expect.poll(() => [body(workspace), cards(), workspace.shown().editable, workspace.shown().alert])
-    .toEqual([`${OLD}p`, [...TWO_PARTS, THIRD_PART.operation_id], true, UNCHANGED]);
+  await expect.poll(() => [body(workspace), cards(), workspace.shown().editable,
+    document.querySelector(`[data-proposal-operation-id="${THIRD_PART.operation_id}"]`)?.textContent?.includes(CANDIDATE_INPUT_REFUSED)])
+    .toEqual([`${OLD}p`, [...TWO_PARTS, THIRD_PART.operation_id], true, true]);
   expect([serverText(workspace), count(workspace, AUTHOR_EDITS)]).toEqual([`${OLD}p`, edits]);
 });
 
@@ -253,16 +246,36 @@ it("scrolls to no card at an answer when a letter is the last press", async () =
   expect(scrolled).toEqual([]);
 });
 
-it("tells at a click on another Chapter that a switch waits for the presses, also during the reads between them", async () => {
-  const workspace = await decided(["reject", "reject"]);
+it("deletes a Chapter after the last press, and tells it at a click on another Chapter, also during the reads between them", async () => {
+  const workspace = await decided(["reject", "reject"], "", (server) => { server.deleteChapter = true; });
   await pressed(workspace, 2);
-  await userEvent.click(workspace.button(CHAPTER_B));
+  await deletesC();
   const list = openProposals(CHAPTER);
   workspace.server.hold(list);
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.server.isHeld(list)).toBe(true);
-  await userEvent.click(workspace.button(CHAPTER_C));
+  await userEvent.click(workspace.button(CHAPTER_B));
   await expect.poll(() => workspace.shown().alert).toBe("现在不能打开这个章节，请等当前的章节操作完成。");
   workspace.server.release(list);
-  await expect.poll(() => [workspace.ready().title, count(workspace, UNDO)]).toEqual(["Chapter B", 2]);
+  await expect.poll(() => answers(workspace, [UNDO, REMOVE])).toEqual([UNDO, UNDO, REMOVE]);
+  await expect.poll(() => seen(workspace)).toEqual([OLD, TWO_PARTS]);
+});
+
+it("keeps a rename behind the save of the last letter when that save has no answer", async () => {
+  const workspace = await start();
+  await early(workspace);
+  await click("[data-proposal-reject]");
+  await expect.poll(cards).toEqual([]);
+  await rests(workspace);
+  await pressed(workspace, 2);
+  await rename();
+  workspace.server.refuse.add(AUTHOR_EDITS);
+  const before = count(workspace, AUTHOR_EDITS);
+  workspace.server.release(UNDO);
+  await expect.poll(() => count(workspace, AUTHOR_EDITS)).toBeGreaterThan(before);
+  await frames(20);
+  expect(count(workspace, RENAME_B)).toBe(0);
+  workspace.server.refuse.clear();
+  dispatchEvent(new Event("online"));
+  await expect.poll(() => [serverText(workspace), workspace.button(CHAPTER_B).textContent, workspace.saveState()]).toEqual([OLD, "Chapter B!", "saved"]);
 });

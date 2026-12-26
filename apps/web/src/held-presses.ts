@@ -1,4 +1,5 @@
 import type { HistoryMove } from "./chapter-edit-history.ts";
+import type { ShownWork, WorkEnd } from "./shown-work.ts";
 
 export interface HeldPress {
   readonly move: HistoryMove;
@@ -8,6 +9,8 @@ export interface HeldPress {
   readonly pressed: Element | null;
   /** The Author Undo Frontier that the press goes on with. */
   readonly after?: string | null | undefined;
+  /** Ends the press as work of the page, which starts at its key. An export of that time follows it (#2342). */
+  readonly work?: ((end: WorkEnd) => void) | undefined;
 }
 
 /**
@@ -25,6 +28,8 @@ export class HeldPresses {
   runs: HeldPress | undefined;
   /** Shows the sentence of a press that ends with no undo. The view that shows the page gives it. */
   tell: (() => void) | undefined;
+  /** Gets each ⌘Z as work of the page. The view that shows the page gives it. */
+  shownWork: Pick<ShownWork, "start"> | undefined;
 
   get next(): HeldPress | undefined { return this.#presses[0]; }
   get undoWaits(): boolean { return this.#presses.some(({ move }) => move === "undo"); }
@@ -47,8 +52,8 @@ export class HeldPresses {
 
   /** A ⇧⌘Z takes the ⌘Z before it away. */
   hold(press: HeldPress): void {
-    if (press.move === "redo" && this.#presses.at(-1)?.move === "undo") this.#presses.pop();
-    else this.#presses.push(press);
+    if (press.move === "redo" && this.#presses.at(-1)?.move === "undo") this.#presses.pop()!.work?.("gone");
+    else this.#presses.push(press.move === "undo" ? { ...press, work: this.shownWork?.start() } : press);
     this.#shown = Math.min(this.#shown, this.#presses.length);
     this.#changed();
   }
@@ -60,18 +65,25 @@ export class HeldPresses {
     this.#changed();
   }
 
-  /** The undo of `press` took nothing back yet, so it is the next one again. False when a ⇧⌘Z took it away. */
-  putBack(press: HeldPress): boolean {
+  /**
+   * The undo of `press` took nothing back yet, so it is the next one again. False when a ⇧⌘Z took it away. The page shows
+   * the first `shown` presses then.
+   */
+  putBack(press: HeldPress, shown = 0): boolean {
     const waits = this.#presses[0]?.move !== "redo";
     if (waits) this.#presses.unshift(press);
-    else this.#presses.shift();
-    this.#shown = 0;
+    else {
+      this.#presses.shift();
+      press.work?.("gone");
+    }
+    this.#shown = waits ? shown : 0;
     this.#changed();
     return waits;
   }
 
   /** Ends the next press alone, and tells it: the presses after it came after the command that ends it. */
   endNext(): void {
+    this.next?.work?.("not_saved");
     this.take();
     queueMicrotask(() => { this.tell?.(); });
   }
@@ -88,6 +100,7 @@ export class HeldPresses {
   /** As `end`, for the presses that do not show. A command of the page waits for the ones that show. */
   endHidden(told?: "told"): void {
     const waited = this.hiddenWaits;
+    for (const { work } of this.#presses.slice(this.#shown)) work?.("not_saved");
     this.#presses = this.#presses.slice(0, this.#shown);
     this.#changed();
     // The act that ended them first ends an earlier sentence.
@@ -97,6 +110,7 @@ export class HeldPresses {
   /** Ends each press of the Chapter `chapterId`, which the author left. Gives true when a ⌘Z was one of them. */
   endOf(chapterId: string): boolean {
     const left = this.#presses.filter((press) => press.chapterId === chapterId);
+    for (const { work } of left) work?.("not_saved");
     this.#presses = this.#presses.filter((press) => press.chapterId !== chapterId);
     this.#shown = 0;
     this.#changed();
@@ -112,18 +126,6 @@ export class HeldPresses {
   wake(): void {
     this.#wakes += 1;
     this.#changed();
-  }
-
-  /** Resolves when no ⌘Z waits: the page did the last one or started its Author Undo, or it ended. */
-  async ended(): Promise<void> {
-    while (this.undoWaits) {
-      await new Promise<void>((resolve) => {
-        const stop = this.subscribe(() => {
-          stop();
-          resolve();
-        });
-      });
-    }
   }
 
   subscribe = (listener: () => void): (() => void) => {

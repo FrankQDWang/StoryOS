@@ -310,6 +310,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }
   const [shownWork] = useState(createShownWork);
   const [histories] = useState(() => createChapterHistories(props.heldPresses));
+  useLayoutEffect(() => { histories.waiting.shownWork = shownWork; }, [histories, shownWork]);
   // The decision calls of the page. A send waits for the ones that run, as for the save (#2425).
   const [decisionCalls, setDecisionCalls] = useState<readonly PageDecisionCall[]>([]);
   const decisionRuns = decisionCalls.some((call) => call.phase !== "ended");
@@ -384,13 +385,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   // leaves the list, and its end must still stop the export.
   const shownSaved = async () => {
     const firstLine = name.firstLineSaved();
-    // The next press of ⌘Z starts its work at the end of the one before it.
-    let saved = await shownWork.ended();
-    while (saved && histories.waiting.undoWaits) {
-      await histories.waiting.ended();
-      saved = await shownWork.ended();
-    }
-    return saved && await firstLine && await (editor.current?.saved() ?? true);
+    return await shownWork.ended() && await firstLine && await (editor.current?.saved() ?? true);
   };
   // A new Chapter opens with the caret at its start (#1991). The tree is read at once, so the new Chapter is in
   // the tree also when it does not open, or when a later click or a failure ends its switch.
@@ -744,15 +739,16 @@ function ProjectEditorView({
     // A held press can start its Undo in an effect of the editor, before this one.
     let undoing = writing?.snapshot().undoing === true;
     if (undoing) endUndoSentence();
+    // A state that is already there at the start of the subscription is new for the view.
+    let acts = writing === undefined || writing.snapshot().local ? 0 : writing.snapshot().acts;
     let stops = false;
     const take = (paint: (show: () => void) => void) => {
       if (writing === undefined) return;
       if (selectedChapterIdRef.current !== currentChapterId) return;
       const now = writing.snapshot();
-      // Each input gives a new projection, and the end of the Undo gives none. The hand-over is no new act of the author.
-      if (now.local && now.projection !== shown?.projection && !handsOverRef.current || now.undoing && !undoing) {
-        endUndoSentence();
-      }
+      // The hand-over is no new act of the author.
+      if (now.acts !== acts && !handsOverRef.current || now.undoing && !undoing) endUndoSentence();
+      acts = now.acts;
       undoing = now.undoing;
       // A refusal of a click during the stop of the input bound does not show after it.
       if (stops && !now.inputStopped) setSwitchRecovery(undefined);

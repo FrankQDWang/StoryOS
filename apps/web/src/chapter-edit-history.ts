@@ -301,15 +301,20 @@ export class OpenSaves {
   /** True when a save after the act `above` is open. */
   opensAfter(above: bigint): boolean { return this.actions.some((action) => BigInt(action) > above); }
 
-  /**
-   * True when Author Undo reaches the act `above` from the text `blocks`: no save after it is open there, or one save
-   * with no change takes each of them back.
-   */
-  reaches(blocks: Blocks, above: bigint): boolean {
+  #first(count: number): OpenSaves {
     const saves = new OpenSaves();
+    saves.#saves = this.#saves.slice(0, count);
+    return saves;
+  }
+  /** The saves that stay open when the text is `blocks` again. */
+  upTo(blocks: Blocks): OpenSaves {
     const known = this.#states(blocks).lastIndexOf(true);
-    saves.#saves = known === -1 ? this.#saves : this.#saves.slice(0, known + 1);
-    return !saves.opensAfter(above) || saves.cancels(blocks, above) !== undefined;
+    return this.#first(known === -1 ? this.#saves.length : known + 1);
+  }
+  /** The saves from before the act `above`. */
+  before(above: bigint): OpenSaves {
+    const at = this.#saves.findIndex(({ action }) => action !== undefined && BigInt(action) > above);
+    return this.#first(at === -1 ? this.#saves.length : at);
   }
 
   get actions(): string[] { return this.#saves.flatMap(({ action }) => action ?? []); }

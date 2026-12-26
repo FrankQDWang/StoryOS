@@ -1,13 +1,14 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, UNDO, openProposals } from "./chapter-arrival-harness.ts";
-import { ROUTES, TWO, click, useDecisionPage } from "./decision-page.ts";
+import { ONE, ROUTES, THIRD, THIRD_PART, TWO, click, suggestOther, useDecisionPage } from "./decision-page.ts";
 import { frames } from "./frames.ts";
-import { CHAPTER, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, READY, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, eachFrame, end,
-  frameOfUndo, fromRun, heldUndo, nextUndo, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
+  frameOfUndo, fromRun, heldUndo, letter, nextUndo, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
   from "./undo-decision-page.ts";
 
 // Issue 2659, part 2: ⌘Z ⌘Z shows each result at its press while the Server takes the first one back (ADR 0153).
@@ -88,8 +89,7 @@ it.each<[string, string, string, readonly string[]]>([["a decision", "", OLD, SE
   const workspace = await decided(["reject", "reject"], letter);
   await pressed(workspace, 2);
   expect(seen(workspace)).toEqual(letter === "" ? [OLD, TWO_PARTS] : [OLD, SECOND_CARD]);
-  await redo();
-  await expect.poll(() => seen(workspace)).toEqual([text, open]);
+  expect(await frameOfUndo(() => seen(workspace), redo)).toEqual([text, open]);
   workspace.server.release(UNDO);
   await expect.poll(() => page(workspace)).toEqual(RESTS(text, open));
   await frames(5);
@@ -124,9 +124,14 @@ it("shows the two presses of the time of a 接受 together at its result", async
   await undo();
   expect([workspace.footer(), count(workspace, UNDO)]).toEqual([UNDOING, 0]);
   workspace.server.hold(UNDO);
+  const kinds = eachFrame(() => seen(workspace));
+  await frames(2);
   workspace.server.release(ROUTES.accept);
   await heldUndo(workspace);
-  expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
+  await frames(2);
+  // No frame has the result of only one press.
+  const [atClick, ...later] = kinds() as [string, string[]][];
+  expect([atClick![1], later]).toEqual([[], [[OLD, TWO_PARTS]]]);
   workspace.server.release(UNDO);
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
   expect(count(workspace, UNDO)).toBe(2);
@@ -153,15 +158,49 @@ it.each<[string, number, string, readonly string[]]>([
   expect(getSelection()!.anchorNode?.textContent).toBe(fails === 1 ? "Thirdp" : "First new.");
 });
 
-it("goes on with the later presses when the card of the first one cannot come back", async () => {
-  const workspace = await decided(["reject", "reject"]);
-  await pressed(workspace, 2);
-  workspace.server.reserved = true;
+it("stops the editor with each change on again when the page does not know the first answer", async () => {
+  const workspace = await decided(["accept", "accept"], "p");
+  await pressed(workspace, 3);
+  Object.assign(workspace.server, { undo: true, undoAnswer: { ...undoFixture, effect: { kind: "later" } } });
+  const kinds = eachFrame(() => seen(workspace));
+  await frames(2);
   workspace.server.release(UNDO);
-  await expect.poll(() => [count(workspace, UNDO), workspace.saveState(), workspace.shown().editable, body(workspace),
-    workspace.footer()]).toEqual([2, "saved", true, OLD, ""]);
+  await expect.poll(() => [workspace.footer(), workspace.failure()]).toEqual(["需要处理", "Author Undo did not compensate"]);
   await frames(5);
+  const last = "First new.\nSecond new.\nThirdp";
+  expect([kinds(), count(workspace, UNDO), serverText(workspace)]).toEqual([[[OLD, TWO_PARTS], [last, []]], 1, last]);
+});
+
+it("does a press that showed in the next editor part when the page finds a later text of another tab", async () => {
+  const workspace = await decided(["reject", "reject"]);
+  const read = `GET ${P}/chapters/${CHAPTER}`;
+  workspace.server.hold(read);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => workspace.server.isHeld(read)).toBe(true);
+  await pressed(workspace, 2);
+  expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
+  workspace.server.editElsewhere(CHAPTER);
+  workspace.server.release(read);
+  workspace.server.release(UNDO);
+  await expect.poll(() => page(workspace)).toEqual(RESTS(`${OLD}~`, TWO_PARTS));
   expect(count(workspace, UNDO)).toBe(2);
+});
+
+it.each<[string, string, string]>([["the letter", THIRD, "p"], ["the first decision", BLOCK, ""]])(
+  "waits with the press of %s while another candidate has its paragraph", async (_name, block, early) => {
+  const workspace = await decided(["reject", "reject"], async ({ server }) => { suggestOther(server, block); }, undefined, 2,
+    async (now) => { if (early !== "") await letter(now, early); }, [THIRD_PART.operation_id]);
+  await pressed(workspace, early === "" ? 1 : 2);
+  const text = `${OLD}${early}`;
+  const open = early === "" ? [THIRD_PART.operation_id, ...SECOND_CARD] : [...TWO_PARTS, THIRD_PART.operation_id];
+  expect([...seen(workspace), workspace.footer()]).toEqual([text, open, ""]);
+  expect(await frameOfUndo(() => [...seen(workspace), workspace.footer()])).toEqual([text, open, UNDOING]);
+  if (early === "") {
+    await nextUndo(workspace);
+    workspace.server.reserved = true;
+  }
+  workspace.server.release(UNDO);
+  await expect.poll(() => [...page(workspace).slice(0, 6), count(workspace, UNDO)]).toEqual([...RESTS(text, open).slice(0, 6), 2]);
 });
 
 it("opens the later text of another tab with the text of the Server, and not with the one of the presses that show", async () => {
@@ -229,6 +268,24 @@ it("sends a message after the last press", async () => {
   expect(runRequests.length).toBe(0);
   workspace.server.release(UNDO);
   await expect.poll(() => runRequests.map(({ answered }) => answered.filter((name) => name === UNDO).length)).toEqual([2]);
+});
+
+it("sends a message after the Undo of a rename, which does not show", async () => {
+  const workspace = await start(ONE, (server) => {
+    fromRun(server);
+    server.acceptRuns = true;
+  });
+  await rename();
+  await expect.poll(() => answers(workspace, [RENAME_B]).length).toBe(1);
+  await pressed(workspace, 1);
+  expect(workspace.footer()).toBe(UNDOING);
+  await click('textarea[name="assistant-message"]');
+  await userEvent.keyboard("Help.{Enter}");
+  await frames(5);
+  const { runRequests } = workspace.server;
+  expect(runRequests.length).toBe(0);
+  workspace.server.release(UNDO);
+  await expect.poll(() => runRequests.length).toBe(1);
 });
 
 it("sends a rename after the last press that shows, and keeps the presses", async () => {
