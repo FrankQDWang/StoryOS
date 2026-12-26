@@ -381,7 +381,7 @@ async fn a_failing_new_file_keeps_the_earlier_state(
 
 /// Writes the rows with the store of this package. The database has the proof of this package for
 /// that time, and it does not require the Command Challenge that a file before `0023` requires. The
-/// Admissions get one after that.
+/// Admissions of the Project get one after that.
 async fn write_as_earlier_package(
     admin: &Client,
     admin_url: &str,
@@ -408,7 +408,8 @@ async fn write_as_earlier_package(
         .unwrap();
     let written = write_project_with_chapter(admin, admin_url).await;
     let challenge = "UPDATE storyos.author_command_admissions
-        SET challenge_consumed_at = issued_at, challenge_expires_at = issued_at + interval '5 minutes'";
+        SET challenge_consumed_at = issued_at, challenge_expires_at = issued_at + interval '5 minutes'
+        WHERE command_kind <> 'createProject'";
     run_without_foreign_keys(admin, challenge).await;
     admin
         .batch_execute(&format!(

@@ -1,7 +1,5 @@
 use std::future::Future;
 
-use storyos_contracts::CommandKind;
-
 use crate::{
     AuthorCommandAdmissionIds, ChapterId, EditorClientBinding, ProjectId, ProjectScope, UserId,
 };
@@ -11,14 +9,9 @@ use crate::{
 pub struct CreateProjectChallengeBinding {
     pub owner_user_id: UserId,
     pub prospective_project_id: ProjectId,
-    pub client_session_binding_digest: String,
-    pub client_session_generation: u64,
-    pub client_contract_revision: String,
-    pub security_policy_revision: String,
     pub method: String,
     pub route_template: String,
     pub command_schema: String,
-    pub command_kind: String,
     pub create_input_digest: String,
     pub canonical_command_digest: String,
     pub idempotency_key: String,
@@ -98,11 +91,6 @@ pub async fn create_project(
         .chain(first_titles.flat_map(|first| [&first.volume, &first.chapter]));
     if challenge.owner_user_id != command.project_scope.owner_user_id
         || challenge.prospective_project_id != command.project_scope.project_id
-        || challenge.client_session_binding_digest != command.client_binding.binding_ref
-        || challenge.client_session_generation != command.client_binding.session_generation
-        || challenge.client_contract_revision != command.client_binding.client_contract_revision
-        || challenge.security_policy_revision != command.client_binding.security_policy_revision
-        || challenge.command_kind != CommandKind::CreateProject.as_str()
         || challenge.method != "POST"
         || challenge.route_template != "/api/v1/projects"
         || challenge.command_schema != "storyos.command.create-project.request.v1"

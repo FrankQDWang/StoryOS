@@ -243,7 +243,7 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       request: { ...currentRequest, correlation_id: "018f0000-0000-7001-8000-000000000099" },
       idempotencyKey: currentKey, antiForgery: currentChallenge.nonce,
       fetchImpl: browserFetch(baseUrl, "session-a"),
-    }), (error) => protocolFailure(error, 422));
+    }), (error) => protocolFailure(error, 409));
 
     const authorEditRequest: ApplyAuthorEditRequest = {
       command_schema: "storyos.command.apply-author-edit.request.v2",
