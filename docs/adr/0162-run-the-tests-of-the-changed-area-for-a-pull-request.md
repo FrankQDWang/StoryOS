@@ -22,7 +22,7 @@ The page root imports almost each module. On 2026-12-26, 103 browser-source file
 | 2660 | 184 files, 1,333 s | 180 files, 1,329 s | 65 files, 86 s | 33 files, 519 s |
 | 2625 | 179 files, 1,183 s | 146 files, 1,113 s | 47 files, 73 s | 10 files, 70 s |
 
-WALL
+Measured wall times without the `make check-fast` steps, in two browser lanes: 951 s for the 181 files of the module graph of 2663, and 150 s for its 85 files of these rules. Pull request 2617, which changes only the store, took 346 s.
 
 ## Considered options
 

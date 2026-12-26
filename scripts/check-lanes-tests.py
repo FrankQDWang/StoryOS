@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 import unittest.mock
 import uuid
@@ -519,6 +520,27 @@ class SecondRunTests(unittest.TestCase):
                 code, _, evidence, output = self.run_files(**{"failures": {}, **options})
                 self.assertEqual([code, evidence], expected, output)
 
+    def test_a_changed_area_gets_only_the_lanes_that_it_needs(self):
+        module, root = runner_module(), Path(tempfile.mkdtemp(prefix="storyos-area-lanes-"))
+        separate = root / "apps/web" / module.SEPARATE_BROWSER_SOURCE_FILES[0]
+        separate.parent.mkdir(parents=True)
+        separate.touch()
+        browser, http, journey = (f"apps/web/test/{name}/a.test.ts"
+                                  for name in ("browser-source", "node-postgresql", "browser-exact-dist"))
+        cases = {
+            "a Web test": ({"web": {browser}}, ["browser-source-1"]),
+            "the store": ({"crates": {"storyos-adapter-postgres", "storyos-server"}}, [
+                "build", "postgres-project-scope", "postgres-challenge", "postgres-plan", "documentation-tests"]),
+            "a crate above the store": ({"crates": {"storyos-server"}}, ["build", "documentation-tests"]),
+            "an HTTP test and a journey": ({"web": {http, journey}}, ["package", "phases", "journeys-1"]),
+            "no test": ({}, []),
+        }
+        for name, (selected, expected) in cases.items():
+            with self.subTest(name):
+                area = types.SimpleNamespace(**{"crates": set(), "web": set(), "tools": set(), **selected})
+                lanes = module.check_names(module.area_lanes(root, area, []))
+                self.assertEqual([lane.name for lane in lanes], expected)
+
     def test_the_failed_tests_of_a_rust_log(self):
         failed = ("test a::b ... FAILED\n\nfailures:\n\n---- a::b stdout ----\n    left\n\nfailures:\n    a::b\n\n"
                   "test result: FAILED. 1 passed; 1 failed;\n")
@@ -951,11 +973,11 @@ class BrowserVitestTests(unittest.TestCase):
             with self.subTest(runs=len(record) // 2):
                 root, _, env = fake_browser_vitest_root(answers)
                 report = root / "target/check/browser-source.json"
-                # The lane removes the report of an earlier run, so the fake report comes after it.
+                # The fake writes no report, so the start of the lane does not remove this one.
                 lane = module.vitest_lane(root, "browser-source", "browser-source", [file])
                 report.write_text(json.dumps({"testResults": [{"name": str(root / "apps/web" / file),
                                                                "assertionResults": [{"status": "passed"}]}]}))
-                lane.env = env
+                lane.env, lane.reports = env, list
                 code, text, _ = run_lanes(module, [lane], root)
                 run = (f"run --dir {root}/apps/web exec vitest run --project browser-source {file} "
                        "--passWithNoTests=false --allowOnly=false --reporter=default --reporter=json "

@@ -19,7 +19,7 @@ Set the poll window from the command class:
 |---|---|
 | GitHub PR `verify` check | about 2 minutes |
 | `make check-fast` | about 1 minute after a build |
-| `make check` | MINUTES |
+| `make check` | 3 to 6 minutes |
 | `make check-full` | about 17 minutes |
 
 The Check Evidence Line is the last line of each tier, so it is a valid end pattern.

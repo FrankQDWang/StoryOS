@@ -105,12 +105,14 @@ class Lane:
     """A command with its own log. `passed` reads the log of a passed lane and returns more lanes.
 
     `failed` reads the log of a failed lane and returns {test file: the lane that runs only this file}. An empty result
-    means that the lane did not fail in a test file, so the run fails.
+    means that the lane did not fail in a test file, so the run fails. `reports` lists the reports of the lane on the
+    disk. Those of an earlier run are removed at the start of the lane, because they are no result of this run.
     """
 
-    def __init__(self, name, command, after=(), env=None, passed=None, browser=False, failed=None):
+    def __init__(self, name, command, after=(), env=None, passed=None, browser=False, failed=None,
+                 reports=list):
         self.name, self.command, self.after, self.env, self.passed = name, command, tuple(after), env, passed
-        self.failed = failed
+        self.failed, self.reports = failed, reports
         # A browser lane gets its own port. scripts/browser-vitest.sh takes the start gap for each start of Chrome.
         self.browser = browser
         self.process = self.log = None
@@ -187,15 +189,13 @@ def second_runs(name, files, lane):
 
 def vitest_lane(root, name, project, files, after=()):
     web, report = root / "apps/web", root / "target/check" / f"{name}.json"
-    # A report of an earlier run is not a result of this run.
-    report.unlink(missing_ok=True)
     browser = project != "node-contract"
     vitest = ["sh", str(root / "scripts/browser-vitest.sh")] if browser else [
         "pnpm", "--dir", str(web), "exec", "vitest", "run"]
     return Lane(name, [*vitest, "--project", project, *files,
                        "--passWithNoTests=false", "--allowOnly=false", "--reporter=default", "--reporter=json",
                        "--reporter=./test/support/running-reporter.ts",
-                       f"--outputFile={report}"], after=after, browser=browser,
+                       f"--outputFile={report}"], after=after, browser=browser, reports=lambda: [report],
                 passed=lambda _log: check_report(name, web, [report], files),
                 failed=lambda log: second_runs(name, report_failures(web, [report], files, log),
                                                lambda again, file: vitest_lane(root, again, project, file)))
@@ -209,9 +209,6 @@ def phases_lane(root, name="phases", files=()):
     def reports():
         return sorted(report.parent.glob(f"{name}.*.json"))
 
-    for earlier in reports():
-        earlier.unlink()
-
     def failed(log):
         # Without this line, a phase did not run each of its files.
         if PHASES_END not in log:
@@ -220,7 +217,7 @@ def phases_lane(root, name="phases", files=()):
                            lambda again, file: phases_lane(root, again, file))
 
     return Lane(name, with_postgres(root, "python3", str(root / "scripts/check-phases.py"), *files), after=("package",),
-                env={"STORYOS_PHASE_REPORT": str(report)}, failed=failed)
+                env={"STORYOS_PHASE_REPORT": str(report)}, failed=failed, reports=reports)
 
 
 def test_files(web, directory):
@@ -276,11 +273,9 @@ def journey_lane(root, name, files, after=("package",)):
     def reports():
         return sorted(report.parent.glob(f"{name}-[0-9].json"))
 
-    for earlier in reports():
-        earlier.unlink()
     # scripts/verify-project-scope.sh writes the Vitest report of each of its runs to <report>-<run>.json.
     return Lane(name, [str(root / "scripts/verify-project-scope.sh"), "journeys", *files], after=after,
-                env={"STORYOS_JOURNEY_REPORT": str(report)}, browser=True,
+                env={"STORYOS_JOURNEY_REPORT": str(report)}, browser=True, reports=reports,
                 passed=lambda _log: check_report(name, web, reports(), files),
                 failed=lambda log: second_runs(name, report_failures(web, reports(), files, log),
                                                lambda again, file: journey_lane(root, again, file)))
@@ -351,16 +346,15 @@ def one_test_passed(name):
 def build_lane():
     """The Rust tests that need no database, of all crates also for a changed area: all 977 tests take approximately 8 s,
     and with `-p` Cargo compiles the dependencies again, because the crates of the area select other features."""
-    documentation = "cargo test --workspace --doc --all-features"
+    return Lane("build", ["sh", "-ec", "cargo test --workspace --all-targets --all-features --no-fail-fast"],
+                failed=lambda log: {name: Lane(f"build-again-{index}", ["sh", "-ec", (
+                    f"cargo test --workspace --lib --bins --tests --all-features -- --exact {shlex.quote(name)}")],
+                    passed=one_test_passed(name)) for index, name in enumerate(cargo_failures(log), 1)})
 
-    def failed(log):
-        # The documentation tests did not start after a failure of the first command.
-        return {name: Lane(f"build-again-{index}", ["sh", "-ec", (
-            f"cargo test --workspace --lib --bins --tests --all-features -- --exact {shlex.quote(name)}; "
-            f"{documentation}")], passed=one_test_passed(name)) for index, name in enumerate(cargo_failures(log), 1)}
 
-    return Lane("build", ["sh", "-ec", "cargo test --workspace --all-targets --all-features --no-fail-fast; "
-                          f"{documentation}"], failed=failed)
+def documentation_lane():
+    """The documentation tests. Their compile can take more than one minute, and no other lane waits for it."""
+    return Lane("documentation-tests", ["sh", "-ec", "cargo test --workspace --doc --all-features"], after=("build",))
 
 
 def postgres_lanes(root, final_checks):
@@ -447,7 +441,7 @@ def whole_lanes(root, final_checks):
     tools = [path.relative_to(root).as_posix() for path in (root / "scripts").glob("*-tests.py")]
     return [*tool_lanes(root, tools), package_lane(), build_lane(), *browser_source_lanes(root),
             vitest_lane(root, "package-tests", "node-contract", PACKAGE_TESTS, after=("package",)), phases_lane(root),
-            *postgres_lanes(root, final_checks), *project_scope_lanes(root)]
+            *postgres_lanes(root, final_checks), documentation_lane(), *project_scope_lanes(root)]
 
 
 def area_lanes(root, area, final_checks):
@@ -468,6 +462,8 @@ def area_lanes(root, area, final_checks):
         lanes.append(phases_lane(root, files=http))
     if STORE_CRATE in area.crates:
         lanes += postgres_lanes(root, final_checks)
+    if area.crates:
+        lanes.append(documentation_lane())
     if journeys := of("browser-exact-dist"):
         lanes += [journey_lane(root, f"journeys-{index + 1}", files)
                   for index, files in enumerate(journey_shards(journeys))]
@@ -534,6 +530,8 @@ def start(root, lane, running, token):
     if lane.browser:
         port = free_browser_port({int(other.env["STORYOS_BROWSER_API_PORT"]) for other in running if other.browser})
         lane.env = {**(lane.env or {}), "STORYOS_BROWSER_API_PORT": str(port)}
+    for report in lane.reports():
+        report.unlink(missing_ok=True)
     lane.log = open(root / "target/check" / f"{lane.name}.log", "w")
     lane.started = time.monotonic()
     lane.process = subprocess.Popen(lane.command, cwd=root,
