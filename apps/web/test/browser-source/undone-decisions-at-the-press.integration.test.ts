@@ -45,7 +45,14 @@ it("shows a letter between two decisions at its press, and the Server gets the t
   expect(await frameOfUndo(() => seen(workspace))).toEqual([NEW, SECOND_CARD]);
   expect(await frameOfUndo(() => seen(workspace))).toEqual([OLD, TWO_PARTS]);
   const kinds = eachFrame(() => seen(workspace));
-  await nextUndo(workspace);
+  workspace.server.hold(AUTHOR_EDITS);
+  workspace.server.release(UNDO);
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await frames(5);
+  expect([serverText(workspace), ...seen(workspace)]).toEqual([`${NEW}p`, OLD, TWO_PARTS]);
+  workspace.server.hold(UNDO);
+  workspace.server.release(AUTHOR_EDITS);
+  await heldUndo(workspace);
   // The save has the text of the Server, and not the one of the page.
   expect([serverText(workspace), ...seen(workspace), workspace.shown().editable]).toEqual([NEW, OLD, TWO_PARTS, false]);
   workspace.server.release(UNDO);
