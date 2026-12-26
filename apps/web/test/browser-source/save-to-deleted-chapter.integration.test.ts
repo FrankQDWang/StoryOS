@@ -192,6 +192,10 @@ async function goesOn(workspace: Workspace, title: string, body: string, kept: s
   await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual([`${body}z`, "saved"]);
   await workspace.reload(true);
   await expect.poll(() => ({ ...page(workspace), body: workspace.shown().body })).toMatchObject({ ...expected, body: `${body}z` });
+  // The page can show the Chapter before it shows the list, so an empty list on the page is no proof.
+  const metadata = await requestResult(workspace.workspace().database.transaction("metadata", "readonly").objectStore("metadata")
+    .getAll()) as { key: string; value?: { text?: string } }[];
+  expect(metadata.flatMap(({ key, value }) => key.startsWith("local_retained_recovery:") ? value?.text ?? [] : [])).toEqual(kept);
 }
 
 it("opens the first Chapter that another tab made after its delete of the only one", async () => {
@@ -282,7 +286,7 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
     if (shows === "no Chapter") {
       await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: [kept] });
       // The text goes to the list after the close of its key, and not at the next load.
-      expect(server.closes.length).toBe(work === WORKS[1] ? 1 : 0);
+      expect(server.closes.length).toBe(work === WORKS[1] || work === WORKS[2] ? 1 : 0);
       makeFirst(server);
       await workspace.reload(real);
     }
