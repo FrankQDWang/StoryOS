@@ -40,6 +40,9 @@ pub(crate) enum ResponseValue {
 }
 
 /// The refusal of a response record that the admit step does not record.
+/// The fault of a write of the key row that changed no row, or more than one.
+const KEY_NOT_WRITTEN: &str = "the idempotency key did not change";
+
 const ADMIT_RESPONSE: &str = "the admit step records only the Command-response Project";
 
 impl CommandResponse {
@@ -113,7 +116,7 @@ impl CommandResponse {
     }
 
     /// Reads the response record after the work rows of an admit step, and records it on the
-    /// fence, which stays `in_progress`. The later settlement keeps the record.
+    /// fence, which becomes `in_progress`. The later settlement keeps the record.
     pub(super) async fn record_admitted<P: TryFrom<ResponseValue>>(
         self,
         client: &Client,
@@ -130,11 +133,12 @@ impl CommandResponse {
                     response_project_cte!(),
                     ", fence AS (
                        UPDATE storyos.command_idempotency
-                          SET acknowledgement_format = $3,
+                          SET outcome_kind = 'in_progress', acknowledgement_format = $3,
                               response_project = (SELECT response FROM project)
                         WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                          AND command_kind = $4 AND idempotency_key = $5::text::uuid)
-                     SELECT title, current_chapter_id FROM project"
+                          AND command_kind = $4 AND idempotency_key = $5::text::uuid
+                       RETURNING 1)
+                     SELECT title, current_chapter_id, (SELECT count(*) FROM fence) FROM project"
                 ),
                 &[
                     &scope.owner_user_id.as_ref(),
@@ -146,7 +150,7 @@ impl CommandResponse {
             )
             .await
             .map_err(unavailable)?;
-        let project = response_project_row(envelope, &row);
+        let project = response_project_row(envelope, &row)?;
         P::try_from(ResponseValue::Project(project)).map_err(|_| unavailable(RESPONSE_MISMATCH))
     }
 
@@ -221,15 +225,14 @@ async fn settle_fence_without_response(
         .await
         .map_err(unavailable)?;
     if settled != 1 {
-        return Err(unavailable("the idempotency key did not settle"));
+        return Err(unavailable(KEY_NOT_WRITTEN));
     }
     Ok(())
 }
 
 /// The `project` CTE of the Command-response Project: the `title` and `current_chapter_id` of the
 /// Project row `$1`, `$2`, and its `response` JSON object. The fence statement and the read of the
-/// Project go together in one statement. The read is the primary query, so a fence statement that
-/// writes no row keeps the result, and a missing Project row fails the statement.
+/// Project go together in one statement, and a missing Project row fails it.
 macro_rules! response_project_cte {
     () => {
         "WITH project AS (
@@ -249,13 +252,20 @@ macro_rules! response_project_cte {
 }
 use response_project_cte;
 
-/// The Command-response Project of the `title` and `current_chapter_id` columns of `row`.
-fn response_project_row(envelope: &ProjectCommandEnvelope, row: &tokio_postgres::Row) -> Project {
-    Project {
+/// The Command-response Project of the `title` and `current_chapter_id` columns of `row`. The third
+/// column is the count of the fences that the statement wrote.
+fn response_project_row(
+    envelope: &ProjectCommandEnvelope,
+    row: &tokio_postgres::Row,
+) -> Result<Project, ProjectCommandError> {
+    if row.get::<_, i64>(/*idx*/ 2) != 1 {
+        return Err(unavailable(KEY_NOT_WRITTEN));
+    }
+    Ok(Project {
         project_id: envelope.project_scope.project_id.clone(),
         title: row.get(/*idx*/ 0),
         current_chapter_id: row.get::<_, Option<String>>(/*idx*/ 1).map(ChapterId::new),
-    }
+    })
 }
 
 /// Settles the fence with the Command-response Project and the `assistance` record, and returns
@@ -280,8 +290,9 @@ async fn settle_fence(
                           response_project = (SELECT response FROM project),
                           response_assistance = $7::text::jsonb
                     WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                      AND command_kind = $6 AND idempotency_key = $4::text::uuid)
-                 SELECT title, current_chapter_id FROM project"
+                      AND command_kind = $6 AND idempotency_key = $4::text::uuid
+                   RETURNING 1)
+                 SELECT title, current_chapter_id, (SELECT count(*) FROM fence) FROM project"
             ),
             &[
                 &scope.owner_user_id.as_ref(),
@@ -295,5 +306,5 @@ async fn settle_fence(
         )
         .await
         .map_err(unavailable)?;
-    Ok(response_project_row(envelope, &row))
+    response_project_row(envelope, &row)
 }

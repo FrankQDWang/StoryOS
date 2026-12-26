@@ -19,13 +19,14 @@ import type {
   UpdateProjectAssistanceRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
+  UNUSED_NONCE,
   queryStoryOSPostgres as queryPostgres,
   requireStoryOSProtocolError,
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
 import { BINDING, PROSE, USER_A, UUID_V7, admitRun, challenged, createEmpty, drainLeftoverWork, freshNamespace, id,
-  inspectRun, issueChallenge, prepare, problemCode, runRequest, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
+  inspectRun, prepare, problemCode, runRequest, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
 
 // The test Server offers the tool loop profile of the fake destination (ADR 0091).
 const HOST_FAKE_MODEL_REGISTRATION = "018f0000-0000-7001-8000-00000000fa32";
@@ -318,15 +319,12 @@ test("project assistance prepares the host fake binding without a run", async ()
     assert.equal(unbound.assistance, null);
     const absentRequest = assistanceRequest("available", "1", "018f0000-0000-7001-8000-000000000a2f");
     const absentKey = id(`${ns}0a20`);
-    const absentDigest = await digestUpdateProjectAssistance(absentRequest);
-    const absentChallenge = await issueChallenge(started.baseUrl, captureFetch, first.projectId, "PUT",
-      "/api/v1/projects/{project_id}/assistance", absentRequest.command_schema, absentDigest, absentKey);
     const retryAbsent = () => updateProjectAssistance({
       baseUrl: started.baseUrl,
       projectId: first.projectId,
       fetchImpl: captureFetch,
       idempotencyKey: absentKey,
-      antiForgery: absentChallenge.nonce,
+      antiForgery: UNUSED_NONCE,
       request: absentRequest,
     });
     await assert.rejects(

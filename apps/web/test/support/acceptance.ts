@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acceptProposal, applyAuthorEdit, createAgentRun, createChapter, createEditorSession, createProject,
-  createProjectChallenge, createProjectCommandChallenge, createVolume, digestAcceptProposal, digestApplyAuthorEdit,
+  createVolume, digestAcceptProposal, digestApplyAuthorEdit,
   digestCreateAgentRun, digestCreateChapter, digestCreateEditorSession, digestCreateVolume,
   digestUpdateProjectAssistance, getAgentRun, getChapter, getEditorSession, getProposal, updateProjectAssistance,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -10,9 +10,9 @@ import type { AcceptProposalRequest, ApplyAuthorEditRequest, AuthorEditPrimitive
   CreateEditorSessionRequest, GetAgentRunResponse, SelectionReference,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
-import { SECURITY_POLICY_REVISION } from "../../src/client-identity.ts";
+import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
 import { queryStoryOSPostgres as queryPostgres, runStoryOSWorkerStderr,
-  sessionFetch as browserFetch, withChallengeBudget } from "./node-integration.ts";
+  sessionFetch as browserFetch, UNUSED_NONCE } from "./node-integration.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const bin = (name: string) => join(repositoryRoot, "target", "release-package", process.platform === "win32" ? `${name}.exe` : name);
@@ -91,59 +91,36 @@ export async function drainDueMemoryWork(extraEnv?: Readonly<Record<string, stri
   throw new Error("leftover background Memory work did not drain");
 }
 
-/** Issues one Command Challenge for this command inside the Challenge rate budget. */
-export function issueChallenge(
-  baseUrl: string,
-  fetchImpl: typeof fetch,
-  projectId: string,
-  method: string,
-  route: string,
-  schema: string,
-  digest: Awaited<ReturnType<typeof digestCreateAgentRun>>,
-  key: string,
-) {
-  return withChallengeBudget(projectId, () => createProjectCommandChallenge({
-    baseUrl,
-    projectId,
-    fetchImpl,
-    request: { method, route_template: route, command_schema: schema, canonical_command_digest: digest, idempotency_key: key },
-  }));
-}
-
+/** Sends the command of `send` with the unused value of the header, and asks for no Command Challenge. The other
+ * arguments have no use now; the work that removes the header also removes this function. */
 export async function challenged<T>(
-  baseUrl: string,
-  fetchImpl: typeof fetch,
-  projectId: string,
-  method: string,
-  route: string,
-  schema: string,
-  digest: Awaited<ReturnType<typeof digestCreateAgentRun>>,
-  key: string,
+  _baseUrl: string,
+  _fetchImpl: typeof fetch,
+  _projectId: string,
+  _method: string,
+  _route: string,
+  _schema: string,
+  _digest: Awaited<ReturnType<typeof digestCreateAgentRun>>,
+  _key: string,
   send: (antiForgery: string) => Promise<T>,
 ): Promise<T> {
-  return send((await issueChallenge(baseUrl, fetchImpl, projectId, method, route, schema, digest, key)).nonce);
+  return send(UNUSED_NONCE);
 }
 
 export async function prepare(baseUrl: string, createKey: string, title: string, ns: string) {
   const fetchImpl = browserFetch(baseUrl, "session-a");
-  const createRequest = {
-    command_schema: "storyos.command.create-project.request.v1" as const,
-    create_project_input: { title, ...BINDING, correlation_id: id(`${ns}0`) },
-    idempotency_key: createKey,
-  };
-  const created = await createProjectChallenge({ baseUrl, request: createRequest, fetchImpl });
+  const projectId = uuidV7();
   await createProject({
     baseUrl,
     fetchImpl,
     idempotencyKey: createKey,
-    antiForgery: created.nonce,
+    antiForgery: UNUSED_NONCE,
     request: {
-      command_schema: createRequest.command_schema,
-      prospective_project_id: created.prospective_project_id,
-      create_project_input: createRequest.create_project_input,
+      command_schema: "storyos.command.create-project.request.v1",
+      prospective_project_id: projectId,
+      create_project_input: { title, ...BINDING, correlation_id: id(`${ns}0`) },
     },
   });
-  const projectId = created.prospective_project_id;
   const assistance = {
     command_schema: "storyos.command.update-project-assistance.request.v1" as const,
     update_project_assistance_input: {

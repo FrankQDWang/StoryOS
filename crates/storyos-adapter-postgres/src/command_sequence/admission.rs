@@ -6,8 +6,8 @@ use storyos_contracts::CommandKind;
 
 use super::{Admission, DirectEditorAdmission, EditorAdmission, ProjectActionClass, unavailable};
 
-/// Inserts the Admission. Only a direct editor action has no consumed Command Challenge. Returns
-/// `false` when the insert writes no row.
+/// Inserts the Admission. Returns `false` when the insert writes no row: the Editor Session is not
+/// one of this Client Session.
 pub(super) async fn insert_admission(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
@@ -43,14 +43,9 @@ pub(super) async fn insert_admission(
              SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
                     NULL, $5, $6::text::numeric, $7, $8,
                     $17::text, $9, $10, $11, $16::text,
-                    $12, $13::text::uuid, challenge.consumed_at, challenge.expires_at,
+                    $12, $13::text::uuid, NULL, NULL,
                     $14::text::uuid, NULL, NULL, '{}'::uuid[], '{}'::text[], NULL, $7,
-                    NULL, NULL, NULL, convert_from($15::bytea, 'UTF8')::jsonb
-               FROM storyos.project_command_challenges AS challenge
-              WHERE challenge.owner_user_id = $1::text::uuid
-                AND challenge.project_id = $2::text::uuid
-                AND challenge.command_kind = $16
-                AND challenge.idempotency_key = $13::text::uuid",
+                    NULL, NULL, NULL, convert_from($15::bytea, 'UTF8')::jsonb",
                     &[
                         &owner_user_id,
                         &project_id,
@@ -96,23 +91,18 @@ pub(super) async fn insert_admission(
                     session.client_session_binding_ref, $6::text::numeric,
                     session.client_contract_revision, session.security_policy_revision,
                     'explicit_editor_command', $7, $8, $9, $19::text,
-                    $10, $11::text::uuid, challenge.consumed_at, challenge.expires_at,
+                    $10, $11::text::uuid, NULL, NULL,
                     $12::text::uuid, $13::text::uuid, $14::text::uuid, '{}'::uuid[], $20::text[],
                     NULL, session.client_contract_revision, NULL, NULL, NULL,
                     convert_from($15::bytea, 'UTF8')::jsonb
                FROM storyos.editor_sessions AS session
-               JOIN storyos.project_command_challenges AS challenge
-                 ON (challenge.owner_user_id, challenge.project_id,
-                     challenge.command_kind, challenge.idempotency_key) =
-                    (session.owner_user_id, session.project_id, $19, $11::text::uuid)
               WHERE session.owner_user_id = $1::text::uuid
                 AND session.project_id = $2::text::uuid
                 AND session.editor_session_id = $5::text::uuid
                 AND session.client_session_binding_ref = $16
                 AND session.client_session_generation = $6::text::numeric
                 AND session.client_contract_revision = $17
-                AND session.security_policy_revision = $18
-                AND challenge.consumed_at IS NOT NULL",
+                AND session.security_policy_revision = $18",
                     &[
                         &owner_user_id,
                         &project_id,

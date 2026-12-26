@@ -80,7 +80,7 @@ async fn requests_that_go_together_are_one_wait_and_requests_in_sequence_are_two
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_17_times() {
+async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_15_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, messages) = counted_store();
     let (scope, chapter_id) = assisted_chapter(&store, "206").await;
@@ -104,14 +104,14 @@ async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_17_times()
                 parsed: Vec::new(),
                 executes: 26,
             },
-            17
+            15
         )
     );
 }
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_start_of_a_conversation_with_one_settled_run_waits_18_times() {
+async fn a_run_start_of_a_conversation_with_one_settled_run_waits_16_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (setup, admin) = stores().await;
     let (scope, chapter_id) = assisted_chapter(&setup, "209").await;
@@ -144,7 +144,7 @@ async fn a_run_start_of_a_conversation_with_one_settled_run_waits_18_times() {
                 parsed: Vec::new(),
                 executes: 27,
             },
-            18
+            16
         )
     );
 }

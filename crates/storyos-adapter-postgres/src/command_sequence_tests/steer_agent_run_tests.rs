@@ -65,7 +65,7 @@ async fn a_steering_refusal_before_admission_writes_no_row_and_keeps_the_challen
     )
     .await;
     let settled = steer_agent_run(&store, &boundary).await.unwrap();
-    let unused = [0, 0, 0, 1];
+    let unused = [0, 0, 0];
     assert_eq!(
         observed,
         vec![
@@ -133,7 +133,7 @@ async fn steering_inputs_add_distinct_references_up_to_eight_for_each_run() {
                     assert_eq!(
                         request_rows(&admin, &call.envelope.challenge_binding.idempotency_key)
                             .await,
-                        [0, 0, 0, 1]
+                        [0, 0, 0]
                     );
                     None
                 }

@@ -7,19 +7,24 @@ use tokio_postgres::types::ToSql;
 use super::unavailable;
 use crate::statement_cache::Client;
 
+/// The fault of a stored key of a save in progress: a save settles in the transaction of its claim.
+pub(crate) const SAVE_IN_PROGRESS: &str = "the idempotency key of a save is in progress";
+
 /// What the row of an idempotency key permits its command to do.
 pub(crate) enum KeyState {
     /// No command of the key has an effect. The transaction that claimed the key can write it.
     FirstUse,
     /// A command of the key wrote this Domain Receipt.
     Settled { receipt_id: String },
+    /// The Admission of the key is committed, and a later step settles it.
+    InProgress,
     /// The key is closed, so no command of the key applies.
     Closed,
 }
 
 /// Claims the key for a command, in one group: the insert makes a second command of the key wait
 /// for the end of this transaction, and the read has the lock of the row.
-pub(super) async fn claim_key(
+pub(crate) async fn claim_key(
     client: &Client,
     binding: &ProjectCommandChallengeBinding,
 ) -> Result<KeyState, ProjectCommandError> {
@@ -101,6 +106,7 @@ pub(crate) fn key_state(
     match (outcome_kind, result_reference) {
         ("pending", _) => Ok(KeyState::FirstUse),
         ("settled", Some(receipt_id)) => Ok(KeyState::Settled { receipt_id }),
+        ("in_progress", _) => Ok(KeyState::InProgress),
         ("closed", _) => Ok(KeyState::Closed),
         _ => Err(unavailable("the idempotency key has an unknown state")),
     }

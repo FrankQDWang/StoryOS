@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import { uuidV7 } from "../../src/client-identity.ts";
+import { UNUSED_NONCE } from "../support/node-integration.ts";
 import * as client from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { TestProject, UUID_V7, archivedTables, authorEditInput, authorUndoInput, createChapterInput, deleteChapterInput, problemOf, serverForFile,
   settleOnce, updateChapterInput, type CommandInput, type TestServer, type TestStory } from "../support/http-harness.ts";
@@ -10,34 +12,33 @@ import { TestProject, UUID_V7, archivedTables, authorEditInput, authorUndoInput,
 const server: TestServer = serverForFile();
 const TITLES = { volume_title: "第一卷", chapter_title: "第一章" };
 
-/** Asks for one new Project. `send` sends the same command again with each call, and gives the answer and its text. */
-async function creation(title: string, first: { first_chapter?: client.FirstChapterInput } = { first_chapter: TITLES }) {
-  const keys = new TestProject(server, "", "session-a");
+/** One new Project. `send` sends the same command again with each call, and gives the answer and its text. */
+function creation(title: string, first: { first_chapter?: client.FirstChapterInput } = { first_chapter: TITLES },
+  projectId = uuidV7(), session = "session-a") {
+  const keys = new TestProject(server, "", session);
   const key = keys.key();
   const input: client.CreateProjectInput = { title, ...first, ...keys.binding() };
   const command_schema = "storyos.command.create-project.request.v1";
   const options = () => {
     const sent = { body: "" };
     const fetchImpl: typeof fetch = async (request, init) => {
-      const response = await server.fetch("session-a")(request, init);
+      const response = await server.fetch(session)(request, init);
       sent.body = await response.clone().text();
       return response;
     };
     return { baseUrl: server.baseUrl, fetchImpl, sent };
   };
-  const challenge = await client.createProjectChallenge({ ...options(),
-    request: { command_schema, create_project_input: input, idempotency_key: key } });
-  return { input, projectId: challenge.prospective_project_id, send: async (sentInput = input) => {
+  return { input, projectId, send: async (sentInput = input) => {
     const { sent, ...call } = options();
-    const response = await client.createProject({ ...call, idempotencyKey: key, antiForgery: challenge.nonce, request: {
-      command_schema, prospective_project_id: challenge.prospective_project_id, create_project_input: sentInput } });
+    const response = await client.createProject({ ...call, idempotencyKey: key, antiForgery: UNUSED_NONCE, request: {
+      command_schema, prospective_project_id: projectId, create_project_input: sentInput } });
     return { response, body: sent.body };
   } };
 }
 
 /** A new Project with its first Chapter, as the page makes it. */
 async function newProject(title: string) {
-  const created = await creation(title);
+  const created = creation(title);
   const first = await created.send();
   const { open } = first.response.project;
   if (open.kind !== "current_chapter") throw new Error("the new Project must open on its first Chapter");
@@ -65,7 +66,7 @@ test("Create Project makes one Volume and one Chapter with no Author Action, and
   // The digest binds the titles, so the same key with other titles, or with none, is another command.
   const { first_chapter: _first, ...none } = created.input;
   for (const other of [none, { ...none, first_chapter: { ...TITLES, chapter_title: "序章" } }]) {
-    assert.equal((await problemOf(created.send(other))).code, "challenge_invalid");
+    assert.equal((await problemOf(created.send(other))).code, "idempotency_binding_conflict");
   }
 
   const removed = await story.send("deleteChapter", deleteChapterInput(story, chapterId, "1"));
@@ -77,7 +78,7 @@ test("Create Project makes one Volume and one Chapter with no Author Action, and
 });
 
 test("Create Project with no first titles makes an empty Project", async () => {
-  const created = await creation("Empty Novel", {});
+  const created = creation("Empty Novel", {});
   assert.deepEqual((await created.send()).response.project.open, { kind: "empty" });
   const project = new TestProject(server, created.projectId, "session-a");
   assert.deepEqual((await client.getManuscriptTree({ baseUrl: server.baseUrl, projectId: created.projectId,
@@ -91,15 +92,23 @@ test("Create Project refuses a first title that is empty or too long, and makes 
   for (const wrong of ["", "章".repeat(342)]) {
     for (const field of ["volume_title", "chapter_title"]) {
       const first_chapter = { ...TITLES, [field]: wrong };
-      const refused = await problemOf(creation("Refused Novel", { first_chapter }));
+      const refused = await problemOf(creation("Refused Novel", { first_chapter }).send());
       assert.deepEqual([refused.status, refused.code], [400, "invalid_request"]);
-      // Also the command checks the titles, after a Challenge for good ones.
-      const created = await creation("Refused Novel");
-      const command = await problemOf(created.send({ ...created.input, first_chapter }));
-      assert.deepEqual([command.status, command.code], [400, "invalid_request"]);
     }
   }
   assert.equal(await projects(), before);
+});
+
+test("Create Project refuses a Project ID that is no UUID v7, and the Project ID of another User", async () => {
+  const taken = creation("Taken Novel");
+  await taken.send();
+  for (const [projectId, expected] of [
+    ["7b0f4c1e-2d6a-4c55-9f0e-3a1b2c3d4e5f", [400, "invalid_request"]],
+    [taken.projectId, [409, "project_exists"]],
+  ] as const) {
+    const refused = await problemOf(creation("Second Novel", {}, projectId, "session-b").send());
+    assert.deepEqual([refused.status, refused.code], expected);
+  }
 });
 
 type Act = (story: TestStory, chapterId: string, editorSessionId: string) => Promise<unknown>;

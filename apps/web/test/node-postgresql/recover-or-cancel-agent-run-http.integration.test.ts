@@ -8,7 +8,6 @@ import { test } from "vitest";
 
 import {
   cancelAgentRun,
-  digestCancelAgentRun,
   digestPauseAgentRun,
   digestUpdateProjectAssistance,
   activityStream,
@@ -24,13 +23,14 @@ import type {
   UpdateProjectAssistanceRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
+  UNUSED_NONCE,
   queryStoryOSPostgres as queryPostgres,
   requireStoryOSProtocolError,
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
 import { BINDING, USER_A, UUID_V7, challenged, drainLeftoverWork, id, inspectFirstRunStep, inspectRun,
-  issueChallenge, postRun, prepare, problemCode, runRequest, settleHeld, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
+  postRun, prepare, problemCode, runRequest, settleHeld, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
 
 function pauseRequest(correlationId: string): PauseAgentRunRequest {
   return {
@@ -77,18 +77,6 @@ async function postPause(
   return { nonce, response };
 }
 
-async function cancelChallenge(
-  baseUrl: string,
-  fetchImpl: typeof fetch,
-  projectId: string,
-  key: string,
-  correlationId: string,
-) {
-  const request = cancelRequest(correlationId);
-  return issueChallenge(baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/agent-runs/{run_id}/cancel",
-    request.command_schema, await digestCancelAgentRun(request), key);
-}
-
 async function postCancel(
   baseUrl: string,
   fetchImpl: typeof fetch,
@@ -96,20 +84,18 @@ async function postCancel(
   runId: string,
   key: string,
   correlationId: string,
-  preissuedChallenge?: Awaited<ReturnType<typeof cancelChallenge>>,
 ) {
   const request = cancelRequest(correlationId);
-  const challenge = preissuedChallenge ?? await cancelChallenge(baseUrl, fetchImpl, projectId, key, correlationId);
   const response = await cancelAgentRun({
     baseUrl,
     projectId,
     runId,
     fetchImpl,
     idempotencyKey: key,
-    antiForgery: challenge.nonce,
+    antiForgery: UNUSED_NONCE,
     request,
   });
-  return { challenge, response };
+  return { response };
 }
 
 function activityEvent(body: string, eventKind: string) {
@@ -207,7 +193,7 @@ test("pauseAgentRun and cancelAgentRun stay distinct and keep a terminal Run imm
       runId: created.effect.run_id,
       fetchImpl: prepared.fetchImpl,
       idempotencyKey: id("c171"),
-      antiForgery: cancelled.challenge.nonce,
+      antiForgery: UNUSED_NONCE,
       request: cancelRequest(id("c172")),
     });
     assert.equal(cancelReplay.command_id, cancelled.response.command_id);
@@ -259,16 +245,7 @@ test("cancellation fences late Worker output and does not hide a Proposal", asyn
   try {
     await drainLeftoverWork();
     const prepared = await prepare(started.baseUrl, id("c211"), "Fence Recover Novel", "c3");
-    const cancelFetch: typeof fetch = (input, init) => {
-      const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
-      if (path.endsWith("/anti-forgery-challenges")) {
-        assert.ok(!existsSync(dispatchHold) && !existsSync(stepHold),
-          "cancellation Challenge requested while a Worker is held");
-      }
-      return prepared.fetchImpl(input, init);
-    };
     const dispatchRun = await admit(started.baseUrl, prepared.fetchImpl, prepared.projectId, prepared.chapterId, id("c221"));
-    const dispatchCancelChallenge = await cancelChallenge(started.baseUrl, cancelFetch, prepared.projectId, id("c231"), id("c232"));
     writeFileSync(dispatchHold, "hold");
     const dispatchWorker = settleHeld({
       STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: dispatchHold,
@@ -279,7 +256,7 @@ test("cancellation fences late Worker output and does not hide a Proposal", asyn
       () => inspectRun(started.baseUrl, prepared, dispatchRun.effect.run_id),
       (current) => current.status === "claimed" && current.model_attempt.kind === "present",
     );
-    const cancelledHold = await postCancel(started.baseUrl, cancelFetch, prepared.projectId, dispatchRun.effect.run_id, id("c231"), id("c232"), dispatchCancelChallenge);
+    const cancelledHold = await postCancel(started.baseUrl, prepared.fetchImpl, prepared.projectId, dispatchRun.effect.run_id, id("c231"), id("c232"));
     assert.equal(cancelledHold.response.effect.kind, "applied");
     unlinkSync(dispatchHold);
     await dispatchWorker;
@@ -359,7 +336,6 @@ test("cancellation fences late Worker output and does not hide a Proposal", asyn
 
     const proposalRun = await admit(started.baseUrl, prepared.fetchImpl, prepared.projectId, prepared.chapterId, id("c261"),
       "Revise this passage: keep the voice. SCRIPT:propose_alone");
-    const proposalCancelChallenge = await cancelChallenge(started.baseUrl, cancelFetch, prepared.projectId, id("c271"), id("c272"));
     writeFileSync(stepHold, "hold");
     // The first RunStep opens the Proposal with the `propose_edit` call alone. The Worker holds at the dispatch of the
     // second RunStep, before the response with the `finish` call ends the Run (ADR 0111).
@@ -372,7 +348,7 @@ test("cancellation fences late Worker output and does not hide a Proposal", asyn
     if (beforeCancelProposal.decision.kind !== "prose_change") throw new Error("expected prose");
     if (beforeCancelProposal.decision.opened_proposal.kind !== "present") throw new Error("expected proposal");
     const proposalId = beforeCancelProposal.decision.opened_proposal.proposal_id;
-    const cancelledProposal = await postCancel(started.baseUrl, cancelFetch, prepared.projectId, proposalRun.effect.run_id, id("c271"), id("c272"), proposalCancelChallenge);
+    const cancelledProposal = await postCancel(started.baseUrl, prepared.fetchImpl, prepared.projectId, proposalRun.effect.run_id, id("c271"), id("c272"));
     assert.equal(cancelledProposal.response.effect.kind, "applied");
     unlinkSync(stepHold);
     await decisionWorker;
@@ -404,7 +380,6 @@ test("a Pause before the Cancel still sends one Abort for the in-flight Attempt"
     await drainLeftoverWork();
     const prepared = await prepare(started.baseUrl, id("c611"), "Pause Cancel Novel", "c6");
     const run = await admit(started.baseUrl, prepared.fetchImpl, prepared.projectId, prepared.chapterId, id("c621"));
-    const challenge = await cancelChallenge(started.baseUrl, prepared.fetchImpl, prepared.projectId, id("c631"), id("c632"));
     writeFileSync(dispatchHold, "hold");
     worker = settleHeld({ STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: dispatchHold });
     await waitFor(
@@ -413,7 +388,7 @@ test("a Pause before the Cancel still sends one Abort for the in-flight Attempt"
     );
     const paused = await postPause(started.baseUrl, prepared.fetchImpl, prepared.projectId, run.effect.run_id, id("c641"), id("c642"));
     assert.equal(paused.response.effect.kind, "applied");
-    const cancelled = await postCancel(started.baseUrl, prepared.fetchImpl, prepared.projectId, run.effect.run_id, id("c631"), id("c632"), challenge);
+    const cancelled = await postCancel(started.baseUrl, prepared.fetchImpl, prepared.projectId, run.effect.run_id, id("c631"), id("c632"));
     assert.equal(cancelled.response.effect.kind, "applied");
     unlinkSync(dispatchHold);
     await worker;

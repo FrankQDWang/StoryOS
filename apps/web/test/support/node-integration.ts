@@ -8,10 +8,9 @@ import { promisify } from "node:util";
 import {
   StoryOSProtocolError,
   createProject,
-  createProjectChallenge,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
-import { SECURITY_POLICY_REVISION } from "../../src/client-identity.ts";
+import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -41,6 +40,9 @@ function childEnv(overrides: Readonly<Record<string, string>>): NodeJS.ProcessEn
   Object.assign(env, overrides);
   return env;
 }
+
+/** The value of the anti-forgery header, which no command reads (ADR 0165). */
+export const UNUSED_NONCE = "0".repeat(64);
 
 /** The Command Challenge secret of a test Server that sets no secret of its own. */
 export const TEST_CHALLENGE_SECRET = "test-only-challenge-secret-that-is-at-least-thirty-two-bytes";
@@ -160,29 +162,24 @@ export async function createEmptyProject(options: {
   readonly title: string;
 }): Promise<string> {
   const { baseUrl, fetchImpl, createKey } = options;
-  const createRequest = {
-    command_schema: "storyos.command.create-project.request.v1" as const,
-    create_project_input: {
-      title: options.title,
-      client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
-      security_policy_revision: SECURITY_POLICY_REVISION,
-      correlation_id: options.correlationId,
-    },
-    idempotency_key: createKey,
-  };
-  const created = await createProjectChallenge({ baseUrl, request: createRequest, fetchImpl });
+  const projectId = uuidV7();
   await createProject({
     baseUrl,
     fetchImpl,
     idempotencyKey: createKey,
-    antiForgery: created.nonce,
+    antiForgery: UNUSED_NONCE,
     request: {
-      command_schema: createRequest.command_schema,
-      prospective_project_id: created.prospective_project_id,
-      create_project_input: createRequest.create_project_input,
+      command_schema: "storyos.command.create-project.request.v1",
+      prospective_project_id: projectId,
+      create_project_input: {
+        title: options.title,
+        client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+        security_policy_revision: SECURITY_POLICY_REVISION,
+        correlation_id: options.correlationId,
+      },
     },
   });
-  return created.prospective_project_id;
+  return projectId;
 }
 
 export async function queryStoryOSPostgres(query: string): Promise<string> {
@@ -213,18 +210,6 @@ export async function exportSettlementReceipt(options: {
        AND operation.project_id = '${options.projectId}'::uuid
        AND operation.export_id = '${options.exportId}'::uuid;
   `);
-}
-
-/** Prepare one business command without spending real time on the quota window. */
-export async function withChallengeBudget<Result>(
-  projectId: string,
-  action: () => Promise<Result>,
-): Promise<Result> {
-  await queryStoryOSPostgres(`
-    UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-     WHERE project_id = '${projectId}'::uuid;
-  `);
-  return action();
 }
 
 export function requireStoryOSProtocolError(error: unknown): StoryOSProtocolError {

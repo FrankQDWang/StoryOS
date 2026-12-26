@@ -47,15 +47,6 @@ impl<'a> CandidatePage<'a> {
         base: u16,
     ) -> Self {
         let page = Page::beside_candidate(store, admin, &proposal, base);
-        // The commands of the fixture count for the rate of the challenges too.
-        admin
-            .execute(
-                "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-                  WHERE project_id = $1::text::uuid",
-                &[&page.scope.project_id.as_ref()],
-            )
-            .await
-            .unwrap();
         Self {
             store,
             admin,

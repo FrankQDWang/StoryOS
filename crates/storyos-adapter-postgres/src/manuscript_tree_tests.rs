@@ -3,7 +3,6 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{create_project_command, create_project_issue};
 use storyos_application::{
     GetManuscriptTree, ProjectId, ProjectScope, UserId, create_project, get_manuscript_tree,
-    issue_create_project_challenge,
 };
 
 const USER_A: &str = "018f0000-0000-7001-8000-000000000001";
@@ -17,19 +16,10 @@ async fn empty_canonical_tree_is_scope_safe_and_snapshot_bound() {
     let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL")
         .expect("run through scripts/verify-project-scope.sh");
     let store = PostgresProjectReader::new(runtime_url);
-    let issue = create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000610", "0610");
-    let issued = issue_create_project_challenge(&store, &issue)
+    let binding = create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000610", "0610");
+    create_project(&store, &create_project_command(binding.clone(), "0611"))
         .await
         .unwrap();
-    let mut binding = issue.binding.clone();
-    binding.prospective_project_id = issued.prospective_project_id.clone();
-    binding.canonical_command_digest = issued.canonical_command_digest.clone();
-    create_project(
-        &store,
-        &create_project_command(binding.clone(), &issue.nonce_digest, "0611"),
-    )
-    .await
-    .unwrap();
     let scope = ProjectScope::new(
         binding.owner_user_id.clone(),
         binding.prospective_project_id.clone(),

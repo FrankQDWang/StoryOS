@@ -157,7 +157,7 @@ pub(crate) trait ProjectCommand: Sync {
     ) -> impl Future<Output = Result<Classification<Self>, Self::Error>> + Send;
 
     /// The error of an Admission insert that inserts no row. It runs in the transaction of the
-    /// insert. The default is an invalid Command Challenge.
+    /// insert. The default is `InvalidChallenge`.
     fn diagnose_missing_admission(
         &self,
         _client: &Client,

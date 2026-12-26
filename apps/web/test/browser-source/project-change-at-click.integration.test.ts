@@ -563,7 +563,7 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     }
     if (name === `POST ${API}/volumes/${VOLUME}/chapters`) {
       empty = false; changed = true;
-      return jsonResponse({ receipt: createChapterFixture.receipt, effect: { ...createChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME,
+      return jsonResponse({ receipt: createChapterFixture.receipt, effect: { ...createChapterFixture.effect, tree_revision: "5", chapter_id: CHAPTER, volume_id: VOLUME,
         title: "Chapter A", order: "1", current_chapter_id: CHAPTER } });
     }
     if (empty && name === `GET ${API}/manuscript/tree`) {

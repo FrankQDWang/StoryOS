@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 
-import { createProject, createProjectChallenge }
+import { createProject }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
@@ -15,11 +15,8 @@ export async function createEmptyProject(options: { baseUrl: string; fetchImpl: 
   const input = { title, client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
     security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: uuidV7() };
   const schema = "storyos.command.create-project.request.v1";
-  const challenge = await createProjectChallenge({ ...options,
-    request: { command_schema: schema, create_project_input: input, idempotency_key: idempotencyKey } });
-  const created = await createProject({ ...options, idempotencyKey, antiForgery: challenge.nonce,
-    request: { command_schema: schema, prospective_project_id: challenge.prospective_project_id,
-      create_project_input: input } });
+  const created = await createProject({ ...options, idempotencyKey, antiForgery: "0".repeat(64),
+    request: { command_schema: schema, prospective_project_id: uuidV7(), create_project_input: input } });
   return created.project_scope.project_id;
 }
 

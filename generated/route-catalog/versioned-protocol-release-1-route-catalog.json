@@ -549,7 +549,7 @@
       "idempotency": "body_key_and_challenge",
       "kind": "challenge",
       "method": "POST",
-      "notes": "Allocates only a prospective ProjectId and one challenge-bound idempotency record; it creates no Project, Admission, Receipt, or Core effect.",
+      "notes": "Gives a new prospective ProjectId and a constant nonce that no command reads. It writes no row (ADR 0165).",
       "operation_id": "createProjectChallenge",
       "path": "/api/v1/anti-forgery-challenges",
       "preconditions": [
@@ -2247,7 +2247,7 @@
       "idempotency": "header_and_admission_record",
       "kind": "command",
       "method": "POST",
-      "notes": "A command with no anti-forgery header gets its Command Challenge from the Server in the same request (ADR 0160). The same command again with the same key has one effect and one Receipt.",
+      "notes": "The command has no Command Challenge, and the Server ignores an anti-forgery header (ADR 0165). The same command again with the same key has one effect and one Receipt.",
       "operation_id": "undoLatestAuthorAction",
       "path": "/api/v1/projects/{project_id}/author-actions/undo",
       "preconditions": [

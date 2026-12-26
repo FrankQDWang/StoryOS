@@ -4,9 +4,9 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
-import { BINDING, admitRun, id, issueChallenge, prepare, runWorker, settleRun } from "../apps/web/test/support/acceptance.ts";
-import { queryStoryOSPostgres as sql } from "../apps/web/test/support/node-integration.ts";
-import { digestUpdateProject, updateProject } from "../generated/typescript/storyos-public-release-1/client.mjs";
+import { BINDING, admitRun, id, prepare, runWorker, settleRun } from "../apps/web/test/support/acceptance.ts";
+import { UNUSED_NONCE, queryStoryOSPostgres as sql } from "../apps/web/test/support/node-integration.ts";
+import { updateProject } from "../generated/typescript/storyos-public-release-1/client.mjs";
 
 export const embedding = { STORYOS_EMBEDDING_DESTINATION: "host_fake" };
 
@@ -47,8 +47,6 @@ async function holdCommand(baseUrl, { projectId, fetchImpl }) {
   const request = { command_schema: "storyos.command.update-project.request.v1",
     update_project_input: { title: "After the wait", expected_project_revision: "1", ...BINDING, correlation_id: id("242808") } };
   const key = id("242809");
-  const challenge = await issueChallenge(baseUrl, fetchImpl, projectId, "PATCH", "/api/v1/projects/{project_id}",
-    request.command_schema, await digestUpdateProject(request), key);
   const lock = spawn("docker", ["exec", "-i", process.env.STORYOS_TEST_POSTGRES_CONTAINER,
     "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres"]);
   const exited = once(lock, "exit");
@@ -58,11 +56,11 @@ async function holdCommand(baseUrl, { projectId, fetchImpl }) {
   };
   try {
     const locked = once(lock.stdout, "data", { signal: AbortSignal.timeout(10000) });
-    lock.stdin.write(`BEGIN; SELECT 1 FROM storyos.project_command_challenges
-      WHERE project_id = '${projectId}' AND idempotency_key = '${key}' FOR UPDATE;\n`);
+    lock.stdin.write(`BEGIN; SELECT 1 FROM storyos.projects
+      WHERE project_id = '${projectId}' FOR KEY SHARE;\n`);
     assert.equal((await locked)[0].toString().trim(), "1");
     const rename = () => updateProject({ baseUrl, projectId, fetchImpl, idempotencyKey: key,
-      antiForgery: challenge.nonce, request });
+      antiForgery: UNUSED_NONCE, request });
     const blocked = rename();
     void blocked.catch(() => {});
     await until(async () => await sql(`SELECT count(*) FROM pg_stat_activity WHERE usename = 'storyos_runtime'

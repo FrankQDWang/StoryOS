@@ -31,29 +31,15 @@ fn numbered(prefix: &str, count: u16) -> Vec<String> {
         .collect()
 }
 
-/// One test sends more author commands than one fixed challenge window admits.
-async fn reset_challenge_rate(admin: &crate::statement_cache::Client, scope: &ProjectScope) {
-    admin
-        .execute(
-            "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await
-        .unwrap();
-}
-
 /// Seeds ten Volumes and twelve Chapters in the first Volume. The tree revision is 23 after it.
 async fn seed_long_tree(
     store: &PostgresProjectReader,
-    admin: &crate::statement_cache::Client,
     first_suffix: u16,
 ) -> (ProjectScope, String) {
     let scope = seed_project(store, &suffix(first_suffix)).await;
     let mut volume_ids = Vec::new();
     for (index, title) in numbered("Volume", VOLUME_COUNT).iter().enumerate() {
         let tree_revision = index as u64 + 1;
-        reset_challenge_rate(admin, &scope).await;
         volume_ids.push(
             titled_volume(
                 store,
@@ -67,7 +53,6 @@ async fn seed_long_tree(
     }
     for (index, title) in numbered("Chapter", CHAPTER_COUNT).iter().enumerate() {
         let tree_revision = u64::from(VOLUME_COUNT) + index as u64 + 1;
-        reset_challenge_rate(admin, &scope).await;
         titled_chapter(
             store,
             &scope,
@@ -152,7 +137,6 @@ async fn readable_export_headings(
     admin: &crate::statement_cache::Client,
     scope: &ProjectScope,
 ) -> Vec<String> {
-    reset_challenge_rate(admin, scope).await;
     let export_id = crate::shared_tests::export_work::admit_readable_export(store, scope).await;
     let snapshot_id: String = admin
         .query_one(
@@ -187,7 +171,7 @@ async fn readable_export_headings(
 async fn tree_and_readable_export_list_ten_or_more_siblings_in_numeric_rank_order() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, first_volume_id) = seed_long_tree(&store, &admin, /*first_suffix*/ 0xc000).await;
+    let (scope, first_volume_id) = seed_long_tree(&store, /*first_suffix*/ 0xc000).await;
 
     let volume_titles = numbered("Volume", VOLUME_COUNT);
     let chapter_titles = numbered("Chapter", CHAPTER_COUNT);
@@ -290,7 +274,7 @@ async fn assert_tree_and_storage_order(
 async fn rename_and_move_with_ten_or_more_siblings_keep_the_physical_order() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, first_volume_id) = seed_long_tree(&store, &admin, /*first_suffix*/ 0xc100).await;
+    let (scope, first_volume_id) = seed_long_tree(&store, /*first_suffix*/ 0xc100).await;
     let mut volume_titles = numbered("Volume", VOLUME_COUNT);
     let mut chapter_titles = numbered("Chapter", CHAPTER_COUNT);
 

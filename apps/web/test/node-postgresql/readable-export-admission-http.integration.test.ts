@@ -61,7 +61,7 @@ test("exportHumanReadableManuscript admits and replays", async () => {
   assert.deepEqual(await sent.command.send(), { response: sent.response, body: sent.body });
 
   const { status, code } = await problemOf(sent.command.send({ request: exportInput(project).request }));
-  assert.deepEqual({ status, code }, { status: 422, code: "challenge_invalid" });
+  assert.deepEqual({ status, code }, { status: 409, code: "idempotency_binding_conflict" });
   const unknown = await problemOf(getHumanReadableManuscriptExport({ baseUrl: project.baseUrl,
     projectId: project.projectId, exportId: id("ae99"), fetchImpl: project.fetchImpl }));
   assert.equal(unknown.status, 404);

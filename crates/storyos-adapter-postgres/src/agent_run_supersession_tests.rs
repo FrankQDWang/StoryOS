@@ -9,7 +9,7 @@ use storyos_application::{
 use storyos_core::{CreateAgentRunRefusal, TransitionOutcome};
 use uuid::Uuid;
 
-use super::{open_window, version_of};
+use super::version_of;
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -130,12 +130,10 @@ async fn the_admission_of_a_version_closes_each_open_change_of_each_version_of_t
         place,
         ..Default::default()
     };
-    open_window(&admin, &scope).await;
     let replaced = admission(storyos_application::RunPlace::AfterNewest)
         .admit(&store, &scope, &chapter_id, &prefix(1))
         .await;
     settle(&store, &admin, &scope, &replaced, &answer("resp_r")).await;
-    open_window(&admin, &scope).await;
     let second = admission(version_of(&replaced))
         .admit(&store, &scope, &chapter_id, &prefix(2))
         .await;
@@ -172,7 +170,6 @@ async fn the_admission_of_a_version_closes_each_open_change_of_each_version_of_t
     };
     let before = snapshot().await;
     let version = async |index: u16| {
-        open_window(&admin, &scope).await;
         admission(version_of(&replaced))
             .issued(&store, &scope, &chapter_id, &prefix(index))
             .await
@@ -248,7 +245,6 @@ async fn the_admission_of_a_version_closes_each_open_change_of_each_version_of_t
         (first, after),
         "the exact retry gives the same closed Proposals and closes nothing more"
     );
-    open_window(&admin, &scope).await;
     let [revisions] = archived_rows(&store, &scope, "f8", ["proposal_revisions"]).await;
     // The first Revision of each Proposal: the Revision that the retry test appends comes later.
     let archived = ids.iter().map(|id| {
@@ -275,7 +271,6 @@ async fn the_admission_of_a_version_closes_each_open_change_of_each_version_of_t
         of(&replaced, block_edit("open"), &[PENDING]).await,
         of(&second, block_edit("open"), &[PENDING]).await,
     ];
-    open_window(&admin, &scope).await;
     let at_second = admission(version_of(&second))
         .issued(&store, &scope, &chapter_id, &prefix(5))
         .await;
@@ -329,7 +324,6 @@ async fn replaceable(
         .unwrap();
     let prefix = lead_prefix(lead, 1);
     make_assistance_available(store, &proposal.scope, &prefix).await;
-    open_window(admin, &proposal.scope).await;
     let run = Admission {
         destination: authorized(),
         ..Default::default()
@@ -363,7 +357,7 @@ async fn admit_version(
     run: &str,
     lead: u16,
 ) -> CreateAgentRunApplied {
-    let applied = version_at(store, admin, proposal, run, (lead, 2)).await;
+    let applied = version_at(store, proposal, run, (lead, 2)).await;
     park_queued_author_runs(admin).await;
     applied
 }
@@ -372,12 +366,10 @@ async fn admit_version(
 /// of the prefix `offset` of the lead.
 async fn version_at(
     store: &PostgresProjectReader,
-    admin: &Client,
     proposal: &TwoOperationProposal,
     run: &str,
     (lead, offset): (u16, u16),
 ) -> CreateAgentRunApplied {
-    open_window(admin, &proposal.scope).await;
     let call = Admission {
         destination: authorized(),
         conversation: conversation_of(&lead_prefix(lead, 1)),
@@ -704,11 +696,11 @@ async fn undo_of_an_acceptance_of_a_later_version_after_a_version_at_it_places_n
     let (proposal, run) = replaceable(&store, &admin, lead).await;
     let chapter_before = chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
     let accepted = accept(&store, &admin, &proposal, &[0, 1], lead_suffix(lead, 0xa)).await;
-    let second = version_at(&store, &admin, &proposal, &run, (lead, 2)).await;
+    let second = version_at(&store, &proposal, &run, (lead, 2)).await;
     let answer = super::place_tests::answer("resp_v");
     settle(&store, &admin, &proposal.scope, &second.run_id, &answer).await;
     name_source(&admin, &proposal, &second.run_id).await;
-    let third = version_at(&store, &admin, &proposal, &second.run_id, (lead, 3)).await;
+    let third = version_at(&store, &proposal, &second.run_id, (lead, 3)).await;
     park_queued_author_runs(&admin).await;
     let undone = undo_at(&store, &admin, &proposal, &accepted, lead_suffix(lead, 0xb)).await;
 
@@ -740,7 +732,6 @@ async fn undo_of_an_acceptance_of_another_turn_after_a_version_of_r_reopens_the_
     let (store, admin) = stores().await;
     let lead = 0x868;
     let (proposal, run) = replaceable(&store, &admin, lead).await;
-    open_window(&admin, &proposal.scope).await;
     let other = Admission {
         destination: authorized(),
         ..Default::default()
@@ -757,7 +748,7 @@ async fn undo_of_an_acceptance_of_another_turn_after_a_version_of_r_reopens_the_
     name_source(&admin, &proposal, &other).await;
     let accepted = accept(&store, &admin, &proposal, &[0, 1], lead_suffix(lead, 0xa)).await;
     // The version comes after the other Run, so a rule of any later Run would close it.
-    let version = version_at(&store, &admin, &proposal, &run, (lead, 4)).await;
+    let version = version_at(&store, &proposal, &run, (lead, 4)).await;
     park_queued_author_runs(&admin).await;
     let undone = undo_at(&store, &admin, &proposal, &accepted, lead_suffix(lead, 0xb)).await;
 

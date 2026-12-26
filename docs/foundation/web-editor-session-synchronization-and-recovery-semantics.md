@@ -77,13 +77,13 @@ withdrawal, and Author Undo. No Editor Session is a read-only observer. The
 Server keeps no writer generation, and no request form or Editor Session read
 carries a writer state. No takeover command exists.
 
-These checks stay: the Command Challenge and its rate classes, idempotency,
-the exact Project Scope, the protected Client Session binding, the exact
-Revision compare of an Author Edit (`stale_authoritative_head`), and the head
-compares of Acceptance, rejection, and Author Undo. When two Editor Sessions
-each name the current Revision, both Author Edits apply in their order. An
-Author Edit that names an earlier Revision gets `stale_authoritative_head`, and
-the tab catches up (section 2.2.1).
+These checks stay: idempotency, the exact Project Scope, the protected Client
+Session binding, the exact Revision compare of an Author Edit
+(`stale_authoritative_head`), and the head compares of Acceptance, rejection,
+and Author Undo. When two Editor Sessions each name the current Revision, both
+Author Edits apply in their order. An Author Edit that names an earlier
+Revision gets `stale_authoritative_head`, and the tab catches up (section
+2.2.1).
 
 At a load, the stored Editor Session of a tab can have a base that is not the
 Chapter that the Server reads now, because another Editor Session wrote. When

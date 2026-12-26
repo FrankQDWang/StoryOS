@@ -8,10 +8,6 @@ mod shared_tests;
 mod author_edit_outcome_tests;
 
 #[cfg(test)]
-#[path = "create_project_challenge_tests.rs"]
-mod create_project_challenge_tests;
-
-#[cfg(test)]
 #[path = "postgres_test_lock_tests.rs"]
 mod postgres_test_lock_tests;
 #[cfg(test)]
@@ -192,7 +188,6 @@ mod connection_pool;
 mod create_agent_run;
 mod create_chapter;
 mod create_project;
-mod create_project_challenge;
 mod create_volume;
 mod created_project_opening;
 mod database_url;
@@ -235,7 +230,6 @@ mod pause_agent_run;
 mod pinned_export_source;
 mod postgres_tls;
 mod project_archive_build;
-mod project_command_challenge_issue;
 mod project_command_transaction;
 mod project_conversations;
 mod project_destination_binding;
@@ -283,9 +277,9 @@ use std::time::Duration;
 pub use connection_pool::MaxConnections;
 use connection_pool::{ConnectionPool, PooledClient};
 use storyos_application::{
-    ChallengeRateClass, Chapter, ChapterId, OpenedProject, Project, ProjectCommandChallengeBinding,
-    ProjectCommandChallengeError, ProjectCommandChallengeTransaction, ProjectCommandChallengeUse,
-    ProjectId, ProjectReadError, ProjectReader, ProjectScope, RevisionId,
+    Chapter, ChapterId, OpenedProject, Project, ProjectCommandChallengeBinding,
+    ProjectCommandChallengeError, ProjectId, ProjectReadError, ProjectReader, ProjectScope,
+    RevisionId,
 };
 
 pub use create_agent_run::{
@@ -315,7 +309,6 @@ pub fn sql_state(error: &(dyn std::error::Error + 'static)) -> Option<String> {
 #[derive(Clone, Debug)]
 pub struct PostgresProjectReader {
     pool: Arc<ConnectionPool>,
-    challenge_rate_clock_unix_seconds: Option<i64>,
     readable_export_lease_ttl: Duration,
     /// The Embedding Registration of the deployment, or `None` when the deployment has no
     /// embedding configuration (ADR 0095).
@@ -343,123 +336,6 @@ impl PostgresProjectCommandTransaction {
     }
 }
 
-impl ProjectCommandChallengeTransaction for PostgresProjectCommandTransaction {
-    async fn consume(
-        &mut self,
-        binding: &ProjectCommandChallengeBinding,
-        nonce_digest: &str,
-    ) -> Result<ProjectCommandChallengeUse, ProjectCommandChallengeError> {
-        let challenge_use = self.read_challenge(binding, nonce_digest).await?;
-        if let ProjectCommandChallengeUse::FirstUse = challenge_use {
-            self.mark_consumed(binding).await?;
-        }
-        Ok(challenge_use)
-    }
-}
-
-impl PostgresProjectCommandTransaction {
-    /// Reads the Command Challenge and its fence under their locks, and gives the use of the
-    /// Challenge. A first use stays unconsumed until `mark_consumed`.
-    pub(crate) async fn read_challenge(
-        &self,
-        binding: &ProjectCommandChallengeBinding,
-        nonce_digest: &str,
-    ) -> Result<ProjectCommandChallengeUse, ProjectCommandChallengeError> {
-        let client_session_generation = binding.client_session_generation.to_string();
-        let row = self
-            .client
-            .query_opt(
-                "SELECT challenge.client_session_binding_digest,
-                        challenge.client_session_generation::text,
-                        challenge.client_contract_revision, challenge.security_policy_revision,
-                        challenge.limit_profile_revision, challenge.challenge_rate_policy_revision,
-                        challenge.method,
-                        challenge.route_template, challenge.command_schema,
-                        challenge.canonical_command_digest, challenge.nonce_digest,
-                        challenge.expires_at > clock_timestamp(), challenge.consumed_at IS NOT NULL,
-                        idempotency.outcome_kind, idempotency.result_reference
-                 FROM storyos.project_command_challenges AS challenge
-                 JOIN storyos.command_idempotency AS idempotency USING
-                   (owner_user_id, project_id, command_kind, idempotency_key)
-                 WHERE challenge.owner_user_id = $1::text::uuid AND challenge.project_id = $2::text::uuid
-                   AND challenge.command_kind = $3 AND challenge.idempotency_key = $4::text::uuid
-                 FOR UPDATE OF challenge, idempotency",
-                &[&binding.project_scope.owner_user_id.as_ref(), &binding.project_scope.project_id.as_ref(),
-                  &binding.command_kind, &binding.idempotency_key],
-            )
-            .await
-            .map_err(challenge_error)?
-            .ok_or(ProjectCommandChallengeError::InvalidOrExpired)?;
-        let exact = row.get::<_, String>(0) == binding.client_session_binding_digest
-            && row.get::<_, String>(1) == client_session_generation
-            && row.get::<_, String>(2) == binding.client_contract_revision
-            && row.get::<_, String>(3) == binding.security_policy_revision
-            && row.get::<_, String>(4) == binding.limit_profile_revision
-            && [
-                &binding.challenge_rate_policy_revision,
-                &row.get::<_, String>(5),
-            ]
-            .into_iter()
-            .all(|revision| {
-                ChallengeRateClass::accepting(&binding.command_kind, revision).is_some()
-            })
-            && row.get::<_, String>(6) == binding.method
-            && row.get::<_, String>(7) == binding.route_template
-            && row.get::<_, String>(8) == binding.command_schema
-            && row.get::<_, String>(9) == binding.canonical_command_digest
-            && row.get::<_, String>(10) == nonce_digest;
-        let unexpired = row.get::<_, bool>(11);
-        let consumed = row.get::<_, bool>(12);
-        if !exact || !consumed && !unexpired {
-            return Err(ProjectCommandChallengeError::InvalidOrExpired);
-        }
-        let outcome = row.get::<_, String>(13);
-        let result_reference = row.get::<_, Option<String>>(14);
-        let use_result = if !consumed {
-            ProjectCommandChallengeUse::FirstUse
-        } else if outcome == "settled" {
-            ProjectCommandChallengeUse::ExactRetrySettled {
-                result_reference: result_reference
-                    .ok_or(ProjectCommandChallengeError::InvalidOrExpired)?,
-            }
-        } else {
-            ProjectCommandChallengeUse::ExactRetryInProgress
-        };
-        Ok(use_result)
-    }
-
-    /// Marks the Command Challenge of a first use consumed and its fence `in_progress`.
-    pub(crate) async fn mark_consumed(
-        &self,
-        binding: &ProjectCommandChallengeBinding,
-    ) -> Result<(), ProjectCommandChallengeError> {
-        let key: [&(dyn tokio_postgres::types::ToSql + Sync); 4] = [
-            &binding.project_scope.owner_user_id.as_ref(),
-            &binding.project_scope.project_id.as_ref(),
-            &binding.command_kind,
-            &binding.idempotency_key,
-        ];
-        let (challenge, fence) = tokio::join!(
-            biased;
-            self.client.execute(
-                "UPDATE storyos.project_command_challenges SET consumed_at = clock_timestamp()
-                 WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                   AND command_kind = $3 AND idempotency_key = $4::text::uuid",
-                &key,
-            ),
-            self.client.execute(
-                "UPDATE storyos.command_idempotency SET outcome_kind = 'in_progress'
-                 WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                   AND command_kind = $3 AND idempotency_key = $4::text::uuid",
-                &key,
-            ),
-        );
-        challenge.map_err(challenge_error)?;
-        fence.map_err(challenge_error)?;
-        Ok(())
-    }
-}
-
 use project_command_transaction::set_challenge_scope_on_client;
 
 fn challenge_error(source: tokio_postgres::Error) -> ProjectCommandChallengeError {
@@ -470,7 +346,6 @@ impl PostgresProjectReader {
     pub fn new(database_url: impl Into<String>) -> Self {
         Self {
             pool: Arc::new(ConnectionPool::new(database_url.into())),
-            challenge_rate_clock_unix_seconds: None,
             readable_export_lease_ttl: Duration::from_secs(30),
             embedding_registration: None,
         }

@@ -5,16 +5,13 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use storyos_application::{
-    AuthorCommandAdmissionIds, ChallengeRateClass, EditorClientBinding, Project,
-    ProjectCommandChallengeBinding, ProjectCommandEnvelope, ProjectCommandError,
-    StructureAuthority,
+    AuthorCommandAdmissionIds, EditorClientBinding, Project, ProjectCommandChallengeBinding,
+    ProjectCommandEnvelope, ProjectCommandError, StructureAuthority,
 };
 use storyos_core::ReceiptResult;
 
 use super::editor_session::{exact_header, session_binding_ref};
-use super::project_command_challenge::{
-    hex_bytes, issue_in_the_request, plain_digest, valid_uuid_v7, validate_json_content_type,
-};
+use super::project_command_challenge::{hex_bytes, valid_uuid_v7, validate_json_content_type};
 use super::*;
 
 /// The fixed public identity and admission options of one project command route.
@@ -32,9 +29,9 @@ pub(super) struct ProjectCommandRoute {
 /// When the command-specific body fields are validated, relative to the revision check.
 pub(super) enum BodyValidation {
     AfterRevisionCheck,
-    /// The revision, the correlation identity, the challenge headers, and the challenge secret
-    /// are examined before the body fields.
-    AfterChallengeSecret,
+    /// The revision, the correlation identity, and the idempotency key are examined before the body
+    /// fields.
+    AfterIdempotencyKey,
 }
 
 /// When the path identities after the Project are validated, relative to the content type.
@@ -154,13 +151,6 @@ impl ProjectCommandRequest for contracts::WithdrawProposalRequest {
     }
 }
 
-/// Whether a request carries the anti-forgery nonce of a Command Challenge.
-pub(super) enum AntiForgery {
-    Required,
-    /// A request with no header gets its Command Challenge from the Server (ADR 0160).
-    IssuedWhenAbsent,
-}
-
 /// One authenticated project command request and its parsed body.
 pub(super) struct ProjectCommandBody<R> {
     pub(super) body: R,
@@ -185,7 +175,7 @@ pub(super) struct Acknowledgement {
     pub(super) receipt: contracts::DomainReceipt,
 }
 
-/// Authenticates one project command request and binds it to its Command Challenge.
+/// Authenticates one project command request and gives its command envelope.
 ///
 /// `targets` are the path identities after the Project. `input` validates and parses the
 /// command-specific body fields.
@@ -198,7 +188,7 @@ pub(super) async fn admit<R: ProjectCommandRequest, I, F: FnOnce(&R) -> Result<I
     input: F,
 ) -> Result<Admitted<I>, ApiError> {
     let read = read_body(state, project_id, targets, request, route).await?;
-    admit_body(state, read, route, AntiForgery::Required, input).await
+    admit_body(state, read, route, input).await
 }
 
 /// Authenticates one project command request and parses its body.
@@ -253,51 +243,12 @@ fn bound_session<'a>(
     Ok((session_handle, session))
 }
 
-/// Where the Command Challenge nonce of an admitted request comes from.
-enum ChallengeNonce<'a> {
-    Sent(&'a str),
-    /// The Server issues the Command Challenge in this request (ADR 0160).
-    IssuedHere,
-}
-
-/// The idempotency key, the source of the nonce, and the Command Challenge secret of the request.
-fn challenge_headers<'a>(
-    state: &'a ServerState,
-    headers: &'a HeaderMap,
-    anti_forgery: &AntiForgery,
-) -> Result<(&'a str, ChallengeNonce<'a>, &'a [u8]), ApiError> {
-    let idempotency_key = exact_header(headers, "idempotency-key")?;
-    let nonce = match anti_forgery {
-        AntiForgery::Required => ChallengeNonce::Sent(exact_nonce(headers)?),
-        AntiForgery::IssuedWhenAbsent => {
-            optional_nonce(headers)?.map_or(ChallengeNonce::IssuedHere, ChallengeNonce::Sent)
-        }
-    };
-    if !valid_uuid_v7(idempotency_key) {
+fn idempotency_key(headers: &HeaderMap) -> Result<&str, ApiError> {
+    let key = exact_header(headers, "idempotency-key")?;
+    if !valid_uuid_v7(key) {
         return Err(invalid_request());
     }
-    Ok((idempotency_key, nonce, challenge_secret(state)?))
-}
-
-/// The nonce of the anti-forgery header, or `None` when the request has no such header.
-pub(super) fn optional_nonce(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
-    if !headers.contains_key("x-storyos-anti-forgery") {
-        return Ok(None);
-    }
-    exact_nonce(headers).map(Some)
-}
-
-/// The nonce of the anti-forgery header.
-fn exact_nonce(headers: &HeaderMap) -> Result<&str, ApiError> {
-    let nonce = exact_header(headers, "x-storyos-anti-forgery")?;
-    if nonce.len() != 64
-        || !nonce
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
-        return Err(invalid_request());
-    }
-    Ok(nonce)
+    Ok(key)
 }
 
 fn challenge_secret(state: &ServerState) -> Result<&[u8], ApiError> {
@@ -308,23 +259,21 @@ fn challenge_secret(state: &ServerState) -> Result<&[u8], ApiError> {
         .ok_or_else(challenge_store_unavailable)
 }
 
-/// The Command Challenge secret, and the Client Session binding of the request.
-pub(super) fn client_binding<'a>(
-    state: &'a ServerState,
+/// The Client Session binding of the request.
+pub(super) fn client_binding(
+    state: &ServerState,
     headers: &HeaderMap,
-) -> Result<(&'a [u8], EditorClientBinding), ApiError> {
+) -> Result<EditorClientBinding, ApiError> {
     let (session_handle, session) = bound_session(state, headers)?;
-    let secret = challenge_secret(state)?;
-    let binding = EditorClientBinding {
-        binding_ref: session_binding_ref(secret, session_handle),
+    Ok(EditorClientBinding {
+        binding_ref: session_binding_ref(challenge_secret(state)?, session_handle),
         session_generation: session.session_generation,
         client_contract_revision: session.client_contract_revision,
         security_policy_revision: session.security_policy_revision,
-    };
-    Ok((secret, binding))
+    })
 }
 
-/// Binds one parsed project command body to its Command Challenge.
+/// Gives the command envelope of one parsed project command body.
 ///
 /// `input` validates and parses the command-specific body fields.
 pub(super) async fn admit_body<
@@ -339,16 +288,15 @@ pub(super) async fn admit_body<
         headers,
     }: ProjectCommandBody<R>,
     route: &ProjectCommandRoute,
-    anti_forgery: AntiForgery,
     input: F,
 ) -> Result<Admitted<I>, ApiError> {
-    let (session_handle, session) = bound_session(state, &headers)?;
+    let client_binding = client_binding(state, &headers)?;
     if !body.targets_route(route.schema_id) {
         return Err(invalid_request());
     }
     let check_revision = || {
-        if body.client_contract_revision() != session.client_contract_revision
-            || body.security_policy_revision() != session.security_policy_revision
+        if body.client_contract_revision() != client_binding.client_contract_revision
+            || body.security_policy_revision() != client_binding.security_policy_revision
         {
             return Err(invalid_request());
         }
@@ -364,14 +312,14 @@ pub(super) async fn admit_body<
             check_revision()?;
             validate_body(input)?
         }
-        BodyValidation::AfterChallengeSecret => {
+        BodyValidation::AfterIdempotencyKey => {
             check_revision()?;
             valid_uuid(body.correlation_id())?;
-            challenge_headers(state, &headers, &anti_forgery)?;
+            idempotency_key(&headers)?;
             input(&body)?
         }
     };
-    let (idempotency_key, nonce, secret) = challenge_headers(state, &headers, &anti_forgery)?;
+    let idempotency_key = idempotency_key(&headers)?;
     tracing::Span::current().record(
         "correlation_id",
         storyos_application::CommandCorrelation {
@@ -381,24 +329,18 @@ pub(super) async fn admit_body<
         .diagnostic(),
     );
     tracing::Span::current().record("project_id", scope.project_id.diagnostic());
-    let binding_ref = session_binding_ref(secret, session_handle);
     let canonical_command_bytes = serde_json::to_value(&body)
         .and_then(|value| serde_json::to_vec(&value))
         .map_err(|_| invalid_request_shape())?;
     let digest_hex = hex_bytes(&Sha256::digest(&canonical_command_bytes));
-    let store = project_reader(state).await?;
+    // The transaction of the command reads the Storage Activation proof.
+    let store = project_store(state)?.clone();
     let challenge_binding = ProjectCommandChallengeBinding {
         project_scope: scope.clone(),
-        client_session_binding_digest: binding_ref.clone(),
-        client_session_generation: session.session_generation,
-        client_contract_revision: session.client_contract_revision.clone(),
-        security_policy_revision: session.security_policy_revision.clone(),
-        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
-        challenge_rate_policy_revision: ChallengeRateClass::for_command_kind(
-            route.command_kind.as_str(),
-        )
-        .policy_revision()
-        .to_owned(),
+        client_session_binding_digest: client_binding.binding_ref.clone(),
+        client_session_generation: client_binding.session_generation,
+        client_contract_revision: client_binding.client_contract_revision.clone(),
+        security_policy_revision: client_binding.security_policy_revision.clone(),
         method: route.method.to_owned(),
         route_template: route.path.to_owned(),
         command_schema: body.command_schema().to_owned(),
@@ -406,23 +348,10 @@ pub(super) async fn admit_body<
         canonical_command_digest: format!("sha256:{}:{digest_hex}", route.digest_profile),
         idempotency_key: idempotency_key.to_owned(),
     };
-    let nonce_digest = match nonce {
-        ChallengeNonce::Sent(nonce) => plain_digest(nonce.as_bytes()),
-        // Each check of the request comes before the issue, so a malformed request writes no row.
-        ChallengeNonce::IssuedHere => {
-            issue_in_the_request(&store, secret, &challenge_binding).await?
-        }
-    };
     let envelope = ProjectCommandEnvelope {
         project_scope: scope,
-        client_binding: EditorClientBinding {
-            binding_ref,
-            session_generation: session.session_generation,
-            client_contract_revision: session.client_contract_revision.clone(),
-            security_policy_revision: session.security_policy_revision.clone(),
-        },
+        client_binding,
         challenge_binding,
-        nonce_digest,
         canonical_command_bytes,
         correlation_id: body.correlation_id().to_owned(),
         ids: AuthorCommandAdmissionIds {
@@ -564,14 +493,13 @@ impl ProjectCommandRoute {
                 &format!("The {name} challenge is invalid."),
             ),
             ProjectCommandError::MissingProject => resource_unavailable(),
-            ProjectCommandError::Unavailable(source) => {
-                record_unavailable(&*source);
+            ProjectCommandError::Unavailable(source) => store_problem(&*source, || {
                 problem(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "project_store_unavailable",
                     "The Project store is unavailable.",
                 )
-            }
+            }),
         }
     }
 }

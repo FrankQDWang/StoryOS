@@ -10,7 +10,7 @@ use crate::statement_cache::Client;
 use serde_json::Value;
 use storyos_application::{
     ClaimedAgentRun, ConversationSelection, CreateAgentRunInput, GatewayClock, ProjectScope,
-    UpdateProjectAssistanceInput, issue_project_command_challenge,
+    UpdateProjectAssistanceInput,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{
@@ -177,12 +177,8 @@ pub(crate) async fn make_assistance_available(
             AVAILABLE_BYTES,
         ),
     );
-    issue_project_command_challenge(store, &assistance)
-        .await
-        .unwrap();
     let assistance_call = crate::shared_tests::command_sequence_support::command_call(
-        assistance.binding.clone(),
-        &assistance.nonce_digest,
+        assistance,
         &format!("{prefix}2"),
         AVAILABLE_BYTES,
         UpdateProjectAssistanceInput {
@@ -251,10 +247,10 @@ impl Admission<'_> {
         call.input.run_id
     }
 
-    /// The createAgentRun call that `admit` sends, with its Command Challenge issued.
+    /// The createAgentRun call that `admit` sends.
     pub(crate) async fn issued(
         self,
-        store: &PostgresProjectReader,
+        _store: &PostgresProjectReader,
         scope: &ProjectScope,
         chapter_id: &str,
         prefix: &str,
@@ -265,7 +261,6 @@ impl Admission<'_> {
             &CREATE_AGENT_RUN,
             &digest(CommandKind::CreateAgentRun.as_str(), RUN_BYTES),
         );
-        issue_project_command_challenge(store, &run).await.unwrap();
         let (skills, skill_selections) = self.skills;
         let reasoning_effort = self.reasoning_effort.unwrap_or(
             self.destination
@@ -275,8 +270,7 @@ impl Admission<'_> {
                 .default,
         );
         crate::shared_tests::command_sequence_support::command_call(
-            run.binding.clone(),
-            &run.nonce_digest,
+            run,
             &format!("{prefix}6"),
             RUN_BYTES,
             CreateAgentRunInput {

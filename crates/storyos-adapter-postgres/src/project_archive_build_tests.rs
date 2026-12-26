@@ -1,8 +1,7 @@
 use storyos_application::{
-    EditorClientBinding, EditorSessionId, IssueProjectCommandChallenge, OpenEditorSession,
-    ProjectId, ProjectScope, UserId, VerifiedExportArchive, claim_next_archive_export,
-    complete_archive_export, create_editor_session, get_verified_export_archive,
-    issue_project_command_challenge,
+    EditorClientBinding, EditorSessionId, OpenEditorSession, ProjectId, ProjectScope, UserId,
+    VerifiedExportArchive, claim_next_archive_export, complete_archive_export,
+    create_editor_session, get_verified_export_archive,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{PROJECT_EXPORT_TABLES, project_export_table_path};
@@ -70,7 +69,6 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
     let store = PostgresProjectReader::new(&runtime_url);
     let scope = ProjectScope::new(UserId::new(USER), ProjectId::new(PROJECT));
     let session_key = "018f0000-0000-7001-8000-000000000981";
-    let session_nonce_digest = "sha256:session-export-reconfirm";
     let session_binding = binding(
         &scope,
         CommandKind::CreateEditorSession.as_str(),
@@ -78,17 +76,6 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
         "storyos.command.create-editor-session.request.v1",
         session_key,
     );
-    issue_project_command_challenge(
-        &store,
-        &IssueProjectCommandChallenge {
-            binding: session_binding.clone(),
-            nonce: "session-nonce-export-reconfirm".to_owned(),
-            nonce_digest: session_nonce_digest.to_owned(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
     let editor_session_id = "018f0000-0000-7001-8000-000000000982";
     let snapshot_id = "018f0000-0000-7001-8000-000000000983";
     create_editor_session(
@@ -104,7 +91,6 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
                 security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
             },
             challenge_binding: session_binding,
-            nonce_digest: session_nonce_digest.to_owned(),
         },
     )
     .await
@@ -143,17 +129,6 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
     .await;
 
     let (export, input) = export_command(&scope, "9e");
-    issue_project_command_challenge(
-        &store,
-        &IssueProjectCommandChallenge {
-            binding: export.challenge_binding.clone(),
-            nonce: "nonce-export-reconfirm".to_owned(),
-            nonce_digest: export.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
     store.export_project_archive(&export, &input).await.unwrap();
     let claimed = claim_next_archive_export(&store)
         .await
@@ -289,34 +264,8 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
         .unwrap();
     cleanup
         .execute(
-            "DELETE FROM storyos.project_command_challenges
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
-            &[&USER, &PROJECT],
-        )
-        .await
-        .unwrap();
-    cleanup
-        .execute(
             "DELETE FROM storyos.command_idempotency
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
-            &[&USER, &PROJECT],
-        )
-        .await
-        .unwrap();
-    cleanup
-        .execute(
-            "DELETE FROM storyos.project_command_challenge_rate_windows
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND client_session_generation = 1",
-            &[&USER, &PROJECT],
-        )
-        .await
-        .unwrap();
-    cleanup
-        .execute(
-            "DELETE FROM storyos.project_command_challenge_rate_guards
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND client_session_generation = 1",
             &[&USER, &PROJECT],
         )
         .await

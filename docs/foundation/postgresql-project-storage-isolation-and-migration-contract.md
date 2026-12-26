@@ -709,38 +709,12 @@ exact admitted command automatically. An expired admission,
 settlement; a later author confirmation uses a new idempotency record, nonce,
 and admission.
 
-The Project command-challenge adapter exposes consumption only against one
-caller-owned, already-open PostgreSQL transaction with its exact Project Scope
-set. That transaction also owns the later protected command's Admission and
-business writes. The consumption seam can lock and compare the challenge and
-idempotency rows and stage `consumed_at` plus the in-progress outcome, but it
-cannot begin, commit, or detach those changes. The outer operation commits all
-Admission and business writes together. Any error or rollback preserves the
-unconsumed challenge and pending idempotency record.
-
-The Release 1 Server derives challenge session-binding digests and nonces with
-the versioned HMAC-SHA256 profiles in the public protocol contract. A database
-created by an earlier unmerged development head is not a supported predecessor.
-Its pending challenge and pre-domain idempotency rows must be discarded with
-that test database and issued again. The Server must not accept the earlier
-custom SHA-256 derivation as a compatibility fallback.
-
-`project_command_challenge_rate_windows` is a Project-scoped Operational
-Record for each Challenge Rate Class policy
-([ADR 0038](../adr/0038-separate-author-edit-challenge-admission-from-shared-command-admission.md)):
-`storyos.project-command-challenge-rate.fixed-window.v1` with an inclusive
-capacity of 10, and
-`storyos.project-command-challenge-rate.author-edit.fixed-window.v1` with an
-inclusive capacity of 120. Its composite identity contains `(owner_user_id,
-project_id, client_session_generation, policy_revision, window_started_at)`,
-and a check constraint binds each revision to its capacity. PostgreSQL
-database time selects a UTC-aligned one-minute window. A row lock serializes
-increments up to the inclusive capacity of the revision.
-The transaction that inserts a new logical challenge increments the same
-window; exact retries and refused attempts do not. A full window changes no
-challenge, idempotency, or counter fact and returns the rounded-up seconds to
-its database-time window end. The table uses the same composite Scope foreign
-key, forced RLS, and non-owner runtime posture as every Project-scoped record.
+A command claims the row of its idempotency key in the first group of its one
+transaction, after the lock of its Project
+([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)).
+A rollback leaves no row. `project_command_challenges`,
+`create_project_challenges`, and the two rate tables get no new row, and a later
+migration removes them.
 
 ### 5.5 Leases and fencing
 

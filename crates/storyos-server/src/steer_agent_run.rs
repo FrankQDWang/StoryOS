@@ -4,8 +4,8 @@ use storyos_application::{
 use storyos_core::TransitionOutcome;
 
 use super::command_admission::{
-    AntiForgery, BodyValidation, ProjectCommandRequest, ProjectCommandRoute, SettledReceipt,
-    TargetValidation, admit_body, controlled_project, read_body,
+    BodyValidation, ProjectCommandRequest, ProjectCommandRoute, SettledReceipt, TargetValidation,
+    admit_body, controlled_project, read_body,
 };
 use super::contract_reason::contract_reason;
 use super::*;
@@ -61,7 +61,6 @@ pub(super) async fn steer_agent_run(
         &state,
         read,
         &STEER_AGENT_RUN,
-        AntiForgery::Required,
         |body: &contracts::SteerAgentRunRequest| {
             let input = &body.steer_agent_run_input;
             Ok(SteerAgentRunInput {

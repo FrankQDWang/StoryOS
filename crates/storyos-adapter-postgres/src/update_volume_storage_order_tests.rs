@@ -18,8 +18,7 @@ use crate::shared_tests::update_structure::settle_update_volume;
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (mut store, _admin) = stores().await;
-    store.challenge_rate_clock_unix_seconds = Some(60);
+    let (store, _admin) = stores().await;
     let scope = seed_project(&store, "7060").await;
     let mut volumes = Vec::new();
     for index in 0..4 {
@@ -54,7 +53,6 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
     let mut prior_trees = vec![original];
     let mut forward_sequences = vec![applied(&deleted).1.author_action_sequence];
     for (index, order, title) in [(0, 1, "First move"), (1, 3, "Second move")] {
-        store.challenge_rate_clock_unix_seconds = Some(120 + index as i64 * 60);
         let GetManuscriptTree::Found(prior) = get_manuscript_tree(&store, &scope).await.unwrap()
         else {
             panic!("the live tree must exist");
@@ -83,7 +81,6 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
         .rev()
         .enumerate()
     {
-        store.challenge_rate_clock_unix_seconds = Some(240 + index as i64 * 60);
         let suffix = format!(
             "{:04x}",
             block_suffix(0x706a, u16::try_from(index).unwrap())

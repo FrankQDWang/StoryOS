@@ -11,7 +11,6 @@ use storyos_application::{
     DeleteChapterInput, DeleteChapterSettlement, DeleteVolumeInput, DeleteVolumeSettlement,
     ProjectCommandError, ProjectScope, SetCurrentChapterInput, UpdateChapterInput,
     UpdateChapterSettlement, UpdateVolumeInput, UpdateVolumeSettlement,
-    issue_project_command_challenge,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{CreateChapterPlacement, ReasonCode, ReceiptResult, TransitionOutcome};
@@ -187,10 +186,9 @@ pub(crate) async fn titled_chapter(
         .chapter_id
 }
 
-/// Issues one Command Challenge for `route` whose ids derive from the four hex digits `suffix`,
-/// and binds `input` to it.
+/// One command for `route` with `input`, whose ids derive from the four hex digits `suffix`.
 pub(crate) async fn named_call<I>(
-    store: &PostgresProjectReader,
+    _store: &PostgresProjectReader,
     scope: &ProjectScope,
     suffix: &str,
     route: &Route,
@@ -202,10 +200,7 @@ pub(crate) async fn named_call<I>(
         route,
         &format!("sha256:{}:{suffix}", route.kind.as_str()),
     );
-    issue_project_command_challenge(store, &issue)
-        .await
-        .unwrap();
-    command_call(issue.binding, &issue.nonce_digest, suffix, b"{}", input)
+    command_call(issue, suffix, b"{}", input)
 }
 
 /// The result kind and the reason code of one outcome. An applied outcome has no reason code.

@@ -42,8 +42,7 @@ pub(crate) use authoritative_revision::{
 };
 pub(crate) use chapter_selection::{ChapterSelection, ChapterSelectionWrite};
 pub(crate) use contention::CommandError;
-use contention::contended;
-pub(crate) use idempotency_key::{KeyState, close_key, key_state};
+pub(crate) use idempotency_key::{KeyState, SAVE_IN_PROGRESS, claim_key, close_key, key_state};
 pub(crate) use one_transaction::{ReadsWithItsKey, settle_in_one_transaction};
 pub(crate) use profile::{
     PersistFacts, PersistInput, SelectsRecords, SettlementProfile, SingleRecordSet,
@@ -51,12 +50,12 @@ pub(crate) use profile::{
 pub(crate) use records::{
     CommitCounters, allocate_commit_counters, insert_author_action, read_commit_counters,
 };
-use records::{ProjectRead, ReceiptRecord, insert_activity_payload, insert_receipt};
+use records::{ReceiptRecord, insert_activity_payload, insert_receipt};
 pub(crate) use response::CommandResponse;
 pub(crate) use revision_write::write_revision;
 pub(crate) use settlement_shape::{AppliedRecord, SettlementShape};
 pub(crate) use skeleton::replay_problem;
-use skeleton::{ChallengeUse, FirstUse, consume_challenge, record_ids, record_result};
+use skeleton::{FirstUse, KeyUse, record_ids, record_result, use_key};
 pub(crate) use structural::{
     CurrentChapterChange, SessionBase, Structural, StructureIdentity, StructureWrite,
 };
@@ -160,12 +159,12 @@ pub(crate) async fn settle_project_command<C: ProjectCommand>(
         );
     }
     let settled = async {
-        match consume_challenge(store, envelope, &Settle(command)).await? {
-            ChallengeUse::Committed(settled) => Ok(settled),
-            ChallengeUse::ExactRetrySettled(receipt_id) => {
+        match use_key(store, envelope, &Settle(command)).await? {
+            KeyUse::Committed(settled) => Ok(settled),
+            KeyUse::Settled(receipt_id) => {
                 replay_receipt(store, envelope, command, &receipt_id).await
             }
-            ChallengeUse::ExactRetryInProgress => Err(ProjectCommandError::BindingConflict.into()),
+            KeyUse::InProgress => Err(ProjectCommandError::BindingConflict.into()),
         }
     }
     .await;
@@ -173,37 +172,13 @@ pub(crate) async fn settle_project_command<C: ProjectCommand>(
     settled
 }
 
-/// Settles one command as `settle_project_command` does. When its transaction loses a
-/// serialization race, for example with the Worker at the closing RunStep, the command settles
-/// again in a new transaction, at most `settlements` times, and classifies the committed state
-/// (#1484). The rollback of the lost transaction keeps the Challenge unused.
-pub(crate) async fn settle_project_command_after_contention<C: ProjectCommand>(
-    store: &PostgresProjectReader,
-    envelope: &ProjectCommandEnvelope,
-    command: &C,
-    settlements: usize,
-) -> Result<SettledCommand<C>, C::Error> {
-    let mut settled = 1;
-    loop {
-        match settle_project_command(store, envelope, command).await {
-            Err(error)
-                if settled < settlements && error.sequence_error().is_some_and(contended) =>
-            {
-                settled += 1;
-            }
-            result => return result,
-        }
-    }
-}
-
-/// The first use of a command that settles in its Challenge transaction.
+/// The first use of a command that settles in the transaction of its claim.
 struct Settle<'c, C>(&'c C);
 
 impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
     type Output = SettledCommand<C>;
     type Error = C::Error;
     const REFUSAL_ON_CONTENTION: Option<fn() -> C::Error> = C::SPEC.contention_refusal;
-    const PROJECT_READ: ProjectRead = ProjectRead::Locked;
 
     async fn write(
         &self,

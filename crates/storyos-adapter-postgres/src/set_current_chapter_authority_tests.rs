@@ -2,7 +2,7 @@ use super::*;
 use storyos_application::{
     ChapterId, ChapterNode, ChapterSelectionAuthority, EditorSessionId, GetManuscriptTree,
     OpenChapter, ProjectScope, SetCurrentChapterInput, SetCurrentChapterSettlement, VolumeId,
-    VolumeNode, get_manuscript_tree, issue_project_command_challenge, open_chapter, open_project,
+    VolumeNode, get_manuscript_tree, open_chapter, open_project,
 };
 use storyos_core::{ReceiptResult, TransitionOutcome};
 use tokio_postgres::NoTls;
@@ -28,12 +28,8 @@ async fn switch_current(
     expected_target_revision_id: &str,
 ) -> SetCurrentChapterSettlement {
     let issue = command_issue(scope, suffix, &SET_CURRENT_CHAPTER, CURRENT_DIGEST);
-    issue_project_command_challenge(store, &issue)
-        .await
-        .unwrap();
     let call = command_call(
-        issue.binding,
-        &issue.nonce_digest,
+        issue,
         suffix,
         CURRENT_BYTES,
         SetCurrentChapterInput {
@@ -90,12 +86,8 @@ async fn set_current_chapter_classifies_its_outcomes_and_keeps_each_project_sequ
     };
     let revision_b = opened_b.chapter.revision_id.as_ref().to_owned();
     let first_issue = command_issue(&scope, "f822", &SET_CURRENT_CHAPTER, CURRENT_DIGEST);
-    issue_project_command_challenge(&store, &first_issue)
-        .await
-        .unwrap();
     let first_call = command_call(
-        first_issue.binding,
-        &first_issue.nonce_digest,
+        first_issue,
         "f822",
         CURRENT_BYTES,
         SetCurrentChapterInput {

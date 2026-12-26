@@ -3,13 +3,13 @@ use std::collections::BTreeMap;
 use axum::body::to_bytes;
 use sha2::{Digest, Sha256};
 use storyos_application::{
-    EditorClientBinding, EditorSession, EditorSessionError, EditorSessionId, EditorSessionLookup,
-    OpenEditorSession, ProjectCommandChallengeBinding,
+    EditorSession, EditorSessionError, EditorSessionId, EditorSessionLookup, OpenEditorSession,
+    ProjectCommandChallengeBinding,
 };
 
+use super::command_admission::client_binding;
 use super::project_command_challenge::{
-    SESSION_BINDING_HMAC_PROFILE, plain_digest, secret_digest, valid_uuid_v7,
-    validate_json_content_type,
+    SESSION_BINDING_HMAC_PROFILE, secret_digest, valid_uuid_v7, validate_json_content_type,
 };
 use super::*;
 
@@ -44,31 +44,16 @@ pub(super) async fn create_editor_session(
     if body.command_schema != contracts::CREATE_EDITOR_SESSION_REQUEST_SCHEMA_ID {
         return Err(command_target_refused());
     }
-    let session_handle = session_cookie(&headers).ok_or_else(authentication_required)?;
-    let session_binding = state
-        .client_session_binding(session_handle)
-        .ok_or_else(authentication_required)?;
-    if body.client_contract_revision != session_binding.client_contract_revision
-        || body.security_policy_revision != session_binding.security_policy_revision
+    let client_binding = client_binding(&state, &headers)?;
+    if body.client_contract_revision != client_binding.client_contract_revision
+        || body.security_policy_revision != client_binding.security_policy_revision
     {
         return Err(authentication_required());
     }
     let idempotency_key = exact_header(&headers, "idempotency-key")?;
-    let nonce = exact_header(&headers, "x-storyos-anti-forgery")?;
-    if !valid_uuid_v7(idempotency_key)
-        || nonce.len() != 64
-        || !nonce
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
+    if !valid_uuid_v7(idempotency_key) {
         return Err(invalid_request());
     }
-    let secret = state
-        .config
-        .challenge_secret()
-        .filter(|secret| secret.len() >= 32)
-        .ok_or_else(challenge_store_unavailable)?;
-    let binding_ref = session_binding_ref(secret, session_handle);
     let canonical_body = BTreeMap::from([
         (
             "client_contract_revision",
@@ -93,13 +78,10 @@ pub(super) async fn create_editor_session(
         });
     let challenge_binding = ProjectCommandChallengeBinding {
         project_scope: scope.clone(),
-        client_session_binding_digest: binding_ref.clone(),
-        client_session_generation: session_binding.session_generation,
-        client_contract_revision: session_binding.client_contract_revision.clone(),
-        security_policy_revision: session_binding.security_policy_revision.clone(),
-        limit_profile_revision: contracts::LIMIT_PROFILE_REVISION.to_owned(),
-        challenge_rate_policy_revision:
-            storyos_application::PROJECT_COMMAND_CHALLENGE_RATE_POLICY_REVISION.to_owned(),
+        client_session_binding_digest: client_binding.binding_ref.clone(),
+        client_session_generation: client_binding.session_generation,
+        client_contract_revision: client_binding.client_contract_revision.clone(),
+        security_policy_revision: client_binding.security_policy_revision.clone(),
         method: contracts::CREATE_EDITOR_SESSION_METHOD.to_owned(),
         route_template: contracts::CREATE_EDITOR_SESSION_PATH.to_owned(),
         command_schema: contracts::CREATE_EDITOR_SESSION_REQUEST_SCHEMA_ID.to_owned(),
@@ -111,21 +93,14 @@ pub(super) async fn create_editor_session(
         ),
         idempotency_key: idempotency_key.to_owned(),
     };
-    let store = project_reader(&state).await?;
     let session = storyos_application::create_editor_session(
-        &store,
+        project_store(&state)?,
         &OpenEditorSession {
             project_scope: scope.clone(),
             editor_session_id: EditorSessionId::new(Uuid::now_v7().to_string()),
             snapshot_id: Uuid::now_v7().to_string(),
-            client_binding: EditorClientBinding {
-                binding_ref,
-                session_generation: session_binding.session_generation,
-                client_contract_revision: session_binding.client_contract_revision.clone(),
-                security_policy_revision: session_binding.security_policy_revision.clone(),
-            },
+            client_binding,
             challenge_binding,
-            nonce_digest: plain_digest(nonce.as_bytes()),
         },
     )
     .await
@@ -145,28 +120,14 @@ pub(super) async fn get_editor_session(
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
     valid_uuid(&editor_session_id)?;
-    let session_handle = session_cookie(&headers).ok_or_else(authentication_required)?;
-    let session_binding = state
-        .client_session_binding(session_handle)
-        .ok_or_else(authentication_required)?;
-    let secret = state
-        .config
-        .challenge_secret()
-        .filter(|secret| secret.len() >= 32)
-        .ok_or_else(challenge_store_unavailable)?;
-    let binding_ref = session_binding_ref(secret, session_handle);
+    let client_binding = client_binding(&state, &headers)?;
     let store = project_reader(&state).await?;
     let session = storyos_application::get_editor_session(
         &store,
         &EditorSessionLookup {
             project_scope: scope.clone(),
             editor_session_id: EditorSessionId::new(editor_session_id),
-            client_binding: EditorClientBinding {
-                binding_ref,
-                session_generation: session_binding.session_generation,
-                client_contract_revision: session_binding.client_contract_revision.clone(),
-                security_policy_revision: session_binding.security_policy_revision.clone(),
-            },
+            client_binding,
         },
     )
     .await
@@ -269,18 +230,13 @@ fn editor_session_error(error: EditorSessionError) -> ApiError {
             "historical_acknowledgement_unavailable",
             "The original Editor Session acknowledgement cannot be recovered. Refresh to inspect the current Project.",
         ),
-        EditorSessionError::InvalidChallenge => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "challenge_invalid",
-            "The command challenge is invalid or expired.",
-        ),
-        EditorSessionError::Unavailable(source) => {
-            record_unavailable(&*source);
+        EditorSessionError::MissingProject => resource_unavailable(),
+        EditorSessionError::Unavailable(source) => store_problem(&*source, || {
             problem(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "editor_session_store_unavailable",
                 "The Editor Session store is unavailable.",
             )
-        }
+        }),
     }
 }

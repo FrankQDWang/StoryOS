@@ -34,10 +34,10 @@ const MISSING = [PROTOCOL, PROJECT_READ, LIST];
 const STORED = [PROTOCOL, PROJECT_READ, LIST, ...PROJECT_READS, CHAPTER_READ, SESSION_READ];
 const FAILED_CHAPTER = [PROTOCOL, PROJECT_READ, LIST, ...PROJECT_READS, CHAPTER_READ, CHALLENGE];
 const REOPEN = [PROJECT_READ, LIST, CHAPTER_READ, CHALLENGE, CREATION];
-/** The class `shared` of the Server: 10 new Challenges in each fixed window of 60 s (`ChallengeRateClass`). */
+/** This fake Server permits 10 new Challenges in each fixed window of 60 s, so the test finds a page that asks for more. */
 const SHARED_CAPACITY = 10;
 const WINDOW_MS = 60_000;
-/** A Challenge of the Server expires 5 minutes after its issue (`project_command_challenges.expires_at`). */
+/** A Challenge of this fake Server expires 5 minutes after its issue. */
 const CHALLENGE_LIFETIME_MS = 5 * 60_000;
 
 type Open = "current_chapter" | "empty" | "missing";

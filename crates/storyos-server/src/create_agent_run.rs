@@ -20,7 +20,7 @@ const CREATE_AGENT_RUN: ProjectCommandRoute = ProjectCommandRoute {
     path: contracts::CREATE_AGENT_RUN_PATH,
     schema_id: contracts::CREATE_AGENT_RUN_REQUEST_SCHEMA_ID,
     digest_profile: contracts::CREATE_AGENT_RUN_DIGEST_PROFILE,
-    body_validation: BodyValidation::AfterChallengeSecret,
+    body_validation: BodyValidation::AfterIdempotencyKey,
     target_validation: TargetValidation::AfterContentType,
 };
 
@@ -46,8 +46,9 @@ pub(super) async fn create_agent_run(
     let input = match &admitted.input {
         RequestedRun::Message(input) => (**input).clone(),
         RequestedRun::Version(version) => {
+            // This read comes before the transaction of the command, so it asks for the proof itself.
             form::version_input(
-                &admitted.store,
+                &project_reader(&state).await?,
                 &admitted.envelope.project_scope,
                 version,
                 destination,

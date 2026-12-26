@@ -22,7 +22,7 @@ use crate::shared_tests::command_sequence_support::{
 /// call settles against a waiting AgentRun.
 #[derive(Debug, PartialEq)]
 struct RefusedThenSettled {
-    refused_rows: [i64; 4],
+    refused_rows: [i64; 3],
     settled: ReceiptResult,
     run: (String, i64, bool, bool, String),
 }
@@ -104,7 +104,7 @@ async fn a_refusal_before_admission_writes_no_row_and_keeps_the_challenge_unused
     ];
     // Without an in-flight Model Attempt, cancellation clears the wakeup.
     let settled = |status: &str| RefusedThenSettled {
-        refused_rows: [0, 0, 0, 1],
+        refused_rows: [0, 0, 0],
         settled: ReceiptResult::AuthoritativeApplied,
         run: (
             status.to_owned(),
@@ -153,7 +153,7 @@ async fn a_create_agent_run_refusal_writes_no_row_and_a_missing_run_is_damaged()
             CreateAgentRunRefusal::InvalidChapterJoin
         ))
     ));
-    assert_eq!(request_rows(&admin, key).await, [0, 0, 0, 1]);
+    assert_eq!(request_rows(&admin, key).await, [0, 0, 0]);
     assert!(matches!(
         selection_refused,
         Err(RefusableCommandError::RefusedBeforeAdmission(
@@ -161,6 +161,6 @@ async fn a_create_agent_run_refusal_writes_no_row_and_a_missing_run_is_damaged()
         ))
     ));
     let selecting_key = &selecting.envelope.challenge_binding.idempotency_key;
-    assert_eq!(request_rows(&admin, selecting_key).await, [0, 0, 0, 1]);
+    assert_eq!(request_rows(&admin, selecting_key).await, [0, 0, 0]);
     assert_eq!(missing_run, ReplayError::Unavailable);
 }

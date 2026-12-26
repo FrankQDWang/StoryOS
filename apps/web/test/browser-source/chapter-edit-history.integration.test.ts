@@ -674,13 +674,14 @@ it("keeps the redo after a rename that changes nothing, and has no act for it", 
   await undo();
   await saved(workspace, "Base\nSecond\nThird");
   await clickRenameB("{End}");
-  await expect.poll(() => workspace.server.answered.includes(RENAME_B)).toBe(true);
+  await expect.poll(() => titleB(workspace)).toBe("Chapter B");
   await end(0);
   await redo();
   await saved(workspace, "Basea\nSecond\nThird");
   await undo();
   await saved(workspace, "Base\nSecond\nThird");
-  expect(count(workspace, UNDO)).toBe(0);
+  // The page sends no request for such a rename.
+  expect([count(workspace, UNDO), count(workspace, RENAME_B)]).toEqual([0, 0]);
 });
 
 it.each([["after", ["Chapter B!", "Base"]], ["before", ["Chapter B", "Basea"]]] as const)(
@@ -1625,7 +1626,8 @@ it("sends one Author Undo for two renames before a Barrier", async () => {
   const workspace = await start();
   await renameB(workspace);
   await clickRenameB();
-  await expect.poll(() => titleB(workspace)).toBe("Chapter B!!");
+  // The name shows at the press, and the Barrier comes after the answer.
+  await expect.poll(() => workspace.server.answered.filter((name) => name === RENAME_B).length).toBe(2);
   workspace.server.act("barrier");
   for (const _press of ["first", "second"]) {
     await undo();
