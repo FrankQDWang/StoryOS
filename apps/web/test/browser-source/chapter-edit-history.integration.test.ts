@@ -1552,8 +1552,11 @@ it("knows a new Volume when the read of the Frontier started before it", async (
     .includes(`GET ${P}/manuscript/tree`)).toBe(true);
   await new Promise(requestAnimationFrame);
   workspace.server.release(SESSION_READ);
-  await expect.poll(() => [treeTitles(), workspace.footer()])
-    .toEqual([FIRST_TREE.map((title) => title === "Chapter B" ? "Chapter B!" : title), ""]);
+  // The command ended the Undo that did not go out, so the next press takes the new Volume back.
+  const renamed = FIRST_TREE.map((title) => title === "Chapter B" ? "Chapter B!" : title);
+  await expect.poll(() => [treeTitles(), workspace.footer()]).toEqual([[...renamed, "New"], ""]);
+  await undo();
+  await expect.poll(() => [treeTitles(), workspace.footer()]).toEqual([renamed, ""]);
   await undo();
   await expect.poll(treeTitles).toEqual(FIRST_TREE);
 });

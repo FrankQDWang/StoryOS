@@ -148,7 +148,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
             begun.applied(...options);
           },
           // The Server refused the command, so a press that waited for it has nothing to take back.
-          end: (told) => {
+          end: (told?: "told") => {
             if (!applied) waiting.end(told);
             begun.end(told);
           } };

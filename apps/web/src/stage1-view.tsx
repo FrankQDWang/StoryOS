@@ -1452,7 +1452,7 @@ function ProjectEditorView({
     setEditorFailure(error instanceof Error ? error.message : "Manuscript editor failed");
   };
   onEditorFailureRef.current = onEditorFailure;
-  const stopShowsRef = useRef(() => false);
+  const stopShowsRef = useRef((): boolean => false);
   useLayoutEffect(() => {
     // A stopped editor has no later try, and it shows its own reason.
     const tell = () => { if (!stopShowsRef.current()) showUndoSentence(AUTHOR_UNDO_UNCHANGED_MESSAGE); };

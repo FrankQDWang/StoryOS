@@ -4,7 +4,8 @@ import { userEvent } from "vitest/browser";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { CHALLENGE, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, UNDO, VOLUME, openProposals } from "./chapter-arrival-harness.ts";
+import { CHALLENGE, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, UNDO, VOLUME, openProposals }
+  from "./chapter-arrival-harness.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { CHAPTER, createBrowserScenario, requestResult } from "./scenario.ts";
 import { NEW, OLD, PART, READY, WAITING, body, buttons, count, end, fromRun, heldUndo, opens, redo, rename, serverText, start, undo }
@@ -142,7 +143,7 @@ it("takes a new Volume that waits for a rename back after its command, and keeps
 it.each([["⌘Z", ""], ["⇧⌘Z and ⌘Z", "y"]])("ends %s with the sentence when the Server refuses the command", async (_name, undone) => {
   const workspace = await typed();
   if (undone !== "") {
-    await letter(workspace, 0, undone);
+    await letter(workspace, 1, undone);
     await undo();
     await rests(workspace, { text: `${OLD}x` });
   }
@@ -274,7 +275,7 @@ it("ends a press with a sentence when the read of the card with the next step fa
 
 it("does a press while the page opens a later text of another tab", async () => {
   const workspace = await start();
-  await letter(workspace, 0, "x");
+  await letter(workspace, 1, "x");
   const { server } = workspace;
   server.editElsewhere(CHAPTER);
   server.hold(`GET ${P}`);
@@ -454,9 +455,10 @@ it.each(["another tab was first", "no answer comes"])(
 });
 
 it.each([
-  ["the name field of another Chapter", [`[data-chapter-menu="${CHAPTER}"]`, '[data-menu-row="rename"]']],
-  ["the assistant input", ['textarea[name="assistant-message"]']],
-])("does the presses that wait, and leaves the focus in %s", async (_name, clicks) => {
+  ["the name field of another Chapter", [`[data-chapter-menu="${CHAPTER}"]`, '[data-menu-row="rename"]'],
+    TREE.filter((title) => title !== "Chapter A")],
+  ["the assistant input", ['textarea[name="assistant-message"]'], TREE],
+])("does the presses that wait, and leaves the focus in %s", async (_name, clicks, tree) => {
   const workspace = await renameWaits(await typed((server) => { server.assistance = true; }));
   await undo();
   await undo();
@@ -464,7 +466,7 @@ it.each([
   const field = document.activeElement;
   expect(field?.matches("input, textarea")).toBe(true);
   workspace.server.release(RENAME_B);
-  await rests(workspace, { undos: 1 });
+  await rests(workspace, { tree, undos: 1 });
   expect(document.activeElement).toBe(field);
 });
 
@@ -472,7 +474,7 @@ const LEFT = "无法撤销：最近的修改在《Chapter A》里，请先到那
 const arrives = async (workspace: Workspace) => {
   workspace.server.hold(READ_B);
   await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter B", true]);
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter B!", true]);
 };
 /** Chapter B has a step, and Chapter A shows. */
 const stepInB = async () => {
@@ -510,7 +512,7 @@ it("keeps the sentence of a letter in an arriving Chapter when its editor takes 
   await expect.poll(() => workspace.shown().alert).toBe(UNCHANGED);
   for (const name of [RENAME_B, READ_B]) workspace.server.release(name);
   await expect.poll(() => [...inB(workspace), workspace.server.texts[CHAPTER_B]!.body])
-    .toEqual(["Chapter B", "Betabq", "", UNCHANGED, "saved", "Betabq"]);
+    .toEqual(["Chapter B!", "Betabq", "", UNCHANGED, "saved", "Betabq"]);
 });
 
 it("does the press in a Chapter after a press of the Chapter that the author left", async () => {
@@ -537,6 +539,7 @@ it("does a ⇧⌘Z from the open of a search result in the Chapter of the result
   workspace.server.hold(SWITCH);
   await click('[data-search-query="Beta"] [data-search-match]');
   await held(workspace, SWITCH);
+  (document.activeElement as HTMLElement).blur();
   await redo();
   workspace.server.release(SWITCH);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Betab", "", undefined, "saved"]);
@@ -555,8 +558,14 @@ it("keeps a press through a switch whose two answers do not come", async () => {
 
 it("gives the presses from before a new Chapter to no Chapter that the author opens then", async () => {
   const workspace = await pressesInCreate();
+  workspace.server.hold(READ_B);
   await userEvent.click(workspace.button(CHAPTER_B));
+  await held(workspace, READ_B);
   workspace.server.release(CREATE);
+  // The new Chapter takes the place of Chapter B in the open switch, and then the author chooses Chapter B again.
+  await expect.poll(titles).toContain("Chapter D");
+  await userEvent.click(workspace.button(CHAPTER_B));
+  workspace.server.release(READ_B);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", LEFT, "saved"]);
   expect([titles(), serverText(workspace), count(workspace, UNDO)]).toEqual([TREE, `${OLD}x`, 1]);
 });

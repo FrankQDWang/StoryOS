@@ -551,8 +551,9 @@ export function ManuscriptEditor({
       }
     } finally {
       doingRef.current = false;
-      // A later press of this Chapter ends an earlier sentence, so this one comes after it.
-      if (leftChapter !== undefined) onFailureRef.current?.(new AuthorUndoLaterChapterError(leftChapter, true));
+      // A later press of this Chapter, and the start of its page, end an earlier sentence, so this one comes after them.
+      const error = leftChapter === undefined ? undefined : new AuthorUndoLaterChapterError(leftChapter, true);
+      if (error !== undefined) queueMicrotask(() => { onFailureRef.current?.(error); });
     }
   };
   /** New input changes the Author Undo Frontier, so a press that waits and an Undo whose command did not go out end. */
