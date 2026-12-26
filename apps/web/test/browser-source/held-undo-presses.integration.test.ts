@@ -208,7 +208,7 @@ const heldCardRead = async () => {
   await expect.poll(workspace.saveState).toBe("saved");
   await click("[data-proposal-accept]");
   await expect.poll(() => [cards(), body(workspace), workspace.saveState()]).toEqual([[], NEW.replace("new.", "new.y"), "saved"]);
-  await expect.poll(() => count(workspace, list)).toBe(workspace.server.answered.filter((name) => name === list).length);
+  await expect.poll(() => count(workspace, list) - workspace.server.answered.filter((name) => name === list).length).toBe(0);
   workspace.server.hold(list);
   await undo();
   await held(workspace, list);
