@@ -116,7 +116,7 @@ The three tiers of the `Makefile`:
 
 | Command | When |
 |---|---|
-| `make check-fast` | After each edit, with the Web source guards. The GitHub `verify` check runs it. |
+| `make check-fast` | After each edit. The GitHub `verify` check runs it. |
 | `make check` | On the head of each pull request. It also runs the tests of the changed area. |
 | `make check-full` | One time before an install on the personal instance, and when a ticket requires it. It runs each test. |
 
@@ -129,7 +129,6 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 - `area` counts what the change since `base` selected: the crates, the focused Web test files, the changed ones, the named ones, and the tool tests. `web:NO-TEST` is a Web product change that no test in the run reaches. `area=whole` is a change that the rule cannot place: each test ran.
 - A flow test opens the whole page or needs the packaged Server. It runs only when its file changed or when you name it. The executor names the flow tests of its area, `make check TESTS="test/browser-source/<file>"`, and the pull request body lists them.
 - `second-run` names each test file that failed and then ran alone one more time. A file that fails two times fails the check.
-
 - A line with `tree=DIRTY` is not evidence.
 - Copy the line into the pull request body exactly.
 - Each new tree needs a new line, also after a merge of the base branch.
@@ -158,7 +157,7 @@ The coordinator runs one cross review on the head of the review line, also for a
    Read the diff, the changed files, and the code around the change. An order of events that needs two or more coincidences is a NOTE. Answer with a list of findings. For each finding give the file and line, what is wrong, why it is wrong, and one of: MUST FIX, SHOULD FIX, NOTE. Say it plainly when you find nothing. Do not repeat the content of the pull request. The Check Evidence Line comes after the review, so its absence is not a finding.
    ```
 
-4. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. An order of events that needs two or more coincidences gets no fix: the pull request body records it as a Limit. A fix that adds a mechanism says what it deletes. Then the coordinator sends the comment to the executor.
+4. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. An order of events that needs two or more coincidences gets no fix. It is a recorded Limit. A fix that adds a mechanism says what it deletes. Then the coordinator sends the comment to the executor.
 5. After the final report, the coordinator examines each fix on the new head and posts the acceptance comment, which names the head.
 
 ## Merge gate
@@ -220,16 +219,11 @@ With more than one chain, each heavy run waits for the `TURN` of the coordinator
 
 ### One exact-dist journey file
 
-Change `FILE` to the journey under `apps/web/`. They need a clean tree, Docker, and Google Chrome Stable.
+The files are paths under `apps/web/`. They need a clean tree, Docker, and Google Chrome Stable.
 
 ```sh
 python3 scripts/package-release.py
-FILE=test/browser-exact-dist/production-host.integration.test.ts sh -ec '
-  repository_root=$PWD; . scripts/lib/exact-dist.sh; container=storyos-journey-$$
-  trap "stop_exact_dist_server; docker rm -fv $container >/dev/null 2>&1 || true" EXIT
-  require_release_package; prepare_server_database "$container"; reset_exact_dist_fixture "$container"
-  if exact_dist_ai_disabled_journey "$FILE"; then start_exact_dist_server ""; else start_exact_dist_server; fi
-  pnpm --dir apps/web exec vitest run --project browser-exact-dist "$FILE"'
+scripts/verify-project-scope.sh journeys test/browser-exact-dist/production-host.integration.test.ts
 ```
 
 ## Live model requests
