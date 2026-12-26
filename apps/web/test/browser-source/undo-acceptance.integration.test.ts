@@ -613,11 +613,7 @@ it("takes two Acceptances and the letter before them back with three presses bef
   workspace.server.hold(UNDO);
   for (let press = 0; press < 3; press += 1) await undo();
   await heldUndo(workspace);
-  expect([body(workspace), cards()]).toEqual(["First new.\nSecond\nThirdp", [OTHER_PART.operation_id]]);
-  workspace.server.hold(UNDO);
-  workspace.server.release(UNDO);
-  // The next waiting press takes the first Acceptance back, and the last one waits for its answer.
-  await expect.poll(() => [workspace.server.isHeld(UNDO), body(workspace), cards()]).toEqual([true, `${OLD}p`, TWO_PARTS]);
+  expect([body(workspace), cards()]).toEqual([OLD, TWO_PARTS]);
   workspace.server.release(UNDO);
   await expect.poll(() => [body(workspace), serverText(workspace), cards(), buttons(), workspace.saveState()])
     .toEqual([OLD, OLD, TWO_PARTS, [...READY, ...READY], "saved"]);

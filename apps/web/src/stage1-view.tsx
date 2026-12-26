@@ -316,13 +316,13 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const onDecisionPhase = useCallback((end: () => void, phase: PageDecisionCall["phase"]) => {
     setDecisionCalls((calls) => calls.map((call) => call.end === end ? { ...call, phase } : call));
   }, []);
-  // The page can send no command of the tree on the tree of after a press that waits, so the command ends that press. A
-  // row that waited for its turn was there before a press that waits now.
+  // The page can send no command of the tree on the tree of after a press that waits, so the command ends that press. The
+  // command waits for a press that shows (ADR 0153). A row that waited for its turn was there before a press that waits now.
   const commandBegins = useCallback((waited = false) => {
     histories.endRuns();
     if (waited) return;
     editor.current?.endUndo();
-    histories.waiting.end();
+    histories.waiting.endHidden();
   }, [histories]);
   const decisionCall = useCallback((proposalId: string) => {
     commandBegins();
@@ -384,7 +384,13 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   // leaves the list, and its end must still stop the export.
   const shownSaved = async () => {
     const firstLine = name.firstLineSaved();
-    return await shownWork.ended() && await firstLine && await (editor.current?.saved() ?? true);
+    // The next press of ⌘Z starts its work at the end of the one before it.
+    let saved = await shownWork.ended();
+    while (saved && histories.waiting.undoWaits) {
+      await histories.waiting.ended();
+      saved = await shownWork.ended();
+    }
+    return saved && await firstLine && await (editor.current?.saved() ?? true);
   };
   // A new Chapter opens with the caret at its start (#1991). The tree is read at once, so the new Chapter is in
   // the tree also when it does not open, or when a later click or a failure ends its switch.
@@ -1615,8 +1621,10 @@ function ProjectEditorView({
   // A message to the assistant targets the Current Chapter, so the author cannot send one during the arrival.
   const sendable = selectedChapterId === currentChapterId && !readOnly && !inputStopped && !resultUnknown && arrival === undefined
     && handOver === undefined;
-  const canSubmit = sendable && saveState === "saved";
-  const waitsForSave = sendable && saveState === "saving";
+  // A message has the text and the decisions of after each press of ⌘Z.
+  const undoRuns = undoing || histories.waiting.undoWaits;
+  const canSubmit = sendable && saveState === "saved" && !undoRuns;
+  const waitsForSave = sendable && (saveState === "saving" || saveState === "saved" && undoRuns);
   // From the selection, the contents mark the Arriving Chapter as the selected Chapter.
   const markedChapterId = arrival ?? selectedChapterId;
   // An Arriving Chapter with no copy does not show its text, so the editor part still shows the selected Chapter.
@@ -1803,7 +1811,7 @@ function ProjectEditorView({
       >
         <SaveStateText state={shownSaveState} revision={authoritativeRevision} settlements={settlements}
           opening={arrival !== undefined && !accepting && !hasArrivalInput}
-          undoing={undoing || histories.waiting.undoWaits} />
+          undoing={undoing || histories.waiting.hiddenWaits} />
       </small>
       <ProjectActivityStatus
         workspace={

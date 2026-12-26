@@ -90,9 +90,15 @@ export class ServerActs {
   get known(): bigint { return this.#known; }
   see(action: bigint): void { if (action > this.#known) this.#known = action; }
 
-  latest(chapterId: string | undefined): bigint | undefined {
+  /** True when another Chapter than `chapterId` has an act after `action`. */
+  laterElsewhere(action: bigint, chapterId: string): boolean {
+    return this.#acts.some((act) => act.action > action && act.chapterId !== undefined && act.chapterId !== chapterId);
+  }
+
+  /** `taken` has the acts of the presses that the page shows and did not send. */
+  latest(chapterId: string | undefined, taken?: ReadonlySet<bigint>): bigint | undefined {
     return this.#acts.reduce<bigint | undefined>((latest, { action, chapterId: of }) =>
-      action !== this.shownBack && (of === undefined || of === chapterId) && (latest === undefined || action > latest) ? action : latest, undefined);
+      action !== this.shownBack && taken?.has(action) !== true && (of === undefined || of === chapterId) && (latest === undefined || action > latest) ? action : latest, undefined);
   }
 
   /** No Author Undo goes back past `action`, so it and each act before it leave. */
@@ -193,8 +199,8 @@ export class ChapterEditHistory {
   act(): bigint | undefined { return this.actBefore(this.#undo.at(-1)); }
   /** True when that act is a command of the tree, which ⌘Z takes back from each Chapter. */
   nextIsOfTree(): boolean { return this.#acts.isOfTree(this.act()); }
-  actBefore(step: HistoryStep | undefined): bigint | undefined {
-    const act = this.#acts.latest(this.chapterId);
+  actBefore(step: HistoryStep | undefined, taken?: ReadonlySet<bigint>): bigint | undefined {
+    const act = this.#acts.latest(this.chapterId, taken);
     const mark = step?.mark;
     if (act === undefined || mark === undefined) return act;
     const { action, after } = mark;
@@ -292,6 +298,20 @@ export class OpenSaves {
     return at === -1 ? undefined : this.#saves[at + 1]!.action;
   }
 
+  /** True when a save after the act `above` is open. */
+  opensAfter(above: bigint): boolean { return this.actions.some((action) => BigInt(action) > above); }
+
+  /**
+   * True when Author Undo reaches the act `above` from the text `blocks`: no save after it is open there, or one save
+   * with no change takes each of them back.
+   */
+  reaches(blocks: Blocks, above: bigint): boolean {
+    const saves = new OpenSaves();
+    const known = this.#states(blocks).lastIndexOf(true);
+    saves.#saves = known === -1 ? this.#saves : this.#saves.slice(0, known + 1);
+    return !saves.opensAfter(above) || saves.cancels(blocks, above) !== undefined;
+  }
+
   get actions(): string[] { return this.#saves.flatMap(({ action }) => action ?? []); }
   take(): string[] {
     const { actions } = this;
@@ -312,6 +332,8 @@ export interface ChapterHistory {
   /** The open saves of the candidate `owner` (`proposalId:operationId`). */
   readonly savesIn: (owner: string) => OpenSaves;
   readonly acts: ServerActs;
+  /** True when an open action after `action` is in another Chapter or in the text of a candidate. */
+  readonly laterOutside: (action: bigint) => boolean;
   /**
    * The Author Actions of each Chapter that no Author Undo takes back, with the reason: each undo and redo of the page,
    * and each action that the Server refused to take back.
@@ -326,6 +348,8 @@ export interface ChapterHistory {
 /** The histories of the Chapters of one Project in this page. A reload starts with none. */
 export function createChapterHistories(waiting = new HeldPresses()) {
   const histories = new Map<string, ChapterHistory>();
+  // The open saves of the candidates of each Chapter.
+  const inCandidates = new Set<OpenSaves>();
   const noWayBack: ChapterHistory["noWayBack"] = new Map();
   const redone: ChapterHistory["redone"] = new Set();
   const acts = new ServerActs();
@@ -342,10 +366,14 @@ export function createChapterHistories(waiting = new HeldPresses()) {
         const savesIn = (owner: string) => {
           const saves = candidates.get(owner) ?? new OpenSaves();
           candidates.set(owner, saves);
+          inCandidates.add(saves);
           return saves;
         };
-        history = { edits: new ChapterEditHistory(acts, chapterId, savesIn, waiting), saves: new OpenSaves(), savesIn, acts, noWayBack, redone,
-          decisions: new Map() };
+        const laterOutside = (action: bigint) => acts.laterElsewhere(action, chapterId)
+          || [...inCandidates].some((saves) => saves.opensAfter(action))
+          || [...histories].some(([id, { saves }]) => id !== chapterId && saves.opensAfter(action));
+        history = { edits: new ChapterEditHistory(acts, chapterId, savesIn, waiting), saves: new OpenSaves(), savesIn, acts, laterOutside,
+          noWayBack, redone, decisions: new Map() };
         histories.set(chapterId, history);
       }
       return history;

@@ -17,6 +17,7 @@ export interface HeldPress {
  */
 export class HeldPresses {
   #presses: HeldPress[] = [];
+  #shown = 0;
   #wakes = 0;
   #tells = false;
   readonly #listeners = new Set<() => void>();
@@ -27,17 +28,35 @@ export class HeldPresses {
 
   get next(): HeldPress | undefined { return this.#presses[0]; }
   get undoWaits(): boolean { return this.#presses.some(({ move }) => move === "undo"); }
+  /** The count of the first presses whose result the page shows (ADR 0153). Each one is a ⌘Z. */
+  get shown(): number { return this.#shown; }
+  /** True when a ⌘Z waits whose result the page does not show. */
+  get hiddenWaits(): boolean { return this.#presses.slice(this.#shown).some(({ move }) => move === "undo"); }
+  /** The count of the first presses that are a ⌘Z in the Chapter `chapterId`. */
+  undosIn(chapterId: string | undefined): number {
+    const other = this.#presses.findIndex((press) => press.move !== "undo"
+      || press.chapterId !== undefined && press.chapterId !== chapterId);
+    return other === -1 ? this.#presses.length : other;
+  }
+  /** The page shows the results of the first `count` presses now. */
+  show(count: number): void {
+    if (count === this.#shown) return;
+    this.#shown = count;
+    this.#changed();
+  }
 
   /** A ⇧⌘Z takes the ⌘Z before it away. */
   hold(press: HeldPress): void {
     if (press.move === "redo" && this.#presses.at(-1)?.move === "undo") this.#presses.pop();
     else this.#presses.push(press);
+    this.#shown = Math.min(this.#shown, this.#presses.length);
     this.#changed();
   }
 
   /** The page does the next press now. */
   take(): void {
     this.#presses.shift();
+    this.#shown = Math.max(0, this.#shown - 1);
     this.#changed();
   }
 
@@ -46,6 +65,7 @@ export class HeldPresses {
     const waits = this.#presses[0]?.move !== "redo";
     if (waits) this.#presses.unshift(press);
     else this.#presses.shift();
+    this.#shown = 0;
     this.#changed();
     return waits;
   }
@@ -61,8 +81,14 @@ export class HeldPresses {
    * nothing is there to take back.
    */
   end(told?: "told"): void {
-    const waited = this.undoWaits;
-    this.#presses = [];
+    this.#shown = 0;
+    this.endHidden(told);
+  }
+
+  /** As `end`, for the presses that do not show. A command of the page waits for the ones that show. */
+  endHidden(told?: "told"): void {
+    const waited = this.hiddenWaits;
+    this.#presses = this.#presses.slice(0, this.#shown);
     this.#changed();
     // The act that ended them first ends an earlier sentence.
     if (waited && told === undefined) queueMicrotask(() => { this.tell?.(); });
@@ -72,6 +98,7 @@ export class HeldPresses {
   endOf(chapterId: string): boolean {
     const left = this.#presses.filter((press) => press.chapterId === chapterId);
     this.#presses = this.#presses.filter((press) => press.chapterId !== chapterId);
+    this.#shown = 0;
     this.#changed();
     return left.some(({ move }) => move === "undo");
   }
@@ -87,11 +114,23 @@ export class HeldPresses {
     this.#changed();
   }
 
+  /** Resolves when no ⌘Z waits: the page did the last one or started its Author Undo, or it ended. */
+  async ended(): Promise<void> {
+    while (this.undoWaits) {
+      await new Promise<void>((resolve) => {
+        const stop = this.subscribe(() => {
+          stop();
+          resolve();
+        });
+      });
+    }
+  }
+
   subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
   };
-  version = (): string => `${this.undoWaits}:${this.#wakes}`;
+  version = (): string => `${this.undoWaits}:${this.hiddenWaits}:${this.#wakes}`;
 
   // A press that the page does at once changes no view.
   #changed(): void {
