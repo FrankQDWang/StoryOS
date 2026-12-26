@@ -125,7 +125,7 @@ export function BlockProposalDisplay({
    */
   arriving?: { key: string; blocks: ManuscriptEditorProps["blocks"]; editable?: boolean; input?: ArrivalSink;
     initialSelection?: ManuscriptEditorProps["initialSelection"]; place?: ManuscriptEditorProps["focusPlace"];
-    history?: ManuscriptEditorProps["history"] } | undefined;
+    history?: ManuscriptEditorProps["history"]; commandRuns?: ManuscriptEditorProps["commandRuns"] } | undefined;
   /**
    * Each answer of the read of the open suggestions of this Chapter: the Proposal heads of a complete list, or
    * `undefined` for an incomplete list, a failed read, or a Local Edit Journal that stops input. It comes after the
@@ -313,7 +313,7 @@ export function BlockProposalDisplay({
     || (applied.shownRevisionId === authoritativeRevisionId && applied.revisionId !== authoritativeRevisionId));
   const isHeld = (proposalId: string) => shownHeld.some((item) => item.proposalId === proposalId);
   /** ⌘Z waits while a decision runs (ADR 0152). When the page has no result of it, nothing is left to take back. */
-  const endPresses = (proposalId: string) => { historyOfProposal(proposalId)?.waiting.end(); };
+  const endPresses = () => { editorProps.history?.waiting.end(); };
   const pressWaits = editorProps.history?.waiting.undoWaits === true;
   // The cards at the click of a decision or at the press of an Author Undo that goes through the Server, and the ones
   // that ⌘Z gave back, until the page has them from the Server and can take a decision (ADR 0153): a read can fail.
@@ -702,16 +702,18 @@ export function BlockProposalDisplay({
   // An Author Undo waits here until the page has its candidates. Each entry has the last list read before that Undo.
   // With `checks`, it waits also until the page checked each candidate, so that the buttons of a card can work.
   const readWaits = useRef<{ list: number; checks: boolean; end: () => void }[]>([]);
-  /** A read of the candidates runs, or the list has a Proposal whose read starts now. */
-  const candidatesRead = () => !readsEnded() || openList.kind === "listed" && openList.locators.some((item) =>
-    !reads.some(({ locator }) => locator.proposalId === item.proposalId));
+  /** The page looked in the Journal for a decision of each Proposal that it read. */
+  const checksEnded = () => recoveryUnavailable || acceptanceCheck?.generation === decisionGeneration
+    && reads.every(({ locator }) => acceptanceCheck.proposalIds.split("|").includes(locator.proposalId));
+  /** A read or a check of the candidates runs, or the list has a Proposal whose read starts now. */
+  const candidatesRead = () => !readsEnded() || !checksEnded() || openList.kind === "listed"
+    && openList.locators.some((item) => !reads.some(({ locator }) => locator.proposalId === item.proposalId));
   /** The page has each open candidate of the Chapter. */
   const candidatesRest = () => readsEnded() && openList.kind === "listed" && openList.locators.every((item) =>
     reads.some(({ proposal }) => proposal?.proposal_id === item.proposalId));
   useEffect(() => {
     if (!readsEnded()) return;
-    const checked = recoveryUnavailable || acceptanceCheck?.generation === decisionGeneration && reads.every(({ locator }) =>
-      acceptanceCheck.proposalIds.split("|").includes(locator.proposalId));
+    const checked = checksEnded();
     readWaits.current = readWaits.current.filter(({ list, checks, end }) => {
       if (list === listReadStarts.current || checks && !checked) return true;
       end();
@@ -1196,7 +1198,7 @@ export function BlockProposalDisplay({
         if (!reopens) readAgain();
         try { if (refresh) await onAccepted(true, response, acceptedRemovals(target.proposalId, response.receipt)); }
         catch {
-          endPresses(target.proposalId);
+          endPresses();
           if (applied) acceptedNotShown(target.proposalId);
         }
         if (reopens) readAgain();
@@ -1206,7 +1208,7 @@ export function BlockProposalDisplay({
         if (!applied) endHeld(token, target.proposalId);
         await acceptanceFailed(target.proposalId, click, opened.wait, () => acceptanceFailure(error));
       } finally {
-        if (!applied) endPresses(target.proposalId);
+        if (!applied) endPresses();
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(applied);
         else endCall();
@@ -1290,7 +1292,7 @@ export function BlockProposalDisplay({
         // A failed reopen of a result that is not applied goes to the handler below, as on `main`.
         try { if (refresh) await onAccepted(true, response, acceptedRemovals(proposalId, response.receipt)); }
         catch (error) {
-          endPresses(proposalId);
+          endPresses();
           if (response.effect.kind !== "applied") throw error;
           acceptedNotShown(proposalId);
         } finally {
@@ -1305,7 +1307,7 @@ export function BlockProposalDisplay({
         await acceptanceFailed(proposalId, click, opened.wait, () => place === "card" ? acceptanceFailure(error)
           : "接受结果暂不可确认。请重试同一操作。");
       } finally {
-        if (!applied) endPresses(proposalId);
+        if (!applied) endPresses();
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(applied);
         else endCall();
@@ -1416,7 +1418,7 @@ export function BlockProposalDisplay({
         setSettlementRefresh((value) => value + 1);
         await reopenAfterFailure(opened.wait);
       } finally {
-        if (!resolved) endPresses(target.proposalId);
+        if (!resolved) endPresses();
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(resolved);
         else endCall();
@@ -1456,7 +1458,7 @@ export function BlockProposalDisplay({
         if (opened.wait.notApplied !== undefined) notApplied(proposalId, click, NOT_REJECTED_SENTENCE);
         setSettlementRefresh((value) => value + 1);
       } finally {
-        if (!resolved) endPresses(proposalId);
+        if (!resolved) endPresses();
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(resolved);
         else endCall();
@@ -1474,7 +1476,7 @@ export function BlockProposalDisplay({
     report: (proposalId: string, message: string) => {
       proposalReads.current?.discardOpen(proposalId);
       endTakeAway(proposalId, message === WITHDRAWN_MESSAGE);
-      if (message !== WITHDRAWN_MESSAGE) endPresses(proposalId);
+      if (message !== WITHDRAWN_MESSAGE) endPresses();
       setDecisionMessages((current) => ({ ...current, [proposalId]: message }));
       // The sentence of the refused check, and of a Withdrawal that did not change the Proposal: the condition
       // sentence of the candidate comes first.
@@ -1556,6 +1558,7 @@ export function BlockProposalDisplay({
       arrival={arriving.input} initialSelection={arriving.initialSelection} focusPlace={arriving.place}
       marksLanding={false} onEditLimit={editorProps.onEditLimit} history={arriving.history}
       historyControls={editorProps.historyControls} waitingPresses={editorProps.history?.waiting}
+      commandRuns={arriving.commandRuns} pressChapter={() => arriving.history?.chapterId}
       onFailure={editorProps.onFailure}
       heldBlocks={arriving.input === undefined ? shownHeld.flatMap((item) => item.blocks) : []} />;
   }
@@ -1591,7 +1594,8 @@ export function BlockProposalDisplay({
         }}
         candidatesRest={candidatesRest} candidatesRead={candidatesRead}
         editorStopped={() => editorProps.editorStopped?.() === true || recoveryUnavailable
-          || inputChecked && accepting === undefined && shownHeld.length === 0 && !journalAccepts
+          // An applied 接受 whose page did not open again keeps its Block until a reload.
+          || inputChecked && accepting === undefined && (shownHeld.length === 0 || reloadIds.length > 0) && !journalAccepts
             && decisionCalls.every(({ phase }) => phase === "ended")}
         onAcceptProposal={acceptDisplayed} onRejectProposal={rejectDisplayed}
         onWithdrawProposal={withdrawDisplayed}

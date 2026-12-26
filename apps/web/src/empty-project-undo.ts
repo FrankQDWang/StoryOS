@@ -9,7 +9,7 @@ import type { HistoryControls } from "./manuscript-more.tsx";
 import { fieldsOf } from "./project-fields.ts";
 import type { NewTreeItem, TreeChange, TreeChangeEnd, TreeChanges } from "./tree-change.ts";
 import { pageUndoKey, workspaceCovered } from "./undo-key.ts";
-import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
+import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE, endedPressSentence } from "./undo-sentences.ts";
 import { undoOwnedTreeAction } from "./undo-tree-action.ts";
 
 /** Reads the Project after an Undo, and shows what the read gave. */
@@ -47,6 +47,11 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     live.current = true;
     return () => { live.current = false; };
   }, []);
+  useLayoutEffect(() => {
+    const tell = () => { setSentence(endedPressSentence); };
+    waiting.tell = tell;
+    return () => { if (waiting.tell === tell) waiting.tell = undefined; };
+  }, [waiting]);
   /** One Undo and the read after it. Gives the sentence of an Undo that changed nothing. */
   const undoOne = async (source: string, pressed: Element | null): Promise<string | undefined> => {
     let told: string | undefined;
@@ -71,9 +76,10 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     if (!live.current) return undefined;
     // With no answer and no read, the network is away, and the page keeps its tree.
     const read = answered || fieldsOf(next) !== undefined;
-    if (read) flushSync(() => { open.show(next, pressed); });
-    // Another frontier after a lost answer can be this Undo or a command of another tab, so no waiting press goes on.
+    // Another frontier after a lost answer can be this Undo or a command of another tab, so no waiting press goes on,
+    // also not in the view that shows now.
     if (!answered) waiting.end();
+    if (read) flushSync(() => { open.show(next, pressed); });
     return answered || !read || frontier.current === source ? told : undefined;
   };
   const undo = async () => {
@@ -87,10 +93,10 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
       if (!live.current) return;
       if (told !== undefined) {
         setSentence(told);
-        waiting.end();
+        waiting.end("told");
       }
     }
-    waiting.end();
+    waiting.end("told");
     runs.current = false;
     setRuns(false);
   };
@@ -105,11 +111,11 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
   const doWaiting = () => {
     if (waiting.next === undefined || !rests()) return;
     if (ready()) void undo();
-    else waiting.end();
+    else waiting.end("told");
   };
   useEffect(doWaiting);
   const controls = useRef<HistoryControls>(null);
-  useImperativeHandle(controls, () => ({ can: (move) => move === "undo" && ready(), run: press }));
+  useImperativeHandle(controls, () => ({ can: (move) => move === "redo" ? waiting.undoWaits : !rests() || ready(), run: press }));
   const pressed = useEffectEvent((event: KeyboardEvent) => {
     const key = pageUndoKey(event);
     if (key === undefined) return;
@@ -149,7 +155,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
       },
       // A press that waits goes before a later command, and the page has no tree for that command.
       shows: (item: NewTreeItem) => {
-        if (waiting.end()) setSentence(AUTHOR_UNDO_UNCHANGED_MESSAGE);
+        waiting.end();
         return changes.shows(item);
       } },
   };

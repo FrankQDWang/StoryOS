@@ -210,11 +210,11 @@ type WaitingRow = { sent: () => void; end: (end: WorkEnd) => void };
  * so a tree read that starts after its end is work too: `read` starts it. `begins` runs at the submit of each change,
  * also of a row that waits, and again with `waited` when the change of that row starts. `failed` runs at the end of a
  * change that the Server did not apply. `ready` gives the wait before its command, or `undefined`.
- * `applied` runs at its answer with the Author Action.
+ * `applied` runs at its answer with the Author Action and the change, which then has the id of a create.
  */
 type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void; begins: (waited: boolean) => void; failed: () => void;
   ready: () => Promise<void> | undefined;
-  applied: (action: string | null) => void };
+  applied: (action: string | null, change: TreeChange) => void };
 /** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
 export function useTreeChanges(started: () => number, initial: Tree): TreeChanges<Tree>;
 export function useTreeChanges(started: () => number, initial: undefined, work: TreeWork): TreeChanges;
@@ -298,9 +298,9 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
           const at = mine();
           if (phase !== "waiting") return;
           phase = "applied";
-          work?.applied(action);
           const answered = id !== undefined && (next.kind === "create-chapter" || next.kind === "create-volume")
             ? { ...next, id } : next;
+          work?.applied(action, answered);
           // The work that waits for this change can need the id before the page shows the new row.
           if ((answered.kind === "create-chapter" || answered.kind === "create-volume") && answered.id !== undefined) {
             for (const listener of [...onCreated.listeners]) listener(answered.key, answered.id);

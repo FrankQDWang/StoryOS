@@ -8,6 +8,7 @@ import { contiguousUtf16Replace, paragraphsEqual, readManuscriptParagraphs, type
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { HeldPresses } from "./held-presses.ts";
+import { focusIsFree } from "./tree-change.ts";
 import type { DecidedChange } from "./undone-decision.ts";
 import { manuscriptContentWithCandidates } from "./manuscript-tiptap-adapter.ts";
 import type { CardAtClick } from "./waiting-cards.ts";
@@ -57,22 +58,31 @@ export interface HistoryStep extends HistoryEdit { readonly anchor: string | und
  * tree, an Acceptance, a Rejection, or a Withdrawal. One list for the page, and it has an action until the Frontier is below it.
  */
 export class ServerActs {
-  #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly at: number; readonly letter: boolean }[] = [];
+  #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly at: number; readonly letter: boolean;
+    readonly leaves: string | true | undefined }[] = [];
   #count = 0;
   #known = 0n;
   /** The act that the page shows as taken back while its Author Undo runs. It is no next act then. */
   shownBack: bigint | undefined;
 
-  /** An act with no `chapterId` belongs to each Chapter. A `letter` is the save of a letter in a candidate that has no card. */
-  add(action: bigint, chapterId?: string, letter = false): void {
+  /**
+   * An act with no `chapterId` belongs to each Chapter. A `letter` is the save of a letter in a candidate that has no card.
+   * The undo of a command of the tree with `leaves` can open another Chapter: from that Chapter, or from each one.
+   */
+  add(action: bigint, chapterId?: string, letter = false, leaves?: string | true): void {
     this.see(action);
-    if (!this.#acts.some((act) => act.action === action)) this.#acts.push({ action, chapterId, at: this.#count++, letter });
+    if (!this.#acts.some((act) => act.action === action)) this.#acts.push({ action, chapterId, at: this.#count++, letter, leaves });
   }
 
   isLetter(action: bigint | undefined): boolean { return this.#acts.some((act) => act.letter && act.action === action); }
   /** True for a command of the tree. */
   isOfTree(action: bigint | undefined): boolean {
     return this.#acts.some((act) => act.chapterId === undefined && act.action === action);
+  }
+  /** True for a command of the tree whose undo keeps the text of `chapterId` on the page. */
+  staysIn(action: bigint | undefined, chapterId: string | undefined): boolean {
+    return this.#acts.some((act) => act.chapterId === undefined && act.action === action && act.leaves !== true
+      && (act.leaves === undefined || act.leaves !== chapterId));
   }
   dropLetters(): void { this.#acts = this.#acts.filter((act) => !act.letter); }
 
@@ -355,10 +365,13 @@ export function createChapterHistories(waiting = new HeldPresses()) {
     endRuns(): void {
       for (const { edits } of histories.values()) edits.endRun();
     },
-    /** The answer of the Server gave `action` to a command of the tree, or no action when nothing changed. */
-    treeChanged(action: string | null): void {
+    /**
+     * The answer of the Server gave `action` to a command of the tree, or no action when nothing changed. `leaves` is the
+     * new Chapter, or true for the delete of the open one.
+     */
+    treeChanged(action: string | null, leaves?: string | true): void {
       if (action === null) return;
-      acts.add(BigInt(action));
+      acts.add(BigInt(action), undefined, false, leaves);
       for (const { edits } of histories.values()) {
         edits.endRun();
         edits.endRedo();
@@ -397,13 +410,14 @@ export const HISTORY_MOVE = "storyos.historyMove";
  * candidate can change that text: then the step leaves, and the step before it is next. It leaves only when `rests` says
  * that the page shows the latest text, or the latest candidates, that it can have. Else the press ends there. A step in a
  * candidate with no card leaves too, and its saves are acts of the Server then. Gives false with no step left, and when an
- * act of the Server is before the next step.
+ * act of the Server is before the next step. The step takes the focus, but not from a place that the author went to after
+ * the press, whose focus was at `pressed`.
  */
 export function moveHistory(editor: Editor, history: ChapterEditHistory, move: HistoryMove,
-  rests: (step: HistoryStep) => boolean): boolean {
+  rests: (step: HistoryStep) => boolean, pressed: Element | null): boolean {
   for (let step = history.next(move); step !== undefined; step = history.next(move)) {
     if (move === "undo" && history.act() !== undefined) return false;
-    if (applyStep(editor, history, move, step) || !rests(step)) return true;
+    if (applyStep(editor, history, move, step, pressed) || !rests(step)) return true;
     if (move === "undo" && !hasCard(editor.state, step)) history.toServer(step);
     history.drop(move);
   }
@@ -449,7 +463,8 @@ function placeOf(state: EditorState, move: HistoryMove, step: HistoryStep) {
   return next === undefined ? undefined : { from, to, selected, next };
 }
 
-function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMove, step: HistoryStep): boolean {
+function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMove, step: HistoryStep,
+  pressed: Element | null): boolean {
   const { state } = editor;
   const place = placeOf(state, move, step);
   if (place === undefined || place === "hidden") return place !== undefined;
@@ -482,6 +497,7 @@ function applyStep(editor: Editor, history: ChapterEditHistory, move: HistoryMov
   editor.view.dispatch(transaction.scrollIntoView());
   if (editor.state === state) return true;
   history.moved(move, { ...step, mark });
-  editor.view.focus();
+  const focused = document.activeElement;
+  if (focusIsFree() || focused === pressed || editor.view.dom.contains(focused)) editor.view.focus();
   return true;
 }

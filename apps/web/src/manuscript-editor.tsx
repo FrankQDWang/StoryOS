@@ -12,7 +12,7 @@ import { showLandingMark } from "./landing-mark.ts";
 
 import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
 import { chapterCharacterCount, showChapterCharacterCount } from "./chapter-character-count.ts";
-import { AuthorUndoLaterChapterError, AuthorUndoUnchangedError, type EditorSessionWritingController }
+import { AuthorUndoLaterChapterError, type EditorSessionWritingController }
   from "./editor-session-writing.ts";
 import type { HeldPress, HeldPresses } from "./held-presses.ts";
 import { candidateEditLimit, chapterEditLimit, type EditLimit } from "./author-edit-limit.ts";
@@ -387,19 +387,19 @@ export function ManuscriptEditor({
       }
       const mark = transaction.getMeta(HISTORY_MOVE) as InputMark | undefined ?? {};
       const record = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">, run: boolean) => {
-        if (mark.move === undefined) historyRef.current?.record(
-          { ...edit, mark, selectedBefore, selectedAfter, run }, commandRunsRef.current?.(), composedAtRef.current);
+        if (mark.move === undefined) {
+          endUndoOfInput();
+          historyRef.current?.record({ ...edit, mark, selectedBefore, selectedAfter, run }, commandRunsRef.current?.(),
+            composedAtRef.current);
+        }
         composedAtRef.current = undefined;
       };
       if (isStoryosHydrateTransaction(transaction) || !transaction.docChanged) {
         if (!current.view.composing && !composingRef.current) observedBlocksRef.current = nextBlocks;
         return;
       }
-      if (composingRef.current) {
-        // A composition gives its text at its end, and a cancelled one gives none. Until then the Undo waits.
-        const runs = heldPresses()?.runs;
-        if (writingRef.current?.abandonUndo(mark) === true) heldPresses()?.startAgain(runs);
-      } else endUndoOfInput(mark);
+      // A composition gives its text at its end, and a cancelled one gives none. Until then the Undo waits.
+      if (composingRef.current) writingRef.current?.abandonUndo();
       const candidate = capturedCandidateEditFromTransaction(transaction);
       if (candidate !== undefined) {
         const { proposal, priorText, from, to, text, resultingBody } = candidate;
@@ -474,11 +474,16 @@ export function ManuscriptEditor({
     && (candidate ? candidatesRestRef.current?.() !== false : writingRef.current?.textRests() !== false);
   useImperativeHandle(historyControls, () => ({
     can: (move) => {
-      if (editor === null || historyWaits() || heldPresses()?.next !== undefined
-        || writingRef.current?.snapshot().undoing === true) return false;
+      const current = writingRef.current;
+      if (editor === null || historyWaits() && editorStoppedRef.current?.() === true) return false;
+      // During an open step the page keeps the press.
+      if (historyWaits() || heldPresses()?.next !== undefined
+        || current !== undefined && arrivalRef.current === undefined && needsResult(move, current)) {
+        return move === "undo" || heldPresses()?.undoWaits === true || history?.next("redo") !== undefined;
+      }
       const next = history === undefined ? undefined : nextMove(editor.state, history, move, rests);
       return next === "step" || move === "undo" && next !== "waits" && arrivalRef.current === undefined
-        && writingRef.current?.canUndo(next === "act") === true;
+        && current?.canUndo(next === "act") === true;
     },
     run: (move, pressed) => { onHistoryKeyRef.current(move, false, pressed); },
     focus: () => { editor?.view.focus(); },
@@ -490,12 +495,15 @@ export function ManuscriptEditor({
    */
   const needsResult = (move: HistoryMove, current: EditorSessionWritingController): boolean => {
     const { undoing, undone } = current.snapshot();
-    if (editor === null || current.waiting.runs?.by === current || undoing || undone?.answered === false) return true;
+    if (editor === null || current.waiting.runs !== undefined || undoing || undone?.answered === false) return true;
     const next = history === undefined ? undefined : nextMove(editor.state, history, move, rests);
-    if (next === "waits") return undone !== undefined || !current.textRests() || candidatesReadRef.current?.() === true;
+    if (next === "waits") return undone !== undefined || candidatesReadRef.current?.() === true;
     return undone !== undefined && history !== undefined
       && (next !== "step" || history.next(move)?.candidate === true);
   };
+  /** As at rest, such a ⇧⌘Z does nothing, so the page does not keep it before a later press. */
+  const nothingToRedo = () => heldPresses()?.next === undefined && heldPresses()?.runs === undefined
+    && history?.next("redo") === undefined;
   /** Does each held press whose result the page can have now. The first press that must wait keeps the ones after it. */
   const doingRef = useRef(false);
   const doWaiting = () => {
@@ -511,8 +519,9 @@ export function ManuscriptEditor({
         const { move, chapterId } = press;
         if (current === undefined || arrivalRef.current !== undefined) {
           // An Arriving Chapter takes its own steps. Each other press waits for the end of the switch (ADR 0105).
+          if (chapterId !== undefined && chapterId !== history?.chapterId) return;
           const { doc } = editor.state;
-          if (history !== undefined) moveHistory(editor, history, move, rests);
+          if (history !== undefined) moveHistory(editor, history, move, rests, press.pressed);
           if (editor.state.doc === doc) return;
           held.take();
           continue;
@@ -522,10 +531,9 @@ export function ManuscriptEditor({
         const left = chapterId !== undefined && history?.chapterId !== undefined && chapterId !== history.chapterId
           && !(move === "undo" && history.nextIsOfTree());
         if (left || history !== undefined && nextMove(editor.state, history, move, rests) === "waits") {
-          held.end();
-          if (move === "undo") {
-            onFailureRef.current?.(left ? new AuthorUndoLaterChapterError(chapterId) : new AuthorUndoUnchangedError(false));
-          }
+          const named = left && move === "undo";
+          held.end(named ? "told" : undefined);
+          if (named) onFailureRef.current?.(new AuthorUndoLaterChapterError(chapterId, true));
           return;
         }
         held.take();
@@ -536,11 +544,9 @@ export function ManuscriptEditor({
     }
   };
   /** New input changes the Author Undo Frontier, so a press that waits and an Undo whose command did not go out end. */
-  const endUndoOfInput = (mark: InputMark) => {
-    const dropped = writingRef.current?.abandonUndo(mark) === true;
-    if ((mark.move !== undefined || heldPresses()?.end() !== true) && !dropped) return;
-    // The input ends the sentence of an Undo, so this one comes after it.
-    queueMicrotask(() => { onFailureRef.current?.(new AuthorUndoUnchangedError(false)); });
+  const endUndoOfInput = () => {
+    writingRef.current?.abandonUndo();
+    heldPresses()?.end();
   };
   onHistoryKeyRef.current = (move, repeat, pressed = document.activeElement) => {
     const current = writingRef.current;
@@ -548,6 +554,7 @@ export function ManuscriptEditor({
     if (held === undefined || historyWaits() && editorStoppedRef.current?.() === true) return;
     const press = { move, chapterId: pressChapterRef.current?.(), pressed };
     if (!repeat) {
+      if (move === "redo" && nothingToRedo()) return;
       // As in an ordinary editor each press counts.
       held.hold(press);
       doWaiting();
@@ -560,7 +567,7 @@ export function ManuscriptEditor({
   };
   const moveOnce = (current: EditorSessionWritingController | undefined, press: HeldPress, repeat: boolean) => {
     const { move, pressed, after } = press;
-    if (editor === null || history !== undefined && moveHistory(editor, history, move, rests)) return;
+    if (editor === null || history !== undefined && moveHistory(editor, history, move, rests, pressed)) return;
     // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105). A held key stops here: each
     // Author Undo takes an earlier action of the Project back, which can be outside this text.
     if (move === "redo" || repeat || current === undefined || arrivalRef.current !== undefined) return;
@@ -575,9 +582,12 @@ export function ManuscriptEditor({
         target: { proposal_id: attrs.proposalId as string, operation_id: attrs.operationId as string,
           revision_id: attrs.revisionId as string, manuscript_block_id: attrs.blockId as string } }));
     const { waiting } = current;
-    const runs = { by: current, press };
-    waiting.runs = runs;
-    const ends = () => { if (waiting.runs === runs) waiting.runs = undefined; };
+    waiting.runs = press;
+    const ends = () => {
+      if (waiting.runs === press) waiting.runs = undefined;
+      // The next editor part waits for this answer.
+      if (editor.isDestroyed) waiting.wake();
+    };
     void current.undo(() => onUndoTreeRef.current?.(), { blockId: free?.manuscript_block_id, candidates }, show, after).finally(ends).then((outcome) => {
       if (outcome === "passed") waiting.putBack({ ...press, after: undefined });
       else if (outcome !== undefined && "after" in outcome) waiting.putBack({ ...press, after: outcome.after });
@@ -925,7 +935,7 @@ export function ManuscriptEditor({
     /** A composition is an input of a run of typing. */
     const recordComposed = (edit: Pick<HistoryEdit, "candidate" | "before" | "after">): InputMark => {
       const mark: InputMark = {};
-      endUndoOfInput(mark);
+      endUndoOfInput();
       const start = compositionStartRef.current;
       composedAtRef.current = undefined;
       selectedRef.current = selectedPlaces(editor.state.doc, editor.state.selection);
@@ -1035,8 +1045,7 @@ export function ManuscriptEditor({
       dom.removeEventListener("compositionstart", onCompositionStart, true);
       dom.removeEventListener("compositionend", onCompositionEnd);
       // A closed editor abandons its Author Undo. The next editor does a press whose command did not go out.
-      const runs = heldPresses()?.runs;
-      if (sink.abandonUndo()) heldPresses()?.startAgain(runs);
+      sink.abandonUndo();
     };
   }, [editor, writing, arrival]);
 

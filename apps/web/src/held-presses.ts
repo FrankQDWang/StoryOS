@@ -12,17 +12,18 @@ export interface HeldPress {
 
 /**
  * The presses of ⌘Z and ⇧⌘Z that wait for an open step of the page, in the order of the author (ADR 0152). The page has
- * one list, so a press stays when the page starts its editor again or opens another Chapter.
+ * one list, so a press stays when the page starts its editor again or opens another Chapter. A press leaves it in three
+ * ways: the page does it, a ⇧⌘Z takes a ⌘Z away, or `end` tells the author.
  */
 export class HeldPresses {
   #presses: HeldPress[] = [];
   #wakes = 0;
   #tells = false;
   readonly #listeners = new Set<() => void>();
-  /**
-   * The Server runs `press` for the editor part `by`. The next press starts when the page has the outcome of this one.
-   */
-  runs: { readonly by: object; readonly press: HeldPress } | undefined;
+  /** The press whose Author Undo runs, also after the end of its editor part. The next one starts at its outcome. */
+  runs: HeldPress | undefined;
+  /** Shows the sentence of a press that ends with no undo. The view that shows the page gives it. */
+  tell: (() => void) | undefined;
 
   get next(): HeldPress | undefined { return this.#presses[0]; }
   get undoWaits(): boolean { return this.#presses.some(({ move }) => move === "undo"); }
@@ -47,22 +48,21 @@ export class HeldPresses {
     this.#changed();
   }
 
-  /** The editor part of `run` ended before its command went out. The next part has the Frontier from its open. */
-  startAgain(run: HeldPresses["runs"]): void {
-    if (run !== undefined) this.putBack({ ...run.press, after: undefined });
-  }
-
-  /** Ends each press. Gives true when a ⌘Z waited. */
-  end(): boolean {
+  /**
+   * Ends each press, and tells it when a ⌘Z waited. With `told`, the author has the sentence of the undo before them, or
+   * nothing is there to take back.
+   */
+  end(told?: "told"): void {
     const waited = this.undoWaits;
     this.#presses = [];
     this.#changed();
-    return waited;
+    // The act that ended them first ends an earlier sentence.
+    if (waited && told === undefined) queueMicrotask(() => { this.tell?.(); });
   }
 
-  /** The page itself opens the Chapter `chapterId`, so the presses go with it. */
-  goTo(chapterId: string | undefined): void {
-    this.#presses = this.#presses.map((press) => ({ ...press, chapterId }));
+  /** The page itself goes from the Chapter `from` to `to`, and the presses of `from` go with it. */
+  goTo(from: string, to: string | undefined): void {
+    this.#presses = this.#presses.map((press) => press.chapterId === from ? { ...press, chapterId: to } : press);
   }
 
   /** A step of the page ended with no change of a view, so the editor looks at its presses again. */

@@ -39,7 +39,7 @@ import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./a
 import type { PageDecisionCall } from "./proposal-decision-flow.ts";
 import { ManuscriptMore, type HistoryControls } from "./manuscript-more.tsx";
 import { type ProjectOpen, useEmptyProjectUndo } from "./empty-project-undo.ts";
-import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
+import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE, endedPressSentence } from "./undo-sentences.ts";
 import { createChapterHistories, type ChapterHistories } from "./chapter-edit-history.ts";
 import { HeldPresses } from "./held-presses.ts";
 import { chapterText, createChapterCopies, editorParagraphs, type ChapterCopies } from "./chapter-copies.ts";
@@ -158,8 +158,8 @@ interface ProjectEditorHandle {
   /** A report of a Proposal of a Run read of the assistant panel, with the Proposal state of its change location. */
   reportedProposal: (locator: ProposalLocator, state: string) => void;
   showRecovery: (sentence: string) => void;
-  /** An act of the author ends the sentence of an Author Undo. */
-  endUndoSentence: () => void;
+  /** An act of the author ends the sentence of an Author Undo, and an Undo whose command did not go out. */
+  endUndo: () => void;
   /** The wait for the answer of an Author Undo that the page already shows. `undefined` with none. */
   undoAnswer: () => Promise<void> | undefined;
   /** Saves the input of the writing controller of this part. False when the part shows 需要处理. */
@@ -210,7 +210,7 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   waitingStore: { current: WaitingSelection | undefined };
   /** The search match that the next editor part of its Chapter selects: of a switch that a search result started. */
   placeStore: { current: SearchPlace | undefined };
-  /** The sentence that the next editor part shows: of an Author Undo that changed nothing, before a catch-up. */
+  /** The sentence of an Author Undo that the page shows. The next editor part shows it too. */
   sentenceStore: { current: string | undefined };
   /** The sentence of a decision that did not apply, for the new editor part of the reopen after it (#2562). */
   decisionSentenceStore: DecisionSentenceStore;
@@ -223,8 +223,11 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
 /** A caret for the editor of one Chapter: a selection, or the caret of an accepted removal (ADR 0116). */
 type ChapterCaret = { chapterId: string; selection?: EditorSelection; accepted?: BlockCaret };
 
-/** A selection that waits until the switch or the hand-over of Arrival Input ended, with its search match. */
-type WaitingSelection = { chapterId: string; contents: boolean; place?: SearchPlace | undefined };
+/**
+ * A selection that waits until the switch or the hand-over of Arrival Input ended, with its search match. `leaves` is the
+ * Chapter of the page when a new Chapter opens by itself.
+ */
+type WaitingSelection = { chapterId: string; contents: boolean; place?: SearchPlace | undefined; leaves?: string | undefined };
 
 const noChanges = () => () => {};
 
@@ -264,6 +267,9 @@ const laterChapterMessage = (title: string | undefined) =>
   `${AUTHOR_UNDO_LATER_CHAPTER}${title === undefined ? "其他章节里，请先到那里" : `《${title}》里，请先到那一章`}撤销。`;
 const isAuthorUndoSentence = (sentence: string) => sentence === AUTHOR_UNDO_UNCHANGED_MESSAGE
   || sentence.startsWith(AUTHOR_UNDO_LATER_CHAPTER) || Object.values(AUTHOR_UNDO_UNAVAILABLE_MESSAGES).includes(sentence);
+/** The end of a step that is no act of the author takes each other sentence away. */
+const keptUndoSentence = (shown: string | undefined): string | undefined =>
+  shown !== undefined && isAuthorUndoSentence(shown) ? shown : undefined;
 
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
@@ -319,8 +325,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const commandBegins = useCallback((waited = false) => {
     histories.endRuns();
     if (waited) return;
-    editor.current?.endUndoSentence();
-    if (histories.waiting.end()) editor.current?.showRecovery(AUTHOR_UNDO_UNCHANGED_MESSAGE);
+    editor.current?.endUndo();
+    histories.waiting.end();
   }, [histories]);
   const decisionCall = useCallback((proposalId: string) => {
     commandBegins();
@@ -330,7 +336,10 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }, [commandBegins, onDecisionPhase]);
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { void readTree(); },
     begins: commandBegins, failed: () => { histories.waiting.end(); }, ready: () => editor.current?.undoAnswer(),
-    applied: histories.treeChanged });
+    applied: (action, change) => {
+      histories.treeChanged(action, change.kind === "create-chapter" ? change.id
+        : change.kind === "delete" && change.id === currentChapterId ? true : undefined);
+    } });
   const { tree, shown: shownTree } = changes;
   // The names of the Chapters on the page. The tree has a rename at the click, and a read of the Chapter can be from
   // before it. A Chapter keeps the latest name that the tree had for it, because it leaves the tree at the click of its
@@ -569,7 +578,7 @@ function ProjectEditorView({
   // tree, or a decision.
   const endUndoSentence = () => setSwitchRecovery((current) =>
     current !== undefined && isAuthorUndoSentence(current) ? undefined : current);
-  useEffect(() => { sentenceStore.current = undefined; }, []);
+  useLayoutEffect(() => { sentenceStore.current = keptUndoSentence(switchRecovery); });
   // The Chapter whose switch waits for the Retry-After of a Command Challenge rate limit (#1679).
   const [switchWaiting, setSwitchWaiting] = useState<string>();
   // The Arriving Chapter of a selection in the contents, from the selection to the end of its switch. The editor of the
@@ -773,8 +782,6 @@ function ProjectEditorView({
   const frontReadRef = useRef<Promise<GetChapterResponse | undefined>>(undefined);
   const keptRef = useRef<ShownText>(undefined);
   const shownPlacedRef = useRef(false);
-  const undoSentenceRef = useRef<string>(undefined);
-  undoSentenceRef.current = switchRecovery === AUTHOR_UNDO_UNCHANGED_MESSAGE ? switchRecovery : undefined;
   const reopenWith = async (shown: ShownText, read: GetChapterResponse | undefined,
     keepChapter?: true) => {
     const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, shown, chapter: read,
@@ -784,15 +791,14 @@ function ProjectEditorView({
     const placed = shownPlacedRef.current || next.kind === "chapter-kept" || writing === undefined || await writing.placeInput();
     if (next.kind === "chapter-kept" || !placed) {
       keptRef.current = shown;
-      histories.waiting.end();
       if (!placed) setSaveState("needs_attention");
+      histories.waiting.end();
     } else {
       // The new editor of the same Chapter selects a place that this editor did not select, on the later Revision.
       const unselected = unselectedPlaceRef.current;
       if (next.kind === "project-ready" && unselected?.chapterId === next.chapter.chapter.chapter_id) {
         placeStore.current = unselected;
       }
-      sentenceStore.current = undoSentenceRef.current;
       // The input of this editor part ended, so a new one starts, also when the base did not move (#2562).
       onReopenedAnew(next);
     }
@@ -948,13 +954,16 @@ function ProjectEditorView({
   const structureWorks = () => structureInFlightRef.current && switchWaitRef.current?.waiting !== true;
   // A selection in the contents during that time replaces only the Arriving Chapter of a switch.
   const takesSelection = () => !structureWorks() || newestRef.current !== undefined;
-  const selectChapter = (chapterId: string, contents = false, place?: SearchPlace): Promise<boolean> => {
+  // With `leaves`, the page itself goes from that Chapter to the new one, so the presses of ⌘Z go with it.
+  const madeRef = useRef<{ from: string; to: string }>(undefined);
+  const selectChapter = (chapterId: string, contents = false, place?: SearchPlace, leaves?: string): Promise<boolean> => {
+    madeRef.current = leaves === undefined ? undefined : { from: leaves, to: chapterId };
     // Each selection is a later choice of the author than an earlier search result.
     placeChapterRef.current = place?.chapterId;
     placeRef.current = place;
     setPlace(place);
     // A selection waits until the reopen after an Author Undo ended.
-    if (undoOpensRef.current !== undefined) return waitFor({ chapterId, contents, place }, undefined);
+    if (undoOpensRef.current !== undefined) return waitFor({ chapterId, contents, place, leaves }, undefined);
     // The latest click of the author wins: with no Arrival Input, a click ends the wait of an earlier switch (#1679).
     const earlier = switchWaitRef.current;
     if (structureWorks()) {
@@ -975,7 +984,9 @@ function ProjectEditorView({
       return Promise.resolve(false);
     }
     // Arrival Input from before the wait for a rate limit stays until the switch ends (ADR 0105).
-    if (earlier?.waiting === true && arrivalInputExists()) return waitFor({ chapterId, contents, place }, newestRef.current);
+    if (earlier?.waiting === true && arrivalInputExists()) {
+      return waitFor({ chapterId, contents, place, leaves }, newestRef.current);
+    }
     if (earlier?.waiting === true) {
       earlier.wait.cancel();
       switchWaitRef.current = undefined;
@@ -984,7 +995,9 @@ function ProjectEditorView({
       structureInFlightRef.current = false;
     }
     // A selection waits until the hand-over ended (ADR 0105).
-    if (handOverRef.current !== undefined) return waitFor({ chapterId, contents, place }, selectedChapterIdRef.current);
+    if (handOverRef.current !== undefined) {
+      return waitFor({ chapterId, contents, place, leaves }, selectedChapterIdRef.current);
+    }
     waitingStore.current = undefined;
     // After a command had an effect, a selection of the Chapter of the editor opens it again on the new base. After an
     // unknown result, it reads the Current Chapter of the Server.
@@ -1012,7 +1025,7 @@ function ProjectEditorView({
       && (writing.snapshot().undone !== undefined || !writing.undoInProgress());
     newestRef.current = arrives ? chapterId : undefined;
     if (arrives) setArrival(chapterId);
-    endUndoSentence();
+    if (leaves === undefined) endUndoSentence();
     // The Chapter that the switch goes to: the newest selection.
     const goal = () => newestRef.current ?? placeChapterRef.current ?? chapterId;
     return (async () => {
@@ -1229,6 +1242,8 @@ function ProjectEditorView({
               if (clicked !== undefined && next.kind === "project-ready"
                 && next.chapter.chapter.chapter_id === clicked.chapterId) placeStore.current = clicked;
               handedOff = true;
+              const made = madeRef.current;
+              if (made?.to === chapter) histories.waiting.goTo(made.from, made.to);
               // The editor changes in the task of the check, so no key goes to the Arriving Chapter after it (#1960).
               flushSync(() => { onReopened(next); });
               return;
@@ -1244,6 +1259,7 @@ function ProjectEditorView({
           && generation === switchGenerationRef.current) {
           // A save found a later Revision. The tab catches up, and the next editor part runs the selection again.
           waitingStore.current = { chapterId: goal(), contents,
+            leaves: madeRef.current?.to === goal() ? madeRef.current.from : undefined,
             place: placeRef.current?.chapterId === goal() ? placeRef.current : undefined };
           handedOff = true;
           catchUp();
@@ -1281,14 +1297,13 @@ function ProjectEditorView({
     if (structureInFlightRef.current && switchWaitRef.current?.waiting !== true) {
       if (newestRef.current === undefined || arrivalInputExists()) return;
       waitingStore.current = undefined;
+      madeRef.current = { from: newestRef.current, to: chapterId };
       newestRef.current = chapterId;
       proposalNavigation.sequence += 1;
-      histories.waiting.goTo(chapterId);
       setArrival(chapterId);
       return;
     }
-    histories.waiting.goTo(chapterId);
-    void selectChapter(chapterId);
+    void selectChapter(chapterId, false, undefined, selectedChapterIdRef.current);
   };
   const arrivalInputExists = () => inputRef.current?.hasInput() === true || inputRef.current?.composing() === true;
   // A later selection replaces a waiting selection. A selection of the Chapter that the tab goes to ends it. The
@@ -1302,7 +1317,7 @@ function ProjectEditorView({
   const runWaiting = () => {
     const waiting = waitingStore.current;
     waitingStore.current = undefined;
-    if (waiting !== undefined) void selectChapter(waiting.chapterId, waiting.contents, waiting.place);
+    if (waiting !== undefined) void selectChapter(waiting.chapterId, waiting.contents, waiting.place, waiting.leaves);
   };
   // A switch that gave no Arrival Input to this editor part ended, so the waiting selection runs.
   useEffect(() => { if (handOverRef.current === undefined) runWaiting(); }, []);
@@ -1344,7 +1359,7 @@ function ProjectEditorView({
             return;
           }
           // A deletion moves only the bases on its Chapter, so the editor part can stay and keep an earlier sentence.
-          setSwitchRecovery(undefined);
+          setSwitchRecovery(keptUndoSentence);
           // The text of the deleted Chapter of this editor goes to the list with the input of the time of the command.
           if (writing !== undefined && (item.id === currentChapterId || latestTree.volumes.some((volume) =>
             volume.volume_id === item.id && volume.chapters.some((chapter) => chapter.chapter_id === currentChapterId)))) {
@@ -1392,6 +1407,9 @@ function ProjectEditorView({
     baseUrl, fetchImpl, cryptoImpl, projectId: state.project.project.project_id, volumeId, expectedTreeRevision,
   }));
 
+  /** A command of the page runs that is no opening of a Chapter. */
+  const treeOrDecisionRuns = () => decisionCalls.some((call) => call.phase !== "ended") || treeChanges.waits()
+    || treeChanges.newRows.length > 0;
   const editorBlocks = handOver !== undefined ? handOver.blocks()
     : selectedChapter.chapter.chapter_id === currentChapterId && pending !== null
     ? editorParagraphs(pending.blocks)
@@ -1406,7 +1424,12 @@ function ProjectEditorView({
       return;
     }
     if (error instanceof AuthorUndoLaterChapterError) {
-      setSwitchRecovery(laterChapterMessage(chapterName(shownTree, error.chapterId)));
+      const title = chapterName(shownTree, error.chapterId);
+      // A press says that its change is in its Chapter only when the page has one there.
+      const { edits } = histories.of(error.chapterId);
+      const known = !error.held || title !== undefined && (edits.next("undo") !== undefined
+        || edits.act() !== undefined && !edits.nextIsOfTree());
+      setSwitchRecovery(known ? laterChapterMessage(title) : AUTHOR_UNDO_UNCHANGED_MESSAGE);
       return;
     }
     if (error instanceof AuthorUndoUnchangedError) {
@@ -1420,6 +1443,12 @@ function ProjectEditorView({
     setEditorFailure(error instanceof Error ? error.message : "Manuscript editor failed");
   };
   onEditorFailureRef.current = onEditorFailure;
+  useLayoutEffect(() => {
+    // An editor in 需要处理 has no later try, and it shows that.
+    const tell = () => { if (saveStateRef.current !== "needs_attention") setSwitchRecovery(endedPressSentence); };
+    histories.waiting.tell = tell;
+    return () => { if (histories.waiting.tell === tell) histories.waiting.tell = undefined; };
+  }, [histories]);
   // The sentence of a refused large edit shows until the next edit that the editor takes.
   const onEditLimit = (limit: EditLimit | undefined) => setSwitchRecovery((current) => limit !== undefined
     ? EDIT_LIMIT_MESSAGES[limit] : current !== undefined && EDIT_LIMIT_SENTENCES.includes(current) ? undefined : current);
@@ -1455,7 +1484,10 @@ function ProjectEditorView({
     selectChapter, takesSelection, showPlace,
     openCreatedChapter, removeChapter, removeVolume, openedProposal, reportedProposal,
     showRecovery: setSwitchRecovery,
-    endUndoSentence,
+    endUndo: () => {
+      endUndoSentence();
+      writing?.abandonUndo("command");
+    },
     undoAnswer: () => writing?.undoAnswer(),
     saved: async () => {
       if (writing === undefined) return true;
@@ -1463,6 +1495,7 @@ function ProjectEditorView({
       return await writing.flush() && saveStateRef.current !== "needs_attention";
     },
     navigateProposal: (destination) => {
+      endUndoSentence();
       if (destination.focus !== undefined) chooseJump(destination.focus);
       if (handOverComposing()) {
         setSwitchRecovery("请先完成当前输入。");
@@ -1490,7 +1523,7 @@ function ProjectEditorView({
           navigationEndedRef.current();
         },
         onOpened: (next, focus, notice) => {
-          setSwitchRecovery(undefined); onProposalOpened(next, focus, notice);
+          setSwitchRecovery(keptUndoSentence); onProposalOpened(next, focus, notice);
         }, onFailure: setSwitchRecovery, onLocator: openedProposal, onEnded: () => { histories.waiting.wake(); },
       });
     },
@@ -1577,7 +1610,8 @@ function ProjectEditorView({
             : { key: `${arrival}:${input.revisionId}`, blocks: input.blocks(), editable: accepting, input,
               initialSelection: input.focusAt(),
               // An Arriving Chapter that accepts no input moves the Block of the place into view.
-              place: !accepting && place?.chapterId === arrival ? place : undefined, history: histories.of(arrival).edits }}
+              place: !accepting && place?.chapterId === arrival ? place : undefined, history: histories.of(arrival).edits,
+              commandRuns: treeOrDecisionRuns }}
           historyControls={historyControls}
           history={histories.of(selectedChapter.chapter.chapter_id).edits}
           histories={histories}
@@ -1656,7 +1690,6 @@ function ProjectEditorView({
               return;
             }
             undoOpensRef.current ??= { resumes: false };
-            histories.waiting.goTo(chapterId ?? undefined);
             // The new editor shows before the flag ends, so no key reaches the earlier one after it.
             void (chapterId !== null ? reopen(chapterId) : openControlledProject({ baseUrl,
               projectId: state.project.project.project_id, fetchImpl, cryptoImpl }))
@@ -1665,17 +1698,17 @@ function ProjectEditorView({
                 if (next.kind === "project-ready" && selection !== undefined) {
                   caretStore.current = { chapterId: next.chapter.chapter.chapter_id, selection };
                 }
+                histories.waiting.goTo(currentChapterId, chapterId ?? undefined);
                 flushSync(() => { onReopened(next); });
               })
               .finally(ended);
           }}
           onUndoTree={onUndoTree}
           undoOpens={() => undoOpensRef.current !== undefined}
-          commandRuns={() => structureInFlightRef.current || decisionCalls.some((call) => call.phase !== "ended")
-            || treeChanges.waits() || treeChanges.newRows.length > 0 || navigationRuns(proposalNavigation)}
+          commandRuns={() => structureInFlightRef.current || treeOrDecisionRuns() || navigationRuns(proposalNavigation)}
           editorStopped={() => decisionCalls.every((call) => call.phase === "ended") && (saveState === "needs_attention"
-            || inputStopped || resultUnknown || keptRef.current !== undefined || !pageOpens() && !catchingUp
-              && (readOnly || selectedChapterId !== currentChapterId))}
+            || inputStopped || keptRef.current !== undefined || !pageOpens() && (resultUnknown || !catchingUp
+              && (readOnly || selectedChapterId !== currentChapterId)))}
           pressChapter={() => pageOpens() ? undefined : selectedChapterId}
           blocks={editorBlocks}
           arrival={handOver}

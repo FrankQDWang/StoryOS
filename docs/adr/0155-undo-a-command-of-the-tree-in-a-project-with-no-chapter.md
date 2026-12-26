@@ -13,7 +13,7 @@ The author deleted the only Chapter of a Project, and ⌘Z could not bring it ba
 ## The Page
 
 - The ⋯ of the manuscript and ⌘Z work in a Project with no Chapter. The page sends the frontier of its last tree read, and after each answer it reads the Project again.
-- Each press of ⌘Z during an Undo or a command of the tree waits, as in ADR 0152. When a Chapter opens, its editor goes on with the presses that wait. When the Server refuses the command, or when a sentence shows, they go away.
+- Each press of ⌘Z during an Undo or a command of the tree waits, as in ADR 0152. When a Chapter opens, its editor goes on with the presses that wait. When the Server refuses the command, or when a sentence shows, they end by its rule 7.
 - The Chapter that an Undo opens gets the caret at the start of its text, in this view and in the workspace, by the focus rule of the UI standards (#2609). The unsent message of the assistant and its Skills go over to the next view.
 - During an Undo the page takes no command of the tree, held or sent, and opens no create form, because the Undo can end this view. A form that was open before keeps its text while the view stays. The form goes away, with its text, when the Undo opens a Chapter or takes the Volume of the form back.
 - After an Undo with no answer, the page reads the Project, and no waiting press goes on. With the same frontier, the sentence of an Undo that changed nothing shows, and the next press sends the same command with the same idempotency key. With another frontier there is no sentence. The Server did the Undo, or another tab did a command. The page cannot tell the two apart, and it shows the tree of the read.
