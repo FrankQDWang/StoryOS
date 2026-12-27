@@ -3,7 +3,6 @@
 
 use storyos_application::{
     GetManuscriptTree, ProjectCommandError, ProjectScope, UpdateVolumeInput, VolumeId, VolumeNode,
-    get_manuscript_tree,
 };
 use storyos_core::{TransitionOutcome, UpdateVolumeApplied};
 
@@ -242,7 +241,7 @@ async fn volume_rank_batch_keeps_sparse_order_and_removed_volume_rows() {
             ),
             expected_calls
         );
-        let GetManuscriptTree::Found(tree) = get_manuscript_tree(&store, &scope).await.unwrap()
+        let GetManuscriptTree::Found(tree) = store.get_manuscript_tree(&scope).await.unwrap()
         else {
             panic!("the Project still has a canonical tree")
         };

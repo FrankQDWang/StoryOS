@@ -10,7 +10,7 @@ use crate::shared_tests::test_leads::block_suffix;
 use storyos_application::{
     CanonicalManuscriptTree, ChapterId, GetManuscriptTree, ProjectScope, StructureAuthority,
     UpdateChapterInput, UpdateChapterSettlement, UpdateVolumeInput, UpdateVolumeSettlement,
-    VolumeId, get_manuscript_tree,
+    VolumeId,
 };
 use storyos_core::{ReceiptResult, TransitionOutcome};
 
@@ -58,7 +58,7 @@ pub(crate) async fn tree(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
 ) -> CanonicalManuscriptTree {
-    let GetManuscriptTree::Found(tree) = get_manuscript_tree(store, scope).await.unwrap() else {
+    let GetManuscriptTree::Found(tree) = store.get_manuscript_tree(scope).await.unwrap() else {
         panic!("the Project has a Canonical Manuscript Tree");
     };
     *tree

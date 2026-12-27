@@ -1,4 +1,4 @@
-use storyos_application::{ProjectCommandError, ProposalReader as _};
+use storyos_application::ProjectCommandError;
 use storyos_core::{AcceptProposalRefusal, AcceptanceTargetResolution, TransitionOutcome};
 use uuid::Uuid;
 

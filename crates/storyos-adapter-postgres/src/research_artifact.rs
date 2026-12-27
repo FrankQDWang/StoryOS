@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 
 use storyos_application::{
     ClaimedAgentRun, CompleteAgentRunError, CreateAgentRunError, ProjectScope,
-    ResearchArtifactReadStore,
 };
 use storyos_contracts::{
     ResearchArtifactInspect, ResearchArtifactLineage, ResearchCitationInspect, ResearchClaimInspect,
@@ -190,8 +189,8 @@ pub(crate) async fn proposal_lineage(
         .map(|row| row.map(|row| row.get(/*idx*/ 0)))
 }
 
-impl ResearchArtifactReadStore for PostgresProjectReader {
-    async fn get_research_artifact(
+impl PostgresProjectReader {
+    pub async fn get_research_artifact(
         &self,
         scope: &ProjectScope,
         research_artifact_id: &str,

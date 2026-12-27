@@ -1,9 +1,7 @@
 //! The query `listMemoryEntries` of the settings card (ADR 0094).
 
 use storyos_application::MemoryEntryListOrigin;
-use storyos_application::{
-    MemoryEntrySourceItem, list_memory_entries as list_entries, memory_entry_type_inspect,
-};
+use storyos_application::{MemoryEntrySourceItem, memory_entry_type_inspect};
 
 use super::*;
 
@@ -19,7 +17,8 @@ pub(super) async fn list_memory_entries(
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
     let reader = project_reader(&state).await?;
-    let Some(entries) = list_entries(&reader, &scope)
+    let Some(entries) = reader
+        .read_memory_entries(&scope)
         .await
         .map_err(service_unavailable)?
     else {

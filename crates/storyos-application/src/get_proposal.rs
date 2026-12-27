@@ -1,6 +1,4 @@
-use std::future::Future;
-
-use crate::{ProjectReadError, ProjectScope};
+use crate::ProjectScope;
 
 /// One inspectable current Block Proposal.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -46,32 +44,19 @@ pub struct ProposalOperationRecord {
     pub explanation: String,
 }
 
-/// Reads one current Block Proposal under an already authenticated exact Project Scope.
-pub trait ProposalReader: Sync {
-    fn read_proposal(
-        &self,
-        scope: &ProjectScope,
-        proposal_id: &str,
-    ) -> impl Future<Output = Result<Option<BlockProposalRecord>, ProjectReadError>> + Send;
-}
-
-pub async fn open_proposal(
-    reader: &impl ProposalReader,
-    scope: &ProjectScope,
-    proposal_id: &str,
-) -> Result<Option<BlockProposalRecord>, ProjectReadError> {
-    match reader.read_proposal(scope, proposal_id).await? {
-        Some(mut record) if &record.project_scope == scope && record.proposal_id == proposal_id => {
-            // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision is
-            // not its reason.
-            if record.kind == "reversal" {
-                record
-                    .operations
-                    .iter_mut()
-                    .for_each(|operation| operation.explanation.clear());
-            }
-            Ok(Some(record))
+impl BlockProposalRecord {
+    /// The record of a read of `proposal_id` in `scope`, as the author sees it.
+    pub fn opened(mut self, scope: &ProjectScope, proposal_id: &str) -> Option<Self> {
+        if &self.project_scope != scope || self.proposal_id != proposal_id {
+            return None;
         }
-        Some(_) | None => Ok(None),
+        // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision is
+        // not its reason.
+        if self.kind == "reversal" {
+            for operation in &mut self.operations {
+                operation.explanation.clear();
+            }
+        }
+        Some(self)
     }
 }

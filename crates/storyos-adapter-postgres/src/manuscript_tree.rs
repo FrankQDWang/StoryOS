@@ -1,6 +1,6 @@
 use crate::statement_cache::GenericClient;
 use storyos_application::{
-    CanonicalTreeFacts, CanonicalTreeRead, ChapterFact, ChapterId, ManuscriptTreeReader,
+    CanonicalTreeFacts, CanonicalTreeRead, ChapterFact, ChapterId, GetManuscriptTree,
     ProjectReadError, ProjectScope, VolumeFact, VolumeId,
 };
 
@@ -8,7 +8,16 @@ use super::{PostgresProjectReader, read_error, set_scope};
 use crate::open_author_action::latest_open_author_action;
 use crate::snapshot::CanonicalSnapshotQuery;
 
-impl ManuscriptTreeReader for PostgresProjectReader {
+impl PostgresProjectReader {
+    /// Reads the live tree with the latest Snapshot.
+    pub async fn get_manuscript_tree(
+        &self,
+        scope: &ProjectScope,
+    ) -> Result<GetManuscriptTree, ProjectReadError> {
+        let read = self.read_canonical_tree_facts(scope).await?;
+        Ok(GetManuscriptTree::of(read, scope))
+    }
+
     async fn read_canonical_tree_facts(
         &self,
         scope: &ProjectScope,

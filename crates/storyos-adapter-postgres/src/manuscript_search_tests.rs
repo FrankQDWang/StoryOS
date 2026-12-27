@@ -4,7 +4,7 @@ use crate::shared_tests::command_sequence_support::{create_project_command, crea
 use crate::shared_tests::test_leads::lead_suffix;
 use storyos_application::{
     ChapterId, CreateProjectCommand, ManuscriptSearchCompleteness, ManuscriptSearchRequest,
-    ManuscriptSearchSelection, ProjectId, ProjectScope, SearchManuscript, UserId, create_project,
+    ManuscriptSearchSelection, ProjectId, ProjectScope, SearchManuscript, UserId,
     search_manuscript,
 };
 use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
@@ -30,17 +30,15 @@ async fn search_rebuilds_from_canonical_facts_without_a_write_and_separates_not_
         .expect("run through scripts/verify-project-scope.sh");
     let store = PostgresProjectReader::new(runtime_url);
     let binding = create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000d90", "0d90");
-    create_project(
-        &store,
-        &CreateProjectCommand {
+    store
+        .create_project(&CreateProjectCommand {
             canonical_command_bytes: br#"{"title":"Search Novel"}"#.to_vec(),
             title: "Search Novel".to_owned(),
             first_chapter: None,
             ..create_project_command(binding.clone(), "0d91")
-        },
-    )
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
     let scope = ProjectScope::new(
         binding.owner_user_id.clone(),
         binding.prospective_project_id.clone(),

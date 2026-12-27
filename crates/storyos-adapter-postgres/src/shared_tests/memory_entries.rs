@@ -5,7 +5,6 @@ use crate::shared_tests::project_archive_build::{export_command, zip_store_files
 use serde_json::{Value, json};
 use storyos_application::{
     ProjectScope, VerifiedExportArchive, claim_next_archive_export, complete_archive_export,
-    get_verified_export_archive,
 };
 use tokio_postgres::NoTls;
 
@@ -52,10 +51,10 @@ pub(crate) async fn archived_files(
     store.export_project_archive(&export, &input).await.unwrap();
     let claimed = claim_next_archive_export(store).await.unwrap().unwrap();
     complete_archive_export(store, &claimed).await.unwrap();
-    let VerifiedExportArchive::Ready(zip) =
-        get_verified_export_archive(store, scope, &input.export_id)
-            .await
-            .unwrap()
+    let VerifiedExportArchive::Ready(zip) = store
+        .read_verified_export_archive(scope, &input.export_id)
+        .await
+        .unwrap()
     else {
         panic!("the Project Export must return verified ZIP bytes");
     };

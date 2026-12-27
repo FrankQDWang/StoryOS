@@ -1,11 +1,10 @@
 use crate::statement_cache::Client;
 use storyos_application::{
     ArchiveExportOperation, ArchiveExportRefusal, CanonicalSnapshot, ExportOperationPage,
-    ExportOperationProgress, ExportOperationReader, ExportProjectArchiveAdmission,
-    ExportProjectArchiveError, ExportProjectArchiveInput, GetExportOperation,
-    PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE, PinnedArchiveFamily,
-    ProjectCommandEnvelope, ProjectCommandError, ProjectReadError, ProjectScope,
-    RefusableCommandError,
+    ExportOperationProgress, ExportProjectArchiveAdmission, ExportProjectArchiveError,
+    ExportProjectArchiveInput, GetExportOperation, PROJECT_EXPORT_ARCHIVE_PATH_PROFILE,
+    PROJECT_EXPORT_ARCHIVE_PROFILE, PinnedArchiveFamily, ProjectCommandEnvelope,
+    ProjectCommandError, ProjectReadError, ProjectScope, RefusableCommandError,
 };
 use storyos_contracts::CommandKind;
 
@@ -191,8 +190,8 @@ LEFT JOIN storyos.replay_floors AS current_floor
     AND operation.project_id = $2::text::uuid
     AND operation.author_command_admission_id = $3::text::uuid";
 
-impl ExportOperationReader for PostgresProjectReader {
-    async fn read_export_operation(
+impl PostgresProjectReader {
+    pub async fn read_export_operation(
         &self,
         scope: &ProjectScope,
         export_id: &str,
@@ -331,7 +330,7 @@ impl ExportOperationReader for PostgresProjectReader {
         Ok(status)
     }
 
-    async fn read_verified_export_archive(
+    pub async fn read_verified_export_archive(
         &self,
         scope: &ProjectScope,
         export_id: &str,

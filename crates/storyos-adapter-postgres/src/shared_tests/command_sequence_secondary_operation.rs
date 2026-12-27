@@ -9,7 +9,7 @@ use crate::shared_tests::create_volume_authority::{
 use crate::statement_cache::Client;
 use storyos_application::{
     AuthorEditProposalTarget, AuthorEditSettlement, AuthorEditSettlementEffect, ChapterId,
-    OpenChapter, ProjectScope, open_chapter,
+    OpenChapter, ProjectScope,
 };
 use storyos_core::{AuthorEditPrimitive, AuthorEditUnit, SelectionSnapshot};
 use uuid::Uuid;
@@ -313,10 +313,10 @@ pub(crate) async fn chapter_blocks(
     scope: &ProjectScope,
     chapter_id: &str,
 ) -> Vec<(String, String)> {
-    let OpenChapter::Found(opened) =
-        open_chapter(store, scope, &ChapterId::new(chapter_id.to_owned()))
-            .await
-            .unwrap()
+    let OpenChapter::Found(opened) = store
+        .open_chapter(scope, &ChapterId::new(chapter_id.to_owned()))
+        .await
+        .unwrap()
     else {
         panic!("the Chapter must open");
     };

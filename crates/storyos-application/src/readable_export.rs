@@ -1,11 +1,10 @@
 use std::collections::BTreeSet;
-use std::future::Future;
 
 use storyos_core::{FirstLine, ReadableExportChapter, ReadableExportVolume, readable_chapter_body};
 
 use crate::{
     AdmittedProjectCommand, CanonicalSnapshot, CanonicalTreeFacts, ManuscriptSearchChapterFact,
-    ProjectReadError, ProjectScope, RefusableCommandError,
+    ProjectScope, RefusableCommandError,
 };
 
 /// The command-specific input of one exportHumanReadableManuscript.
@@ -136,25 +135,6 @@ pub enum GetHumanReadableManuscriptExport {
     Ready(Box<HumanReadableManuscriptExportPage>),
     Failed(Box<HumanReadableManuscriptExportProgress>),
     OutcomeUnknown(Box<HumanReadableManuscriptExportProgress>),
-}
-
-/// Reads one human-readable export under already authenticated exact Scope.
-pub trait HumanReadableManuscriptExportReader: Sync {
-    fn read_human_readable_manuscript_export(
-        &self,
-        scope: &ProjectScope,
-        export_id: &str,
-    ) -> impl Future<Output = Result<GetHumanReadableManuscriptExport, ProjectReadError>> + Send;
-}
-
-pub async fn get_human_readable_manuscript_export(
-    reader: &impl HumanReadableManuscriptExportReader,
-    scope: &ProjectScope,
-    export_id: &str,
-) -> Result<GetHumanReadableManuscriptExport, ProjectReadError> {
-    reader
-        .read_human_readable_manuscript_export(scope, export_id)
-        .await
 }
 
 #[cfg(test)]

@@ -6,7 +6,6 @@ use storyos_application::{
     CreateChapterInput, CreateChapterPublicOrder, CreateChapterSettlement, CreateVolumeInput,
     CreateVolumePublicOrder, CreateVolumeSettlement, GetManuscriptTree, OpenChapter, ProjectScope,
     SnapshotLookup, UndoApplied, UndoRecords, UserId, VolumeCreated, VolumeId, VolumeNode,
-    get_manuscript_tree, get_snapshot, open_chapter, open_project,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{
@@ -67,7 +66,7 @@ async fn settle_chapter(
 }
 
 async fn tree(store: &PostgresProjectReader, scope: &ProjectScope) -> CanonicalManuscriptTree {
-    let GetManuscriptTree::Found(tree) = get_manuscript_tree(store, scope).await.unwrap() else {
+    let GetManuscriptTree::Found(tree) = store.get_manuscript_tree(scope).await.unwrap() else {
         panic!("the Project has a Canonical Manuscript Tree");
     };
     *tree
@@ -178,12 +177,13 @@ async fn create_volume_classifies_its_outcomes_and_writes_its_effect_rows() {
         (r#"{"order": "2"}"#.to_owned(), "2".to_owned())
     );
     assert_eq!(
-        get_manuscript_tree(
-            &store,
-            &ProjectScope::new(UserId::new(USER_B), scope.project_id.clone()),
-        )
-        .await
-        .unwrap(),
+        store
+            .get_manuscript_tree(&ProjectScope::new(
+                UserId::new(USER_B),
+                scope.project_id.clone()
+            ))
+            .await
+            .unwrap(),
         GetManuscriptTree::Missing
     );
 
@@ -191,19 +191,17 @@ async fn create_volume_classifies_its_outcomes_and_writes_its_effect_rows() {
     assert_eq!(tree(&store, &scope).await.volumes, live.volumes);
 
     // Recovery reads the latest Snapshot until it expires.
-    let recovered = get_snapshot(
-        &store,
-        &SnapshotLookup {
+    let recovered = store
+        .read_snapshot(&SnapshotLookup {
             project_scope: scope.clone(),
             snapshot_id: live.snapshot.snapshot_id.clone(),
-        },
-    )
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
     assert_eq!(recovered.as_ref(), Some(&live.snapshot));
     expire_latest_snapshot(&admin, &scope, &live.snapshot.snapshot_id).await;
     assert_eq!(
-        get_manuscript_tree(&store, &scope).await.unwrap(),
+        store.get_manuscript_tree(&scope).await.unwrap(),
         GetManuscriptTree::SnapshotExpired
     );
     assert_eq!(
@@ -278,7 +276,8 @@ async fn create_chapter_classifies_its_outcomes_and_writes_its_effect_rows() {
 
     // The first Chapter becomes the current Chapter. A later Chapter opens from its Head.
     assert_eq!(
-        open_project(&store, &scope)
+        store
+            .read_project(&scope)
             .await
             .unwrap()
             .expect("the Project is in exact Scope")
@@ -294,10 +293,10 @@ async fn create_chapter_classifies_its_outcomes_and_writes_its_effect_rows() {
         (current.title.as_str(), current.body.as_str()),
         ("Chapter A", "")
     );
-    let OpenChapter::Found(later) =
-        open_chapter(&store, &scope, &ChapterId::new(chapter_b.clone()))
-            .await
-            .unwrap()
+    let OpenChapter::Found(later) = store
+        .open_chapter(&scope, &ChapterId::new(chapter_b.clone()))
+        .await
+        .unwrap()
     else {
         panic!("Chapter B opens from its Snapshot and Head");
     };
@@ -346,14 +345,15 @@ async fn create_chapter_classifies_its_outcomes_and_writes_its_effect_rows() {
     );
     for (reader_scope, chapter_id) in [(&foreign, chapter_b.as_str()), (&scope, MISSING)] {
         assert_eq!(
-            open_chapter(&store, reader_scope, &ChapterId::new(chapter_id))
+            store
+                .open_chapter(reader_scope, &ChapterId::new(chapter_id))
                 .await
                 .unwrap(),
             OpenChapter::Missing
         );
     }
     assert_eq!(
-        get_manuscript_tree(&store, &foreign).await.unwrap(),
+        store.get_manuscript_tree(&foreign).await.unwrap(),
         GetManuscriptTree::Missing
     );
 
@@ -363,7 +363,8 @@ async fn create_chapter_classifies_its_outcomes_and_writes_its_effect_rows() {
     assert_eq!(tree(&store, &scope).await.volumes, live.volumes);
     expire_latest_snapshot(&admin, &scope, &live.snapshot.snapshot_id).await;
     assert_eq!(
-        open_chapter(&store, &scope, &ChapterId::new(chapter_b.clone()))
+        store
+            .open_chapter(&scope, &ChapterId::new(chapter_b.clone()))
             .await
             .unwrap(),
         OpenChapter::SnapshotExpired
@@ -426,10 +427,10 @@ async fn author_undo_compensates_create_volume_after_a_later_edit_is_undone() {
     let volume_a = titled_volume(&store, &scope, "9651", "Volume A", 1).await;
     let chapter_id = titled_chapter(&store, &scope, "9652", &volume_a, "Chapter A", 2).await;
     let editor_session_id = open_session(&store, &scope, "9653").await;
-    let OpenChapter::Found(opened) =
-        open_chapter(&store, &scope, &ChapterId::new(chapter_id.clone()))
-            .await
-            .unwrap()
+    let OpenChapter::Found(opened) = store
+        .open_chapter(&scope, &ChapterId::new(chapter_id.clone()))
+        .await
+        .unwrap()
     else {
         panic!("Chapter A must open");
     };
@@ -549,7 +550,8 @@ async fn author_undo_compensates_create_chapter_and_keeps_the_initial_revision()
         b_authority,
     ) = applied(&chapter_b);
     let editor_session_id = open_session(&store, &scope, "9664").await;
-    let OpenChapter::Found(opened) = open_chapter(&store, &scope, &ChapterId::new(a_id.clone()))
+    let OpenChapter::Found(opened) = store
+        .open_chapter(&scope, &ChapterId::new(a_id.clone()))
         .await
         .unwrap()
     else {
@@ -583,14 +585,16 @@ async fn author_undo_compensates_create_chapter_and_keeps_the_initial_revision()
             (prior.tree_revision, prior.volumes.clone())
         );
         assert_eq!(
-            open_chapter(&store, &scope, &ChapterId::new(removed.clone()))
+            store
+                .open_chapter(&scope, &ChapterId::new(removed.clone()))
                 .await
                 .unwrap(),
             OpenChapter::Missing
         );
     }
     assert_eq!(
-        open_project(&store, &scope)
+        store
+            .read_project(&scope)
             .await
             .unwrap()
             .expect("the Project is in exact Scope")

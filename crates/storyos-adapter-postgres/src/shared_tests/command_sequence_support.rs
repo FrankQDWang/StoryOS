@@ -8,11 +8,11 @@ use storyos_application::{
     AuthorCommandAdmissionIds, CreateProjectBinding, CreateProjectCommand, EditorClientBinding,
     ProjectCommandBinding, ProjectCommandEnvelope, ProjectCommandError, ProjectCommandSettlement,
     ProjectId, ProjectScope, StructureAuthority, StructureAuthorityEvidence, StructureSettlement,
-    UserId, create_project,
+    UserId,
 };
 use storyos_application::{
     ChapterId, EditorSessionId, OpenChapter, UndoEditor, UndoLatestAuthorActionInput,
-    UndoLatestAuthorActionSettlement, open_chapter,
+    UndoLatestAuthorActionSettlement,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{ReasonCode, TransitionOutcome};
@@ -207,12 +207,10 @@ pub(crate) async fn seed_owned_project(
         &format!("018f0000-0000-7001-8000-00000000{project_suffix}"),
         project_suffix,
     );
-    create_project(
-        store,
-        &create_project_command(binding.clone(), project_suffix),
-    )
-    .await
-    .unwrap();
+    store
+        .create_project(&create_project_command(binding.clone(), project_suffix))
+        .await
+        .unwrap();
     ProjectScope::new(binding.owner_user_id, binding.prospective_project_id)
 }
 
@@ -395,10 +393,10 @@ pub(crate) async fn two_chapter_writer(
     )
     .await;
     let editor_session_id = open_session(store, &scope, &suffix(/*offset*/ 4)).await;
-    let OpenChapter::Found(opened) =
-        open_chapter(store, &scope, &ChapterId::new(chapter_b.clone()))
-            .await
-            .unwrap()
+    let OpenChapter::Found(opened) = store
+        .open_chapter(&scope, &ChapterId::new(chapter_b.clone()))
+        .await
+        .unwrap()
     else {
         panic!("Chapter B must open");
     };

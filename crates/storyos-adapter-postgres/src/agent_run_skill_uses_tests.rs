@@ -1,6 +1,6 @@
 //! The Skills that a Run used, in the Run read (ADR 0089).
 
-use storyos_application::{AgentRunReadSelection, AgentRunReadStore};
+use storyos_application::AgentRunReadSelection;
 use storyos_core::{SKILL_MD_PATH, SkillFileInput, SkillUse};
 
 use crate::shared_tests::agent_run_finish_rule::complete;

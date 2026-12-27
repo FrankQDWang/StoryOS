@@ -11,8 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use storyos_application::{
     MemoryEntryFlagItem, MemoryEntryIntentItem, MemoryEntryListItem, MemoryEntryListOrigin,
-    MemoryEntryReader, MemoryEntrySourceItem, MemoryIntentChapterItem, ProjectReadError,
-    ProjectScope,
+    MemoryEntrySourceItem, MemoryIntentChapterItem, ProjectReadError, ProjectScope,
 };
 use storyos_core::{
     MemoryEntryOrigin, MemoryEntryType, MemorySourceReference, MemoryVersionFacts,
@@ -31,8 +30,11 @@ type Facts = (
     HashMap<String, tokio_postgres::Row>,
 );
 
-impl MemoryEntryReader for PostgresProjectReader {
-    async fn read_memory_entries(
+impl PostgresProjectReader {
+    /// Reads the current entries of the Project in the order of the Memory Index: the order of the
+    /// entry types, and then the entry number. Gives `None` when the Project is not visible in the
+    /// Project Scope. The read writes no row.
+    pub async fn read_memory_entries(
         &self,
         scope: &ProjectScope,
     ) -> Result<Option<Vec<MemoryEntryListItem>>, ProjectReadError> {
@@ -93,7 +95,8 @@ impl MemoryEntryReader for PostgresProjectReader {
                 recorded_at: row.get(RECORDED_AT),
             }))
         };
-        rows.into_iter()
+        let mut entries = rows
+            .into_iter()
             .map(|row| {
                 let flag = match row.get::<_, Option<String>>(10) {
                     Some(reason) => Some(MemoryEntryFlagItem {
@@ -124,8 +127,9 @@ impl MemoryEntryReader for PostgresProjectReader {
                     intent: intent(row.get(0))?,
                 })
             })
-            .collect::<Result<_, _>>()
-            .map(Some)
+            .collect::<Result<Vec<_>, ProjectReadError>>()?;
+        entries.sort_by_key(|entry| (entry.entry_type, entry.number));
+        Ok(Some(entries))
     }
 }
 

@@ -2,7 +2,7 @@ use super::*;
 use storyos_application::{
     ChapterId, ChapterNode, ChapterSelectionAuthority, EditorSessionId, GetManuscriptTree,
     OpenChapter, ProjectScope, SetCurrentChapterInput, SetCurrentChapterSettlement, VolumeId,
-    VolumeNode, get_manuscript_tree, open_chapter, open_project,
+    VolumeNode,
 };
 use storyos_core::{ReceiptResult, TransitionOutcome};
 use tokio_postgres::NoTls;
@@ -77,10 +77,10 @@ async fn set_current_chapter_classifies_its_outcomes_and_keeps_each_project_sequ
         seed_two_chapters(&store, USER_A, "f810", "f812", "f814", "f816").await;
     let other = seed_two_chapters(&store, USER_B, "f818", "f81a", "f81c", "f81e").await;
     let editor_session_id = open_session(&store, &scope, "f820").await;
-    let OpenChapter::Found(opened_b) =
-        open_chapter(&store, &scope, &ChapterId::new(chapter_b.clone()))
-            .await
-            .unwrap()
+    let OpenChapter::Found(opened_b) = store
+        .open_chapter(&scope, &ChapterId::new(chapter_b.clone()))
+        .await
+        .unwrap()
     else {
         panic!("Chapter B must open");
     };
@@ -109,7 +109,7 @@ async fn set_current_chapter_classifies_its_outcomes_and_keeps_each_project_sequ
         .expect("Applied Set Current Chapter must write a Forward Author Action");
     assert_eq!(authority.author_action_sequence, 4);
     assert_eq!(authority.manuscript_tree_revision, 4);
-    let GetManuscriptTree::Found(tree) = get_manuscript_tree(&store, &scope).await.unwrap() else {
+    let GetManuscriptTree::Found(tree) = store.get_manuscript_tree(&scope).await.unwrap() else {
         panic!("the Canonical Manuscript Tree remains");
     };
     assert_eq!(tree.tree_revision, 4);
@@ -139,10 +139,10 @@ async fn set_current_chapter_classifies_its_outcomes_and_keeps_each_project_sequ
         }]
     );
     let other_session = open_session(&store, &other.0, "f826").await;
-    let OpenChapter::Found(other_opened) =
-        open_chapter(&store, &other.0, &ChapterId::new(other.3.clone()))
-            .await
-            .unwrap()
+    let OpenChapter::Found(other_opened) = store
+        .open_chapter(&other.0, &ChapterId::new(other.3.clone()))
+        .await
+        .unwrap()
     else {
         panic!("the second User Chapter must open");
     };
@@ -190,7 +190,8 @@ async fn set_current_chapter_classifies_its_outcomes_and_keeps_each_project_sequ
         ]
     );
     assert_eq!(
-        open_project(&store, &scope)
+        store
+            .read_project(&scope)
             .await
             .unwrap()
             .expect("the Project remains in exact Scope")
@@ -210,10 +211,10 @@ async fn author_undo_does_not_take_a_switch_of_the_chapter_back() {
     let (scope, _volume_id, chapter_a, chapter_b) =
         seed_two_chapters(&store, USER_A, "f830", "f832", "f834", "f836").await;
     let editor_session_id = open_session(&store, &scope, "f838").await;
-    let OpenChapter::Found(opened_b) =
-        open_chapter(&store, &scope, &ChapterId::new(chapter_b.clone()))
-            .await
-            .unwrap()
+    let OpenChapter::Found(opened_b) = store
+        .open_chapter(&scope, &ChapterId::new(chapter_b.clone()))
+        .await
+        .unwrap()
     else {
         panic!("Chapter B must open");
     };
@@ -255,7 +256,8 @@ async fn author_undo_does_not_take_a_switch_of_the_chapter_back() {
         Some(authority.author_action_sequence - 1)
     );
     assert_eq!(
-        open_project(&store, &scope)
+        store
+            .read_project(&scope)
             .await
             .unwrap()
             .expect("the Project remains in exact Scope")

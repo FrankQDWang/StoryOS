@@ -5,7 +5,7 @@
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
-use storyos_application::{ConversationSelection, ProjectScope, list_memory_entries};
+use storyos_application::{ConversationSelection, ProjectScope};
 
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_load_skill::calls;
@@ -463,7 +463,7 @@ async fn the_time_of_the_last_change_skips_the_flag_version() {
     let new = ConversationSelection::New;
     let read = admitted(&store, &scope, &chapter_id, "804", message, new).await;
     complete(&store, &admin, &scope, &read).await;
-    let listed = list_memory_entries(&store, &scope).await.unwrap().unwrap();
+    let listed = store.read_memory_entries(&scope).await.unwrap().unwrap();
 
     assert_eq!(
         (

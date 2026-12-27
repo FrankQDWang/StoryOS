@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use storyos_application::{AgentRunReadSelection, AgentRunReadStore};
+use storyos_application::AgentRunReadSelection;
 use storyos_application::{
     ConversationSelection, CreateAgentRunApplied, CreateAgentRunError, CreateAgentRunInput,
     EditorSessionId, ProjectScope, RunPlace,

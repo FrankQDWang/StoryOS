@@ -6,7 +6,6 @@ use crate::shared_tests::chapter_list_context::admitted;
 use serde_json::Value;
 use storyos_application::{
     ConversationSelection, MemoryEntryFlagItem, MemoryEntrySourceItem, ProjectScope,
-    list_memory_entries,
 };
 
 /// The fake script line of one `write_memory` call.
@@ -33,7 +32,7 @@ pub(crate) async fn listed_flags(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
 ) -> Vec<Option<(String, MemoryEntrySourceItem)>> {
-    let entries = list_memory_entries(store, scope).await.unwrap().unwrap();
+    let entries = store.read_memory_entries(scope).await.unwrap().unwrap();
     let flag = |flag: MemoryEntryFlagItem| {
         assert!(flag.flagged_at.ends_with('Z'));
         (flag.reason, flag.source)

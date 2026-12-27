@@ -1,6 +1,4 @@
-use storyos_application::{
-    GetManuscriptTree, get_manuscript_tree as read_canonical_manuscript_tree,
-};
+use storyos_application::GetManuscriptTree;
 
 use super::*;
 
@@ -16,7 +14,8 @@ pub(super) async fn get_manuscript_tree(
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
     let reader = project_reader(&state).await?;
-    let tree = match read_canonical_manuscript_tree(&reader, &scope)
+    let tree = match reader
+        .get_manuscript_tree(&scope)
         .await
         .map_err(service_unavailable)?
     {

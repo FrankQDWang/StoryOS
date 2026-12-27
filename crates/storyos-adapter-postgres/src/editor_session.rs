@@ -1,8 +1,7 @@
 use sha2::{Digest, Sha256};
 use storyos_application::{
     CommandTransactionError, EditorSession, EditorSessionError, EditorSessionLookup,
-    EditorSessionSnapshot, EditorSessionStore, OpenEditorSession, ProjectCommandError,
-    ProjectScope,
+    EditorSessionSnapshot, OpenEditorSession, ProjectCommandError, ProjectScope,
 };
 
 use super::*;
@@ -15,11 +14,12 @@ use crate::project_command_transaction::TransactionKind;
 use crate::storage_activation_proof::require_release1_storage_activation_proof_on;
 use storyos_application::AuthorUndoFrontierPlace;
 
-impl EditorSessionStore for PostgresProjectReader {
-    async fn create_editor_session(
+impl PostgresProjectReader {
+    pub async fn create_editor_session(
         &self,
         request: &OpenEditorSession,
     ) -> Result<EditorSession, EditorSessionError> {
+        request.check_binding()?;
         let transaction = self
             .unstarted_transaction()
             .await
@@ -62,7 +62,7 @@ impl EditorSessionStore for PostgresProjectReader {
         }
     }
 
-    async fn read_editor_session(
+    pub async fn read_editor_session(
         &self,
         request: &EditorSessionLookup,
     ) -> Result<Option<EditorSession>, EditorSessionError> {

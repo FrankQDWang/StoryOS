@@ -259,7 +259,7 @@ async fn changed_at(
     admin: &Client,
     scope: &ProjectScope,
 ) -> [String; 2] {
-    let listed = storyos_application::list_memory_entries(store, scope).await;
+    let listed = store.read_memory_entries(scope).await;
     let listed = listed
         .unwrap()
         .unwrap()

@@ -4,7 +4,7 @@ use crate::shared_tests::command_sequence_support::{create_project_command, crea
 use crate::storage_activation::packaged_identity;
 use crate::storage_ledger::write_proof;
 use std::path::PathBuf;
-use storyos_application::{CreateProjectCommand, create_project};
+use storyos_application::CreateProjectCommand;
 use tokio_postgres::NoTls;
 
 use crate::statement_cache::Client;
@@ -201,17 +201,15 @@ async fn create_empty_project(store: &PostgresProjectReader, suffix: &str) -> St
         &format!("018f0000-0000-7001-8000-00000000{suffix}"),
         suffix,
     );
-    create_project(
-        store,
-        &CreateProjectCommand {
+    store
+        .create_project(&CreateProjectCommand {
             canonical_command_bytes: br#"{"title":"Lawful Empty"}"#.to_vec(),
             title: TITLE.to_owned(),
             first_chapter: None,
             ..create_project_command(binding.clone(), suffix)
-        },
-    )
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
     binding.prospective_project_id.as_ref().to_owned()
 }
 

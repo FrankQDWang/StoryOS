@@ -10,8 +10,8 @@ use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
 use storyos_adapter_fake_destination::FakeEmbeddings;
 use storyos_application::{
-    ApplyAuthorEditCommand, EditorSessionStore, PassageIndexStep, ProjectScope,
-    claim_next_passage_index_work, step_passage_index_work,
+    ApplyAuthorEditCommand, PassageIndexStep, ProjectScope, claim_next_passage_index_work,
+    step_passage_index_work,
 };
 use storyos_core::{
     AuthorEditPrimitive, AuthorEditUnit, EmbeddingRegistration, HOST_FAKE_EMBEDDING_REGISTRATION,

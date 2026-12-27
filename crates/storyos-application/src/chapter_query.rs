@@ -1,6 +1,4 @@
-use std::future::Future;
-
-use crate::{CanonicalSnapshot, Chapter, ChapterId, ProjectReadError, ProjectScope};
+use crate::{CanonicalSnapshot, Chapter, ChapterId, ProjectScope};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChapterQueryFacts {
@@ -16,31 +14,17 @@ pub enum OpenChapter {
     SnapshotExpired,
 }
 
-/// Reads one Chapter Canonical Query under an already authenticated exact Project Scope.
-///
-/// Implementations return the Chapter Head and its bound Canonical Query Snapshot,
-/// or a closed missing/expired outcome. They must not invent a Chapter from a
-/// current-Chapter pointer, a cache, or a foreign Scope join.
-pub trait ChapterQueryReader: Sync {
-    fn read_chapter_query(
-        &self,
-        scope: &ProjectScope,
-        chapter_id: &ChapterId,
-    ) -> impl Future<Output = Result<OpenChapter, ProjectReadError>> + Send;
-}
-
-pub async fn open_chapter(
-    reader: &impl ChapterQueryReader,
-    scope: &ProjectScope,
-    chapter_id: &ChapterId,
-) -> Result<OpenChapter, ProjectReadError> {
-    match reader.read_chapter_query(scope, chapter_id).await? {
-        OpenChapter::Found(facts)
-            if &facts.project_scope == scope && facts.chapter.chapter_id == *chapter_id =>
-        {
-            Ok(OpenChapter::Found(facts))
+impl OpenChapter {
+    /// The outcome for a read of `chapter_id` in `scope`: another Chapter is missing.
+    pub fn of(self, scope: &ProjectScope, chapter_id: &ChapterId) -> Self {
+        match self {
+            Self::Found(facts)
+                if &facts.project_scope == scope && facts.chapter.chapter_id == *chapter_id =>
+            {
+                Self::Found(facts)
+            }
+            Self::SnapshotExpired => Self::SnapshotExpired,
+            Self::Found(_) | Self::Missing => Self::Missing,
         }
-        OpenChapter::SnapshotExpired => Ok(OpenChapter::SnapshotExpired),
-        OpenChapter::Found(_) | OpenChapter::Missing => Ok(OpenChapter::Missing),
     }
 }

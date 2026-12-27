@@ -1,11 +1,21 @@
-use storyos_application::{
-    OpenProposalListItem, OpenProposalListReader, ProjectReadError, ProjectScope,
-};
-use storyos_contracts::OpenProposalSource;
+use storyos_application::{OpenProposalList, OpenProposalListItem, ProjectReadError, ProjectScope};
+use storyos_contracts::{OPEN_PROPOSAL_LIST_MAX_ENTRIES, OpenProposalSource};
 
 use super::{PostgresProjectReader, read_error, set_scope};
 
-impl OpenProposalListReader for PostgresProjectReader {
+impl PostgresProjectReader {
+    /// Lists the open Proposals of one Chapter in Proposal identity order, or gives `None` when the
+    /// Chapter is not visible in the Project Scope.
+    pub async fn list_open_proposals(
+        &self,
+        scope: &ProjectScope,
+        chapter_id: &str,
+    ) -> Result<Option<OpenProposalList>, ProjectReadError> {
+        let limit = OPEN_PROPOSAL_LIST_MAX_ENTRIES + 1;
+        let items = self.read_open_proposals(scope, chapter_id, limit).await?;
+        Ok(items.map(OpenProposalList::of))
+    }
+
     async fn read_open_proposals(
         &self,
         scope: &ProjectScope,

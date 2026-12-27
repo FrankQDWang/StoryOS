@@ -1,7 +1,6 @@
 use storyos_application::{
     EditorClientBinding, EditorSessionId, OpenEditorSession, ProjectId, ProjectScope, UserId,
     VerifiedExportArchive, claim_next_archive_export, complete_archive_export,
-    create_editor_session, get_verified_export_archive,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{PROJECT_EXPORT_TABLES, project_export_table_path};
@@ -78,9 +77,8 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
     );
     let editor_session_id = "018f0000-0000-7001-8000-000000000982";
     let snapshot_id = "018f0000-0000-7001-8000-000000000983";
-    create_editor_session(
-        &store,
-        &OpenEditorSession {
+    store
+        .create_editor_session(&OpenEditorSession {
             project_scope: scope.clone(),
             editor_session_id: EditorSessionId::new(editor_session_id),
             snapshot_id: snapshot_id.to_owned(),
@@ -91,10 +89,9 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
                 security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
             },
             command_binding: session_binding,
-        },
-    )
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
     let mut command = author_command(
         &scope,
         editor_session_id,
@@ -135,10 +132,10 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
         .unwrap()
         .expect("the admitted archive must be claimable");
     complete_archive_export(&store, &claimed).await.unwrap();
-    let VerifiedExportArchive::Ready(zip_bytes) =
-        get_verified_export_archive(&store, &scope, &input.export_id)
-            .await
-            .unwrap()
+    let VerifiedExportArchive::Ready(zip_bytes) = store
+        .read_verified_export_archive(&scope, &input.export_id)
+        .await
+        .unwrap()
     else {
         panic!("Project Export must return verified ZIP bytes");
     };

@@ -3,8 +3,7 @@
 
 use storyos_application::{
     CanonicalManuscriptTree, ChapterId, ChapterNode, GetManuscriptTree, ProjectScope,
-    UpdateChapterInput, UpdateChapterSettlement, UserId, VolumeId, VolumeNode, get_manuscript_tree,
-    open_project,
+    UpdateChapterInput, UpdateChapterSettlement, UserId, VolumeId, VolumeNode,
 };
 use storyos_core::{TransitionOutcome, UpdateChapterApplied};
 
@@ -266,7 +265,7 @@ async fn measure_applied_reorder(
         (rank_writes, rank_rows, object_updates + project_updates),
         (1, case.chapter_count as i64, 4)
     );
-    let GetManuscriptTree::Found(tree) = get_manuscript_tree(store, &scope).await.unwrap() else {
+    let GetManuscriptTree::Found(tree) = store.get_manuscript_tree(&scope).await.unwrap() else {
         panic!("the Project still has a Canonical Query");
     };
     assert_applied_reorder_tree(
@@ -374,7 +373,8 @@ async fn applied_chapter_reorder_keeps_other_volume_scope_and_removed_sibling_st
         /*first_tree_revision*/ 2,
     )
     .await;
-    let current_before = open_project(&store, &scope)
+    let current_before = store
+        .read_project(&scope)
         .await
         .unwrap()
         .expect("the Project remains in exact Scope")
@@ -399,7 +399,7 @@ async fn applied_chapter_reorder_keeps_other_volume_scope_and_removed_sibling_st
             tree_revision: 10,
         }
     );
-    let GetManuscriptTree::Found(tree) = get_manuscript_tree(&store, &scope).await.unwrap() else {
+    let GetManuscriptTree::Found(tree) = store.get_manuscript_tree(&scope).await.unwrap() else {
         panic!("the Project still has a Canonical Query");
     };
     assert_eq!(
@@ -430,7 +430,8 @@ async fn applied_chapter_reorder_keeps_other_volume_scope_and_removed_sibling_st
         ]
     );
     assert_eq!(
-        open_project(&store, &scope)
+        store
+            .read_project(&scope)
             .await
             .unwrap()
             .expect("the Project remains in exact Scope")
@@ -439,7 +440,7 @@ async fn applied_chapter_reorder_keeps_other_volume_scope_and_removed_sibling_st
         current_before
     );
     let GetManuscriptTree::Found(other_tree) =
-        get_manuscript_tree(&store, &other_scope).await.unwrap()
+        store.get_manuscript_tree(&other_scope).await.unwrap()
     else {
         panic!("the other Project still has a Canonical Query");
     };
@@ -453,12 +454,13 @@ async fn applied_chapter_reorder_keeps_other_volume_scope_and_removed_sibling_st
         }]
     );
     assert_eq!(
-        get_manuscript_tree(
-            &store,
-            &ProjectScope::new(UserId::new(USER_B), scope.project_id.clone()),
-        )
-        .await
-        .unwrap(),
+        store
+            .get_manuscript_tree(&ProjectScope::new(
+                UserId::new(USER_B),
+                scope.project_id.clone()
+            ))
+            .await
+            .unwrap(),
         GetManuscriptTree::Missing
     );
     assert_eq!(

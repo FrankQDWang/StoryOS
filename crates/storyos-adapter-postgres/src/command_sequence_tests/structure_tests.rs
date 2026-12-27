@@ -4,7 +4,7 @@ use storyos_application::{
 };
 use storyos_application::{
     CreateChapterInput, GetManuscriptTree, ProjectCommandError, ProjectScope, UpdateChapterInput,
-    UpdateVolumeInput, get_manuscript_tree,
+    UpdateVolumeInput,
 };
 use storyos_core::CreateChapterPlacement;
 
@@ -331,7 +331,7 @@ async fn kept_state<E>(
         .await
         .unwrap();
     KeptState {
-        tree: get_manuscript_tree(store, scope).await.unwrap(),
+        tree: store.get_manuscript_tree(scope).await.unwrap(),
         rows: std::array::from_fn(|idx| row.get(idx)),
         durable: durable_project_rows(admin, scope).await,
     }

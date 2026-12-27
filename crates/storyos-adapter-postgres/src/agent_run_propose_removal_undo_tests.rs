@@ -2,7 +2,7 @@
 //! Derived Proposal that the Undo places.
 
 use serde_json::{Value, json};
-use storyos_application::{ProjectScope, ProposalReader};
+use storyos_application::ProjectScope;
 use storyos_core::{
     PROSE_CHANGE_TEXT,
     ProposalOperationKind::{Removal, Replacement},
@@ -734,7 +734,8 @@ async fn explanations(
     fixture: &crate::shared_tests::agent_run_propose_edit_revise::Fixture,
     proposal_id: &str,
 ) -> Vec<String> {
-    let record = storyos_application::open_proposal(store, &fixture.scope, proposal_id)
+    let record = store
+        .open_proposal(&fixture.scope, proposal_id)
         .await
         .unwrap()
         .unwrap();

@@ -3,7 +3,7 @@
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
-use storyos_application::{AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore};
+use storyos_application::{AgentRunDecisionInspect, AgentRunReadSelection};
 use storyos_core::DeploymentDestination;
 
 use crate::shared_tests::agent_run_propose_edit::{complete, opened, propose_edit_calls};

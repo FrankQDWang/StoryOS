@@ -1,6 +1,4 @@
-use std::future::Future;
-
-use crate::{CanonicalSnapshot, ChapterId, ProjectReadError, ProjectScope};
+use crate::{CanonicalSnapshot, ChapterId, ProjectScope};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VolumeId(String);
@@ -84,34 +82,24 @@ pub enum GetManuscriptTree {
     SnapshotExpired,
 }
 
-/// Reads canonical manuscript tree facts under one already authenticated exact Project Scope.
-pub trait ManuscriptTreeReader: Sync {
-    fn read_canonical_tree_facts(
-        &self,
-        scope: &ProjectScope,
-    ) -> impl Future<Output = Result<CanonicalTreeRead, ProjectReadError>> + Send;
-}
-
-pub async fn get_manuscript_tree(
-    reader: &impl ManuscriptTreeReader,
-    scope: &ProjectScope,
-) -> Result<GetManuscriptTree, ProjectReadError> {
-    match reader.read_canonical_tree_facts(scope).await? {
-        CanonicalTreeRead::Missing => Ok(GetManuscriptTree::Missing),
-        CanonicalTreeRead::SnapshotExpired => Ok(GetManuscriptTree::SnapshotExpired),
-        CanonicalTreeRead::Found(facts)
-            if &facts.project_scope == scope
-                && facts.volumes.iter().all(|volume| {
-                    &volume.project_scope == scope
-                        && volume
-                            .chapters
-                            .iter()
-                            .all(|chapter| &chapter.project_scope == scope)
-                }) =>
-        {
-            let facts = *facts;
-            Ok(GetManuscriptTree::Found(Box::new(
-                CanonicalManuscriptTree {
+impl GetManuscriptTree {
+    /// The tree of a read in `scope`: a fact of another Project makes it missing.
+    pub fn of(read: CanonicalTreeRead, scope: &ProjectScope) -> Self {
+        match read {
+            CanonicalTreeRead::Missing => Self::Missing,
+            CanonicalTreeRead::SnapshotExpired => Self::SnapshotExpired,
+            CanonicalTreeRead::Found(facts)
+                if &facts.project_scope == scope
+                    && facts.volumes.iter().all(|volume| {
+                        &volume.project_scope == scope
+                            && volume
+                                .chapters
+                                .iter()
+                                .all(|chapter| &chapter.project_scope == scope)
+                    }) =>
+            {
+                let facts = *facts;
+                Self::Found(Box::new(CanonicalManuscriptTree {
                     project_scope: scope.clone(),
                     snapshot: facts.snapshot,
                     tree_revision: facts.tree_revision,
@@ -134,9 +122,9 @@ pub async fn get_manuscript_tree(
                                 .collect(),
                         })
                         .collect(),
-                },
-            )))
+                }))
+            }
+            CanonicalTreeRead::Found(_) => Self::Missing,
         }
-        CanonicalTreeRead::Found(_) => Ok(GetManuscriptTree::Missing),
     }
 }

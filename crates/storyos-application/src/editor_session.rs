@@ -1,5 +1,3 @@
-use std::future::Future;
-
 use crate::{ProjectCommandBinding, ProjectScope};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -101,38 +99,18 @@ impl std::error::Error for EditorSessionError {
     }
 }
 
-/// Owns exact-Scope Editor Session creation and lookup.
-pub trait EditorSessionStore: Sync {
-    fn create_editor_session(
-        &self,
-        request: &OpenEditorSession,
-    ) -> impl Future<Output = Result<EditorSession, EditorSessionError>> + Send;
-
-    fn read_editor_session(
-        &self,
-        request: &EditorSessionLookup,
-    ) -> impl Future<Output = Result<Option<EditorSession>, EditorSessionError>> + Send;
-}
-
-pub async fn create_editor_session(
-    store: &impl EditorSessionStore,
-    request: &OpenEditorSession,
-) -> Result<EditorSession, EditorSessionError> {
-    let binding = &request.command_binding;
-    if binding.project_scope != request.project_scope
-        || binding.client_session_binding_digest != request.client_binding.binding_ref
-        || binding.client_session_generation != request.client_binding.session_generation
-        || binding.client_contract_revision != request.client_binding.client_contract_revision
-        || binding.security_policy_revision != request.client_binding.security_policy_revision
-    {
-        return Err(EditorSessionError::BindingConflict);
+impl OpenEditorSession {
+    /// Refuses a request that its command binding does not describe.
+    pub fn check_binding(&self) -> Result<(), EditorSessionError> {
+        let binding = &self.command_binding;
+        if binding.project_scope != self.project_scope
+            || binding.client_session_binding_digest != self.client_binding.binding_ref
+            || binding.client_session_generation != self.client_binding.session_generation
+            || binding.client_contract_revision != self.client_binding.client_contract_revision
+            || binding.security_policy_revision != self.client_binding.security_policy_revision
+        {
+            return Err(EditorSessionError::BindingConflict);
+        }
+        Ok(())
     }
-    store.create_editor_session(request).await
-}
-
-pub async fn get_editor_session(
-    store: &impl EditorSessionStore,
-    request: &EditorSessionLookup,
-) -> Result<Option<EditorSession>, EditorSessionError> {
-    store.read_editor_session(request).await
 }

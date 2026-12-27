@@ -6,9 +6,9 @@ use std::sync::Mutex;
 use crate::statement_cache::Client;
 use storyos_adapter_fake_destination::{FakeDestination, UPDATE_PLAN_SCRIPT, UPDATE_PLAN_STEPS};
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, DestinationRequest, ModelProviderAdapter,
-    ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest,
-    ProjectScope, complete_agent_run,
+    AgentRunReadSelection, DestinationRequest, ModelProviderAdapter, ModelStreamSink,
+    NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
+    complete_agent_run,
 };
 use storyos_core::{AgentRunStatus, PlanStep, PlanStepStatus};
 

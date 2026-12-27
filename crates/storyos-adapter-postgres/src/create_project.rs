@@ -1,6 +1,6 @@
 use storyos_application::{
     AuthorCommandAdmissionIds, CommandTransactionError, CreateProjectCommand, CreateProjectError,
-    CreateProjectSettlement, CreateProjectStore,
+    CreateProjectSettlement,
 };
 use storyos_core::CreateProjectResult;
 use tokio_postgres::types::ToSql;
@@ -13,11 +13,12 @@ use crate::created_project_opening::{
 };
 use crate::storage_activation_proof::require_release1_storage_activation_proof_on;
 
-impl CreateProjectStore for PostgresProjectReader {
-    async fn create_project(
+impl PostgresProjectReader {
+    pub async fn create_project(
         &self,
         command: &CreateProjectCommand,
     ) -> Result<CreateProjectSettlement, CreateProjectError> {
+        command.check_binding()?;
         let client = self
             .connect_for_command()
             .await

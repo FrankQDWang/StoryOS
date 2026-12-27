@@ -14,7 +14,8 @@ pub(super) async fn list_skills(
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
     let reader = project_reader(&state).await?;
-    if open_project(&reader, &scope)
+    if reader
+        .read_project(&scope)
         .await
         .map_err(service_unavailable)?
         .is_none()

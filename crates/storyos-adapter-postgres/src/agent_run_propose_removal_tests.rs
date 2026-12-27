@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use storyos_application::{
     AcceptProposalInput, AcceptProposalSettlement, AuthorEditSettlementEffect, ProjectScope,
-    ProposalReader, RejectProposalOperationsInput, RejectionNote,
+    RejectProposalOperationsInput, RejectionNote,
 };
 use storyos_core::{
     AuthorEditConflict, AuthorEditPrimitive, DeploymentDestination, PROSE_CHANGE_TEXT,
@@ -372,8 +372,7 @@ async fn a_growth_adds_removal_operations_and_their_acceptance_removes_the_block
     let revised = operations[2].2.clone();
     // The Run read gives each location of the growth, a removal also, its current state.
     let selection = storyos_application::AgentRunReadSelection::Current;
-    let record =
-        storyos_application::inspect_agent_run(&store, &fixture.scope, &run_id, &selection);
+    let record = store.read_agent_run(&fixture.scope, &run_id, &selection);
     let current: Vec<bool> = (record.await.unwrap().unwrap().results.unwrap().into_iter())
         .flat_map(|result| match result {
             storyos_contracts::AgentRunResultInspect::Proposal { locations, .. } => locations,
@@ -479,8 +478,7 @@ async fn the_run_read_gives_each_location_of_a_growth_its_current_state() {
             .map(|operation| operation.0)
             .collect();
         let selection = storyos_application::AgentRunReadSelection::Current;
-        let record =
-            storyos_application::inspect_agent_run(&store, &fixture.scope, &run_id, &selection);
+        let record = store.read_agent_run(&fixture.scope, &run_id, &selection);
         let current: Vec<_> = (record.await.unwrap().unwrap().results.unwrap().into_iter())
             .flat_map(|result| match result {
                 storyos_contracts::AgentRunResultInspect::Proposal { locations, .. } => locations,
@@ -663,10 +661,7 @@ async fn the_acceptance_of_the_removal_of_the_only_block_keeps_it_with_empty_tex
             &store, &scope, session,
         )
         .await;
-        let session =
-            storyos_application::EditorSessionStore::create_editor_session(&store, &request)
-                .await
-                .unwrap();
+        let session = store.create_editor_session(&request).await.unwrap();
         let input = AcceptProposalInput {
             editor_session_id: request.editor_session_id.clone(),
             proposal_id: row.get(/*idx*/ 0),

@@ -12,8 +12,8 @@ use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_application::{
-    AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, ApplyAuthorEditCommand,
-    CreateChapterInput, EditorSessionStore, ProjectScope,
+    AgentRunDecisionInspect, AgentRunReadSelection, ApplyAuthorEditCommand, CreateChapterInput,
+    ProjectScope,
 };
 use storyos_core::{
     AuthorEditPrimitive, AuthorEditUnit, CreateChapterPlacement, SelectionSnapshot,

@@ -2,7 +2,7 @@
 
 use storyos_application::{
     ChapterId, CreateChapterInput, GetManuscriptTree, OpenChapter, ProjectCommandError,
-    UndoApplied, UndoRecords, UpdateChapterInput, get_manuscript_tree, open_chapter,
+    UndoApplied, UndoRecords, UpdateChapterInput,
 };
 use storyos_core::{CreateChapterPlacement, TransitionOutcome};
 
@@ -43,7 +43,7 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
         /*expected_tree_revision*/ 5,
     )
     .await;
-    let GetManuscriptTree::Found(original) = get_manuscript_tree(&store, &scope).await.unwrap()
+    let GetManuscriptTree::Found(original) = store.get_manuscript_tree(&scope).await.unwrap()
     else {
         panic!("the original tree must exist");
     };
@@ -58,7 +58,7 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
     let mut prior_trees = vec![original];
     let mut forward_sequences = vec![applied(&deleted).1.author_action_sequence];
     for (index, order, title) in [(0, 1, "First move"), (1, 3, "Second move")] {
-        let GetManuscriptTree::Found(prior) = get_manuscript_tree(&store, &scope).await.unwrap()
+        let GetManuscriptTree::Found(prior) = store.get_manuscript_tree(&scope).await.unwrap()
         else {
             panic!("the live tree must exist");
         };
@@ -74,7 +74,8 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
         forward_sequences.push(applied(&updated).1.author_action_sequence);
     }
     let editor_session_id = open_session(&store, &scope, "7069").await;
-    let OpenChapter::Found(opened) = open_chapter(&store, &scope, &ChapterId::new(chapter_id))
+    let OpenChapter::Found(opened) = store
+        .open_chapter(&scope, &ChapterId::new(chapter_id))
         .await
         .unwrap()
     else {
@@ -107,7 +108,7 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
         else {
             panic!("Undo must compensate the structural action");
         };
-        let GetManuscriptTree::Found(restored) = get_manuscript_tree(&store, &scope).await.unwrap()
+        let GetManuscriptTree::Found(restored) = store.get_manuscript_tree(&scope).await.unwrap()
         else {
             panic!("the compensated tree must exist");
         };

@@ -6,9 +6,7 @@
 //! stay. After the later migrations, its Proposal reads back, each Operation as a replacement.
 
 use serde_json::{Map, Value};
-use storyos_application::{
-    ProjectId, ProjectScope, ProposalReader, SnapshotLookup, SnapshotStore, UserId,
-};
+use storyos_application::{ProjectId, ProjectScope, SnapshotLookup, UserId};
 
 use crate::recovery_visibility_proof_tests::open_isolated_proof;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;

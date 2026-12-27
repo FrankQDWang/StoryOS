@@ -1,6 +1,5 @@
 //! The base of the Proposal Revision that the Undo of a Rejection appends (ADR 0157).
 
-use storyos_application::ProposalReader;
 use storyos_core::{AuthorEditPrimitive, AuthorEditUnit, SelectionSnapshot};
 
 use super::proposal_acceptance_undo_chain::{accept, chapter_head, undo_source};

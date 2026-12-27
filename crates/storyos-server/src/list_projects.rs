@@ -1,5 +1,3 @@
-use storyos_application::list_owned_projects;
-
 use super::*;
 
 pub(super) async fn list_projects(
@@ -17,7 +15,8 @@ pub(super) async fn list_projects(
         .ok_or_else(authentication_required)?;
     validate_session_binding(&state, session_handle, &session, &headers, &request_origin)?;
     let reader = project_reader(&state).await?;
-    let projects = list_owned_projects(&reader, &session.owner_user_id)
+    let projects = reader
+        .list_owned_projects(&session.owner_user_id)
         .await
         .map_err(service_unavailable)?;
     Ok(Json(contracts::ListProjectsResponse {

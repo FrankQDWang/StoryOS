@@ -93,18 +93,16 @@ pub(super) async fn create_editor_session(
         ),
         idempotency_key: idempotency_key.to_owned(),
     };
-    let session = storyos_application::create_editor_session(
-        project_store(&state)?,
-        &OpenEditorSession {
+    let session = project_store(&state)?
+        .create_editor_session(&OpenEditorSession {
             project_scope: scope.clone(),
             editor_session_id: EditorSessionId::new(Uuid::now_v7().to_string()),
             snapshot_id: Uuid::now_v7().to_string(),
             client_binding,
             command_binding,
-        },
-    )
-    .await
-    .map_err(editor_session_error)?;
+        })
+        .await
+        .map_err(editor_session_error)?;
     Ok(Json(create_response(&scope, body.correlation_id, session)))
 }
 
@@ -122,17 +120,15 @@ pub(super) async fn get_editor_session(
     valid_uuid(&editor_session_id)?;
     let client_binding = client_binding(&state, &headers)?;
     let store = project_reader(&state).await?;
-    let session = storyos_application::get_editor_session(
-        &store,
-        &EditorSessionLookup {
+    let session = store
+        .read_editor_session(&EditorSessionLookup {
             project_scope: scope.clone(),
             editor_session_id: EditorSessionId::new(editor_session_id),
             client_binding,
-        },
-    )
-    .await
-    .map_err(editor_session_error)?
-    .ok_or_else(resource_unavailable)?;
+        })
+        .await
+        .map_err(editor_session_error)?
+        .ok_or_else(resource_unavailable)?;
     let response = create_response(&scope, Uuid::now_v7().to_string(), session);
     Ok(Json(contracts::GetEditorSessionResponse {
         schema_id: "storyos.query.editor-session.response.v2".to_owned(),

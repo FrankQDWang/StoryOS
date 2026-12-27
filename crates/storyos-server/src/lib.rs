@@ -13,7 +13,7 @@ use secrecy::{ExposeSecret, SecretString};
 use storyos_adapter_postgres::{PostgresProjectReader, StorageActivationProofError};
 use storyos_application::{
     DiagnosticField as _, OpenedProject, ProjectId, ProjectScope as ApplicationScope, SqlState,
-    UserId, first_line_to_wire, open_project,
+    UserId, first_line_to_wire,
 };
 use storyos_contracts as contracts;
 use uuid::Uuid;
@@ -620,7 +620,8 @@ async fn get_project(
         project,
         revision,
         paragraph_first_line,
-    }) = open_project(&reader, &scope)
+    }) = reader
+        .read_project(&scope)
         .await
         .map_err(service_unavailable)?
     else {

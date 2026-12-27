@@ -2,7 +2,7 @@ use std::convert::Infallible;
 
 use storyos_application::{
     ActivityApplied, ProjectAssistanceRecord, ProjectCommandError, ProjectCommandSettlement,
-    ProjectScope, UpdateProjectAssistanceInput, UpdateProjectInput, open_project_assistance,
+    ProjectScope, UpdateProjectAssistanceInput, UpdateProjectInput,
 };
 use storyos_core::{
     AssistanceAvailability, HOST_FAKE_TOOL_LOOP_REGISTRATION, ProjectListing, ReasonCode,
@@ -177,7 +177,7 @@ async fn update_project_assistance_initializes_and_toggles_only_its_own_binding(
     let (store, admin) = stores().await;
     let scope = seed_project(&store, "9820").await;
     let other_scope = seed_project(&store, "9830").await;
-    assert_eq!(open_project_assistance(&store, &scope).await.unwrap(), None);
+    assert_eq!(store.read_project_assistance(&scope).await.unwrap(), None);
     let settled = settle_each(
         &store,
         &scope,
@@ -254,11 +254,11 @@ async fn update_project_assistance_initializes_and_toggles_only_its_own_binding(
         ]
     );
     assert_eq!(
-        open_project_assistance(&store, &scope).await.unwrap(),
+        store.read_project_assistance(&scope).await.unwrap(),
         Some(toggled)
     );
     assert_eq!(
-        open_project_assistance(&store, &other_scope).await.unwrap(),
+        store.read_project_assistance(&other_scope).await.unwrap(),
         None
     );
     let counts = admin

@@ -1,11 +1,11 @@
 //! The shared test support from `create_structure_tests.rs`.
 
-use storyos_application::{Chapter, ProjectReadError, ProjectReader};
+use storyos_application::{Chapter, ProjectReadError};
 use storyos_application::{ChapterId, ProjectScope};
 
 /// The Chapter `chapter_id` when it is the current Chapter of the Project of `scope`.
 pub(crate) async fn current_chapter(
-    reader: &impl ProjectReader,
+    reader: &crate::PostgresProjectReader,
     scope: &ProjectScope,
     chapter_id: &ChapterId,
 ) -> Result<Option<Chapter>, ProjectReadError> {

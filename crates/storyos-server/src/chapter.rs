@@ -1,4 +1,4 @@
-use storyos_application::{ChapterId, OpenChapter, open_chapter};
+use storyos_application::{ChapterId, OpenChapter};
 
 use super::*;
 
@@ -16,7 +16,8 @@ pub(super) async fn get_chapter(
     valid_uuid(&chapter_id)?;
     let chapter_id = ChapterId::new(chapter_id);
     let reader = project_reader(&state).await?;
-    match open_chapter(&reader, &scope, &chapter_id)
+    match reader
+        .open_chapter(&scope, &chapter_id)
         .await
         .map_err(service_unavailable)?
     {

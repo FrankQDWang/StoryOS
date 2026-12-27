@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use storyos_application::{
-    AcceptProposalInput, CreateAgentRunApplied, EditorSessionId, ProjectReader, ProjectScope,
+    AcceptProposalInput, CreateAgentRunApplied, EditorSessionId, ProjectScope,
     UndoLatestAuthorActionSettlement, UndoRecords,
 };
 use storyos_core::{CreateAgentRunRefusal, TransitionOutcome};

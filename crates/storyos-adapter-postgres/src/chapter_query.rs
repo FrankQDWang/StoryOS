@@ -1,12 +1,21 @@
 use storyos_application::{
-    Chapter, ChapterId, ChapterQueryFacts, ChapterQueryReader, OpenChapter, ProjectReadError,
-    ProjectScope, RevisionId,
+    Chapter, ChapterId, ChapterQueryFacts, OpenChapter, ProjectReadError, ProjectScope, RevisionId,
 };
 
 use super::{PostgresProjectReader, read_error, set_scope};
 use crate::snapshot::CanonicalSnapshotQuery;
 
-impl ChapterQueryReader for PostgresProjectReader {
+impl PostgresProjectReader {
+    /// Reads one Chapter and its Canonical Query Snapshot.
+    pub async fn open_chapter(
+        &self,
+        scope: &ProjectScope,
+        chapter_id: &ChapterId,
+    ) -> Result<OpenChapter, ProjectReadError> {
+        let read = self.read_chapter_query(scope, chapter_id).await?;
+        Ok(read.of(scope, chapter_id))
+    }
+
     async fn read_chapter_query(
         &self,
         scope: &ProjectScope,

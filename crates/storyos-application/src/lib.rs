@@ -25,8 +25,6 @@
 
 pub use storyos_core::{FirstLine, ManuscriptBlock, ManuscriptBlockKind};
 
-use std::future::Future;
-
 mod acceptance_refusal;
 pub use acceptance_refusal::{
     AcceptanceRefusal, AcceptanceRefusalBoundary, AcceptanceRefusalReason,
@@ -84,7 +82,6 @@ mod project_settings;
 mod readable_export;
 mod readable_export_work;
 mod reject_proposal_operations;
-mod research_source;
 mod run_timeline;
 mod set_current_chapter;
 mod snapshot;
@@ -112,23 +109,22 @@ pub use agent_run_work::{
     AgentRunClaim, AgentRunWorkStore, BackgroundWork, ClaimedAgentRun, CompleteAgentRun,
     CompleteAgentRunError, claim_next_agent_run,
 };
-pub use chapter_query::{ChapterQueryFacts, ChapterQueryReader, OpenChapter, open_chapter};
+pub use chapter_query::{ChapterQueryFacts, OpenChapter};
 pub use create_agent_run::{
     ActiveCompactionInspect, ActiveCompactionInstallState, ActiveCompactionKnownInput,
     ActiveCompactionMappingKind, AgentRunContext, AgentRunContinuationAdmission,
     AgentRunDecisionInspect, AgentRunEvidence, AgentRunInputMapping, AgentRunModelInspect,
-    AgentRunReadSelection, AgentRunReadStore, AgentRunRecord, AgentRunSteeringInspect,
-    AgentRunStreamItem, AttemptCache, CapturedMemorySettings, ConversationSelection,
-    CreateAgentRunApplied, CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput,
-    CreateAgentRunSettlement, EvidenceAvailability, OriginalResultRetrievalDisposition,
-    OriginalResultRetrievalInspect, ReferenceRecoveryDisposition, ReferenceRecoveryInspect,
-    RunPlace, SubrunEntry, SubrunRecord, UnknownCreateSuccessorDisposition,
-    UnknownCreateSuccessorInspect, WorkingTargetAvailability, inspect_agent_run, inspect_subrun,
+    AgentRunReadSelection, AgentRunRecord, AgentRunSteeringInspect, AgentRunStreamItem,
+    AttemptCache, CapturedMemorySettings, ConversationSelection, CreateAgentRunApplied,
+    CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput, CreateAgentRunSettlement,
+    EvidenceAvailability, OriginalResultRetrievalDisposition, OriginalResultRetrievalInspect,
+    ReferenceRecoveryDisposition, ReferenceRecoveryInspect, RunPlace, SubrunEntry, SubrunRecord,
+    UnknownCreateSuccessorDisposition, UnknownCreateSuccessorInspect, WorkingTargetAvailability,
     wire_agent_run_status,
 };
 pub use create_project::{
     CreateProjectBinding, CreateProjectCommand, CreateProjectError, CreateProjectSettlement,
-    CreateProjectStore, FirstChapterTitles, create_project,
+    FirstChapterTitles,
 };
 pub use delete_memory_entry::{
     DeleteMemoryEntryError, DeleteMemoryEntryInput, DeleteMemoryEntrySettlement, MemoryEntryDeleted,
@@ -139,10 +135,8 @@ pub use embedding_gateway::{
     PreparedEmbeddingRequest, dispatch_embedding,
 };
 pub use export_work::{ClaimedExportWork, ExportWorkStore, claim_next_export_work};
-pub use get_proposal::{
-    BlockProposalRecord, ProposalOperationRecord, ProposalReader, open_proposal,
-};
-pub use list_projects::{ProjectLibrary, ProjectListItem, list_owned_projects};
+pub use get_proposal::{BlockProposalRecord, ProposalOperationRecord};
+pub use list_projects::ProjectListItem;
 pub use manuscript_search::{
     MANUSCRIPT_SEARCH_LIMIT_PROFILE_REVISION, ManuscriptSearchBlockFact,
     ManuscriptSearchChapterFact, ManuscriptSearchCompleteness, ManuscriptSearchFactExtent,
@@ -163,14 +157,13 @@ pub use manuscript_structure::{
 };
 pub use manuscript_tree::{
     CanonicalManuscriptTree, CanonicalTreeFacts, CanonicalTreeRead, ChapterFact, ChapterNode,
-    GetManuscriptTree, ManuscriptTreeReader, VolumeFact, VolumeId, VolumeNode, get_manuscript_tree,
+    GetManuscriptTree, VolumeFact, VolumeId, VolumeNode,
 };
 pub use memory_capture::{MemoryCaptureSource, MemoryCaptureStartRefusal, StartedMemoryCapture};
 pub use memory_consolidation::{StartedIntentPass, StartedMemoryConsolidation};
 pub use memory_entries::{
     MemoryEntryFlagItem, MemoryEntryIntentItem, MemoryEntryListItem, MemoryEntryListOrigin,
-    MemoryEntryReader, MemoryEntrySourceItem, MemoryIntentChapterItem, list_memory_entries,
-    memory_entry_type_inspect,
+    MemoryEntrySourceItem, MemoryIntentChapterItem, memory_entry_type_inspect,
 };
 pub use memory_work_schedule::{
     ClaimedMemoryWork, MemoryWorkOutcome, MemoryWorkScheduleStore, MemoryWorkSource,
@@ -191,9 +184,7 @@ pub use model_gateway_ports::{
     WirePayloadProjection,
 };
 pub use model_rejection::RejectionCondition;
-pub use open_proposal_list::{
-    OpenProposalList, OpenProposalListItem, OpenProposalListReader, list_open_proposals,
-};
+pub use open_proposal_list::{OpenProposalList, OpenProposalListItem};
 pub use passage_index::{
     ChapterPassageSource, PassageIndexFacts, PassageVectorKey, PassageVectorRow, PassageVectorStore,
 };
@@ -219,10 +210,9 @@ pub use project_conversations::{
 };
 pub use project_export::{
     ArchiveExportOperation, ArchiveExportRefusal, ExportOperationPage, ExportOperationProgress,
-    ExportOperationReader, ExportProjectArchiveAdmission, ExportProjectArchiveError,
-    ExportProjectArchiveInput, GetExportOperation, PROJECT_ARCHIVE_ZIP_MEDIA_TYPE,
-    PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE, VerifiedExportArchive,
-    get_export_operation, get_verified_export_archive,
+    ExportProjectArchiveAdmission, ExportProjectArchiveError, ExportProjectArchiveInput,
+    GetExportOperation, PROJECT_ARCHIVE_ZIP_MEDIA_TYPE, PROJECT_EXPORT_ARCHIVE_PATH_PROFILE,
+    PROJECT_EXPORT_ARCHIVE_PROFILE, VerifiedExportArchive,
 };
 pub use project_export_work::{
     ArchiveExportWorkStore, ClaimedArchiveExport, CompleteArchiveExport,
@@ -235,10 +225,9 @@ pub use project_settings::{
 pub use readable_export::{
     ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptError,
     ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
-    HumanReadableManuscriptExportPage, HumanReadableManuscriptExportProgress,
-    HumanReadableManuscriptExportReader, ReadableExportExtent, ReadableExportOperation,
-    ReadableExportSelectionChanged, get_human_readable_manuscript_export,
-    readable_volumes_from_canonical_facts, tree_of_readable_export_extent,
+    HumanReadableManuscriptExportPage, HumanReadableManuscriptExportProgress, ReadableExportExtent,
+    ReadableExportOperation, ReadableExportSelectionChanged, readable_volumes_from_canonical_facts,
+    tree_of_readable_export_extent,
 };
 pub use readable_export_work::{
     ClaimedReadableExport, CompleteReadableExport, CompleteReadableExportError,
@@ -248,7 +237,6 @@ pub use reject_proposal_operations::{
     ProposalOperationsRejected, RejectProposalOperationsInput, RejectProposalOperationsSettlement,
     RejectionNote,
 };
-pub use research_source::ResearchArtifactReadStore;
 pub use run_timeline::{
     CallPlace, PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, RunTimelineItem,
     run_timeline,
@@ -281,15 +269,11 @@ pub use withdraw_proposal::{
 
 pub use editor_session::{
     AuthorUndoFrontierPlace, EditorClientBinding, EditorSession, EditorSessionError,
-    EditorSessionId, EditorSessionLookup, EditorSessionSnapshot, EditorSessionStore,
-    OpenEditorSession, create_editor_session, get_editor_session,
+    EditorSessionId, EditorSessionLookup, EditorSessionSnapshot, OpenEditorSession,
 };
 
 pub use project_activity::{ActivityAggregateRef, ProjectActivityEvent, ProjectActivityKind};
-pub use snapshot::{
-    CanonicalSnapshot, SnapshotLookup, SnapshotReadError, SnapshotStore, activity_stream_resume,
-    get_snapshot,
-};
+pub use snapshot::{CanonicalSnapshot, SnapshotLookup, SnapshotReadError};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UserId(String);
@@ -449,50 +433,4 @@ impl std::error::Error for ProjectReadError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(self.source.as_ref())
     }
-}
-
-/// Reads canonical Project data under one already authenticated exact Project Scope.
-pub trait ProjectReader: Sync {
-    fn read_project(
-        &self,
-        scope: &ProjectScope,
-    ) -> impl Future<Output = Result<Option<OpenedProject>, ProjectReadError>> + Send;
-
-    fn read_chapter(
-        &self,
-        scope: &ProjectScope,
-        chapter_id: &ChapterId,
-    ) -> impl Future<Output = Result<Option<Chapter>, ProjectReadError>> + Send;
-
-    fn read_project_assistance(
-        &self,
-        scope: &ProjectScope,
-    ) -> impl Future<Output = Result<Option<ProjectAssistanceRecord>, ProjectReadError>> + Send;
-
-    /// The current Revision of the Project Instruction, or `None` when the Project has none.
-    fn read_project_instruction(
-        &self,
-        scope: &ProjectScope,
-    ) -> impl Future<Output = Result<Option<ProjectInstructionRevision>, ProjectReadError>> + Send;
-}
-
-pub async fn open_project(
-    reader: &impl ProjectReader,
-    scope: &ProjectScope,
-) -> Result<Option<OpenedProject>, ProjectReadError> {
-    reader.read_project(scope).await
-}
-
-pub async fn open_project_assistance(
-    reader: &impl ProjectReader,
-    scope: &ProjectScope,
-) -> Result<Option<ProjectAssistanceRecord>, ProjectReadError> {
-    reader.read_project_assistance(scope).await
-}
-
-pub async fn open_project_instruction(
-    reader: &impl ProjectReader,
-    scope: &ProjectScope,
-) -> Result<Option<ProjectInstructionRevision>, ProjectReadError> {
-    reader.read_project_instruction(scope).await
 }

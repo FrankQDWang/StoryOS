@@ -3,7 +3,6 @@
 
 use storyos_application::{
     CreateProjectError, EditorSessionError, Project, ProjectCommandError, ProjectId,
-    create_editor_session, create_project,
 };
 
 use crate::command_sequence::settle_project_command;
@@ -335,7 +334,7 @@ async fn a_failed_claim_of_a_project_or_of_an_editor_session_writes_no_row() {
         "storyos.create_project_idempotency",
         "INSERT",
         &when,
-        create_project(&store, &project),
+        store.create_project(&project),
     )
     .await;
     let key = &session.command_binding.idempotency_key;
@@ -344,7 +343,7 @@ async fn a_failed_claim_of_a_project_or_of_an_editor_session_writes_no_row() {
         "storyos.command_idempotency",
         "INSERT",
         &format!("NEW.idempotency_key = '{key}'::uuid"),
-        create_editor_session(&store, &session),
+        store.create_editor_session(&session),
     )
     .await;
     let rows = admin

@@ -2,7 +2,7 @@
 
 use storyos_application::{
     EditorSessionId, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
-    UndoLatestAuthorActionSettlement, open_project,
+    UndoLatestAuthorActionSettlement,
 };
 
 use super::proposal_acceptance_undo_chain::{accept, derivable_proposal, undo_source};
@@ -120,7 +120,7 @@ pub(super) async fn undo_of_the_tree_command(
     scope: &ProjectScope,
     base: u16,
 ) -> CommandCall<UndoLatestAuthorActionInput> {
-    let opened = open_project(store, scope).await.unwrap().unwrap();
+    let opened = store.read_project(scope).await.unwrap().unwrap();
     let editor = match opened.project.current_chapter_id {
         Some(_) => {
             let session = format!("{:04x}", block_suffix(base, 11));

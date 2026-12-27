@@ -279,7 +279,7 @@ pub use connection_pool::MaxConnections;
 use connection_pool::{ConnectionPool, PooledClient};
 use storyos_application::{
     Chapter, ChapterId, CommandTransactionError, OpenedProject, Project, ProjectId,
-    ProjectReadError, ProjectReader, ProjectScope, RevisionId,
+    ProjectReadError, ProjectScope, RevisionId,
 };
 
 pub use create_agent_run::{
@@ -409,8 +409,8 @@ impl PostgresProjectReader {
     }
 }
 
-impl ProjectReader for PostgresProjectReader {
-    async fn read_project(
+impl PostgresProjectReader {
+    pub async fn read_project(
         &self,
         scope: &ProjectScope,
     ) -> Result<Option<OpenedProject>, ProjectReadError> {
@@ -451,7 +451,7 @@ impl ProjectReader for PostgresProjectReader {
         Ok(project)
     }
 
-    async fn read_chapter(
+    pub async fn read_chapter(
         &self,
         scope: &ProjectScope,
         chapter_id: &ChapterId,
@@ -525,7 +525,7 @@ impl ProjectReader for PostgresProjectReader {
         Ok(chapter)
     }
 
-    async fn read_project_assistance(
+    pub async fn read_project_assistance(
         &self,
         scope: &ProjectScope,
     ) -> Result<Option<storyos_application::ProjectAssistanceRecord>, ProjectReadError> {
@@ -538,7 +538,7 @@ impl ProjectReader for PostgresProjectReader {
         Ok(assistance)
     }
 
-    async fn read_project_instruction(
+    pub async fn read_project_instruction(
         &self,
         scope: &ProjectScope,
     ) -> Result<Option<storyos_application::ProjectInstructionRevision>, ProjectReadError> {
