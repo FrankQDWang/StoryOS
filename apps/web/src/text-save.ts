@@ -1,0 +1,171 @@
+import { applyAuthorEdit, closeAuthorEditKey, digestApplyAuthorEdit, getEditorSession, RELEASE_1_OPERATIONS }
+  from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ApplyAuthorEditRequest, ApplyAuthorEditResponse, AuthorEditConflictReason, AuthorEditUnit,
+  GetEditorSessionResponse, ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { authorEditFits, authorEditUnitOf, candidateEditLimit, candidateUnit, catchUpLimit } from "./author-edit-limit.ts";
+import { APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS } from "./author-edit-outcome-reconciliation.ts";
+import { sessionWithState } from "./author-edit-submission.ts";
+import { canonicalValue } from "./canonical-value.ts";
+import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
+import { EDITOR_CONTRACT_REVISION } from "./local-edit-journal.ts";
+import { contiguousUtf16Replace, flattenChapterBody } from "./manuscript-doc.ts";
+import { isNoAnswer } from "./no-answer.ts";
+import { commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
+import { unitsBetween } from "./text-difference.ts";
+import type { UnsavedText } from "./text-record.ts";
+
+/**
+ * The units of the request of `text`, or `undefined` when its change has no form, or is above a limit of one Author Edit or
+ * of the Chapter (ADR 0136). `heads` is the number of the open Proposals that the page knows.
+ */
+export function unitsOf(text: UnsavedText, heads: number): AuthorEditUnit[] | undefined {
+  if (text.candidate !== undefined) {
+    const { from, to, text: put } = contiguousUtf16Replace(text.before, text.after) ?? {};
+    return from === undefined || to === undefined || put === undefined
+      || candidateEditLimit(heads, from, to, put, text.after) !== undefined ? undefined : [candidateUnit(from, to, put)];
+  }
+  const units = unitsBetween(text.before, text.after);
+  return units === undefined || catchUpLimit(heads, text.before, units) !== undefined ? undefined : units.map(authorEditUnitOf);
+}
+
+/**
+ * The request of `text` on the base of `session`, or `undefined` when it has none (`unitsOf`). `freeBlock` is a Block with
+ * no open candidate: a text of the Chapter that takes a letter and its deletion back has the same text before and
+ * after, and its request changes nothing in that Block (ADR 0125). `takesBack` is the earliest Author Action that the steps
+ * of ⌘Z in the text take back (ADR 0150).
+ */
+export function requestOf(text: UnsavedText, { editor_session: session, base_snapshot: base }: GetEditorSessionResponse,
+  { freeBlock, takesBack }: { freeBlock?: string | undefined; takesBack?: string | undefined } = {})
+  : ApplyAuthorEditRequest | undefined {
+  const heads = text.candidate === undefined ? base.proposal_head_revision_ids : [...text.heads];
+  const units = freeBlock === undefined ? unitsOf(text, heads.length)
+    : [authorEditUnitOf({ kind: "replace_block_selection", manuscript_block_id: freeBlock, from: 0, to: 0, text: "",
+      resultingBlocks: [], resultingBody: "" })];
+  if (units === undefined || !authorEditFits(units, heads.length)) return undefined;
+  return {
+    command_schema: RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema,
+    client_contract_revision: session.client_contract_revision,
+    security_policy_revision: session.security_policy_revision,
+    correlation_id: text.key,
+    editor_session_id: session.editor_session_id,
+    chapter_id: text.chapter_id,
+    expected_authoritative_revision_id: base.authoritative_head_revision_id,
+    expected_proposal_head_revision_ids: heads,
+    ...text.candidate === undefined ? {} : { proposal_target: text.candidate },
+    target_refs: base.target_refs,
+    observed_ownership_partition: text.candidate === undefined ? base.observed_ownership_partition : "mixed",
+    editor_contract_revision: EDITOR_CONTRACT_REVISION,
+    undo_group_id: text.key,
+    completed_intent_record_id: text.key,
+    local_intent_sequence: String(text.sequence),
+    author_edit_units: units,
+    ...takesBack === undefined ? {} : { compensated_source_sequence: takesBack },
+  };
+}
+
+/**
+ * The end of one send of a text. Only `not_closed` and `no_answer` leave it open if the Server has the text or gets it later
+ * (`isOpen`): the text then keeps its request and its key, because another request would save it two times.
+ */
+export type SaveEnd =
+  /** A Receipt with `authoritative_applied`. `session` is the Editor Session with the new base, when the caller gave one. */
+  | { kind: "applied"; action: string; session?: GetEditorSessionResponse }
+  /** A Receipt with `proposal_revised`: the text of the candidate is in a new Revision of its Proposal. */
+  | { kind: "revised"; action: string; revision: string }
+  /** A Receipt with `no_effect`: the Server has this text. */
+  | { kind: "no_effect" }
+  /** A Receipt with `conflicted`: the key has this result for all time. */
+  | { kind: "conflicted"; reason: AuthorEditConflictReason }
+  /** A Receipt with `refused`: the same. */
+  | { kind: "refused" }
+  /** The close of the key gives `rejected` (`close_key` of `idempotency_key.rs`): no copy applies later. */
+  | { kind: "closed" }
+  /**
+   * The first send of the key got a 4xx with a problem of StoryOS. `apply_author_edit` and `author_edit_error` of
+   * `crates/storyos-server/src/author_edit.rs` give it before the transaction of the save or after its rollback, for example
+   * for an expired login (401), a request that is too large (413), or a closed Editor Session (409). A key in use gives 503.
+   */
+  | { kind: "not_taken"; error: unknown }
+  /** A repeat got such a 4xx, and the close of its key got one too. The first copy can have a result. */
+  | { kind: "not_closed"; error: unknown }
+  /** No network, the time limit, a 5xx, an answer that is no JSON, or a 4xx with no problem of StoryOS (another hop). */
+  | { kind: "no_answer" };
+
+/** True when the Server can have the text or get it later. The text keeps its request and its key. */
+export const isOpen = ({ kind }: SaveEnd): boolean => kind === "not_closed" || kind === "no_answer";
+
+interface SendOptions {
+  baseUrl: string;
+  scope: ProjectScope;
+  fetchImpl: typeof fetch;
+  cryptoImpl: Crypto;
+  /** The Editor Session of the open editor. An open of the Project gives none, because it reads the Session after the send. */
+  session?: GetEditorSessionResponse;
+}
+type SentText = UnsavedText & { sent: ApplyAuthorEditRequest };
+
+/** No answer of the Server, or the answer of another hop, for example a proxy with a page or a 429. */
+const unanswered = (error: unknown): boolean => isNoAnswer(error) || error instanceof DOMException
+  || commandRefusalCode(error) !== undefined && !refusedByStoryOS(error);
+const noAnswer = (error: unknown): SaveEnd => {
+  if (unanswered(error)) return { kind: "no_answer" };
+  throw error;
+};
+
+/** Sends the request of `text` one time. `first` is false when it can be at the Server already. */
+export async function sendText(text: SentText, first: boolean, options: SendOptions): Promise<SaveEnd> {
+  const { baseUrl, scope, fetchImpl } = options;
+  try {
+    return await endOf(text, await applyAuthorEdit({ baseUrl, projectId: scope.project_id, request: text.sent,
+      idempotencyKey: text.key,
+      fetchImpl: limitedFetch(fetchImpl, first ? DECISION_SEND_LIMIT_MS : DECISION_RETRY_LIMIT_MS, () => {}) }), options);
+  } catch (error) {
+    if (!refusedByStoryOS(error)) return noAnswer(error);
+    // The refusal is of this copy only. An earlier copy can have a result, and the close of the key gives it.
+    return first ? { kind: "not_taken", error } : closeKey(text, options);
+  }
+}
+
+/** Closes the key of `text`, so that the Server never takes the text later. It gives the result that the Server has already. */
+export async function closeKey(text: SentText, options: SendOptions): Promise<SaveEnd> {
+  const { baseUrl, scope, fetchImpl, cryptoImpl } = options;
+  try {
+    const { outcome } = await closeAuthorEditKey({ baseUrl, projectId: scope.project_id, idempotencyKey: text.key,
+      request: { canonical_command_digest: await digestApplyAuthorEdit(text.sent, cryptoImpl) },
+      fetchImpl: limitedFetch(fetchImpl, DECISION_RETRY_LIMIT_MS, () => {}) });
+    if (outcome.outcome_kind === "committed") return await endOf(text, outcome.response, options);
+    return outcome.outcome_kind === "rejected" ? { kind: "closed" } : { kind: "no_answer" };
+  } catch (error) {
+    return refusedByStoryOS(error) ? { kind: "not_closed", error } : noAnswer(error);
+  }
+}
+
+/** The end that `response` gives, when it is the answer of the request of `text`. */
+async function endOf(text: SentText, { schema_id: schema, effect, receipt, project_scope: scope, ...response }:
+  Omit<ApplyAuthorEditResponse, "editor_session_state"> & Pick<ApplyAuthorEditResponse, "editor_session_state">,
+{ baseUrl, scope: own, fetchImpl, cryptoImpl, session }: SendOptions): Promise<SaveEnd> {
+  const same = (left: unknown, right: unknown) => canonicalValue(left) === canonicalValue(right);
+  const action = effect.kind === "authoritative_applied" || effect.kind === "proposal_revised"
+    ? effect.author_action_sequence : null;
+  if (!APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS.includes(schema) || !same(scope, own) || receipt.idempotency_key !== text.key
+    || !same(receipt.command_digest, await digestApplyAuthorEdit(text.sent, cryptoImpl)) || receipt.result !== effect.kind
+    || receipt.author_action_sequence !== action
+    || (effect.kind === "authoritative_applied") && (text.candidate !== undefined
+      || effect.authoritative_revision.body !== flattenChapterBody(text.after))
+    || effect.kind === "proposal_revised" && text.candidate === undefined) {
+    throw new Error("The answer of a save is not the answer of its request");
+  }
+  if (effect.kind === "proposal_revised") return { kind: "revised", action: effect.author_action_sequence, revision: effect.proposal_revision_id };
+  if (effect.kind === "conflicted") return { kind: "conflicted", reason: effect.reason };
+  if (effect.kind !== "authoritative_applied") return { kind: effect.kind };
+  const applied = { kind: "applied" as const, action: effect.author_action_sequence };
+  if (session === undefined) return applied;
+  // The first answer has the state of the Editor Session. The stored answer of a key has none (ADR 0106).
+  const state = response.editor_session_state ?? undefined;
+  const next = state !== undefined ? sessionWithState(session, state) : await getEditorSession({ baseUrl,
+    projectId: own.project_id, editorSessionId: session.editor_session.editor_session_id, fetchImpl });
+  if (!same(next.editor_session, session.editor_session) || next.base_snapshot.chapter_id !== text.chapter_id) {
+    throw new Error("The Editor Session after a save is not the one of the page");
+  }
+  return { ...applied, session: next };
+}
