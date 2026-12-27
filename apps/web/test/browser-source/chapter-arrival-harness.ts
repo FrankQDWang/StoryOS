@@ -24,7 +24,7 @@ import { leaveEditorSession } from "../../src/editor-session.ts";
 import { paragraphsEqual } from "../../src/manuscript-doc.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
-import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/author-edit-limit.ts";
 import { SEARCH_PAUSE_MS } from "../../src/manuscript-search.tsx";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";

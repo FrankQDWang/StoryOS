@@ -12,7 +12,6 @@ import type {
   ManuscriptBlock,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS,
   commitOutcomeQueryWithGroup,
   commitStrongerGroup,
   markOutcomeQueryUnresolved,
@@ -35,7 +34,6 @@ import {
 } from "./author-edit-limit.ts";
 import {
   AUTHOR_EDIT_BATCH_POLICY_REVISION,
-  JOURNAL_DATABASE_VERSION,
   boundJournalRecord,
   digestSubmissionCoverage,
   mayAppendJournalSubmissionRecord,
@@ -57,7 +55,8 @@ import { isNoAnswer, NoAnswerError } from "./no-answer.ts";
 import { commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-import { hasVersion5Request } from "./journal-version.ts";
+import { hasVersion5Request, JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
+import { APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS, sessionWithState } from "./text-save.ts";
 
 const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -313,25 +312,6 @@ export async function freezeOneIntentSubmission(
   durableGroups.add(group);
   await transactionResult(transaction);
   return group;
-}
-
-/** The Editor Session read of `session` after a command that gave `state`, in the form of a read. */
-export function sessionWithState(
-  session: GetEditorSessionResponse,
-  state: NonNullable<ApplyAuthorEditResponse["editor_session_state"]>,
-): GetEditorSessionResponse {
-  const { author_undo_frontier_sequence: _earlierFrontier,
-    author_undo_frontier_chapter_id: _earlierChapter, ...rest } = session;
-  return {
-    ...rest,
-    schema_id: "storyos.query.editor-session.response.v2",
-    editor_session: state.editor_session,
-    base_snapshot: state.base_snapshot,
-    ...(state.author_undo_frontier_sequence
-      ? { author_undo_frontier_sequence: state.author_undo_frontier_sequence } : {}),
-    ...(state.author_undo_frontier_chapter_id
-      ? { author_undo_frontier_chapter_id: state.author_undo_frontier_chapter_id } : {}),
-  };
 }
 
 async function settleAuthorEditResponse({

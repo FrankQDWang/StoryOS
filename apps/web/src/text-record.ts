@@ -1,4 +1,4 @@
-import type { ApplyAuthorEditRequest, AuthorEditProposalTarget, EditorBaseSnapshot }
+import type { ApplyAuthorEditRequest, AuthorEditProposalTarget }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { recoveryRowKey, type RecoveryRow } from "./local-recovery-record.ts";
@@ -38,8 +38,6 @@ export interface TextChange {
   put?: readonly UnsavedText[];
   /** Rows of 本地恢复内容. */
   list?: readonly RecoveryRow[];
-  /** The base of the Editor Session of the partition. */
-  base?: { journal_partition_id: string; value: EditorBaseSnapshot };
 }
 
 const PREFIX = "unsaved_text:";
@@ -76,7 +74,7 @@ export async function takeTexts(database: IDBDatabase, owner: string)
  * too. The sequence of a new row does not come again after its row leaves, because rows of 本地恢复内容 have it in their keys.
  */
 export async function changeTexts(database: IDBDatabase, owner: string,
-  { remove = [], put = [], list = [], base }: TextChange): Promise<boolean> {
+  { remove = [], put = [], list = [] }: TextChange): Promise<boolean> {
   // A text that is in the store before a send or after a move stays there after a crash of the browser.
   const transaction = database.transaction("metadata", "readwrite",
     { durability: put.length + list.length > 0 ? "strict" : "default" });
@@ -88,7 +86,6 @@ export async function changeTexts(database: IDBDatabase, owner: string,
     for (const { sequence } of remove) metadata.delete(PREFIX + sequence);
     for (const text of put) metadata.put({ key: PREFIX + text.sequence, value: text });
     for (const row of list) metadata.put({ key: recoveryRowKey(row), value: row });
-    if (base !== undefined) metadata.put({ key: `active_base:${base.journal_partition_id}`, value: base.value });
     const sequence = Math.max(...put.map((text) => text.sequence), 0);
     if (sequence > (last?.value ?? 0)) metadata.put({ key: SEQUENCE, value: sequence });
   } catch (error) {

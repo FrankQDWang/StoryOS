@@ -101,7 +101,7 @@ const closes = (outcome: Effect | "closed", project = scope) => at(CLOSE, async 
       : { outcome_kind: "committed", response: await answerOf(sent, outcome, KEY) } });
 });
 const refused = at(SAVE, problem("command_target_refused", 422));
-const APPLIED = { kind: "applied", action: ACTION };
+const APPLIED = { kind: "applied", action: ACTION, position: 2n };
 const WITH_SESSION = { ...APPLIED, session: { ...session, base_snapshot: base(NEXT, "Basea") } };
 const CONFLICTED = { kind: "conflicted", reason: "stale_authoritative_head" };
 

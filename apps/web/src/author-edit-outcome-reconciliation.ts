@@ -12,7 +12,7 @@ import type {
   SubmissionSettlement,
   TransportCapsule,
 } from "./editor-types.ts";
-import { JOURNAL_DATABASE_VERSION } from "./local-edit-journal.ts";
+import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 import {
   beginOutcomeQueryAttempt,
   completeOutcomeQueryUnavailable,
@@ -21,14 +21,9 @@ import {
   wentOut,
 } from "./protected-transport-capsule.ts";
 import { NoAnswerError } from "./no-answer.ts";
+import { APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS } from "./text-save.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-
-/** The Apply Author Edit response forms that the Web reads. Only v3 can have the Editor Session state (ADR 0106). */
-export const APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS: readonly string[] = [
-  "storyos.command.apply-author-edit.response.v2",
-  "storyos.command.apply-author-edit.response.v3",
-];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 

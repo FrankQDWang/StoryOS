@@ -49,9 +49,10 @@ export function onChapter(texts: readonly UnsavedChapterText[], current: readonl
   { place, heads, mintId, ended }: { place: ListPlace; heads: number; mintId: () => string;
     ended?: "refused" | ReadonlySet<string> | undefined }): TextChange {
   const [first, last] = [texts[0], texts.at(-1)];
-  if (first === undefined || last === undefined
-    || first.sent === undefined && paragraphsEqual(first.before, current)) return {};
+  if (first === undefined || last === undefined) return {};
+  // A text with no request is refused too, when it is above a limit.
   if (ended === "refused") return toList(texts, place);
+  if (first.sent === undefined && paragraphsEqual(first.before, current)) return {};
   const shown = { base: first.before, shown: last.after };
   const { text, runs } = ended === undefined ? { text: shown, runs: [] } : keepCandidateText(shown, ended);
   const list = runs.map((run): RecoveryRow => ({ disposition: "retained_from_open_proposal", ...row(place),

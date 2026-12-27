@@ -2,7 +2,6 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
-import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { createRetryPauses } from "../../src/retry-pauses.ts";
 import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -174,7 +173,7 @@ it("shows no sentence for an Undo that waits for a save that needs attention", a
 it("gives no result for an Undo after a save that needs attention, and sends nothing", async () => {
   const { workspace, close } = await openJournalAppendTestWorkspace();
   try {
-    const projection = { ...await rebuildPendingProjection(workspace), save_state: "needs_attention" as const };
+    const projection = { ...workspace.openedProjection, save_state: "needs_attention" as const };
     const fetchImpl: typeof fetch = async () => { throw new Error("unexpected request"); };
     expect(await undoOwnedLatestAuthorAction({ workspace, projection, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, isCurrent: () => true, pauses: createRetryPauses() })).toBeUndefined();

@@ -1,7 +1,7 @@
 import { RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState, TransportCapsule } from "./editor-types.ts";
 import { decisionDigestProfile, type DecisionFlight } from "./acceptance-journal.ts";
-import { JOURNAL_DATABASE_VERSION } from "./local-edit-journal.ts";
+import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 import { uuidV7 } from "./client-identity.ts";
 
 export async function beginAcceptanceAttempt(workspace: EditorReadyState,

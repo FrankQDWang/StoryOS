@@ -6,20 +6,20 @@ import { createChallengeAdmissionWait, type TimerHandle } from "./challenge-admi
 import { hasStoppedSave } from "./earlier-base-catch-up.ts";
 import { collectEligibleJournalPayload } from "./journal-payload-collection.ts";
 import { FIRST_RETRY_PAUSE_MS, longerPause } from "./no-answer.ts";
-import { AUTHOR_EDIT_MAX_UNITS } from "./author-edit-limit.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS, AUTHOR_EDIT_MAX_UNITS } from "./author-edit-limit.ts";
 import {
-  AUTHOR_EDIT_BATCH_IDLE_MS,
   JournalFullError,
   appendAuthorEdit,
   candidateTextsFromJournal,
   readJournalSnapshot,
   rebuildPendingProjection,
 } from "./local-edit-journal.ts";
-import type { CandidateSelectionEdit, JournalAuthorEdit } from "./local-edit-journal.ts";
 import type {
+  CandidateSelectionEdit,
   EditorReadyState,
   EditorWorkspace,
   InputOrigin,
+  JournalAuthorEdit,
   JournalTurn,
   PendingEditProjection,
   ShownText,

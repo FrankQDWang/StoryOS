@@ -1,5 +1,5 @@
-import { closedByRemoval, readRecoveryDispositions, readRemovedChapters, retainedRecoverySequences,
-  unsavedText, validateRecoveryDispositions, type EarlierJournalText }
+import { closedByRemoval, hasCurrentRecordShape, hasCurrentSubmissionShape, MAX_WORKING_JOURNAL_ITEMS, readRecoveryDispositions,
+  readRemovedChapters, retainedRecoverySequences, unsavedText, validateRecoveryDispositions, type EarlierJournalText }
   from "./local-recovery-record.ts";
 import { digestApplyAuthorEdit, RELEASE_1_OPERATIONS }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -12,12 +12,14 @@ import type {
   ManuscriptBlock,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
-import { AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES, AUTHOR_EDIT_MAX_UNITS, AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
+import { AUTHOR_EDIT_BATCH_IDLE_MS, AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES, AUTHOR_EDIT_MAX_UNITS, AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
   authorEditFits } from "./author-edit-limit.ts";
 import { readUnsettledAcceptanceJournal } from "./acceptance-journal.ts";
 import type {
+  CandidateSelectionEdit,
   EditorWorkspace,
   InputOrigin,
+  JournalAuthorEdit,
   JournalIntentRecord,
   JournalPayloadChain,
   JournalSnapshot,
@@ -27,34 +29,19 @@ import type {
   ValidatedJournalSnapshot,
   ShownText,
 } from "./editor-types.ts";
+import { checkpointBlocksForChain } from "./earlier-text.ts";
 import { flattenChapterBody } from "./manuscript-doc.ts";
 import type { CapturedManuscriptEdit } from "./manuscript-doc.ts";
+import { EDITOR_CONTRACT_REVISION } from "./text-save.ts";
 
-import {
-  MAX_WORKING_JOURNAL_ITEMS, readJournalWorkingBoundary, retireCollectedJournalPrefix, type ClosedJournalGroup,
-} from "./journal-working-set.ts";
+import { readJournalWorkingBoundary, retireCollectedJournalPrefix, type ClosedJournalGroup } from "./journal-working-set.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { pageTurns } from "./page-turn.ts";
 import { hasVersion5Request, JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 
-export { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
-export const JOURNAL_OBJECT_STORES = Object.freeze([
-  "metadata",
-  "partitions",
-  "payload_chains",
-  "intents",
-  "submission_groups",
-  "transport_capsules",
-  "transport_attempts",
-  "protocol_observations",
-  "outcome_query_attempts",
-  "outcome_query_observations",
-]);
-export const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
 export const AUTHOR_EDIT_BATCH_POLICY_REVISION =
   "storyos.author-edit-batch.release-1.preview.v1";
-export const AUTHOR_EDIT_BATCH_IDLE_MS = 250;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const INPUT_ORIGINS = new Set<InputOrigin>([
   "typing",
@@ -310,57 +297,6 @@ function blocksMaterialization({ blocks, body }: { blocks: readonly ManuscriptBl
   })));
 }
 
-function isCheckpointBlock(value: unknown): value is ManuscriptBlock {
-  if (typeof value !== "object" || value === null) return false;
-  const block = value as Record<string, unknown>;
-  return typeof block.manuscript_block_id === "string"
-    && UUID.test(block.manuscript_block_id)
-    && (block.block_kind === "paragraph" || block.block_kind === "heading")
-    && typeof block.text === "string"
-    && (block.first_line === undefined
-      || block.block_kind === "paragraph" && (block.first_line === "indented" || block.first_line === "flush"));
-}
-
-function blocksFromCheckpoint(
-  checkpoint: string,
-  fallbackBlockId: string,
-): ManuscriptBlock[] {
-  if (checkpoint.startsWith("[")) {
-    try {
-      const parsed: unknown = JSON.parse(checkpoint);
-      if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(isCheckpointBlock)) {
-        return parsed.map((block) => ({
-          manuscript_block_id: block.manuscript_block_id,
-          block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const,
-          text: block.text,
-          ...block.first_line === undefined ? {} : { first_line: block.first_line },
-        }));
-      }
-    } catch {
-      // Display flatten is not a Block array.
-    }
-  }
-  return [{
-    manuscript_block_id: fallbackBlockId,
-    block_kind: "paragraph",
-    text: checkpoint,
-  }];
-}
-
-export function checkpointBlocksForChain(chain: JournalPayloadChain): ManuscriptBlock[] {
-  const firstPrimitive = chain.ordered_patch_refs[0]?.normalized_primitives?.[0];
-  const checkpointBlockId = firstPrimitive?.kind === "replace_block_selection"
-    || firstPrimitive?.kind === "split_block"
-    || firstPrimitive?.kind === "move_block"
-    || firstPrimitive?.kind === "retype_block"
-    || firstPrimitive?.kind === "set_first_line"
-    ? firstPrimitive.manuscript_block_id
-    : firstPrimitive?.kind === "join_blocks"
-      ? firstPrimitive.left_manuscript_block_id
-      : "journal-checkpoint";
-  return blocksFromCheckpoint(chain.checkpoint_ref.materialized_payload ?? "", checkpointBlockId);
-}
-
 function manuscriptBlocksEqual(
   left: readonly ManuscriptBlock[],
   right: readonly ManuscriptBlock[],
@@ -410,41 +346,6 @@ function isAppliedSettlement(group: JournalSubmissionGroup) {
   const settlement: Record<string, unknown> = group.settlement;
   const kind = settlement.kind;
   return kind === "applied_receipt_settled" || kind === "receipt_settled";
-}
-
-const AUTHOR_EDIT_PRIMITIVE_KINDS = new Set(["replace_selection", "replace_block_selection", "split_block",
-  "join_blocks", "move_block", "retype_block", "set_first_line"]);
-const ZERO_AUTHORITY_EFFECT_KINDS = new Set(["proposal_revised", "no_effect", "conflicted", "refused"]);
-
-/**
- * True when the primitives have only the kinds of the current contract. The Web writes `replace_selection` only for a
- * Proposal candidate. An authoritative `replace_selection` of an earlier client has no Block identity, so it is false.
- */
-function currentPrimitives(primitives: { kind: unknown }[] | undefined, candidate: boolean) {
-  return (primitives ?? []).every((primitive) => AUTHOR_EDIT_PRIMITIVE_KINDS.has(String(primitive.kind))
-    && (candidate || primitive.kind !== "replace_selection"));
-}
-
-/** True when an intent record has only the shapes of the current contract (ADR 0099). */
-export function hasCurrentRecordShape(record: JournalIntentRecord) {
-  return record.retry_source?.kind === "fresh_editor_intent"
-    && currentPrimitives(record.author_edit_unit?.normalized_primitives, record.proposal_target !== undefined);
-}
-
-/**
- * True when a group and its records have only the shapes of the current contract. A stored shape of a removed path,
- * for example a Draft retry, a structured primitive, or a Draft settlement, is false (ADR 0099). The check only
- * refuses: no reader converts or sends an earlier shape.
- */
-export function hasCurrentSubmissionShape(group: JournalSubmissionGroup, records: JournalIntentRecord[] = []) {
-  const request = group.frozen_request_body as JournalSubmissionGroup["frozen_request_body"] & { retry_source?: unknown };
-  const settlement = group.settlement as { kind?: unknown; effect?: { kind?: unknown } };
-  return request.retry_source === undefined
-    && (request.author_edit_units ?? []).every((unit) =>
-      currentPrimitives(unit.normalized_primitives, request.proposal_target !== undefined))
-    && (settlement.kind !== "zero_authority_receipt_settled"
-      || ZERO_AUTHORITY_EFFECT_KINDS.has(String(settlement.effect?.kind)))
-    && records.every(hasCurrentRecordShape);
 }
 
 function isZeroAuthoritySettlement(group: JournalSubmissionGroup) {
@@ -1290,20 +1191,6 @@ function replaceSelectionEdit(edit: ReplaceSelectionEdit): BlockEdit {
   };
 }
 
-export interface CandidateSelectionEdit {
-  kind: "candidate_selection";
-  target: AuthorEditProposalTarget;
-  expectedProposalHeads: string[];
-  priorText: string;
-  from: number;
-  to: number;
-  text: string;
-  resultingBody: string;
-  inputOrigin?: InputOrigin;
-  undoGroupId?: string;
-  createdAt?: string;
-}
-
 async function persistCandidateSelection(
   workspace: EditorWorkspace,
   candidateEdit: CandidateSelectionEdit,
@@ -1701,14 +1588,6 @@ async function persistAuthorEditUnit(
       : {}),
   };
 }
-
-type EditInputFields = { inputOrigin?: InputOrigin; undoGroupId?: string; createdAt?: string };
-
-/** One author edit for the Journal. An edit without `kind` replaces a selection. */
-export type JournalAuthorEdit =
-  | ReplaceSelectionEdit
-  | (CapturedManuscriptEdit & EditInputFields)
-  | CandidateSelectionEdit;
 
 /** Appends one author edit to the Journal and returns the Pending Edit Projection after the append. */
 export async function appendAuthorEdit(

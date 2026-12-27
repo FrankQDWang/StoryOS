@@ -8,6 +8,8 @@ export const AUTHOR_EDIT_MAX_UNITS = 240;
 /** The primitives of all units of one Author Edit (ADR 0136). */
 export const AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES = 2000;
 export const AUTHOR_EDIT_MAX_WIRE_BODY_BYTES = 1024 * 1024;
+/** The pause after the last input before its save goes. */
+export const AUTHOR_EDIT_BATCH_IDLE_MS = 250;
 /** The largest stored form of one Chapter, in bytes: `CHAPTER_STORED_MAX_BYTES` of the Core. */
 export const CHAPTER_STORED_MAX_BYTES = 1024 * 1024;
 /**

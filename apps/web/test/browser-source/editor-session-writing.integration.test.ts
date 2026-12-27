@@ -5,7 +5,7 @@ import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-
 import { createChapterHistories, type ChapterHistory } from "../../src/chapter-edit-history.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { DecidedChange } from "../../src/undone-decision.ts";
-import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
+import type { CandidateSelectionEdit } from "../../src/editor-types.ts";
 import { captureManuscriptChange } from "../../src/manuscript-doc.ts";
 import {
   FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, openJournalAppendTestWorkspace,

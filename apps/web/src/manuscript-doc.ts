@@ -254,7 +254,8 @@ export function editPrimitives(edit: CapturedManuscriptEdit): ContiguousReplacem
   return [primitive];
 }
 
-function givesBlocks(
+/** True when `edit` changes `previous` to `next`. */
+export function givesBlocks(
   previous: readonly ManuscriptParagraph[],
   edit: CapturedManuscriptEdit,
   next: readonly ManuscriptParagraph[],

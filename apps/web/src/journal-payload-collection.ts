@@ -1,7 +1,5 @@
-import {
-  JOURNAL_DATABASE_VERSION,
-} from "./local-edit-journal.ts";
-import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
+import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
+import { MAX_WORKING_JOURNAL_ITEMS } from "./local-recovery-record.ts";
 import type {
   EditorWorkspace,
   JournalIntentRecord,

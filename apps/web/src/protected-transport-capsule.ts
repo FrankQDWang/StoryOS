@@ -1,5 +1,5 @@
 import { RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { JOURNAL_DATABASE_VERSION } from "./local-edit-journal.ts";
+import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 import type {
   EditorWorkspace,
   JournalSubmissionGroup,

@@ -1,7 +1,6 @@
 import type { EditorWorkspace, JournalSnapshot, JournalSubmissionGroup } from "./editor-types.ts";
-import { hasCurrentSubmissionShape, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
-import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
-import { closedByRemoval, earlierJournalKey, openProposalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, removedChapterKey, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial, type OpenProposalText, type RemovedChapterText } from "./local-recovery-record.ts";
+import { readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
+import { closedByRemoval, earlierJournalKey, hasCurrentSubmissionShape, MAX_WORKING_JOURNAL_ITEMS, openProposalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, removedChapterKey, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial, type OpenProposalText, type RemovedChapterText } from "./local-recovery-record.ts";
 export type { EarlierJournalText, LocalRecoveryMaterial, OpenProposalText, RemovedChapterText } from "./local-recovery-record.ts";
 
 type RecoveryItem = LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText | OpenProposalText;
