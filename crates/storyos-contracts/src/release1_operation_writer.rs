@@ -108,7 +108,7 @@ fn openapi_method((row, paths): (&OperationRow, &RowPaths)) -> OpenApiMethod {
         parameters.push_str(&parameter(name, "query", Requirement::Optional, schema));
     }
     let media = match registered.kind {
-        OperationKind::Query | OperationKind::Command | OperationKind::Challenge => {
+        OperationKind::Query | OperationKind::Command | OperationKind::CommandKey => {
             "application/json"
         }
         OperationKind::Stream => {
@@ -216,13 +216,6 @@ fn header_parameters(headers: Headers) -> String {
             "Idempotency-Key",
             "format: uuid",
         ),
-        (
-            headers
-                .optional_anti_forgery
-                .then_some(Requirement::Optional),
-            "X-StoryOS-Anti-Forgery",
-            "pattern: '^[0-9a-f]{64}$'",
-        ),
     ]
     .into_iter()
     .filter_map(|(requirement, name, schema)| {
@@ -239,7 +232,7 @@ fn schema_files(
     let emitted = match row.operation.kind {
         OperationKind::Query
         | OperationKind::Command
-        | OperationKind::Challenge
+        | OperationKind::CommandKey
         | OperationKind::Stream => true,
         OperationKind::Watch(_) => false,
     };

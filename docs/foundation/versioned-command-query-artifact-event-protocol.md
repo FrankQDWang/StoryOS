@@ -253,7 +253,7 @@ and Unicode handling. Authoritative prose is never implicitly normalized.
 An Application Wire Record separately retains exact accepted message-content
 bytes. A JCS digest cannot be presented as proof of original property order,
 whitespace, escape spelling, or transport bytes. HTTP headers, cookies,
-authorization, anti-forgery material, Credential values, credential-value
+authorization, Credential values, credential-value
 digests, TLS, compression, and chunk framing are never Application Wire
 Records.
 
@@ -315,49 +315,8 @@ other scheme, path, or query. A missing, empty, malformed, non-UTF-8, or
 repeated Origin refuses the request. A state-changing request never derives an
 origin from Referer.
 
-No command has a Command Challenge
+No command asks for a value first
 ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)).
-The two routes below stay for a page that still asks for one, until a later
-change removes them with the header:
-
-```text
-POST /api/v1/anti-forgery-challenges
-
-CreateProjectChallengeRequest {
-  command_schema
-  create_project_input
-  idempotency_key
-}
-
-CreateProjectChallenge {
-  prospective_project_id: ProjectId
-  canonical_command_digest
-  nonce
-  expires_at
-  limit_profile_revision
-}
-
-POST /api/v1/projects/{project_id}/anti-forgery-challenges
-
-ProjectCommandChallengeRequest {
-  method
-  route_template
-  command_schema
-  canonical_command_digest
-  idempotency_key
-}
-
-ProjectCommandChallenge {
-  nonce
-  expires_at
-  limit_profile_revision
-}
-```
-
-Both routes answer with a constant nonce that has no end, and they read and
-write no row. The project-free route gives a new prospective `ProjectId` for
-each request, and the canonical command digest from that ID plus the closed
-create input. The Server ignores the `X-StoryOS-Anti-Forgery` header.
 
 Each state-changing route validates exact Host, first-party Origin, current
 Client Session generation, Web Client contract revision, security-policy
@@ -397,8 +356,7 @@ GET /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_k
 This exact named Query is available when the first `applyAuthorEdit`
 acknowledgement is absent and the client does not know the Server-assigned
 `CommandId`. The idempotency key is the durable command-attempt identity. The
-Server derives the User and the Project Scope from the Client Session, and it
-ignores an `X-StoryOS-Anti-Forgery` header. A committed result passes the existing
+Server derives the User and the Project Scope from the Client Session. A committed result passes the existing
 Receipt-first settlement validation. The Query writes nothing (ADR 0163). A key
 with no effect gives `404`, and a failure of the store gives `503`. Every success
 and Problem response uses `Cache-Control: no-store`.
@@ -497,7 +455,7 @@ external effect.
 
 Public Commands use resource-specific routes and schemas. StoryOS does not
 accept a generic `{ command_type, payload }` mutation endpoint. The
-machine-readable catalog of the served commands, challenges, queries, and
+machine-readable catalog of the served commands, queries, and
 streams is the generated [Release 1 route catalog](../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json).
 This protocol specification owns it. The Rust operation table generates it
 ([ADR 0081](../adr/0081-generate-the-contract-artifacts-from-one-operation-table.md)).
@@ -571,7 +529,7 @@ operation.
 Author Command Admission, a Receipt, or the original acknowledgement on a retry
 (sections 5.2, 7.3 to 7.6, and 19)
 ([ADR 0120](../adr/0120-archive-a-project-with-a-flag-and-delete-it-with-all-its-rows-in-one-transaction.md)).
-The Host, Origin, session, content-type, and challenge checks of
+The Host, Origin, session, and content-type checks of
 [section 5.2](#52-state-changing-requests) apply to it. It settles in one
 synchronous transaction, and it keeps no settlement record. Its HTTP `200`
 [response](../../crates/storyos-contracts/src/release1_delete_project.rs) says
@@ -581,7 +539,10 @@ The `committed` acknowledgement of its catalog entry names this response, and
 not the `Committed` member of [section 7.5](#75-command-acknowledgement).
 
 A retry after the delete gets `404`. A retry after a stale revision is a new
-check of the same request, because the first request consumed no nonce.
+check of the same request.
+
+`closeAuthorEditKey` has its own kind, `command_key`: it settles the key of a
+command and creates no Admission and no Receipt.
 
 ### 7.1.2 Planned operations of later Stages
 
@@ -650,7 +611,7 @@ newtype generated before first submission. The canonical command digest covers:
   Receipt identities where applicable, including Validation, Acceptance, Undo
   Acceptance, and Author Undo Receipts.
 
-It excludes session cookies, anti-forgery material, trace headers, audit time,
+It excludes session cookies, trace headers, audit time,
 and transport framing.
 
 ### 7.3 Idempotency
@@ -678,15 +639,9 @@ reference, or reconfirmation disposition, and commit time.
   `command_in_progress` without starting a second attempt.
 - A crash before the admission transaction commits leaves no effect or
   acknowledgement. After an author-command admission commits, recovery first
-  resolves an existing Receipt. When validated storage proves that no Receipt
-  exists, only the same unexpired `direct_editor_action` admission with every
-  binding still equal and complete persisted Admission `command_payload`
-  still recoverable may invoke automatically; an expired, changed, or
-  intent-unrecoverable direct action, explicit editor command, or explicit
-  project command settles as
-  `requires_reconfirmation` without Core execution. When settlement cannot yet
-  be proven, the same admission remains `outcome_unknown` and
-  reconciliation-required rather than authorizing another invocation.
+  resolves an existing Receipt. When settlement cannot yet be proven, the same
+  admission remains `outcome_unknown` and reconciliation-required rather than
+  authorizing another invocation.
 - A physical external resend always creates another Attempt and never reuses
   an earlier Destination Attempt merely because the logical command is the
   same.
@@ -804,12 +759,12 @@ the named Canonical Query and Project Activity Stream, never by holding the
 HTTP response open or treating process state as truth.
 
 `RequiresReconfirmation` is the immutable recovery acknowledgement for an
-admitted explicit command that has no Core Receipt, or for an expired,
+admitted explicit command that has no Core Receipt, or for a
 binding-changed, or intent-unrecoverable pending direct edit. Its reason is the
 same closed reason stored by the Author Command Admission settlement. It
 creates no Core effect and carries no `ReceiptRef`. Exact retry returns the same
-acknowledgement; only a newly confirmed command with a new idempotency key,
-nonce, and Author Command Admission may proceed.
+acknowledgement; only a newly confirmed command with a new idempotency key
+and Author Command Admission may proceed.
 
 An operation that can settle entirely in its owning short transaction uses
 `Committed`; it is not arbitrarily downgraded to `Accepted` after a timeout.
@@ -818,13 +773,9 @@ Long work is modeled as an asynchronous operation before admission.
 ### 7.6 Domain attempt boundary
 
 Malformed JSON, duplicate keys, unsupported schemas, invalid session,
-anti-forgery failure, cross-scope access, and authorization failure occur before
+refused Origin, cross-scope access, and authorization failure occur before
 a domain attempt and create no Author Command Admission or typed Receipt. The
-Server retains only a durable, bounded, sanitized refusal record and safe
-Problem Details: correlation, reached validation boundary, safe typed reason,
-applicable server-derived in-Scope identities, contract/profile identities,
-and audit time, without the rejected body, nonce, session handle, foreign
-identity, or existence-bearing detail.
+Problem Details give no rejected body, session handle, or foreign identity.
 
 Once a schema-valid authorized command enters its first domain attempt, every
 success, refusal, invalidity, conflict, and no-effect settlement creates one
@@ -1062,8 +1013,9 @@ A large upload uses a durable upload admission bound to Client Session,
 Project Scope, command kind, expected byte length, media type, payload schema,
 digest, expiry, and Protocol Limit Profile. Chunks are offset-checked and
 non-authoritative. Finalization is one state-changing Command with the normal
-idempotency, anti-forgery, precondition, scan, digest, and Receipt boundaries.
-An abandoned or invalid upload creates no Artifact Revision. Retention owns
+idempotency, precondition, scan, digest, and Receipt boundaries, and the site
+checks of [section 5.2](#52-state-changing-requests) apply to it. An abandoned or
+invalid upload creates no Artifact Revision. Retention owns
 staging cleanup time; the protocol owns the fail-closed finalization contract.
 
 ## 10. Project Activity Events and SSE
@@ -1154,7 +1106,7 @@ not place a cursor or session token in the URL.
 The route catalog's `events` array is the complete Release 1 public Event
 schema catalog. Each command entry names every possible Project Activity Event
 schema for the result variants that publish Activity; receipt-only results,
-queries, challenges, and streams name no produced Event. When an owning result
+queries and streams name no produced Event. When an owning result
 does publish the generic `storyos.event.domain-receipt-settled.v1` projection,
 that Event carries the already-owned typed Receipt reference and disposition
 without redefining Core result meaning.
@@ -1438,7 +1390,7 @@ Scope before use.
 
 Public errors and timing do not reveal which join failed. Internal diagnostics
 retain a sanitized reason code and correlation identity. They do not retain
-session handles, anti-forgery nonces, credential material, raw rejected bodies,
+session handles, credential material, raw rejected bodies,
 or cross-Scope identifiers.
 
 ### 13.2 Capability and Approval references
@@ -1882,7 +1834,7 @@ ProjectArchiveManifest {
 Export reads one transactionally consistent boundary and includes every
 non-secret canonical record, immutable retained payload, schema/profile ID,
 provenance fact, and required Application Wire Record. It excludes cookies,
-nonces, Credential values, disposable projections, caches, embeddings,
+Credential values, disposable projections, caches, embeddings,
 Provider-held state, logs, and executable runtime state. It preserves exact
 User, Project, object, Revision, and event identities and grants no destination
 or ownership authority.
@@ -2551,7 +2503,7 @@ The selective Application Wire Record contains exactly:
   activity profile, schema, redaction profile, and representation digest.
 
 It does not contain full HTTP requests/responses, TLS or compression framing,
-headers, cookies, session handles, anti-forgery nonces, Credential values or
+headers, cookies, session handles, Credential values or
 digests, malformed or unauthorized bodies, database rows, query response
 archives, SSE heartbeat/retry frames, or repeated Event deliveries. Security
 diagnostics may retain bounded sanitized reason metadata without the rejected
@@ -2648,11 +2600,9 @@ signed or integrity-protected archive. The negative corpus includes at least:
 4. wrong `owner_user_id`, Project, Run, Artifact Revision, cursor, Snapshot,
    Capability, Approval, and Credential Reference substitutions;
 5. caller-supplied owner, role, or Capability claims;
-6. reused idempotency key with a changed body, route, command kind, or scope,
-   and the same digest under a new key attempting to reuse a consumed nonce;
+6. reused idempotency key with a changed body, route, command kind, or scope;
 7. stale expected Revision/Head and concurrent identical submission;
-8. expired, cross-route, cross-body, cross-record, replayed, and stolen
-   anti-forgery nonce, plus exact retry against the wrong idempotency record;
+8. exact retry against the wrong idempotency record;
 9. disallowed Host, Origin, content type, and credentialed cross-origin request;
 10. valid exclusive SSE reconnect, client resume from an older cursor with
     duplicate delivery and Event-ID dedupe, cross-filter cursor, cursor ahead,
@@ -2977,7 +2927,7 @@ Proposal/Acceptance, Capability/Approval, Attempt/OutcomeUnknown, or fenced
 recovery.
 
 Current main implements the editor subset. This revision changes its catalog
-bindings and retires an admitted challenge target, but adds no Agent handler,
+bindings, but adds no Agent handler,
 Memory table, or feature schema implementation. The generator still consumes
 the full review catalog and emits only implemented Rust contracts. Catalog
 changes update the current graph/release digest and generated profile evidence;
@@ -3007,11 +2957,10 @@ All rows bind the same-release profile; additive does not permit mixed releases.
 | `ModelContinuationBinding`, context evidence, active compaction records | Ledger; later owning Rust modules | planned projections through Agent Run v2; no independent public schema | new records; security-sensitive continuation, disclosure, cancellation, and recovery bindings | Stage 3; Stage 4 Provider proof |
 | `storyos.command.decide-approval.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking closed ToolCall target; security-sensitive | later Stage with an effect outside the Project grant (ADR 0084) |
 | `storyos.event.approval-decision-recorded.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking target meaning; security-sensitive; Activity envelope v1 stays | later Stage with an effect outside the Project grant (ADR 0084) |
-| `updateContextControls`, `storyos.command.update-context-controls.{request,response}.v1`, `storyos.event.context-controls-updated.v1` → retired | Ledger and Rust challenge targets | current profile bindings; no legacy feature schema emitted | breaking removal without alias; old challenge target is refused now | Protocol now; Stage 7 removes legacy semantics |
-| none → `storyos.command.update-conversation-memory-settings.{request,response}.v1` | Ledger and Rust challenge targets; later Rust payload | current profile bindings; planned Wire set | additive route; security-sensitive author, revision, and atomic idle gate | Protocol binding now; Stage 7 behavior |
+| `updateContextControls`, `storyos.command.update-context-controls.{request,response}.v1`, `storyos.event.context-controls-updated.v1` → retired | Ledger | no legacy feature schema emitted | breaking removal without alias | Protocol now; Stage 7 removes legacy semantics |
+| none → `storyos.command.update-conversation-memory-settings.{request,response}.v1` | Ledger; later Rust | planned Wire set | additive route; security-sensitive author, revision, and atomic idle gate | Protocol binding now; Stage 7 behavior |
 | none → `storyos.query.conversation-memory.{request,response}.v1` | Ledger; later Rust | planned Wire set | additive Query; security-sensitive scoped inspection and source availability | Stage 7 |
 | none → `storyos.event.conversation-memory-settings-updated.v1` | Ledger; later Rust | planned Wire set | additive Event with closed revision meaning; security-sensitive | Stage 7 |
-| current challenge target list and release/profile component digests | Rust `release1_operation_table.rs`, `release1.rs`, `release1_artifacts.rs`; Ledger | current release profile, profile goldens, OpenAPI metadata | breaking same-release hard cut; challenge/profile schema ids stay; implemented editor DTOs stay | Protocol now |
 
 The storage and retention owners receive the record and Event deltas above;
 the release owner receives the stage boundaries and still fixes defaults.
@@ -3034,9 +2983,8 @@ An implementation conforms only if all of these remain true:
 1. Every project-bearing operation and record binds exact
    `{ owner_user_id, project_id }`; public owner, Project, role, or Capability
    claims never authorize it.
-2. Client Session, Host, Origin, anti-forgery, Project Scope, object Scope, and
-   operation authority are separate fail-closed checks; a nonce is consumed
-   only against its exact idempotency key, record, and command digest.
+2. Client Session, Host, Origin, content type, Project Scope, object Scope, and
+   operation authority are separate fail-closed checks.
 3. Commands use exact idempotency digest binding and explicit concurrency
    preconditions; duplicates cannot create another logical effect, and every
    admitted domain settlement returns its stable typed Receipt path.

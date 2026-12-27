@@ -9,10 +9,10 @@ import { loadavg } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
-import { BINDING, admitRun, challenged, id, inspectRun, prepare } from "../apps/web/test/support/acceptance.ts";
+import { BINDING, admitRun, id, inspectRun, prepare } from "../apps/web/test/support/acceptance.ts";
 import { createEmptyProject, sessionFetch, queryStoryOSPostgres as sql, startStoryOSServer, stopStoryOSServer }
   from "../apps/web/test/support/node-integration.ts";
-import { createChapter, digestCreateChapter, createVolume, digestCreateVolume, getChapter }
+import { createChapter, createVolume, getChapter }
   from "../generated/typescript/storyos-public-release-1/client.mjs";
 
 const { chromium } = createRequire(new URL("../apps/web/package.json", import.meta.url))("playwright");
@@ -135,9 +135,7 @@ async function startProject(baseUrl) {
   const request = { command_schema: "storyos.command.create-volume.request.v1",
     create_volume_input: { title: "Volume A", expected_tree_revision: "1", ...BINDING, correlation_id: id("242713") } };
   const key = id("242714");
-  const response = await challenged(baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes",
-    request.command_schema, await digestCreateVolume(request), key, (antiForgery) =>
-      createVolume({ baseUrl, projectId, fetchImpl, idempotencyKey: key, antiForgery, request }));
+  const response = await createVolume({ baseUrl, projectId, fetchImpl, idempotencyKey: key, request });
   assert.equal(response.effect.kind, "authoritative_applied");
   return { projectId, fetchImpl, volumeId: response.effect.volume_id };
 }
@@ -155,10 +153,7 @@ async function scenario(page, baseUrl) {
       create_chapter_input: { title: titles[i], expected_tree_revision: String(i + 2), ...BINDING,
         correlation_id: id(`24272${i}`) } };
     const key = id(`24273${i}`);
-    const response = await challenged(baseUrl, fetchImpl, projectId, "POST",
-      "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters", request.command_schema,
-      await digestCreateChapter(request), key, (antiForgery) =>
-        createChapter({ baseUrl, projectId, fetchImpl, volumeId, idempotencyKey: key, antiForgery, request }));
+    const response = await createChapter({ baseUrl, projectId, fetchImpl, volumeId, idempotencyKey: key, request });
     assert.equal(response.effect.kind, "authoritative_applied");
     chapterIds.push(response.effect.chapter_id);
   }

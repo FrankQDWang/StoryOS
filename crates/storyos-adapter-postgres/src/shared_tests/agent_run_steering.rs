@@ -269,7 +269,7 @@ pub(crate) async fn queued(
 }
 
 /// The steering input `message` with `references` for the Run `run_id` of a new Conversation,
-/// with a fresh challenge `suffix`.
+/// with a fresh command `suffix`.
 pub(crate) async fn steering(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -291,7 +291,7 @@ pub(crate) async fn steering(
     issued(store, scope, suffix, &STEER_AGENT_RUN, input).await
 }
 
-/// The cancelAgentRun of the Run `run_id`, with a fresh challenge `suffix`.
+/// The cancelAgentRun of the Run `run_id`, with a fresh command `suffix`.
 pub(crate) async fn cancellation(
     store: &PostgresProjectReader,
     scope: &ProjectScope,

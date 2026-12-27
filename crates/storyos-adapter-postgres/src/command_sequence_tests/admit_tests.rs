@@ -73,7 +73,7 @@ macro_rules! claim {
             source_snapshot_id: $admitted.work.source_snapshot.snapshot_id.clone(),
             author_command_admission_id: $admitted.author_command_admission_id.clone(),
             command_id: $admitted.command_id.clone(),
-            idempotency_key: $envelope.challenge_binding.idempotency_key.clone(),
+            idempotency_key: $envelope.command_binding.idempotency_key.clone(),
         }
     };
 }
@@ -251,7 +251,7 @@ async fn admitted_rows<E: ExportInput>(
                 E::OPERATIONS
             ),
             &[
-                &call.envelope.challenge_binding.idempotency_key,
+                &call.envelope.command_binding.idempotency_key,
                 &call.input.export_id(),
                 &call.envelope.project_scope.project_id.as_ref(),
             ],
@@ -294,7 +294,7 @@ async fn keeps_the_fence_open<E: ExportInput>(base: u16) {
     .await;
     let refused_settlement = settle(&store, &refused, &refused_first).await;
     let after_refusal = export(&store, &retry(&refused)).await.unwrap();
-    let key = &refused.envelope.challenge_binding.idempotency_key;
+    let key = &refused.envelope.command_binding.idempotency_key;
     // The Receipt shape check refuses these settlements, so the row is written without it.
     let shape = admin
         .query_one(
@@ -434,7 +434,7 @@ async fn damaged_evidence<E: ExportInput>(first_base: u16) {
         if settled {
             settle(&store, &call, &first).await;
         }
-        let key = &call.envelope.challenge_binding.idempotency_key;
+        let key = &call.envelope.command_binding.idempotency_key;
         let captured = admin
             .query_one(
                 "SELECT response_project::text FROM storyos.command_idempotency
@@ -679,10 +679,10 @@ async fn a_key_that_does_not_settle_leaves_no_admission() {
     };
     let projects = ["1d60", "1d61"].map(project);
     let keys = [
-        &volume.envelope.challenge_binding.idempotency_key,
-        &call.envelope.challenge_binding.idempotency_key,
-        &projects[0].challenge_binding.idempotency_key,
-        &projects[1].challenge_binding.idempotency_key,
+        &volume.envelope.command_binding.idempotency_key,
+        &call.envelope.command_binding.idempotency_key,
+        &projects[0].command_binding.idempotency_key,
+        &projects[1].command_binding.idempotency_key,
     ];
     let when = keys.map(|key| format!("NEW.idempotency_key = '{key}'::uuid"));
     let command_keys = "storyos.command_idempotency";

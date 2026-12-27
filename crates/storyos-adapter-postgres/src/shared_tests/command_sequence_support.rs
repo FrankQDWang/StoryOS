@@ -5,10 +5,10 @@ use crate::shared_tests::command_sequence_undo::UNDO_LATEST_AUTHOR_ACTION;
 use crate::shared_tests::set_current_chapter_authority::{open_session, seed_two_chapters};
 use std::fmt::Debug;
 use storyos_application::{
-    AuthorCommandAdmissionIds, CreateProjectChallengeBinding, CreateProjectCommand,
-    EditorClientBinding, ProjectCommandChallengeBinding, ProjectCommandEnvelope,
-    ProjectCommandError, ProjectCommandSettlement, ProjectId, ProjectScope, StructureAuthority,
-    StructureAuthorityEvidence, StructureSettlement, UserId, create_project,
+    AuthorCommandAdmissionIds, CreateProjectBinding, CreateProjectCommand, EditorClientBinding,
+    ProjectCommandBinding, ProjectCommandEnvelope, ProjectCommandError, ProjectCommandSettlement,
+    ProjectId, ProjectScope, StructureAuthority, StructureAuthorityEvidence, StructureSettlement,
+    UserId, create_project,
 };
 use storyos_application::{
     ChapterId, EditorSessionId, OpenChapter, UndoEditor, UndoLatestAuthorActionInput,
@@ -37,7 +37,7 @@ pub(crate) struct CommandCall<I> {
 
 /// Builds a command call whose ids derive from one four-digit suffix.
 pub(crate) fn command_call<I>(
-    binding: ProjectCommandChallengeBinding,
+    binding: ProjectCommandBinding,
     ids_suffix: &str,
     bytes: &[u8],
     input: I,
@@ -51,7 +51,7 @@ pub(crate) fn command_call<I>(
                 client_contract_revision: binding.client_contract_revision.clone(),
                 security_policy_revision: binding.security_policy_revision.clone(),
             },
-            challenge_binding: binding,
+            command_binding: binding,
             canonical_command_bytes: bytes.to_vec(),
             correlation_id: format!("018f0000-0000-7001-8000-00000000{ids_suffix}"),
             ids: AuthorCommandAdmissionIds {
@@ -138,9 +138,9 @@ pub(crate) fn create_project_issue(
     owner: &str,
     idempotency_key: &str,
     project_suffix: &str,
-) -> CreateProjectChallengeBinding {
+) -> CreateProjectBinding {
     let digest = format!("sha256:storyos.command.createProject.jcs.v1:{project_suffix:0<64}");
-    CreateProjectChallengeBinding {
+    CreateProjectBinding {
         owner_user_id: UserId::new(owner),
         prospective_project_id: ProjectId::new(format!(
             "018f0000-0000-7001-8000-00000000{project_suffix}"
@@ -156,7 +156,7 @@ pub(crate) fn create_project_issue(
 
 /// The Create Project command of an empty Project whose ids derive from `ids_suffix`.
 pub(crate) fn create_project_command(
-    binding: CreateProjectChallengeBinding,
+    binding: CreateProjectBinding,
     ids_suffix: &str,
 ) -> CreateProjectCommand {
     CreateProjectCommand {
@@ -170,7 +170,7 @@ pub(crate) fn create_project_command(
             client_contract_revision: CLIENT_CONTRACT_REVISION.to_owned(),
             security_policy_revision: SECURITY_POLICY_REVISION.to_owned(),
         },
-        challenge_binding: binding,
+        command_binding: binding,
         canonical_command_bytes: br#"{"title":"Empty Novel"}"#.to_vec(),
         correlation_id: format!("018f0000-0000-7001-8000-00000000{ids_suffix}"),
         title: "Empty Novel".to_owned(),
@@ -253,17 +253,17 @@ pub(crate) async fn issued_with_bytes<I>(
     bytes: &[u8],
     digest: String,
 ) -> CommandCall<I> {
-    let issue = challenge_issue(scope, suffix, route, digest);
+    let issue = command_binding_of(scope, suffix, route, digest);
     command_call(issue, &format!("{suffix:04x}"), bytes, input)
 }
 
 /// The binding of a command for `route` whose ids derive from `suffix`.
-pub(crate) fn challenge_issue(
+pub(crate) fn command_binding_of(
     scope: &ProjectScope,
     suffix: u16,
     route: &Route,
     digest: String,
-) -> ProjectCommandChallengeBinding {
+) -> ProjectCommandBinding {
     command_issue(scope, &format!("{suffix:04x}"), route, &digest)
 }
 
@@ -273,8 +273,8 @@ pub(crate) fn command_issue(
     suffix: &str,
     route: &Route,
     digest: &str,
-) -> ProjectCommandChallengeBinding {
-    ProjectCommandChallengeBinding {
+) -> ProjectCommandBinding {
+    ProjectCommandBinding {
         project_scope: scope.clone(),
         client_session_binding_digest: "sha256:session-a".to_owned(),
         client_session_generation: 1,

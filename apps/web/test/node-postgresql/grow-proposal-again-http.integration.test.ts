@@ -5,11 +5,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { createEditorSession, digestCreateEditorSession, digestSteerAgentRun, getAgentRun, getChapter, steerAgentRun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { createEditorSession, getAgentRun, getChapter, steerAgentRun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunRequest, CreateEditorSessionRequest, GetChapterResponse, GetProposalResponse,
   SelectionReference, SteerAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
-import { BINDING, challenged, drainLeftoverWork, id, operations, prepare, readProposal, revisions, sendAuthorEdit } from "../support/acceptance.ts";
+import { BINDING, drainLeftoverWork, id, operations, prepare, readProposal, revisions, sendAuthorEdit } from "../support/acceptance.ts";
 import type { Started } from "../support/acceptance.ts";
 import { inspectRun, postRun, runWorker, serverForFile, settleRun } from "../support/http-harness.ts";
 
@@ -30,10 +30,8 @@ async function seedChapter(started: Started, ns: string) {
   const { projectId, fetchImpl, chapterId } = prepared;
   const sessionRequest: CreateEditorSessionRequest = { command_schema: "storyos.command.create-editor-session.request.v1",
     ...BINDING, correlation_id: id(`${ns}31`) };
-  const session = await challenged(started.baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/editor-sessions",
-    sessionRequest.command_schema, await digestCreateEditorSession(sessionRequest), id(`${ns}32`),
-    (antiForgery) => createEditorSession({ baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}32`),
-      antiForgery, request: sessionRequest }));
+  const session = await createEditorSession({ baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}32`),
+    request: sessionRequest });
   const context = { prepared, session };
   let written = await sendAuthorEdit(started, context, { kind: "replace_block_selection",
     manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 0, to: 0,
@@ -90,10 +88,8 @@ async function admit(started: Started, seeded: Seeded, text: string, key: string
     const request: SteerAgentRunRequest = { command_schema: "storyos.command.steer-agent-run.request.v1",
       steer_agent_run_input: { conversation_id: created.conversation_id, author_message: { text: message },
         selection_references: added, ...BINDING, correlation_id: steerKey } };
-    const steered = await challenged(started.baseUrl, fetchImpl, projectId, "POST",
-      "/api/v1/projects/{project_id}/agent-runs/{run_id}/steering-inputs", request.command_schema,
-      await digestSteerAgentRun(request), steerKey, (antiForgery) => steerAgentRun({ ...options, request,
-        idempotencyKey: steerKey, antiForgery }));
+    const steered = await steerAgentRun({ ...options, request,
+      idempotencyKey: steerKey });
     assert.equal(steered.effect.kind, "retained");
   };
   return { settle, steerAfterDecision, steeredStep };

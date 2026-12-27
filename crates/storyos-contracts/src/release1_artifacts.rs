@@ -41,7 +41,7 @@ const RELEASE_PROFILE_MODULE_PATH: &str =
 const RELEASE_PROFILE_DECLARATION_PATH: &str =
     "generated/typescript/storyos-public-release-1/release-profile.d.mts";
 const REVIEWED_CONTRACT_GRAPH_SHA256: &str =
-    "sha256:e7469d364ed97d294f7f4599afc41d89c1f6ba34a340ef62af1dd82319c38514";
+    "sha256:64b943eea888eee67d9a96a21143fbe5c3d8f47258d3eaf18d3b18c9f8b499e3";
 
 type GeneratedFile = (&'static str, Vec<u8>);
 
@@ -374,10 +374,10 @@ fn typescript_client_bytes(operations: &[&RegisteredOperation]) -> Vec<u8> {
             "export class StoryOSProtocolError extends Error {{\n",
             "  constructor(code, message, details = {{}}) {{\n    super(message);\n    this.name = \"StoryOSProtocolError\";\n",
             "    this.code = code;\n    this.status = details.status;\n    this.responseBody = details.responseBody;\n    this.retryAfterSeconds = details.retryAfterSeconds;\n  }}\n}}\n\n",
-            "async function queryJson({{ baseUrl, path, queryHeaders = {{}}, fetchImpl = globalThis.fetch, signal }}) {{\n",
+            "async function queryJson({{ baseUrl, path, fetchImpl = globalThis.fetch, signal }}) {{\n",
             "  if (typeof baseUrl !== \"string\" || baseUrl.length === 0) throw new TypeError(\"StoryOS query requires a non-empty baseUrl\");\n",
             "  if (typeof fetchImpl !== \"function\") throw new TypeError(\"StoryOS query requires a fetch implementation\");\n",
-            "  const headers = {{ accept: \"application/json\", ...queryHeaders }};\n",
+            "  const headers = {{ accept: \"application/json\" }};\n",
             "  const response = await fetchImpl(new URL(path, baseUrl), {{ method: \"GET\", headers, credentials: \"same-origin\", signal }});\n",
             "  const responseBody = await response.text();\n",
             "  if (!response.ok) throw new StoryOSProtocolError(\"query_http_error\", `StoryOS query failed with HTTP ${{response.status}}`, {{ status: response.status, responseBody }});\n",

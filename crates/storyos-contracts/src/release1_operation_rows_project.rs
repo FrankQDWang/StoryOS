@@ -7,15 +7,12 @@ use super::{
     SchemaSources, U64, UUID, raw_schema,
 };
 use crate::release1::{
-    CREATE_PROJECT_COMMAND_CHALLENGE, CreateProjectCommandChallengeRequest,
-    CreateProjectCommandChallengeResponse, GET_PROJECT, GET_PROTOCOL_PROFILE, GetProjectResponse,
-    LIMIT_PROFILE_REVISION, Release1CompatibilityIdentity, Release1ProtocolProfile,
+    GET_PROJECT, GET_PROTOCOL_PROFILE, GetProjectResponse, Release1CompatibilityIdentity,
+    Release1ProtocolProfile,
 };
 use crate::release1_create_project::{
-    CREATE_PROJECT, CREATE_PROJECT_CHALLENGE, CREATE_PROJECT_DIGEST_PROFILE,
-    CREATE_PROJECT_REQUEST_SCHEMA_ID, CreateProjectChallengeRequest,
-    CreateProjectChallengeResponse, CreateProjectInput, CreateProjectRequest,
-    CreateProjectResponse, FirstChapterInput,
+    CREATE_PROJECT, CreateProjectInput, CreateProjectRequest, CreateProjectResponse,
+    FirstChapterInput,
 };
 use crate::release1_list_projects::{LIST_PROJECTS, ListProjectsResponse, ProjectListItem};
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
@@ -45,61 +42,6 @@ pub(super) const GET_PROTOCOL_PROFILE_ROW: OperationRow = OperationRow {
     fixture: Fixture::ProtocolProfile,
 };
 
-pub(super) const CREATE_PROJECT_CHALLENGE_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::challenge(
-        &CREATE_PROJECT_CHALLENGE,
-        &[
-            "server_derived_user",
-            "prospective_project_scope",
-            "strict_origin",
-            "protected_client_session_binding",
-            "closed_create_project_schema",
-            "body_idempotency_key",
-        ],
-        OperationCatalog::new(
-            "challenge:prospective-project",
-            Owner::Admission,
-            Binding::CHALLENGE,
-        )
-        .notes(CREATE_PROJECT_CHALLENGE_NOTES),
-    ),
-    summary: "Issue one prospective Project command challenge",
-    headers: Headers::NONE.origin().retry_after(),
-    schemas: SchemaSources::new(
-        SchemaSource::typed(
-            "create-project-challenge-request",
-            raw_schema::<CreateProjectChallengeRequest>,
-            "StoryOS Create Project Challenge Request",
-            CREATE_PROJECT_CHALLENGE_REQUEST,
-        ),
-        SchemaSource::typed(
-            "create-project-challenge-response",
-            raw_schema::<CreateProjectChallengeResponse>,
-            "StoryOS Create Project Challenge Response",
-            CREATE_PROJECT_CHALLENGE_RESPONSE,
-        ),
-    ),
-    typescript: &[
-        FirstChapterInput::decl,
-        CreateProjectInput::decl,
-        CreateProjectChallengeRequest::decl,
-        CreateProjectChallengeResponse::decl,
-    ],
-    fixture: Fixture::Json(
-        r#"{
-      "canonical_command_digest": {
-        "algorithm": "sha256",
-        "profile": "storyos.command.createProject.jcs.v1",
-        "value_hex_lowercase": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-      },
-      "expires_at": "2026-08-23T08:05:00.000Z",
-      "limit_profile_revision": "storyos.foundation.absolute.v1",
-      "nonce": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "prospective_project_id": "018f0000-0000-7001-8000-000000000201"
-    }"#,
-    ),
-};
-
 pub(super) const CREATE_PROJECT_ROW: OperationRow = OperationRow {
     operation: RegisteredOperation::command(
         &CREATE_PROJECT,
@@ -108,7 +50,7 @@ pub(super) const CREATE_PROJECT_ROW: OperationRow = OperationRow {
             "prospective_project_scope",
             "strict_origin",
             "protected_client_session_binding",
-            "challenge_nonce_record",
+            "idempotency_key",
             "expected_absent_project",
         ],
         OperationCatalog::new("project:create", Owner::Release, Binding::PROJECT_COMMAND)
@@ -132,7 +74,12 @@ pub(super) const CREATE_PROJECT_ROW: OperationRow = OperationRow {
             CREATE_PROJECT_RESPONSE,
         ),
     ),
-    typescript: &[CreateProjectRequest::decl, CreateProjectResponse::decl],
+    typescript: &[
+        FirstChapterInput::decl,
+        CreateProjectInput::decl,
+        CreateProjectRequest::decl,
+        CreateProjectResponse::decl,
+    ],
     fixture: Fixture::Json(
         r#"{
       "author_command_admission_id": "018f0000-0000-7001-8000-000000000212",
@@ -176,52 +123,6 @@ pub(super) const CREATE_PROJECT_ROW: OperationRow = OperationRow {
         "resulting_heads": []
       },
       "schema_id": "storyos.command.create-project.response.v1"
-    }"#,
-    ),
-};
-
-pub(super) const CREATE_PROJECT_COMMAND_CHALLENGE_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::challenge(
-        &CREATE_PROJECT_COMMAND_CHALLENGE,
-        &[
-            "server_derived_project_scope",
-            "strict_origin",
-            "protected_client_session_binding",
-            "route_method_schema_digest_match",
-            "closed_command_schema",
-        ],
-        OperationCatalog::new(
-            "challenge:project-command",
-            Owner::Admission,
-            Binding::CHALLENGE,
-        )
-        .notes("Creates no Admission, Receipt, domain Attempt, or authority."),
-    ),
-    summary: "Issue one exact Project command challenge",
-    headers: Headers::NONE.retry_after(),
-    schemas: SchemaSources::new(
-        SchemaSource::typed(
-            "project-command-challenge-request",
-            raw_schema::<CreateProjectCommandChallengeRequest>,
-            "StoryOS Project Command Challenge Request",
-            NO_PATCHES,
-        ),
-        SchemaSource::typed(
-            "project-command-challenge-response",
-            raw_schema::<CreateProjectCommandChallengeResponse>,
-            "StoryOS Project Command Challenge Response",
-            CREATE_PROJECT_COMMAND_CHALLENGE_RESPONSE,
-        ),
-    ),
-    typescript: &[
-        CreateProjectCommandChallengeRequest::decl,
-        CreateProjectCommandChallengeResponse::decl,
-    ],
-    fixture: Fixture::Json(
-        r#"{
-      "expires_at": "2026-08-12T08:05:00.000Z",
-      "limit_profile_revision": "storyos.foundation.absolute.v1",
-      "nonce": "4f9f5ad05c4d1294d4114fb15595d831b64e3f4312a17e639213ad36e941ca71"
     }"#,
     ),
 };
@@ -323,48 +224,10 @@ pub(super) const GET_PROJECT_ROW: OperationRow = OperationRow {
 const GET_PROTOCOL_PROFILE_NOTES: &str =
     "Project-free profile discovery; no Project Scope or session authority is returned.";
 
-const CREATE_PROJECT_CHALLENGE_NOTES: &str = "Gives a new prospective ProjectId and a constant nonce that no command reads. It writes no row (ADR 0165).";
-
 const CREATE_PROJECT_TITLES: &[&str] = &[
     "/$defs/CreateProjectInput/properties/title",
     "/$defs/FirstChapterInput/properties/chapter_title",
     "/$defs/FirstChapterInput/properties/volume_title",
-];
-
-const CREATE_PROJECT_CHALLENGE_REQUEST: &[Patch] = &[
-    Patch(
-        UUID,
-        &[
-            "/$defs/CreateProjectInput/properties/correlation_id",
-            "/properties/idempotency_key",
-        ],
-    ),
-    Patch(Edit::MinLength(1), CREATE_PROJECT_TITLES),
-    Patch(Edit::MaxUtf8Bytes(1024), CREATE_PROJECT_TITLES),
-    Patch(
-        Edit::Const(CREATE_PROJECT_REQUEST_SCHEMA_ID),
-        &["/properties/command_schema"],
-    ),
-];
-
-const CREATE_PROJECT_CHALLENGE_RESPONSE: &[Patch] = &[
-    Patch(
-        Edit::Const(CREATE_PROJECT_DIGEST_PROFILE),
-        &["/$defs/DigestValue/properties/profile"],
-    ),
-    Patch(
-        Edit::Pattern("^[0-9a-f]{64}$"),
-        &[
-            "/$defs/DigestValue/properties/value_hex_lowercase",
-            "/properties/nonce",
-        ],
-    ),
-    Patch(DATE_TIME, &["/properties/expires_at"]),
-    Patch(
-        Edit::Const(LIMIT_PROFILE_REVISION),
-        &["/properties/limit_profile_revision"],
-    ),
-    Patch(UUID, &["/properties/prospective_project_id"]),
 ];
 
 const CREATE_PROJECT_REQUEST: &[Patch] = &[
@@ -395,9 +258,6 @@ const CREATE_PROJECT_RESPONSE: &[Patch] = &[
     Patch(DATE_TIME, &["/$defs/DomainReceipt/properties/created_at"]),
     Patch(SCHEMA_ID, &["/properties/schema_id"]),
 ];
-
-const CREATE_PROJECT_COMMAND_CHALLENGE_RESPONSE: &[Patch] =
-    &[Patch(DATE_TIME, &["/properties/expires_at"])];
 
 const LIST_PROJECTS_RESPONSE: &[Patch] = &[
     Patch(U64, &["/$defs/ProjectListItem/properties/revision"]),

@@ -4,10 +4,10 @@ import { fileURLToPath } from "node:url";
 import type { BrowserContext } from "playwright";
 import { expect } from "playwright/test";
 
-import { createChapter, digestCreateChapter, getProject }
+import { createChapter, getProject }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { BINDING, USER_A, challenged, drainLeftoverWork, id, prepare, settleRun } from "./acceptance.ts";
+import { BINDING, USER_A, drainLeftoverWork, id, prepare, settleRun } from "./acceptance.ts";
 import { queryStoryOSPostgres, startStoryOSServer, stopStoryOSServer } from "./node-integration.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
 
@@ -27,10 +27,8 @@ export async function addChapter(baseUrl: string, setup: Awaited<ReturnType<type
     WHERE manuscript_object_id = '${setup.chapterId}'::uuid`);
   const request = { command_schema: "storyos.command.create-chapter.request.v1" as const,
     create_chapter_input: { title: "Chapter B", expected_tree_revision: "3", ...BINDING, correlation_id: id(`${ns}7`) } };
-  const created = await challenged(baseUrl, setup.fetchImpl, setup.projectId, "POST",
-    "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters", request.command_schema,
-    await digestCreateChapter(request), id(`${ns}8`), (antiForgery) => createChapter({ baseUrl, projectId: setup.projectId,
-      volumeId, fetchImpl: setup.fetchImpl, idempotencyKey: id(`${ns}8`), antiForgery, request }));
+  const created = await createChapter({ baseUrl, projectId: setup.projectId,
+    volumeId, fetchImpl: setup.fetchImpl, idempotencyKey: id(`${ns}8`), request });
   if (created.effect.kind !== "authoritative_applied") throw new Error("Create Chapter must apply");
   return created.effect.chapter_id;
 }

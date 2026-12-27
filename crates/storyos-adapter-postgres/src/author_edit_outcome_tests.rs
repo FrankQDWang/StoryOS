@@ -142,7 +142,7 @@ impl Tab {
                           WHERE project_id = $1::text::uuid AND idempotency_key = $2::text::uuid)",
                 &[
                     &self.save.0.project_scope.project_id.as_ref(),
-                    &self.save.0.challenge_binding.idempotency_key,
+                    &self.save.0.command_binding.idempotency_key,
                 ],
             )
             .await
@@ -200,7 +200,7 @@ impl Save {
     ) -> JoinHandle<Result<ApplyAuthorEditOutcome, ProjectCommandError>> {
         let (store, Self(command)) = (store.clone(), self.clone());
         tokio::spawn(async move {
-            let key = &command.challenge_binding;
+            let key = &command.command_binding;
             store
                 .close_author_edit_key(
                     &command.project_scope,
@@ -214,7 +214,7 @@ impl Save {
 
     async fn outcome(&self, store: &PostgresProjectReader) -> Option<ApplyAuthorEditOutcome> {
         let Self(command) = self;
-        let key = &command.challenge_binding.idempotency_key;
+        let key = &command.command_binding.idempotency_key;
         store
             .author_edit_outcome(&command.project_scope, &command.client_binding, key)
             .await
@@ -270,7 +270,7 @@ async fn a_close_beside_a_save_waits_and_answers_with_the_receipt() {
 }
 
 /// A closed key refuses its save, also when the save comes again. The outcome Query writes nothing:
-/// it gives no outcome for a key with no row and for a key with a Command Challenge.
+/// it gives no outcome for a key with no row and for a pending key of an earlier release.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_save_after_the_close_of_its_key_is_refused() {
@@ -287,8 +287,8 @@ async fn a_save_after_the_close_of_its_key_is_refused() {
             &[
                 &tab.save.0.project_scope.owner_user_id.as_ref(),
                 &tab.save.0.project_scope.project_id.as_ref(),
-                &tab.save.0.challenge_binding.idempotency_key,
-                &tab.save.0.challenge_binding.canonical_command_digest,
+                &tab.save.0.command_binding.idempotency_key,
+                &tab.save.0.command_binding.canonical_command_digest,
             ],
         )
         .await
@@ -320,7 +320,7 @@ async fn a_key_with_another_command_digest_is_a_conflict() {
     let tab = Tab::open(/*base*/ 0x4c70).await;
     let saved = tab.save.send(&tab.store).await.unwrap().unwrap();
     let mut other = tab.save.again();
-    other.0.challenge_binding.canonical_command_digest += "0";
+    other.0.command_binding.canonical_command_digest += "0";
     let results = [
         other.send(&tab.store).await.unwrap().map(|_| ()),
         other.close(&tab.store).await.unwrap().map(|_| ()),
@@ -345,7 +345,7 @@ async fn a_repeat_after_a_new_login_gives_the_receipt() {
     let mut repeat = tab.save.again();
     let binding_ref = "sha256:a-new-login".to_owned();
     repeat.0.client_binding.binding_ref = binding_ref.clone();
-    repeat.0.challenge_binding.client_session_binding_digest = binding_ref;
+    repeat.0.command_binding.client_session_binding_digest = binding_ref;
 
     let repeated = repeat.send(&tab.store).await.unwrap().unwrap();
     assert_eq!(repeated.ids, saved.ids);
@@ -437,7 +437,7 @@ async fn the_outcome_reads_a_save_of_the_v1_form() {
     let digest = format!("sha256:storyos.command.applyAuthorEdit.jcs.v1:{digest}");
     let of_key = format!(
         "WHERE idempotency_key = '{}'",
-        tab.save.0.challenge_binding.idempotency_key
+        tab.save.0.command_binding.idempotency_key
     );
     let stored_form = format!(
         "UPDATE storyos.author_command_admissions
@@ -473,7 +473,7 @@ async fn the_outcome_and_the_close_refuse_damaged_rows() {
         let tab = Tab::open(base).await;
         tab.save.send(&tab.store).await.unwrap().unwrap();
         let command = &tab.save.0;
-        let key = &command.challenge_binding.idempotency_key;
+        let key = &command.command_binding.idempotency_key;
         let damage = format!("{damage} WHERE idempotency_key = '{key}'");
         run_without_foreign_keys(&tab.admin, &damage).await;
         let (scope, client) = (&command.project_scope, &command.client_binding);
@@ -499,9 +499,9 @@ async fn the_round_trips_of_an_outcome_a_close_and_a_repeat() {
     let mut waits = [0; 5];
     // The first pass prepares each statement on the connection.
     for _ in 0..2 {
-        unused.0.challenge_binding.idempotency_key = uuid::Uuid::now_v7().to_string();
+        unused.0.command_binding.idempotency_key = uuid::Uuid::now_v7().to_string();
         waits[0] = counted(unused.outcome(&tab.store)).await.1;
-        let key = &unused.0.challenge_binding;
+        let key = &unused.0.command_binding;
         let (closed, trips) = counted(tab.store.close_author_edit_key(
             &unused.0.project_scope,
             &unused.0.client_binding,
@@ -528,7 +528,7 @@ async fn the_round_trips_of_an_outcome_a_close_and_a_repeat() {
     tab.store.apply_author_edit(&next).await.unwrap();
     for _ in 0..2 {
         waits[2] = counted(tab.save.outcome(&tab.store)).await.1;
-        let key = &command.challenge_binding;
+        let key = &command.command_binding;
         let (closed, trips) = counted(tab.store.close_author_edit_key(
             &command.project_scope,
             &command.client_binding,

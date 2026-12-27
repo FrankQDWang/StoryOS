@@ -6,7 +6,7 @@ use crate::shared_tests::command_sequence_support::{CommandCall, command_call, c
 use crate::*;
 use storyos_application::{
     ConversationSelection, CreateAgentRunApplied, CreateAgentRunCommandError, CreateAgentRunInput,
-    CreateAgentRunSettlement, ProjectCommandChallengeBinding, ProjectId, ProjectScope,
+    CreateAgentRunSettlement, ProjectCommandBinding, ProjectId, ProjectScope,
     RefusableCommandError, UpdateProjectAssistanceInput, UserId,
 };
 use storyos_core::{AssistanceAvailability, CreateAgentRunRefusal, TransitionOutcome};
@@ -34,10 +34,7 @@ pub(crate) fn digest(profile: &str, bytes: &[u8]) -> String {
     format!("sha256:{profile}:{value}")
 }
 
-pub(crate) fn issue_assistance(
-    project: &str,
-    idempotency_suffix: &str,
-) -> ProjectCommandChallengeBinding {
+pub(crate) fn issue_assistance(project: &str, idempotency_suffix: &str) -> ProjectCommandBinding {
     command_issue(
         &ProjectScope::new(UserId::new(USER_A), ProjectId::new(project)),
         idempotency_suffix,
@@ -49,7 +46,7 @@ pub(crate) fn issue_assistance(
     )
 }
 
-pub(crate) fn issue_run(project: &str, idempotency_suffix: &str) -> ProjectCommandChallengeBinding {
+pub(crate) fn issue_run(project: &str, idempotency_suffix: &str) -> ProjectCommandBinding {
     command_issue(
         &ProjectScope::new(UserId::new(USER_A), ProjectId::new(project)),
         idempotency_suffix,
@@ -59,7 +56,7 @@ pub(crate) fn issue_run(project: &str, idempotency_suffix: &str) -> ProjectComma
 }
 
 pub(crate) fn run_command(
-    binding: ProjectCommandChallengeBinding,
+    binding: ProjectCommandBinding,
     ids_suffix: &str,
     conversation: ConversationSelection,
     conversation_id: &str,

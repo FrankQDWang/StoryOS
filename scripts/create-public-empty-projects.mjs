@@ -1,4 +1,4 @@
-import { createProject, createProjectChallenge } from "../generated/typescript/storyos-public-release-1/client.mjs";
+import { createProject } from "../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../generated/typescript/storyos-public-release-1/release-profile.mjs";
 
 const COMMAND_SCHEMA = "storyos.command.create-project.request.v1";
@@ -6,10 +6,12 @@ const SECURITY_POLICY = "storyos.web-security-policy.release-1.v1";
 
 const PROJECTS = [
   {
+    projectId: "018f0000-0000-7001-8000-00000000e721",
     idempotencyKey: "018f0000-0000-7001-8000-00000000e701",
     correlationId: "018f0000-0000-7001-8000-00000000e711",
   },
   {
+    projectId: "018f0000-0000-7001-8000-00000000e722",
     idempotencyKey: "018f0000-0000-7001-8000-00000000e702",
     correlationId: "018f0000-0000-7001-8000-00000000e712",
   },
@@ -27,6 +29,7 @@ function sessionFetch(baseUrl, sessionHandle) {
 async function createEmptyProject(baseUrl, fetchImpl, title, keys) {
   const request = {
     command_schema: COMMAND_SCHEMA,
+    prospective_project_id: keys.projectId,
     create_project_input: {
       title,
       client_contract_revision:
@@ -34,25 +37,13 @@ async function createEmptyProject(baseUrl, fetchImpl, title, keys) {
       security_policy_revision: SECURITY_POLICY,
       correlation_id: keys.correlationId,
     },
-    idempotency_key: keys.idempotencyKey,
   };
-  const challenge = await createProjectChallenge({ baseUrl, request, fetchImpl });
-  const created = await createProject({
-    baseUrl,
-    fetchImpl,
-    idempotencyKey: keys.idempotencyKey,
-    antiForgery: challenge.nonce,
-    request: {
-      command_schema: request.command_schema,
-      prospective_project_id: challenge.prospective_project_id,
-      create_project_input: request.create_project_input,
-    },
-  });
+  const created = await createProject({ baseUrl, fetchImpl, idempotencyKey: keys.idempotencyKey, request });
   if (created.project.open.kind !== "empty") {
     throw new Error(`createProject did not return an empty Project: ${created.project.open.kind}`);
   }
-  if (created.project.project_id !== challenge.prospective_project_id) {
-    throw new Error("createProject returned a different Project ID than the challenge");
+  if (created.project.project_id !== keys.projectId) {
+    throw new Error("createProject returned a different Project ID than the request");
   }
   return created.project.project_id;
 }

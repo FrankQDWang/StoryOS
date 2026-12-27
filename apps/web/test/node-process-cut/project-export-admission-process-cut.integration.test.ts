@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  digestExportProjectArchive,
   exportProjectArchive,
   getExportOperation,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -19,7 +18,6 @@ const ARCHIVE_MEDIA =
 const ARCHIVE: ExportFamily<ExportProjectArchiveRequest> = {
   title: "Archive Export Cut",
   prefix: "e0",
-  route: "/api/v1/projects/{project_id}/exports",
   commandKind: "exportProjectArchive",
   readyField: "immutable_root",
   request: (correlationId) => ({
@@ -31,7 +29,6 @@ const ARCHIVE: ExportFamily<ExportProjectArchiveRequest> = {
       archive_path_profile: "storyos.archive-path.utf8-nfc-unicode-16.0.0.v1",
     },
   }),
-  digest: digestExportProjectArchive,
   send: exportProjectArchive,
   read: getExportOperation,
   async assertReady(ready, baseUrl, projectId, exportId) {

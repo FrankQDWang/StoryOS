@@ -16,10 +16,6 @@ _Avoid_: Any browser page, browser as author, trusted human gesture, local edito
 The opaque server-held request-authentication binding established by a trusted local bootstrap or a future identity flow for one server-derived User, exact allowed Host and first-party Origin, current session generation, accepted Protected Web Client contract and security-policy identities, bounded lifetime, and browser session handle. The Binding is an authenticated input to Author Command Admission.
 _Avoid_: Login session as User identity, client-asserted role, URL access token
 
-**Command Challenge**:
-The value of the anti-forgery header that a page asks for before a command. No command reads it ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)). The two routes that give it answer with a constant value until a later change removes them.
-_Avoid_: Reusable token, author confirmation step, CSRF cookie
-
 **Trusted Local Session Bootstrap**:
 The packaged Server issues one Client Session Binding for the single configured User when the author opens the printed Protected Web origin, without a login product or cookie injection as the product path. Local names that single-User path, not a loopback-only transport; the printed origin may be the loopback HTTP origin or the Foundation Validation Public Origin.
 _Avoid_: Login, account signup, operator cookie injection, test cookie injection as product issuance, multi-user identity picker, treating local as loopback-only, Release 1 Storage Activation, database bootstrap

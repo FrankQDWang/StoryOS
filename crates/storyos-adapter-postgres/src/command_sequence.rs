@@ -242,7 +242,7 @@ async fn replay_receipt<C: ProjectCommand>(
 ) -> Result<SettledCommand<C>, C::Error> {
     read_command_replay(
         store,
-        &envelope.challenge_binding,
+        &envelope.command_binding,
         receipt_id,
         &envelope.canonical_command_bytes,
         &C::SPEC.replay_effect,

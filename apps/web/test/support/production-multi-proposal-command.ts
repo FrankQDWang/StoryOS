@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "playwright/test";
 import type { BrowserContext } from "playwright";
-import { acceptProposal, digestAcceptProposal, createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentRun,
+import { acceptProposal, getAgentRun,
   getChapter, getProposal, updateProjectAssistance } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunRequest, CreateAgentRunResponse, AcceptProposalRequest, UpdateProjectAssistanceRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -36,10 +36,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
         client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
         security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
     const key = id();
-    const challenge = await createProjectCommandChallenge({ ...options, request: { method: "PUT",
-      route_template: "/api/v1/projects/{project_id}/assistance", command_schema: request.command_schema,
-      canonical_command_digest: await digestUpdateProjectAssistance(request), idempotency_key: key } });
-    await updateProjectAssistance({ ...options, request, idempotencyKey: key, antiForgery: challenge.nonce });
+    await updateProjectAssistance({ ...options, request, idempotencyKey: key });
     await page.locator('[data-add-chapter]').click();
     await page.locator('[data-create-volume-action]').click();
     await page.locator('input[name="volume-title"]').fill("Volume");
@@ -81,7 +78,6 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     });
     const completeRun = async (message: string) => {
       admitted = undefined;
-      await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0 WHERE project_id='${projectId}'::uuid`);
       await page.locator('[data-assistant-availability="available"]').waitFor();
       await page.locator('[name="assistant-message"]').fill(message);
       await page.locator('.composer button.send-button').click();
@@ -189,7 +185,6 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     assert.ok((await switchedToB).ok());
     await expect(page.locator('.editor-panel h2')).toHaveText('Chapter B');
     await expect(page.locator(`[data-proposal-operation-id="${locations[2]!.outcome.operation_id}"]`)).toHaveAttribute('data-proposal-focused', 'true');
-    await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0 WHERE project_id='${projectId}'::uuid`);
     phase = "candidate-edit";
     const before = (await getProposal({ ...options, proposalId })).proposal;
     const retainedHistory = async (revisionId = before.revision_id) => JSON.parse(await queryStoryOSPostgres(`SELECT jsonb_build_object(
@@ -439,7 +434,6 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     await expect.poll(async () => (await getProposal({ ...options, proposalId: thirdOutcome.proposal_id })).proposal.operations
       .find(operation => operation.operation_id === thirdOutcome.operation_id)?.resolution).toBe('rejected');
     phase = "return";
-    await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0 WHERE project_id='${projectId}'::uuid`);
     await page.locator(`[data-assistant-current-run] [data-proposal-return]`).click();
     await expect(page.locator('.editor-panel h2')).toHaveText('Chapter A');
     await page.locator(`[data-assistant-history-run="${run.run_id}"] [data-proposal-return]`).click();
@@ -493,12 +487,8 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
         security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
     const frozenKey = id();
     const deliver = async () => {
-      const challenge = await createProjectCommandChallenge({ ...options, request: { method: 'POST',
-        route_template: '/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances',
-        command_schema: frozen.command_schema, canonical_command_digest: await digestAcceptProposal(frozen),
-        idempotency_key: frozenKey } });
       return acceptProposal({ ...options, proposalId: proposal.proposal_id, request: frozen,
-        idempotencyKey: frozenKey, antiForgery: challenge.nonce, fetchImpl: async (url, init) => {
+        idempotencyKey: frozenKey, fetchImpl: async (url, init) => {
           bodies.push(init!.body as string); keys.push(new Headers(init!.headers).get('idempotency-key')!);
           const response = await options.fetchImpl(url, init);
           assert.equal(response.status, 200);

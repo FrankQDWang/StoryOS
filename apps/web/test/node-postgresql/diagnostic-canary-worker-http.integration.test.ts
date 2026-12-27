@@ -6,10 +6,6 @@ import { test } from "vitest";
 import {
   createChapter,
   createVolume,
-  digestCreateChapter,
-  digestCreateVolume,
-  digestExportHumanReadableManuscript,
-  digestUpdateProjectAssistance,
   exportHumanReadableManuscript,
   getAgentRun,
   getHumanReadableManuscriptExport,
@@ -24,14 +20,13 @@ import {
   diagnosticLines,
 } from "../support/diagnostic-canary.ts";
 import {
-  UNUSED_NONCE,
   createEmptyProject,
   queryStoryOSPostgres,
   requireStoryOSProtocolError,
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { BINDING, USER_A, TestServer, attempt, challenged, createStory, drainLeftoverWork, postRun,
+import { BINDING, USER_A, TestServer, attempt, createStory, drainLeftoverWork, postRun,
   runRequest, runWorker, startServer, timelineSubruns } from "../support/http-harness.ts";
 
 function id(suffix: string): string {
@@ -72,37 +67,25 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
         correlation_id: id("12"),
       },
     };
-    await challenged(
-      baseUrl, fetchImpl, projectId, "PUT", "/api/v1/projects/{project_id}/assistance", assistance.command_schema,
-      await digestUpdateProjectAssistance(assistance), id("02"),
-      (antiForgery) => updateProjectAssistance({
-        ...command, idempotencyKey: id("02"), antiForgery, request: assistance,
-      }),
-    );
+    await updateProjectAssistance({
+      ...command, idempotencyKey: id("02"), request: assistance,
+    });
     const volumeRequest = {
       command_schema: "storyos.command.create-volume.request.v1" as const,
       create_volume_input: { title, expected_tree_revision: "1", ...BINDING, correlation_id: id("13") },
     };
-    const volume = await challenged(
-      baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes", volumeRequest.command_schema,
-      await digestCreateVolume(volumeRequest), id("03"),
-      (antiForgery) => createVolume({
-        ...command, idempotencyKey: id("03"), antiForgery, request: volumeRequest,
-      }),
-    );
+    const volume = await createVolume({
+      ...command, idempotencyKey: id("03"), request: volumeRequest,
+    });
     if (volume.effect.kind !== "authoritative_applied") throw new Error("the volume must apply");
     const volumeId = volume.effect.volume_id;
     const chapterRequest = {
       command_schema: "storyos.command.create-chapter.request.v1" as const,
       create_chapter_input: { title, expected_tree_revision: "2", ...BINDING, correlation_id: id("14") },
     };
-    const chapter = await challenged(
-      baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters",
-      chapterRequest.command_schema, await digestCreateChapter(chapterRequest), id("04"),
-      (antiForgery) => createChapter({
-        ...command, volumeId, idempotencyKey: id("04"), antiForgery, request: chapterRequest,
-      }),
-    );
+    const chapter = await createChapter({
+      ...command, volumeId, idempotencyKey: id("04"), request: chapterRequest,
+    });
     if (chapter.effect.kind !== "authoritative_applied") throw new Error("the chapter must apply");
 
     const request = runRequest(chapter.effect.chapter_id, id("15"), message);
@@ -115,13 +98,9 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
       command_schema: "storyos.command.export-human-readable-manuscript.request.v1" as const,
       export_human_readable_manuscript_input: { ...BINDING, correlation_id: id("16") },
     };
-    const exported = await challenged(
-      baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/manuscript/exports",
-      exportRequest.command_schema, await digestExportHumanReadableManuscript(exportRequest), id("06"),
-      (antiForgery) => exportHumanReadableManuscript({
-        ...command, idempotencyKey: id("06"), antiForgery, request: exportRequest,
-      }),
-    );
+    const exported = await exportHumanReadableManuscript({
+      ...command, idempotencyKey: id("06"), request: exportRequest,
+    });
     if (exported.effect.kind !== "admitted") throw new Error("the export must admit");
     const exportId = exported.effect.export_id;
 
@@ -332,12 +311,12 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep verified
     const missing = story.key();
     secrets.push(missing);
     const replay = await pauseAgentRun({ baseUrl, projectId, fetchImpl, runId: missing, request: pause,
-      idempotencyKey: paused.command.key, antiForgery: UNUSED_NONCE });
+      idempotencyKey: paused.command.key });
     assert.deepEqual(replay, paused.response);
     expected.set(paused.response.correlation_id, [runId, undefined]);
     for (const target of [missing, childId]) {
       const binding = story.binding();
-      const refusal = await story.challenge("pauseAgentRun", { path: { runId: target }, request: {
+      const refusal = story.prepare("pauseAgentRun", { path: { runId: target }, request: {
         ...pause, pause_agent_run_input: binding,
       } });
       secrets.push(refusal.key);

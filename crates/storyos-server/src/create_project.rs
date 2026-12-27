@@ -1,15 +1,13 @@
 use axum::body::to_bytes;
+use sha2::{Digest, Sha256};
 use storyos_application::{
-    AuthorCommandAdmissionIds, CreateProjectChallengeBinding, CreateProjectCommand,
-    CreateProjectError, FirstChapterTitles,
+    AuthorCommandAdmissionIds, CreateProjectBinding, CreateProjectCommand, CreateProjectError,
+    FirstChapterTitles,
 };
 
-use super::command_admission::client_binding;
-use super::create_project_challenge::{
-    create_input_digest, create_project_command_digest, valid_titles,
-};
+use super::command_admission::{client_binding, structure_title};
 use super::editor_session::exact_header;
-use super::project_command_challenge::{valid_uuid_v7, validate_json_content_type};
+use super::request_checks::{hex_bytes, plain_digest, valid_uuid_v7, validate_json_content_type};
 use super::*;
 
 pub(super) async fn create_project(
@@ -46,7 +44,7 @@ pub(super) async fn create_project(
     let client_binding = client_binding(&state, &headers)?;
     let canonical_command_digest =
         create_project_command_digest(&body.prospective_project_id, &body.create_project_input);
-    let challenge_binding = CreateProjectChallengeBinding {
+    let command_binding = CreateProjectBinding {
         owner_user_id: session.owner_user_id.clone(),
         prospective_project_id: ProjectId::new(body.prospective_project_id.clone()),
         method: contracts::CREATE_PROJECT_METHOD.to_owned(),
@@ -65,7 +63,7 @@ pub(super) async fn create_project(
         &CreateProjectCommand {
             project_scope: scope.clone(),
             client_binding,
-            challenge_binding,
+            command_binding,
             canonical_command_bytes: bytes.to_vec(),
             correlation_id: body.create_project_input.correlation_id.clone(),
             title: body.create_project_input.title.clone(),
@@ -93,6 +91,56 @@ pub(super) async fn create_project(
         idempotency_key,
         settlement,
     )
+}
+
+fn valid_titles(input: &contracts::CreateProjectInput) -> Result<(), ApiError> {
+    structure_title(&input.title)?;
+    if let Some(first) = &input.first_chapter {
+        structure_title(&first.volume_title)?;
+        structure_title(&first.chapter_title)?;
+    }
+    Ok(())
+}
+
+fn create_project_command_digest(
+    project_id: &str,
+    input: &contracts::CreateProjectInput,
+) -> String {
+    let mut fields =
+        serde_json::to_value(input).expect("Create Project digest input must serialize");
+    fields["project_id"] = project_id.into();
+    let canonical = canonical_json(fields);
+    let digest = Sha256::digest(
+        serde_json::to_vec(&canonical).expect("Create Project digest input must serialize"),
+    );
+    format!(
+        "sha256:{}:{}",
+        contracts::CREATE_PROJECT_DIGEST_PROFILE,
+        hex_bytes(&digest)
+    )
+}
+
+fn create_input_digest(input: &contracts::CreateProjectInput) -> Result<String, ApiError> {
+    let canonical =
+        canonical_json(serde_json::to_value(input).map_err(|_| invalid_request_shape())?);
+    Ok(plain_digest(
+        &serde_json::to_vec(&canonical).map_err(|_| invalid_request_shape())?,
+    ))
+}
+
+fn canonical_json(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Array(values) => {
+            serde_json::Value::Array(values.into_iter().map(canonical_json).collect())
+        }
+        serde_json::Value::Object(values) => serde_json::Value::Object(
+            values
+                .into_iter()
+                .map(|(key, value)| (key, canonical_json(value)))
+                .collect(),
+        ),
+        scalar => scalar,
+    }
 }
 
 fn create_project_response(
@@ -178,3 +226,7 @@ fn create_project_error(error: CreateProjectError) -> ApiError {
         }),
     }
 }
+
+#[cfg(test)]
+#[path = "create_project_tests.rs"]
+mod tests;

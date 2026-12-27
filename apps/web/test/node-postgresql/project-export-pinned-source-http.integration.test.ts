@@ -4,10 +4,6 @@ import { test } from "vitest";
 
 import {
   createVolume,
-  digestCreateVolume,
-  digestExportHumanReadableManuscript,
-  digestExportProjectArchive,
-  digestUpdateProject,
   exportHumanReadableManuscript,
   exportProjectArchive,
   getExportOperation,
@@ -28,7 +24,7 @@ import {
 } from "../support/node-integration.ts";
 
 import { zipStoreFiles } from "../support/archive.ts";
-import { BINDING, USER_A, UUID_V7, challenged, createEmpty, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
+import { BINDING, USER_A, UUID_V7, createEmpty, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
 
 const ARCHIVE_MEDIA =
   'application/vnd.storyos.project-archive+zip; profile="storyos.project-export.v1"';
@@ -58,13 +54,9 @@ async function admitArchive(
   correlationId: string,
 ): Promise<string> {
   const request = exportRequest(correlationId);
-  const applied = await challenged(
-    command.baseUrl, command.fetchImpl, command.projectId, "POST", "/api/v1/projects/{project_id}/exports",
-    request.command_schema, await digestExportProjectArchive(request), exportKey,
-    (antiForgery) => exportProjectArchive({
-      ...command, idempotencyKey: exportKey, antiForgery, request,
-    }),
-  );
+  const applied = await exportProjectArchive({
+    ...command, idempotencyKey: exportKey, request,
+  });
   if (applied.effect.kind !== "admitted") {
     throw new Error("Project Export Archive must admit");
   }
@@ -80,13 +72,9 @@ async function admitHumanReadableExport(
     command_schema: "storyos.command.export-human-readable-manuscript.request.v1",
     export_human_readable_manuscript_input: { ...BINDING, correlation_id: correlationId },
   };
-  const applied = await challenged(
-    command.baseUrl, command.fetchImpl, command.projectId, "POST", "/api/v1/projects/{project_id}/manuscript/exports",
-    request.command_schema, await digestExportHumanReadableManuscript(request), exportKey,
-    (antiForgery) => exportHumanReadableManuscript({
-      ...command, idempotencyKey: exportKey, antiForgery, request,
-    }),
-  );
+  const applied = await exportHumanReadableManuscript({
+    ...command, idempotencyKey: exportKey, request,
+  });
   if (applied.effect.kind !== "admitted") {
     throw new Error("Human-readable export must admit");
   }
@@ -112,14 +100,9 @@ test("an admitted Project Export Archive settles the pinned families after later
 
     const request = exportRequest("018f0000-0000-7001-8000-00000000e114");
     const exportKey = "018f0000-0000-7001-8000-00000000e104";
-    let nonce = "";
-    const applied = await challenged(
-      baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/exports", request.command_schema,
-      await digestExportProjectArchive(request), exportKey,
-      (antiForgery) => exportProjectArchive({
-        ...command, idempotencyKey: exportKey, antiForgery: (nonce = antiForgery), request,
-      }),
-    );
+    const applied = await exportProjectArchive({
+      ...command, idempotencyKey: exportKey, request,
+    });
     assert.equal(applied.acknowledgement, "accepted");
     if (applied.effect.kind !== "admitted") {
       throw new Error("Project Export Archive must admit");
@@ -136,7 +119,7 @@ test("an admitted Project Export Archive settles the pinned families after later
     assert.equal(refusedZip.status, 422);
 
     const replay = await exportProjectArchive({
-      ...command, idempotencyKey: exportKey, antiForgery: nonce, request,
+      ...command, idempotencyKey: exportKey, request,
     });
     assert.equal(replay.command_id, applied.command_id);
     if (replay.effect.kind !== "admitted") {
@@ -153,14 +136,9 @@ test("an admitted Project Export Archive settles the pinned families after later
         correlation_id: "018f0000-0000-7001-8000-00000000e115",
       },
     };
-    const renamed = await challenged(
-      baseUrl, fetchImpl, projectId, "PATCH", "/api/v1/projects/{project_id}", renameProject.command_schema,
-      await digestUpdateProject(renameProject), "018f0000-0000-7001-8000-00000000e105",
-      (antiForgery) => updateProject({
-        ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000e105", antiForgery,
-        request: renameProject,
-      }),
-    );
+    const renamed = await updateProject({
+      ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000e105", request: renameProject,
+    });
     assert.equal(renamed.effect.kind, "authoritative_applied");
 
     const laterVolumeRequest = {
@@ -172,14 +150,9 @@ test("an admitted Project Export Archive settles the pinned families after later
         correlation_id: "018f0000-0000-7001-8000-00000000e11a",
       },
     };
-    const laterVolume = await challenged(
-      baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes", laterVolumeRequest.command_schema,
-      await digestCreateVolume(laterVolumeRequest), "018f0000-0000-7001-8000-00000000e10a",
-      (antiForgery) => createVolume({
-        ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000e10a", antiForgery,
-        request: laterVolumeRequest,
-      }),
-    );
+    const laterVolume = await createVolume({
+      ...command, idempotencyKey: "018f0000-0000-7001-8000-00000000e10a", request: laterVolumeRequest,
+    });
     assert.equal(laterVolume.effect.kind, "authoritative_applied");
 
     await settleOnce();
@@ -311,18 +284,14 @@ async function postExport(
   idempotencyKey: string,
   request: ExportProjectArchiveRequest,
 ) {
-  let nonce = "";
-  const admitted = await challenged(baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/exports",
-    request.command_schema, await digestExportProjectArchive(request), idempotencyKey,
-    (antiForgery) => exportProjectArchive({
-      baseUrl,
-      projectId,
-      fetchImpl,
-      idempotencyKey,
-      antiForgery: (nonce = antiForgery),
-      request,
-    }));
-  return { nonce, admitted };
+  const admitted = await exportProjectArchive({
+    baseUrl,
+    projectId,
+    fetchImpl,
+    idempotencyKey,
+    request,
+  });
+  return { admitted };
 }
 
 async function insertHistoricalReady(options: {
@@ -485,7 +454,6 @@ test("exportProjectArchive admits one inspectable in-progress operation", async 
       projectId: first.projectId,
       fetchImpl: first.fetchImpl,
       idempotencyKey: "018f0000-0000-7001-8000-000000000c21",
-      antiForgery: applied.nonce,
       request,
     });
     assert.equal(replay.command_id, applied.admitted.command_id);
@@ -677,7 +645,6 @@ test("the in-process Worker settles an admitted Project Export Archive to ready"
       projectId: first.projectId,
       fetchImpl: first.fetchImpl,
       idempotencyKey: "018f0000-0000-7001-8000-00000000d021",
-      antiForgery: applied.nonce,
       request,
     });
     assert.equal(replay.acknowledgement, "accepted");

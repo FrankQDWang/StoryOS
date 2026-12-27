@@ -66,7 +66,7 @@ const problemBody = (code: string, word = "Acceptance") => JSON.stringify({ sche
   message: SERVER_MESSAGES[code]?.(word) ?? `The ${code} problem.` });
 /** The status and the body of each answer of the Server or a proxy that proves nothing, for the word of the kind. */
 const SERVER_ANSWERS: Record<"409 binding" | "400" | "502 proxy", [number, (word: string) => string, string]> = {
-  // An Acceptance has its Challenge, its Admission, and its Receipt in one transaction (accept_proposal.rs,
+  // An Acceptance has its Admission and its Receipt in one transaction (accept_proposal.rs,
   // `settle_project_command`), so this answer proves that it did not apply (#2562).
   "409 binding": [409, (word) => JSON.stringify({ schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",
     message: `The ${word} binding conflicts.` }), "application/json"],

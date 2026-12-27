@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BrowserContext } from "playwright";
 
-import { cancelAgentRun, createProjectCommandChallenge, digestCancelAgentRun,
-  digestUpdateProjectAssistance, getAgentRun, updateProjectAssistance }
+import { cancelAgentRun,
+  getAgentRun, updateProjectAssistance }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CancelAgentRunRequest, CreateAgentRunResponse, UpdateProjectAssistanceRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -49,13 +49,8 @@ export async function verifyProductionCapturedMemory(context: BrowserContext): P
         availability: "available", expected_assistance_revision: "0" },
     };
     const assistanceKey = uuidV7();
-    const assistanceChallenge = await createProjectCommandChallenge({ ...options, request: {
-      method: "PUT", route_template: "/api/v1/projects/{project_id}/assistance",
-      command_schema: assistance.command_schema,
-      canonical_command_digest: await digestUpdateProjectAssistance(assistance), idempotency_key: assistanceKey,
-    } });
     await updateProjectAssistance({ ...options, request: assistance,
-      idempotencyKey: assistanceKey, antiForgery: assistanceChallenge.nonce });
+      idempotencyKey: assistanceKey });
     await page.locator("[data-add-chapter]").click();
     await page.locator("[data-create-volume-action]").click();
     await page.locator('input[name="volume-title"]').fill("Memory Volume");
@@ -92,13 +87,8 @@ export async function verifyProductionCapturedMemory(context: BrowserContext): P
       cancel_agent_run_input: { ...BINDING, correlation_id: uuidV7() },
     };
     const cancelKey = uuidV7();
-    const cancelChallenge = await createProjectCommandChallenge({ ...options, request: {
-      method: "POST", route_template: "/api/v1/projects/{project_id}/agent-runs/{run_id}/cancel",
-      command_schema: cancel.command_schema, canonical_command_digest: await digestCancelAgentRun(cancel),
-      idempotency_key: cancelKey,
-    } });
     await cancelAgentRun({ ...options, runId: first.effect.run_id, request: cancel,
-      idempotencyKey: cancelKey, antiForgery: cancelChallenge.nonce });
+      idempotencyKey: cancelKey });
     const revision = uuidV7();
     await queryStoryOSPostgres(`
       UPDATE storyos.conversation_memory_settings SET is_current = FALSE
@@ -108,8 +98,6 @@ export async function verifyProductionCapturedMemory(context: BrowserContext): P
         (to_jsonb(settings) - 'is_current') || jsonb_build_object(
           'memory_settings_revision', '${revision}', 'use_enabled', false))).*
         FROM storyos.conversation_memory_settings AS settings WHERE project_id = '${projectId}'::uuid;
-      UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-       WHERE project_id = '${projectId}'::uuid;
     `);
     assert.equal((await inspect(first.effect.run_id)).status, "cancelled");
     await page.reload();

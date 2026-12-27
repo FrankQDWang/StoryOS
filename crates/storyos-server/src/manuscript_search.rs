@@ -4,7 +4,7 @@ use storyos_application::{
     ManuscriptSearchSelection as ApplicationSelection, SearchManuscript, search_manuscript,
 };
 
-use super::project_command_challenge::validate_json_content_type;
+use super::request_checks::validate_json_content_type;
 use super::*;
 
 pub(super) async fn search_manuscript_query(

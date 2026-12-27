@@ -90,7 +90,7 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
                 client_contract_revision: "storyos.web-client.release-1.v1".to_owned(),
                 security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
             },
-            challenge_binding: session_binding,
+            command_binding: session_binding,
         },
     )
     .await

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { test } from "vitest";
 
-import { TEST_CHALLENGE_SECRET } from "../support/node-integration.ts";
+import { TEST_SESSION_SECRET } from "../support/node-integration.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const serverBinary = join(repositoryRoot, "target", "release-package", process.platform === "win32" ? "storyos-server.exe" : "storyos-server");
@@ -64,7 +64,7 @@ test("packaged production startup refuses session mappings that are not exactly 
   for (const sessions of mappings) {
     await refusesBind(args, {
       ...packagedStartupEnv(sessions),
-      STORYOS_CHALLENGE_SECRET: TEST_CHALLENGE_SECRET,
+      STORYOS_CHALLENGE_SECRET: TEST_SESSION_SECRET,
       STORYOS_DATABASE_URL: CLOSED_POSTGRES,
       STORYOS_STORAGE_ADMIN_URL: CLOSED_ADMIN,
     }, /STORYOS_BOOTSTRAP_SESSIONS/);

@@ -8,7 +8,6 @@ import { test } from "vitest";
 
 import {
   cancelAgentRun,
-  digestCancelAgentRun,
   getAgentRun,
   type CancelAgentRunRequest,
   type GetAgentRunResponse,
@@ -19,7 +18,7 @@ import {
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { BINDING, USER_A, admitRun, challenged, drainLeftoverWork, heldWorker, id, inspectFirstRunStep, inspectRun, prepare, settleHeld,
+import { BINDING, USER_A, admitRun, drainLeftoverWork, heldWorker, id, inspectFirstRunStep, inspectRun, prepare, settleHeld,
   settleOnce, startServer, waitFor } from "../support/http-harness.ts";
 
 const ADVISORY = "This passage is inspectable Host-fake advice. It is not Authoritative State.";
@@ -271,25 +270,14 @@ test("cancellation after the fence prohibits the successor", async () => {
       command_schema: "storyos.command.cancel-agent-run.request.v1",
       cancel_agent_run_input: { ...BINDING, correlation_id: id("a721") },
     };
-    const cancelled = await challenged(
-      started.baseUrl,
-      prepared.fetchImpl,
-      prepared.projectId,
-      "POST",
-      "/api/v1/projects/{project_id}/agent-runs/{run_id}/cancel",
-      request.command_schema,
-      await digestCancelAgentRun(request),
-      id("a731"),
-      (antiForgery) => cancelAgentRun({
-        baseUrl: started.baseUrl,
-        projectId: prepared.projectId,
-        runId: created.effect.run_id,
-        fetchImpl: prepared.fetchImpl,
-        idempotencyKey: id("a731"),
-        antiForgery,
-        request,
-      }),
-    );
+    const cancelled = await cancelAgentRun({
+      baseUrl: started.baseUrl,
+      projectId: prepared.projectId,
+      runId: created.effect.run_id,
+      fetchImpl: prepared.fetchImpl,
+      idempotencyKey: id("a731"),
+      request,
+    });
     assert.equal(cancelled.effect.kind, "applied");
     unlinkSync(hold);
     await worker;
@@ -470,25 +458,14 @@ test("cancellation during the successor stream aborts the successor once", async
       command_schema: "storyos.command.cancel-agent-run.request.v1",
       cancel_agent_run_input: { ...BINDING, correlation_id: id("ab21") },
     };
-    const cancelled = await challenged(
-      started.baseUrl,
-      prepared.fetchImpl,
-      prepared.projectId,
-      "POST",
-      "/api/v1/projects/{project_id}/agent-runs/{run_id}/cancel",
-      request.command_schema,
-      await digestCancelAgentRun(request),
-      id("ab31"),
-      (antiForgery) => cancelAgentRun({
-        baseUrl: started.baseUrl,
-        projectId: prepared.projectId,
-        runId: created.effect.run_id,
-        fetchImpl: prepared.fetchImpl,
-        idempotencyKey: id("ab31"),
-        antiForgery,
-        request,
-      }),
-    );
+    const cancelled = await cancelAgentRun({
+      baseUrl: started.baseUrl,
+      projectId: prepared.projectId,
+      runId: created.effect.run_id,
+      fetchImpl: prepared.fetchImpl,
+      idempotencyKey: id("ab31"),
+      request,
+    });
     assert.equal(cancelled.effect.kind, "applied");
     unlinkSync(hold);
     await worker;

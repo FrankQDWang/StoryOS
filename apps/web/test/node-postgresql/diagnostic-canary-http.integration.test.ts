@@ -8,10 +8,6 @@ import {
   createEditorSession,
   createProject,
   createVolume,
-  digestApplyAuthorEdit,
-  digestCreateChapter,
-  digestCreateEditorSession,
-  digestCreateVolume,
   searchManuscript,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -26,11 +22,10 @@ import {
   diagnosticLines,
 } from "../support/diagnostic-canary.ts";
 import {
-  UNUSED_NONCE,
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { BINDING, USER_A, challenged, startServer } from "../support/http-harness.ts";
+import { BINDING, USER_A, startServer } from "../support/http-harness.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
 
 
@@ -42,8 +37,7 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
   const title = canary("title");
   const text = canary("text");
   const query = canary("query");
-  const secret = canary("challenge-secret");
-  const nonce = canary("nonce");
+  const secret = canary("session-secret");
   const applicationName = canary("database").replaceAll("-", "_");
   const databaseUrl = canaryDatabaseUrl(applicationName);
   let editCommandId = "";
@@ -60,47 +54,36 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
       create_project_input: { title, ...BINDING, correlation_id: id("11") },
     };
     const projectId = uuidV7();
-    const create = (antiForgery: string) => createProject({
+    const create = () => createProject({
       baseUrl,
       fetchImpl,
       idempotencyKey: createKey,
-      antiForgery,
       request: {
         command_schema: createRequest.command_schema,
         prospective_project_id: projectId,
         create_project_input: createRequest.create_project_input,
       },
     });
-    const first = await create(UNUSED_NONCE);
-    // No command reads the header, and no diagnostic shows it.
-    assert.deepEqual(await create(nonce), first);
+    const first = await create();
+    assert.deepEqual(await create(), first);
     const command = { baseUrl, fetchImpl, projectId };
 
     const volumeRequest = {
       command_schema: "storyos.command.create-volume.request.v1" as const,
       create_volume_input: { title, expected_tree_revision: "1", ...BINDING, correlation_id: id("12") },
     };
-    const volume = await challenged(
-      baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes", volumeRequest.command_schema,
-      await digestCreateVolume(volumeRequest), id("02"),
-      (antiForgery) => createVolume({
-        ...command, idempotencyKey: id("02"), antiForgery, request: volumeRequest,
-      }),
-    );
+    const volume = await createVolume({
+      ...command, idempotencyKey: id("02"), request: volumeRequest,
+    });
     if (volume.effect.kind !== "authoritative_applied") throw new Error("the volume must apply");
     const volumeId = volume.effect.volume_id;
     const chapterRequest = {
       command_schema: "storyos.command.create-chapter.request.v1" as const,
       create_chapter_input: { title, expected_tree_revision: "2", ...BINDING, correlation_id: id("13") },
     };
-    const chapter = await challenged(
-      baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters",
-      chapterRequest.command_schema, await digestCreateChapter(chapterRequest), id("03"),
-      (antiForgery) => createChapter({
-        ...command, volumeId, idempotencyKey: id("03"), antiForgery,
-        request: chapterRequest,
-      }),
-    );
+    const chapter = await createChapter({
+      ...command, volumeId, idempotencyKey: id("03"), request: chapterRequest,
+    });
     assert.equal(chapter.effect.kind, "authoritative_applied");
 
     const sessionRequest: CreateEditorSessionRequest = {
@@ -108,13 +91,9 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
       ...BINDING,
       correlation_id: id("14"),
     };
-    const session = await challenged(
-      baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/editor-sessions",
-      sessionRequest.command_schema, await digestCreateEditorSession(sessionRequest), id("04"),
-      (antiForgery) => createEditorSession({
-        ...command, idempotencyKey: id("04"), antiForgery, request: sessionRequest,
-      }),
-    );
+    const session = await createEditorSession({
+      ...command, idempotencyKey: id("04"), request: sessionRequest,
+    });
     const from = session.base_snapshot.materialized_revision.body.length;
     const editRequest: ApplyAuthorEditRequest = {
       command_schema: "storyos.command.apply-author-edit.request.v2",
@@ -136,18 +115,10 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
         selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from, to: from },
       }],
     };
-    let editNonce = "";
-    const edited = await challenged(
-      baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/manuscript/author-edits",
-      editRequest.command_schema, await digestApplyAuthorEdit(editRequest), id("05"),
-      (antiForgery) => {
-        editNonce = antiForgery;
-        return applyAuthorEdit({ ...command, idempotencyKey: id("05"), antiForgery, request: editRequest });
-      },
-    );
+    const edited = await applyAuthorEdit({ ...command, idempotencyKey: id("05"), request: editRequest });
     assert.equal(edited.effect.kind, "authoritative_applied");
     const replayedEdit = await applyAuthorEdit({
-      ...command, idempotencyKey: id("05"), antiForgery: editNonce, request: editRequest,
+      ...command, idempotencyKey: id("05"), request: editRequest,
     });
     assert.equal(replayedEdit.command_id, edited.command_id);
     editCommandId = edited.command_id;
@@ -165,7 +136,7 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
     await stopRealServer(server);
   }
   const output = stderr();
-  assertNoCanary(output, [title, text, query, secret, nonce, applicationName, databaseUrl, id("05")]);
+  assertNoCanary(output, [title, text, query, secret, applicationName, databaseUrl, id("05")]);
   const lines = diagnosticLines(output);
   assert.deepEqual(lines.filter((line) => !line.target.startsWith("storyos")), []);
   const requests = closedSpans(lines, "request_span");

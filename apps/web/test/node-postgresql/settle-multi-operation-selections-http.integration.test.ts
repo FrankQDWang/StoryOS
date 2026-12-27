@@ -11,14 +11,7 @@ import {
   cancelAgentRun,
   createChapter,
   createEditorSession,
-  digestAcceptProposal,
-  digestApplyAuthorEdit,
-  digestCancelAgentRun,
-  digestCreateChapter,
-  digestCreateEditorSession,
-  digestExportProjectArchive,
   steerAgentRun,
-  digestSteerAgentRun,
   exportProjectArchive,
   getAgentRun,
   getChapter,
@@ -27,13 +20,9 @@ import {
   getEditorSession,
   getProposal,
   pauseAgentRun,
-  digestPauseAgentRun,
   deleteChapter,
-  digestDeleteChapter,
   rejectProposalOperations,
-  digestRejectProposalOperations,
   setCurrentChapter,
-  digestSetCurrentChapter,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   AcceptProposalRequest, ApplyAuthorEditRequest, CancelAgentRunRequest,
@@ -44,7 +33,7 @@ import { queryStoryOSPostgres as queryPostgres, sessionFetch as browserFetch, re
   stopStoryOSServer as stopRealServer } from "../support/node-integration.ts";
 import { canonicalValue } from "../../src/canonical-value.ts";
 import { zipStoreFiles } from "../support/archive.ts";
-import { BINDING, PROSE, USER_A, challenged, drainLeftoverWork, id, inspectRun, prepare, settleOnce, steeringInputs,
+import { BINDING, PROSE, USER_A, drainLeftoverWork, id, inspectRun, prepare, settleOnce, steeringInputs,
 } from "../support/acceptance.ts";
 import { heldWorker, inspectFirstRunStep, postRun, problemCode, restartServer, runRequest, settleRun, startServer }
   from "../support/http-harness.ts";
@@ -66,16 +55,9 @@ async function seedTwoBlocks(
     ...BINDING,
     correlation_id: id(`${ns}1`),
   };
-  const session = currentSession ?? await challenged(
-    baseUrl, fetchImpl, projectId, "POST",
-    "/api/v1/projects/{project_id}/editor-sessions",
-    sessionRequest.command_schema, await digestCreateEditorSession(sessionRequest),
-    id(`${ns}2`),
-    (antiForgery) => createEditorSession({
-      baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}2`), antiForgery,
-      request: sessionRequest,
-    }),
-  );
+  const session = currentSession ?? await createEditorSession({
+    baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}2`), request: sessionRequest,
+  });
   const insertRequest: ApplyAuthorEditRequest = {
     command_schema: "storyos.command.apply-author-edit.request.v2",
     ...BINDING,
@@ -99,15 +81,9 @@ async function seedTwoBlocks(
       },
     }],
   };
-  const inserted = await challenged(
-    baseUrl, fetchImpl, projectId, "POST",
-    "/api/v1/projects/{project_id}/manuscript/author-edits",
-    insertRequest.command_schema, await digestApplyAuthorEdit(insertRequest), id(`${ns}6`),
-    (antiForgery) => applyAuthorEdit({
-      baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}6`), antiForgery,
-      request: insertRequest,
-    }),
-  );
+  const inserted = await applyAuthorEdit({
+    baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}6`), request: insertRequest,
+  });
   if (inserted.effect.kind !== "authoritative_applied") {
     throw new Error("expected inserted passage");
   }
@@ -134,15 +110,9 @@ async function seedTwoBlocks(
       },
     }],
   };
-  const split = await challenged(
-    baseUrl, fetchImpl, projectId, "POST",
-    "/api/v1/projects/{project_id}/manuscript/author-edits",
-    splitRequest.command_schema, await digestApplyAuthorEdit(splitRequest), id(`${ns}a`),
-    (antiForgery) => applyAuthorEdit({
-      baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}a`), antiForgery,
-      request: splitRequest,
-    }),
-  );
+  const split = await applyAuthorEdit({
+    baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}a`), request: splitRequest,
+  });
   if (split.effect.kind !== "authoritative_applied") {
     throw new Error("expected split Blocks");
   }
@@ -183,10 +153,8 @@ async function collectionSetup(baseUrl: string, ns: string, secondText = "A lant
   const request = { command_schema: "storyos.command.create-chapter.request.v1",
     create_chapter_input: { title: secondTitle, expected_tree_revision: tree.tree_revision,
     ...BINDING, correlation_id: id(`${ns}41`) } };
-  const created = await challenged(baseUrl, fetchImpl, projectId, "POST",
-    "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters", request.command_schema,
-    await digestCreateChapter(request), id(`${ns}42`), (antiForgery) => createChapter({
-    baseUrl: baseUrl, projectId, volumeId, fetchImpl, request, antiForgery, idempotencyKey: id(`${ns}42`) }));
+  const created = await createChapter({
+    baseUrl: baseUrl, projectId, volumeId, fetchImpl, request, idempotencyKey: id(`${ns}42`) });
   if (created.effect.kind !== "authoritative_applied") throw new Error("expected second Chapter");
   const switchChapter = async (from: string, to: string, sessionId: string, key: string) => {
     const target = await getChapter({ baseUrl: baseUrl, projectId, chapterId: to, fetchImpl });
@@ -194,10 +162,8 @@ async function collectionSetup(baseUrl: string, ns: string, secondText = "A lant
     set_current_chapter_input: { chapter_id: to, expected_current_chapter_id: from,
       expected_target_revision_id: target.chapter.current_revision.revision_id, editor_session_id: sessionId,
       ...BINDING, correlation_id: key } };
-    await challenged(baseUrl, fetchImpl, projectId, "PUT",
-    "/api/v1/projects/{project_id}/current-chapter", request.command_schema,
-    await digestSetCurrentChapter(request), key, (antiForgery) => setCurrentChapter({
-      baseUrl: baseUrl, projectId, fetchImpl, request, antiForgery, idempotencyKey: key }));
+    await setCurrentChapter({
+      baseUrl: baseUrl, projectId, fetchImpl, request, idempotencyKey: key });
   };
   await switchChapter(chapterId, created.effect.chapter_id, first.session.editor_session.editor_session_id, id(`${ns}44`));
   const current = await getEditorSession({ baseUrl: baseUrl, projectId, fetchImpl,
@@ -328,11 +294,9 @@ test.each(["deleted", "foreign", "stale", "missing_block", "over_budget", "reser
     const tree = await getManuscriptTree({ baseUrl: started.baseUrl, ...setup });
     const request = { command_schema: "storyos.command.delete-chapter.request.v1",
       delete_chapter_input: { expected_tree_revision: tree.tree_revision, ...BINDING, correlation_id: id(`${ns}61`) } };
-    await challenged(started.baseUrl, setup.fetchImpl, setup.projectId, "DELETE",
-      "/api/v1/projects/{project_id}/chapters/{chapter_id}", request.command_schema,
-      await digestDeleteChapter(request), id(`${ns}62`), (antiForgery) => deleteChapter({
-        baseUrl: started.baseUrl, projectId: setup.projectId, chapterId: setup.target.targets[1]!.chapter_id,
-        fetchImpl: setup.fetchImpl, request, antiForgery, idempotencyKey: id(`${ns}62`) }));
+    await deleteChapter({
+      baseUrl: started.baseUrl, projectId: setup.projectId, chapterId: setup.target.targets[1]!.chapter_id,
+      fetchImpl: setup.fetchImpl, request, idempotencyKey: id(`${ns}62`) });
     } else if (boundary === "foreign") {
       const foreign = await prepare(started.baseUrl, id(`${ns}71`), "Foreign target", `${ns}72`);
       await seedTwoBlocks(started.baseUrl, foreign.fetchImpl, foreign.projectId, `${ns}74`, "Private foreign prose.");
@@ -443,10 +407,8 @@ test("guidance adds its distinct references to the Run up to eight references", 
       const request: SteerAgentRunRequest = { command_schema: "storyos.command.steer-agent-run.request.v1",
         steer_agent_run_input: { conversation_id: queued.conversation_id, author_message: { text: "Use these lines too." },
           selection_references: references, ...BINDING, correlation_id: id(key) } };
-      return challenged(started.baseUrl, setup.fetchImpl, setup.projectId, "POST",
-        "/api/v1/projects/{project_id}/agent-runs/{run_id}/steering-inputs", request.command_schema,
-        await digestSteerAgentRun(request), id(key), (antiForgery) => steerAgentRun({ ...options,
-          request, idempotencyKey: id(key), antiForgery }));
+      return steerAgentRun({ ...options,
+        request, idempotencyKey: id(key) });
     };
     // The repeated reference does not count again, so seven more references pass the limit by one.
     assert.equal((await steer(`${ns}a2`, [added, initial])).effect.kind, "retained");
@@ -545,11 +507,9 @@ test.each(["collection_stream", "collection_decision", "collection_cancelled", "
           expected_target_revisions: [before.chapter.current_revision.revision_id],
           rejection_reason: { kind: "author_declined" as const, note: { kind: "omitted" as const } },
           editor_session_id: collection.editorSessionId, ...BINDING, correlation_id: id(`${ns}55`) } };
-      const rejected = await challenged(started.baseUrl, fetchImpl, projectId, "POST",
-        "/api/v1/projects/{project_id}/proposals/{proposal_id}/rejections", request.command_schema,
-        await digestRejectProposalOperations(request), id(`${ns}56`), (antiForgery) => rejectProposalOperations({
-          baseUrl: started.baseUrl, projectId, proposalId: opened.proposal.proposal_id, fetchImpl,
-          request, antiForgery, idempotencyKey: id(`${ns}56`) }));
+      const rejected = await rejectProposalOperations({
+        baseUrl: started.baseUrl, projectId, proposalId: opened.proposal.proposal_id, fetchImpl,
+        request, idempotencyKey: id(`${ns}56`) });
       assert.equal(rejected.effect.kind, "resolved");
       held = await getAgentRun({ baseUrl: started.baseUrl, projectId, runId: admitted.run_id, fetchImpl });
       priorProposals = await readProposals();
@@ -557,15 +517,13 @@ test.each(["collection_stream", "collection_decision", "collection_cancelled", "
     if (phase === "paused") {
       const request = { command_schema: "storyos.command.pause-agent-run.request.v1",
         pause_agent_run_input: { ...BINDING, correlation_id: id(`${ns}51`) } };
-      await challenged(started.baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/agent-runs/{run_id}/pause",
-        request.command_schema, await digestPauseAgentRun(request), id(`${ns}52`), (antiForgery) => pauseAgentRun({
-          baseUrl: started.baseUrl, projectId, runId: admitted.run_id, fetchImpl, request, antiForgery, idempotencyKey: id(`${ns}52`) }));
+      await pauseAgentRun({
+        baseUrl: started.baseUrl, projectId, runId: admitted.run_id, fetchImpl, request, idempotencyKey: id(`${ns}52`) });
     } else if (phase === "cancelled") {
       const request: CancelAgentRunRequest = { command_schema: "storyos.command.cancel-agent-run.request.v1",
         cancel_agent_run_input: { ...BINDING, correlation_id: id(`${ns}51`) } };
-      await challenged(started.baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/agent-runs/{run_id}/cancel",
-        request.command_schema, await digestCancelAgentRun(request), id(`${ns}52`), (antiForgery) => cancelAgentRun({
-          baseUrl: started.baseUrl, projectId, runId: admitted.run_id, fetchImpl, request, antiForgery, idempotencyKey: id(`${ns}52`) }));
+      await cancelAgentRun({
+        baseUrl: started.baseUrl, projectId, runId: admitted.run_id, fetchImpl, request, idempotencyKey: id(`${ns}52`) });
     } else {
       child.kill("SIGKILL");
       await exited;
@@ -693,11 +651,9 @@ test("a call that removes one Block and splits another opens one Proposal that r
     if (!first || !last) throw new Error("expected two Operations");
     const request = acceptRequest(opened, [first.operation_id, last.operation_id], seeded.revisionId,
       seeded.session.editor_session.editor_session_id, id(`${ns}51`));
-    const accepted = await challenged(started.baseUrl, prepared.fetchImpl, prepared.projectId, "POST",
-      "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances", request.command_schema,
-      await digestAcceptProposal(request), id(`${ns}52`), (antiForgery) => acceptProposal({
-        baseUrl: started.baseUrl, projectId: prepared.projectId, proposalId: opened.proposal.proposal_id,
-        fetchImpl: prepared.fetchImpl, idempotencyKey: id(`${ns}52`), antiForgery, request }));
+    const accepted = await acceptProposal({
+      baseUrl: started.baseUrl, projectId: prepared.projectId, proposalId: opened.proposal.proposal_id,
+      fetchImpl: prepared.fetchImpl, idempotencyKey: id(`${ns}52`), request });
     const after = await getChapter({ baseUrl: started.baseUrl, projectId: prepared.projectId,
       chapterId: prepared.chapterId, fetchImpl: prepared.fetchImpl });
     const blocks = after.chapter.current_revision.blocks;
@@ -876,24 +832,18 @@ test(`partial Acceptance preserves ${history} evidence and replaces the remainin
       }
       return response;
     };
-    let nonce = "";
-    await assert.rejects(challenged(
-      started.baseUrl, prepared.fetchImpl, prepared.projectId, "POST",
-      "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances",
-      firstRequest.command_schema, await digestAcceptProposal(firstRequest), id(`${ns}0352`),
-      (antiForgery) => acceptProposal({
-        baseUrl: started.baseUrl, projectId: prepared.projectId,
-        proposalId: opened.proposal.proposal_id, fetchImpl: lossyFetch,
-        idempotencyKey: id(`${ns}0352`), antiForgery: (nonce = antiForgery), request: firstRequest,
-      }),
-    ), /Controlled acknowledgement loss/);
+    await assert.rejects(acceptProposal({
+      baseUrl: started.baseUrl, projectId: prepared.projectId,
+      proposalId: opened.proposal.proposal_id, fetchImpl: lossyFetch,
+      idempotencyKey: id(`${ns}0352`), request: firstRequest,
+    }), /Controlled acknowledgement loss/);
     const address = new URL(started.baseUrl);
     started = await startServer({ bind: `${address.hostname}:${address.port}` });
     const fetchImpl = browserFetch(started.baseUrl, "session-a");
     const firstAccepted = await acceptProposal({
       baseUrl: started.baseUrl, projectId: prepared.projectId,
       proposalId: opened.proposal.proposal_id, fetchImpl,
-      idempotencyKey: id(`${ns}0352`), antiForgery: nonce, request: firstRequest,
+      idempotencyKey: id(`${ns}0352`), request: firstRequest,
     });
     if (durableResponse === undefined) throw new Error("expected the lost response");
     // A replay gives no Editor Session state (ADR 0106).
@@ -934,19 +884,9 @@ test(`partial Acceptance preserves ${history} evidence and replaces the remainin
       firstAccepted.effect.authoritative_revision.revision_id,
       seeded.session.editor_session.editor_session_id, id(`${ns}0353`),
     );
-    let secondNonce = "";
-    const acceptRemaining = async () => secondNonce === "" ? challenged(
-      started.baseUrl, prepared.fetchImpl, prepared.projectId, "POST",
-      "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances",
-      secondRequest.command_schema, await digestAcceptProposal(secondRequest), id(`${ns}0354`),
-      (antiForgery) => acceptProposal({
-        baseUrl: started.baseUrl, projectId: prepared.projectId,
-        proposalId: opened.proposal.proposal_id, fetchImpl: prepared.fetchImpl,
-        idempotencyKey: id(`${ns}0354`), antiForgery: (secondNonce = antiForgery), request: secondRequest,
-      }),
-    ) : acceptProposal({ baseUrl: started.baseUrl, projectId: prepared.projectId,
+    const acceptRemaining = () => acceptProposal({ baseUrl: started.baseUrl, projectId: prepared.projectId,
       proposalId: opened.proposal.proposal_id, fetchImpl,
-      idempotencyKey: id(`${ns}0354`), antiForgery: secondNonce, request: secondRequest,
+      idempotencyKey: id(`${ns}0354`), request: secondRequest,
     });
     if (history !== "legacy_overwritten") {
       const settlementState = async () => JSON.parse(await queryPostgres(`SELECT jsonb_build_object(${[
@@ -971,7 +911,7 @@ test(`partial Acceptance preserves ${history} evidence and replaces the remainin
     assert.deepEqual(await acceptProposal({
       baseUrl: started.baseUrl, projectId: prepared.projectId,
       proposalId: opened.proposal.proposal_id, fetchImpl,
-      idempotencyKey: id(`${ns}0352`), antiForgery: nonce, request: firstRequest,
+      idempotencyKey: id(`${ns}0352`), request: firstRequest,
     }), firstAccepted);
     if (history === "legacy_overwritten") {
       await assert.rejects(acceptRemaining, (error) => requireStoryOSProtocolError(error).status === 503);
@@ -1006,12 +946,10 @@ test(`partial Acceptance preserves ${history} evidence and replaces the remainin
       export_project_archive_input: { ...BINDING, correlation_id: id(`${ns}0371`),
         archive_profile: "storyos.project-export.v1",
         archive_path_profile: "storyos.archive-path.utf8-nfc-unicode-16.0.0.v1" } };
-    const archive = async (key = id(`${ns}0372`)) => challenged(started.baseUrl, fetchImpl, prepared.projectId, "POST",
-      "/api/v1/projects/{project_id}/exports", exportRequest.command_schema,
-      await digestExportProjectArchive(exportRequest), key, (antiForgery) => exportProjectArchive({
-        baseUrl: started.baseUrl, projectId: prepared.projectId, fetchImpl,
-        idempotencyKey: key, antiForgery, request: exportRequest,
-      }));
+    const archive = async (key = id(`${ns}0372`)) => exportProjectArchive({
+      baseUrl: started.baseUrl, projectId: prepared.projectId, fetchImpl,
+      idempotencyKey: key, request: exportRequest,
+    });
     if (history === "legacy_overwritten") {
       await assert.rejects(() => archive(), (error) => {
         const problem = requireStoryOSProtocolError(error);
@@ -1142,31 +1080,21 @@ test("acceptProposal keeps explained locations across a restart, refuses incompl
       opened, [firstOperation.operation_id], seeded.revisionId,
       seeded.session.editor_session.editor_session_id, id("f3820251"),
     );
-    const refused = await challenged(
-      started.baseUrl, prepared.fetchImpl, prepared.projectId, "POST",
-      "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances",
-      incomplete.command_schema, await digestAcceptProposal(incomplete), id("f3820252"),
-      (antiForgery) => acceptProposal({
-        baseUrl: started.baseUrl, projectId: prepared.projectId,
-        proposalId: opened.proposal.proposal_id, fetchImpl: prepared.fetchImpl,
-        idempotencyKey: id("f3820252"), antiForgery, request: incomplete,
-      }),
-    );
+    const refused = await acceptProposal({
+      baseUrl: started.baseUrl, projectId: prepared.projectId,
+      proposalId: opened.proposal.proposal_id, fetchImpl: prepared.fetchImpl,
+      idempotencyKey: id("f3820252"), request: incomplete,
+    });
     assert.deepEqual(refused.effect, { kind: "refused", reason: "incomplete_bundle_closure" });
     const reversed = [...opened.proposal.operations.map((operation) => operation.operation_id)].reverse();
     const closed = acceptRequest(
       opened, reversed, seeded.revisionId, seeded.session.editor_session.editor_session_id, id("f3820253"),
     );
-    const accepted = await challenged(
-      started.baseUrl, prepared.fetchImpl, prepared.projectId, "POST",
-      "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances",
-      closed.command_schema, await digestAcceptProposal(closed), id("f3820254"),
-      (antiForgery) => acceptProposal({
-        baseUrl: started.baseUrl, projectId: prepared.projectId,
-        proposalId: opened.proposal.proposal_id, fetchImpl: prepared.fetchImpl,
-        idempotencyKey: id("f3820254"), antiForgery, request: closed,
-      }),
-    );
+    const accepted = await acceptProposal({
+      baseUrl: started.baseUrl, projectId: prepared.projectId,
+      proposalId: opened.proposal.proposal_id, fetchImpl: prepared.fetchImpl,
+      idempotencyKey: id("f3820254"), request: closed,
+    });
     assert.equal(accepted.effect.kind, "applied");
     assert.deepEqual(accepted.receipt.selected_operation_ids, reversed);
     if (accepted.effect.kind !== "applied") throw new Error("expected applied");
@@ -1201,10 +1129,8 @@ test.each(["pending", "rejected"])("AI revises only the secondary candidate with
           expected_target_revisions: [seeded.revisionId], editor_session_id: seeded.session.editor_session.editor_session_id,
           rejection_reason: { kind: "author_declined" as const, note: { kind: "omitted" as const } },
           ...BINDING, correlation_id: id(`${ns}42`) } };
-      rejected = await challenged(started.baseUrl, fetchImpl, projectId, "POST",
-        "/api/v1/projects/{project_id}/proposals/{proposal_id}/rejections", request.command_schema,
-        await digestRejectProposalOperations(request), id(`${ns}43`), (antiForgery) => rejectProposalOperations({
-          baseUrl: started.baseUrl, projectId, proposalId, fetchImpl, request, antiForgery, idempotencyKey: id(`${ns}43`) }));
+      rejected = await rejectProposalOperations({
+        baseUrl: started.baseUrl, projectId, proposalId, fetchImpl, request, idempotencyKey: id(`${ns}43`) });
       before = await getProposal({ baseUrl: started.baseUrl, projectId, proposalId, fetchImpl });
     }
     const chapter = await getChapter({ baseUrl: started.baseUrl, projectId, chapterId, fetchImpl });
@@ -1230,11 +1156,8 @@ test.each(["pending", "rejected"])("AI revises only the secondary candidate with
         export_project_archive_input: { ...BINDING, correlation_id: id(`${ns}61`),
           archive_profile: "storyos.project-export.v1",
           archive_path_profile: "storyos.archive-path.utf8-nfc-unicode-16.0.0.v1" } };
-      const admitted = await challenged(started.baseUrl, fetchImpl, projectId, "POST",
-        "/api/v1/projects/{project_id}/exports", exportRequest.command_schema,
-        await digestExportProjectArchive(exportRequest), id(`${ns}62`), (antiForgery) => exportProjectArchive({
-          baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}62`), antiForgery,
-          request: exportRequest }));
+      const admitted = await exportProjectArchive({
+        baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}62`), request: exportRequest });
       if (admitted.effect.kind !== "admitted") throw new Error("expected archive Admission");
       await settleOnce();
       assert.equal((await getExportOperation({ baseUrl: started.baseUrl, projectId,
@@ -1298,10 +1221,8 @@ test("a candidate reference sends its exact range and a stale candidate referenc
         editor_session_id: seeded.session.editor_session.editor_session_id,
         rejection_reason: { kind: "author_declined" as const, note: { kind: "omitted" as const } },
         ...BINDING, correlation_id: id(`${ns}71`) } };
-    await challenged(started.baseUrl, fetchImpl, projectId, "POST",
-      "/api/v1/projects/{project_id}/proposals/{proposal_id}/rejections", reject.command_schema,
-      await digestRejectProposalOperations(reject), id(`${ns}72`), (antiForgery) => rejectProposalOperations({
-        baseUrl: started.baseUrl, projectId, proposalId, fetchImpl, request: reject, antiForgery, idempotencyKey: id(`${ns}72`) }));
+    await rejectProposalOperations({
+      baseUrl: started.baseUrl, projectId, proposalId, fetchImpl, request: reject, idempotencyKey: id(`${ns}72`) });
     const rejected = await getAgentRun({ baseUrl: started.baseUrl, projectId, runId: revised.run_id, fetchImpl });
     assert.deepEqual(rejected.context.selection_references?.map(({ availability }) => availability), [{ kind: "unavailable" }]);
   } finally { await stopRealServer(started.server); }
@@ -1365,11 +1286,9 @@ test("a candidate reference of a removed Chapter becomes unavailable in Context 
     const tree = await getManuscriptTree({ baseUrl: started.baseUrl, ...setup });
     const request = { command_schema: "storyos.command.delete-chapter.request.v1",
       delete_chapter_input: { expected_tree_revision: tree.tree_revision, ...BINDING, correlation_id: id(`${ns}83`) } };
-    await challenged(started.baseUrl, setup.fetchImpl, setup.projectId, "DELETE",
-      "/api/v1/projects/{project_id}/chapters/{chapter_id}", request.command_schema,
-      await digestDeleteChapter(request), id(`${ns}84`), (antiForgery) => deleteChapter({
-        baseUrl: started.baseUrl, projectId: setup.projectId, chapterId: removed,
-        fetchImpl: setup.fetchImpl, request, antiForgery, idempotencyKey: id(`${ns}84`) }));
+    await deleteChapter({
+      baseUrl: started.baseUrl, projectId: setup.projectId, chapterId: removed,
+      fetchImpl: setup.fetchImpl, request, idempotencyKey: id(`${ns}84`) });
     assert.equal((await getProposal({ baseUrl: started.baseUrl, projectId: setup.projectId, proposalId,
       fetchImpl: setup.fetchImpl })).proposal.revision_id, proposal.revision_id);
     assert.deepEqual(await availability(), [{ kind: "unavailable" }]);

@@ -211,7 +211,7 @@ pub(crate) async fn write_blocks(
 }
 
 /// A new Project whose Chapter A has the Blocks `sentences`, a second empty Chapter `Fog` at its
-/// end, and an open Editor Session. `lead` names the Project. `suffix` is the challenge of the
+/// end, and an open Editor Session. `lead` names the Project. `suffix` is the command of the
 /// new Chapter, `suffix + 1` the Editor Session, and `suffix + 2` the Author Edit.
 pub(crate) async fn project(
     store: &PostgresProjectReader,

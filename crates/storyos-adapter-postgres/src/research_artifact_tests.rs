@@ -284,9 +284,7 @@ async fn a_valid_synthesis_becomes_one_immutable_artifact_with_its_lineage_and_c
     ] {
         // Each statement runs in the exact Project Scope, so that only the grant can refuse it.
         runtime.batch_execute("BEGIN").await.unwrap();
-        crate::set_challenge_scope_on_client(&runtime, &scope)
-            .await
-            .unwrap();
+        crate::set_project_scope(&runtime, &scope).await.unwrap();
         refused.push(
             runtime
                 .execute(statement, &[&id])

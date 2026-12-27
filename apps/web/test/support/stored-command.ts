@@ -13,16 +13,6 @@ export async function storedCommand(project: TestProject, key: string): Promise<
 /** What `storedCommand` gives for a key with no row. */
 export const NOTHING_STORED = { key: null, admission: null };
 
-/** The value with each ID as its order of appearance, and with no digest and no time. */
-export function named(value: unknown): unknown {
-  const ids = new Map<string, string>();
-  return JSON.parse(JSON.stringify(value)
-    .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, (uuid) =>
-      ids.get(uuid) ?? ids.set(uuid, `id ${ids.size}`).get(uuid)!)
-    .replace(/[0-9a-f]{64}/g, "digest")
-    .replace(/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/g, "time"));
-}
-
 /** A Project with an Editor Session, and the save of `text` on its first Chapter. */
 export async function writer(server: TestServer, title: string) {
   const story = await createStory(server, { title });

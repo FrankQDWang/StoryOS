@@ -57,11 +57,11 @@ pub(super) enum ActionClass {
 #[serde(rename_all = "snake_case")]
 pub(super) enum Admission {
     Query,
-    Challenge,
     Sse,
     AuthorCommand,
-    /// A solved Command Challenge with no Author Command Admission record (ADR 0120).
-    ChallengeWithoutRecord,
+    /// A command that writes no Author Command Admission record.
+    CommandWithoutRecord,
+    CommandKey,
     AuthorCommandOrAsyncOperation,
     ProducerCause,
     SessionControl,
@@ -92,19 +92,19 @@ impl EditorRule {
 #[serde(rename_all = "snake_case")]
 pub(super) enum Idempotency {
     None,
-    BodyKeyAndChallenge,
-    PathKeyAndChallenge,
+    PathKey,
     StreamCursor,
     HeaderAndAdmissionRecord,
-    /// The idempotency key and the Command Challenge, with no stored record: a retry after the commit gets 404.
-    HeaderAndChallenge,
+    /// The idempotency key with no stored record: a retry after the commit gets 404 (ADR 0120).
+    HeaderWithoutRecord,
     HeaderAndOperationRecord,
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum Settlement {
     Read,
-    Challenge,
+    /// The response is the current outcome of an idempotency key.
+    KeyOutcome,
     Stream,
     Committed,
     CommittedOrReconfirmation,
@@ -119,7 +119,7 @@ impl Settlement {
     fn json(self, http_statuses: &[u16]) -> Value {
         let (mode, acknowledgements): (_, &[&str]) = match self {
             Self::Read => ("read", &[]),
-            Self::Challenge => ("challenge", &[]),
+            Self::KeyOutcome => ("sync", &[]),
             Self::Stream => ("stream", &[]),
             Self::Committed => ("sync", &["committed"]),
             Self::CommittedOrReconfirmation => ("sync", &["committed", "requires_reconfirmation"]),
@@ -155,7 +155,7 @@ pub(super) enum ErrorProfile {
     QueryCurrentChapter,
     QueryProjection,
     QueryProtocol,
-    Challenge,
+    CommandKey,
     Stream,
 }
 
@@ -185,14 +185,6 @@ impl Binding {
         Self::query(EditorRule::Optional, ErrorProfile::QueryCurrentChapter);
     pub(super) const PROJECTION_QUERY: Self =
         Self::query(EditorRule::Optional, ErrorProfile::QueryProjection);
-    pub(super) const CHALLENGE: Self = Self {
-        action_class: ActionClass::None,
-        admission: Admission::Challenge,
-        editor: EditorRule::Unbound,
-        idempotency: Idempotency::BodyKeyAndChallenge,
-        settlement: Settlement::Challenge,
-        error_profile: ErrorProfile::Challenge,
-    };
     pub(super) const PROJECT_COMMAND: Self = Self {
         action_class: ActionClass::ExplicitProjectCommand,
         admission: Admission::AuthorCommand,
@@ -205,9 +197,9 @@ impl Binding {
     /// keeps no record, and its only acknowledgement is the committed response.
     pub(super) const PROJECT_DELETE: Self = Self {
         action_class: ActionClass::ExplicitProjectCommand,
-        admission: Admission::ChallengeWithoutRecord,
+        admission: Admission::CommandWithoutRecord,
         editor: EditorRule::Unbound,
-        idempotency: Idempotency::HeaderAndChallenge,
+        idempotency: Idempotency::HeaderWithoutRecord,
         settlement: Settlement::Committed,
         error_profile: ErrorProfile::CommandSync,
     };

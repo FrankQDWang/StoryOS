@@ -172,7 +172,7 @@ fn author_edit_response_v3_keeps_activity_only_on_the_applied_variant() {
     );
     assert_eq!(
         profile.release_identity.generated_client_revision,
-        "storyos.typescript-client.release-1.v35"
+        "storyos.typescript-client.release-1.v36"
     );
     let schema: serde_json::Value = serde_json::from_slice(
         &generated["generated/json-schema/storyos-public-release-1/apply-author-edit-response.schema.json"],
@@ -305,7 +305,7 @@ fn author_edit_response_v3_keeps_activity_only_on_the_applied_variant() {
     )
     .expect("generated client is UTF-8");
     assert!(generated_client.contains(
-        "export const GENERATED_CLIENT_REVISION = \"storyos.typescript-client.release-1.v35\";"
+        "export const GENERATED_CLIENT_REVISION = \"storyos.typescript-client.release-1.v36\";"
     ));
     assert!(
         generated["generated/json-schema/storyos-public-release-1/chapter-response.schema.json"]
@@ -408,7 +408,6 @@ fn every_registered_operation_matches_its_generated_wire() {
                 serde_json::from_slice(&generated[schema_paths[request]])
                     .expect("generated schema must be JSON");
             assert_eq!(request_schema["additionalProperties"], false, "{id}");
-            assert!(request_schema["properties"].get("nonce").is_none(), "{id}");
         }
         let response_schema: serde_json::Value =
             serde_json::from_slice(&generated[schema_paths[operation.response_schema]])
@@ -498,10 +497,6 @@ fn every_registered_operation_matches_its_generated_wire() {
             .next()
             .expect("a client function closes");
         for (openapi_text, client_text) in [
-            (
-                "- name: X-StoryOS-Anti-Forgery",
-                "\"x-storyos-anti-forgery\"",
-            ),
             ("- name: Idempotency-Key", "\"idempotency-key\""),
             ("text/event-stream", "text/event-stream"),
         ] {
@@ -520,13 +515,6 @@ fn every_registered_operation_matches_its_generated_wire() {
                 "{id}: {openapi_text}"
             );
         }
-        let url = function
-            .split_once("path: `")
-            .map_or("", |(_, rest)| rest.split('`').next().unwrap_or(rest));
-        assert!(
-            !url.contains("antiForgery") && !function.contains("nonce"),
-            "{id}: the Challenge proof stays out of the URL"
-        );
         declaration_positions.push(declaration.find(&format!("export declare function {id}(")));
         let graph_entry = graph["operations"]
             .as_array()

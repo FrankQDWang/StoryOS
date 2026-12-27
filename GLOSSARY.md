@@ -16,7 +16,7 @@ To find each entry that uses a term, use `grep -rn 'Project Scope' docs/glossary
 
 | Area | Scope |
 | --- | --- |
-| [Identity, session, and Project](docs/glossary/identity-and-project.md) | Users, Project ownership and scope, client sessions, and command challenges. |
+| [Identity, session, and Project](docs/glossary/identity-and-project.md) | Users, Project ownership and scope, and client sessions. |
 | [Authoritative State, manuscript, and revision](docs/glossary/manuscript-and-revision.md) | Authoritative State, the manuscript tree, fiction truth, revisions, Core transitions, and block identity. |
 | [Discovery writing, editor, and author commands](docs/glossary/editor-and-author-commands.md) | Discovery writing, the AI-independent editor, Author Edit, and Author Command Admission. |
 | [Instructions, context, and memory](docs/glossary/context-and-memory.md) | Author instructions, Agent Memory, Context Assembly, retrieval, and context projection. |

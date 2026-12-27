@@ -22,7 +22,7 @@ pub(crate) type Outcome = Result<
     UpdateProjectInstructionRefusal,
 >;
 
-/// Saves `text` in the Project of `scope` with the Command Challenge `suffix`.
+/// Saves `text` in the Project of `scope` with the command `suffix`.
 pub(crate) async fn save(
     store: &PostgresProjectReader,
     scope: &ProjectScope,

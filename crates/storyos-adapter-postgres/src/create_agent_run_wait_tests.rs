@@ -277,11 +277,9 @@ async fn a_failed_first_statement_of_a_group_gives_its_own_sqlstate() {
         run_id: call.input.run_id.clone(),
         closed_proposal_ids: Vec::new(),
     };
-    let client = store.connect_challenge().await.unwrap();
+    let client = store.connect_for_command().await.unwrap();
     client.batch_execute("BEGIN").await.unwrap();
-    crate::set_challenge_scope_on_client(&client, &scope)
-        .await
-        .unwrap();
+    crate::set_project_scope(&client, &scope).await.unwrap();
 
     let written = super::write::persist_conversation_and_run(
         &client,
@@ -310,11 +308,9 @@ async fn a_failed_first_insert_of_an_assembly_gives_its_own_sqlstate() {
     let selection = AgentRunReadSelection::Current;
     let read = store.read_agent_run(&scope, &run_id, &selection).await;
     let record = read.unwrap().unwrap().context.record;
-    let client = store.connect_challenge().await.unwrap();
+    let client = store.connect_for_command().await.unwrap();
     client.batch_execute("BEGIN").await.unwrap();
-    crate::set_challenge_scope_on_client(&client, &scope)
-        .await
-        .unwrap();
+    crate::set_project_scope(&client, &scope).await.unwrap();
 
     // The Operation Requirement of the record exists, so its insert, the first statement of the
     // group, fails, and the manifest insert fails with 25P02.

@@ -37,7 +37,7 @@ const SEARCH: &str = r#"{"query":"tide tables of 1890","result_count":null}"#;
 enum Fault {
     /// An admin statement.
     Sql(String),
-    /// The author cancels the Run with a fresh challenge of this suffix.
+    /// The author cancels the Run with a fresh command of this suffix.
     Cancel(u16),
 }
 

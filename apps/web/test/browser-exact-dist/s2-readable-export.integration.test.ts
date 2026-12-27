@@ -1,7 +1,7 @@
 import { beginInlineChapterCreation, selectTreeChapter } from "../support/inline-chapter-creation.ts";
 import { afterEach, expect, it } from "vitest";
 
-import { applyTrustedInput, resetCommandChallengeRateWindows, updateClientSessionCookie }
+import { applyTrustedInput, updateClientSessionCookie }
   from "../support/browser-command-client.ts";
 import { expectedFile, exportThroughCard, shownFile } from "../support/exact-dist-export.ts";
 import {
@@ -89,9 +89,7 @@ it("exports a durable human-readable manuscript through the Worker", { timeout: 
   expect(shownFile(second.file).text)
     .toBe(`# Volume A\n\n## Chapter A\n\n${INDENT}${CHAPTER_A}\n\n## Chapter B\n\n${CHAPTER_B}\n`);
 
-  // A selection of two Chapters from two Volumes (#2363). The new Chapter C is the Current Chapter. The journey sends
-  // more Command Challenges than the rate window of the Project lets in one minute.
-  await resetCommandChallengeRateWindows();
+  // A selection of two Chapters from two Volumes (#2363). The new Chapter C is the Current Chapter.
   await submitVolumeForm(frame, "Volume B");
   const volumeB = () => [...appRoot(frame).querySelectorAll<HTMLElement>("li[data-volume-id]")]
     .find((volume) => volume.querySelector("[data-volume-title]")?.textContent === "Volume B")

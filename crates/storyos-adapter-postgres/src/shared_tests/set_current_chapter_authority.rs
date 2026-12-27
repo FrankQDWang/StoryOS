@@ -124,7 +124,7 @@ pub(crate) async fn open_session_request(
             client_contract_revision: issue.client_contract_revision.clone(),
             security_policy_revision: issue.security_policy_revision.clone(),
         },
-        challenge_binding: issue,
+        command_binding: issue,
     }
 }
 

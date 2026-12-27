@@ -31,7 +31,7 @@ pub(super) const APPLY_AUTHOR_EDIT_ROW: OperationRow = OperationRow {
             "server_derived_project_scope",
             "strict_origin",
             "protected_client_session_binding",
-            "project_command_challenge",
+            "idempotency_key",
             "session_scope_join",
             "expected_authoritative_head",
         ],
@@ -294,9 +294,10 @@ pub(super) const UNDO_LATEST_AUTHOR_ACTION_ROW: OperationRow = OperationRow {
     ),
 };
 
-const APPLY_AUTHOR_EDIT_NOTES: &str = "This is the only author-edit ingress. Core classifies the whole command as AuthoritativeApplied, ProposalRevised, Refused, Conflicted, or NoEffect. The Web Client never chooses an authoritative-vs-Proposal route. The command has no Command Challenge, and the Server ignores an anti-forgery header (ADR 0163). A current single match may settle directly; selected multi-match or cross-location replacement remains on this route and is classified as a Core Proposal.";
+const APPLY_AUTHOR_EDIT_NOTES: &str = "This is the only author-edit ingress. Core classifies the whole command as AuthoritativeApplied, ProposalRevised, Refused, Conflicted, or NoEffect. The Web Client never chooses an authoritative-vs-Proposal route. A current single match may settle directly; selected multi-match or cross-location replacement remains on this route and is classified as a Core Proposal.";
 
-const UNDO_LATEST_AUTHOR_ACTION_NOTES: &str = "The command has no Command Challenge, and the Server ignores an anti-forgery header (ADR 0165). The same command again with the same key has one effect and one Receipt.";
+const UNDO_LATEST_AUTHOR_ACTION_NOTES: &str =
+    "The same command again with the same key has one effect and one Receipt.";
 
 const APPLY_AUTHOR_EDIT_REQUEST: &[Patch] = &[Patch(U64, &["/properties/local_intent_sequence"])];
 

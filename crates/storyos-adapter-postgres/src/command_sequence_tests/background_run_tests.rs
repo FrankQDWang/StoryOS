@@ -307,9 +307,9 @@ async fn a_background_run_is_not_a_run_that_the_author_can_see_or_control() {
     );
     let mut rows = Vec::new();
     for issued in [
-        &pause.envelope.challenge_binding.idempotency_key,
-        &cancel.envelope.challenge_binding.idempotency_key,
-        &steer.envelope.challenge_binding.idempotency_key,
+        &pause.envelope.command_binding.idempotency_key,
+        &cancel.envelope.command_binding.idempotency_key,
+        &steer.envelope.command_binding.idempotency_key,
     ] {
         rows.push(request_rows(&admin, issued).await);
     }

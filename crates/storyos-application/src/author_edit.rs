@@ -1,7 +1,7 @@
 use storyos_core::{AuthorEditConflict, AuthorEditNoEffect, AuthorEditRefusal, AuthorEditUnit};
 
 use crate::{
-    EditorClientBinding, EditorSessionId, ProjectCommandChallengeBinding, ProjectCommandSettlement,
+    EditorClientBinding, EditorSessionId, ProjectCommandBinding, ProjectCommandSettlement,
     ProjectScope,
 };
 
@@ -33,7 +33,7 @@ pub struct AuthorEditProposalTarget {
 pub struct ApplyAuthorEditCommand {
     pub project_scope: ProjectScope,
     pub client_binding: EditorClientBinding,
-    pub challenge_binding: ProjectCommandChallengeBinding,
+    pub command_binding: ProjectCommandBinding,
     pub canonical_command_bytes: Vec<u8>,
     pub correlation_id: String,
     pub ids: AuthorCommandAdmissionIds,

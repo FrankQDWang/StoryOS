@@ -51,12 +51,12 @@ impl RegisteredOperation {
         )
     }
 
-    pub(super) const fn challenge(
+    pub(super) const fn command_key(
         operation: &'static QueryOperation,
         preconditions: &'static [&'static str],
         catalog: OperationCatalog,
     ) -> Self {
-        Self::graphed(operation, OperationKind::Challenge, preconditions, catalog)
+        Self::graphed(operation, OperationKind::CommandKey, preconditions, catalog)
     }
 
     const fn graphed(
@@ -91,7 +91,7 @@ pub(super) enum ClientOverride {
     DigestFields(&'static [&'static str]),
     /// `getAgentRun`, `getStatistics`: one optional query parameter.
     OptionalQueryParameter(&'static str),
-    /// `getApplyAuthorEditOutcome`, `activityStream`: header and query bindings that no path gives.
+    /// `activityStream`: header and query bindings that no path gives.
     Source {
         client: fn() -> String,
         declaration: &'static str,
@@ -114,7 +114,8 @@ impl ContractGraphEntry {
 pub(super) enum OperationKind {
     Query,
     Command,
-    Challenge,
+    /// It settles the idempotency key of a command, with no Admission and no Receipt of its own.
+    CommandKey,
     Stream,
     /// An event stream whose events are the responses of this query operation (ADR 0112).
     Watch(&'static QueryOperation),
@@ -125,7 +126,7 @@ impl OperationKind {
         match self {
             Self::Query => "query",
             Self::Command => "command",
-            Self::Challenge => "challenge",
+            Self::CommandKey => "command_key",
             Self::Stream => "stream",
             Self::Watch(_) => "watch",
         }

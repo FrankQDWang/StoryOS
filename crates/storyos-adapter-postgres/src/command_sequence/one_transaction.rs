@@ -1,4 +1,4 @@
-//! One command in one Serializable transaction with no Command Challenge, in three round trips to
+//! One command in one Serializable transaction, in three round trips to
 //! the database: the reads, the writes, and the `COMMIT` (ADR 0163).
 
 use storyos_application::{
@@ -77,7 +77,7 @@ async fn claim_and_settle<C: ProjectCommand>(
             biased;
             store.begin(client, &envelope.project_scope, TransactionKind::AuthorCommand),
             require_release1_storage_activation_proof_on(client),
-            claim_key(client, &envelope.challenge_binding),
+            claim_key(client, &envelope.command_binding),
             read_project(client, envelope, ProjectRead::Unlocked),
             command.read(client, envelope),
             read_counters(client, &envelope.project_scope),

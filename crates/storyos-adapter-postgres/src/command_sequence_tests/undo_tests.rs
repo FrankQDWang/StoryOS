@@ -116,7 +116,7 @@ async fn every_undo_outcome_replays_its_first_settlement_and_writes_only_its_rec
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn every_failing_undo_step_rolls_back_every_row_and_keeps_the_challenge_unused() {
+async fn every_failing_undo_step_rolls_back_every_row_and_keeps_the_key_unused() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();

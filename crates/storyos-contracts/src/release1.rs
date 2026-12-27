@@ -15,7 +15,7 @@ pub(super) const CONTRACT_REVISION: &str = "release1-wire-catalog-2026-09-27-exp
 pub(super) const WEB_CLIENT_CONTRACT_REVISION: &str = "storyos.web-client.release-1.v3";
 pub(super) const SERVER_CONTRACT_REVISION: &str = "storyos.server.release-1.v7";
 pub(super) const WORKER_CONTRACT_REVISION: &str = "storyos.worker.release-1.v6";
-pub(super) const GENERATED_CLIENT_REVISION: &str = "storyos.typescript-client.release-1.v35";
+pub(super) const GENERATED_CLIENT_REVISION: &str = "storyos.typescript-client.release-1.v36";
 pub(super) const PROTOCOL_PROFILE_REQUEST_SCHEMA_ID: &str =
     "storyos.query.protocol-profile.request.v1";
 pub(super) const PROTOCOL_PROFILE_SCHEMA_ID: &str = "storyos.query.protocol-profile.response.v1";
@@ -23,10 +23,6 @@ pub(super) const PROJECT_REQUEST_SCHEMA_ID: &str = "storyos.query.project.reques
 pub(super) const PROJECT_RESPONSE_SCHEMA_ID: &str = "storyos.query.project.response.v1";
 pub(super) const CHAPTER_REQUEST_SCHEMA_ID: &str = "storyos.query.chapter.request.v1";
 pub(super) const CHAPTER_RESPONSE_SCHEMA_ID: &str = "storyos.query.chapter.response.v1";
-pub(super) const PROJECT_COMMAND_CHALLENGE_REQUEST_SCHEMA_ID: &str =
-    "storyos.challenge.project-command-anti-forgery-challenge.request.v1";
-pub(super) const PROJECT_COMMAND_CHALLENGE_RESPONSE_SCHEMA_ID: &str =
-    "storyos.challenge.project-command-anti-forgery-challenge.response.v1";
 pub const CREATE_EDITOR_SESSION_REQUEST_SCHEMA_ID: &str =
     "storyos.command.create-editor-session.request.v1";
 pub(super) const CREATE_EDITOR_SESSION_RESPONSE_SCHEMA_ID: &str =
@@ -135,30 +131,6 @@ pub(super) const GET_CHAPTER: QueryOperation = QueryOperation {
     fixture: "storyos.golden.getChapter.positive.v1",
 };
 
-pub(super) const CREATE_PROJECT_COMMAND_CHALLENGE: QueryOperation = QueryOperation {
-    operation_id: "createProjectCommandChallenge",
-    method: HttpMethod::Post,
-    path: "/api/v1/projects/{project_id}/anti-forgery-challenges",
-    request_schema: PROJECT_COMMAND_CHALLENGE_REQUEST_SCHEMA_ID,
-    response_schema: PROJECT_COMMAND_CHALLENGE_RESPONSE_SCHEMA_ID,
-    responses: &[
-        (200, "Project command challenge"),
-        (400, "Invalid request"),
-        (401, "Authentication required"),
-        (403, "Request origin refused"),
-        (404, "Resource unavailable"),
-        (405, "Method not allowed"),
-        (409, "Idempotency binding conflict"),
-        (413, "Request too large"),
-        (415, "Unsupported content type"),
-        (422, "Command target refused"),
-        (428, "Precondition required"),
-        (429, "Rate limited"),
-        (503, "Service unavailable"),
-    ],
-    fixture: "storyos.golden.createProjectCommandChallenge.positive.v1",
-};
-
 pub(super) const CREATE_EDITOR_SESSION: QueryOperation = QueryOperation {
     operation_id: "createEditorSession",
     method: HttpMethod::Post,
@@ -215,9 +187,6 @@ pub const GET_PROJECT_PATH: &str = GET_PROJECT.path;
 pub const GET_PROJECT_METHOD: &str = GET_PROJECT.method.as_str();
 pub const GET_CHAPTER_PATH: &str = GET_CHAPTER.path;
 pub const GET_CHAPTER_METHOD: &str = GET_CHAPTER.method.as_str();
-pub const CREATE_PROJECT_COMMAND_CHALLENGE_PATH: &str = CREATE_PROJECT_COMMAND_CHALLENGE.path;
-pub const CREATE_PROJECT_COMMAND_CHALLENGE_METHOD: &str =
-    CREATE_PROJECT_COMMAND_CHALLENGE.method.as_str();
 pub const CREATE_EDITOR_SESSION_PATH: &str = CREATE_EDITOR_SESSION.path;
 pub const CREATE_EDITOR_SESSION_METHOD: &str = CREATE_EDITOR_SESSION.method.as_str();
 pub const GET_EDITOR_SESSION_PATH: &str = GET_EDITOR_SESSION.path;
@@ -286,16 +255,6 @@ pub struct ProjectScope {
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
-pub struct CreateProjectCommandChallengeRequest {
-    pub method: String,
-    pub route_template: String,
-    pub command_schema: String,
-    pub canonical_command_digest: DigestValue,
-    pub idempotency_key: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(deny_unknown_fields)]
 pub struct DigestValue {
     pub algorithm: DigestAlgorithm,
     pub profile: String,
@@ -307,14 +266,6 @@ pub enum DigestAlgorithm {
     #[serde(rename = "sha256")]
     #[ts(rename = "sha256")]
     Sha256,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct CreateProjectCommandChallengeResponse {
-    pub nonce: String,
-    pub expires_at: String,
-    pub limit_profile_revision: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -397,7 +348,6 @@ pub struct GetEditorSessionResponse {
     pub author_undo_frontier_chapter_id: Option<String>,
 }
 
-pub use crate::project_command_targets::project_command_kind;
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ControlledProject {

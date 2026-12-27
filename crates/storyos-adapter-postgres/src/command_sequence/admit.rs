@@ -98,7 +98,7 @@ pub(crate) async fn admit_project_command<C: AdmitCommand>(
             }
             KeyUse::Settled(receipt_id) => read_command_replay(
                 store,
-                &envelope.challenge_binding,
+                &envelope.command_binding,
                 &receipt_id,
                 &envelope.canonical_command_bytes,
                 &ReplayEffect::Query(C::SPEC.work_query),
@@ -172,7 +172,7 @@ async fn read_in_progress<C: AdmitCommand>(
     command: &C,
 ) -> Result<Admitted<C>, ReplayFault> {
     let scope = &envelope.project_scope;
-    let challenge = &envelope.challenge_binding;
+    let binding = &envelope.command_binding;
     let (fence, work) = read_snapshot(store, scope, async |client| {
         let fence = client
             .query_opt(
@@ -196,8 +196,8 @@ async fn read_in_progress<C: AdmitCommand>(
                     &scope.owner_user_id.as_ref(),
                     &scope.project_id.as_ref(),
                     &C::SPEC.kind.as_str(),
-                    &challenge.idempotency_key,
-                    &challenge.canonical_command_digest,
+                    &binding.idempotency_key,
+                    &binding.canonical_command_digest,
                 ],
             )
             .await

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect } from "playwright/test";
 import type { BrowserContext, Page } from "playwright";
 import {
-  createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentRun, getChapter, updateProjectAssistance,
+  getAgentRun, getChapter, updateProjectAssistance,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunRequest, CreateAgentRunResponse, SelectionReference, SteerAgentRunRequest,
   UpdateProjectAssistanceRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -51,12 +51,7 @@ export async function verifyProductionSelectionReference(context: BrowserContext
         security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: uuidV7() },
     };
     const idempotencyKey = uuidV7();
-    const challenge = await createProjectCommandChallenge({ ...options, request: {
-      method: "PUT", route_template: "/api/v1/projects/{project_id}/assistance",
-      command_schema: assistance.command_schema, canonical_command_digest: await digestUpdateProjectAssistance(assistance),
-      idempotency_key: idempotencyKey,
-    } });
-    await updateProjectAssistance({ ...options, request: assistance, idempotencyKey, antiForgery: challenge.nonce });
+    await updateProjectAssistance({ ...options, request: assistance, idempotencyKey });
     await page.locator("[data-add-chapter]").click();
     await page.locator("[data-create-volume-action]").click();
     await page.locator('input[name="volume-title"]').fill("渡口卷");

@@ -5,13 +5,13 @@ import { afterAll, test } from "vitest";
 import { applyAuthorEdit, closeAuthorEditKey, digestApplyAuthorEdit, getApplyAuthorEditOutcome,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ApplyAuthorEditRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { archivedTables, drainLeftoverWork, freshNamespace, id, problemOf, serverForFile,
+import { drainLeftoverWork, freshNamespace, id, problemOf, serverForFile,
 } from "../support/http-harness.ts";
 import type { TestStory } from "../support/http-harness.ts";
 import { queryStoryOSPostgres } from "../support/node-integration.ts";
-import { NOTHING_STORED, named, storedCommand, writer } from "../support/stored-command.ts";
+import { NOTHING_STORED, storedCommand, writer } from "../support/stored-command.ts";
 
-// ADR 0163: a save is one transaction with no Command Challenge, and a close ends its key.
+// ADR 0163: a save is one transaction, and a close ends its key.
 const server = serverForFile();
 afterAll(() => drainLeftoverWork());
 
@@ -30,30 +30,19 @@ const refusal = async (response: Promise<unknown>) => {
   return [status, code];
 };
 
-// A page of an earlier release that is open during the upgrade sends the header (ADR 0163).
-test("a save ignores the anti-forgery header, and its Admission has no Command Challenge", async () => {
-  const forms = [];
-  for (const header of [{ antiForgery: "0".repeat(64) }, {}]) {
-    const { story, save } = await writer(server, "One Request Novel");
-    const request = save("雨落。");
-    const key = story.key();
-    const again = () => applyAuthorEdit({ ...scope(story), idempotencyKey: key, request, ...header });
-    const response = await again();
-    assert.equal(response.effect.kind, "authoritative_applied");
-    const stored = await storedCommand(story, key);
-    const [admission] = stored.admission as Record<string, unknown>[];
-    assert.deepEqual([admission!.challenge_consumed_at, admission!.challenge_expires_at], [null, null]);
-    // The stored Receipt has no Session state (ADR 0106), and the second send writes nothing.
-    const { editor_session_state: _state, ...receipt } = response;
-    assert.deepEqual(await again(), receipt);
-    assert.deepEqual(await storedCommand(story, key), stored);
-    assert.deepEqual(await outcome(story, key), { outcome_kind: "committed", response: receipt });
-    assert.deepEqual(await refusal(send(story, key, save("雪落。"))), [409, "idempotency_binding_conflict"]);
-    const table = await archivedTables(story);
-    forms.push(named({ response, stored,
-      exported: [table("author_command_admissions"), table("command_idempotency"), table("domain_receipts")] }));
-  }
-  assert.deepEqual(forms[1], forms[0]);
+test("a save has one effect and one Receipt, also when it comes again", async () => {
+  const { story, save } = await writer(server, "One Request Novel");
+  const key = story.key();
+  const request = save("雨落。");
+  const response = await send(story, key, request);
+  assert.equal(response.effect.kind, "authoritative_applied");
+  const stored = await storedCommand(story, key);
+  // The stored Receipt has no Session state (ADR 0106), and the second send writes nothing.
+  const { editor_session_state: _state, ...receipt } = response;
+  assert.deepEqual(await send(story, key, request), receipt);
+  assert.deepEqual(await storedCommand(story, key), stored);
+  assert.deepEqual(await outcome(story, key), { outcome_kind: "committed", response: receipt });
+  assert.deepEqual(await refusal(send(story, key, save("雪落。"))), [409, "idempotency_binding_conflict"]);
 });
 
 test("a malformed save writes no row", async () => {

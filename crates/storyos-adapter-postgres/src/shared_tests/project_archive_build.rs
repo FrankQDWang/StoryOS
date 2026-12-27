@@ -6,7 +6,7 @@ use crate::shared_tests::export_work::{
 };
 use storyos_application::{
     AuthorCommandAdmissionIds, EditorClientBinding, ExportProjectArchiveInput,
-    ProjectCommandChallengeBinding, ProjectCommandEnvelope, ProjectScope,
+    ProjectCommandBinding, ProjectCommandEnvelope, ProjectScope,
 };
 
 /// StoryOS Project Export ZIP files use STORE only, so local headers carry the
@@ -61,7 +61,7 @@ pub(crate) fn export_command(
     let envelope = ProjectCommandEnvelope {
         project_scope: scope.clone(),
         client_binding: client_binding.clone(),
-        challenge_binding: ProjectCommandChallengeBinding {
+        command_binding: ProjectCommandBinding {
             project_scope: scope.clone(),
             client_session_binding_digest: client_binding.binding_ref.clone(),
             client_session_generation: 1,

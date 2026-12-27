@@ -5,13 +5,13 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use storyos_application::{
-    AuthorCommandAdmissionIds, EditorClientBinding, Project, ProjectCommandChallengeBinding,
+    AuthorCommandAdmissionIds, EditorClientBinding, Project, ProjectCommandBinding,
     ProjectCommandEnvelope, ProjectCommandError, StructureAuthority,
 };
 use storyos_core::ReceiptResult;
 
 use super::editor_session::{exact_header, session_binding_ref};
-use super::project_command_challenge::{hex_bytes, valid_uuid_v7, validate_json_content_type};
+use super::request_checks::{hex_bytes, valid_uuid_v7, validate_json_content_type};
 use super::*;
 
 /// The fixed public identity and admission options of one project command route.
@@ -251,12 +251,12 @@ fn idempotency_key(headers: &HeaderMap) -> Result<&str, ApiError> {
     Ok(key)
 }
 
-fn challenge_secret(state: &ServerState) -> Result<&[u8], ApiError> {
+fn session_secret(state: &ServerState) -> Result<&[u8], ApiError> {
     state
         .config
-        .challenge_secret()
+        .session_secret()
         .filter(|secret| secret.len() >= 32)
-        .ok_or_else(challenge_store_unavailable)
+        .ok_or_else(session_secret_unavailable)
 }
 
 /// The Client Session binding of the request.
@@ -266,7 +266,7 @@ pub(super) fn client_binding(
 ) -> Result<EditorClientBinding, ApiError> {
     let (session_handle, session) = bound_session(state, headers)?;
     Ok(EditorClientBinding {
-        binding_ref: session_binding_ref(challenge_secret(state)?, session_handle),
+        binding_ref: session_binding_ref(session_secret(state)?, session_handle),
         session_generation: session.session_generation,
         client_contract_revision: session.client_contract_revision,
         security_policy_revision: session.security_policy_revision,
@@ -335,7 +335,7 @@ pub(super) async fn admit_body<
     let digest_hex = hex_bytes(&Sha256::digest(&canonical_command_bytes));
     // The transaction of the command reads the Storage Activation proof.
     let store = project_store(state)?.clone();
-    let challenge_binding = ProjectCommandChallengeBinding {
+    let command_binding = ProjectCommandBinding {
         project_scope: scope.clone(),
         client_session_binding_digest: client_binding.binding_ref.clone(),
         client_session_generation: client_binding.session_generation,
@@ -351,7 +351,7 @@ pub(super) async fn admit_body<
     let envelope = ProjectCommandEnvelope {
         project_scope: scope,
         client_binding,
-        challenge_binding,
+        command_binding,
         canonical_command_bytes,
         correlation_id: body.correlation_id().to_owned(),
         ids: AuthorCommandAdmissionIds {
@@ -371,7 +371,7 @@ pub(super) async fn admit_body<
 impl<I> Admitted<I> {
     pub(super) async fn hold_first_acknowledgement(&self) {
         super::acknowledgement_hold::hold_first_acknowledgement_if_requested(
-            &self.envelope.challenge_binding.idempotency_key,
+            &self.envelope.command_binding.idempotency_key,
         )
         .await;
     }
@@ -405,7 +405,7 @@ impl<I> Admitted<I> {
                     profile: route.digest_profile.to_owned(),
                     value_hex_lowercase: self.digest_hex.clone(),
                 },
-                idempotency_key: self.envelope.challenge_binding.idempotency_key.clone(),
+                idempotency_key: self.envelope.command_binding.idempotency_key.clone(),
                 producer_cause: contracts::DomainReceiptProducerCause::AuthorCommandAdmission,
                 author_command_admission_id: settled.ids.author_command_admission_id,
                 expected_heads: settled.heads.clone(),

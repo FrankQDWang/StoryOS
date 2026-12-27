@@ -206,7 +206,7 @@ that source.
 | Owner key | Accepted owner and boundary |
 | --- | --- |
 | `OWN-REL` | [AI-Independent Editor-First Release Baseline and Handoff Criteria](ai-independent-editor-first-release-baseline-and-handoff-criteria.md) and [Product Delivery Continuation](storyos-product-delivery-continuation.md), including `REL-*`, stage, evidence, and handoff meanings. |
-| `OWN-ADM` | [Author Command Admission](author-command-admission.md), including exact binding, nonce/idempotency, refusal, lifecycle, and terminal settlement. |
+| `OWN-ADM` | [Author Command Admission](author-command-admission.md), including exact binding, idempotency, refusal, lifecycle, and terminal settlement. |
 | `OWN-CORE` | [Manuscript Revision and Proposal State Machine](manuscript-revision-proposal-state-machine.md), including atomic Core edit/Proposal outcomes, Acceptance, Rejection, Receipt, Author Action, and undo. |
 | `OWN-WEB` | [Web Editor Session, Synchronization, and Recovery Semantics](web-editor-session-synchronization-and-recovery-semantics.md), including input, IME, Local Edit Journal, grouping, projection, acknowledgement/Event convergence, Snapshot/resync, and local recovery. |
 | `OWN-PROTO` | [Versioned Command, Query, Artifact, and Event Protocol](versioned-command-query-artifact-event-protocol.md), including public route/source/generation/wire identity, Host/Origin/session, scope, limits, errors, Attempts, and exports. |
@@ -435,8 +435,8 @@ repurpose an identifier.
 | Gate | Owner boundary and proof | Default fixture · fault points · schedule · oracle | Safe bundle and pass/block |
 | --- | --- | --- | --- |
 | `DVG-01` Contract source, generated schema/catalog, golden wire, same-release identity, bounds, and drift | `OWN-PROTO` + `OWN-PG` + `OWN-GOV`; proves source-to-generated-to-wire/catalog parity, exact release identity, accepted limits, and fail-closed drift. For `storyos.author-edit-batch.release-1.preview.v1`, it checks the #70-owned structured source, current `storyos.editor-contract.release-1.v3` legacy batch mapping, captured synthetic evidence binding for legacy primitives only, and document projections; it does not treat prose presence as semantic proof. | `FX-CONTRACT-R1` · `CFP-CONTRACT-BEFORE-GENERATION`, `CFP-CONTRACT-AFTER-GENERATION-BEFORE-WIRE`, `CFP-CONTRACT-DRIFT` · `SCH-DRIFT` · `ORC-CONTRACT`. | `B-CONTRACT`; `PASS-POS` for parity or `PASS-REFUSAL`/`PASS-HOLD` for drift. `BLOCK-ALL`. |
-| `DVG-02` Request/query/cursor/Project Scope isolation | `OWN-PROTO` + `OWN-ADM` + `OWN-PG` + `OWN-TRUST`; proves exact User/Project Scope, Host/Origin/session generations, requester derivation, bounds, cursor handling, forced RLS, and non-oracular refusal. A prospective Author Edit unit, primitive, body, or policy-mapping failure must occur before Admission, nonce consumption, Core, or Domain Receipt. | `FX-SCOPE-2U2P` · `CFP-SCOPE-BEFORE-QUERY`, `CFP-REPLAY-BELOW-FLOOR`, `CFP-RESTORE-STAGING` · `SCH-SCOPE`, `SCH-REPLAY` · `ORC-SCOPE`. | `B-SCOPE`; `PASS-POS` for valid scope, `PASS-REFUSAL` for substitution, or `PASS-HOLD` for invalid recovery visibility. `BLOCK-ALL`. |
-| `DVG-03` Author edit, Web Editor Session, Proposal, Acceptance/Rejection, Receipt, Author Action, and undo transaction | `OWN-WEB` + `OWN-ADM` + `OWN-CORE` + `OWN-PLAIN`; proves browser input becomes only the owner-defined journal/group/command, Web rejects incomplete or mismatched local coverage before challenge, and Core outcomes are atomic. For Author Edit, only `AuthoritativeApplied` creates Project Activity. That applied prose result also creates an Author Action, a Revision/Head advance, a checkpoint, projection convergence, and base roll-forward. `ApplyAuthorEdit.ProposalRevised` variants create one Forward Author Action and a Proposal Revision with no Authoritative Commit; Activity, checkpoint, and projection for `ProposalRevised` remain with the `ApplyAuthorEdit.ProposalRevised` result contracts. An admitted `Refused`, `Conflicted`, or `NoEffect` keeps one typed zero-authority Receipt; a zero-authority Receipt creates no Project Activity. An infrastructure or transaction failure before commit is Receipt-free and also creates none of those facts. No path has prefix authority. | `FX-EDITOR-IME`, `FX-JOURNAL-GROUP`, `FX-CORE-PROPOSAL` · `CFP-EDITOR-BEFORE-JOURNAL-DURABILITY`, `CFP-EDITOR-AFTER-JOURNAL-BEFORE-GROUP`, `CFP-EDITOR-BEFORE-GROUP-ADMISSION`, `CFP-ADMISSION-BEFORE-CORE`, `CFP-CORE-BEFORE-COMMIT`, `CFP-CORE-AFTER-COMMIT-BEFORE-ACK`, `CFP-PROPOSAL-BEFORE-DECISION`, `CFP-PROPOSAL-AFTER-ACCEPTANCE-BEFORE-RECEIPT`, `CFP-UNDO-BEFORE-SETTLEMENT` · `SCH-NORMAL`, `SCH-CRASH`, `SCH-REORDER` · `ORC-EDITOR-JOURNAL`, `ORC-ATOMIC-AUTHORITY`. | `B-EDITOR` + `B-CORE`; `PASS-POS` for applied and admitted zero-authority settlements, `PASS-REFUSAL` only for a pre-Admission refusal, or `PASS-HOLD` only for an owner-defined recovery hold. In this contract, an admitted zero-authority settlement is `PASS-POS`. Any Project Activity attached to a zero-authority Author Edit Receipt fails the gate. `BLOCK-ALL`. |
+| `DVG-02` Request/query/cursor/Project Scope isolation | `OWN-PROTO` + `OWN-ADM` + `OWN-PG` + `OWN-TRUST`; proves exact User/Project Scope, Host/Origin/session generations, requester derivation, bounds, cursor handling, forced RLS, and non-oracular refusal. A prospective Author Edit unit, primitive, body, or policy-mapping failure must occur before Admission, Core, or Domain Receipt. | `FX-SCOPE-2U2P` · `CFP-SCOPE-BEFORE-QUERY`, `CFP-REPLAY-BELOW-FLOOR`, `CFP-RESTORE-STAGING` · `SCH-SCOPE`, `SCH-REPLAY` · `ORC-SCOPE`. | `B-SCOPE`; `PASS-POS` for valid scope, `PASS-REFUSAL` for substitution, or `PASS-HOLD` for invalid recovery visibility. `BLOCK-ALL`. |
+| `DVG-03` Author edit, Web Editor Session, Proposal, Acceptance/Rejection, Receipt, Author Action, and undo transaction | `OWN-WEB` + `OWN-ADM` + `OWN-CORE` + `OWN-PLAIN`; proves browser input becomes only the owner-defined journal/group/command, Web rejects incomplete or mismatched local coverage before the send, and Core outcomes are atomic. For Author Edit, only `AuthoritativeApplied` creates Project Activity. That applied prose result also creates an Author Action, a Revision/Head advance, a checkpoint, projection convergence, and base roll-forward. `ApplyAuthorEdit.ProposalRevised` variants create one Forward Author Action and a Proposal Revision with no Authoritative Commit; Activity, checkpoint, and projection for `ProposalRevised` remain with the `ApplyAuthorEdit.ProposalRevised` result contracts. An admitted `Refused`, `Conflicted`, or `NoEffect` keeps one typed zero-authority Receipt; a zero-authority Receipt creates no Project Activity. An infrastructure or transaction failure before commit is Receipt-free and also creates none of those facts. No path has prefix authority. | `FX-EDITOR-IME`, `FX-JOURNAL-GROUP`, `FX-CORE-PROPOSAL` · `CFP-EDITOR-BEFORE-JOURNAL-DURABILITY`, `CFP-EDITOR-AFTER-JOURNAL-BEFORE-GROUP`, `CFP-EDITOR-BEFORE-GROUP-ADMISSION`, `CFP-ADMISSION-BEFORE-CORE`, `CFP-CORE-BEFORE-COMMIT`, `CFP-CORE-AFTER-COMMIT-BEFORE-ACK`, `CFP-PROPOSAL-BEFORE-DECISION`, `CFP-PROPOSAL-AFTER-ACCEPTANCE-BEFORE-RECEIPT`, `CFP-UNDO-BEFORE-SETTLEMENT` · `SCH-NORMAL`, `SCH-CRASH`, `SCH-REORDER` · `ORC-EDITOR-JOURNAL`, `ORC-ATOMIC-AUTHORITY`. | `B-EDITOR` + `B-CORE`; `PASS-POS` for applied and admitted zero-authority settlements, `PASS-REFUSAL` only for a pre-Admission refusal, or `PASS-HOLD` only for an owner-defined recovery hold. In this contract, an admitted zero-authority settlement is `PASS-POS`. Any Project Activity attached to a zero-authority Author Edit Receipt fails the gate. `BLOCK-ALL`. |
 | `DVG-04` Context Assembly, retrieval, Memory/Research eligibility, bounded projection, and disclosure | `OWN-CTX` + `OWN-MEM` + `OWN-PLAIN`; proves ordered seven-gate assembly, exact scope, source eligibility, bounded projection, manifest-before-egress, provenance, and re-entry boundaries. | `FX-CONTEXT-DISCLOSURE` · `CFP-SCOPE-BEFORE-QUERY`, `CFP-MANIFEST-BEFORE-COMMIT`, `CFP-MANIFEST-AFTER-COMMIT-BEFORE-EGRESS`, `CFP-LIFECYCLE-AFTER-INVALIDATION-BEFORE-CLEANUP` · `SCH-SCOPE`, `SCH-LIFECYCLE`, `SCH-UNKNOWN` · `ORC-CONTEXT-DISCLOSURE`. | `B-CONTEXT`; `PASS-POS` or `PASS-REFUSAL` when eligibility/disclosure is denied. `BLOCK-ALL`. |
 | `DVG-05` Model Gateway, Provider, Tool, MCP, and MCP App mediation | `OWN-CTX` + `OWN-MODEL` + `OWN-TOOL` + `OWN-MCP` + `OWN-APP` + `OWN-TRUST`; proves destination identity/grant/capability/credential/policy, manifest, Attempt, disclosure, and no direct authority. Positive Tool and App cases use the companion profiles. For Stage 3/4 absent execution it proves refusal and zero fallback, not execution. | `FX-FAKE-MODEL`, `FX-REAL-MODEL-ADVISORY`, `FX-ABSENT-EXECUTION` · `CFP-MANIFEST-AFTER-COMMIT-BEFORE-EGRESS`, `CFP-DISPATCH-AFTER-CLAIM-BEFORE-IO`, `CFP-DISPATCH-AFTER-IO-BEFORE-CONFIRMATION`, `CFP-LATE-RESULT` · `SCH-UNKNOWN`, `SCH-ABSENT`, `SCH-SCOPE` · `ORC-DISPATCH-DISCLOSURE`. | `B-FAKE` for deterministic proof, `B-REAL-ADVISORY` for advisory observation, `B-ABSENT` for excluded capabilities; `PASS-POS`, `PASS-UNKNOWN`, or `PASS-REFUSAL`. `BLOCK-ALL`; advisory never upgrades. |
 | `DVG-06` AgentRun, Subrun, Mailbox, and finalization boundary | `OWN-AGENT` + `OWN-SUBRUN` + `OWN-RET` + `OWN-CORE`; proves one general Project Agent Loop, bounded run/step/mailbox settlement, finalization, fence, and no task-specific authority path. The companion selects positive Subrun proof when that capability is delivered. | `FX-FAKE-MODEL`, `FX-ABSENT-EXECUTION` · `CFP-MAILBOX-BEFORE-SEAL`, `CFP-MAILBOX-AFTER-SEAL`, `CFP-MAILBOX-LATE-DUPLICATE`, `CFP-FENCE-AFTER-TAKEOVER` · `SCH-FENCE`, `SCH-REPLAY`, `SCH-ABSENT` · `ORC-RUN-FINALIZATION`. | `B-FAKE` or `B-ABSENT`; `PASS-POS`, `PASS-REFUSAL`, or `PASS-HOLD`. `BLOCK-ALL`. |
@@ -506,13 +506,11 @@ replay-generation, Snapshot-resync, late-result, or retention proof.
   "author_command_branch": {
     "owners": ["OWN-WEB", "OWN-ADM", "OWN-CORE", "OWN-PROTO", "OWN-PG"],
     "operations": [
-      "createProjectCommandChallenge", "applyAuthorEdit",
-      "getApplyAuthorEditOutcome"
+      "applyAuthorEdit", "getApplyAuthorEditOutcome"
     ],
     "first_reconciliation_action": "getApplyAuthorEditOutcome",
     "repeat": "protected_outcome_get_only",
     "post_replay": "forbidden",
-    "new_challenge": "forbidden",
     "new_admission": "forbidden",
     "separately_admitted_reconciliation": "forbidden",
     "process_termination_or_restart": "forbidden",
@@ -540,14 +538,13 @@ replay-generation, Snapshot-resync, late-result, or retention proof.
     },
     "security": {
       "bindings": [
-        "idempotency_key_path", "nonce_header", "Host", "ProjectScope",
+        "idempotency_key_path", "Host", "ProjectScope",
         "current_client_session", "full_stored_binding", "forced_RLS"
       ],
       "route_policy": "SensitiveSafeReadWithRefererFallback",
-      "nonce": "header_only_not_url_log_or_response",
       "cache_control": "no-store_on_success_and_problem",
       "failure": "uniform_non_oracular",
-      "read_effects": "zero_nonce_consumption_same_admission_recovery_permitted"
+      "read_effects": "none"
     }
   },
   "stage1_handoff": {
@@ -556,8 +553,7 @@ replay-generation, Snapshot-resync, late-result, or retention proof.
       "S1-EVD-004:acknowledgement_loss"
     ],
     "operations": [
-      "createProjectCommandChallenge", "applyAuthorEdit",
-      "getApplyAuthorEditOutcome"
+      "applyAuthorEdit", "getApplyAuthorEditOutcome"
     ],
     "gates": ["DVG-01", "DVG-02", "DVG-03", "DVG-08", "DVG-11"],
     "evidence_classes": [
@@ -619,7 +615,7 @@ or a source-line fault hook.
   projection, and fixture mismatch fail the gate.
 - **`DVG-02` request and scope corpus.** Generate exact Protected Web Client
   build/asset identity, Host, Origin, Client Session Binding/generation,
-  accepted client-contract/security-policy revision, nonce/idempotency,
+  accepted client-contract/security-policy revision, idempotency,
   prospective Project creation, action class, command digest, target,
   expected Head, and Editor Session substitutions. Also
   substitute wrong owner/Project/object/cursor/Snapshot/Capability/Approval/
@@ -795,7 +791,7 @@ properties:
     only the exact admitted Protected Web Client build, Client Session Binding
     generation, client-contract/security-policy identities, server-derived
     User/Project Scope, Editor Session, action class, digest,
-    nonce, idempotency, and lifetime matched. Browser events, synthetic
+    and idempotency matched. Browser events, synthetic
     fixtures, journals, caches, projections, and test harnesses cannot upgrade
     that result into proof of physical human gesture, trusted display, presence,
     or user verification.

@@ -1,6 +1,6 @@
 //! The replay checks and the effect query of `applyAuthorEdit` (ADR 0076).
 
-use storyos_application::{CommittedApplyAuthorEdit, ProjectCommandChallengeBinding};
+use storyos_application::{CommittedApplyAuthorEdit, ProjectCommandBinding};
 
 use super::author_edit_settlement;
 use super::sequence::{AuthorEdit, AuthorEditEffect, AuthorEditRecord, AuthorEditZeroEffect};
@@ -12,7 +12,7 @@ use crate::statement_cache::Client;
 /// compare, so each difference is damaged evidence.
 pub(crate) async fn read_settled_author_edit(
     client: &Client,
-    binding: &ProjectCommandChallengeBinding,
+    binding: &ProjectCommandBinding,
     receipt_id: &str,
 ) -> Result<CommittedApplyAuthorEdit, ReplayFault> {
     let effect = ReplayEffect::Query(AUTHOR_EDIT_REPLAY_EFFECT);

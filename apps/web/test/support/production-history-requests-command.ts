@@ -4,12 +4,12 @@ import { fileURLToPath } from "node:url";
 import type { BrowserContext, Page, Request } from "playwright";
 import { expect } from "playwright/test";
 
-import { applyAuthorEdit, createChapter, createEditorSession, digestApplyAuthorEdit, digestCreateChapter,
-  digestCreateEditorSession, digestSetCurrentChapter, getChapter, getProject, setCurrentChapter }
+import { applyAuthorEdit, createChapter, createEditorSession,
+  getChapter, getProject, setCurrentChapter }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AuthorEditPrimitive, GetAgentRunResponse }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { BINDING, PROSE, USER_A, admitRun, authorEditRequest, challenged, drainLeftoverWork, id, prepare,
+import { BINDING, PROSE, USER_A, admitRun, authorEditRequest, drainLeftoverWork, id, prepare,
   settleRun } from "./acceptance.ts";
 import { queryStoryOSPostgres, startStoryOSServer, stopStoryOSServer } from "./node-integration.ts";
 import { send } from "./production-project-conversations-command.ts";
@@ -145,10 +145,8 @@ async function addChapters(baseUrl: string, setup: Prepared, count: number, ns: 
     const request = { command_schema: "storyos.command.create-chapter.request.v1" as const,
       create_chapter_input: { title: `Chapter ${index + 2}`, expected_tree_revision: String(3 + index), ...BINDING,
         correlation_id: id(`${ns}d${index.toString(16).padStart(3, "0")}`) } };
-    const created = await challenged(baseUrl, setup.fetchImpl, setup.projectId, "POST",
-      "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters", request.command_schema,
-      await digestCreateChapter(request), key, (antiForgery) => createChapter({ baseUrl, projectId: setup.projectId,
-        volumeId: setup.volumeId, fetchImpl: setup.fetchImpl, idempotencyKey: key, antiForgery, request }));
+    const created = await createChapter({ baseUrl, projectId: setup.projectId,
+      volumeId: setup.volumeId, fetchImpl: setup.fetchImpl, idempotencyKey: key, request });
     assert.equal(created.effect.kind, "authoritative_applied");
     if (created.effect.kind === "authoritative_applied") chapters.push(created.effect.chapter_id);
   }
@@ -159,11 +157,8 @@ async function addChapters(baseUrl: string, setup: Prepared, count: number, ns: 
 async function writeBlocks(baseUrl: string, setup: Prepared, count: number, ns: string) {
   const sessionRequest = { command_schema: "storyos.command.create-editor-session.request.v1" as const, ...BINDING,
     correlation_id: id(`${ns}e0`) };
-  const session = await challenged(baseUrl, setup.fetchImpl, setup.projectId, "POST",
-    "/api/v1/projects/{project_id}/editor-sessions", sessionRequest.command_schema,
-    await digestCreateEditorSession(sessionRequest), id(`${ns}e1`), (antiForgery) => createEditorSession({ baseUrl,
-      projectId: setup.projectId, fetchImpl: setup.fetchImpl, idempotencyKey: id(`${ns}e1`), antiForgery,
-      request: sessionRequest }));
+  const session = await createEditorSession({ baseUrl,
+    projectId: setup.projectId, fetchImpl: setup.fetchImpl, idempotencyKey: id(`${ns}e1`), request: sessionRequest });
   const empty = (await getChapter({ baseUrl, projectId: setup.projectId, chapterId: setup.chapterId,
     fetchImpl: setup.fetchImpl })).chapter.current_revision.blocks;
   assert.equal(empty.length, 1);
@@ -178,10 +173,8 @@ async function writeBlocks(baseUrl: string, setup: Prepared, count: number, ns: 
   }
   const context = { prepared: setup, session };
   const request = await authorEditRequest({ baseUrl }, context, primitives, { kind: "authoritative" }, "1", `${ns}e2`);
-  const applied = await challenged(baseUrl, setup.fetchImpl, setup.projectId, "POST",
-    "/api/v1/projects/{project_id}/manuscript/author-edits", request.command_schema, await digestApplyAuthorEdit(request),
-    id(`${ns}e3`), (antiForgery) => applyAuthorEdit({ baseUrl, projectId: setup.projectId, fetchImpl: setup.fetchImpl,
-      idempotencyKey: id(`${ns}e3`), antiForgery, request }));
+  const applied = await applyAuthorEdit({ baseUrl, projectId: setup.projectId, fetchImpl: setup.fetchImpl,
+    idempotencyKey: id(`${ns}e3`), request });
   assert.equal(applied.effect.kind, "authoritative_applied");
   const blocks = (await getChapter({ baseUrl, projectId: setup.projectId, chapterId: setup.chapterId,
     fetchImpl: setup.fetchImpl })).chapter.current_revision.blocks;
@@ -205,10 +198,8 @@ async function setMeasuredChapterCurrent(baseUrl: string, setup: Prepared, sessi
     set_current_chapter_input: { chapter_id: setup.chapterId, expected_current_chapter_id: current,
       expected_target_revision_id: head, editor_session_id: session, ...BINDING, correlation_id: id(`${ns}a0`) } };
   const key = id(`${ns}a1`);
-  const set = await challenged(baseUrl, setup.fetchImpl, setup.projectId, "PUT",
-    "/api/v1/projects/{project_id}/current-chapter", request.command_schema, await digestSetCurrentChapter(request), key,
-    (antiForgery) => setCurrentChapter({ baseUrl, projectId: setup.projectId, fetchImpl: setup.fetchImpl,
-      idempotencyKey: key, antiForgery, request }));
+  const set = await setCurrentChapter({ baseUrl, projectId: setup.projectId, fetchImpl: setup.fetchImpl,
+    idempotencyKey: key, request });
   assert.equal(set.effect.kind, "authoritative_applied", JSON.stringify(set.effect));
 }
 
@@ -223,11 +214,6 @@ function openedProposal(run: GetAgentRunResponse): string {
 
 function suggest(block: string) {
   return `Revise this passage: keep the voice. SCRIPT:propose_block ${block}`;
-}
-
-async function resetChallenges(projectId: string) {
-  await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
-    WHERE project_id = '${projectId}'::uuid`);
 }
 
 async function openTab(context: BrowserContext, errors: string[]) {
@@ -258,7 +244,6 @@ async function selectChapter(page: Page, chapterId: string) {
 /** Rejects or accepts each listed Proposal in the page, and waits until the editor shows it no more. */
 async function decide(page: Page, projectId: string, proposals: readonly string[], accepted: number) {
   for (const [index, proposal] of proposals.entries()) {
-    await resetChallenges(projectId);
     const candidate = page.locator(`[data-proposal-id="${proposal}"][data-proposal-eligibility="eligible"]`);
     const control = index < proposals.length - accepted ? "reject" : "accept";
     await candidate.locator(`button[data-proposal-${control}]`).click();
@@ -285,7 +270,6 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
   for (let index = 0; index < earlierCount; index += 1) {
     const group = (at: number) => Math.floor(at * (history.conversations - 1) / earlierCount);
     if (index === 0 || group(index) !== group(index - 1)) conversation = undefined;
-    await resetChallenges(project);
     const admitted = await admitRun(baseUrl, setup, id(`${history.ns}9${index.toString(16).padStart(3, "0")}`),
       suggest(blocks[index]!), conversation === undefined ? { kind: "new" }
         : { kind: "existing", conversation_id: conversation });
@@ -309,7 +293,6 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
   const tabProposals: string[] = [];
   const runs: string[] = [];
   for (let index = earlierCount; index < decided; index += 1) {
-    await resetChallenges(project);
     const asked = await message(page, suggest(blocks[index]!));
     runs.push(asked.runId);
     const proposal = openedProposal(await settleRun(baseUrl, setup, asked.runId));
@@ -330,7 +313,6 @@ async function openedConversation(baseUrl: string, setup: Awaited<ReturnType<typ
   history: History) {
   const opened = { conversation: "", runs: [] as string[] };
   for (let index = 0; index < history.opened; index += 1) {
-    await resetChallenges(setup.projectId);
     const admitted = await admitRun(baseUrl, setup, id(`${history.ns}8${index.toString(16).padStart(3, "0")}`),
       QUESTION, index === 0 ? { kind: "new" } : { kind: "existing", conversation_id: opened.conversation });
     assert.ok(admitted.effect.kind === "admitted");
@@ -361,7 +343,6 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
   const step = async (action: () => Promise<void>) => {
     record.start();
     try {
-      await resetChallenges(setup.projectId);
       await action();
       await record.quiet();
     } catch (error) {

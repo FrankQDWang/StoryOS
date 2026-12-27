@@ -8,8 +8,7 @@ use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
     CancelAgentRunInput, DestinationRequest, ModelProviderAdapter, ModelStreamSink,
     NoContractFaults, Observation, PauseAgentRunInput, PreDispatchRefusal, PreparedRequest,
-    ProjectCommandChallengeBinding, ProjectCommandSettlement, SteerAgentRunInput,
-    complete_agent_run,
+    ProjectCommandBinding, ProjectCommandSettlement, SteerAgentRunInput, complete_agent_run,
 };
 use storyos_core::TransitionOutcome;
 use tokio::sync::Notify;
@@ -34,11 +33,11 @@ enum Control {
 }
 
 impl Control {
-    fn binding(&self) -> &ProjectCommandChallengeBinding {
+    fn binding(&self) -> &ProjectCommandBinding {
         match self {
-            Self::Cancel(call) => &call.envelope.challenge_binding,
-            Self::Pause(call) => &call.envelope.challenge_binding,
-            Self::Steer(call) => &call.envelope.challenge_binding,
+            Self::Cancel(call) => &call.envelope.command_binding,
+            Self::Pause(call) => &call.envelope.command_binding,
+            Self::Steer(call) => &call.envelope.command_binding,
         }
     }
 
@@ -71,7 +70,7 @@ fn answer<A, N: Debug, C: Debug, R: Debug, P, Z>(
 /// Run settles.
 struct RaceAt<'a> {
     holder: &'a Client,
-    binding: &'a ProjectCommandChallengeBinding,
+    binding: &'a ProjectCommandBinding,
     race: usize,
     start: &'a Notify,
     answered: &'a Notify,

@@ -1,6 +1,6 @@
 use storyos_application::{
-    AuthorCommandAdmissionIds, CreateProjectCommand, CreateProjectError, CreateProjectSettlement,
-    CreateProjectStore, ProjectCommandChallengeError,
+    AuthorCommandAdmissionIds, CommandTransactionError, CreateProjectCommand, CreateProjectError,
+    CreateProjectSettlement, CreateProjectStore,
 };
 use storyos_core::CreateProjectResult;
 use tokio_postgres::types::ToSql;
@@ -19,9 +19,9 @@ impl CreateProjectStore for PostgresProjectReader {
         command: &CreateProjectCommand,
     ) -> Result<CreateProjectSettlement, CreateProjectError> {
         let client = self
-            .connect_challenge()
+            .connect_for_command()
             .await
-            .map_err(create_project_challenge_error)?;
+            .map_err(create_project_transaction_error)?;
         let user = command.project_scope.owner_user_id.as_ref();
         let user: [&(dyn ToSql + Sync); 1] = [&user];
         // The results come in the order of the statements, so the first problem is the answer.
@@ -77,7 +77,7 @@ async fn claim_create_project_key(
     client: &crate::statement_cache::Client,
     command: &CreateProjectCommand,
 ) -> Result<KeyState, CreateProjectError> {
-    let binding = &command.challenge_binding;
+    let binding = &command.command_binding;
     let key: [&(dyn ToSql + Sync); 5] = [
         &binding.owner_user_id.as_ref(),
         &binding.idempotency_key,
@@ -118,9 +118,9 @@ async fn persist_create_project(
     client: &crate::statement_cache::Client,
     command: &CreateProjectCommand,
 ) -> Result<CreateProjectSettlement, CreateProjectError> {
-    set_challenge_scope_on_client(client, &command.project_scope)
+    set_project_scope(client, &command.project_scope)
         .await
-        .map_err(create_project_challenge_error)?;
+        .map_err(create_project_transaction_error)?;
     let exists = client
         .query_one(
             "SELECT EXISTS (
@@ -179,8 +179,8 @@ async fn persist_create_project(
             &[
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),
-                &command.challenge_binding.idempotency_key,
-                &command.challenge_binding.canonical_command_digest,
+                &command.command_binding.idempotency_key,
+                &command.command_binding.canonical_command_digest,
             ],
         )
         .await
@@ -212,11 +212,11 @@ async fn persist_create_project(
                 &client_session_generation,
                 &command.client_binding.client_contract_revision,
                 &command.client_binding.security_policy_revision,
-                &command.challenge_binding.method,
-                &command.challenge_binding.route_template,
-                &command.challenge_binding.command_schema,
-                &command.challenge_binding.canonical_command_digest,
-                &command.challenge_binding.idempotency_key,
+                &command.command_binding.method,
+                &command.command_binding.route_template,
+                &command.command_binding.command_schema,
+                &command.command_binding.canonical_command_digest,
+                &command.command_binding.idempotency_key,
                 &command.correlation_id,
                 &command.canonical_command_bytes.as_slice(),
             ],
@@ -244,8 +244,8 @@ async fn persist_create_project(
                 &command.ids.receipt_id,
                 &command.ids.author_command_admission_id,
                 &command.ids.command_id,
-                &command.challenge_binding.canonical_command_digest,
-                &command.challenge_binding.idempotency_key,
+                &command.command_binding.canonical_command_digest,
+                &command.command_binding.idempotency_key,
             ],
         )
         .await
@@ -320,7 +320,7 @@ async fn persist_create_project(
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),
                 &command.ids.receipt_id,
-                &command.challenge_binding.idempotency_key,
+                &command.command_binding.idempotency_key,
             ],
         )
         .await
@@ -332,7 +332,7 @@ async fn persist_create_project(
               WHERE user_id = $1::text::uuid AND idempotency_key = $2::text::uuid",
             &[
                 &command.project_scope.owner_user_id.as_ref(),
-                &command.challenge_binding.idempotency_key,
+                &command.command_binding.idempotency_key,
                 &command.ids.receipt_id,
             ],
         )
@@ -363,9 +363,9 @@ async fn read_create_project_settlement(
         .await
         .map_err(create_project_database_error)?;
     let result = async {
-        set_challenge_scope_on_client(client, &command.project_scope)
+        set_project_scope(client, &command.project_scope)
             .await
-            .map_err(create_project_challenge_error)?;
+            .map_err(create_project_transaction_error)?;
         let row = client
             .query_opt(
                 "SELECT receipt.command_id::text,
@@ -406,8 +406,8 @@ async fn read_create_project_settlement(
                     &command.project_scope.owner_user_id.as_ref(),
                     &command.project_scope.project_id.as_ref(),
                     &receipt_id,
-                    &command.challenge_binding.canonical_command_digest,
-                    &command.challenge_binding.idempotency_key,
+                    &command.command_binding.canonical_command_digest,
+                    &command.command_binding.idempotency_key,
                 ],
             )
             .await
@@ -443,7 +443,7 @@ async fn read_create_project_settlement(
     result
 }
 
-fn create_project_challenge_error(error: ProjectCommandChallengeError) -> CreateProjectError {
+fn create_project_transaction_error(error: CommandTransactionError) -> CreateProjectError {
     CreateProjectError::Unavailable(Box::new(error))
 }
 

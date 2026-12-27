@@ -12,7 +12,7 @@ use crate::shared_tests::command_sequence_support::{issued, seed_project, stores
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_steering_refusal_before_admission_writes_no_row_and_keeps_the_challenge_unused() {
+async fn a_steering_refusal_before_admission_writes_no_row_and_keeps_the_key_unused() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let scope = seed_project(&store, "c700").await;
@@ -53,7 +53,7 @@ async fn a_steering_refusal_before_admission_writes_no_row_and_keeps_the_challen
             Err(RefusableCommandError::RefusedBeforeAdmission(refusal)) => Some(refusal),
             Err(RefusableCommandError::Command(_)) | Ok(_) => None,
         };
-        let key = &call.envelope.challenge_binding.idempotency_key;
+        let key = &call.envelope.command_binding.idempotency_key;
         observed.push((refusal, request_rows(&admin, key).await));
     }
     let boundary = issued(
@@ -131,8 +131,7 @@ async fn steering_inputs_add_distinct_references_up_to_eight_for_each_run() {
                 Err(RefusableCommandError::RefusedBeforeAdmission(refusal)) => {
                     assert_eq!(refusal, AgentRunControlRefusal::ReferenceLimit);
                     assert_eq!(
-                        request_rows(&admin, &call.envelope.challenge_binding.idempotency_key)
-                            .await,
+                        request_rows(&admin, &call.envelope.command_binding.idempotency_key).await,
                         [0, 0, 0]
                     );
                     None

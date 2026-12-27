@@ -7,8 +7,8 @@ import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, saveTries, useArrivalWo
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
-// Issue 2628: a save of the page is one request, and the Server issues its Challenge to itself (ADR 0160). The harness
-// refuses a nonce on a save and on the read of its outcome.
+// Issue 2628: a save of the page is one request (ADR 0160). The harness refuses a nonce on a save and on
+// the read of its outcome.
 useArrivalWorkspace();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
@@ -44,7 +44,7 @@ it("saves with one request, and switches the Chapter with one request", async ()
   await expect.poll(() => commands(saved)).toEqual([SWITCH]);
 });
 
-// The Server gives these answers before it issues the Challenge, so the one copy of the save changed nothing.
+// The Server gives these answers before its transaction, so the one copy of the save changed nothing.
 it.each([[400, "invalid_request"], [401, "authentication_required"], [403, "request_site_refused"], [404, "resource_unavailable"],
   [409, "upgrade_required"], [413, "payload_too_large"], [415, "unsupported_content_type"], [422, "invalid_request_shape"],
   [422, "command_target_refused"]] as const)(
@@ -96,7 +96,7 @@ it.each(UNKNOWN)(
     expect(server.closes).toEqual([]);
   });
 
-// These answers tell nothing about an earlier copy of the save that is still on its way, and no Challenge ends the group.
+// These answers tell nothing about an earlier copy of the save that is still on its way.
 it.each([[400, "invalid_request"], [404, "resource_unavailable"], [422, "invalid_request_shape"], [422, "command_target_refused"]] as const)(
   "closes the key after HTTP %s %s for a later send, and then stops as for the first send", async (status, code) => {
     const workspace = await open();

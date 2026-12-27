@@ -58,7 +58,7 @@ const ARCHIVE: Route = Route {
     schema: storyos_contracts::EXPORT_PROJECT_ARCHIVE_REQUEST_SCHEMA_ID,
 };
 
-/// Admits one export of `kind` with the Challenge of `suffix`.
+/// Admits one export of `kind` with the key of `suffix`.
 async fn admit(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -128,7 +128,7 @@ async fn settle(store: &PostgresProjectReader, export: &Admitted) -> Settled {
                 source_snapshot_id: export.snapshot_id.clone(),
                 author_command_admission_id: export.admission_id.clone(),
                 command_id: export.command_id.clone(),
-                idempotency_key: export.envelope.challenge_binding.idempotency_key.clone(),
+                idempotency_key: export.envelope.command_binding.idempotency_key.clone(),
             }
         };
     }

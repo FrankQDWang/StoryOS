@@ -9,7 +9,7 @@ fn start_with_skills_dir(skills_dir: &Path) -> Output {
         .env("STORYOS_SKILLS_DIR", skills_dir)
         .env(
             "STORYOS_CHALLENGE_SECRET",
-            "test-only-challenge-secret-that-is-at-least-thirty-two-bytes",
+            "test-only-session-secret-that-is-at-least-thirty-two-bytes",
         )
         .env(
             "STORYOS_BOOTSTRAP_SESSIONS",

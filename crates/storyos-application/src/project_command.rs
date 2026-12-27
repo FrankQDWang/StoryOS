@@ -4,7 +4,7 @@ use storyos_core::TransitionOutcome;
 
 use crate::{
     AuthorCommandAdmissionIds, AuthoritativeAppliedIds, EditorClientBinding, ManuscriptBlock,
-    Project, ProjectCommandChallengeBinding, ProjectScope,
+    Project, ProjectCommandBinding, ProjectScope,
 };
 
 /// The admitted request facts that every project command carries into its Core Transition.
@@ -12,7 +12,7 @@ use crate::{
 pub struct ProjectCommandEnvelope {
     pub project_scope: ProjectScope,
     pub client_binding: EditorClientBinding,
-    pub challenge_binding: ProjectCommandChallengeBinding,
+    pub command_binding: ProjectCommandBinding,
     pub canonical_command_bytes: Vec<u8>,
     pub correlation_id: String,
     pub ids: AuthorCommandAdmissionIds,

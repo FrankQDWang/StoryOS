@@ -16,7 +16,7 @@ pub(super) async fn insert_admission(
 ) -> Result<bool, ProjectCommandError> {
     let command_kind = command_kind.as_str();
     let binding = &envelope.client_binding;
-    let challenge = &envelope.challenge_binding;
+    let command = &envelope.command_binding;
     let session_generation = binding.session_generation.to_string();
     let owner_user_id = envelope.project_scope.owner_user_id.as_ref();
     let project_id = envelope.project_scope.project_id.as_ref();
@@ -55,11 +55,11 @@ pub(super) async fn insert_admission(
                         &session_generation,
                         &binding.client_contract_revision,
                         &binding.security_policy_revision,
-                        &challenge.method,
-                        &challenge.route_template,
-                        &challenge.command_schema,
-                        &challenge.canonical_command_digest,
-                        &challenge.idempotency_key,
+                        &command.method,
+                        &command.route_template,
+                        &command.command_schema,
+                        &command.canonical_command_digest,
+                        &command.idempotency_key,
                         &envelope.correlation_id,
                         &command_bytes,
                         &command_kind,
@@ -110,11 +110,11 @@ pub(super) async fn insert_admission(
                         &envelope.ids.command_id,
                         editor_session_id,
                         &session_generation,
-                        &challenge.method,
-                        &challenge.route_template,
-                        &challenge.command_schema,
-                        &challenge.canonical_command_digest,
-                        &challenge.idempotency_key,
+                        &command.method,
+                        &command.route_template,
+                        &command.command_schema,
+                        &command.canonical_command_digest,
+                        &command.idempotency_key,
                         &envelope.correlation_id,
                         chapter_object_id,
                         expected_authoritative_revision_id,
@@ -183,11 +183,11 @@ pub(super) async fn insert_admission(
                         &envelope.ids.command_id,
                         editor_session_id,
                         &session_generation,
-                        &challenge.method,
-                        &challenge.route_template,
-                        &challenge.command_schema,
-                        &challenge.canonical_command_digest,
-                        &challenge.idempotency_key,
+                        &command.method,
+                        &command.route_template,
+                        &command.command_schema,
+                        &command.canonical_command_digest,
+                        &command.idempotency_key,
                         chapter_object_id,
                         expected_authoritative_revision_id,
                         expected_proposal_head_revision_ids,

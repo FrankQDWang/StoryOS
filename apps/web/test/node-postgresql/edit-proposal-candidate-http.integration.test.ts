@@ -9,10 +9,7 @@ import { expect, test } from "vitest";
 import {
   applyAuthorEdit,
   createEditorSession,
-  digestApplyAuthorEdit,
-  digestCreateEditorSession,
-  digestUndoLatestAuthorAction,
-  pauseAgentRun, digestPauseAgentRun, steerAgentRun, digestSteerAgentRun,
+  pauseAgentRun, steerAgentRun,
   getAgentRun,
   getApplyAuthorEditOutcome,
   getChapter,
@@ -30,7 +27,7 @@ import {
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { BINDING, UUID_V7, admitProse, challenged, drainLeftoverWork, id, inspectFirstRunStep, inspectRun, prepare, settleOnce,
+import { BINDING, UUID_V7, admitProse, drainLeftoverWork, id, inspectFirstRunStep, inspectRun, prepare, settleOnce,
   startServer } from "../support/http-harness.ts";
 
 import { admitCandidateRevision, candidateReference } from "../support/candidate-revision.ts";
@@ -98,24 +95,13 @@ test("applyAuthorEdit revises one Proposal candidate in place and Root Undo rest
       ...BINDING,
       correlation_id: id("c841"),
     };
-    const session = await challenged(
-      started.baseUrl,
-      prepared.fetchImpl,
-      prepared.projectId,
-      "POST",
-      "/api/v1/projects/{project_id}/editor-sessions",
-      sessionRequest.command_schema,
-      await digestCreateEditorSession(sessionRequest),
-      id("c842"),
-      (antiForgery) => createEditorSession({
-        baseUrl: started.baseUrl,
-        projectId: prepared.projectId,
-        fetchImpl: prepared.fetchImpl,
-        idempotencyKey: id("c842"),
-        antiForgery,
-        request: sessionRequest,
-      }),
-    );
+    const session = await createEditorSession({
+      baseUrl: started.baseUrl,
+      projectId: prepared.projectId,
+      fetchImpl: prepared.fetchImpl,
+      idempotencyKey: id("c842"),
+      request: sessionRequest,
+    });
     const editRequest: ApplyAuthorEditRequest = {
       command_schema: "storyos.command.apply-author-edit.request.v2",
       ...BINDING,
@@ -148,7 +134,6 @@ test("applyAuthorEdit revises one Proposal candidate in place and Root Undo rest
       projectId: prepared.projectId,
       fetchImpl: prepared.fetchImpl,
       idempotencyKey: id("c846"),
-      antiForgery: "",
       request: editRequest,
     };
     const chapterBefore = await getChapter({ baseUrl: started.baseUrl, projectId: prepared.projectId,
@@ -157,10 +142,8 @@ test("applyAuthorEdit revises one Proposal candidate in place and Root Undo rest
     wrong.correlation_id = id("c857");
     wrong.completed_intent_record_id = id("c858");
     wrong.proposal_target!.operation_id = id("c859");
-    const refused = await challenged(started.baseUrl, prepared.fetchImpl, prepared.projectId, "POST",
-      "/api/v1/projects/{project_id}/manuscript/author-edits", wrong.command_schema,
-      await digestApplyAuthorEdit(wrong), id("c85a"), (antiForgery) => applyAuthorEdit({
-        ...editOptions, idempotencyKey: id("c85a"), antiForgery, request: wrong }));
+    const refused = await applyAuthorEdit({
+      ...editOptions, idempotencyKey: id("c85a"), request: wrong });
     assert.deepEqual(refused.effect, { kind: "refused", reason: "target_mismatch" });
     assert.deepEqual((await getChapter({ baseUrl: started.baseUrl, projectId: prepared.projectId,
       chapterId: prepared.chapterId, fetchImpl: prepared.fetchImpl })).chapter, chapterBefore.chapter);
@@ -168,20 +151,7 @@ test("applyAuthorEdit revises one Proposal candidate in place and Root Undo rest
       fetchImpl: prepared.fetchImpl })).proposal, opened.proposal);
     const stale = await admitCandidateRevision(started.baseUrl, prepared.fetchImpl, prepared.projectId,
       opened.proposal, opened.proposal.operation_id, id("c847"));
-    const edited = await challenged(
-      started.baseUrl,
-      prepared.fetchImpl,
-      prepared.projectId,
-      "POST",
-      "/api/v1/projects/{project_id}/manuscript/author-edits",
-      editRequest.command_schema,
-      await digestApplyAuthorEdit(editRequest),
-      id("c846"),
-      (antiForgery) => {
-        editOptions.antiForgery = antiForgery;
-        return applyAuthorEdit(editOptions);
-      },
-    );
+    const edited = await applyAuthorEdit(editOptions);
     assert.equal(edited.effect.kind, "proposal_revised");
     if (edited.effect.kind !== "proposal_revised") throw new Error("expected ProposalRevised");
     assert.equal(edited.receipt.result, "proposal_revised");
@@ -198,7 +168,6 @@ test("applyAuthorEdit revises one Proposal candidate in place and Root Undo rest
       projectId: prepared.projectId,
       fetchImpl: prepared.fetchImpl,
       idempotencyKey: id("c846"),
-      antiForgery: editOptions.antiForgery,
     });
     assert.equal(editOutcome.outcome.outcome_kind, "committed");
     if (editOutcome.outcome.outcome_kind !== "committed") {
@@ -248,24 +217,13 @@ test("applyAuthorEdit revises one Proposal candidate in place and Root Undo rest
       local_intent_sequence: "2",
     };
     delete ambiguousRequest.proposal_target;
-    const ambiguous = await challenged(
-      started.baseUrl,
-      prepared.fetchImpl,
-      prepared.projectId,
-      "POST",
-      "/api/v1/projects/{project_id}/manuscript/author-edits",
-      ambiguousRequest.command_schema,
-      await digestApplyAuthorEdit(ambiguousRequest),
-      id("c852"),
-      (antiForgery) => applyAuthorEdit({
-        baseUrl: started.baseUrl,
-        projectId: prepared.projectId,
-        fetchImpl: prepared.fetchImpl,
-        idempotencyKey: id("c852"),
-        antiForgery,
-        request: ambiguousRequest,
-      }),
-    );
+    const ambiguous = await applyAuthorEdit({
+      baseUrl: started.baseUrl,
+      projectId: prepared.projectId,
+      fetchImpl: prepared.fetchImpl,
+      idempotencyKey: id("c852"),
+      request: ambiguousRequest,
+    });
     assert.equal(ambiguous.effect.kind, "refused");
     const ordinaryRequest: ApplyAuthorEditRequest = {
       ...ambiguousRequest,
@@ -286,24 +244,13 @@ test("applyAuthorEdit revises one Proposal candidate in place and Root Undo rest
         },
       }],
     };
-    const ordinary = await challenged(
-      started.baseUrl,
-      prepared.fetchImpl,
-      prepared.projectId,
-      "POST",
-      "/api/v1/projects/{project_id}/manuscript/author-edits",
-      ordinaryRequest.command_schema,
-      await digestApplyAuthorEdit(ordinaryRequest),
-      id("c856"),
-      (antiForgery) => applyAuthorEdit({
-        baseUrl: started.baseUrl,
-        projectId: prepared.projectId,
-        fetchImpl: prepared.fetchImpl,
-        idempotencyKey: id("c856"),
-        antiForgery,
-        request: ordinaryRequest,
-      }),
-    );
+    const ordinary = await applyAuthorEdit({
+      baseUrl: started.baseUrl,
+      projectId: prepared.projectId,
+      fetchImpl: prepared.fetchImpl,
+      idempotencyKey: id("c856"),
+      request: ordinaryRequest,
+    });
     assert.equal(ordinary.effect.kind, "conflicted");
     const unchangedCandidate = await getProposal({
       baseUrl: started.baseUrl,
@@ -337,24 +284,13 @@ test("applyAuthorEdit revises one Proposal candidate in place and Root Undo rest
         correlation_id: id("c847"),
       },
     };
-    const undone = await challenged(
-      started.baseUrl,
-      prepared.fetchImpl,
-      prepared.projectId,
-      "POST",
-      "/api/v1/projects/{project_id}/author-actions/undo",
-      undoRequest.command_schema,
-      await digestUndoLatestAuthorAction(undoRequest),
-      id("c848"),
-      (antiForgery) => undoLatestAuthorAction({
-        baseUrl: started.baseUrl,
-        projectId: prepared.projectId,
-        fetchImpl: prepared.fetchImpl,
-        idempotencyKey: id("c848"),
-        antiForgery,
-        request: undoRequest,
-      }),
-    );
+    const undone = await undoLatestAuthorAction({
+      baseUrl: started.baseUrl,
+      projectId: prepared.projectId,
+      fetchImpl: prepared.fetchImpl,
+      idempotencyKey: id("c848"),
+      request: undoRequest,
+    });
     assert.equal(undone.effect.kind, "compensated");
     // The Compensation writes no Authoritative Revision and no Authoritative Commit, so the effect names neither.
     assert.deepEqual([Object.hasOwn(undone.effect, "authoritative_revision"), Object.hasOwn(undone.effect, "authoritative_commit_id")],
@@ -398,10 +334,8 @@ test("a long shared prefix keeps an exact comparison after a candidate edit and 
     const sessionRequest: CreateEditorSessionRequest = {
       command_schema: "storyos.command.create-editor-session.request.v1", ...BINDING, correlation_id: id("cc31"),
     };
-    const session = await challenged(started.baseUrl, fetchImpl, projectId, "POST",
-      "/api/v1/projects/{project_id}/editor-sessions", sessionRequest.command_schema,
-      await digestCreateEditorSession(sessionRequest), id("cc32"), (antiForgery) => createEditorSession({
-        baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id("cc32"), antiForgery, request: sessionRequest }));
+    const session = await createEditorSession({
+      baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id("cc32"), request: sessionRequest });
     async function authorEdit(ns: string, fields: Partial<ApplyAuthorEditRequest>, from: number, to: number, text: string) {
       const request: ApplyAuthorEditRequest = {
         command_schema: "storyos.command.apply-author-edit.request.v2", ...BINDING, correlation_id: id(`${ns}1`),
@@ -417,9 +351,8 @@ test("a long shared prefix keeps an exact comparison after a candidate edit and 
           selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from, to } }],
         ...fields,
       };
-      return challenged(started.baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/manuscript/author-edits",
-        request.command_schema, await digestApplyAuthorEdit(request), id(`${ns}4`), (antiForgery) => applyAuthorEdit({
-          baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}4`), antiForgery, request }));
+      return applyAuthorEdit({
+        baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}4`), request });
     }
     const based = await authorEdit("cc4", {}, 0, 0, prefix + baseTail);
     if (based.effect.kind !== "authoritative_applied") throw new Error("expected an applied base edit");
@@ -471,19 +404,15 @@ test("a fresh instruction revises the exact pending candidate through the real W
     const runId = created.effect.run_id;
     const pause = { command_schema: "storyos.command.pause-agent-run.request.v1" as const,
       pause_agent_run_input: { ...BINDING, correlation_id: id("ca45") } };
-    await challenged(started.baseUrl, fetchImpl, projectId, "POST",
-      "/api/v1/projects/{project_id}/agent-runs/{run_id}/pause", pause.command_schema,
-      await digestPauseAgentRun(pause), id("ca45"), (antiForgery) => pauseAgentRun({
-        baseUrl: started.baseUrl, projectId, runId, fetchImpl, request: pause,
-        idempotencyKey: id("ca45"), antiForgery }));
+    await pauseAgentRun({
+      baseUrl: started.baseUrl, projectId, runId, fetchImpl, request: pause,
+      idempotencyKey: id("ca45") });
     const guidance = { command_schema: "storyos.command.steer-agent-run.request.v1" as const,
       steer_agent_run_input: { conversation_id: created.conversation_id,
         author_message: { text: "Keep the narrator calm in this passage." }, ...BINDING, correlation_id: id("ca46") } };
-    await challenged(started.baseUrl, fetchImpl, projectId, "POST",
-      "/api/v1/projects/{project_id}/agent-runs/{run_id}/steering-inputs", guidance.command_schema,
-      await digestSteerAgentRun(guidance), id("ca46"), (antiForgery) => steerAgentRun({
-        baseUrl: started.baseUrl, projectId, runId, fetchImpl, request: guidance,
-        idempotencyKey: id("ca46"), antiForgery }));
+    await steerAgentRun({
+      baseUrl: started.baseUrl, projectId, runId, fetchImpl, request: guidance,
+      idempotencyKey: id("ca46") });
     await settleOnce();
     const revised = await getProposal({ baseUrl: started.baseUrl, projectId, proposalId, fetchImpl });
     const run = await getAgentRun({ baseUrl: started.baseUrl, projectId, runId: created.effect.run_id, fetchImpl });
@@ -579,10 +508,8 @@ test("guidance after a candidate Decision revises that Run's exact output and pr
     const guidance = { command_schema: "storyos.command.steer-agent-run.request.v1" as const,
       steer_agent_run_input: { conversation_id: created.conversation_id,
         author_message: { text: "Keep the narrator calm in this passage." }, ...BINDING, correlation_id: id("cb42") } };
-    await challenged(started.baseUrl, fetchImpl, projectId, "POST",
-      "/api/v1/projects/{project_id}/agent-runs/{run_id}/steering-inputs", guidance.command_schema,
-      await digestSteerAgentRun(guidance), id("cb42"), (antiForgery) => steerAgentRun({ ...options,
-        request: guidance, idempotencyKey: id("cb42"), antiForgery }));
+    await steerAgentRun({ ...options,
+      request: guidance, idempotencyKey: id("cb42") });
     await rm(hold);
     await worker;
     const current = await getAgentRun(options);

@@ -1,13 +1,13 @@
 // Verification: {"phase":"http-main","after":["apps/web/test/node-postgresql/reject-proposal-operations-http.integration.test.ts"]}
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { acceptProposal, getProposal, exportProjectArchive, getExportOperation,
+import { acceptProposal, getProposal, getExportOperation,
   getChapter,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { BINDING, id, drainLeftoverWork, prepare,
   admitProse, reviseCandidate, seedAcceptanceCondition, settleOnce, USER_A } from "../support/acceptance.ts";
 import { zipStoreFiles } from "../support/archive.ts";
-import { UNUSED_NONCE, queryStoryOSPostgres, sessionFetch, requireStoryOSProtocolError, stopStoryOSServer } from "../support/node-integration.ts";
+import { queryStoryOSPostgres, sessionFetch, requireStoryOSProtocolError, stopStoryOSServer } from "../support/node-integration.ts";
 import { TestProject, TestServer, archivedTables, createStory, freshNamespace, openProposal, startServer } from "../support/http-harness.ts";
 
 test("a refused Acceptance writes no row, and a refusal row of an earlier release stays readable", async () => {
@@ -40,7 +40,7 @@ test("a refused Acceptance writes no row, and a refusal row of an earlier releas
     const refused = [["session-c", 409], ["session-c", 409], ["session-b", 404], [undefined, 401]] as const;
     for (const [handle, status] of refused) {
       await assert.rejects(acceptProposal({ ...options, fetchImpl: sessionFetch(started.baseUrl, handle), request,
-        idempotencyKey: id("e152"), antiForgery: UNUSED_NONCE }), (error) => requireStoryOSProtocolError(error).status === status);
+        idempotencyKey: id("e152") }), (error) => requireStoryOSProtocolError(error).status === status);
       assert.deepEqual(await state(), { admissions: 0, receipts: 0, refusals: 0, keys: 0 });
     }
     assert.deepEqual((await getProposal(options)).proposal, revised.proposal);
@@ -72,8 +72,7 @@ test("a refused Acceptance writes no row, and a refusal row of an earlier releas
     started = await startServer();
     const reloaded = { ...options, baseUrl: started.baseUrl, fetchImpl: sessionFetch(started.baseUrl, "session-a") };
     assert.deepEqual((await getProposal(reloaded)).proposal, retained);
-    assert.equal((await acceptProposal({ ...reloaded, request, idempotencyKey: id("e152"),
-      antiForgery: UNUSED_NONCE })).effect.kind, "applied");
+    assert.equal((await acceptProposal({ ...reloaded, request, idempotencyKey: id("e152") })).effect.kind, "applied");
     assert.deepEqual((await getProposal(reloaded)).proposal.latest_acceptance_refusal, refusal);
     assert.deepEqual(await state(), { admissions: 1, receipts: 1, refusals: 1, keys: 2 });
     const story = new TestProject(TestServer.at(started.baseUrl), project.projectId, "session-a");

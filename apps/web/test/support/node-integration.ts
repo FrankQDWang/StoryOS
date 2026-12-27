@@ -41,11 +41,8 @@ function childEnv(overrides: Readonly<Record<string, string>>): NodeJS.ProcessEn
   return env;
 }
 
-/** The value of the anti-forgery header, which no command reads (ADR 0165). */
-export const UNUSED_NONCE = "0".repeat(64);
-
-/** The Command Challenge secret of a test Server that sets no secret of its own. */
-export const TEST_CHALLENGE_SECRET = "test-only-challenge-secret-that-is-at-least-thirty-two-bytes";
+/** The session secret of a test Server that sets no secret of its own. */
+export const TEST_SESSION_SECRET = "test-only-session-secret-that-is-at-least-thirty-two-bytes";
 
 export async function startStoryOSServer(options: {
   readonly bind?: string;
@@ -70,7 +67,7 @@ export async function startStoryOSServer(options: {
   if (databaseUrl !== undefined) {
     env.STORYOS_DATABASE_URL = databaseUrl;
   }
-  env.STORYOS_CHALLENGE_SECRET = options.extraEnv?.STORYOS_CHALLENGE_SECRET ?? TEST_CHALLENGE_SECRET;
+  env.STORYOS_CHALLENGE_SECRET = options.extraEnv?.STORYOS_CHALLENGE_SECRET ?? TEST_SESSION_SECRET;
   if (sessions !== undefined) {
     env.STORYOS_BOOTSTRAP_SESSIONS = JSON.stringify(sessions);
     if (Object.keys(sessions).length !== 1) {
@@ -167,7 +164,6 @@ export async function createEmptyProject(options: {
     baseUrl,
     fetchImpl,
     idempotencyKey: createKey,
-    antiForgery: UNUSED_NONCE,
     request: {
       command_schema: "storyos.command.create-project.request.v1",
       prospective_project_id: projectId,

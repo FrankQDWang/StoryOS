@@ -31,7 +31,7 @@ export async function observeSaves(page, server, traffic) {
   const timer = setInterval(sample, 30);
   const calls = new Map();
   page.on("request", (request) => {
-    if (!record || !/\/(anti-forgery-challenges|manuscript\/author-edits)$/.test(request.url())) return;
+    if (!record || !/\/manuscript\/author-edits$/.test(request.url())) return;
     const entry = { request: now() - start };
     calls.set(request, entry);
     record.http.push(entry);
@@ -60,7 +60,7 @@ export async function observeSaves(page, server, traffic) {
       for (const line of server.stderr().slice(log).trim().split("\n")) {
         if (!line.startsWith("{") || !line.endsWith("}")) continue;
         const { fields, span } = JSON.parse(line);
-        if (fields?.message === "close" && /\/(anti-forgery-challenges|manuscript\/author-edits)$/.test(span?.route)) {
+        if (fields?.message === "close" && /\/manuscript\/author-edits$/.test(span?.route)) {
           result.serverMs.push(Math.round(span.elapsed_us / 1000));
         }
       }

@@ -16,7 +16,7 @@ fn unknown_log_level_refuses_before_other_startup_work() {
 }
 
 #[test]
-fn a_short_challenge_secret_refuses_startup_with_its_name_and_no_value() {
+fn a_short_session_secret_refuses_startup_with_its_name_and_no_value() {
     let short = "storyos-short-secret-canary";
     let output = Command::new(env!("CARGO_BIN_EXE_storyos-server"))
         .args(["--web-root", "/__storyos_missing_web"])
@@ -49,7 +49,7 @@ fn a_malformed_database_url_refuses_startup_with_its_name_and_no_value() {
         .env("STORYOS_DATABASE_URL", format!("not a url {canary}"))
         .env(
             "STORYOS_CHALLENGE_SECRET",
-            "test-only-challenge-secret-that-is-at-least-thirty-two-bytes",
+            "test-only-session-secret-that-is-at-least-thirty-two-bytes",
         )
         .env(
             "STORYOS_BOOTSTRAP_SESSIONS",
@@ -93,7 +93,7 @@ fn a_database_url_whose_host_is_not_loopback_refuses_startup_without_sslmode_req
         )
         .env(
             "STORYOS_CHALLENGE_SECRET",
-            "test-only-challenge-secret-that-is-at-least-thirty-two-bytes",
+            "test-only-session-secret-that-is-at-least-thirty-two-bytes",
         )
         .env(
             "STORYOS_BOOTSTRAP_SESSIONS",

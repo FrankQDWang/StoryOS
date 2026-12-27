@@ -11,7 +11,7 @@ use crate::shared_tests::command_sequence_support::stores;
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn every_failing_step_rolls_back_every_row_and_keeps_the_challenge_unused() {
+async fn every_failing_step_rolls_back_every_row_and_keeps_the_key_unused() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let create = create_agent_run_call(&store, /*base*/ 0xb340).await;

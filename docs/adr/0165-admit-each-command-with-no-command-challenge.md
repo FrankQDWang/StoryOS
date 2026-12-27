@@ -12,7 +12,7 @@ Each command asked the Server for a Command Challenge first, a value that only i
 3. **The lock of the Project comes before the claim.** The insert of a key takes a key share of the Project, and two commands that both hold one cannot both lock the row. A save claims its key first, because it never locks that row.
 4. **A command runs at most three times** when it loses a race with another command or with the Worker, because its snapshot comes before its locks. So a rename that waited for a save applies. After its claim, a new Run does not run again: it gives its contention refusal.
 5. **A refusal of an Acceptance before its Admission writes no row.** It bound a Challenge. The table stays, and the page and the archive still show its rows.
-6. **The Server ignores the header, and both Challenge routes answer with a constant value** and no database, for a page that still asks for one. The value, 64 zeros, is no secret and no check. A later change removes the header, the routes, and the tables.
+6. **There is no Challenge route and no header.** A request to one of the two old routes gets `404`, so a page that is open during the upgrade needs one reload. This replaces the sentence on the header in ADR 0163, rule 7. The setting `STORYOS_CHALLENGE_SECRET` keeps its name, and it is the HMAC key of the Client Session binding and of the Activity cursor. A later change removes the four tables.
 7. **A command whose reads need no earlier answer runs in three round trips**, as a save does ([ADR 0163](0163-save-text-in-one-transaction-with-no-command-challenge.md)): the reads and the last used numbers of the Project go with the claim, the writes go in one group, and the `COMMIT` goes alone. The database runs the statements of a group in their order, so the first error in this order is the error of the command. The Acceptance, the Rejection, and each command that changes the tree of a Project (create, rename, move, and delete of a Volume or a Chapter) have this form. An Author Undo has a fourth round trip: its first group finds the latest open action, and a second group of reads gets the evidence of that action.
 
 ## What a command loses
@@ -29,6 +29,5 @@ Each command asked the Server for a Command Challenge first, a value that only i
 
 - Two requests of `createProject` with one key at the same time can give `503` for one of them. The page sends it again, and it then gives the first answer.
 - A repeat of `deleteProject` gives `404`, as before, because the delete removes the key. For the same reason, a late copy of `createProject` after the delete makes an empty Project with the same ID.
-- `createProject` in the restart of an upgrade: when the page lost the answer of its Challenge request, its repeat gets another Project ID for the same key, and the command gives `409` one time.
 - The repeat of an export reads its key two times. When the Worker settles the export between them, the repeat gives a false `409`.
 - `setCurrentChapter` still gives `422 challenge_invalid` for an Editor Session of another Client Session.

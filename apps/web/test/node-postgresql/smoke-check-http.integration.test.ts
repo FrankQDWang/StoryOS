@@ -11,7 +11,7 @@ import { BINDING, USER_A, addVolume, createProject, createStory, deleteMemoryEnt
   freshNamespace, id, openProposal, problemOf, seedMemoryEntry, serverForFile, settleOnce, updateMemoryEntryInput,
 } from "../support/http-harness.ts";
 import type { CommandInput, ProjectCommandId, TestProject, TestStory } from "../support/http-harness.ts";
-import { UNUSED_NONCE, queryStoryOSPostgres } from "../support/node-integration.ts";
+import { queryStoryOSPostgres } from "../support/node-integration.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
 
 // The Smoke Check table. Each row proves only that its route answers: the route exists, a request with no
@@ -30,7 +30,6 @@ const RESPONSE_SCHEMA = new Map(CATALOG.map((operation) => [operation.operation_
 /** Each route that is no GET changes state, but the search, which is a query with a body. */
 const STATE_CHANGING = new Set(CATALOG.filter((operation) => operation.method !== "GET"
   && operation.operation_id !== "searchManuscript").map((operation) => operation.operation_id));
-const NONCE = /^[0-9a-f]{64}$/;
 
 const JSON_TYPE = "application/json";
 /** The Origin headers, the content type, and the answer of each request. */
@@ -160,7 +159,7 @@ async function buildReadFixture() {
   await drainLeftoverWork();
   const story = await createStory(server, { title: "Smoke Read Novel", assistance: true });
   const session = await story.openEditorSession();
-  const edit = await story.challenge("applyAuthorEdit", await authorEdit(story, session));
+  const edit = story.prepare("applyAuthorEdit", await authorEdit(story, session));
   assert.equal((await edit.send()).response.effect.kind, "authoritative_applied");
   const proposal = (await openProposal(story)).proposal;
   const archive = await story.send("exportProjectArchive", archiveExport(story));
@@ -254,7 +253,7 @@ function readableExport(story: TestProject): CommandInput<"exportHumanReadableMa
 
 // Rows
 
-/** A project command row: the arranged Project, the input, and the expected part of the challenged response. */
+/** A project command row: the arranged Project, the input, and the expected part of the response. */
 interface CommandRow<Op extends ProjectCommandId> {
   arrange(): Promise<{ project: TestProject; input: CommandInput<Op> }>;
   expected: object;
@@ -506,7 +505,7 @@ async function checkCommand<Op extends ProjectCommandId>(operation: Op, row: Com
   const foreign = await problemOf(project.as("session-b").send(operation, input));
   assert.deepEqual([anonymous.status, anonymous.code, foreign.status], [401, "authentication_required", 404]);
   assert.ok(!foreign.body.includes(USER_A));
-  const command = await project.challenge(operation, input);
+  const command = project.prepare(operation, input);
   await refusesOtherSites((fetchImpl) => command.send({ fetchImpl }));
   const { response } = await command.send();
   if (operation !== "deleteProject") {
@@ -517,7 +516,7 @@ async function checkCommand<Op extends ProjectCommandId>(operation: Op, row: Com
   assert.partialDeepStrictEqual(response, { schema_id: RESPONSE_SCHEMA.get(operation), ...row.expected });
 }
 
-/** A row of a query, a stream, a Challenge, or Create Project. `call` sends the request with this fetch. */
+/** A row of a query, a stream, or Create Project. `call` sends the request with this fetch. */
 interface ReadRow {
   call(fixture: ReadFixture, fetchImpl: typeof fetch): Promise<unknown>;
   /** The shape check of a response that has no schema ID. */
@@ -534,33 +533,13 @@ const READS: Record<string, ReadRow> = {
     shape: (boot) => assert.equal((boot as { kind: string }).kind, "protected-ready"),
     access: "public",
   },
-  createProjectChallenge: {
-    call: (_, fetchImpl) => client.createProjectChallenge({ baseUrl: server.baseUrl, fetchImpl,
-      request: createProjectRequest(id(freshNamespace())) }),
-    shape: (challenge) => assert.match((challenge as { nonce: string }).nonce, NONCE),
-    access: "user",
-  },
   createProject: {
     call: async (_, fetchImpl) => {
       const key = id(freshNamespace());
-      const request = createProjectRequest(key);
-      return client.createProject({ baseUrl: server.baseUrl, fetchImpl, idempotencyKey: key, antiForgery: UNUSED_NONCE,
-        request: { command_schema: request.command_schema, prospective_project_id: uuidV7(),
-          create_project_input: request.create_project_input } });
+      return client.createProject({ baseUrl: server.baseUrl, fetchImpl, idempotencyKey: key, request: {
+        command_schema: "storyos.command.create-project.request.v1", prospective_project_id: uuidV7(),
+        create_project_input: { title: "Smoke Created Novel", ...BINDING, correlation_id: id(freshNamespace()) } } });
     },
-    access: "user",
-  },
-  createProjectCommandChallenge: {
-    call: async ({ story }, fetchImpl) => client.createProjectCommandChallenge({ baseUrl: server.baseUrl,
-      projectId: story.projectId, fetchImpl, request: {
-        method: "PATCH", route_template: "/api/v1/projects/{project_id}",
-        command_schema: "storyos.command.update-project.request.v1",
-        canonical_command_digest: await client.digestUpdateProject({
-          command_schema: "storyos.command.update-project.request.v1",
-          update_project_input: { title: "Smoke Read Novel", expected_project_revision: "1", ...story.binding() } }),
-        idempotency_key: story.key(),
-      } }),
-    shape: (challenge) => assert.match((challenge as { nonce: string }).nonce, NONCE),
     access: "user",
   },
   listProjects: {
@@ -666,12 +645,6 @@ const READS: Record<string, ReadRow> = {
 
 function scope(story: TestProject) {
   return { baseUrl: story.baseUrl, projectId: story.projectId };
-}
-
-function createProjectRequest(key: string) {
-  return { command_schema: "storyos.command.create-project.request.v1",
-    create_project_input: { title: "Smoke Created Novel", ...BINDING, correlation_id: id(freshNamespace()) },
-    idempotency_key: key };
 }
 
 async function checkRead(operation: string, row: ReadRow): Promise<void> {

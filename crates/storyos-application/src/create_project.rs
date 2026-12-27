@@ -6,7 +6,7 @@ use crate::{
 
 /// The request facts of one Create Project and its idempotency key.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CreateProjectChallengeBinding {
+pub struct CreateProjectBinding {
     pub owner_user_id: UserId,
     pub prospective_project_id: ProjectId,
     pub method: String,
@@ -21,7 +21,7 @@ pub struct CreateProjectChallengeBinding {
 pub struct CreateProjectCommand {
     pub project_scope: ProjectScope,
     pub client_binding: EditorClientBinding,
-    pub challenge_binding: CreateProjectChallengeBinding,
+    pub command_binding: CreateProjectBinding,
     pub canonical_command_bytes: Vec<u8>,
     pub correlation_id: String,
     pub title: String,
@@ -85,15 +85,15 @@ pub async fn create_project(
     store: &impl CreateProjectStore,
     command: &CreateProjectCommand,
 ) -> Result<CreateProjectSettlement, CreateProjectError> {
-    let challenge = &command.challenge_binding;
+    let binding = &command.command_binding;
     let first_titles = command.first_chapter.iter();
     let mut titles = std::iter::once(&command.title)
         .chain(first_titles.flat_map(|first| [&first.volume, &first.chapter]));
-    if challenge.owner_user_id != command.project_scope.owner_user_id
-        || challenge.prospective_project_id != command.project_scope.project_id
-        || challenge.method != "POST"
-        || challenge.route_template != "/api/v1/projects"
-        || challenge.command_schema != "storyos.command.create-project.request.v1"
+    if binding.owner_user_id != command.project_scope.owner_user_id
+        || binding.prospective_project_id != command.project_scope.project_id
+        || binding.method != "POST"
+        || binding.route_template != "/api/v1/projects"
+        || binding.command_schema != "storyos.command.create-project.request.v1"
         || !titles.all(|title| (1..=1024).contains(&title.len()))
     {
         return Err(CreateProjectError::BindingConflict);

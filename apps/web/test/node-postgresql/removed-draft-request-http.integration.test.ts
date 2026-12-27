@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { applyAuthorEdit, digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { applyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ApplyAuthorEditRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { queryStoryOSPostgres as queryPostgres, requireStoryOSProtocolError,
   stopStoryOSServer as stopRealServer } from "../support/node-integration.ts";
-import { PROSE, USER_A, authorEditRequest, challenged, drainLeftoverWork, id, openedBlockProposal,
+import { PROSE, USER_A, authorEditRequest, drainLeftoverWork, id, openedBlockProposal,
 } from "../support/acceptance.ts";
 import { problemCode, startServer } from "../support/http-harness.ts";
 
@@ -58,13 +58,11 @@ test("an earlier crossing edit or Draft retry gets invalid_request_shape and cha
     for (const [index, earlier] of [crossing, retry].entries()) {
       const key = id(`be3${index}`);
       const request = earlier as ApplyAuthorEditRequest;
-      const refused = await challenged(started.baseUrl, fetchImpl, projectId, "POST",
-        "/api/v1/projects/{project_id}/manuscript/author-edits", request.command_schema,
-        await digestApplyAuthorEdit(request), key, (antiForgery) => applyAuthorEdit({ baseUrl: started.baseUrl,
-          projectId, fetchImpl, request, idempotencyKey: key, antiForgery }).then(
-          (response) => ({ status: 200, code: response.effect.kind }),
-          (error: unknown) => { const protocol = requireStoryOSProtocolError(error);
-            return { status: protocol.status, code: problemCode(error) }; }));
+      const refused = await applyAuthorEdit({ baseUrl: started.baseUrl,
+        projectId, fetchImpl, request, idempotencyKey: key }).then(
+        (response) => ({ status: 200, code: response.effect.kind }),
+        (error: unknown) => { const protocol = requireStoryOSProtocolError(error);
+          return { status: protocol.status, code: problemCode(error) }; });
       assert.deepEqual(refused, { status: 422, code: "invalid_request_shape" });
     }
     assert.equal(await retainedState(projectId), before);

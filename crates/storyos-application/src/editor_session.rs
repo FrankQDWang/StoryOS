@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use crate::{ProjectCommandChallengeBinding, ProjectScope};
+use crate::{ProjectCommandBinding, ProjectScope};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EditorSessionId(String);
@@ -31,7 +31,7 @@ pub struct OpenEditorSession {
     pub editor_session_id: EditorSessionId,
     pub snapshot_id: String,
     pub client_binding: EditorClientBinding,
-    pub challenge_binding: ProjectCommandChallengeBinding,
+    pub command_binding: ProjectCommandBinding,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -118,12 +118,12 @@ pub async fn create_editor_session(
     store: &impl EditorSessionStore,
     request: &OpenEditorSession,
 ) -> Result<EditorSession, EditorSessionError> {
-    let challenge = &request.challenge_binding;
-    if challenge.project_scope != request.project_scope
-        || challenge.client_session_binding_digest != request.client_binding.binding_ref
-        || challenge.client_session_generation != request.client_binding.session_generation
-        || challenge.client_contract_revision != request.client_binding.client_contract_revision
-        || challenge.security_policy_revision != request.client_binding.security_policy_revision
+    let binding = &request.command_binding;
+    if binding.project_scope != request.project_scope
+        || binding.client_session_binding_digest != request.client_binding.binding_ref
+        || binding.client_session_generation != request.client_binding.session_generation
+        || binding.client_contract_revision != request.client_binding.client_contract_revision
+        || binding.security_policy_revision != request.client_binding.security_policy_revision
     {
         return Err(EditorSessionError::BindingConflict);
     }

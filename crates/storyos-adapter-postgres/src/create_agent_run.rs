@@ -2,10 +2,10 @@ use storyos_contracts::CommandKind;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AgentRunReadStore, AgentRunRecord, ConversationSelection, CreateAgentRunApplied,
-    CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput, CreateAgentRunSettlement,
-    ProjectAssistanceRecord, ProjectCommandChallengeError, ProjectCommandEnvelope,
-    ProjectCommandError, ProjectScope, RefusableCommandError, SubrunRecord,
+    AgentRunReadStore, AgentRunRecord, CommandTransactionError, ConversationSelection,
+    CreateAgentRunApplied, CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput,
+    CreateAgentRunSettlement, ProjectAssistanceRecord, ProjectCommandEnvelope, ProjectCommandError,
+    ProjectScope, RefusableCommandError, SubrunRecord,
 };
 use storyos_core::{
     AssistanceAvailability, ChapterAdmission, ConversationAdmission,
@@ -136,16 +136,16 @@ impl PostgresProjectReader {
         scope: &ProjectScope,
     ) -> Result<PooledClient, CreateAgentRunError> {
         let client = self
-            .connect_challenge()
+            .connect_for_command()
             .await
-            .map_err(agent_run_challenge_error)?;
+            .map_err(agent_run_transaction_error)?;
         client
             .batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await
             .map_err(agent_run_database_error)?;
-        if let Err(error) = set_challenge_scope_on_client(&client, scope).await {
+        if let Err(error) = set_project_scope(&client, scope).await {
             let _rollback = client.batch_execute("ROLLBACK").await;
-            return Err(agent_run_challenge_error(error));
+            return Err(agent_run_transaction_error(error));
         }
         Ok(client)
     }
@@ -529,7 +529,7 @@ fn sequence_error(error: CreateAgentRunError) -> ProjectCommandError {
     }
 }
 
-fn agent_run_challenge_error(error: ProjectCommandChallengeError) -> CreateAgentRunError {
+fn agent_run_transaction_error(error: CommandTransactionError) -> CreateAgentRunError {
     CreateAgentRunError::Unavailable(Box::new(error))
 }
 

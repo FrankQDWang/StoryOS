@@ -72,7 +72,7 @@ PY
 require_release_package
 
 gate_sessions="{\"session-a\":\"018f0000-0000-7001-8000-000000000001\"}"
-gate_secret="test-only-challenge-secret-that-is-at-least-thirty-two-bytes"
+gate_secret="test-only-session-secret-that-is-at-least-thirty-two-bytes"
 closed_postgres_url="postgres://storyos_runtime:runtime@127.0.0.1:1/postgres"
 
 assert_offline_storage_activation_checks() {

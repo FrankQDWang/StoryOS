@@ -5,23 +5,21 @@ import type { IncomingHttpHeaders, RequestOptions } from "node:http";
 import { test } from "vitest";
 
 import {
-  applyAuthorEdit, createEditorSession, createProject, createProjectChallenge,
-  createProjectCommandChallenge, digestApplyAuthorEdit, digestCreateEditorSession,
-  digestUpdateProject, getApplyAuthorEditOutcome, getChapter, getEditorSession, getProject, updateProject,
+  applyAuthorEdit, createEditorSession, createProject,
+  digestCreateEditorSession,
+  getApplyAuthorEditOutcome, getChapter, getEditorSession, getProject, updateProject,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   ApplyAuthorEditRequest,
   ApplyAuthorEditEffect,
   CreateEditorSessionRequest,
-  CreateProjectChallengeRequest,
   DomainReceiptResult,
   UpdateProjectRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
-import { PROJECT_A, USER_A, USER_B, UUID_V7, freshNamespace, id,
+import { PROJECT_A, USER_A, USER_B, freshNamespace, id,
   problemCode, sanitizedProtocolFailure, startServer } from "../support/http-harness.ts";
 import {
-  UNUSED_NONCE,
   queryStoryOSPostgres as queryPostgres,
   requireStoryOSProtocolError,
   sessionFetch as browserFetch,
@@ -48,9 +46,6 @@ async function projectAuthoritySnapshot() {
       'admissions', (SELECT count(*) FROM storyos.author_command_admissions
         WHERE owner_user_id = '${USER_A}'::uuid AND project_id = '${PROJECT_A}'::uuid
           AND command_kind = 'applyAuthorEdit'),
-      'consumed_challenges', (SELECT count(*) FROM storyos.project_command_challenges
-        WHERE owner_user_id = '${USER_A}'::uuid AND project_id = '${PROJECT_A}'::uuid
-          AND command_kind = 'applyAuthorEdit' AND consumed_at IS NOT NULL),
       'activities', (SELECT count(*) FROM storyos.project_activity_events
         WHERE owner_user_id = '${USER_A}'::uuid AND project_id = '${PROJECT_A}'::uuid),
       'revision_envelopes', (SELECT count(*) FROM storyos.authoritative_revision_envelopes
@@ -96,47 +91,6 @@ function protocolFailure(error: unknown, status: number): boolean {
   return requireStoryOSProtocolError(error).status === status;
 }
 
-function createChallengeRequest(
-  idempotencyKey: string,
-  title: string,
-  correlationId: string,
-): CreateProjectChallengeRequest {
-  return {
-    command_schema: "storyos.command.create-project.request.v1",
-    create_project_input: {
-      title,
-      client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
-      security_policy_revision: SECURITY_POLICY_REVISION,
-      correlation_id: correlationId,
-    },
-    idempotency_key: idempotencyKey,
-  };
-}
-
-function renameRequest(title: string, expectedProjectRevision: string, correlationId: string): UpdateProjectRequest {
-  return {
-    command_schema: "storyos.command.update-project.request.v1",
-    update_project_input: {
-      title,
-      expected_project_revision: expectedProjectRevision,
-      client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
-      security_policy_revision: SECURITY_POLICY_REVISION,
-      correlation_id: correlationId,
-    },
-  };
-}
-
-async function projectEffectSnapshot() {
-  return JSON.parse(await queryPostgres(`
-    SELECT json_build_object(
-      'projects', (SELECT count(*) FROM storyos.projects),
-      'admissions', (SELECT count(*) FROM storyos.author_command_admissions),
-      'receipts', (SELECT count(*) FROM storyos.domain_receipts),
-      'activities', (SELECT count(*) FROM storyos.project_activity_events),
-      'chapters', (SELECT count(*) FROM storyos.manuscript_objects)
-    )::text`));
-}
-
 test("each Editor Session settles its own Author Edit and exact retries return one result", async () => {
   const { baseUrl, server } = await startServer({ sessions: {
     "session-a": USER_A, "session-a-alt": USER_A, "session-b": USER_B,
@@ -170,21 +124,20 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     const refererOnly = await fetch(sessionUrl, {
       method: "POST",
       headers: { referer: `${baseUrl}/projects/${PROJECT_A}`, cookie: "storyos_session=session-a",
-        "content-type": "application/json", "idempotency-key": keys[0],
-        "x-storyos-anti-forgery": UNUSED_NONCE },
+        "content-type": "application/json", "idempotency-key": keys[0] },
       body: JSON.stringify(requests[0]),
     });
     assert.equal(refererOnly.status, 403);
     await assert.rejects(createEditorSession({
       baseUrl, projectId: PROJECT_A, request: requests[0], idempotencyKey: keys[0],
-      antiForgery: UNUSED_NONCE, fetchImpl: browserFetch(baseUrl, "session-b"),
+      fetchImpl: browserFetch(baseUrl, "session-b"),
     }), (error) => sanitizedProtocolFailure(error, 404, /Project A|Authoritative A/));
     const sessions = await Promise.all(requests.map((request, index) => {
       const idempotencyKey = keys[index];
       assert.ok(idempotencyKey);
       return createEditorSession({
         baseUrl, projectId: PROJECT_A, request, idempotencyKey,
-        antiForgery: UNUSED_NONCE, fetchImpl: browserFetch(baseUrl, "session-a"),
+        fetchImpl: browserFetch(baseUrl, "session-a"),
       });
     }));
     // ADR 0107: the two Editor Sessions of one Project are both open, and each of them writes.
@@ -199,8 +152,7 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     assert.ok(currentKey);
     assert.deepEqual(await createEditorSession({
       baseUrl, projectId: PROJECT_A, request: currentRequest,
-      idempotencyKey: currentKey, antiForgery: UNUSED_NONCE,
-      fetchImpl: browserFetch(baseUrl, "session-a"),
+      idempotencyKey: currentKey, fetchImpl: browserFetch(baseUrl, "session-a"),
     }), currentSession);
     const read = await getEditorSession({
       baseUrl, projectId: PROJECT_A,
@@ -222,8 +174,7 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     await assert.rejects(createEditorSession({
       baseUrl, projectId: PROJECT_A,
       request: { ...currentRequest, correlation_id: "018f0000-0000-7001-8000-000000000099" },
-      idempotencyKey: currentKey, antiForgery: UNUSED_NONCE,
-      fetchImpl: browserFetch(baseUrl, "session-a"),
+      idempotencyKey: currentKey, fetchImpl: browserFetch(baseUrl, "session-a"),
     }), (error) => protocolFailure(error, 409));
 
     const authorEditRequest: ApplyAuthorEditRequest = {
@@ -261,7 +212,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     const emptyAuthority = {
       receipts: 0,
       admissions: 0,
-      consumed_challenges: 0,
       activities: 0,
       revision_envelopes: 0,
       commits: 0,
@@ -349,7 +299,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       headers: {
         referer: `${baseUrl}/projects/${PROJECT_A}?panel=journal`,
         cookie: "storyos_session=session-a",
-        "x-storyos-anti-forgery": UNUSED_NONCE,
       },
     });
     // The read passes the site check, and a key with no Receipt has no outcome (ADR 0163).
@@ -360,7 +309,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
         origin: "https://attacker.invalid",
         referer: `${baseUrl}/projects/${PROJECT_A}`,
         cookie: "storyos_session=session-a",
-        "x-storyos-anti-forgery": UNUSED_NONCE,
       },
     });
     assert.equal(hostileOrigin.status, 403);
@@ -369,7 +317,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     const unauthenticatedOutcome = await fetch(pendingOutcomeUrl, {
       headers: {
         origin: baseUrl,
-        "x-storyos-anti-forgery": UNUSED_NONCE,
       },
     });
     assert.equal(unauthenticatedOutcome.status, 401);
@@ -392,7 +339,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
         headers: {
           origin: baseUrl,
           cookie: "storyos_session=session-a",
-          "x-storyos-anti-forgery": UNUSED_NONCE,
         },
       },
       {
@@ -403,7 +349,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
         headers: {
           origin: baseUrl,
           cookie: "storyos_session=session-b",
-          "x-storyos-anti-forgery": UNUSED_NONCE,
         },
       },
     ];
@@ -418,7 +363,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       assert.equal(response.headers.get("cache-control"), "no-store");
       const problemBody = await response.json();
       assert.deepEqual(problemBody, unavailableProblem);
-      assert.ok(!JSON.stringify(problemBody).includes(UNUSED_NONCE));
       assert.ok(!JSON.stringify(problemBody).includes(authorEditKey));
     }
     const wrongMethod = await fetch(pendingOutcomeUrl, {
@@ -426,7 +370,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       headers: {
         origin: baseUrl,
         cookie: "storyos_session=session-a",
-        "x-storyos-anti-forgery": UNUSED_NONCE,
       },
     });
     assert.equal(wrongMethod.status, 405);
@@ -447,7 +390,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
         cookie: "storyos_session=session-a",
         "content-type": "application/json",
         "idempotency-key": authorEditKey,
-        "x-storyos-anti-forgery": UNUSED_NONCE,
       },
       body: JSON.stringify(authorEditRequest),
     });
@@ -457,7 +399,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       projectId: PROJECT_A,
       request: authorEditRequest,
       idempotencyKey: authorEditKey,
-      antiForgery: UNUSED_NONCE,
       fetchImpl: browserFetch(baseUrl, "session-a"),
     };
     await assert.rejects(applyAuthorEdit({
@@ -471,7 +412,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     let committedOutcomeResponse: Response | undefined;
     const committedOutcome = await getApplyAuthorEditOutcome({
       baseUrl, projectId: PROJECT_A, idempotencyKey: authorEditKey,
-      antiForgery: UNUSED_NONCE,
       fetchImpl: async (url, options) => {
         committedOutcomeResponse = await browserFetch(baseUrl, "session-a")(url, options);
         return committedOutcomeResponse;
@@ -506,7 +446,7 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     const authorityAfterLostAcknowledgement = await projectAuthoritySnapshot();
     const repeatedCommitted = await getApplyAuthorEditOutcome({
       baseUrl, projectId: PROJECT_A, idempotencyKey: authorEditKey,
-      antiForgery: UNUSED_NONCE, fetchImpl: browserFetch(baseUrl, "session-a"),
+      fetchImpl: browserFetch(baseUrl, "session-a"),
     });
     if (repeatedCommitted.outcome.outcome_kind !== "committed") {
       throw new Error("the repeated outcome did not stay committed");
@@ -577,7 +517,7 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       const idempotencyKey = `018f0000-0000-7001-8000-00000000005${index}`;
       const options = {
         baseUrl, projectId: PROJECT_A, request: outcome.request, idempotencyKey,
-        antiForgery: UNUSED_NONCE, fetchImpl: browserFetch(baseUrl, "session-a"),
+        fetchImpl: browserFetch(baseUrl, "session-a"),
       };
       const result = await applyAuthorEdit(options);
       assert.equal(result.receipt.result, outcome.expected);
@@ -589,7 +529,7 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       const authorityBeforeOutcomeRead = await projectAuthoritySnapshot();
       const queried = await getApplyAuthorEditOutcome({
         baseUrl, projectId: PROJECT_A, idempotencyKey,
-        antiForgery: UNUSED_NONCE, fetchImpl: browserFetch(baseUrl, "session-a"),
+        fetchImpl: browserFetch(baseUrl, "session-a"),
       });
       assert.match(queried.correlation_id, UUID);
       assert.notEqual(queried.correlation_id, result.correlation_id);
@@ -620,7 +560,7 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     async function sendOther(request: ApplyAuthorEditRequest, idempotencyKey: string) {
       return applyAuthorEdit({
         baseUrl, projectId: PROJECT_A, request, idempotencyKey,
-        antiForgery: UNUSED_NONCE, fetchImpl: browserFetch(baseUrl, "session-a"),
+        fetchImpl: browserFetch(baseUrl, "session-a"),
       });
     }
     const firstRevision = settlement.effect.authoritative_revision.revision_id;
@@ -814,15 +754,20 @@ test("createProject replays its creation evidence after rename and restart", asy
       return response;
     };
     const idempotencyKey = id(`${ns}0503`);
-    const challengeInput = createChallengeRequest(idempotencyKey, "Original Novel", "018f0000-0000-7001-8000-000000000510");
+    const input = {
+      title: "Original Novel",
+      client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+      security_policy_revision: SECURITY_POLICY_REVISION,
+      correlation_id: "018f0000-0000-7001-8000-000000000510",
+    };
     const projectId = uuidV7();
     const request = {
-      command_schema: challengeInput.command_schema,
+      command_schema: "storyos.command.create-project.request.v1",
       prospective_project_id: projectId,
-      create_project_input: challengeInput.create_project_input,
+      create_project_input: input,
     };
     const submitCreate = () => createProject({
-      baseUrl, fetchImpl, idempotencyKey, antiForgery: UNUSED_NONCE, request,
+      baseUrl, fetchImpl, idempotencyKey, request,
     });
     const first = await submitCreate();
     const firstBody = responseBodies[0];
@@ -830,7 +775,7 @@ test("createProject replays its creation evidence after rename and restart", asy
     const renameRequest: UpdateProjectRequest = {
       command_schema: "storyos.command.update-project.request.v1",
       update_project_input: {
-        ...challengeInput.create_project_input,
+        ...input,
         title: "Current Novel",
         expected_project_revision: "1",
       },
@@ -838,7 +783,7 @@ test("createProject replays its creation evidence after rename and restart", asy
     const renameKey = id(`${ns}0504`);
     await updateProject({
       baseUrl, fetchImpl, projectId, idempotencyKey: renameKey,
-      antiForgery: UNUSED_NONCE, request: renameRequest,
+      request: renameRequest,
     });
     assert.deepEqual(await submitCreate(), first);
     assert.equal(responseBodies.at(-1), firstBody);
@@ -848,34 +793,6 @@ test("createProject replays its creation evidence after rename and restart", asy
     assert.equal(responseBodies.at(-1), firstBody);
     const current = await getProject({ baseUrl, fetchImpl, projectId });
     assert.equal(current.project.title, "Current Novel");
-  } finally {
-    await stopRealServer(server);
-  }
-});
-
-test("both Challenge routes of an old page answer with an unused value and write no row", async () => {
-  const { baseUrl, server } = await startServer();
-  const before = await projectEffectSnapshot();
-  const keys = [id(`${freshNamespace()}0301`), id(`${freshNamespace()}0302`)] as const;
-  try {
-    const session = { baseUrl, fetchImpl: browserFetch(baseUrl, "session-a") };
-    const project = await createProjectChallenge({ ...session,
-      request: createChallengeRequest(keys[0], "Prospective Novel", "018f0000-0000-7001-8000-000000000310") });
-    const digest = { algorithm: "sha256" as const, profile: "storyos.command.updateProject.jcs.v1",
-      value_hex_lowercase: "d".repeat(64) };
-    const command = await createProjectCommandChallenge({ ...session, projectId: PROJECT_A,
-      request: { method: "PATCH", route_template: "/api/v1/projects/{project_id}",
-        command_schema: "storyos.command.update-project.request.v1", canonical_command_digest: digest,
-        idempotency_key: keys[1] } });
-    assert.match(project.prospective_project_id, UUID_V7);
-    assert.match(project.canonical_command_digest.value_hex_lowercase, /^[0-9a-f]{64}$/);
-    assert.deepEqual([project.nonce, project.expires_at], [command.nonce, command.expires_at]);
-    assert.deepEqual(command, { nonce: "0".repeat(64), expires_at: "9999-12-31T23:59:59.000Z",
-      limit_profile_revision: "storyos.foundation.absolute.v1" });
-    assert.equal(await queryPostgres(`SELECT (SELECT count(*) FROM storyos.command_idempotency
-        WHERE idempotency_key = '${keys[1]}'::uuid) + (SELECT count(*) FROM storyos.create_project_idempotency
-        WHERE idempotency_key = '${keys[0]}'::uuid)`), "0");
-    assert.deepEqual(await projectEffectSnapshot(), before);
   } finally {
     await stopRealServer(server);
   }

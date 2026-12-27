@@ -66,7 +66,7 @@ async fn the_command_and_event_kind_domains_equal_the_route_catalog() {
                     // The Project delete stores no Admission or Receipt, so the domain does not hold its kind (ADR 0120).
                     .filter(|operation| {
                         operation["kind"] == "command"
-                            && operation["admission"] != "challenge_without_record"
+                            && operation["admission"] != "command_without_record"
                     }),
                 "operation_id",
             )

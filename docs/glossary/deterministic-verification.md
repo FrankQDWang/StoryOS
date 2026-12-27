@@ -57,7 +57,7 @@ The one test layer that proves a behavior. The PostgreSQL adapter tests own the 
 _Avoid_: defence in depth, redundant coverage, cross-tier duplicate
 
 **Smoke Check**:
-An HTTP test that proves only that a route answers. The route exists, the authentication and the challenge apply, and the response has the declared shape. It does not prove the command semantics.
+An HTTP test that proves only that a route answers. The route exists, the session check and the site check apply, and the response has the declared shape. It does not prove the command semantics.
 _Avoid_: full route test, semantic test, happy path
 
 **Profile Probe**:

@@ -68,7 +68,7 @@
       "upgrade_required",
       "limit_exceeded"
     ],
-    "challenge": [
+    "command_key": [
       "invalid_request",
       "invalid_session",
       "operation_denied",
@@ -531,67 +531,6 @@
       "wire_owner": "protocol"
     },
     {
-      "action_class": "none",
-      "activity": {
-        "no_effect": [],
-        "pre_admission": "none",
-        "success": [],
-        "visibility": "only after the durable transition or async settlement named by the operation"
-      },
-      "admission": "challenge",
-      "editor": {
-        "session": "none"
-      },
-      "error_profile": "challenge",
-      "fixtures": {
-        "positive": "storyos.golden.createProjectChallenge.positive.v1"
-      },
-      "idempotency": "body_key_and_challenge",
-      "kind": "challenge",
-      "method": "POST",
-      "notes": "Gives a new prospective ProjectId and a constant nonce that no command reads. It writes no row (ADR 0165).",
-      "operation_id": "createProjectChallenge",
-      "path": "/api/v1/anti-forgery-challenges",
-      "preconditions": [
-        "server_derived_user",
-        "prospective_project_scope",
-        "strict_origin",
-        "protected_client_session_binding",
-        "closed_create_project_schema",
-        "body_idempotency_key"
-      ],
-      "schemas": {
-        "request": "storyos.challenge.create-project-anti-forgery-challenge.request.v1",
-        "request_source": "protocol",
-        "response": "storyos.challenge.create-project-anti-forgery-challenge.response.v1",
-        "response_source": "protocol",
-        "semantic_source": "admission"
-      },
-      "semantic_owner": "admission",
-      "settlement": {
-        "acknowledgements": [],
-        "http_statuses": [
-          200,
-          400,
-          401,
-          403,
-          404,
-          405,
-          409,
-          413,
-          415,
-          422,
-          428,
-          429
-        ],
-        "mode": "challenge",
-        "operation_ref": null,
-        "settlement_query": null
-      },
-      "shape": "challenge:prospective-project",
-      "wire_owner": "protocol"
-    },
-    {
       "action_class": "explicit_project_command",
       "activity": {
         "no_effect": [],
@@ -620,7 +559,7 @@
         "prospective_project_scope",
         "strict_origin",
         "protected_client_session_binding",
-        "challenge_nonce_record",
+        "idempotency_key",
         "expected_absent_project"
       ],
       "schemas": {
@@ -657,67 +596,6 @@
         "settlement_query": null
       },
       "shape": "project:create",
-      "wire_owner": "protocol"
-    },
-    {
-      "action_class": "none",
-      "activity": {
-        "no_effect": [],
-        "pre_admission": "none",
-        "success": [],
-        "visibility": "only after the durable transition or async settlement named by the operation"
-      },
-      "admission": "challenge",
-      "editor": {
-        "session": "none"
-      },
-      "error_profile": "challenge",
-      "fixtures": {
-        "positive": "storyos.golden.createProjectCommandChallenge.positive.v1"
-      },
-      "idempotency": "body_key_and_challenge",
-      "kind": "challenge",
-      "method": "POST",
-      "notes": "Creates no Admission, Receipt, domain Attempt, or authority.",
-      "operation_id": "createProjectCommandChallenge",
-      "path": "/api/v1/projects/{project_id}/anti-forgery-challenges",
-      "preconditions": [
-        "server_derived_project_scope",
-        "strict_origin",
-        "protected_client_session_binding",
-        "route_method_schema_digest_match",
-        "closed_command_schema"
-      ],
-      "schemas": {
-        "request": "storyos.challenge.project-command-anti-forgery-challenge.request.v1",
-        "request_source": "protocol",
-        "response": "storyos.challenge.project-command-anti-forgery-challenge.response.v1",
-        "response_source": "protocol",
-        "semantic_source": "admission"
-      },
-      "semantic_owner": "admission",
-      "settlement": {
-        "acknowledgements": [],
-        "http_statuses": [
-          200,
-          400,
-          401,
-          403,
-          404,
-          405,
-          409,
-          413,
-          415,
-          422,
-          428,
-          429,
-          503
-        ],
-        "mode": "challenge",
-        "operation_ref": null,
-        "settlement_query": null
-      },
-      "shape": "challenge:project-command",
       "wire_owner": "protocol"
     },
     {
@@ -899,7 +777,7 @@
         "success": [],
         "visibility": "only after the durable transition or async settlement named by the operation"
       },
-      "admission": "challenge_without_record",
+      "admission": "command_without_record",
       "editor": {
         "session": "none"
       },
@@ -907,7 +785,7 @@
       "fixtures": {
         "positive": "storyos.golden.deleteProject.positive.v1"
       },
-      "idempotency": "header_and_challenge",
+      "idempotency": "header_without_record",
       "kind": "command",
       "method": "DELETE",
       "notes": "One transaction removes each row of the Project. The delete removes the admission and Receipt rows too, so it writes no Receipt, and a retry after a lost response gets the status 404.",
@@ -1404,7 +1282,7 @@
         "server_derived_project_scope",
         "strict_origin",
         "protected_client_session_binding",
-        "project_command_challenge"
+        "idempotency_key"
       ],
       "schemas": {
         "request": "storyos.command.create-editor-session.request.v1",
@@ -1984,14 +1862,14 @@
       "idempotency": "header_and_admission_record",
       "kind": "command",
       "method": "POST",
-      "notes": "This is the only author-edit ingress. Core classifies the whole command as AuthoritativeApplied, ProposalRevised, Refused, Conflicted, or NoEffect. The Web Client never chooses an authoritative-vs-Proposal route. The command has no Command Challenge, and the Server ignores an anti-forgery header (ADR 0163). A current single match may settle directly; selected multi-match or cross-location replacement remains on this route and is classified as a Core Proposal.",
+      "notes": "This is the only author-edit ingress. Core classifies the whole command as AuthoritativeApplied, ProposalRevised, Refused, Conflicted, or NoEffect. The Web Client never chooses an authoritative-vs-Proposal route. A current single match may settle directly; selected multi-match or cross-location replacement remains on this route and is classified as a Core Proposal.",
       "operation_id": "applyAuthorEdit",
       "path": "/api/v1/projects/{project_id}/manuscript/author-edits",
       "preconditions": [
         "server_derived_project_scope",
         "strict_origin",
         "protected_client_session_binding",
-        "project_command_challenge",
+        "idempotency_key",
         "session_scope_join",
         "expected_authoritative_head"
       ],
@@ -2247,7 +2125,7 @@
       "idempotency": "header_and_admission_record",
       "kind": "command",
       "method": "POST",
-      "notes": "The command has no Command Challenge, and the Server ignores an anti-forgery header (ADR 0165). The same command again with the same key has one effect and one Receipt.",
+      "notes": "The same command again with the same key has one effect and one Receipt.",
       "operation_id": "undoLatestAuthorAction",
       "path": "/api/v1/projects/{project_id}/author-actions/undo",
       "preconditions": [
@@ -3384,7 +3262,7 @@
       "idempotency": "none",
       "kind": "query",
       "method": "GET",
-      "notes": "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key, and the Server ignores an anti-forgery header (ADR 0163). Committed reuses the exact Receipt-backed response-v2 settlement; Rejected tells that the key is closed. A key with no effect gives 404, and the same command again with the same key has one effect. The Server gives no RequiresReconfirmation and no StillUnknown; the client can keep such an answer of an earlier release. The route is not applyAuthorEdit.settlement_query and writes nothing.",
+      "notes": "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key. Committed reuses the exact Receipt-backed response-v2 settlement; Rejected tells that the key is closed. A key with no effect gives 404, and the same command again with the same key has one effect. The Server gives no RequiresReconfirmation and no StillUnknown; the client can keep such an answer of an earlier release. The route is not applyAuthorEdit.settlement_query and writes nothing.",
       "operation_id": "getApplyAuthorEditOutcome",
       "path": "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}",
       "preconditions": [
@@ -3392,18 +3270,11 @@
         "sensitive_safe_read_origin",
         "protected_client_session_binding",
         "idempotency_key",
-        "project_command_challenge_proof_of_a_requested_challenge",
         "receipt_first_settlement_validation"
       ],
       "query_proof": {
         "cache_control": "no-store",
-        "consumption": "none",
-        "header": "X-StoryOS-Anti-Forgery",
-        "header_presence": "only_after_a_challenge_request",
-        "identity": "apply_author_edit_idempotency_key",
-        "response": "forbidden",
-        "source": "original_project_command_challenge_nonce",
-        "url": "forbidden"
+        "identity": "apply_author_edit_idempotency_key"
       },
       "schemas": {
         "request": "storyos.query.apply-author-edit-outcome.request.v1",
@@ -3444,16 +3315,16 @@
         "success": [],
         "visibility": "only after the durable transition or async settlement named by the operation"
       },
-      "admission": "challenge",
+      "admission": "command_key",
       "editor": {
         "session": "none"
       },
-      "error_profile": "challenge",
+      "error_profile": "command_key",
       "fixtures": {
         "positive": "storyos.golden.closeAuthorEditKey.positive.v1"
       },
-      "idempotency": "path_key_and_challenge",
-      "kind": "challenge",
+      "idempotency": "path_key",
+      "kind": "command_key",
       "method": "POST",
       "notes": "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0163). A key with no effect is closed, so a later arrival of the command is refused and the outcome is Rejected. A command of the key that runs ends first, and a used key does not change. The response is the current outcome of getApplyAuthorEditOutcome. Only Rejected proves that the command can never apply; a Problem response or no response proves nothing. Creates no Admission or Receipt of its own.",
       "operation_id": "closeAuthorEditKey",
@@ -3490,11 +3361,11 @@
           429,
           503
         ],
-        "mode": "challenge",
+        "mode": "sync",
         "operation_ref": null,
         "settlement_query": null
       },
-      "shape": "challenge:close-author-edit-key",
+      "shape": "apply-author-edit-outcome:close-key",
       "wire_owner": "protocol"
     },
     {

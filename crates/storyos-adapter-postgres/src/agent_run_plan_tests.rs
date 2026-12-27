@@ -1,5 +1,5 @@
 //! The plan of a Run at the dispatch seam and in the Run read (ADR 0103). Test prefix
-//! lead `b1`, and the challenge suffix `0xb1c0`.
+//! lead `b1`, and the command suffix `0xb1c0`.
 
 use std::sync::Mutex;
 

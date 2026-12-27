@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "vitest";
-import { createAgentRun, createEditorSession, digestCreateAgentRun, digestCreateEditorSession, getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { createAgentRun, createEditorSession, getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunRequest, CreateEditorSessionRequest, GetChapterResponse, GetProposalResponse,
   SelectionReference } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
-import { BINDING, candidateTextReference, challenged, drainLeftoverWork, id, operations, prepare, readProposal,
+import { BINDING, candidateTextReference, drainLeftoverWork, id, operations, prepare, readProposal,
   revisions, sendAuthorEdit, settleOnce } from "../support/acceptance.ts";
 import type { Started } from "../support/acceptance.ts";
 import { serverForFile, settleRun } from "../support/http-harness.ts";
@@ -24,10 +24,8 @@ async function seedChapter(started: Started, ns: string, count: number) {
   const { projectId, fetchImpl, chapterId } = prepared;
   const sessionRequest: CreateEditorSessionRequest = { command_schema: "storyos.command.create-editor-session.request.v1",
     ...BINDING, correlation_id: id(`${ns}31`) };
-  const session = await challenged(started.baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/editor-sessions",
-    sessionRequest.command_schema, await digestCreateEditorSession(sessionRequest), id(`${ns}32`),
-    (antiForgery) => createEditorSession({ baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}32`),
-      antiForgery, request: sessionRequest }));
+  const session = await createEditorSession({ baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}32`),
+    request: sessionRequest });
   const context = { prepared, session };
   const sentences = SENTENCES.slice(0, count);
   let written = await sendAuthorEdit(started, context, { kind: "replace_block_selection",
@@ -56,12 +54,7 @@ async function request(started: Started, seeded: Seeded, text: string, key: stri
         : { kind: "current_chapter", chapter_id: chapterId },
       instruction: { kind: "absent" }, cause: { kind: "author_request" }, ...BINDING, correlation_id: key },
   };
-  let nonce = "";
-  const repeat = async () => nonce ? createAgentRun({ baseUrl: started.baseUrl, projectId, fetchImpl, request: body,
-    antiForgery: nonce, idempotencyKey: key }) : challenged(started.baseUrl, fetchImpl, projectId, "POST",
-    "/api/v1/projects/{project_id}/agent-runs", body.command_schema, await digestCreateAgentRun(body), key,
-    (antiForgery) => createAgentRun({ baseUrl: started.baseUrl, projectId, fetchImpl, request: body,
-      antiForgery: (nonce = antiForgery), idempotencyKey: key }));
+  const repeat = () => createAgentRun({ baseUrl: started.baseUrl, projectId, fetchImpl, request: body, idempotencyKey: key });
   const created = await repeat();
   if (created.effect.kind !== "admitted") throw new Error("expected admitted");
   const run = await settleRun(started.baseUrl, { projectId, fetchImpl }, created.effect.run_id);

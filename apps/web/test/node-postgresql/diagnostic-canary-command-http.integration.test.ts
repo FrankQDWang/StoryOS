@@ -4,8 +4,6 @@ import { test } from "vitest";
 
 import {
   createVolume,
-  digestCreateVolume,
-  digestExportHumanReadableManuscript,
   exportHumanReadableManuscript,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
@@ -20,7 +18,7 @@ import {
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { BINDING, USER_A, challenged, postRun, runRequest, startServer } from "../support/http-harness.ts";
+import { BINDING, USER_A, postRun, runRequest, startServer } from "../support/http-harness.ts";
 
 function id(suffix: string): string {
   return `018f0000-0000-7001-8000-0000000a49${suffix}`;
@@ -50,16 +48,10 @@ test("each command settlement writes one span with its identifiers and outcome",
           correlation_id: correlationId,
         },
       };
-      let nonce = "";
       const created = () => createVolume({
-        baseUrl, projectId, fetchImpl, idempotencyKey: key, antiForgery: nonce, request,
+        baseUrl, projectId, fetchImpl, idempotencyKey: key, request,
       });
-      const first = await challenged(baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes",
-        request.command_schema, await digestCreateVolume(request), key, (antiForgery) => {
-          nonce = antiForgery;
-          return created();
-        });
-      return { first, retry: created };
+      return { first: await created(), retry: created };
     };
     const applied = await send(id("02"), id("12"), "1");
     assert.equal(applied.first.effect.kind, "authoritative_applied");
@@ -74,16 +66,10 @@ test("each command settlement writes one span with its identifiers and outcome",
       command_schema: "storyos.command.export-human-readable-manuscript.request.v1" as const,
       export_human_readable_manuscript_input: { ...BINDING, correlation_id: id("04") },
     };
-    let exportNonce = "";
     const admit = () => exportHumanReadableManuscript({
-      baseUrl, projectId, fetchImpl, idempotencyKey: id("04"), antiForgery: exportNonce, request: exportRequest,
+      baseUrl, projectId, fetchImpl, idempotencyKey: id("04"), request: exportRequest,
     });
-    const admitted = await challenged(baseUrl, fetchImpl, projectId, "POST",
-      "/api/v1/projects/{project_id}/manuscript/exports", exportRequest.command_schema,
-      await digestExportHumanReadableManuscript(exportRequest), id("04"), (antiForgery) => {
-        exportNonce = antiForgery;
-        return admit();
-      });
+    const admitted = await admit();
     assert.equal((await admit()).command_id, admitted.command_id);
     exportIds = [admitted.command_id, admitted.command_id];
 

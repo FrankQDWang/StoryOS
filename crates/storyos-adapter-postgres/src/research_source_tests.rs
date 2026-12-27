@@ -438,9 +438,7 @@ async fn a_second_fetch_of_one_url_is_a_new_revision_and_no_snapshot_changes() {
     ] {
         // Each statement runs in the exact Project Scope, so that only the grant can refuse it.
         runtime.batch_execute("BEGIN").await.unwrap();
-        crate::set_challenge_scope_on_client(&runtime, &scope)
-            .await
-            .unwrap();
+        crate::set_project_scope(&runtime, &scope).await.unwrap();
         refused.push(
             runtime
                 .execute(statement, &[&ids[0]])

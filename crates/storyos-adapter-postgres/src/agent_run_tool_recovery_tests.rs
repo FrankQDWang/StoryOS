@@ -38,7 +38,7 @@ fn search_result() -> String {
     )
 }
 
-/// The cancelAgentRun of the author, with a fresh challenge.
+/// The cancelAgentRun of the author, with a fresh key.
 async fn cancel_call(
     store: &PostgresProjectReader,
     scope: &ProjectScope,

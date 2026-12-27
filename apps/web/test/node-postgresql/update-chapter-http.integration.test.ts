@@ -189,7 +189,7 @@ test("deleteVolume removes an empty Volume, refuses a nonempty Volume, and honor
     ],
   );
 
-  // The retry below solves a new Command Challenge with the same idempotency key and the same request.
+  // The retry below has the same idempotency key and the same request.
   const removedInput = { ...deleteVolumeInput(project, volumeAId, "4"), key: project.key() };
   const removed = (await project.send("deleteVolume", removedInput)).response;
   assert.equal(removed.effect.kind, "authoritative_applied");

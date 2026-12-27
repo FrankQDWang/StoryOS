@@ -4,7 +4,7 @@ use storyos_contracts as wire;
 
 use crate::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, AuthorEditProposalTarget,
-    EditorClientBinding, EditorSessionId, ProjectCommandChallengeBinding, ProjectScope,
+    EditorClientBinding, EditorSessionId, ProjectCommandBinding, ProjectScope,
 };
 
 /// The binding of the Author Edit with this digest and this idempotency key.
@@ -13,8 +13,8 @@ pub fn author_edit_binding(
     client: &EditorClientBinding,
     canonical_command_digest: String,
     idempotency_key: &str,
-) -> ProjectCommandChallengeBinding {
-    ProjectCommandChallengeBinding {
+) -> ProjectCommandBinding {
+    ProjectCommandBinding {
         project_scope: scope.clone(),
         client_session_binding_digest: client.binding_ref.clone(),
         client_session_generation: client.session_generation,
@@ -34,14 +34,14 @@ pub fn author_edit_binding(
 pub fn author_edit_from_wire(
     body: wire::ApplyAuthorEditRequest,
     client_binding: EditorClientBinding,
-    challenge_binding: ProjectCommandChallengeBinding,
+    command_binding: ProjectCommandBinding,
     canonical_command_bytes: Vec<u8>,
     ids: AuthorCommandAdmissionIds,
 ) -> Result<ApplyAuthorEditCommand, ParseIntError> {
     Ok(ApplyAuthorEditCommand {
-        project_scope: challenge_binding.project_scope.clone(),
+        project_scope: command_binding.project_scope.clone(),
         client_binding,
-        challenge_binding,
+        command_binding,
         canonical_command_bytes,
         ids,
         author_edit_units: units_from_wire(&body.author_edit_units),

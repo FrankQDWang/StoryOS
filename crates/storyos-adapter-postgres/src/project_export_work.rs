@@ -34,13 +34,13 @@ impl ArchiveExportWorkStore for PostgresProjectReader {
         let transaction = self
             .begin_project_command_transaction(&claim.project_scope)
             .await
-            .map_err(complete_challenge_error)?;
+            .map_err(complete_transaction_error)?;
         let result = complete_claimed_export(&transaction.client, claim).await;
         match &result {
             Ok(_) => transaction
                 .commit()
                 .await
-                .map_err(complete_challenge_error)?,
+                .map_err(complete_transaction_error)?,
             Err(_) => {
                 let _rollback = transaction.rollback().await;
             }
@@ -470,8 +470,8 @@ async fn settle_export_operation(
     Ok(())
 }
 
-fn complete_challenge_error(
-    error: storyos_application::ProjectCommandChallengeError,
+fn complete_transaction_error(
+    error: storyos_application::CommandTransactionError,
 ) -> CompleteArchiveExportError {
     CompleteArchiveExportError::unavailable(error)
 }

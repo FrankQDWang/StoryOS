@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use storyos_application::{
-    EditorSession, EditorSessionError, EditorSessionLookup, EditorSessionSnapshot,
-    EditorSessionStore, OpenEditorSession, ProjectCommandChallengeError, ProjectCommandError,
+    CommandTransactionError, EditorSession, EditorSessionError, EditorSessionLookup,
+    EditorSessionSnapshot, EditorSessionStore, OpenEditorSession, ProjectCommandError,
     ProjectScope,
 };
 
@@ -23,17 +23,17 @@ impl EditorSessionStore for PostgresProjectReader {
         let transaction = self
             .unstarted_transaction()
             .await
-            .map_err(session_challenge_error)?;
+            .map_err(session_transaction_error)?;
         let client = &transaction.client;
         // The results come in the order of the statements, so the first problem is the answer.
         let (begun, proof, key) = tokio::join!(
             biased;
             self.begin(client, &request.project_scope, TransactionKind::Project),
             require_release1_storage_activation_proof_on(client),
-            claim_key(client, &request.challenge_binding),
+            claim_key(client, &request.command_binding),
         );
         let session = async {
-            begun.map_err(session_challenge_error)?;
+            begun.map_err(session_transaction_error)?;
             proof.map_err(|error| EditorSessionError::Unavailable(Box::new(error)))?;
             match key.map_err(session_key_error)? {
                 KeyState::FirstUse => open_session(client, request).await,
@@ -49,14 +49,14 @@ impl EditorSessionStore for PostgresProjectReader {
                 transaction
                     .commit()
                     .await
-                    .map_err(session_challenge_error)?;
+                    .map_err(session_transaction_error)?;
                 Ok(session)
             }
             Err(error) => {
                 transaction
                     .rollback()
                     .await
-                    .map_err(session_challenge_error)?;
+                    .map_err(session_transaction_error)?;
                 Err(error)
             }
         }
@@ -67,17 +67,17 @@ impl EditorSessionStore for PostgresProjectReader {
         request: &EditorSessionLookup,
     ) -> Result<Option<EditorSession>, EditorSessionError> {
         let client = self
-            .connect_challenge()
+            .connect_for_command()
             .await
-            .map_err(session_challenge_error)?;
+            .map_err(session_transaction_error)?;
         client
             .batch_execute("BEGIN")
             .await
             .map_err(session_database_error)?;
         let result = async {
-            set_challenge_scope_on_client(&client, &request.project_scope)
+            set_project_scope(&client, &request.project_scope)
                 .await
-                .map_err(session_challenge_error)?;
+                .map_err(session_transaction_error)?;
             read_session(
                 &client,
                 &request.project_scope,
@@ -215,8 +215,8 @@ async fn open_session(
             &[
                 &request.project_scope.owner_user_id.as_ref(),
                 &request.project_scope.project_id.as_ref(),
-                &request.challenge_binding.command_kind,
-                &request.challenge_binding.idempotency_key,
+                &request.command_binding.command_kind,
+                &request.command_binding.idempotency_key,
                 &request.editor_session_id.as_ref(),
                 &encode_editor_session_acknowledgement(&session),
             ],
@@ -368,8 +368,8 @@ async fn replay_session(
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
-                &request.challenge_binding.command_kind,
-                &request.challenge_binding.idempotency_key,
+                &request.command_binding.command_kind,
+                &request.command_binding.idempotency_key,
             ],
         )
         .await
@@ -509,7 +509,7 @@ fn session_key_error(error: ProjectCommandError) -> EditorSessionError {
     }
 }
 
-fn session_challenge_error(error: ProjectCommandChallengeError) -> EditorSessionError {
+fn session_transaction_error(error: CommandTransactionError) -> EditorSessionError {
     EditorSessionError::Unavailable(Box::new(error))
 }
 
