@@ -1,4 +1,4 @@
-//! The rows of the Author Edit outcome Query and of the close of an Author Edit key in the operation table.
+//! The row of the close of an Author Edit key in the operation table.
 
 use ts_rs::TS;
 
@@ -8,8 +8,6 @@ use super::{
 use crate::release1_author_edit_outcome::{
     ApplyAuthorEditOutcome, ApplyAuthorEditRejectionReason, CLOSE_AUTHOR_EDIT_KEY,
     CloseAuthorEditKeyRequest, CloseAuthorEditKeyResponse, CommittedApplyAuthorEdit,
-    GET_APPLY_AUTHOR_EDIT_OUTCOME, GetApplyAuthorEditOutcomeRequest,
-    GetApplyAuthorEditOutcomeResponse,
 };
 use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_route_catalog::{
@@ -17,53 +15,56 @@ use crate::release1_route_catalog::{
     Owner, Settlement,
 };
 
-pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_APPLY_AUTHOR_EDIT_OUTCOME,
+pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
+    operation: RegisteredOperation::command_key(
+        &CLOSE_AUTHOR_EDIT_KEY,
         &[
             "server_derived_project_scope",
-            "sensitive_safe_read_origin",
+            "strict_origin",
             "protected_client_session_binding",
             "idempotency_key",
-            "receipt_first_settlement_validation",
+            "exact_command_digest",
         ],
         OperationCatalog::new(
-            "apply-author-edit-outcome:read-by-idempotency-proof",
+            "apply-author-edit-outcome:close-key",
             Owner::Admission,
             Binding {
                 action_class: ActionClass::None,
-                admission: Admission::Query,
-                editor: EditorRule::Required,
-                idempotency: Idempotency::None,
-                settlement: Settlement::Read,
-                error_profile: ErrorProfile::QueryCanonical,
+                admission: Admission::CommandKey,
+                editor: EditorRule::Unbound,
+                idempotency: Idempotency::PathKey,
+                settlement: Settlement::KeyOutcome,
+                error_profile: ErrorProfile::CommandKey,
             },
         )
-        .visibility(GET_APPLY_AUTHOR_EDIT_OUTCOME_VISIBILITY)
-        .notes(GET_APPLY_AUTHOR_EDIT_OUTCOME_NOTES)
-        .query_proof(&[
-            ("identity", "apply_author_edit_idempotency_key"),
-            ("cache_control", "no-store"),
-        ]),
+        .notes(CLOSE_AUTHOR_EDIT_KEY_NOTES),
     ),
-    summary: "Read one exact Apply Author Edit outcome",
-    headers: Headers::NONE.no_store(),
-    schemas: SchemaSources::get(SchemaSource::typed(
-        "apply-author-edit-outcome-response",
-        raw_schema::<GetApplyAuthorEditOutcomeResponse>,
-        "StoryOS Apply Author Edit Outcome Response",
-        GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE,
-    )),
+    summary: "Close the idempotency key of one Apply Author Edit",
+    headers: Headers::NONE.origin(),
+    schemas: SchemaSources::new(
+        SchemaSource::typed(
+            "close-author-edit-key-request",
+            raw_schema::<CloseAuthorEditKeyRequest>,
+            "StoryOS Close Author Edit Key Request",
+            NO_PATCHES,
+        ),
+        SchemaSource::typed(
+            "close-author-edit-key-response",
+            raw_schema::<CloseAuthorEditKeyResponse>,
+            "StoryOS Close Author Edit Key Response",
+            CLOSE_AUTHOR_EDIT_KEY_RESPONSE,
+        ),
+    ),
     typescript: &[
-        GetApplyAuthorEditOutcomeRequest::decl,
         ApplyAuthorEditRejectionReason::decl,
         CommittedApplyAuthorEdit::decl,
         ApplyAuthorEditOutcome::decl,
-        GetApplyAuthorEditOutcomeResponse::decl,
+        CloseAuthorEditKeyRequest::decl,
+        CloseAuthorEditKeyResponse::decl,
     ],
     fixture: Fixture::Json(
         r#"{
-      "correlation_id": "018f0000-0000-7001-8000-000000000081",
+      "correlation_id": "018f0000-0000-7001-8000-000000000082",
       "outcome": {
         "outcome_kind": "committed",
         "response": {
@@ -128,79 +129,14 @@ pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW: OperationRow = OperationRow 
         "owner_user_id": "018f0000-0000-7001-8000-000000000001",
         "project_id": "018f0000-0000-7001-8000-000000000002"
       },
-      "schema_id": "storyos.query.apply-author-edit-outcome.response.v2"
-    }"#,
-    ),
-};
-
-pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command_key(
-        &CLOSE_AUTHOR_EDIT_KEY,
-        &[
-            "server_derived_project_scope",
-            "strict_origin",
-            "protected_client_session_binding",
-            "idempotency_key",
-            "exact_command_digest",
-        ],
-        OperationCatalog::new(
-            "apply-author-edit-outcome:close-key",
-            Owner::Admission,
-            Binding {
-                action_class: ActionClass::None,
-                admission: Admission::CommandKey,
-                editor: EditorRule::Unbound,
-                idempotency: Idempotency::PathKey,
-                settlement: Settlement::KeyOutcome,
-                error_profile: ErrorProfile::CommandKey,
-            },
-        )
-        .notes(CLOSE_AUTHOR_EDIT_KEY_NOTES),
-    ),
-    summary: "Close the idempotency key of one Apply Author Edit",
-    headers: Headers::NONE.origin(),
-    schemas: SchemaSources::new(
-        SchemaSource::typed(
-            "close-author-edit-key-request",
-            raw_schema::<CloseAuthorEditKeyRequest>,
-            "StoryOS Close Author Edit Key Request",
-            NO_PATCHES,
-        ),
-        SchemaSource::typed(
-            "close-author-edit-key-response",
-            raw_schema::<CloseAuthorEditKeyResponse>,
-            "StoryOS Close Author Edit Key Response",
-            GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE,
-        ),
-    ),
-    typescript: &[
-        CloseAuthorEditKeyRequest::decl,
-        CloseAuthorEditKeyResponse::decl,
-    ],
-    fixture: Fixture::Json(
-        r#"{
-      "correlation_id": "018f0000-0000-7001-8000-000000000082",
-      "outcome": {
-        "outcome_kind": "rejected",
-        "reason": "key_closed"
-      },
-      "project_scope": {
-        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
-        "project_id": "018f0000-0000-7001-8000-000000000002"
-      },
       "schema_id": "storyos.command.close-author-edit-key.response.v2"
     }"#,
     ),
 };
 
-const CLOSE_AUTHOR_EDIT_KEY_NOTES: &str = "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0163). A key with no effect is closed, so a later arrival of the command is refused and the outcome is Rejected. A command of the key that runs ends first, and a used key does not change. The response is the current outcome of getApplyAuthorEditOutcome. Only Rejected proves that the command can never apply; a Problem response or no response proves nothing. Creates no Admission or Receipt of its own.";
+const CLOSE_AUTHOR_EDIT_KEY_NOTES: &str = "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0163). A key with no effect is closed, so a later arrival of the command is refused and the outcome is Rejected. A command of the key that runs ends first, and a used key does not change. The response is the outcome of the key after the close: Committed has the Receipt of the command. Only Rejected proves that the command can never apply; a Problem response or no response proves nothing. Creates no Admission or Receipt of its own.";
 
-const GET_APPLY_AUTHOR_EDIT_OUTCOME_NOTES: &str = "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key. Committed reuses the exact Receipt-backed response-v2 settlement; Rejected tells that the key is closed. A key with no effect gives 404, and the same command again with the same key has one effect. The route is not applyAuthorEdit.settlement_query and writes nothing.";
-
-const GET_APPLY_AUTHOR_EDIT_OUTCOME_VISIBILITY: &str =
-    "returns the current durable outcome; this Query writes nothing";
-
-const GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE: &[Patch] = &[Patch(
+const CLOSE_AUTHOR_EDIT_KEY_RESPONSE: &[Patch] = &[Patch(
     U64,
     &[
         "/$defs/ApplyAuthorEditEffect/oneOf/0/properties/author_action_sequence",

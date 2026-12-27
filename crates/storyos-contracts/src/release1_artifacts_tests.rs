@@ -578,8 +578,8 @@ fn with_value(
 }
 
 fn assert_outcome_documents(generated: &GeneratedFiles) {
-    let response = generated_validator(generated, "apply-author-edit-outcome-response.schema.json");
-    let committed = golden_wire(generated, "getApplyAuthorEditOutcome");
+    let response = generated_validator(generated, "close-author-edit-key-response.schema.json");
+    let committed = golden_wire(generated, "closeAuthorEditKey");
     assert!(response.is_valid(&committed));
     assert_each_present_field_is_required(&response, &committed, "");
     let closed = with_value(

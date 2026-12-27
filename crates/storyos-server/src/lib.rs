@@ -97,10 +97,7 @@ pub use web_host::router_with_web;
 
 use accept_proposal::accept_proposal;
 use author_edit::apply_author_edit;
-use author_edit_outcome::{
-    apply_author_edit_outcome_method_not_allowed, close_author_edit_key,
-    get_apply_author_edit_outcome,
-};
+use author_edit_outcome::close_author_edit_key;
 use cancel_agent_run::cancel_agent_run;
 use chapter::get_chapter;
 use create_agent_run::{create_agent_run, get_agent_run};
@@ -272,25 +269,11 @@ impl ServerState {
     }
 }
 
-struct ApiError(
-    StatusCode,
-    Box<(HeaderMap, Json<contracts::StoryOSProblem>)>,
-);
+struct ApiError(StatusCode, Json<contracts::StoryOSProblem>);
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (headers, problem) = *self.1;
-        (self.0, headers, problem).into_response()
-    }
-}
-
-impl ApiError {
-    fn with_no_store(mut self) -> Self {
-        self.1.0.insert(
-            header::CACHE_CONTROL,
-            axum::http::HeaderValue::from_static("no-store"),
-        );
-        self
+        (self.0, self.1).into_response()
     }
 }
 
@@ -311,8 +294,6 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
     let create_editor_method = method_filter(contracts::CREATE_EDITOR_SESSION_METHOD);
     let get_editor_method = method_filter(contracts::GET_EDITOR_SESSION_METHOD);
     let apply_author_edit_method = method_filter(contracts::APPLY_AUTHOR_EDIT_METHOD);
-    let get_author_edit_outcome_method =
-        method_filter(contracts::GET_APPLY_AUTHOR_EDIT_OUTCOME_METHOD);
     let get_snapshot_method = method_filter(contracts::GET_SNAPSHOT_METHOD);
     let get_manuscript_tree_method = method_filter(contracts::GET_MANUSCRIPT_TREE_METHOD);
     let get_statistics_method = method_filter(contracts::GET_STATISTICS_METHOD);
@@ -560,14 +541,6 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
                 method_filter(contracts::UNDO_LATEST_AUTHOR_ACTION_METHOD),
                 undo_latest_author_action,
             ),
-        )
-        .route(
-            contracts::GET_APPLY_AUTHOR_EDIT_OUTCOME_PATH,
-            routing::on(
-                get_author_edit_outcome_method,
-                get_apply_author_edit_outcome,
-            )
-            .fallback(apply_author_edit_outcome_method_not_allowed),
         )
         .route(
             contracts::CLOSE_AUTHOR_EDIT_KEY_PATH,
@@ -941,14 +914,11 @@ fn session_secret_unavailable() -> ApiError {
 fn problem(status: StatusCode, code: &str, message: &str) -> ApiError {
     ApiError(
         status,
-        Box::new((
-            HeaderMap::new(),
-            Json(contracts::StoryOSProblem {
-                schema_id: "storyos.problem.v1".to_owned(),
-                code: code.to_owned(),
-                message: message.to_owned(),
-            }),
-        )),
+        Json(contracts::StoryOSProblem {
+            schema_id: "storyos.problem.v1".to_owned(),
+            code: code.to_owned(),
+            message: message.to_owned(),
+        }),
     )
 }
 

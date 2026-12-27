@@ -12,7 +12,7 @@ fn version(payload: &str) -> Result<String, (u16, String)> {
     };
     stored_turn_input(payload, &version, None, None, Arc::default())
         .map(|input| input.author_message)
-        .map_err(|error| (error.0.as_u16(), error.1.1.code.clone()))
+        .map_err(|error| (error.0.as_u16(), error.1.code.clone()))
 }
 
 fn request(conversation: &str, chapter_id: &str) -> String {

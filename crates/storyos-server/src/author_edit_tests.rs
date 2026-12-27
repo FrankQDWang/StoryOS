@@ -100,7 +100,7 @@ fn request_validation_refuses_a_structural_primitive_on_a_proposal_target() {
         panic!("a structural primitive on a Proposal target must be refused");
     };
     assert_eq!(
-        (status, problem.1.0.code.as_str()),
+        (status, problem.0.code.as_str()),
         (StatusCode::UNPROCESSABLE_ENTITY, "command_target_refused")
     );
 }

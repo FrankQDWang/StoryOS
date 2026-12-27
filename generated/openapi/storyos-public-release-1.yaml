@@ -3,7 +3,7 @@ info:
   title: StoryOS Public Release 1
   version: storyos.public.release.1
   x-storyos-contract-revision: release1-wire-catalog-2026-09-27-expiry-rebuild
-  x-storyos-implemented-slice: getProtocolProfile,createProject,listProjects,getProject,updateProject,deleteProject,getProjectAssistance,updateProjectAssistance,getProjectInstruction,updateProjectInstruction,listMemoryEntries,deleteMemoryEntry,updateMemoryEntry,createEditorSession,getEditorSession,createVolume,updateVolume,deleteVolume,createChapter,updateChapter,deleteChapter,setCurrentChapter,applyAuthorEdit,acceptProposal,rejectProposalOperations,withdrawProposal,undoLatestAuthorAction,createAgentRun,getAgentRun,watchAgentRun,getSubrun,listProjectConversations,getProjectConversation,steerAgentRun,pauseAgentRun,cancelAgentRun,listSkills,getResearchArtifact,exportProjectArchive,exportHumanReadableManuscript,getManuscriptTree,getChapter,getStatistics,getProposal,listChapterOpenProposals,getApplyAuthorEditOutcome,closeAuthorEditKey,getSnapshot,activityStream,searchManuscript,getExportOperation,getHumanReadableManuscriptExport
+  x-storyos-implemented-slice: getProtocolProfile,createProject,listProjects,getProject,updateProject,deleteProject,getProjectAssistance,updateProjectAssistance,getProjectInstruction,updateProjectInstruction,listMemoryEntries,deleteMemoryEntry,updateMemoryEntry,createEditorSession,getEditorSession,createVolume,updateVolume,deleteVolume,createChapter,updateChapter,deleteChapter,setCurrentChapter,applyAuthorEdit,acceptProposal,rejectProposalOperations,withdrawProposal,undoLatestAuthorAction,createAgentRun,getAgentRun,watchAgentRun,getSubrun,listProjectConversations,getProjectConversation,steerAgentRun,pauseAgentRun,cancelAgentRun,listSkills,getResearchArtifact,exportProjectArchive,exportHumanReadableManuscript,getManuscriptTree,getChapter,getStatistics,getProposal,listChapterOpenProposals,closeAuthorEditKey,getSnapshot,activityStream,searchManuscript,getExportOperation,getHumanReadableManuscriptExport
 paths:
   /api/v1/protocol:
     get:
@@ -2458,116 +2458,6 @@ paths:
           description: Request refused
         '503':
           description: Service unavailable
-  /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}:
-    get:
-      operationId: getApplyAuthorEditOutcome
-      summary: Read one exact Apply Author Edit outcome
-      parameters:
-        - name: project_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: idempotency_key
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Current Apply Author Edit outcome
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
-          content:
-            application/json:
-              schema:
-                $ref: '../json-schema/storyos-public-release-1/apply-author-edit-outcome-response.schema.json'
-        '400':
-          description: Invalid request
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
-        '401':
-          description: Authentication required
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
-        '403':
-          description: Request origin refused
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
-        '404':
-          description: Outcome unavailable
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
-        '405':
-          description: Method not allowed
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
-        '409':
-          description: Protocol or cursor conflict
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
-        '413':
-          description: Request too large
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
-        '415':
-          description: Unsupported content type
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
-        '422':
-          description: Request refused
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
-        '503':
-          description: Service unavailable
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
   /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close:
     post:
       operationId: closeAuthorEditKey

@@ -49,7 +49,7 @@ const unavailable = () => jsonResponse({ schema_id: "storyos.problem.v1", code: 
  * The fake of `decision-page-fake.ts` for the decisions and the Proposal reads, with a few answers in its place. Each
  * answer matches the method and the full path. Each other request goes to the fake, which puts a request that it
  * does not serve in `unexpected`.
- * - The Author Edits of the editor and the reads of their outcome go to `authorEdits`. As `control.edits` gives at each
+ * - The Author Edits of the editor go to `authorEdits`. As `control.edits` gives at each
  *   request, they wait with no answer, get the 503 of `unavailable`, or wait until `release` and then get that 503.
  * - `failList` gives that 503 to the next read of the open list.
  * - `read` gives that 503 to the next read of its Proposal, at once or (`hold`) after `release`.
@@ -71,11 +71,10 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
   const answer = async (request: Request, input: RequestInfo | URL, init: RequestInit | undefined) => {
     const { pathname } = new URL(request.url);
     const name = `${request.method} ${pathname}`;
-    const outcome = request.method === "GET" && pathname.startsWith(`${project}/manuscript/author-edit-outcomes/`);
-    if ((request.method === "POST" && pathname === `${project}/manuscript/author-edits`) || outcome) {
-      authorEdits.push(outcome ? "outcome" : "command");
+    if (request.method === "POST" && pathname === `${project}/manuscript/author-edits`) {
+      authorEdits.push("command");
       if (control.edits === "wait") return new Promise<Response>(() => {});
-      if (control.edits === "hold" && !outcome) await held();
+      if (control.edits === "hold") await held();
       return unavailable();
     }
     if (request.method === "GET" && pathname === listPath && control.failList) {

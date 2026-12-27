@@ -11,7 +11,6 @@ import {
   createEditorSession,
   pauseAgentRun, steerAgentRun,
   getAgentRun,
-  getApplyAuthorEditOutcome,
   getChapter,
   getEditorSession,
   getProposal,
@@ -163,17 +162,6 @@ test("applyAuthorEdit revises one Proposal candidate in place and Root Undo rest
     assert.equal(edited.receipt.author_action_sequence, edited.effect.author_action_sequence);
     assert.match(edited.effect.author_action_sequence, /^[1-9][0-9]*$/);
     assert.deepEqual(await applyAuthorEdit(editOptions), edited);
-    const editOutcome = await getApplyAuthorEditOutcome({
-      baseUrl: started.baseUrl,
-      projectId: prepared.projectId,
-      fetchImpl: prepared.fetchImpl,
-      idempotencyKey: id("c846"),
-    });
-    assert.equal(editOutcome.outcome.outcome_kind, "committed");
-    if (editOutcome.outcome.outcome_kind !== "committed") {
-      throw new Error("expected committed outcome");
-    }
-    assert.deepEqual(editOutcome.outcome.response, edited);
     const revised = await getProposal({
       baseUrl: started.baseUrl,
       projectId: prepared.projectId,

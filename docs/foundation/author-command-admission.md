@@ -206,7 +206,7 @@ committed domain outcome.
   retry observes the same terminal settlement. A changed digest conflicts
   without another admission or effect.
 - **Crash and acknowledgement loss.** Before the commit there is no admission
-  effect. After it, exact retry or the outcome Query returns the same
+  effect. After it, exact retry returns the same
   acknowledgement and Receipt without another Core invocation. A timeout, an
   inaccessible store, process death, or a missing acknowledgement cannot prove
   failure or effect absence.

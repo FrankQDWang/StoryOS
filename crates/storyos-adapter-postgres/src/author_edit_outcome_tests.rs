@@ -1,5 +1,4 @@
-//! The idempotency key of an Author Edit: two saves with one key, the close beside a save, and the
-//! outcome Query (ADR 0163).
+//! The idempotency key of an Author Edit: two saves with one key, and the close beside a save (ADR 0163).
 
 use std::time::Duration;
 
@@ -211,20 +210,11 @@ impl Save {
                 .await
         })
     }
-
-    async fn outcome(&self, store: &PostgresProjectReader) -> Option<ApplyAuthorEditOutcome> {
-        let Self(command) = self;
-        let key = &command.command_binding.idempotency_key;
-        store
-            .author_edit_outcome(&command.project_scope, &command.client_binding, key)
-            .await
-            .unwrap()
-    }
 }
 
-fn receipt(outcome: Option<ApplyAuthorEditOutcome>) -> String {
+fn receipt(outcome: ApplyAuthorEditOutcome) -> String {
     match outcome {
-        Some(ApplyAuthorEditOutcome::Committed(committed)) => committed.settlement.ids.receipt_id,
+        ApplyAuthorEditOutcome::Committed(committed) => committed.settlement.ids.receipt_id,
         other => panic!("the save must have a Receipt, got {other:?}"),
     }
 }
@@ -265,19 +255,17 @@ async fn a_close_beside_a_save_waits_and_answers_with_the_receipt() {
 
     let saved = save.await.unwrap().unwrap();
     let closed = close.await.unwrap().unwrap();
-    assert_eq!(receipt(Some(closed)), saved.ids.receipt_id);
+    assert_eq!(receipt(closed), saved.ids.receipt_id);
     assert_eq!(tab.rows().await, (1, 1, Some("settled".to_owned())));
 }
 
-/// A closed key refuses its save, also when the save comes again. The outcome Query writes nothing:
-/// it gives no outcome for a key with no row and for a pending key of an earlier release.
+/// A closed key refuses its save, also when the save comes again. The close ends a pending key of an
+/// earlier release, too.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_save_after_the_close_of_its_key_is_refused() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let tab = Tab::open(/*base*/ 0x4c40).await;
-    assert_eq!(tab.save.outcome(&tab.store).await, None);
-    assert_eq!(tab.rows().await, (0, 0, None));
     tab.admin
         .execute(
             "INSERT INTO storyos.command_idempotency
@@ -293,7 +281,6 @@ async fn a_save_after_the_close_of_its_key_is_refused() {
         )
         .await
         .unwrap();
-    assert_eq!(tab.save.outcome(&tab.store).await, None);
 
     for _ in 0..2 {
         let closed = tab.save.close(&tab.store).await.unwrap().unwrap();
@@ -301,10 +288,6 @@ async fn a_save_after_the_close_of_its_key_is_refused() {
         let refused = tab.save.again().send(&tab.store).await.unwrap();
         assert!(matches!(refused, Err(ProjectCommandError::NotApplied)));
     }
-    assert_eq!(
-        tab.save.outcome(&tab.store).await,
-        Some(ApplyAuthorEditOutcome::Closed)
-    );
     assert_eq!(tab.rows().await, (0, 0, Some("closed".to_owned())));
 }
 
@@ -328,8 +311,8 @@ async fn a_key_with_another_command_digest_is_a_conflict() {
             .all(|result| matches!(result, Err(ProjectCommandError::BindingConflict))),
         "{results:?}"
     );
-    let outcome = tab.save.outcome(&tab.store).await;
-    assert_eq!(receipt(outcome), saved.ids.receipt_id);
+    let closed = tab.save.close(&tab.store).await.unwrap().unwrap();
+    assert_eq!(receipt(closed), saved.ids.receipt_id);
 }
 
 /// The author logs in again before the repeat, so the request has another Client Session.
@@ -346,8 +329,8 @@ async fn a_repeat_after_a_new_login_gives_the_receipt() {
 
     let repeated = repeat.send(&tab.store).await.unwrap().unwrap();
     assert_eq!(repeated.ids, saved.ids);
-    let outcome = repeat.outcome(&tab.store).await;
-    assert_eq!(receipt(outcome), saved.ids.receipt_id);
+    let closed = repeat.close(&tab.store).await.unwrap().unwrap();
+    assert_eq!(receipt(closed), saved.ids.receipt_id);
 }
 
 /// The close commits after the snapshot of the save, and before its claim. The second run of the
@@ -422,7 +405,7 @@ async fn a_save_runs_two_times_at_most() {
 /// The payload of a save from before ADR 0107 has the v1 form, which names a writer generation.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_reads_a_save_of_the_v1_form() {
+async fn the_close_reads_a_save_of_the_v1_form() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let tab = Tab::open(/*base*/ 0x4c80).await;
     let saved = tab.save.send(&tab.store).await.unwrap().unwrap();
@@ -443,8 +426,10 @@ async fn the_outcome_reads_a_save_of_the_v1_form() {
          UPDATE storyos.command_idempotency SET canonical_command_digest = '{digest}' {of_key}"
     );
     run_without_foreign_keys(&tab.admin, &stored_form).await;
-    let Some(ApplyAuthorEditOutcome::Committed(outcome)) = tab.save.outcome(&tab.store).await
-    else {
+    let mut stored = tab.save.clone();
+    stored.0.command_binding.canonical_command_digest = digest.clone();
+    let closed = stored.close(&tab.store).await.unwrap().unwrap();
+    let ApplyAuthorEditOutcome::Committed(outcome) = closed else {
         panic!("the save of the v1 form has a Receipt");
     };
     assert_eq!(outcome.settlement.ids, saved.ids);
@@ -455,7 +440,7 @@ async fn the_outcome_reads_a_save_of_the_v1_form() {
 /// evidence, and not a key with no effect.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_and_the_close_refuse_damaged_rows() {
+async fn the_close_refuses_damaged_rows() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     for (base, damage) in [
         (
@@ -469,19 +454,14 @@ async fn the_outcome_and_the_close_refuse_damaged_rows() {
     ] {
         let tab = Tab::open(base).await;
         tab.save.send(&tab.store).await.unwrap().unwrap();
-        let command = &tab.save.0;
-        let key = &command.command_binding.idempotency_key;
+        let key = &tab.save.0.command_binding.idempotency_key;
         let damage = format!("{damage} WHERE idempotency_key = '{key}'");
         run_without_foreign_keys(&tab.admin, &damage).await;
-        let (scope, client) = (&command.project_scope, &command.client_binding);
-        let outcome = tab.store.author_edit_outcome(scope, client, key).await;
-        let closed = tab.save.close(&tab.store).await.unwrap();
-        for refused in [outcome, closed.map(Some)] {
-            assert!(
-                matches!(refused, Err(ProjectCommandError::Unavailable(_))),
-                "{damage}: {refused:?}"
-            );
-        }
+        let refused = tab.save.close(&tab.store).await.unwrap();
+        assert!(
+            matches!(refused, Err(ProjectCommandError::Unavailable(_))),
+            "{damage}: {refused:?}"
+        );
     }
 }
 
@@ -489,15 +469,14 @@ async fn the_outcome_and_the_close_refuse_damaged_rows() {
 /// classify it again, also when the Head moved (ADR 0163).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_round_trips_of_an_outcome_a_close_and_a_repeat() {
+async fn the_round_trips_of_a_close_and_a_repeat() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let tab = Tab::open(/*base*/ 0x3b30).await;
     let mut unused = tab.save.again();
-    let mut waits = [0; 5];
+    let mut waits = [0; 3];
     // The first pass prepares each statement on the connection.
     for _ in 0..2 {
         unused.0.command_binding.idempotency_key = uuid::Uuid::now_v7().to_string();
-        waits[0] = counted(unused.outcome(&tab.store)).await.1;
         let key = &unused.0.command_binding;
         let (closed, trips) = counted(tab.store.close_author_edit_key(
             &unused.0.project_scope,
@@ -507,7 +486,7 @@ async fn the_round_trips_of_an_outcome_a_close_and_a_repeat() {
         ))
         .await;
         assert_eq!(closed.unwrap(), ApplyAuthorEditOutcome::Closed);
-        waits[1] = trips;
+        waits[0] = trips;
     }
     let saved = tab.save.send(&tab.store).await.unwrap().unwrap();
     let command = &tab.save.0;
@@ -524,7 +503,6 @@ async fn the_round_trips_of_an_outcome_a_close_and_a_repeat() {
     let next = named_edit_command(&tab.store, &command.project_scope, edit).await;
     tab.store.apply_author_edit(&next).await.unwrap();
     for _ in 0..2 {
-        waits[2] = counted(tab.save.outcome(&tab.store)).await.1;
         let key = &command.command_binding;
         let (closed, trips) = counted(tab.store.close_author_edit_key(
             &command.project_scope,
@@ -533,14 +511,14 @@ async fn the_round_trips_of_an_outcome_a_close_and_a_repeat() {
             key.canonical_command_digest.clone(),
         ))
         .await;
-        assert_eq!(receipt(Some(closed.unwrap())), saved.ids.receipt_id);
-        waits[3] = trips;
+        assert_eq!(receipt(closed.unwrap()), saved.ids.receipt_id);
+        waits[1] = trips;
         let again = tab.save.again();
         let (repeated, trips) = counted(tab.store.apply_author_edit(&again.0)).await;
         assert_eq!(repeated.unwrap().ids, saved.ids);
-        waits[4] = trips;
+        waits[2] = trips;
     }
-    assert_eq!(waits, [4, 2, 6, 4, 7]);
+    assert_eq!(waits, [2, 4, 7]);
 }
 
 /// The `COMMIT` of a save fails one time to serialize, and the second run applies. Another fault of
@@ -634,7 +612,7 @@ async fn a_save_and_its_close_run_with_a_pool_of_one_connection() {
         let saved = tab.save.send(&one).await.unwrap().unwrap();
         let replayed = tab.save.again().send(&one).await.unwrap().unwrap();
         let closed = tab.save.close(&one).await.unwrap().unwrap();
-        let receipt_id = receipt(Some(closed));
+        let receipt_id = receipt(closed);
         assert_eq!(
             [saved, replayed].map(|saved| saved.ids.receipt_id),
             [receipt_id.clone(), receipt_id]

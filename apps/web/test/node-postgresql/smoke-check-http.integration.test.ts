@@ -177,7 +177,7 @@ async function buildReadFixture() {
     fetchImpl: story.fetchImpl });
   const { conversation_id: conversationId } = await client.getAgentRun({ baseUrl: story.baseUrl,
     projectId: story.projectId, runId: proposal.source.run_id, fetchImpl: story.fetchImpl });
-  return { story, proposal, edit, session, snapshotId: tree.snapshot.snapshot_id, conversationId, subrunId,
+  return { story, proposal, session, snapshotId: tree.snapshot.snapshot_id, conversationId, subrunId,
     archiveId: archive.response.effect.export_id, readableId: readable.response.effect.export_id,
     researchArtifactId: await researchArtifact(proposal.source.run_id) };
 }
@@ -610,10 +610,6 @@ const READS: Record<string, ReadRow> = {
   listChapterOpenProposals: {
     call: ({ story }, fetchImpl) => client.listChapterOpenProposals({ ...scope(story), fetchImpl,
       chapterId: story.chapterIds[0] ?? "" }),
-  },
-  getApplyAuthorEditOutcome: {
-    call: ({ story, edit }, fetchImpl) => client.getApplyAuthorEditOutcome({ ...scope(story), fetchImpl,
-      idempotencyKey: edit.key }),
   },
   closeAuthorEditKey: {
     call: ({ story }, fetchImpl) => client.closeAuthorEditKey({ ...scope(story), fetchImpl, idempotencyKey: story.key(),
