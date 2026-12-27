@@ -15,21 +15,43 @@ pub(crate) async fn load(
     scope: &ProjectScope,
     run_id: &str,
 ) -> Result<Vec<EarlierTurn>, CreateAgentRunError> {
+    read(client, scope, [Some(run_id), None, None, None]).await
+}
+
+/// The turns before the Run `run_id`, or before the place of a new Run, whose kind and named Run
+/// `place_params` gives.
+pub(super) async fn read(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    [run_id, conversation_id, kind, named]: [Option<&str>; 4],
+) -> Result<Vec<EarlierTurn>, CreateAgentRunError> {
+    if (run_id, conversation_id, named) == (None, None, None) {
+        return Ok(Vec::new());
+    }
     let rows = client
         .query(
             concat!(
                 "SELECT earlier.run_id::text, message.message_id, message.author, message.text
-               FROM storyos.agent_runs AS run
-               JOIN ",
+               FROM ",
                 crate::agent_run_path::run_path_rows!(
                     "$1::text::uuid",
                     "$2::text::uuid",
-                    "$3::text::uuid"
+                    concat!(
+                        "COALESCE($3::text::uuid, ",
+                        crate::agent_run_path::placed_run_before!(
+                            "$1::text::uuid",
+                            "$2::text::uuid",
+                            "$4::text::uuid",
+                            "$5::text",
+                            "$6::text::uuid"
+                        ),
+                        ")"
+                    )
                 ),
-                " AS path ON path.depth > 0
+                " AS path
                JOIN storyos.agent_runs AS earlier
                  ON (earlier.owner_user_id, earlier.project_id, earlier.run_id) =
-                    (run.owner_user_id, run.project_id, path.run_id)
+                    ($1::text::uuid, $2::text::uuid, path.run_id)
                 AND earlier.status = 'completed'
               CROSS JOIN LATERAL (
                 SELECT earlier.run_id::text AS message_id, true AS author,
@@ -52,12 +74,11 @@ pub(crate) async fn load(
                   WHERE COALESCE(answer.text, '') <> ''
                   LIMIT 1)
               ) AS message
-              WHERE (run.owner_user_id, run.project_id, run.run_id) =
-                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+              WHERE ($3::text IS NULL OR path.depth > 0)
                 AND NOT EXISTS (
                   SELECT 1 FROM storyos.active_context_compactions AS compaction
                    WHERE (compaction.owner_user_id, compaction.project_id, compaction.run_id) =
-                         (run.owner_user_id, run.project_id, run.run_id)
+                         ($1::text::uuid, $2::text::uuid, $3::text::uuid)
                      AND compaction.install_state = 'installed')
               ORDER BY path.depth DESC, message.position, message.message_id"
             ),
@@ -65,6 +86,9 @@ pub(crate) async fn load(
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &run_id,
+                &conversation_id,
+                &kind,
+                &named,
             ],
         )
         .await

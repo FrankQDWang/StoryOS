@@ -33,40 +33,8 @@ fn numeric(value: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>>
         .map_err(|_| invalid("A Memory counter is not a 64-bit number"))
 }
 
-/// The Memory revision that the Run pins: the revision of the Project head when the captured
-/// Conversation Memory Settings of the Run have `use_enabled` (`storyos_core::memory_revision_pin`).
-pub(crate) async fn memory_revision_pin(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    run_id: &str,
-) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
-    let row = client
-        .query_one(
-            "SELECT COALESCE(settings.use_enabled, FALSE),
-                    COALESCE((SELECT head.memory_revision
-                                FROM storyos.project_memory_heads AS head
-                               WHERE head.owner_user_id = run.owner_user_id
-                                 AND head.project_id = run.project_id), 0)::text
-               FROM storyos.agent_runs AS run
-               LEFT JOIN storyos.conversation_memory_settings AS settings
-                 ON (settings.owner_user_id, settings.project_id, settings.conversation_id,
-                     settings.memory_settings_revision) =
-                    (run.owner_user_id, run.project_id, run.conversation_id,
-                     run.memory_settings_revision)
-              WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
-                AND run.run_id = $3::text::uuid",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &run_id,
-            ],
-        )
-        .await?;
-    Ok(storyos_core::memory_revision_pin(
-        row.get(0),
-        numeric(row.get(1))?,
-    ))
-}
+/// A Memory revision above each stored one, for a read of the newest state.
+pub(crate) const NEWEST_MEMORY_REVISION: u64 = u64::MAX;
 
 /// The text of the current intent of each entry with a current result at `memory_revision`, by
 /// its identity, when a Run of the kind `reader` gets the intents (ADR 0101).
@@ -97,9 +65,16 @@ pub(crate) async fn read_memory_index(
     memory_revision: u64,
     reader: AgentRunKind,
 ) -> Result<Vec<MemoryIndexEntry>, Box<dyn std::error::Error + Send + Sync>> {
-    let mut intents = intents(client, scope, memory_revision, reader).await?;
-    let rows = client
-        .query(
+    let memory_revision_text = memory_revision.to_string();
+    let entries: [&(dyn tokio_postgres::types::ToSql + Sync); 3] = [
+        &scope.owner_user_id.as_ref(),
+        &scope.project_id.as_ref(),
+        &memory_revision_text,
+    ];
+    let (intents, rows) = tokio::join!(
+        biased;
+        intents(client, scope, memory_revision, reader),
+        client.query(
             "SELECT entry_number::text, entry_type, title, description, flag_reason IS NOT NULL,
                     origin, memory_entry_id::text
                FROM (SELECT DISTINCT ON (memory_entry_id)
@@ -110,13 +85,10 @@ pub(crate) async fn read_memory_index(
                         AND memory_revision <= $3::text::numeric
                       ORDER BY memory_entry_id, memory_revision DESC) AS latest
               WHERE state = 'current'",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &memory_revision.to_string(),
-            ],
-        )
-        .await?;
+            &entries,
+        ),
+    );
+    let (mut intents, rows) = (intents?, rows?);
     rows.iter()
         .map(|row| {
             let entry_type = MemoryEntryType::parse(row.get(1))

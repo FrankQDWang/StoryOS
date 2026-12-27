@@ -193,7 +193,8 @@ pub(crate) trait ProjectCommand: Sync {
     /// waits for the answer of another one: a `CommandResponse::Project` is the last statement of the
     /// group, and it reads the Project after the writes before it. An Author Undo has a fourth trip,
     /// for the evidence that `classify` reads. A save of a candidate has a second group of reads
-    /// (ADR 0163), and its response is no Project.
+    /// (ADR 0163), and its response is no Project. The creation of a Run sends its rows in `apply`,
+    /// so its Activity is a fourth trip: no row of a Run changes the Project of the response.
     const IN_ONE_GROUP: bool = false;
 
     /// Reads the facts that need no earlier answer, under their locks, with the claim of the key.

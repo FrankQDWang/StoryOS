@@ -1,0 +1,206 @@
+//! The live Chapters of the Project for the context of a Run: the character count of each one, and
+//! the text of only the Chapters that the Run names.
+
+use std::collections::HashSet;
+
+use storyos_application::{CreateAgentRunError, ProjectReadError, ProjectScope};
+use storyos_core::{
+    ChapterListEntry, ManuscriptBlock, PassageContextTarget, SelectionReference, count_stored_texts,
+};
+
+use crate::create_agent_run::agent_run_database_error;
+use crate::manuscript_block::{blocks_from_stored_payload, load_or_upgrade_blocks};
+use crate::manuscript_search::LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE;
+use crate::statement_cache::{Client, GenericClient};
+
+pub(crate) struct ListedChapter {
+    pub(crate) entry: ChapterListEntry,
+    pub(crate) head_revision_id: String,
+    /// The Blocks of the head of a Chapter that the reader names. Empty for each other Chapter,
+    /// and for a head in the old form with no member row.
+    pub(crate) blocks: Vec<ManuscriptBlock>,
+    /// The stored text of a head whose Blocks are not in `blocks`.
+    old_form: Option<String>,
+}
+
+/// The Chapters and the reserved Blocks of the Project, for the working text of a RunStep.
+pub(crate) struct WorkingChapters {
+    pub(crate) chapters: Vec<ListedChapter>,
+    /// The Blocks that an open Proposal reserves.
+    pub(crate) reserved: HashSet<String>,
+}
+
+impl WorkingChapters {
+    /// Reads the Chapters in one group, with the text of each Chapter that the message names.
+    pub(crate) async fn read(
+        client: &Client,
+        scope: &ProjectScope,
+        chapter_id: &str,
+        author_message: &str,
+        passages: Option<&[PassageContextTarget]>,
+        references: Option<&[SelectionReference]>,
+    ) -> Result<Self, CreateAgentRunError> {
+        let targets = passages.unwrap_or_default().iter();
+        let upgraded: Vec<&str> = [chapter_id]
+            .into_iter()
+            .chain(targets.map(|target| target.chapter_id.as_str()))
+            .collect();
+        let selected = references.unwrap_or_default().iter();
+        let named = [
+            &upgraded[..],
+            &selected
+                .map(SelectionReference::chapter_id)
+                .collect::<Vec<_>>(),
+        ]
+        .concat();
+        // An ordinary message can name a Chapter by its title or its position.
+        let by_name = passages.is_none()
+            && references.is_none()
+            && storyos_core::parse_ordinary_passage_request(author_message).is_some();
+        let (chapters, reserved) = tokio::join!(
+            biased;
+            read_listed_chapters(client, scope, (!by_name).then_some(&named[..])),
+            reserved_blocks(client, scope),
+        );
+        let mut chapters =
+            chapters.map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
+        let reserved = reserved?;
+        // A head in the old form gets the rows of its one Block.
+        for chapter in &mut chapters {
+            let id = &chapter.entry.chapter_id;
+            if upgraded.contains(&id.as_str())
+                && let Some(stored) = chapter.old_form.take()
+            {
+                let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
+                let revision = &chapter.head_revision_id;
+                chapter.blocks =
+                    load_or_upgrade_blocks(client, owner, project, id, revision, &stored)
+                        .await
+                        .map_err(agent_run_database_error)?;
+                chapter.entry.length = character_count(&chapter.blocks);
+            }
+        }
+        Ok(Self { chapters, reserved })
+    }
+
+    pub(crate) fn chapter(&self, chapter_id: &str) -> Option<&ListedChapter> {
+        (self.chapters.iter()).find(|chapter| chapter.entry.chapter_id == chapter_id)
+    }
+}
+
+/// The Blocks that an open Proposal of the Project reserves.
+pub(crate) async fn reserved_blocks(
+    client: &Client,
+    scope: &ProjectScope,
+) -> Result<HashSet<String>, CreateAgentRunError> {
+    let rows = client
+        .query(
+            "SELECT manuscript_block_id::text FROM storyos.proposal_operations
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND reservation_state = 'unresolved'",
+            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
+        )
+        .await
+        .map_err(agent_run_database_error)?;
+    Ok(rows.iter().map(|row| row.get(/*idx*/ 0)).collect())
+}
+
+/// Reads each live Chapter in manuscript order, with the text of each Chapter of `texts_of`, or of
+/// each Chapter with `None`.
+///
+/// The database counts the characters of the two forms that the store writes: a versioned payload
+/// whose Blocks are the members of the Revision, and the raw text of one Block. The count is the
+/// count of `count_stored_texts`. For each other form the statement gives the text, and the reader
+/// counts it.
+pub(crate) async fn read_listed_chapters(
+    client: &impl GenericClient,
+    scope: &ProjectScope,
+    texts_of: Option<&[&str]>,
+) -> Result<Vec<ListedChapter>, ProjectReadError> {
+    #[cfg(test)]
+    crate::manuscript_block::revision_member_read_sql_statement_count::increment();
+    let sql = format!(
+        "SELECT live.volume_id, live.chapter_id, live.volume_title, live.title, live.revision_id,
+                counted.characters,
+                CASE WHEN named.text OR counted.characters IS NULL THEN live.stored END,
+                CASE WHEN named.text OR counted.characters IS NULL THEN live.member_ids END
+           FROM ({LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE}
+                ) AS live(volume_id, chapter_id, stored, member_ids, volume_title, title,
+                          revision_id, volume_order, chapter_order)
+          CROSS JOIN LATERAL (
+            SELECT $3::text[] IS NULL OR live.chapter_id = ANY($3::text[]) AS text) AS named
+          CROSS JOIN LATERAL (
+            SELECT CASE
+              WHEN ltrim(live.stored, E' \\t\\n\\r') NOT LIKE '{{%'
+              THEN CASE cardinality(live.member_ids) WHEN 1 THEN char_length(live.stored)
+                   ELSE 0 END
+              ELSE (
+                SELECT sum(char_length(block.value->>'text')) + count(*) - 1
+                  FROM (SELECT CASE WHEN pg_input_is_valid(live.stored, 'jsonb')
+                                    THEN live.stored::jsonb END AS payload OFFSET 0) AS parsed
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                   CASE WHEN parsed.payload @> $4::text::jsonb
+                         AND jsonb_typeof(parsed.payload->'blocks') = 'array'
+                        THEN parsed.payload->'blocks' END) WITH ORDINALITY AS block(value, place)
+                HAVING array_agg(block.value->>'manuscript_block_id' ORDER BY block.place)
+                       = live.member_ids)
+              END::bigint AS characters) AS counted
+          ORDER BY live.volume_order, live.chapter_order"
+    );
+    let format = serde_json::json!({
+        "format": storyos_core::VERSIONED_PAYLOAD_FORMAT,
+        "schema_version": storyos_core::MANUSCRIPT_SCHEMA_VERSION,
+        "coordinate_version": storyos_core::COORDINATE_VERSION,
+    });
+    let rows = client
+        .query(
+            &sql,
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &texts_of,
+                &format.to_string(),
+            ],
+        )
+        .await
+        .map_err(crate::read_error)?;
+    let mut last_volume = None;
+    let mut volume_order = 0_u64;
+    rows.iter()
+        .map(|row| {
+            let volume_id: &str = row.get(/*idx*/ 0);
+            if last_volume != Some(volume_id) {
+                volume_order += 1;
+                last_volume = Some(volume_id);
+            }
+            let stored: Option<String> = row.get(/*idx*/ 6);
+            let blocks = stored
+                .as_deref()
+                .zip(row.get::<_, Option<Vec<String>>>(/*idx*/ 7))
+                .map(|(stored, ids)| blocks_from_stored_payload(stored, &ids))
+                .unwrap_or_default();
+            let length = (row.get::<_, Option<i64>>(/*idx*/ 5))
+                .map_or_else(|| character_count(&blocks), i64::unsigned_abs);
+            Ok(ListedChapter {
+                entry: ChapterListEntry {
+                    volume_order,
+                    volume_title: row.get(/*idx*/ 2),
+                    chapter_id: row.get(/*idx*/ 1),
+                    title: row.get(/*idx*/ 3),
+                    length,
+                },
+                head_revision_id: row.get(/*idx*/ 4),
+                old_form: stored.filter(|_| blocks.is_empty()),
+                blocks,
+            })
+        })
+        .collect()
+}
+
+fn character_count(blocks: &[ManuscriptBlock]) -> u64 {
+    count_stored_texts(blocks.iter().map(|block| block.text.as_str())).character_count
+}
+
+#[cfg(test)]
+#[path = "listed_chapters_tests.rs"]
+mod tests;

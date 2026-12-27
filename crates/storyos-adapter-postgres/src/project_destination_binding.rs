@@ -198,60 +198,21 @@ pub(crate) async fn insert_destination_binding(
     Ok(decision.expect("a binding with a Decision returns it"))
 }
 
-/// Whether the current binding of the Project has the records that `destination` writes. A
-/// changed destination, Registration, Credential Reference, bound, qualification, or grant scope
-/// needs new binding records (ADR 0048, ADR 0051).
-pub(crate) async fn current_binding_offers(
-    client: &Client,
-    scope: &ProjectScope,
+/// Whether the binding of the current assistance (`read_assistance_row`) has the records that
+/// `destination` writes. A changed destination, Registration, Credential Reference, bound,
+/// qualification, or grant scope needs new binding records (ADR 0048, ADR 0051).
+pub(crate) fn binding_offers(
+    row: &tokio_postgres::Row,
     destination: &DeploymentDestination,
-) -> Result<bool, tokio_postgres::Error> {
-    let Some(row) = client
-        .query_opt(
-            "SELECT identity.destination_kind, binding.model_registration_revision::text,
-                    binding.credential_reference, binding.budget_bounds,
-                    decision.runtime_qualification, decision.qualification_authorization,
-                    destination_grant.grant_scope
-               FROM storyos.project_policy_revisions AS policy
-               JOIN storyos.external_contract_compatibility_decisions AS decision
-                 ON (decision.owner_user_id, decision.project_id,
-                     decision.external_compatibility_decision) =
-                    (policy.owner_user_id, policy.project_id,
-                     policy.external_compatibility_decision)
-               JOIN storyos.project_external_use_binding_revisions AS binding
-                 ON (binding.owner_user_id, binding.project_id,
-                     binding.project_model_use_binding_revision) =
-                    (decision.owner_user_id, decision.project_id,
-                     decision.project_model_use_binding_revision)
-               JOIN storyos.project_destination_grants AS destination_grant
-                 ON (destination_grant.owner_user_id, destination_grant.project_id,
-                     destination_grant.grant_id) =
-                    (binding.owner_user_id, binding.project_id, binding.grant_id)
-                AND destination_grant.processing_destination_identity =
-                    binding.processing_destination_identity
-               JOIN storyos.processing_destination_identities AS identity
-                 ON (identity.owner_user_id, identity.project_id,
-                     identity.processing_destination_identity) =
-                    (binding.owner_user_id, binding.project_id,
-                     binding.processing_destination_identity)
-              WHERE policy.owner_user_id = $1::text::uuid
-                AND policy.project_id = $2::text::uuid
-              ORDER BY policy.policy_revision DESC
-              LIMIT 1",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await?
-    else {
-        return Ok(false);
-    };
-    Ok((
-        row.get::<_, &str>(/*idx*/ 0),
-        row.get::<_, &str>(/*idx*/ 1),
-        row.get::<_, Option<&str>>(/*idx*/ 2),
-        row.get::<_, &str>(/*idx*/ 3),
-        row.get::<_, &str>(/*idx*/ 4),
-        row.get::<_, Option<&str>>(/*idx*/ 5),
-        row.get::<_, Option<&str>>(/*idx*/ 6),
+) -> bool {
+    (
+        row.get::<_, &str>(/*idx*/ 8),
+        row.get::<_, &str>(/*idx*/ 2),
+        row.get::<_, Option<&str>>(/*idx*/ 10),
+        row.get::<_, &str>(/*idx*/ 11),
+        row.get::<_, &str>(/*idx*/ 9),
+        row.get::<_, Option<&str>>(/*idx*/ 12),
+        row.get::<_, Option<&str>>(/*idx*/ 13),
     ) == (
         destination.kind().as_str(),
         destination.registration().revision,
@@ -260,7 +221,7 @@ pub(crate) async fn current_binding_offers(
         destination.runtime_qualification().as_str(),
         destination.qualification_authorization(),
         Some(GrantScope::CURRENT.as_str()),
-    ))
+    )
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! The Working Target of a message with selection references (ADR 0062).
 
 use crate::create_agent_run::agent_run_database_error as database_error;
-use crate::create_agent_run::context::PassageContextInput;
+use crate::listed_chapters::WorkingChapters;
 use storyos_application::{CreateAgentRunError, ProjectScope, WorkingTargetAvailability};
 use storyos_core::{
     AdmittedSelection, CurrentPassageAssembly, CurrentPassageAssemblyRecord, PassageContextTarget,
@@ -12,7 +12,8 @@ use storyos_core::{
 /// the exact selected text of each reference.
 pub(crate) async fn assemble(
     client: &crate::statement_cache::Client,
-    command: &PassageContextInput<'_>,
+    scope: &ProjectScope,
+    working: &WorkingChapters,
     source: &CurrentPassageAssembly,
     references: &[SelectionReference],
 ) -> Result<CurrentPassageAssemblyRecord, CreateAgentRunError> {
@@ -28,8 +29,8 @@ pub(crate) async fn assemble(
         admitted,
         candidate_texts,
         removals,
-    } = resolve(client, command.project_scope, references, &mut targets).await?;
-    let record = crate::passage_collection::assemble(client, command, source, &targets).await?;
+    } = resolve(client, scope, working, references, &mut targets).await?;
+    let record = crate::passage_collection::assemble(working, source, &targets);
     Ok(storyos_core::assemble_selection_references(
         record,
         source,
@@ -53,6 +54,7 @@ pub(crate) struct Resolution {
 pub(crate) async fn resolve(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
+    working: &WorkingChapters,
     references: &[SelectionReference],
     targets: &mut Vec<PassageContextTarget>,
 ) -> Result<Resolution, CreateAgentRunError> {
@@ -67,26 +69,20 @@ pub(crate) async fn resolve(
                 start,
                 end,
             } => {
-                let selection = head_blocks(client, scope, chapter_id)
-                    .await?
-                    .filter(|(revision_id, _)| revision_id == base_authoritative_revision_id)
-                    .and_then(|(_, blocks)| {
-                        let texts: Vec<_> = blocks
-                            .iter()
-                            .map(|block| (block.id.clone(), block.text.clone()))
+                let selection = working
+                    .chapter(chapter_id)
+                    .filter(|chapter| chapter.head_revision_id == *base_authoritative_revision_id)
+                    .and_then(|chapter| {
+                        let texts: Vec<_> = (chapter.blocks.iter())
+                            .map(|block| (block.manuscript_block_id.clone(), block.text.clone()))
                             .collect();
-                        let (text, covered) =
-                            storyos_core::select_chapter_text(&texts, start, end)?;
-                        let open = blocks
-                            .into_iter()
-                            .filter(|block| !block.reserved && covered.contains(&block.id))
-                            .map(|block| block.id);
-                        Some((text, covered.clone(), open.collect::<Vec<_>>()))
+                        storyos_core::select_chapter_text(&texts, start, end)
                     });
-                if let Some((_, _, open)) = &selection {
+                if let Some((_, covered)) = &selection {
+                    let open = covered.iter().filter(|id| !working.reserved.contains(*id));
                     add_blocks(targets, chapter_id, base_authoritative_revision_id, open);
                 }
-                selection.map(|(text, covered, _)| (text, covered, None))
+                selection.map(|(text, covered)| (text, covered, None))
             }
             SelectionReference::ProposalCandidateText {
                 chapter_id,
@@ -154,9 +150,7 @@ pub(crate) async fn availability(
                 ..
             } => (
                 base_authoritative_revision_id,
-                head_blocks(client, scope, chapter_id)
-                    .await?
-                    .map(|(revision_id, _)| revision_id),
+                readable_head(client, scope, chapter_id).await?,
             ),
             SelectionReference::ProposalCandidateText {
                 chapter_id,
@@ -226,70 +220,37 @@ pub(crate) fn candidate_targets(
     targets
 }
 
-struct HeadBlock {
-    id: String,
-    text: String,
-    reserved: bool,
-}
-
-/// The head revision of a Chapter and its blocks in order, with their reservation state.
-async fn head_blocks(
+/// The head revision of a Chapter whose stored text has the Blocks of its member rows.
+async fn readable_head(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     chapter_id: &str,
-) -> Result<Option<(String, Vec<HeadBlock>)>, CreateAgentRunError> {
+) -> Result<Option<String>, CreateAgentRunError> {
     let Some((revision_id, stored)) =
         crate::create_agent_run::context::current_chapter_payload(client, scope, chapter_id)
             .await?
     else {
         return Ok(None);
     };
-    let rows = client
-        .query(
-            "SELECT member.manuscript_block_id::text, EXISTS (
-                      SELECT 1 FROM storyos.proposal_operations AS reservation
-                       WHERE reservation.owner_user_id = member.owner_user_id
-                         AND reservation.project_id = member.project_id
-                         AND reservation.manuscript_block_id = member.manuscript_block_id
-                         AND reservation.reservation_state = 'unresolved')
-               FROM storyos.manuscript_revision_members AS member
-              WHERE member.owner_user_id = $1::text::uuid AND member.project_id = $2::text::uuid
-                AND member.manuscript_object_id = $3::text::uuid
-                AND member.revision_id = $4::text::uuid
-              ORDER BY member.block_order",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &chapter_id,
-                &revision_id,
-            ],
-        )
-        .await
-        .map_err(database_error)?;
-    let ids: Vec<String> = rows.iter().map(|row| row.get(/*idx*/ 0)).collect();
+    let ids = crate::manuscript_block::load_revision_member_ids(
+        client,
+        scope.owner_user_id.as_ref(),
+        scope.project_id.as_ref(),
+        chapter_id,
+        &revision_id,
+    )
+    .await
+    .map_err(database_error)?;
     let blocks = crate::manuscript_block::blocks_from_stored_payload(&stored, &ids);
-    if blocks.len() != ids.len() {
-        return Ok(None);
-    }
-    Ok(Some((
-        revision_id,
-        rows.iter()
-            .zip(blocks)
-            .map(|(row, block)| HeadBlock {
-                id: row.get(/*idx*/ 0),
-                text: block.text,
-                reserved: row.get(/*idx*/ 1),
-            })
-            .collect(),
-    )))
+    Ok((blocks.len() == ids.len()).then_some(revision_id))
 }
 
 /// Add the open covered blocks to the passage target of their Chapter, once each.
-fn add_blocks(
+fn add_blocks<'a>(
     targets: &mut Vec<PassageContextTarget>,
     chapter_id: &str,
     base_revision_id: &str,
-    blocks: &[String],
+    blocks: impl Iterator<Item = &'a String>,
 ) {
     let index = match targets
         .iter()

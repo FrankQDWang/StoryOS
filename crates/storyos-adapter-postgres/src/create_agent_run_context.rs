@@ -1,13 +1,11 @@
-use storyos_application::{
-    AgentRunContext, ConversationSelection, CreateAgentRunError, ProjectScope, RunPlace,
-    WorkingTargetAvailability,
-};
+use storyos_application::{CreateAgentRunError, ProjectScope};
 use storyos_core::{
     CurrentPassageAssembly, InstructionBindingInput, assemble_current_passage_context,
     encode_assembly_record,
 };
 
 use super::agent_run_database_error;
+use crate::listed_chapters::{WorkingChapters, read_listed_chapters};
 
 pub(crate) struct PassageContextInput<'a> {
     pub project_scope: &'a ProjectScope,
@@ -28,52 +26,44 @@ pub(crate) struct PassageContextInput<'a> {
     pub run_facts: RunFacts<'a>,
 }
 
-/// Where the assembly gets the Project Instruction, the Skill catalog, and the earlier turns of
-/// the Run.
+/// Where the assembly gets its facts.
 pub(crate) enum RunFacts<'a> {
-    /// A RunStep of the Worker reads them from the records of the Run.
+    /// A RunStep of the Worker reads them, and the records of its Run.
     Stored,
-    /// The Run start gives the values that its transaction wrote, and the place of the new Run.
-    Start {
-        instruction: Option<&'a storyos_core::BoundInstruction>,
-        catalog: &'a [storyos_core::SkillCatalogEntry],
-        place: (&'a ConversationSelection, &'a RunPlace),
-    },
+    /// The Run start read them with the claim of its key.
+    Start(&'a StartFacts),
+}
+
+pub(crate) struct StartFacts {
+    pub(crate) working: WorkingChapters,
+    pub(crate) instruction: Option<storyos_core::BoundInstruction>,
+    pub(crate) catalog: Vec<storyos_core::SkillCatalogEntry>,
+    pub(crate) memory: Vec<storyos_core::MemoryIndexEntry>,
+    pub(crate) earlier_turns: Vec<storyos_core::EarlierTurn>,
 }
 
 pub(crate) async fn persist_current_passage_assembly(
     client: &crate::statement_cache::Client,
     command: &PassageContextInput<'_>,
     destination_identity: &str,
-) -> Result<AgentRunContext, CreateAgentRunError> {
+) -> Result<(), CreateAgentRunError> {
     let scope = command.project_scope;
-    let (chapter_revision_id, chapter_body) =
-        load_working_target(client, command.project_scope, command.chapter_id).await?;
-    let selected = client
-        .query(
-            "SELECT member.manuscript_block_id::text
-               FROM storyos.manuscript_revision_members AS member
-              WHERE member.owner_user_id = $1::text::uuid
-                AND member.project_id = $2::text::uuid
-                AND member.manuscript_object_id = $3::text::uuid
-                AND member.revision_id = $4::text::uuid
-                AND NOT EXISTS (
-                  SELECT 1 FROM storyos.proposal_operations AS reservation
-                   WHERE reservation.owner_user_id = member.owner_user_id
-                     AND reservation.project_id = member.project_id
-                     AND reservation.manuscript_block_id = member.manuscript_block_id
-                     AND reservation.reservation_state = 'unresolved'
-                )
-              ORDER BY member.block_order",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &command.chapter_id,
-                &chapter_revision_id,
-            ],
-        )
-        .await
-        .map_err(agent_run_database_error)?;
+    let read;
+    let working = match &command.run_facts {
+        RunFacts::Start(facts) => &facts.working,
+        RunFacts::Stored => {
+            let (chapter_id, passages) = (command.chapter_id, command.passage_targets);
+            let (message, references) = (command.author_message, command.selection_references);
+            read = WorkingChapters::read(client, scope, chapter_id, message, passages, references)
+                .await?;
+            &read
+        }
+    };
+    let chapter = working.chapter(command.chapter_id);
+    let blocks = chapter.map_or(&[][..], |chapter| &chapter.blocks);
+    let open_block_ids = (blocks.iter())
+        .map(|block| block.manuscript_block_id.clone())
+        .filter(|block_id| !working.reserved.contains(block_id));
     let operation_requirement_id = uuid::Uuid::now_v7().to_string();
     let input_snapshot_id = uuid::Uuid::now_v7().to_string();
     let source = CurrentPassageAssembly {
@@ -84,9 +74,9 @@ pub(crate) async fn persist_current_passage_assembly(
         project_id: command.project_scope.project_id.as_ref().to_owned(),
         author_message: command.author_message.to_owned(),
         chapter_id: command.chapter_id.to_owned(),
-        chapter_revision_id: chapter_revision_id.clone(),
-        proposal_target_block_ids: Some(selected.into_iter().map(|row| row.get(0)).collect()),
-        chapter_body,
+        chapter_revision_id: chapter.map(|chapter| chapter.head_revision_id.clone()),
+        proposal_target_block_ids: Some(open_block_ids.collect()),
+        chapter_body: storyos_core::chapter_display_body(blocks),
         instruction: InstructionBindingInput::Absent,
         destination_identity: destination_identity.to_owned(),
     };
@@ -108,22 +98,20 @@ pub(crate) async fn persist_current_passage_assembly(
             &candidate.text,
         )
     } else if let Some(references) = command.selection_references {
-        crate::selection_references::assemble(client, command, &source, references).await?
+        crate::selection_references::assemble(client, scope, working, &source, references).await?
     } else {
         match &command.passage_targets {
-            Some(targets) => {
-                crate::passage_collection::assemble(client, command, &source, targets).await?
-            }
+            Some(targets) => crate::passage_collection::assemble(working, &source, targets),
             None => match storyos_core::parse_ordinary_passage_request(command.author_message) {
                 None => assemble_current_passage_context(&source),
                 Some(request) => {
-                    let targets = match request {
-                        Ok(references) => {
-                            crate::ordinary_passage_targets::resolve(client, command, &references)
-                                .await?
-                        }
-                        Err(()) => None,
-                    };
+                    let targets = request.ok().and_then(|references| {
+                        crate::ordinary_passage_targets::resolve(
+                            working,
+                            command.chapter_id,
+                            &references,
+                        )
+                    });
                     // The named paragraphs are context: the targets keep each open Block of the
                     // Current Chapter (ADR 0117).
                     let targets = targets.map(|named| match &source.chapter_revision_id {
@@ -143,8 +131,7 @@ pub(crate) async fn persist_current_passage_assembly(
                     // reads the message and decides what to change.
                     let (mut record, resolution) = match targets {
                         Some(targets) => (
-                            crate::passage_collection::assemble(client, command, &source, &targets)
-                                .await?,
+                            crate::passage_collection::assemble(working, &source, &targets),
                             storyos_core::OrdinaryPassageResolution::Resolved,
                         ),
                         None => (
@@ -161,7 +148,7 @@ pub(crate) async fn persist_current_passage_assembly(
     let mut record = record;
     let bound = match &command.run_facts {
         RunFacts::Stored => bound_instruction(client, scope, command.run_id).await?,
-        RunFacts::Start { instruction, .. } => instruction.cloned(),
+        RunFacts::Start(facts) => facts.instruction.clone(),
     };
     storyos_core::assemble_instruction_binding(&mut record, bound.as_ref());
     let sources = crate::skill_package_snapshot::skill_instruction_sources(
@@ -184,15 +171,16 @@ pub(crate) async fn persist_current_passage_assembly(
                 .await
                 .map_err(agent_run_database_error)?
         }
-        RunFacts::Start { catalog, .. } => catalog.to_vec(),
+        RunFacts::Start(facts) => facts.catalog.clone(),
     };
     storyos_core::assemble_skill_catalog(&mut record, &catalog);
-    let chapters = chapter_list_entries(client, command.project_scope)
-        .await
-        .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
+    let chapters: Vec<_> = (working.chapters.iter())
+        .map(|chapter| chapter.entry.clone())
+        .collect();
     storyos_core::assemble_chapter_list(&mut record, &chapters);
-    let memory = match command.memory_revision {
-        Some(revision) => crate::memory_entries::read_memory_index(
+    let memory = match (&command.run_facts, command.memory_revision) {
+        (RunFacts::Start(facts), _) => facts.memory.clone(),
+        (RunFacts::Stored, Some(revision)) => crate::memory_entries::read_memory_index(
             client,
             command.project_scope,
             revision,
@@ -200,31 +188,18 @@ pub(crate) async fn persist_current_passage_assembly(
         )
         .await
         .map_err(CreateAgentRunError::Unavailable)?,
-        None => Vec::new(),
+        (RunFacts::Stored, None) => Vec::new(),
     };
     storyos_core::assemble_memory_index(&mut record, command.memory_revision, &memory);
     let earlier = match &command.run_facts {
-        // The first Run of a new Conversation has no Run before it, so the read is skipped.
-        RunFacts::Start {
-            place: (ConversationSelection::New, RunPlace::AfterNewest),
-            ..
-        } => Vec::new(),
-        RunFacts::Stored
-        | RunFacts::Start {
-            place:
-                (
-                    ConversationSelection::New | ConversationSelection::Existing { .. },
-                    RunPlace::After { .. } | RunPlace::VersionOf { .. },
-                )
-                | (ConversationSelection::Existing { .. }, RunPlace::AfterNewest),
-            ..
-        } => super::earlier_turns::load(client, scope, command.run_id).await?,
+        RunFacts::Start(facts) => facts.earlier_turns.clone(),
+        RunFacts::Stored => super::earlier_turns::load(client, scope, command.run_id).await?,
     };
     storyos_core::assemble_earlier_turns(&mut record, &storyos_core::select_earlier_turns(earlier));
     if let Some(candidates) = command.tool_results {
         storyos_core::assemble_tool_result_continuation(&mut record, candidates);
     }
-    let assembly_manifest_id = insert_assembly(
+    insert_assembly(
         client,
         command.project_scope,
         command.run_id,
@@ -233,27 +208,7 @@ pub(crate) async fn persist_current_passage_assembly(
         &record,
     )
     .await?;
-    Ok(AgentRunContext {
-        assembly_manifest_id,
-        destination_context_manifest_id: None,
-        outbound_disclosure_manifest_id: None,
-        working_target_availability: match chapter_revision_id {
-            Some(_) => WorkingTargetAvailability::Current,
-            None => WorkingTargetAvailability::Unavailable,
-        },
-        reference_availability: record
-            .operation_requirement
-            .selection_references
-            .iter()
-            .flatten()
-            .map(|reference| match reference.selected_text {
-                Some(_) => WorkingTargetAvailability::Current,
-                None => WorkingTargetAvailability::Unavailable,
-            })
-            .collect(),
-        joinable_block_ids: Vec::new(),
-        record,
-    })
+    Ok(())
 }
 
 /// The Project Instruction Revision that the Run `run_id` bound at its admission, with its exact
@@ -432,25 +387,8 @@ pub(crate) async fn chapter_list_entries(
     client: &impl crate::statement_cache::GenericClient,
     scope: &ProjectScope,
 ) -> Result<Vec<storyos_core::ChapterListEntry>, storyos_application::ProjectReadError> {
-    let chapters = crate::manuscript_search::read_live_chapter_blocks(
-        client,
-        scope,
-        crate::manuscript_search::LiveChapterReadExtent::AllChapters,
-    )
-    .await?;
-    Ok(chapters
-        .into_iter()
-        .map(|chapter| storyos_core::ChapterListEntry {
-            volume_order: chapter.volume_order,
-            volume_title: chapter.volume_title,
-            chapter_id: chapter.chapter_id.as_ref().to_owned(),
-            title: chapter.title,
-            length: storyos_core::count_stored_texts(
-                chapter.blocks.iter().map(|block| block.text.as_str()),
-            )
-            .character_count,
-        })
-        .collect())
+    let chapters = read_listed_chapters(client, scope, Some(&[])).await?;
+    Ok(chapters.into_iter().map(|chapter| chapter.entry).collect())
 }
 
 #[cfg(test)]

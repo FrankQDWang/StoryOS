@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::statement_cache::Client;
+use crate::statement_cache::{Client, together};
 use storyos_application::{ProjectCommandEnvelope, ProjectCommandError, ProjectScope};
 use storyos_core::{
     SKILL_MD_PATH, SkillCatalogEntry, SkillInstructionSource, SkillPackage, SkillPackageReference,
@@ -13,36 +13,43 @@ use storyos_core::{
 
 use crate::command_sequence::unavailable;
 
-/// Writes the Snapshot of each package of `offered` whose digest the Project does not have, and
-/// pins the reference of each package of `offered` as the Skill catalog of `run_id`. Gives the
-/// catalog as `run_skill_catalog` reads it.
+/// The Skill catalog that a Run pins from `offered`, as `run_skill_catalog` reads it. The packages
+/// of a `SkillSet` are in name order.
+pub(crate) fn offered_catalog(offered: &SkillSet) -> Vec<SkillCatalogEntry> {
+    (offered.packages().iter())
+        .map(|package| SkillCatalogEntry {
+            reference: package.reference(),
+            description: package.description.clone(),
+        })
+        .collect()
+}
+
+/// Writes the Snapshot of each package of `offered` whose digest is not in `stored`, and pins the
+/// reference of each package of `offered` as the Skill catalog of `run_id`. The statements go with
+/// no wait between them.
 pub(crate) async fn pin_skill_catalog(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
     run_id: &str,
     offered: &SkillSet,
-) -> Result<Vec<SkillCatalogEntry>, ProjectCommandError> {
-    // The packages of a `SkillSet` are in name order, as `run_skill_catalog` reads them.
-    let catalog: Vec<SkillCatalogEntry> = (offered.packages().iter())
-        .map(|package| SkillCatalogEntry {
-            reference: package.reference(),
-            description: package.description.clone(),
-        })
-        .collect();
+    stored: &BTreeSet<String>,
+) -> Result<(), ProjectCommandError> {
     if offered.packages().is_empty() {
-        return Ok(catalog);
+        return Ok(());
     }
-    let scope = &envelope.project_scope;
-    let stored = stored_digests(client, scope, offered).await?;
-    let plan = plan_skill_catalog(offered, &stored);
-    for package in plan.snapshots {
-        insert_snapshot(client, envelope, package).await?;
-    }
-    insert_catalog(client, scope, run_id, &plan.catalog).await?;
-    Ok(catalog)
+    let plan = plan_skill_catalog(offered, stored);
+    let snapshots = plan.snapshots.into_iter();
+    let (snapshots, catalog) = tokio::join!(
+        biased;
+        together(snapshots.map(|package| insert_snapshot(client, envelope, package))),
+        insert_catalog(client, &envelope.project_scope, run_id, &plan.catalog),
+    );
+    snapshots.into_iter().collect::<Result<(), _>>()?;
+    catalog
 }
 
-async fn stored_digests(
+/// The digests of `offered` that the Project has a Snapshot of.
+pub(crate) async fn stored_digests(
     client: &Client,
     scope: &ProjectScope,
     offered: &SkillSet,
@@ -168,18 +175,17 @@ pub(crate) async fn skill_instruction_sources(
     scope: &ProjectScope,
     requirements: &[SkillRequirement],
 ) -> Result<Vec<SkillInstructionSource>, tokio_postgres::Error> {
-    let mut sources = Vec::with_capacity(requirements.len());
-    for requirement in requirements {
+    let reads = requirements.iter().map(|requirement| async move {
         let reference = SkillPackageReference {
             name: requirement.skill_name.clone(),
             package_digest: requirement.package_digest.clone(),
         };
-        sources.push(SkillInstructionSource {
+        Ok(SkillInstructionSource {
             requirement: requirement.clone(),
             skill_md: skill_md(client, scope, &reference).await?,
-        });
-    }
-    Ok(sources)
+        })
+    });
+    together(reads).await.into_iter().collect()
 }
 
 /// The `SKILL.md` bytes of the Snapshot of `reference` in the Project, or `None` when the
