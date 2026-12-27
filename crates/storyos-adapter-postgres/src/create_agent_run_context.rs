@@ -5,6 +5,7 @@ use storyos_core::{
 };
 
 use super::agent_run_database_error;
+use super::earlier_turns::{self, TurnsBefore};
 use crate::listed_chapters::{WorkingChapters, read_listed_chapters};
 
 pub(crate) struct PassageContextInput<'a> {
@@ -37,7 +38,8 @@ pub(crate) enum RunFacts<'a> {
 pub(crate) struct StartFacts {
     pub(crate) working: WorkingChapters,
     pub(crate) instruction: Option<storyos_core::BoundInstruction>,
-    pub(crate) catalog: Vec<storyos_core::SkillCatalogEntry>,
+    /// The Skills that the deployment offers. Their Snapshots can be new in the transaction.
+    pub(crate) offered: std::sync::Arc<storyos_core::SkillSet>,
     pub(crate) memory: Vec<storyos_core::MemoryIndexEntry>,
     pub(crate) earlier_turns: Vec<storyos_core::EarlierTurn>,
 }
@@ -47,6 +49,25 @@ pub(crate) async fn persist_current_passage_assembly(
     command: &PassageContextInput<'_>,
     destination_identity: &str,
 ) -> Result<(), CreateAgentRunError> {
+    let record = assemble(client, command, destination_identity).await?;
+    insert_assembly(
+        client,
+        command.project_scope,
+        command.run_id,
+        Some(command.receipt_id),
+        command.decision_position,
+        &record,
+    )
+    .await?;
+    Ok(())
+}
+
+/// The context of a RunStep. It sends only reads, but for a Chapter in the old form.
+pub(crate) async fn assemble(
+    client: &crate::statement_cache::Client,
+    command: &PassageContextInput<'_>,
+    destination_identity: &str,
+) -> Result<storyos_core::CurrentPassageAssemblyRecord, CreateAgentRunError> {
     let scope = command.project_scope;
     let read;
     let working = match &command.run_facts {
@@ -155,6 +176,10 @@ pub(crate) async fn persist_current_passage_assembly(
         client,
         command.project_scope,
         command.skill_requirements,
+        match &command.run_facts {
+            RunFacts::Start(facts) => facts.offered.packages(),
+            RunFacts::Stored => &[],
+        },
     )
     .await
     .map_err(agent_run_database_error)?;
@@ -171,7 +196,7 @@ pub(crate) async fn persist_current_passage_assembly(
                 .await
                 .map_err(agent_run_database_error)?
         }
-        RunFacts::Start(facts) => facts.catalog.clone(),
+        RunFacts::Start(facts) => crate::skill_package_snapshot::offered_catalog(&facts.offered),
     };
     storyos_core::assemble_skill_catalog(&mut record, &catalog);
     let chapters: Vec<_> = (working.chapters.iter())
@@ -193,22 +218,15 @@ pub(crate) async fn persist_current_passage_assembly(
     storyos_core::assemble_memory_index(&mut record, command.memory_revision, &memory);
     let earlier = match &command.run_facts {
         RunFacts::Start(facts) => facts.earlier_turns.clone(),
-        RunFacts::Stored => super::earlier_turns::load(client, scope, command.run_id).await?,
+        RunFacts::Stored => {
+            earlier_turns::read(client, scope, TurnsBefore::Run(command.run_id)).await?
+        }
     };
     storyos_core::assemble_earlier_turns(&mut record, &storyos_core::select_earlier_turns(earlier));
     if let Some(candidates) = command.tool_results {
         storyos_core::assemble_tool_result_continuation(&mut record, candidates);
     }
-    insert_assembly(
-        client,
-        command.project_scope,
-        command.run_id,
-        Some(command.receipt_id),
-        command.decision_position,
-        &record,
-    )
-    .await?;
-    Ok(())
+    Ok(record)
 }
 
 /// The Project Instruction Revision that the Run `run_id` bound at its admission, with its exact

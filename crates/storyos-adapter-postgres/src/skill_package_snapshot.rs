@@ -168,12 +168,13 @@ async fn insert_catalog(
     Ok(())
 }
 
-/// The `SKILL.md` bytes of the Snapshot of each requirement, in requirement order. The read
-/// takes only Snapshot rows of the Project, never a directory (ADR 0089).
+/// The `SKILL.md` bytes of each requirement, in requirement order: from the package of `offered`
+/// with its digest, else from its Snapshot in the Project, never from a directory (ADR 0089).
 pub(crate) async fn skill_instruction_sources(
     client: &Client,
     scope: &ProjectScope,
     requirements: &[SkillRequirement],
+    offered: &[SkillPackage],
 ) -> Result<Vec<SkillInstructionSource>, tokio_postgres::Error> {
     let reads = requirements.iter().map(|requirement| async move {
         let reference = SkillPackageReference {
@@ -182,7 +183,15 @@ pub(crate) async fn skill_instruction_sources(
         };
         Ok(SkillInstructionSource {
             requirement: requirement.clone(),
-            skill_md: skill_md(client, scope, &reference).await?,
+            skill_md: match offered
+                .iter()
+                .find(|package| package.reference() == reference)
+            {
+                Some(package) => (package.files.iter())
+                    .find(|file| file.path == SKILL_MD_PATH)
+                    .map(|file| file.bytes.clone()),
+                None => skill_md(client, scope, &reference).await?,
+            },
         })
     });
     together(reads).await.into_iter().collect()

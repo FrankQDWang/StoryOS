@@ -1,11 +1,14 @@
 use storyos_core::{
-    ManuscriptBlock, ManuscriptBlockKind, count_stored_texts, stored_chapter_payload,
+    ManuscriptBlock, ManuscriptBlockKind, PassageContextTarget, SelectionReference, TextPoint,
+    count_stored_texts, parse_ordinary_passage_request, stored_chapter_payload,
 };
 
-use super::{ListedChapter, read_listed_chapters};
+use super::{ListedChapter, WorkingChapters, read_listed_chapters};
 use crate::manuscript_block::blocks_from_stored_payload;
+use crate::ordinary_passage_targets::resolve;
+use crate::passage_collection::available_chapter;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_structure::titled_chapter;
+use crate::shared_tests::command_sequence_structure::{titled_chapter, titled_volume};
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::assisted_chapter;
 use crate::statement_cache::Client;
@@ -26,6 +29,24 @@ fn blocks(texts: &[&str]) -> Vec<ManuscriptBlock> {
             first_line: None,
         })
         .collect()
+}
+
+async fn volume_of(admin: &Client, chapter_id: &str) -> String {
+    let row = admin
+        .query_one(
+            "SELECT parent_volume_id::text FROM storyos.manuscript_objects
+              WHERE manuscript_object_id = $1::text::uuid",
+            &[&chapter_id],
+        )
+        .await
+        .unwrap();
+    row.get(/*idx*/ 0)
+}
+
+/// Begins a transaction whose writes of stored text pass no check.
+async fn begin(admin: &Client) {
+    let begun = admin.batch_execute("BEGIN; SET LOCAL session_replication_role = replica");
+    begun.await.unwrap();
 }
 
 /// Makes `stored` the head text of `chapter_id`, with the first `members` Blocks as its members.
@@ -103,10 +124,7 @@ async fn the_database_counts_the_characters_as_the_statistics_do() {
             false,
         ),
     ];
-    admin
-        .batch_execute("BEGIN; SET LOCAL session_replication_role = replica")
-        .await
-        .unwrap();
+    begin(&admin).await;
     let mut observed = Vec::new();
     let mut expected = Vec::new();
     for (case, stored, members, counted) in cases {
@@ -148,17 +166,7 @@ async fn only_a_named_chapter_gives_its_text() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, first) = assisted_chapter(&store, "26f").await;
-    let volume_id = {
-        let row = admin
-            .query_one(
-                "SELECT parent_volume_id::text FROM storyos.manuscript_objects
-                  WHERE manuscript_object_id = $1::text::uuid",
-                &[&first],
-            )
-            .await
-            .unwrap();
-        row.get::<_, String>(/*idx*/ 0)
-    };
+    let volume_id = volume_of(&admin, &first).await;
     for (suffix, title, revision) in [("26f5", "Chapter B", 3), ("26f6", "Chapter C", 4)] {
         titled_chapter(&store, &scope, suffix, &volume_id, title, revision).await;
     }
@@ -181,4 +189,95 @@ async fn only_a_named_chapter_gives_its_text() {
         observed,
         [blocks(0, 0, 0), blocks(1, 0, 0), blocks(1, 1, 1)]
     );
+}
+
+/// The order is the order of the Volumes, then of their Chapters, and not the order of creation. A
+/// number in a message counts the Chapters in this order, and a count from the end counts Blocks.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_message_names_a_chapter_by_its_place_and_blocks_from_the_end() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, first) = assisted_chapter(&store, "287").await;
+    let volume_id = volume_of(&admin, &first).await;
+    let later = titled_volume(&store, &scope, "2875", "Volume B", 3).await;
+    let last = titled_chapter(&store, &scope, "2876", &later, "Chapter C", 4).await;
+    let second = titled_chapter(&store, &scope, "2877", &volume_id, "Chapter B", 5).await;
+    begin(&admin).await;
+    let text = stored_chapter_payload(&blocks(&["one", "two", "three"]));
+    store_text(&admin, &second, &text, 3).await;
+    let mut named = Vec::new();
+    for message in [
+        "Revise paragraph 1 of chapter 2",
+        "修改\"Chapter B\"后2段",
+        "Revise paragraph 1 of chapter 4",
+    ] {
+        let working = WorkingChapters::read(&admin, &scope, &first, message, None, None)
+            .await
+            .unwrap();
+        let order: Vec<_> = (working.chapters.iter())
+            .map(|chapter| (chapter.entry.volume_order, &chapter.entry.chapter_id))
+            .collect();
+        assert_eq!(order, [(1, &first), (1, &second), (2, &last)]);
+        let request = parse_ordinary_passage_request(message).unwrap().unwrap();
+        named.push(resolve(&working, &first, &request).map(|targets| {
+            (targets.into_iter())
+                .map(|target| (target.chapter_id, target.manuscript_block_ids))
+                .collect::<Vec<_>>()
+        }));
+    }
+    admin.batch_execute("ROLLBACK").await.unwrap();
+
+    assert_eq!(
+        named,
+        [
+            Some(vec![(second.clone(), vec![block_id(0)])]),
+            Some(vec![(second, vec![block_id(1), block_id(2)])]),
+            None,
+        ]
+    );
+}
+
+/// A passage gives a Chapter in the old form its one Block, and a selection does not: no page had a
+/// Block of such a Chapter to select.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn only_a_passage_upgrades_another_chapter_in_the_old_form() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, first) = assisted_chapter(&store, "288").await;
+    let volume_id = volume_of(&admin, &first).await;
+    let old = titled_chapter(&store, &scope, "2885", &volume_id, "Chapter B", 3).await;
+    let (revision, _) = crate::shared_tests::chapter_list_context::head(&admin, &old).await;
+    let point = || TextPoint {
+        manuscript_block_id: block_id(0),
+        offset: 0,
+    };
+    let selection = [SelectionReference::ChapterText {
+        chapter_id: old.clone(),
+        base_authoritative_revision_id: revision.clone(),
+        start: point(),
+        end: point(),
+    }];
+    let passage = [PassageContextTarget {
+        chapter_id: old.clone(),
+        base_authoritative_revision_id: revision,
+        manuscript_block_ids: Vec::new(),
+    }];
+    let mut observed = Vec::new();
+    for (passages, references) in [(None, Some(&selection[..])), (Some(&passage[..]), None)] {
+        begin(&admin).await;
+        store_text(&admin, &old, "渡口", 0).await;
+        let working = WorkingChapters::read(&admin, &scope, &first, "", passages, references)
+            .await
+            .unwrap();
+        let chapter = available_chapter(&working, &passage[0]).unwrap();
+        let texts: Vec<_> = (chapter.blocks.iter())
+            .map(|block| block.text.clone())
+            .collect();
+        observed.push((texts, chapter.entry.length));
+        admin.batch_execute("ROLLBACK").await.unwrap();
+    }
+
+    assert_eq!(observed, [(vec![], 0), (vec!["渡口".to_owned()], 2)]);
 }

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use storyos_core::{CurrentPassageAssembly, CurrentPassageAssemblyRecord, PassageContextTarget};
 
 use crate::listed_chapters::{ListedChapter, WorkingChapters};
@@ -33,11 +35,11 @@ pub(crate) fn available_chapter<'a>(
     target: &PassageContextTarget,
 ) -> Option<&'a ListedChapter> {
     working.chapter(&target.chapter_id).filter(|chapter| {
+        let blocks = chapter.blocks.iter();
+        let ids: BTreeSet<&str> = blocks.map(|one| one.manuscript_block_id.as_str()).collect();
+        let mut named = target.manuscript_block_ids.iter();
         chapter.head_revision_id == target.base_authoritative_revision_id
-            && target
-                .manuscript_block_ids
-                .iter()
-                .all(|id| (chapter.blocks.iter()).any(|block| block.manuscript_block_id == *id))
+            && named.all(|id| ids.contains(id.as_str()))
     })
 }
 

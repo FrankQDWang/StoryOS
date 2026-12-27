@@ -1,33 +1,36 @@
 //! The earlier turns of the Project Conversation of a Run of the author, from the Host records
 //! (ADR 0102).
 
-use storyos_application::{CreateAgentRunError, ProjectScope};
+use storyos_application::{CreateAgentRunError, ProjectScope, RunPlace};
 use storyos_core::{EarlierMessageKind, EarlierTurn, EarlierTurnMessage, EarlierTurnSource};
 
 use super::agent_run_database_error;
 
-/// The messages of each earlier completed Run on the path that ends at `run_id` (ADR 0137),
+/// The place before which the earlier turns are.
+pub(crate) enum TurnsBefore<'a> {
+    Run(&'a str),
+    /// A new Run of the author in the Conversation, or in a new one with `None`.
+    Place(Option<&'a str>, &'a RunPlace),
+}
+
+/// The messages of each earlier completed Run on the path that ends at `before` (ADR 0137),
 /// oldest first: the author message, each steering input that a RunStep read, and the final
 /// answer text. A Run that is refused, cancelled, or in progress gives no turn. After a compaction
 /// of the Run is installed, the summary is in the place of the earlier turns, so there is none.
-pub(crate) async fn load(
+pub(crate) async fn read(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
-    run_id: &str,
+    before: TurnsBefore<'_>,
 ) -> Result<Vec<EarlierTurn>, CreateAgentRunError> {
-    read(client, scope, [Some(run_id), None, None, None]).await
-}
-
-/// The turns before the Run `run_id`, or before the place of a new Run, whose kind and named Run
-/// `place_params` gives.
-pub(super) async fn read(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    [run_id, conversation_id, kind, named]: [Option<&str>; 4],
-) -> Result<Vec<EarlierTurn>, CreateAgentRunError> {
-    if (run_id, conversation_id, named) == (None, None, None) {
-        return Ok(Vec::new());
-    }
+    let (run_id, conversation_id, (kind, named)) = match before {
+        TurnsBefore::Run(run_id) => (Some(run_id), None, ("", None)),
+        TurnsBefore::Place(None, RunPlace::AfterNewest) => return Ok(Vec::new()),
+        TurnsBefore::Place(conversation_id, place) => (
+            None,
+            conversation_id,
+            crate::agent_run_path::place_params(place),
+        ),
+    };
     let rows = client
         .query(
             concat!(

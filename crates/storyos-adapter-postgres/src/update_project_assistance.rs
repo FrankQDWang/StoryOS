@@ -163,8 +163,11 @@ pub(crate) async fn read_assistance_record(
     row.as_ref().map(assistance_record).transpose()
 }
 
-/// The row of the current assistance of the Project, for `assistance_record` and
-/// `project_destination_binding::binding_offers`.
+/// The row of the current assistance of the Project. `assistance_record` reads the columns 0 to 9:
+/// availability, policy revision, registration, processing destination, its evidence revision,
+/// binding revision, grant, Decision, destination kind, and runtime qualification.
+/// `project_destination_binding::binding_offers` reads 2, 8, 9, and the last four: credential
+/// reference 10, budget bounds 11, qualification authorization 12, and grant scope 13.
 pub(crate) async fn read_assistance_row(
     client: &impl crate::statement_cache::GenericClient,
     scope: &ProjectScope,

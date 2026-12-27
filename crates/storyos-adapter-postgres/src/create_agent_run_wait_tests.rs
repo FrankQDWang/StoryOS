@@ -114,8 +114,8 @@ async fn selected_text(
     }
 }
 
-/// The claim goes with each read, then the rows of the Run, then the Receipt, then the `COMMIT`
-/// alone. Before issue 2674 the first three rows had 18, 19, and 24 waits.
+/// A start has three round trips: the claim with each read, each row with the Receipt, and the
+/// `COMMIT` alone. Before issue 2674 the first three rows had 18, 19, and 24 waits.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_run_start_on_a_warm_connection_has_a_fixed_number_of_round_trips() {
@@ -194,16 +194,16 @@ async fn a_run_start_on_a_warm_connection_has_a_fixed_number_of_round_trips() {
     assert_eq!(
         observed,
         [
-            ("a new Conversation", 4, 0),
-            ("a message that continues", 4, 0),
-            ("a selected text", 4, 0),
-            ("a version of that turn", 5, 0),
-            ("a used Skill", 5, 0),
+            ("a new Conversation", 3, 0),
+            ("a message that continues", 3, 0),
+            ("a selected text", 3, 0),
+            ("a version of that turn", 3, 0),
+            ("a used Skill", 3, 0),
         ]
     );
 }
 
-/// A start reads the text of the Current Chapter and of no other Chapter.
+/// A start gets the text of another Chapter only when its message names that Chapter.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_run_start_gets_the_text_of_only_the_named_chapter() {
@@ -253,15 +253,33 @@ async fn a_run_start_gets_the_text_of_only_the_named_chapter() {
     let (proxy_url, _messages, answers) = recording_proxy(&url);
     let store = PostgresProjectReader::new(proxy_url);
 
-    offered(ConversationSelection::New)
-        .admit(&store, &scope, &second, "26d")
-        .await;
+    let mut sent = Vec::new();
+    for (prefix, message) in [
+        ("26d", "Help with this passage."),
+        ("284", "润色这一章"),
+        ("285", "修改本章第1段"),
+        ("286", "修改\"Chapter A\"第1段"),
+    ] {
+        answers.lock().unwrap().clear();
+        let admission = Admission {
+            message,
+            ..offered(ConversationSelection::New)
+        };
+        admission.admit(&store, &scope, &second, prefix).await;
+        let answers = answers.lock().unwrap();
+        let has =
+            |text: &str| (answers.windows(text.len())).any(|window| window == text.as_bytes());
+        sent.push((message, has("the first text"), has("the second text")));
+    }
 
-    let answers = answers.lock().unwrap();
-    let sent = |text: &str| (answers.windows(text.len())).any(|window| window == text.as_bytes());
     assert_eq!(
-        (sent("the first text"), sent("the second text")),
-        (false, true)
+        sent,
+        [
+            ("Help with this passage.", false, true),
+            ("润色这一章", false, true),
+            ("修改本章第1段", false, true),
+            ("修改\"Chapter A\"第1段", true, true),
+        ]
     );
 }
 

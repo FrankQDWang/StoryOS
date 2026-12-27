@@ -5,7 +5,8 @@ use std::collections::HashSet;
 
 use storyos_application::{CreateAgentRunError, ProjectReadError, ProjectScope};
 use storyos_core::{
-    ChapterListEntry, ManuscriptBlock, PassageContextTarget, SelectionReference, count_stored_texts,
+    ChapterListEntry, HumanChapterReference, ManuscriptBlock, PassageContextTarget,
+    SelectionReference, count_stored_texts,
 };
 
 use crate::create_agent_run::agent_run_database_error;
@@ -41,22 +42,19 @@ impl WorkingChapters {
         references: Option<&[SelectionReference]>,
     ) -> Result<Self, CreateAgentRunError> {
         let targets = passages.unwrap_or_default().iter();
-        let upgraded: Vec<&str> = [chapter_id]
-            .into_iter()
-            .chain(targets.map(|target| target.chapter_id.as_str()))
-            .collect();
+        let mut named = vec![chapter_id];
+        named.extend(targets.map(|target| target.chapter_id.as_str()));
+        let upgraded = named.clone();
         let selected = references.unwrap_or_default().iter();
-        let named = [
-            &upgraded[..],
-            &selected
-                .map(SelectionReference::chapter_id)
-                .collect::<Vec<_>>(),
-        ]
-        .concat();
-        // An ordinary message can name a Chapter by its title or its position.
+        named.extend(selected.map(SelectionReference::chapter_id));
+        // Only the list gives the Chapter of a title or of a number in an ordinary message.
+        let ordinary = storyos_core::parse_ordinary_passage_request(author_message);
         let by_name = passages.is_none()
             && references.is_none()
-            && storyos_core::parse_ordinary_passage_request(author_message).is_some();
+            && ordinary.is_some_and(|request| {
+                (request.iter().flatten())
+                    .any(|passage| passage.chapter != HumanChapterReference::Current)
+            });
         let (chapters, reserved) = tokio::join!(
             biased;
             read_listed_chapters(client, scope, (!by_name).then_some(&named[..])),
@@ -106,7 +104,7 @@ pub(crate) async fn reserved_blocks(
 }
 
 /// Reads each live Chapter in manuscript order, with the text of each Chapter of `texts_of`, or of
-/// each Chapter with `None`.
+/// every Chapter with `None`.
 ///
 /// The database counts the characters of the two forms that the store writes: a versioned payload
 /// whose Blocks are the members of the Revision, and the raw text of one Block. The count is the
