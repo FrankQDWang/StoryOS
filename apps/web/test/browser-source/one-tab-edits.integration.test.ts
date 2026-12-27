@@ -3,7 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { openControlledProject } from "../../src/boot.ts";
 import { askToEdit, editsProject, leaveEdit, projectEditLock } from "../../src/project-edit-lock.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SEARCH, SWITCH, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, RUN_START, SEARCH, SWITCH, openWorkspace } from "./chapter-arrival-harness.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, SCOPE, answer, cards, click, decide, element, keyOf, open, reroute, suggest, useDecisionPage } from "./decision-page.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
 import { BLOCK, CHAPTER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -19,6 +19,7 @@ afterEach(async () => {
 });
 const otherTabEdits = async () => { closeOtherTab = await editInOtherTab(PROJECT); };
 
+const SESSION_CREATE = `POST ${P}/editor-sessions`;
 const LINE = "这个项目正在另一个标签页中编辑。在这里编辑";
 const line = () => element("[data-read-only-line]")?.textContent;
 type Page = Awaited<ReturnType<typeof openWorkspace>>;
@@ -375,19 +376,37 @@ it("ends a catch-up that ran, and keeps its text for the tab that takes the edit
   await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Base and more");
 });
 
-it("makes no Editor Session when another tab takes the edit during the open", async () => {
-  const page = await openWorkspace();
-  const name = `active_session:${SCOPE.owner_user_id}:${PROJECT}`;
-  localStorage.setItem(name, "");
-  const before = commands(page).length;
-  page.server.hold(`GET ${P}/chapters/${CHAPTER}`);
-  const loads = page.reload();
-  await expect.poll(() => page.server.isHeld(`GET ${P}/chapters/${CHAPTER}`)).toBe(true);
+it.each([["the read of the Chapter", `GET ${P}/chapters/${CHAPTER}`, 0], ["the creation of the Session", SESSION_CREATE, 1]] as const)(
+  "stores no name of an Editor Session when another tab takes the edit during %s", async (_name, request, made) => {
+    const page = await openWorkspace();
+    const name = `active_session:${SCOPE.owner_user_id}:${PROJECT}`;
+    localStorage.setItem(name, "");
+    const before = commands(page).length;
+    page.server.hold(request);
+    const loads = page.reload();
+    await expect.poll(() => page.server.isHeld(request)).toBe(true);
+    await otherTabEdits();
+    await expect.poll(() => editsProject(PROJECT)).toBe(false);
+    page.server.release(request);
+    await loads;
+    expect([line(), page.shown().editable, commands(page).length, localStorage.getItem(name)])
+      .toEqual([LINE, false, before + made, ""]);
+  });
+
+it("gives a message that waited for the save back to the message field", async () => {
+  const page = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, assistance: true }); });
+  page.server.holdAnswer(AUTHOR_EDITS);
+  await page.typeAtEnd("!");
+  await expect.poll(() => page.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await click("[name=assistant-message]");
+  await userEvent.keyboard("Write{Enter}");
+  const field = () => element<HTMLTextAreaElement>("[name=assistant-message]");
+  await expect.poll(() => field()?.value).toBe("");
   await otherTabEdits();
-  await expect.poll(() => editsProject(PROJECT)).toBe(false);
-  page.server.release(`GET ${P}/chapters/${CHAPTER}`);
-  await loads;
-  expect([line(), page.shown().editable, commands(page).length, localStorage.getItem(name)]).toEqual([LINE, false, before, ""]);
+  await expect.poll(() => [line(), field()?.value, field()?.disabled]).toEqual([LINE, "Write", true]);
+  page.server.release(AUTHOR_EDITS);
+  await expect.poll(() => page.shown().editable).toBe(false);
+  expect(page.server.requests).not.toContain(RUN_START);
 });
 
 it("stays on the Chapter on the page after a click on 在这里编辑", async () => {
@@ -397,7 +416,7 @@ it("stays on the Chapter on the page after a click on 在这里编辑", async ()
   await expect.poll(() => page.shown().title).toBe("Chapter B");
   await click("[data-edit-here]");
   await expect.poll(page.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
-  expect(commands(page)).toEqual([`POST ${P}/editor-sessions`, SWITCH]);
+  expect(commands(page)).toEqual([SESSION_CREATE, SWITCH]);
 });
 
 it("takes no ⌘Z in a read-only Project with no Chapter, and reads it again at the return to the front", async () => {
@@ -411,12 +430,20 @@ it("takes no ⌘Z in a read-only Project with no Chapter, and reads it again at 
   await click("[data-confirm-delete-chapter]");
   await expect.poll(() => element(".no-chapter-line")).not.toBeNull();
   await expect.poll(() => element("[aria-busy]")).toBeNull();
+  // This press waits for a command of the tree, which ends normally.
+  const volumes = `POST ${P}/volumes`;
+  page.server.holdAnswer(volumes);
+  await click("[data-add-chapter]");
+  await click("[data-create-volume-action]");
+  await userEvent.keyboard("New{Enter}");
+  await expect.poll(() => page.server.isHeld(volumes)).toBe(true);
+  await undoKey();
   const sent = commands(page);
-  page.server.hold(`GET ${P}`);
   await otherTabEdits();
   await expect.poll(line).toBe(LINE);
   await undoKey();
-  page.server.release(`GET ${P}`);
+  page.server.release(volumes);
+  await expect.poll(() => element("[aria-busy]")).toBeNull();
   await undoKey();
   page.server.texts[CHAPTER_C] = deleted;
   page.server.moveTo(CHAPTER_C);

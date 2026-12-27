@@ -136,7 +136,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     tell: setSentence,
     controls,
     /** The changes of the tree. During an Undo the view takes none, held or sent. */
-    changes: { ...changes, refuses, waits: () => refuses() || changes.waits(),
+    changes: { ...changes, refuses, waits: () => runs.current || changes.waits(),
       add: (...press: Parameters<TreeChanges["add"]>) => {
         if (refuses() || !changes.add(...press)) return false;
         setSentence(undefined);
