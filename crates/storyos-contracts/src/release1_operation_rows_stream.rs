@@ -6,26 +6,13 @@ use super::{
     DATE_TIME, Fixture, Headers, OperationRow, Patch, SchemaSource, SchemaSources, U64, raw_schema,
 };
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
-use crate::release1_route_catalog::{
-    ActionClass, Admission, Binding, EditorRule, ErrorProfile, Idempotency, OperationCatalog,
-    Owner, Settlement,
-};
 use crate::release1_snapshot::{
     ACTIVITY_STREAM, ActivityStreamRequest, CanonicalSnapshotMaps, GET_SNAPSHOT,
     GetSnapshotRequest, GetSnapshotResponse, SnapshotDescriptor, SnapshotKind,
 };
 
 pub(super) const GET_SNAPSHOT_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_SNAPSHOT,
-        &[
-            "snapshot_scope_join",
-            "snapshot_signature",
-            "snapshot_lifecycle_available",
-        ],
-        OperationCatalog::new("snapshot:read", Owner::Replay, Binding::CANONICAL_QUERY)
-            .notes(GET_SNAPSHOT_NOTES),
-    ),
+    operation: RegisteredOperation::query(&GET_SNAPSHOT),
     summary: "Read one authorized canonical Snapshot",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -70,30 +57,7 @@ pub(super) const GET_SNAPSHOT_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const ACTIVITY_STREAM_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::stream(
-            &ACTIVITY_STREAM,
-            &[
-                "server_derived_project_scope",
-                "snapshot_binding_or_last_event_id",
-                "activity_profile",
-                "replay_generation",
-                "filter_digest",
-                "reauthorize_on_connect",
-            ],
-            OperationCatalog::new(
-                "project-activity:sse",
-                Owner::Replay,
-                Binding {
-                    action_class: ActionClass::None,
-                    admission: Admission::Sse,
-                    editor: EditorRule::Optional,
-                    idempotency: Idempotency::StreamCursor,
-                    settlement: Settlement::Stream,
-                    error_profile: ErrorProfile::Stream,
-                },
-            )
-            .notes(ACTIVITY_STREAM_NOTES),
-        )
+    operation: RegisteredOperation::stream(&ACTIVITY_STREAM)
         .client(ClientOverride::Source {
             client: activity_stream_client_source,
             declaration: "export declare function activityStream(options: StoryOSQueryOptions & { projectId: string; snapshotId: string; protocolRelease: string; lastEventId?: string }): Promise<string>;\n",
@@ -308,10 +272,6 @@ pub(super) const ACTIVITY_STREAM_ROW: OperationRow = OperationRow {
       "id": "eyJwcm9maWxlIjoic3Rvcnlvcy1zY29wZWQtY3Vyc29yIn0"
     }"#),
 };
-
-const GET_SNAPSHOT_NOTES: &str = "Expired or unavailable Snapshot returns snapshot_expired and a safe resync query; the Server never mixes page boundaries.";
-
-const ACTIVITY_STREAM_NOTES: &str = "SSE id is a scoped cursor, not Event identity or a bearer capability; replay-floor misses return activity_cursor_too_old before stream start.";
 
 fn activity_stream_client_source() -> String {
     let path = ACTIVITY_STREAM

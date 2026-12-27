@@ -16,8 +16,6 @@ use crate::release1_delete_volume::{
     DeleteVolumeResponse,
 };
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_project_activity::ProjectActivityKind;
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 use crate::release1_update_volume::{
     UPDATE_VOLUME, UpdateVolumeConflictReason, UpdateVolumeEffect, UpdateVolumeInput,
     UpdateVolumeNoEffectReason, UpdateVolumeRefusalReason, UpdateVolumeRequest,
@@ -25,16 +23,7 @@ use crate::release1_update_volume::{
 };
 
 pub(super) const CREATE_VOLUME_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &CREATE_VOLUME,
-        &[
-            "server_derived_project_scope",
-            "project_active",
-            "expected_tree_revision",
-        ],
-        OperationCatalog::new("volume:create", Owner::Release, Binding::PROJECT_COMMAND)
-            .activity(&[ProjectActivityKind::VolumeCreated], &[]),
-    ),
+    operation: RegisteredOperation::command(&CREATE_VOLUME),
     summary: "Create one named Volume",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -115,17 +104,7 @@ pub(super) const CREATE_VOLUME_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const UPDATE_VOLUME_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &UPDATE_VOLUME,
-        &[
-            "server_derived_project_scope",
-            "volume_scope_join",
-            "expected_tree_revision",
-        ],
-        OperationCatalog::new("volume:update", Owner::Release, Binding::PROJECT_COMMAND)
-            .activity(&[ProjectActivityKind::VolumeUpdated], &[])
-            .action_coverage(&["rename", "reorder"]),
-    ),
+    operation: RegisteredOperation::command(&UPDATE_VOLUME),
     summary: "Rename or reorder one named Volume",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -207,17 +186,7 @@ pub(super) const UPDATE_VOLUME_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const DELETE_VOLUME_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &DELETE_VOLUME,
-        &[
-            "server_derived_project_scope",
-            "volume_scope_join",
-            "expected_tree_revision",
-            "child_chapter_policy",
-        ],
-        OperationCatalog::new("volume:delete", Owner::Release, Binding::PROJECT_COMMAND)
-            .activity(&[ProjectActivityKind::VolumeDeleted], &[]),
-    ),
+    operation: RegisteredOperation::command(&DELETE_VOLUME),
     summary: "Remove one named empty Volume",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(

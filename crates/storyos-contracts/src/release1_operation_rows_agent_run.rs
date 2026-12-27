@@ -28,11 +28,6 @@ use crate::release1_agent_run::{
     ToolCallInspect, ToolCallOutcomeInspect, UnknownCreateSuccessorDisposition,
 };
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
-use crate::release1_project_activity::ProjectActivityKind;
-use crate::release1_route_catalog::{
-    ActionClass, Admission, Binding, EditorRule, ErrorProfile, Idempotency, OperationCatalog,
-    Owner, Settlement,
-};
 use crate::release1_run_plan::{PlanStepInspect, PlanStepStatusInspect};
 use crate::release1_run_timeline::RunTimelineItemInspect;
 use crate::release1_selection_reference::{
@@ -43,32 +38,7 @@ use crate::release1_subrun::{SubrunEntryInspect, SubrunStateInspect};
 use crate::release1_tool_use::{ToolUseInspect, ToolUseStateInspect, WebSourceInspect};
 
 pub(super) const CREATE_AGENT_RUN_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &CREATE_AGENT_RUN,
-        &[
-            "server_derived_project_scope",
-            "operation_requirement",
-            "working_target_or_explicit_not_applicable",
-            "capability_and_destination_grant",
-        ],
-        OperationCatalog::new(
-            "agent-run:create",
-            Owner::Context,
-            Binding {
-                action_class: ActionClass::AgentRunStart,
-                admission: Admission::ProducerCause,
-                editor: EditorRule::Optional,
-                idempotency: Idempotency::HeaderAndOperationRecord,
-                settlement: Settlement::Accepted {
-                    query: &GET_AGENT_RUN,
-                    operation_ref: "agent_run",
-                },
-                error_profile: ErrorProfile::AsyncCommand,
-            },
-        )
-        .activity(&[ProjectActivityKind::AgentRunCreated], &[])
-        .notes(CREATE_AGENT_RUN_NOTES),
-    ),
+    operation: RegisteredOperation::command(&CREATE_AGENT_RUN),
     summary: "Admit one bounded assistance request",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -140,13 +110,8 @@ pub(super) const CREATE_AGENT_RUN_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_AGENT_RUN,
-        &["run_scope_join", "run_projection_watermark_or_snapshot"],
-        OperationCatalog::new("agent-run:read", Owner::Context, Binding::PROJECTION_QUERY)
-            .notes(GET_AGENT_RUN_NOTES),
-    )
-    .client(ClientOverride::OptionalQueryParameter("model_attempt_id")),
+    operation: RegisteredOperation::query(&GET_AGENT_RUN)
+        .client(ClientOverride::OptionalQueryParameter("model_attempt_id")),
     summary: "Inspect one durable AgentRun status",
     headers: Headers::NONE,
     schemas: SchemaSources::get(AGENT_RUN_RESPONSE).query_value(QueryValue::Uuid),
@@ -316,10 +281,6 @@ pub(super) const AGENT_RUN_FIXTURE: &str = r#"{
       "unknown_create_successor": {"kind": "absent"},
       "usage": {"kind": "unknown"}
     }"#;
-
-const CREATE_AGENT_RUN_NOTES: &str = "Stage 3 planned v2: closed conversation selection new, existing with exact conversation_id and an optional after_run_id, or version with exact conversation_id and run_id (重新生成, ADR 0138), or branch with the exact run_id of a completed author Run of another Conversation (ADR 0140); atomic new identity/settings and Run admission; accepted response and getAgentRun return conversation_id and captured memory_settings_revision; exact retries reuse all identities. See protocol section 13.9. Foreground admission serializes with settings changes.";
-
-const GET_AGENT_RUN_NOTES: &str = "Stage 3 planned v2 inspection: exact conversation/settings binding, bounded Attempt/continuation evidence, typed known/reported/opaque content and availability. Real Provider capability proof remains Stage 4/5. v3: only the read of one Model Attempt (model_attempt_id) gives the Attempt evidence (ADR 0113).";
 
 const CREATE_AGENT_RUN_REQUEST: &[Patch] = &[
     Patch(

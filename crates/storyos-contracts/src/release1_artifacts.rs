@@ -19,7 +19,7 @@ use crate::release1::{
     protocol_profile,
 };
 use crate::release1_operation_registry::{
-    ContractGraphEntry, GeneratedSchema, OpenApiMethod, OperationKind, RegisteredOperation,
+    GeneratedSchema, OpenApiMethod, OperationKind, RegisteredOperation,
 };
 use crate::release1_operation_table::registered_operations;
 use crate::release1_route_catalog::ROUTE_CATALOG_PATH;
@@ -39,7 +39,7 @@ const RELEASE_PROFILE_MODULE_PATH: &str =
 const RELEASE_PROFILE_DECLARATION_PATH: &str =
     "generated/typescript/storyos-public-release-1/release-profile.d.mts";
 const REVIEWED_CONTRACT_GRAPH_SHA256: &str =
-    "sha256:7463b0cb88564031b0c3a67490776d41f58f9ebf45dc3ba597a4cf8d4d327053";
+    "sha256:f5b27ba56729b08218d5ab3aeae5f00dc6fb1205da3a25430326631e6c25026c";
 
 type GeneratedFile = (&'static str, Vec<u8>);
 
@@ -281,11 +281,7 @@ fn contract_graph_bytes() -> Vec<u8> {
 fn contract_graph_bytes_of(operations: &[&RegisteredOperation]) -> Vec<u8> {
     let operations = operations
         .iter()
-        .map(|registered| match registered.graph {
-            ContractGraphEntry::Preconditions(preconditions) => {
-                operation_graph(registered.operation, registered.kind, preconditions)
-            }
-        })
+        .map(|registered| operation_graph(registered.operation, registered.kind))
         .collect::<Vec<_>>();
     serde_json::to_vec(&json!({
         "schema_id": "storyos.contract-graph.release-1-profile-slice.v1",
@@ -304,15 +300,11 @@ fn contract_graph_bytes_of(operations: &[&RegisteredOperation]) -> Vec<u8> {
     .expect("the contract graph contains only serializable values")
 }
 
-fn operation_graph(
-    operation: &QueryOperation,
-    kind: OperationKind,
-    preconditions: &[&str],
-) -> Value {
+fn operation_graph(operation: &QueryOperation, kind: OperationKind) -> Value {
     json!({
         "operation_id": operation.operation_id, "kind": kind.as_str(), "method": operation.method.as_str(),
         "path": operation.path, "request_schema": operation.request_schema,
-        "response_schema": operation.response_schema, "preconditions": preconditions,
+        "response_schema": operation.response_schema,
         "http_statuses": operation.responses.iter().map(|(status, _)| status).collect::<Vec<_>>(),
         "fixtures": [operation.fixture],
         "generated": ["openapi", "json_schema", "typescript_client", "golden_wire"]

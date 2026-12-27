@@ -10,35 +10,9 @@ use crate::release1_author_edit_outcome::{
     CloseAuthorEditKeyRequest, CloseAuthorEditKeyResponse, CommittedApplyAuthorEdit,
 };
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_route_catalog::{
-    ActionClass, Admission, Binding, EditorRule, ErrorProfile, Idempotency, OperationCatalog,
-    Owner, Settlement,
-};
 
 pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command_key(
-        &CLOSE_AUTHOR_EDIT_KEY,
-        &[
-            "server_derived_project_scope",
-            "strict_origin",
-            "protected_client_session_binding",
-            "idempotency_key",
-            "exact_command_digest",
-        ],
-        OperationCatalog::new(
-            "apply-author-edit-outcome:close-key",
-            Owner::Admission,
-            Binding {
-                action_class: ActionClass::None,
-                admission: Admission::CommandKey,
-                editor: EditorRule::Unbound,
-                idempotency: Idempotency::PathKey,
-                settlement: Settlement::KeyOutcome,
-                error_profile: ErrorProfile::CommandKey,
-            },
-        )
-        .notes(CLOSE_AUTHOR_EDIT_KEY_NOTES),
-    ),
+    operation: RegisteredOperation::command_key(&CLOSE_AUTHOR_EDIT_KEY),
     summary: "Close the idempotency key of one Apply Author Edit",
     headers: Headers::NONE.origin(),
     schemas: SchemaSources::new(
@@ -133,8 +107,6 @@ pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
     }"#,
     ),
 };
-
-const CLOSE_AUTHOR_EDIT_KEY_NOTES: &str = "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0163). A key with no effect is closed, so a later arrival of the command is refused and the outcome is Rejected. A command of the key that runs ends first, and a used key does not change. The response is the outcome of the key after the close: Committed has the Receipt of the command. Only Rejected proves that the command can never apply; a Problem response or no response proves nothing. Creates no Admission or Receipt of its own.";
 
 const CLOSE_AUTHOR_EDIT_KEY_RESPONSE: &[Patch] = &[Patch(
     U64,

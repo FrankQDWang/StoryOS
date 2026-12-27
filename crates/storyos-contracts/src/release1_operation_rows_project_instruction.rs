@@ -7,7 +7,6 @@ use super::{
     raw_schema,
 };
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_project_activity::ProjectActivityKind;
 use crate::release1_project_instruction::{
     GET_PROJECT_INSTRUCTION, GetProjectInstructionResponse, ProjectInstruction,
     UPDATE_PROJECT_INSTRUCTION, UpdateProjectInstructionConflictReason,
@@ -15,18 +14,9 @@ use crate::release1_project_instruction::{
     UpdateProjectInstructionNoEffectReason, UpdateProjectInstructionRequest,
     UpdateProjectInstructionResponse,
 };
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
 pub(super) const GET_PROJECT_INSTRUCTION_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_PROJECT_INSTRUCTION,
-        &["server_derived_project_scope", "project_visibility"],
-        OperationCatalog::new(
-            "project:instruction",
-            Owner::Release,
-            Binding::PROJECT_QUERY,
-        ),
-    ),
+    operation: RegisteredOperation::query(&GET_PROJECT_INSTRUCTION),
     summary: "Read the current Revision of the Project Instruction",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -57,20 +47,7 @@ pub(super) const GET_PROJECT_INSTRUCTION_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const UPDATE_PROJECT_INSTRUCTION_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &UPDATE_PROJECT_INSTRUCTION,
-        &[
-            "server_derived_project_scope",
-            "expected_instruction_revision",
-            "project_active",
-        ],
-        OperationCatalog::new(
-            "project:instruction",
-            Owner::Release,
-            Binding::PROJECT_COMMAND,
-        )
-        .activity(&[ProjectActivityKind::ProjectInstructionUpdated], &[]),
-    ),
+    operation: RegisteredOperation::command(&UPDATE_PROJECT_INSTRUCTION),
     summary: "Save the Project Instruction as one new immutable Revision",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(

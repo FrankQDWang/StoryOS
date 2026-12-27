@@ -445,17 +445,10 @@ session, direct author editing, search and replacement,
 statistics, human-readable manuscript export, portable Project Export Archive
 export, Snapshot and resync, Proposal and Draft lifecycle, Agent-run
 control, and Project Activity.
-Each entry names one stable `operation_id`, method/path, resource/action shape,
-semantic owner, wire owner, request/response schema IDs, action/admission
-class, Editor Session rule, idempotency and
-preconditions, settlement/status profile, stable error profile, Project
-Activity mapping, and positive/negative golden fixture IDs.
-The catalog's machine-readable `release1_capability_coverage` crosswalk is
-the acceptance-journey proof: it names every required Release 1 capability,
-maps it to existing operation IDs, and records action coverage where a generic
-resource update carries distinct actions such as volume/chapter rename and
-reorder. The registry tests of `storyos-contracts` reject an absent
-capability, operation, action mapping, or asynchronous settlement query.
+Each entry names one stable `operation_id`, its method and path, and its
+response schema ID. The OpenAPI document has the parameters, the request
+schema, and the status codes. This document owns the meaning: the admission,
+the preconditions, the settlement, and the stable errors.
 
 The only browser author-edit ingress is
 `POST /api/v1/projects/{project_id}/manuscript/author-edits`
@@ -469,7 +462,7 @@ plain-language Prose Change Request; it is not an alternate author-edit path.
 It is a planned operation of
 [section 7.1.2](#712-planned-operations-of-later-stages).
 
-The catalog also records the exact public exclusions. Internal
+These operations are not public. Internal
 `AppendProposalGenerationBatch` and `ValidateProposal` operations remain
 producer/Core contracts, while Tool/MCP/Skill/App execution and Provider/embedding/research dispatch remain
 Host/Worker/Adapter contracts. None receives a public `/api/v1` route in
@@ -477,8 +470,7 @@ Release 1.
 
 ### 7.1.1 Command settlement and Proposal/Draft coverage
 
-The route catalog maps the accepted Core actions without re-owning their
-meaning:
+This table maps the accepted Core actions without re-owning their meaning:
 
 | Wire operation | Semantic command owner | Public route placement | Release 1 settlement rule |
 | --- | --- | --- | --- |
@@ -494,9 +486,9 @@ meaning:
 does not list it.
 
 All exact retries return the original typed settlement and event identities.
-Every Release 1 editor command in the catalog
+Every Release 1 editor command
 excludes `Accepted` from its acknowledgement union; `Accepted` remains an
-asynchronous-operation acknowledgement for the catalogued long-running
+asynchronous-operation acknowledgement for the long-running
 Agent-run, Proposal production, human-readable manuscript export, and portable
 Project Archive export operations, and for the planned Project Archive import
 operation.
@@ -511,8 +503,8 @@ synchronous transaction, and it keeps no settlement record. Its HTTP `200`
 [response](../../crates/storyos-contracts/src/release1_delete_project.rs) says
 that the Project is deleted, or that the expected Project revision is stale and
 nothing changed. It has no Receipt, operation reference, or settlement Query.
-The `committed` acknowledgement of its catalog entry names this response, and
-not the `Committed` member of [section 7.5](#75-command-acknowledgement).
+This response is not the `Committed` member of
+[section 7.5](#75-command-acknowledgement).
 
 A retry after the delete gets `404`. A retry after a stale revision is a new
 check of the same request.
@@ -1049,16 +1041,13 @@ durable `event_id` remains inside `data`; SSE `id` is not the Event identity.
 The client reconnects with the standard `Last-Event-ID` header. StoryOS does
 not place a cursor or session token in the URL.
 
-The route catalog's `events` array is the complete Release 1 public Event
-schema catalog. Each command entry names every possible Project Activity Event
-schema for the result variants that publish Activity; receipt-only results,
-queries and streams name no produced Event. When an owning result
+The generated `project-activity.mjs` is the complete Release 1 list of the
+Event kinds and of their Event schemas. When an owning result
 does publish the generic `storyos.event.domain-receipt-settled.v1` projection,
 that Event carries the already-owned typed Receipt reference and disposition
 without redefining Core result meaning.
 Core-only records that have no public Event schema, such as
-`AuthorActionRecorded`, are listed explicitly under `non_public_events` rather
-than being silently omitted. Internal producer operations may still emit
+`AuthorActionRecorded`, are not in this list. Internal producer operations may still emit
 publicly projected generation, validation, or conflict Events only through the
 typed Project Activity profile.
 Core event semantics remain owned by [Specify the Manuscript Revision and
@@ -2112,9 +2101,8 @@ derives that release identity. A mismatch returns `upgrade_required` before a
 domain attempt, cursor advancement, or external effect.
 
 The Release 1 identity is the catalogued
-`storyos.compatibility.release-identity.v1` schema. The generated
-[route catalog](../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json) names its
-required component fields and digests but does not invent deployment values.
+`storyos.compatibility.release-identity.v1` schema. Its Rust type names the
+required component fields and digests.
 The protected Web Client, Server, Worker, contract graph, generated client,
 OpenAPI, JSON Schema catalog, and golden corpus all participate in one hard-cut
 identity; a matching semantic version alone is insufficient.
@@ -2383,12 +2371,9 @@ independent truth.
 
 The Rust operation registry generates the
 [Release 1 route catalog](../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json).
-The catalog lists only the served operations and the Events that the code can
-persist. It is limited to route placement, compatibility identity, schema
-naming, fixture identity, and Project Activity/Event mapping; its `owners`
-references point back to the semantic contracts and do not create a second
-domain owner. The catalog is an output and not an editable source: the drift
-check fails when the file differs from the registry.
+The catalog lists only the served operations: the name, the method, the path,
+and the response schema of each one. The catalog is an output and not an
+editable source: the drift check fails when the file differs from the registry.
 
 The generator emits, from the same contract graph:
 
@@ -2447,15 +2432,11 @@ does not claim original bytes.
 The eventual repository verification command must fail when:
 
 - the generated Release 1 route catalog differs from the operation registry,
-  or a registry test of `storyos-contracts` finds a duplicate operation or
-  method/path, a missing schema/error/Event/fixture reference, a broken
-  semantic-owner source path or heading anchor, an invalid Release 1
-  capability/journey mapping or missing settlement-query operation, or an
-  editor command that exposes `Accepted`;
-- a catalog operation's route, operation ID, request/response schema, error
-  profile, Project Activity mapping, golden fixture, or generated OpenAPI/
-  JSON-Schema/TypeScript coverage is not one-to-one and explicit; and
-
+  or a registry test of `storyos-contracts` finds a duplicate operation,
+  method/path, schema, or fixture;
+- a registered operation's route, operation ID, request/response schema,
+  golden fixture, or generated OpenAPI/JSON-Schema/TypeScript coverage is not
+  one-to-one and explicit;
 - regenerating OpenAPI, JSON Schema, TypeScript, examples, or golden corpus
   changes the worktree;
 - a public route, response, status, header, schema ID, discriminator, enum,

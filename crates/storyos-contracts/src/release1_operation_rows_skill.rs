@@ -8,14 +8,9 @@ use super::{
 };
 use crate::release1_list_skills::{LIST_SKILLS, ListSkillsResponse, SkillCatalogEntry};
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
 pub(super) const LIST_SKILLS_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &LIST_SKILLS,
-        &["server_derived_project_scope", "project_visibility"],
-        OperationCatalog::new("skill:list", Owner::Assistance, Binding::PROJECT_QUERY),
-    ),
+    operation: RegisteredOperation::query(&LIST_SKILLS),
     summary: "List the Skills that the deployment offers, with no file of a package",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(

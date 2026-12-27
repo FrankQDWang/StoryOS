@@ -61,9 +61,9 @@ The explicit Problem for a known pre-capture command whose complete original ack
 _Avoid_: Generic network error, fabricated success, live-state backfill
 
 **Operation Registry**:
-The one Rust list in `storyos-contracts` of the public operations that the StoryOS Server serves. Each entry holds the route, the kind, the schemas, the status codes, the fixtures, the contract-graph preconditions, and the Route Catalog metadata of its operations. Its declared order is the order of every generated contract artifact.
+The one Rust list in `storyos-contracts` of the public operations that the StoryOS Server serves. Each entry holds the route, the kind, the schemas, the status codes, and the fixture of its operation. Its declared order is the order of every generated contract artifact.
 _Avoid_: Hand-kept route list, planned operation, second copy of a route fact
 
 **Route Catalog**:
-The generated JSON description of the Release 1 public protocol: the served operations with their owners, admission, idempotency, settlement, error profile, and Project Activity mapping, and the Events that the code can persist. The generator writes it from the Operation Registry. It lists no planned operation. It lists no Event without a producer, except a historical Event that stored Activity still replays.
-_Avoid_: Reviewed catalog, hand-kept catalog, protocol plan, Event wish list
+The generated JSON list of the served operations: the name, the method, the path, and the response schema of each one. The generator writes it from the Operation Registry. It lists no planned operation.
+_Avoid_: Reviewed catalog, hand-kept catalog, protocol plan

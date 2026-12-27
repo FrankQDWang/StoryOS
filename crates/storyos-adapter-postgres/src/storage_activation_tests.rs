@@ -75,8 +75,8 @@ fn the_packaged_identity_derives_from_the_migrations_directory_and_the_route_cat
 fn a_changed_generated_route_catalog_changes_the_packaged_identity() {
     let packaged = packaged_identity();
     let changed_catalog = GENERATED_ROUTE_CATALOG.replacen(
-        "\"error_profile\": \"query_protocol\"",
-        "\"error_profile\": \"query_canonical\"",
+        "\"operation_id\": \"getProtocolProfile\"",
+        "\"operation_id\": \"getAnotherProfile\"",
         1,
     );
     assert_ne!(changed_catalog, GENERATED_ROUTE_CATALOG);

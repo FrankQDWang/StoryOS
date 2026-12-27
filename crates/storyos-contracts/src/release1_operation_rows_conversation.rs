@@ -12,17 +12,9 @@ use crate::release1_project_conversation::{
     GetProjectConversationResponse, LIST_PROJECT_CONVERSATIONS, ListProjectConversationsResponse,
     ProjectConversationCompleteness, ProjectConversationEntry, ProjectConversationRun,
 };
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
 pub(super) const LIST_PROJECT_CONVERSATIONS_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &LIST_PROJECT_CONVERSATIONS,
-        &[
-            "server_derived_project_scope",
-            "bounded_project_conversation_list",
-        ],
-        OperationCatalog::new("conversation:list", Owner::Core, Binding::CANONICAL_QUERY),
-    ),
+    operation: RegisteredOperation::query(&LIST_PROJECT_CONVERSATIONS),
     summary: "List the Project Conversations of one Project",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -60,16 +52,8 @@ pub(super) const LIST_PROJECT_CONVERSATIONS_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_PROJECT_CONVERSATION,
-        &[
-            "server_derived_project_scope",
-            "conversation_scope_join",
-            "bounded_project_conversation_runs",
-        ],
-        OperationCatalog::new("conversation:read", Owner::Core, Binding::CANONICAL_QUERY),
-    )
-    .client(ClientOverride::OptionalQueryParameter("through_run_id")),
+    operation: RegisteredOperation::query(&GET_PROJECT_CONVERSATION)
+        .client(ClientOverride::OptionalQueryParameter("through_run_id")),
     summary: "Read the Runs of one path of a Project Conversation",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
