@@ -3,7 +3,7 @@ import type { InputMark } from "./chapter-edit-history.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
 import type { InputOrigin } from "./editor-types.ts";
 import { AUTHOR_EDIT_MAX_UNITS } from "./author-edit-limit.ts";
-import type { JournalAuthorEdit } from "./local-edit-journal.ts";
+import type { JournalAuthorEdit } from "./editor-types.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 

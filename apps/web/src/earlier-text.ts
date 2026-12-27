@@ -1,11 +1,12 @@
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
 import type { JournalIntentRecord, JournalPartition, JournalPayloadChain, JournalSubmissionGroup } from "./editor-types.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-import { checkpointBlocksForChain } from "./local-edit-journal.ts";
 import { closedByRemoval, partitionMarkKey, readRecoveryDispositions, readRemovedChapters, recoveryRowKey,
   retainedRecoverySequences, unsavedText, type EarlierJournalText } from "./local-recovery-record.ts";
 import { flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
-import type { EditorBaseSnapshot } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { EditorBaseSnapshot, ManuscriptBlock } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** The Server has the text of `group`. */
 const applied = ({ settlement }: JournalSubmissionGroup): boolean => settlement?.kind === "applied_receipt_settled"
@@ -88,4 +89,55 @@ async function textsOf(database: IDBDatabase, partition: JournalPartition): Prom
   } catch {
     return [];
   }
+}
+
+function isCheckpointBlock(value: unknown): value is ManuscriptBlock {
+  if (typeof value !== "object" || value === null) return false;
+  const block = value as Record<string, unknown>;
+  return typeof block.manuscript_block_id === "string"
+    && UUID.test(block.manuscript_block_id)
+    && (block.block_kind === "paragraph" || block.block_kind === "heading")
+    && typeof block.text === "string"
+    && (block.first_line === undefined
+      || block.block_kind === "paragraph" && (block.first_line === "indented" || block.first_line === "flush"));
+}
+
+function blocksFromCheckpoint(
+  checkpoint: string,
+  fallbackBlockId: string,
+): ManuscriptBlock[] {
+  if (checkpoint.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(checkpoint);
+      if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(isCheckpointBlock)) {
+        return parsed.map((block) => ({
+          manuscript_block_id: block.manuscript_block_id,
+          block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const,
+          text: block.text,
+          ...block.first_line === undefined ? {} : { first_line: block.first_line },
+        }));
+      }
+    } catch {
+      // Display flatten is not a Block array.
+    }
+  }
+  return [{
+    manuscript_block_id: fallbackBlockId,
+    block_kind: "paragraph",
+    text: checkpoint,
+  }];
+}
+
+export function checkpointBlocksForChain(chain: JournalPayloadChain): ManuscriptBlock[] {
+  const firstPrimitive = chain.ordered_patch_refs[0]?.normalized_primitives?.[0];
+  const checkpointBlockId = firstPrimitive?.kind === "replace_block_selection"
+    || firstPrimitive?.kind === "split_block"
+    || firstPrimitive?.kind === "move_block"
+    || firstPrimitive?.kind === "retype_block"
+    || firstPrimitive?.kind === "set_first_line"
+    ? firstPrimitive.manuscript_block_id
+    : firstPrimitive?.kind === "join_blocks"
+      ? firstPrimitive.left_manuscript_block_id
+      : "journal-checkpoint";
+  return blocksFromCheckpoint(chain.checkpoint_ref.materialized_payload ?? "", checkpointBlockId);
 }

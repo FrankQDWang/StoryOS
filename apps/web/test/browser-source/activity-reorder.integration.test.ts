@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 
 import { openEditorWorkspace } from "../../src/editor-session.ts";
-import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import {
   ingestProjectActivityFrames,
   readProjectActivityIngest,
@@ -11,7 +10,6 @@ import {
   CHAPTER,
   OWNER,
   PROJECT,
-  REVISION,
   SESSION,
   closeTrackedDatabases,
   createAppliedActivityEvent,
@@ -78,12 +76,6 @@ it("converges duplicate and reordered Activity frames to one durable ingest", as
       sequence: "2",
       occurredAt: "2026-08-20T03:00:00.001Z",
     });
-    const expectedProjection = {
-      body: "Base",
-      save_state: "saved",
-      unsettled_intent_count: 0,
-      authoritative_revision_id: REVISION,
-    };
 
     const heldOnly = await ingestProjectActivityFrames(workspace, [frame("cursor-b", eventB)]);
     expect({ events: heldOnly.events, stored: await readProjectActivityIngest(workspace) }).toEqual({
@@ -108,7 +100,6 @@ it("converges duplicate and reordered Activity frames to one durable ingest", as
     ], "0");
     expect({ events: replayed.events, stored: await readProjectActivityIngest(workspace) })
       .toEqual({ events: [eventA, eventB], stored: contiguous });
-    expect(await rebuildPendingProjection(workspace)).toMatchObject(expectedProjection);
     workspace.database.close();
 
     await deleteJournal(scenario.journalName);

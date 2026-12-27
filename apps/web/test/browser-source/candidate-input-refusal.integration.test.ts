@@ -5,7 +5,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ApplyAuthorEditRequest, FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
@@ -13,7 +13,6 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import type { EditLimit } from "../../src/author-edit-limit.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
-import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { baseColour } from "./base-colour.ts";
@@ -43,7 +42,7 @@ function proposalOf(workspace: EditorReadyState, kind: "change" | "removal", blo
 }
 
 type Writing = ReturnType<typeof createEditorSessionWritingController>;
-type Tab = { host: HTMLElement; editor: HTMLElement; routes: string[]; edits: Record<string, unknown>[];
+type Tab = { host: HTMLElement; editor: HTMLElement; routes: string[]; edits: ApplyAuthorEditRequest[];
   writing: () => Writing; failures: unknown[]; workspace: EditorReadyState; limits: (EditLimit | undefined)[] };
 
 /**
@@ -58,7 +57,7 @@ async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Pr
   const proposal = { ...proposalOf(test.workspace, kind, test.workspace.openedProjection.blocks[target]!
     .manuscript_block_id), kind: proposalKind };
   const routes: string[] = [];
-  const edits: Record<string, unknown>[] = [];
+  const edits: ApplyAuthorEditRequest[] = [];
   const transport = proposalTransport(test.workspace, proposal, { proposals: [proposal], completeness: "complete" },
     async (input, init) => {
       const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
@@ -86,6 +85,9 @@ async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Pr
     }
   });
 }
+
+/** The primitives of each edit that went to the Server. */
+const sentPrimitives = ({ edits }: Tab) => edits.flatMap((edit) => edit.author_edit_units.map((unit) => unit.normalized_primitives));
 
 /** A place in the text: a paragraph of the manuscript (0: `Base`, 1: `Second`) or the candidate text, and an offset. */
 type Place = [number | "candidate", number];
@@ -317,11 +319,10 @@ it("takes a composition in the next paragraph after Esc in a refused composition
       selectionEnd: 5 });
     await applyTrustedInput({ operation: "insert_text", text: "中" });
     // The offsets of the input method of the test are not those of the page, so the test reads only the Block.
-    await expect.poll(async () => (await readJournalSnapshot(tab.workspace)).records.map((record) =>
-      [record.input_origin, record.author_edit_unit?.normalized_primitives.map((primitive) =>
-        "manuscript_block_id" in primitive && "text" in primitive
-          ? [primitive.kind, primitive.manuscript_block_id, primitive.text] : primitive.kind)]))
-      .toEqual([["composition_confirmation", [["replace_block_selection", SECOND_BLOCK, "中"]]]]);
+    await expect.poll(() => sentPrimitives(tab).map((primitives) => primitives.map((primitive) =>
+      "manuscript_block_id" in primitive && "text" in primitive
+        ? [primitive.kind, primitive.manuscript_block_id, primitive.text] : primitive.kind)))
+      .toEqual([[["replace_block_selection", SECOND_BLOCK, "中"]]]);
     expect({ cancelled, paragraphs: shown(tab).paragraphs.map((text) => text?.replace("中", "")),
       composed: paragraph(tab.editor, 1).textContent?.includes("中") }).toEqual({
       cancelled: { paragraphs: ["Base", "Second"], open: false }, paragraphs: ["Base", "Second"], composed: true });
@@ -337,9 +338,8 @@ it("takes a composition from the candidate text into the next paragraph as an ed
       await applyImeComposition({ text: "zhong", replacementStart: from, replacementEnd: to, selectionStart: 5,
         selectionEnd: 5 });
       await applyTrustedInput({ operation: "insert_text", text: "中" });
-      await expect.poll(async () => (await readJournalSnapshot(tab.workspace)).records.map((record) =>
-        [record.input_origin, record.proposal_target?.proposal_id])).toEqual([["composition_confirmation",
-        candidateFor(tab.workspace).proposal_id]]);
+      await expect.poll(() => tab.edits.map((edit) => edit.proposal_target?.proposal_id))
+        .toEqual([candidateFor(tab.workspace).proposal_id]);
       // The caret is after the composed text, in the candidate text.
       expect({ ...shown(tab), save: undefined }).toEqual({ paragraphs: ["Base", "Second"],
         candidate: `${candidate.slice(0, 2)}中`, selection: [["candidate", 3], ["candidate", 3]], save: undefined,
@@ -355,10 +355,9 @@ it("keeps a letter in the other paragraph as one edit of that paragraph with no 
     await expect.poll(() => tab.edits.length).toBe(1);
     const [edit] = tab.edits;
     expect({ routes: tab.routes, heads: edit!.expected_proposal_head_revision_ids, target: edit!.proposal_target,
-      stored: (await readJournalSnapshot(tab.workspace)).records.map((record) =>
-        record.author_edit_unit?.normalized_primitives), ...shown(tab), selection: undefined, save: undefined })
+      sent: sentPrimitives(tab), ...shown(tab), selection: undefined, save: undefined })
       .toEqual({ routes: [AUTHOR_EDIT], heads: [], target: undefined,
-        stored: [[{ kind: "replace_block_selection", manuscript_block_id: SECOND_BLOCK, from: 6, to: 6, text: "x" }]],
+        sent: [[{ kind: "replace_block_selection", manuscript_block_id: SECOND_BLOCK, from: 6, to: 6, text: "x" }]],
         paragraphs: ["Base", "Secondx"], candidate: shown(tab).candidate, selection: undefined, save: undefined,
         sentence: null });
   });
@@ -451,15 +450,14 @@ it("keeps the text and the selection at Backspace at the start and Delete at the
       await select(tab.editor, [1, 6]);
       await letter();
       await expect.poll(() => tab.edits.length).toBe(1);
-      results[name] = { before, after, records: (await readJournalSnapshot(tab.workspace)).records.map((record) =>
-        record.author_edit_unit?.normalized_primitives) };
+      results[name] = { before, after, sent: sentPrimitives(tab) };
     });
   }
   const letterInSecond = [[{ kind: "replace_block_selection", manuscript_block_id: SECOND_BLOCK, from: 6, to: 6,
     text: "x" }]];
   expect(results).toEqual(Object.fromEntries(Object.entries(results).map(([name, result]) => [name,
     { before: (result as { before: unknown }).before, after: (result as { before: unknown }).before,
-      records: letterInSecond }])));
+      sent: letterInSecond }])));
 });
 
 it("keeps a letter in the candidate text, with no reason on the card", async () => {
@@ -495,13 +493,12 @@ it("refuses ⌘⌥1, ⌘↑, and ⌘↓ that name a paragraph with an open candi
     await applyTrustedInput({ operation: "move_block_down" });
     await expect.poll(() => tab.edits.length).toBe(1);
     results["⌘↓ in the paragraph"] = { blocks: kinds(tab), sentence: shown(tab).sentence,
-      stored: (await readJournalSnapshot(tab.workspace)).records.map((record) =>
-        record.author_edit_unit?.normalized_primitives) };
+      sent: sentPrimitives(tab) };
   });
   const unchanged = { blocks: ["P:Base", "P:Second"], routes: [] };
   expect(results).toEqual({ "⌘⌥1 in the paragraph": unchanged, "⌘↑ in the paragraph": unchanged,
     "⌘↓ in the paragraph above": unchanged, "⌘↓ in the paragraph": { blocks: ["P:Second", "P:Base"], sentence: null,
-      stored: [[{ kind: "move_block", manuscript_block_id: SECOND_BLOCK, to_index: 0 }]] } });
+      sent: [[{ kind: "move_block", manuscript_block_id: SECOND_BLOCK, to_index: 0 }]] } });
 });
 
 it("refuses a letter in an empty paragraph and in a small heading with an open candidate, and Backspace at the start "

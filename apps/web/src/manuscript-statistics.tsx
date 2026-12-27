@@ -5,7 +5,7 @@ import {
   type GetStatisticsResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { useShownChapterCharacterCount } from "./chapter-character-count.ts";
-import { AUTHOR_EDIT_BATCH_IDLE_MS } from "./local-edit-journal.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "./author-edit-limit.ts";
 import { startStatisticsRead, type ProjectReads } from "./project-reads.ts";
 
 type Reading = { cancel: () => void; refresh?: () => Promise<void>; idle?: ReturnType<typeof setTimeout> };

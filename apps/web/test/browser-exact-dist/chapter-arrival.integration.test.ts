@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "vitest";
 
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { requestResult } from "../../src/indexed-db-request.ts";
-import { JOURNAL_DATABASE_VERSION } from "../../src/local-edit-journal.ts";
+import { JOURNAL_DATABASE_VERSION } from "../../src/journal-version.ts";
 import {
   applyTrustedInput, assertPageProjectReceipts, recordFrameRequests, updateAuthorEditSubmissionHold, updateClientSessionCookie, updateClipboardPermission,
 } from "../support/browser-command-client.ts";

@@ -4,9 +4,9 @@ import { userEvent } from "vitest/browser";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 
+import type { ApplyAuthorEditRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { projectBlockProposals, type BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
-import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { manuscriptJson } from "../../src/manuscript-doc.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import {
@@ -267,24 +267,20 @@ it("marks each candidate, also one that the author cannot edit, one that is not 
     .toEqual(["她的声音很【低】。", "她的声音很轻【，很慢】。"]);
 });
 
-it("writes the same Local Edit Journal record for an edit of a candidate with marks", async () => {
+it("sends the same request for an edit of a candidate with marks", async () => {
   const test = await openJournalAppendTestWorkspace();
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const block = test.workspace.openedProjection.blocks[0]!.manuscript_block_id;
   const failures: unknown[] = [];
-  // The test sends no request: it examines only the Journal record.
-  const requests: string[] = [];
-  const fetchImpl: typeof fetch = async (input, init) => {
-    requests.push(`${init?.method ?? "GET"} ${input instanceof Request ? input.url : String(input)}`);
-    throw new Error("unexpected request");
+  const requests: ApplyAuthorEditRequest[] = [];
+  const fetchImpl: typeof fetch = (_input, init) => {
+    requests.push(JSON.parse(String(init?.body)));
+    return new Promise(() => {});
   };
-  // The idle timer of the submission never runs, so the edit stays in the Journal.
-  const held: (() => void)[] = [];
   const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
-    fetchImpl, onFailure: (error) => { failures.push(error); },
-    setTimeoutImpl: (callback) => { held.push(callback); return held.length; }, clearTimeoutImpl: () => {} });
+    fetchImpl, onFailure: (error) => { failures.push(error); } });
   await withActEnvironment(async () => {
     try {
       await act(async () => { root.render(createElement(ManuscriptEditor, { blocks: test.workspace.openedProjection.blocks,
@@ -297,16 +293,15 @@ it("writes the same Local Edit Journal record for an edit of a candidate with ma
       window.getSelection()!.setBaseAndExtent(end, 5, end, 5);
       document.dispatchEvent(new Event("selectionchange"));
       await applyTrustedInput({ operation: "insert_text", text: " soon" });
-      await expect.poll(async () => (await readJournalSnapshot(test.workspace)).records.length).toBe(1);
-      const [record] = (await readJournalSnapshot(test.workspace)).records;
+      await expect.poll(() => requests.length).toBe(1);
+      const [request] = requests;
       // The normalized primitive puts the inserted text after the equal space.
-      expect({ text: text.textContent, origin: record!.input_origin,
-        unit: record!.author_edit_unit?.normalized_primitives, target: record!.proposal_target, failures }).toEqual({
-        text: "Base, and soon the rain stopped.", origin: "typing",
-        unit: [{ kind: "replace_selection", from: 10, to: 10, text: "soon " }],
+      expect({ text: text.textContent, units: request!.author_edit_units.map((unit) => unit.normalized_primitives),
+        target: request!.proposal_target, failures }).toEqual({
+        text: "Base, and soon the rain stopped.",
+        units: [[{ kind: "replace_selection", from: 10, to: 10, text: "soon " }]],
         target: { proposal_id: PROPOSAL, operation_id: PROPOSAL, revision_id: PROPOSAL, manuscript_block_id: block },
         failures: [] });
-      expect(requests).toEqual([]);
     } finally {
       await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     }

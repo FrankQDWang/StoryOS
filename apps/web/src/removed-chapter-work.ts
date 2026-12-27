@@ -1,10 +1,9 @@
 import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorWorkspace, JournalIntentRecord, JournalSubmissionGroup, ValidatedJournalSnapshot, ShownText }
   from "./editor-types.ts";
-import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 import { flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
 import { chaptersWithOpenWork, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
-import { closedByRemoval, recoveryRequest as result, removedChapterKey, retainedRecoverySequences,
+import { closedByRemoval, MAX_WORKING_JOURNAL_ITEMS, recoveryRequest as result, removedChapterKey, retainedRecoverySequences,
   type RemovedChapterText }
   from "./local-recovery-record.ts";
 

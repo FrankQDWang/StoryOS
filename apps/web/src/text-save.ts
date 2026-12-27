@@ -3,16 +3,39 @@ import { applyAuthorEdit, closeAuthorEditKey, digestApplyAuthorEdit, getEditorSe
 import type { ApplyAuthorEditRequest, ApplyAuthorEditResponse, AuthorEditConflictReason, AuthorEditUnit,
   GetEditorSessionResponse, ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { authorEditFits, authorEditUnitOf, candidateEditLimit, candidateUnit, catchUpLimit } from "./author-edit-limit.ts";
-import { APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS } from "./author-edit-outcome-reconciliation.ts";
-import { sessionWithState } from "./author-edit-submission.ts";
 import { canonicalValue } from "./canonical-value.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
-import { EDITOR_CONTRACT_REVISION } from "./local-edit-journal.ts";
 import { contiguousUtf16Replace, flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
 import { isNoAnswer } from "./no-answer.ts";
 import { commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
 import { unitsBetween } from "./text-difference.ts";
 import type { UnsavedText } from "./text-record.ts";
+
+export const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
+/** The Apply Author Edit response forms that the Web reads. Only v3 can have the Editor Session state (ADR 0106). */
+export const APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS: readonly string[] = [
+  "storyos.command.apply-author-edit.response.v2",
+  "storyos.command.apply-author-edit.response.v3",
+];
+
+/** The Editor Session read of `session` after a command that gave `state`, in the form of a read. */
+export function sessionWithState(
+  session: GetEditorSessionResponse,
+  state: NonNullable<ApplyAuthorEditResponse["editor_session_state"]>,
+): GetEditorSessionResponse {
+  const { author_undo_frontier_sequence: _earlierFrontier,
+    author_undo_frontier_chapter_id: _earlierChapter, ...rest } = session;
+  return {
+    ...rest,
+    schema_id: "storyos.query.editor-session.response.v2",
+    editor_session: state.editor_session,
+    base_snapshot: state.base_snapshot,
+    ...(state.author_undo_frontier_sequence
+      ? { author_undo_frontier_sequence: state.author_undo_frontier_sequence } : {}),
+    ...(state.author_undo_frontier_chapter_id
+      ? { author_undo_frontier_chapter_id: state.author_undo_frontier_chapter_id } : {}),
+  };
+}
 
 /**
  * The units of the request of `text`, or `undefined` when its change has no form, or is above a limit of one Author Edit or
