@@ -10,6 +10,8 @@ use storyos_core::{
     project_export_table_path, require_delivered_families,
 };
 
+use crate::validation_history::{HistoryExtent, history_is_damaged};
+
 /// A failure of one archive build step: a refusal of the archive build or a store fault.
 #[derive(Debug)]
 pub(crate) enum ArchiveBuildError {
@@ -44,10 +46,9 @@ pub(super) async fn collect_exportable_families(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
 ) -> Result<Vec<PinnedArchiveFamily>, ArchiveBuildError> {
-    if !crate::validation_history::unavailable_revisions(client, scope, /*proposal_id*/ None)
+    if history_is_damaged(client, scope, HistoryExtent::Project)
         .await
         .map_err(|error| archive_table_error("validation_receipts", error))?
-        .is_empty()
     {
         return Err(archive_build_error(
             ProjectArchiveBuildRefusal::InvalidProvenance,

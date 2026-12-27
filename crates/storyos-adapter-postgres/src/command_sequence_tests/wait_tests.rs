@@ -177,6 +177,12 @@ async fn an_acceptance_with_a_skipped_write_gives_its_fault_and_writes_no_row() 
         (
             &applied,
             "INSERT",
+            "manuscript_revision_members",
+            "the members of the Revision have no rows",
+        ),
+        (
+            &applied,
+            "INSERT",
             "authoritative_revision_envelopes",
             "the envelope of the Revision has no row",
         ),

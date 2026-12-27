@@ -64,6 +64,8 @@ pub(crate) struct AcceptedRevision {
     chapter: facts::AcceptedChapter,
     resolution: AcceptanceTargetResolution,
     capture_due_at: SystemTime,
+    /// The count of the Block members of the Chapter Head.
+    member_count: usize,
 }
 
 impl ProjectCommand for AcceptProposal {
@@ -107,13 +109,11 @@ impl ProjectCommand for AcceptProposal {
     ) -> Result<Classification<Self>, Self::Error> {
         let input = &self.input;
         let loaded = reads.proposal.ok_or(ProjectCommandError::MissingProject)?;
-        if reads.session_is_bound != Some(true) {
-            return Err(RefusableCommandError::RefusedBeforeAdmission(
-                match reads.session_is_bound {
-                    Some(_) => AcceptanceRefusalReason::SessionChanged,
-                    None => AcceptanceRefusalReason::InvalidChallenge,
-                },
-            ));
+        let refused = |reason| Err(RefusableCommandError::RefusedBeforeAdmission(reason));
+        match reads.session_is_bound {
+            Some(true) => {}
+            Some(false) => return refused(AcceptanceRefusalReason::SessionChanged),
+            None => return refused(AcceptanceRefusalReason::InvalidChallenge),
         }
         let selection = classify_proposal_selection(
             &input.selected_operation_ids,
@@ -186,6 +186,7 @@ impl ProjectCommand for AcceptProposal {
                     chapter_id: loaded.chapter_id.clone(),
                     resolution,
                     capture_due_at: loaded.capture_due_at,
+                    member_count: loaded.member_count,
                 },
             )),
             TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
@@ -237,7 +238,10 @@ impl ProjectCommand for AcceptProposal {
                 .ok_or(ProjectCommandError::BindingConflict)?,
             members: match plan.chapter.split_blocks {
                 Some(blocks) => RevisionMembers::Blocks(blocks),
-                None => RevisionMembers::CopyFrom(input.expected_authoritative_revision_id.clone()),
+                None => RevisionMembers::CopyFrom {
+                    revision_id: input.expected_authoritative_revision_id.clone(),
+                    count: Some(plan.member_count),
+                },
             },
             disposition: ActionDisposition::Forward,
             editor_session_id: input.editor_session_id.as_ref().to_owned(),
@@ -301,10 +305,14 @@ impl ZeroAuthority<Self> for AcceptProposal {
         envelope: &ProjectCommandEnvelope,
         outcome: &ZeroOutcome<'_, Self>,
     ) -> Result<Vec<String>, ProjectCommandError> {
-        // Since ADR 0064 no Acceptance gives a conflict. Only earlier Receipts record one.
-        if let ZeroOutcome::Conflicted(_) = outcome {
-            return Err(unavailable("only an invalid Acceptance writes a condition"));
-        }
+        let invalid = match outcome {
+            ZeroOutcome::NoEffect(_) => true,
+            ZeroOutcome::Refused(_) => false,
+            // Since ADR 0064 no Acceptance gives a conflict. Only earlier Receipts record one.
+            ZeroOutcome::Conflicted(_) => {
+                return Err(unavailable("only an invalid Acceptance writes a condition"));
+            }
+        };
         let (receipt, condition) = tokio::join!(
             biased;
             insert_acceptance_receipt(
@@ -315,11 +323,9 @@ impl ZeroAuthority<Self> for AcceptProposal {
                 /*resolution*/ None,
             ),
             async {
-                match outcome {
-                    ZeroOutcome::NoEffect(_) => {
-                        insert_invalid_condition(client, envelope, &self.input).await
-                    }
-                    ZeroOutcome::Conflicted(_) | ZeroOutcome::Refused(_) => Ok(()),
+                match invalid {
+                    true => insert_invalid_condition(client, envelope, &self.input).await,
+                    false => Ok(()),
                 }
             },
         );

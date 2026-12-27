@@ -166,7 +166,10 @@ pub(crate) async fn compensate_revision(
             chapter_id: frontier.chapter_id.clone(),
             prior_revision_id: frontier.current_head_revision_id.clone(),
             payload: frontier.prior_payload.clone(),
-            members: RevisionMembers::CopyFrom(frontier.prior_revision_id.clone()),
+            members: RevisionMembers::CopyFrom {
+                revision_id: frontier.prior_revision_id.clone(),
+                count: None,
+            },
             disposition: ActionDisposition::Compensation { source_sequence },
             editor_session_id: editor.editor_session_id.as_ref().to_owned(),
             session_base: RevisionBase::Required,

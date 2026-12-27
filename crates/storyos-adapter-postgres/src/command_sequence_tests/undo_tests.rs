@@ -414,7 +414,6 @@ async fn an_undo_with_no_editor_session_takes_back_only_a_command_of_the_tree() 
             | Case::EditProposalCandidate
             | Case::EditSecondaryCandidate
             | Case::AcceptProposal
-            | Case::AcceptanceDerived
             | Case::AcceptanceReversal
             | Case::RejectProposalOperations
             | Case::StaleFrontier

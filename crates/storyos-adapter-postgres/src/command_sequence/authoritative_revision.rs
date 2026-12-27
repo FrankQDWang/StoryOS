@@ -59,7 +59,11 @@ pub(crate) enum RevisionBase {
 /// The Manuscript Blocks of the new Revision, in order.
 pub(crate) enum RevisionMembers {
     /// The members of this earlier Revision of the Chapter.
-    CopyFrom(String),
+    CopyFrom {
+        revision_id: String,
+        /// The count of the members, when the command read them.
+        count: Option<usize>,
+    },
     /// These Blocks of a versioned edit.
     Blocks(Vec<ManuscriptBlock>),
 }

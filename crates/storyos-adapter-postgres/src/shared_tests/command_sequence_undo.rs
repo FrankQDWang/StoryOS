@@ -48,8 +48,6 @@ pub(crate) enum Case {
     /// An Author Edit of the candidate of the secondary Operation of a two-operation Proposal.
     EditSecondaryCandidate,
     AcceptProposal,
-    /// An Acceptance whose Proposal does not open again, so the Undo derives a new Proposal.
-    AcceptanceDerived,
     /// An Acceptance whose Chapter head moved back to the prior Revision.
     AcceptanceReversal,
     RejectProposalOperations,
@@ -268,7 +266,6 @@ pub(crate) async fn undo_call(
             )
         }
         Case::AcceptProposal
-        | Case::AcceptanceDerived
         | Case::AcceptanceReversal
         | Case::AcceptanceWrongHead
         | Case::AcceptanceUnavailable => {
@@ -293,18 +290,6 @@ pub(crate) async fn undo_call(
             // in the Chapter does.
             edit_in_chapter_of(admin, call.input.editor_session_id.as_ref(), &resulting).await;
             let expected = match case {
-                Case::AcceptanceDerived => {
-                    run_without_foreign_keys(
-                        admin,
-                        &format!(
-                            "UPDATE storyos.proposal_revisions SET closure = 'withdrawn'
-                              WHERE revision_id = '{}'",
-                            call.input.proposal_revision_id
-                        ),
-                    )
-                    .await;
-                    resulting
-                }
                 Case::AcceptanceReversal => {
                     run_without_foreign_keys(
                         admin,

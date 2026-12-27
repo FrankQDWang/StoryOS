@@ -14,7 +14,7 @@ use crate::shared_tests::command_sequence_replay::move_to_earlier_base;
 use crate::shared_tests::command_sequence_secondary_operation::proposal_head_revision;
 use crate::shared_tests::command_sequence_support::{issued, run_without_foreign_keys, stores};
 use crate::shared_tests::failing_write::with_failing_write;
-use crate::validation_history::unavailable_revisions;
+use crate::validation_history::{HistoryExtent, history_is_damaged};
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -273,7 +273,7 @@ async fn a_stale_acceptance_is_a_conflict_also_when_a_later_write_fails() {
 }
 
 /// Damaged evidence of an earlier Revision of the Proposal does not stop an Acceptance of the present
-/// one, and the database gives no row of the earlier one.
+/// one.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_validation_history_of_an_acceptance_is_that_of_its_proposal_revision() {
@@ -289,20 +289,18 @@ async fn the_validation_history_of_an_acceptance_is_that_of_its_proposal_revisio
     );
     run_without_foreign_keys(&admin, &damage).await;
     let id = proposal.proposal_id.clone();
-    let damaged = async |proposal_id| {
-        let damaged = unavailable_revisions(&admin, &scope, proposal_id).await;
-        damaged.unwrap()
+    let damaged = async || {
+        let present = HistoryExtent::PresentRevision(&id);
+        let present = history_is_damaged(&admin, &scope, present).await;
+        let project = history_is_damaged(&admin, &scope, HistoryExtent::Project).await;
+        [present.unwrap(), project.unwrap()]
     };
-    let before = [damaged(Some(&id)).await, damaged(None).await];
+    let before = damaged().await;
     let read = store.read_proposal(&scope, &id).await;
     undo_source(&store, &admin, &mut proposal, 0x23aa).await;
-    let after = [damaged(Some(&id)).await, damaged(None).await];
+    let after = damaged().await;
     accept(&store, &admin, &mut proposal, &[0], 0x23ab).await;
 
-    let earlier = || vec![earlier.clone()];
     assert!(read.is_err());
-    assert_eq!(
-        (before, after),
-        ([earlier(), earlier()], [Vec::new(), earlier()])
-    );
+    assert_eq!((before, after), ([true, true], [false, true]));
 }

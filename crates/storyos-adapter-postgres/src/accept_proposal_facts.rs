@@ -14,6 +14,7 @@ use storyos_core::{
 use crate::command_sequence::unavailable;
 use crate::manuscript_block::blocks_from_stored_payload;
 use crate::statement_cache::Client;
+use crate::validation_history::{HistoryExtent, history_is_damaged};
 
 pub(crate) struct AcceptanceReads {
     /// `None` when the Project has no such Proposal.
@@ -43,6 +44,8 @@ pub(super) struct LoadedProposal {
     pub(super) base_is_head: bool,
     /// The Validation Receipt base is the Revision base.
     pub(super) receipt_base_matches_revision: bool,
+    /// The count of the Block members of the Chapter Head.
+    pub(super) member_count: usize,
     chapter_blocks: Vec<ManuscriptBlock>,
     manuscript_block_id: String,
     /// The due time of the capture of the Chapter.
@@ -163,7 +166,7 @@ pub(super) async fn read_acceptance(
     input: &AcceptProposalInput,
 ) -> Result<AcceptanceReads, ProjectCommandError> {
     let scope = &envelope.project_scope;
-    let (row, operations, unavailable_revisions, session_is_bound) = tokio::join!(
+    let (row, operations, history_is_damaged, session_is_bound) = tokio::join!(
         biased;
         load_proposal(client, scope, input),
         load_operations(
@@ -172,11 +175,11 @@ pub(super) async fn read_acceptance(
             scope.project_id.as_ref(),
             &input.proposal_id,
         ),
-        crate::validation_history::unavailable_revisions(client, scope, Some(&input.proposal_id)),
+        history_is_damaged(client, scope, HistoryExtent::PresentRevision(&input.proposal_id)),
         session_is_bound(client, envelope, input),
     );
     let (row, operations) = (row?, operations?);
-    if !unavailable_revisions.map_err(unavailable)?.is_empty() {
+    if history_is_damaged.map_err(unavailable)? {
         return Err(unavailable(
             "the validation history of the Proposal Revision is unavailable",
         ));
@@ -227,7 +230,7 @@ async fn load_proposal(
                     revision.candidate_text, proposal.chapter_id::text,
                     receipt.validation_receipt_id::text, receipt.result,
                     receipt.proposal_revision_id::text, receipt.candidate_text,
-                    chapter_head.current_revision_id::text, revision.validation,
+                    revision.validation,
                     COALESCE(receipt.base_authoritative_revision_id = chapter_head.current_revision_id
                       AND revision.base_authoritative_revision_id = chapter_head.current_revision_id, false),
                     convert_from(payload.canonical_bytes, 'UTF8'),
@@ -298,7 +301,8 @@ async fn load_proposal(
 }
 
 fn loaded_proposal(row: &tokio_postgres::Row, operations: Vec<LoadedOperation>) -> LoadedProposal {
-    let chapter_body: Option<String> = row.get(/*idx*/ 12);
+    let chapter_body: Option<String> = row.get(/*idx*/ 11);
+    let member_ids: Vec<String> = row.get(/*idx*/ 18);
     LoadedProposal {
         current_revision_id: row.get(/*idx*/ 0),
         generation: row.get(/*idx*/ 1),
@@ -306,24 +310,22 @@ fn loaded_proposal(row: &tokio_postgres::Row, operations: Vec<LoadedOperation>) 
         candidate_text: row.get(/*idx*/ 3),
         chapter_id: row.get(/*idx*/ 4),
         operations,
-        bundle_policy: row.get(/*idx*/ 14),
+        bundle_policy: row.get(/*idx*/ 13),
         receipt_id: row.get(/*idx*/ 5),
         receipt_result: row.get(/*idx*/ 6),
         receipt_revision_id: row.get(/*idx*/ 7),
-        receipt_block_id: row.get(/*idx*/ 15),
+        receipt_block_id: row.get(/*idx*/ 14),
         receipt_candidate_text: row.get(/*idx*/ 8),
-        validation: row.get(/*idx*/ 10),
+        validation: row.get(/*idx*/ 9),
         condition: row
-            .get::<_, Option<String>>(/*idx*/ 17)
-            .map(|validation| (validation, row.get(/*idx*/ 18))),
-        base_is_head: row.get(/*idx*/ 11),
-        receipt_base_matches_revision: row.get(/*idx*/ 16),
-        chapter_blocks: blocks_from_stored_payload(
-            &chapter_body.unwrap_or_default(),
-            &row.get::<_, Vec<String>>(/*idx*/ 19),
-        ),
-        manuscript_block_id: row.get::<_, Option<String>>(/*idx*/ 13).unwrap_or_default(),
-        capture_due_at: storyos_core::chapter_capture_due(row.get(/*idx*/ 20), row.get(/*idx*/ 21)),
+            .get::<_, Option<String>>(/*idx*/ 16)
+            .map(|validation| (validation, row.get(/*idx*/ 17))),
+        base_is_head: row.get(/*idx*/ 10),
+        receipt_base_matches_revision: row.get(/*idx*/ 15),
+        member_count: member_ids.len(),
+        chapter_blocks: blocks_from_stored_payload(&chapter_body.unwrap_or_default(), &member_ids),
+        manuscript_block_id: row.get::<_, Option<String>>(/*idx*/ 12).unwrap_or_default(),
+        capture_due_at: storyos_core::chapter_capture_due(row.get(/*idx*/ 19), row.get(/*idx*/ 20)),
     }
 }
 
