@@ -2,8 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::optional_field::present;
 use crate::release1::{ControlledProject, HttpMethod, QueryOperation};
-use crate::release1_agent_run_form::present;
 use crate::release1_author_edit::DomainReceipt;
 
 pub const CREATE_VOLUME_REQUEST_SCHEMA_ID: &str = "storyos.command.create-volume.request.v1";
@@ -38,12 +38,13 @@ pub(super) const CREATE_VOLUME: QueryOperation = QueryOperation {
 pub const CREATE_VOLUME_PATH: &str = CREATE_VOLUME.path;
 pub const CREATE_VOLUME_METHOD: &str = CREATE_VOLUME.method.as_str();
 
+/// `volume_id` is the ID of the new Volume, a UUIDv7. The Server makes it when the request does not
+/// give it.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct CreateVolumeInput {
     pub title: String,
     pub expected_tree_revision: String,
-    // The ID of the new Volume, a UUIDv7. The Server makes it when the request does not give it.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

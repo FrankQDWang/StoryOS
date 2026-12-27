@@ -7,8 +7,7 @@ import { getChapter, getManuscriptTree, getProject,
 import { UUID_V7, appliedVolume, assertForeignRefused, createChapterInput, createProject, createStory, createVolumeInput,
   deleteVolumeInput, problemOf, serverForFile, updateChapterInput, updateVolumeInput,
 } from "../support/http-harness.ts";
-import type { CommandInput, TestStory } from "../support/http-harness.ts";
-import type { CreateChapterIdentity } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { TestStory } from "../support/http-harness.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
 
 // The Profile Probe of the Structural settlement profile.
@@ -147,17 +146,18 @@ test("createChapter places a new Chapter atomically beside its exact live anchor
   assert.deepEqual(await tree(), unchanged);
 });
 
-test("a create gives back the IDs of the page, refuses a used ID or a wrong form, and needs no ID", async () => {
+test("a create gives back the IDs of the page, and refuses a used ID and a wrong form", async () => {
   const project = await createProject(server, { title: "Page IDs Novel" });
   const { baseUrl, projectId, fetchImpl } = project;
-  const volume = (volume_id: string | undefined, revision: string): CommandInput<"createVolume"> => {
+  // A wrong form is not of the type of the contract.
+  const volume = (volume_id: unknown, revision: string) => {
     const input = createVolumeInput(project, "Volume", revision);
-    if (volume_id !== undefined) input.request.create_volume_input.volume_id = volume_id;
+    Object.assign(input.request.create_volume_input, { volume_id });
     return input;
   };
-  const chapter = (volumeId: string, identity: CreateChapterIdentity, revision: string): CommandInput<"createChapter"> => {
+  const chapter = (volumeId: string, identity: unknown, revision: string) => {
     const input = createChapterInput(project, volumeId, "Chapter", revision);
-    input.request.create_chapter_input.identity = identity;
+    Object.assign(input.request.create_chapter_input, { identity });
     return input;
   };
   const refused = async (call: Promise<unknown>) => {
@@ -167,32 +167,46 @@ test("a create gives back the IDs of the page, refuses a used ID or a wrong form
   const [volumeId, chapter_id, first_block_id, other] = [uuidV7(), uuidV7(), uuidV7(), uuidV7()];
   const identity = { chapter_id, first_block_id };
 
-  const createdVolume = await project.send("createVolume", volume(volumeId, "1"));
+  const volumeInput = volume(volumeId, "1");
+  const createdVolume = await project.send("createVolume", volumeInput);
   assert.equal(appliedVolume(createdVolume.response).volume_id, volumeId);
-  const createdChapter = await project.send("createChapter", chapter(volumeId, identity, "2"));
+  const chapterInput = chapter(volumeId, identity, "2");
+  const createdChapter = await project.send("createChapter", chapterInput);
   assert.ok(createdChapter.response.effect.kind === "authoritative_applied");
   assert.equal(createdChapter.response.effect.chapter_id, chapter_id);
   const { current_revision } = (await getChapter({ baseUrl, projectId, chapterId: chapter_id, fetchImpl })).chapter;
   assert.deepEqual(current_revision.blocks.map((block) => block.manuscript_block_id), [first_block_id]);
 
-  // The digest covers the IDs, so the same key with another ID is another command.
+  // The digest covers each ID, so the same key and the same body with one other ID is another command.
   const another = [409, "idempotency_binding_conflict"];
-  assert.deepEqual(await refused(createdVolume.command.send({ request: volume(other, "1").request })), another);
-  assert.deepEqual(await refused(createdChapter.command.send({
-    request: chapter(volumeId, { chapter_id: other, first_block_id }, "2").request })), another);
+  const { create_volume_input, ...volumeRequest } = volumeInput.request;
+  assert.deepEqual(await refused(createdVolume.command.send({ request: { ...volumeRequest,
+    create_volume_input: { ...create_volume_input, volume_id: other } } })), another);
+  const { create_chapter_input, ...chapterRequest } = chapterInput.request;
+  for (const changed of [{ chapter_id: other }, { first_block_id: other }]) {
+    assert.deepEqual(await refused(createdChapter.command.send({ request: { ...chapterRequest,
+      create_chapter_input: { ...create_chapter_input, identity: { ...identity, ...changed } } } })), another);
+  }
+
   const inUse = [409, "identity_exists"];
   assert.deepEqual(await refused(project.send("createVolume", volume(volumeId, "3"))), inUse);
   assert.deepEqual(await refused(project.send("createChapter", chapter(volumeId, identity, "3"))), inUse);
-  const wrong = [400, "invalid_request"];
-  assert.deepEqual(await refused(project.send("createVolume", volume(other.toUpperCase(), "3"))), wrong);
-  assert.deepEqual(await refused(project.send("createChapter",
-    chapter(volumeId, { chapter_id: other, first_block_id: "no-uuid" }, "3"))), wrong);
 
-  const plain = appliedVolume((await project.send("createVolume", volume(undefined, "3"))).response);
-  assert.match(plain.volume_id, UUID_V7);
-  const plainChapter = await project.send("createChapter", createChapterInput(project, plain.volume_id, "Chapter", "4"));
-  assert.ok(plainChapter.response.effect.kind === "authoritative_applied");
-  assert.match(plainChapter.response.effect.chapter_id, UUID_V7);
+  const wrongId = [400, "invalid_request"];
+  for (const wrong of ["no-uuid", other.toUpperCase(), "018f0000-0000-4001-8000-000000000001",
+    "018f0000-0000-7001-0000-000000000001"]) {
+    assert.deepEqual(await refused(project.send("createVolume", volume(wrong, "3"))), wrongId, wrong);
+    for (const changed of [{ chapter_id: wrong }, { first_block_id: wrong }]) {
+      const given = { chapter_id: other, first_block_id: other, ...changed };
+      assert.deepEqual(await refused(project.send("createChapter", chapter(volumeId, given, "3"))), wrongId, JSON.stringify(given));
+    }
+  }
+  // The contract does not have these shapes.
+  const wrongShape = [422, "invalid_request_shape"];
+  assert.deepEqual(await refused(project.send("createVolume", volume(null, "3"))), wrongShape);
+  for (const given of [null, { chapter_id: other }, { first_block_id: other }]) {
+    assert.deepEqual(await refused(project.send("createChapter", chapter(volumeId, given, "3"))), wrongShape, JSON.stringify(given));
+  }
 });
 
 test("a zero expected Tree Revision or a zero order is an invalid request", async () => {

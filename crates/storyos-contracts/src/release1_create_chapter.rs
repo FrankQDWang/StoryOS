@@ -2,8 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::optional_field::present;
 use crate::release1::{ControlledProject, HttpMethod, QueryOperation};
-use crate::release1_agent_run_form::present;
 use crate::release1_author_edit::DomainReceipt;
 
 pub const CREATE_CHAPTER_REQUEST_SCHEMA_ID: &str = "storyos.command.create-chapter.request.v1";
@@ -50,7 +50,6 @@ pub struct CreateChapterInput {
     )]
     #[ts(optional)]
     pub placement: Option<CreateChapterPlacement>,
-    // The Server makes the two IDs when the request does not give them.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -70,7 +69,8 @@ pub enum CreateChapterPlacement {
     After { chapter_id: String },
 }
 
-/// The ID of a new Chapter and the ID of its first paragraph, each a UUIDv7.
+/// The ID of a new Chapter and the ID of its first paragraph, each a UUIDv7. The Server makes the
+/// two when the request does not give them.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct CreateChapterIdentity {

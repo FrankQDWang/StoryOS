@@ -2,6 +2,7 @@
 
 mod command_kind;
 mod digest;
+mod optional_field;
 mod release1;
 mod release1_accept_proposal;
 mod release1_agent_run;

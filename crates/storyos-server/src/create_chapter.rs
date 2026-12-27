@@ -3,9 +3,10 @@ use storyos_core::TransitionOutcome;
 
 use super::command_admission::{
     BodyValidation, ProjectCommandRoute, SettledReceipt, TargetValidation, admit,
-    controlled_project, new_identity, positive, structure_title,
+    controlled_project, positive, structure_title,
 };
 use super::contract_reason::contract_reason;
+use super::page_identity::{create_problem, page_identity};
 use super::*;
 
 const CREATE_CHAPTER: ProjectCommandRoute = ProjectCommandRoute {
@@ -19,44 +20,6 @@ const CREATE_CHAPTER: ProjectCommandRoute = ProjectCommandRoute {
     target_validation: TargetValidation::BeforeContentType,
 };
 
-fn chapter_input(
-    volume_id: &str,
-    body: &contracts::CreateChapterRequest,
-) -> Result<CreateChapterInput, ApiError> {
-    let input = &body.create_chapter_input;
-    let expected_tree_revision = positive(&input.expected_tree_revision)?;
-    let title = structure_title(&input.title)?;
-    let placement = match &input.placement {
-        None => storyos_core::CreateChapterPlacement::Append,
-        Some(contracts::CreateChapterPlacement::Before { chapter_id }) => {
-            valid_uuid(chapter_id)?;
-            storyos_core::CreateChapterPlacement::Before {
-                chapter_id: chapter_id.clone(),
-            }
-        }
-        Some(contracts::CreateChapterPlacement::After { chapter_id }) => {
-            valid_uuid(chapter_id)?;
-            storyos_core::CreateChapterPlacement::After {
-                chapter_id: chapter_id.clone(),
-            }
-        }
-    };
-    let identity = match &input.identity {
-        None => None,
-        Some(new) => Some(NewChapterIdentity {
-            chapter_id: new_identity(&new.chapter_id)?,
-            first_block_id: new_identity(&new.first_block_id)?,
-        }),
-    };
-    Ok(CreateChapterInput {
-        identity,
-        volume_id: volume_id.to_owned(),
-        title,
-        placement,
-        expected_tree_revision,
-    })
-}
-
 pub(super) async fn create_chapter(
     State(state): State<Arc<ServerState>>,
     Path((project_id, volume_id)): Path<(String, String)>,
@@ -68,14 +31,47 @@ pub(super) async fn create_chapter(
         &[&volume_id],
         request,
         &CREATE_CHAPTER,
-        |body| chapter_input(&volume_id, body),
+        |body: &contracts::CreateChapterRequest| {
+            let input = &body.create_chapter_input;
+            let expected_tree_revision = positive(&input.expected_tree_revision)?;
+            let title = structure_title(&input.title)?;
+            let placement = match &input.placement {
+                None => storyos_core::CreateChapterPlacement::Append,
+                Some(contracts::CreateChapterPlacement::Before { chapter_id }) => {
+                    valid_uuid(chapter_id)?;
+                    storyos_core::CreateChapterPlacement::Before {
+                        chapter_id: chapter_id.clone(),
+                    }
+                }
+                Some(contracts::CreateChapterPlacement::After { chapter_id }) => {
+                    valid_uuid(chapter_id)?;
+                    storyos_core::CreateChapterPlacement::After {
+                        chapter_id: chapter_id.clone(),
+                    }
+                }
+            };
+            let identity = match &input.identity {
+                None => None,
+                Some(new) => Some(NewChapterIdentity {
+                    chapter_id: page_identity(&new.chapter_id)?,
+                    first_block_id: page_identity(&new.first_block_id)?,
+                }),
+            };
+            Ok(CreateChapterInput {
+                identity,
+                volume_id: volume_id.clone(),
+                title,
+                placement,
+                expected_tree_revision,
+            })
+        },
     )
     .await?;
     let settlement = admitted
         .store
         .create_chapter(&admitted.envelope, &admitted.input)
         .await
-        .map_err(|error| CREATE_CHAPTER.create_problem(error))?;
+        .map_err(|error| create_problem(&CREATE_CHAPTER, error))?;
     admitted.hold_first_acknowledgement().await;
     let mut authority = None;
     let result = settlement.outcome.receipt_result();
@@ -135,7 +131,3 @@ pub(super) async fn create_chapter(
         effect,
     }))
 }
-
-#[cfg(test)]
-#[path = "create_structure_form_tests.rs"]
-mod tests;

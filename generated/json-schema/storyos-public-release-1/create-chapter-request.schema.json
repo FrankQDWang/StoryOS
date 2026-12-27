@@ -2,7 +2,7 @@
   "$defs": {
     "CreateChapterIdentity": {
       "additionalProperties": false,
-      "description": "The ID of a new Chapter and the ID of its first paragraph, each a UUIDv7.",
+      "description": "The ID of a new Chapter and the ID of its first paragraph, each a UUIDv7. The Server makes the\ntwo when the request does not give them.",
       "properties": {
         "chapter_id": {
           "format": "uuid",

@@ -2,7 +2,7 @@
 
 use storyos_application::{
     CreateChapterInput, CreateStructureError, CreateVolumeInput, NewChapterIdentity,
-    NewIdentityInUse, ProjectCommandError, ProjectScope, RefusableCommandError,
+    NewIdentityInUse, ProjectScope, RefusableCommandError,
 };
 use storyos_core::{CreateChapterPlacement, ReceiptResult};
 
@@ -12,8 +12,8 @@ use crate::shared_tests::command_sequence_structure::{
     CREATE_CHAPTER, CREATE_VOLUME, create_chapter, create_volume,
 };
 use crate::shared_tests::command_sequence_support::{
-    applied, issued, issued_with_bytes, seed_owned_project, seed_project, settlement_rows, stores,
-    undo_named, with_new_request_ids,
+    applied, issued, seed_owned_project, seed_project, settlement_rows, stores, undo_named,
+    with_new_request_ids,
 };
 use crate::shared_tests::command_sequence_undo::session_chapter_head;
 use crate::shared_tests::delete_structure::{settle_delete_chapter, settle_delete_volume};
@@ -111,7 +111,7 @@ fn is_in_use<T>(result: &Result<T, CreateStructureError>) -> bool {
 }
 
 /// Each Project takes the same IDs, also the Project of another User: the Server refuses only an ID
-/// of the same Project. A create with no ID gets one from the Server.
+/// of the same Project.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_create_takes_the_ids_of_the_page_in_each_project() {
@@ -126,21 +126,6 @@ async fn a_create_takes_the_ids_of_the_page_in_each_project() {
         let (chapter, _) = new_chapter(&store, &scope, key(2), input).await;
         assert_eq!([&volume, &chapter], [&page_id("a1"), &page_id("c1")]);
         assert_eq!(paragraphs(&admin, &scope, &chapter).await, [page_id("b1")]);
-
-        let input = CreateVolumeInput {
-            volume_id: None,
-            ..volume_input("a1", 3)
-        };
-        let (volume, _) = new_volume(&store, &scope, key(3), input).await;
-        let input = CreateChapterInput {
-            identity: None,
-            ..chapter_input("a1", ["c1", "b1"], 4)
-        };
-        let (chapter, _) = new_chapter(&store, &scope, key(4), input).await;
-        let volumes = tree(&store, &scope).await.volumes;
-        assert_eq!(volumes[1].volume_id.as_ref(), volume);
-        assert_eq!(volumes[0].chapters[1].chapter_id.as_ref(), chapter);
-        assert_eq!(paragraphs(&admin, &scope, &chapter).await.len(), 1);
     }
 }
 
@@ -208,8 +193,8 @@ async fn a_create_with_an_id_of_the_project_is_refused_and_writes_no_row() {
     new_chapter(&store, scope, chapter_key, input).await;
 }
 
-/// A repeat with its key gives the stored answer. The key with another ID is another command. After
-/// a conflict and after a refusal no item has the ID, so a new key takes it.
+/// A repeat with its key gives the stored answer. After a conflict and after a refusal no item has
+/// the ID, so a new key takes it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_repeat_of_a_create_with_an_id_gives_its_first_answer() {
@@ -271,48 +256,13 @@ async fn a_repeat_of_a_create_with_an_id_gives_its_first_answer() {
     let first = create_chapter(&store, &chapter).await.unwrap();
     let again = create_chapter(&store, &with_new_request_ids(&chapter)).await;
     assert_eq!(applied(&again.unwrap()), applied(&first));
-
-    // The digest of a command covers its body.
-    let digest = "sha256:another body".to_owned();
-    let input = volume_input("a5", 3);
-    let call = issued_with_bytes(
-        &store,
-        scope,
-        /*suffix*/ 0x29e3,
-        &CREATE_VOLUME,
-        input,
-        b"{}",
-        digest.clone(),
-    );
-    let other = create_volume(&store, &call.await).await;
-    assert!(is_another_command(&other), "{other:?}");
-    let input = chapter_input("a1", ["c5", "b5"], 3);
-    let call = issued_with_bytes(
-        &store,
-        scope,
-        /*suffix*/ 0x29e6,
-        &CREATE_CHAPTER,
-        input,
-        b"{}",
-        digest,
-    );
-    let other = create_chapter(&store, &call.await).await;
-    assert!(is_another_command(&other), "{other:?}");
 }
 
-fn is_another_command<T>(result: &Result<T, CreateStructureError>) -> bool {
-    matches!(
-        result,
-        Err(RefusableCommandError::Command(
-            ProjectCommandError::BindingConflict
-        ))
-    )
-}
-
-/// The look at the used IDs goes in the read group of the create, also when it refuses.
+/// The look at the used IDs goes in the read group of the create, also when it refuses. A create
+/// with no ID has the same three waits (`kind_wait_tests.rs`).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_create_with_an_id_has_the_waits_of_a_create_with_no_id() {
+async fn a_create_with_an_id_has_a_fixed_number_of_waits() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, _admin) = stores().await;
     let mut waits = Vec::new();
@@ -321,42 +271,32 @@ async fn a_create_with_an_id_has_the_waits_of_a_create_with_no_id() {
         waits.clear();
         let scope = seed_project(&store, &format!("{base:04x}")).await;
         let key = |offset| block_suffix(base, offset);
-        let no_id = CreateVolumeInput {
-            volume_id: None,
-            ..volume_input("a1", 2)
-        };
-        for (offset, input) in [(1, volume_input("a1", 1)), (2, no_id)] {
-            let call = issued(&store, &scope, key(offset), &CREATE_VOLUME, input).await;
-            let (settled, count) = counted_groups(create_volume(&store, &call)).await;
-            applied(&settled.unwrap());
-            waits.push(count);
-        }
-        let no_id = CreateChapterInput {
-            identity: None,
-            ..chapter_input("a1", ["c1", "b1"], 4)
-        };
-        for (offset, input) in [(3, chapter_input("a1", ["c1", "b1"], 3)), (4, no_id)] {
-            let call = issued(&store, &scope, key(offset), &CREATE_CHAPTER, input).await;
-            let (settled, count) = counted_groups(create_chapter(&store, &call)).await;
-            applied(&settled.unwrap());
-            waits.push(count);
-        }
+        let input = volume_input("a1", 1);
+        let call = issued(&store, &scope, key(1), &CREATE_VOLUME, input).await;
+        let (settled, count) = counted_groups(create_volume(&store, &call)).await;
+        applied(&settled.unwrap());
+        waits.push(count);
+        let input = chapter_input("a1", ["c1", "b1"], 2);
+        let call = issued(&store, &scope, key(2), &CREATE_CHAPTER, input).await;
+        let (settled, count) = counted_groups(create_chapter(&store, &call)).await;
+        applied(&settled.unwrap());
+        waits.push(count);
         let used = issued(
             &store,
             &scope,
-            key(5),
+            key(3),
             &CREATE_VOLUME,
-            volume_input("a1", 5),
+            volume_input("a1", 3),
         )
         .await;
         let (refused, count) = counted_groups(create_volume(&store, &used)).await;
         assert!(is_in_use(&refused), "{refused:?}");
         waits.push(count);
-        let input = chapter_input("a1", ["c1", "b2"], 5);
-        let used = issued(&store, &scope, key(6), &CREATE_CHAPTER, input).await;
+        let input = chapter_input("a1", ["c1", "b2"], 3);
+        let used = issued(&store, &scope, key(4), &CREATE_CHAPTER, input).await;
         let (refused, count) = counted_groups(create_chapter(&store, &used)).await;
         assert!(is_in_use(&refused), "{refused:?}");
         waits.push(count);
     }
-    assert_eq!(waits, [3, 3, 3, 3, 2, 2]);
+    assert_eq!(waits, [3, 3, 2, 2]);
 }

@@ -2,6 +2,7 @@
   "$defs": {
     "CreateVolumeInput": {
       "additionalProperties": false,
+      "description": "`volume_id` is the ID of the new Volume, a UUIDv7. The Server makes it when the request does not\ngive it.",
       "properties": {
         "client_contract_revision": {
           "type": "string"

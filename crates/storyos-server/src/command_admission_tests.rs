@@ -35,19 +35,3 @@ fn a_replay_separates_historical_absence_from_damaged_evidence_at_http() {
         ]
     );
 }
-
-#[test]
-fn a_create_with_an_id_in_use_is_a_conflict_of_its_own_at_http() {
-    let in_use = STANDARD_ROUTE.create_problem(RefusableCommandError::RefusedBeforeAdmission(
-        NewIdentityInUse,
-    ));
-    let binding = STANDARD_ROUTE.create_problem(ProjectCommandError::BindingConflict.into());
-
-    assert_eq!(
-        [&in_use, &binding].map(|problem| (problem.0, problem.1.code.as_str())),
-        [
-            (StatusCode::CONFLICT, "identity_exists"),
-            (StatusCode::CONFLICT, "idempotency_binding_conflict"),
-        ]
-    );
-}

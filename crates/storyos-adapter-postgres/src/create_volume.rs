@@ -3,8 +3,8 @@ use storyos_contracts::CommandKind;
 use crate::statement_cache::Client;
 use storyos_application::{
     CreateStructureError, CreateVolumeInput, CreateVolumePublicOrder, CreateVolumeSettlement,
-    NewIdentityInUse, ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
-    RefusableCommandError, VolumeCreated,
+    NewChapterIdentity, NewIdentityInUse, ProjectCommandEnvelope, ProjectCommandError,
+    ProjectScope, RefusableCommandError, VolumeCreated,
 };
 use storyos_core::{
     CreateVolume as CoreCreateVolume, CreateVolumeApplied, create_volume as classify_create_volume,
@@ -55,17 +55,17 @@ impl ProjectCommand for CreateVolumeInput {
     type Applied = CreateVolumeApplied;
     type Plan = NewVolumeOrder;
     type Settlement = CreateVolumeSettlement;
-    type Reads = (NewVolumeOrder, Option<NewIdentityInUse>);
+    type Reads = NewVolumeOrder;
 
     async fn read(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-    ) -> Result<Self::Reads, CreateStructureError> {
+    ) -> Result<NewVolumeOrder, CreateStructureError> {
         let scope = &envelope.project_scope;
         let owned: [&(dyn ToSql + Sync); 2] =
             [&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()];
-        let (live_volumes, in_use) = tokio::join!(
+        let (live_volumes, unused) = tokio::join!(
             biased;
             client.query_one(
                 "SELECT count(*)
@@ -80,11 +80,16 @@ impl ProjectCommand for CreateVolumeInput {
                     )",
                 &owned,
             ),
-            identity_in_use(client, scope, self.volume_id.as_deref(), None),
+            async {
+                match &self.volume_id {
+                    Some(id) => require_unused(client, scope, PageIdentity::Volume(id)).await,
+                    None => Ok(()),
+                }
+            },
         );
         let live_volumes = live_volumes.map_err(unavailable)?.get::<_, i64>(0);
-        let in_use = in_use.map_err(unavailable)?;
-        Ok((NewVolumeOrder(live_volumes as u64 + 1), in_use))
+        unused?;
+        Ok(NewVolumeOrder(live_volumes as u64 + 1))
     }
 
     async fn classify(
@@ -92,11 +97,8 @@ impl ProjectCommand for CreateVolumeInput {
         _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
-        (order, in_use): (NewVolumeOrder, Option<NewIdentityInUse>),
+        order: NewVolumeOrder,
     ) -> Result<Classification<Self>, CreateStructureError> {
-        if let Some(refusal) = in_use {
-            return Err(RefusableCommandError::RefusedBeforeAdmission(refusal));
-        }
         let classified = classify_create_volume(&CoreCreateVolume {
             expected_tree_revision: self.expected_tree_revision,
             current_tree_revision: project.tree_revision,
@@ -177,18 +179,23 @@ impl ProjectCommand for CreateVolumeInput {
     }
 }
 
-/// The refusal of an ID that the page gives to a new Volume or Chapter, `object_id`, or to its first
-/// paragraph, `block_id`: the Project has it already, also when its item is deleted. The rows of
-/// another Project or User can have the same ID, so the read does not look there.
-pub(crate) async fn identity_in_use(
+/// The identity that the page gives to a new item.
+pub(crate) enum PageIdentity<'a> {
+    Volume(&'a str),
+    Chapter(&'a NewChapterIdentity),
+}
+
+/// Refuses an identity that the Project already has, also of a deleted item. The rows of another
+/// Project or User can have the same ID, so the read does not look there.
+pub(crate) async fn require_unused(
     client: &Client,
     scope: &ProjectScope,
-    object_id: Option<&str>,
-    block_id: Option<&str>,
-) -> Result<Option<NewIdentityInUse>, tokio_postgres::Error> {
-    if object_id.is_none() {
-        return Ok(None);
-    }
+    identity: PageIdentity<'_>,
+) -> Result<(), CreateStructureError> {
+    let (object_id, block_id) = match identity {
+        PageIdentity::Volume(volume_id) => (volume_id, None),
+        PageIdentity::Chapter(new) => (new.chapter_id.as_str(), Some(&new.first_block_id)),
+    };
     let row = client
         .query_one(
             "SELECT EXISTS (
@@ -206,8 +213,14 @@ pub(crate) async fn identity_in_use(
                 &block_id,
             ],
         )
-        .await?;
-    Ok(row.get::<_, bool>(0).then_some(NewIdentityInUse))
+        .await
+        .map_err(unavailable)?;
+    if row.get(0) {
+        return Err(RefusableCommandError::RefusedBeforeAdmission(
+            NewIdentityInUse,
+        ));
+    }
+    Ok(())
 }
 
 /// Inserts a Volume after the last one, and gives the count of the rows.

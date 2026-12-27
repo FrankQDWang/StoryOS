@@ -5,9 +5,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use storyos_application::{
-    AuthorCommandAdmissionIds, CreateStructureError, EditorClientBinding, NewIdentityInUse,
-    Project, ProjectCommandBinding, ProjectCommandEnvelope, ProjectCommandError,
-    RefusableCommandError, StructureAuthority,
+    AuthorCommandAdmissionIds, EditorClientBinding, Project, ProjectCommandBinding,
+    ProjectCommandEnvelope, ProjectCommandError, StructureAuthority,
 };
 use storyos_core::ReceiptResult;
 
@@ -503,28 +502,6 @@ impl ProjectCommandRoute {
             }),
         }
     }
-}
-
-impl ProjectCommandRoute {
-    /// The problem of a create whose request can give the ID of the new item.
-    pub(super) fn create_problem(&self, error: CreateStructureError) -> ApiError {
-        match error {
-            RefusableCommandError::Command(error) => self.problem(error),
-            RefusableCommandError::RefusedBeforeAdmission(NewIdentityInUse) => problem(
-                StatusCode::CONFLICT,
-                "identity_exists",
-                "The Project already has an item with this identity.",
-            ),
-        }
-    }
-}
-
-/// Takes the ID that the page gives to a new item: a UUIDv7 in its canonical text.
-pub(super) fn new_identity(value: &str) -> Result<String, ApiError> {
-    if !valid_uuid_v7(value) {
-        return Err(invalid_request());
-    }
-    Ok(value.to_owned())
 }
 
 /// Parses a positive decimal request field, such as an expected revision or an order.
