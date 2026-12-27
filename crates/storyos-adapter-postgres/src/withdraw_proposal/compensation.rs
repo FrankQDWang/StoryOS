@@ -6,7 +6,7 @@ use storyos_core::AuthorUndoFrontierKind;
 use uuid::Uuid;
 
 use crate::author_edit_proposal::{
-    append_head_copy, decode_proposal_compensation, proposal_receipt_payload,
+    HeadCopy, append_head_copy, decode_proposal_compensation, proposal_receipt_payload,
     settle_proposal_compensation,
 };
 use crate::command_replay::ReplayFault;
@@ -60,24 +60,25 @@ impl CompensationAdapter for AuthorWithdrawalCompensation {
         source_sequence: u64,
     ) -> Result<UndoRecords, ProjectCommandError> {
         let revision_id = &evidence.compensation_revision_id;
-        let (copied, records) = tokio::join!(
-            biased;
-            append_head_copy(
-                client,
-                command,
-                &evidence.proposal_id,
-                &evidence.current_revision_id,
+        let copied = append_head_copy(
+            client,
+            command,
+            HeadCopy {
+                proposal_id: &evidence.proposal_id,
+                head_revision_id: &evidence.current_revision_id,
+                head_has_receipt: evidence.head_has_receipt,
                 revision_id,
-                &evidence.current_revision_id,
-            ),
-            settle_proposal_compensation(
-                client,
-                command,
-                sequences,
-                source_sequence,
-                Some(revision_id.clone()),
-            ),
+                base_of_revision_id: &evidence.current_revision_id,
+            },
         );
+        let records = settle_proposal_compensation(
+            client,
+            command,
+            sequences,
+            source_sequence,
+            Some(revision_id.clone()),
+        );
+        let (copied, records) = tokio::join!(biased; copied, records);
         copied?;
         records
     }
@@ -103,6 +104,7 @@ pub(crate) struct ObservedAuthorWithdrawal {
     pub chapter_id: String,
     proposal_id: String,
     current_revision_id: String,
+    head_has_receipt: bool,
 }
 
 async fn load_author_withdrawal(
@@ -114,7 +116,14 @@ async fn load_author_withdrawal(
         client.query_opt(
             "SELECT proposal.chapter_id::text,
                     head.current_revision_id::text,
-                    withdrawal.proposal_id::text
+                    withdrawal.proposal_id::text,
+                    EXISTS (
+                      SELECT 1 FROM storyos.validation_receipts AS validation
+                       WHERE (validation.owner_user_id, validation.project_id,
+                              validation.proposal_id, validation.proposal_revision_id) =
+                             (head.owner_user_id, head.project_id, head.proposal_id,
+                              head.current_revision_id)
+                    )
                FROM storyos.author_action_entries AS action
                JOIN storyos.domain_receipts AS receipt
                  ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
@@ -166,5 +175,6 @@ async fn load_author_withdrawal(
         chapter_id,
         proposal_id: row.get(/*idx*/ 2),
         current_revision_id: row.get(/*idx*/ 1),
+        head_has_receipt: row.get(/*idx*/ 3),
     }))
 }

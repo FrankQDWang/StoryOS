@@ -210,7 +210,7 @@ async fn each_kind_of_undo_on_a_warm_connection_has_a_fixed_number_of_waits() {
             "WithdrawProposal: authoritative_applied, 7",
             "CreateChapter: authoritative_applied, 14",
             "CreateVolume: authoritative_applied, 11",
-            "StaleFrontier: conflicted, 5",
+            "StaleFrontier: conflicted, 6",
             "Barrier: refused, 6",
             "AcceptanceWrongHead: conflicted, 10",
             "AcceptanceUnavailable: unavailable, 10",

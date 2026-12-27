@@ -187,6 +187,62 @@ async fn author_undo_opens_the_operations_of_one_rejection_at_a_time() {
     );
 }
 
+/// The Agent writes a later Revision of the Proposal with another candidate of its first Operation.
+pub(super) async fn agent_writes_text(admin: &Client, proposal: &TwoOperationProposal) {
+    run_without_foreign_keys(
+        admin,
+        &format!(
+            "INSERT INTO storyos.proposal_revisions
+               (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
+                closure, candidate_text, base_authoritative_revision_id, parent_revision_id)
+             SELECT owner_user_id, project_id, proposal_id, '{agent}', generation, validation,
+                    closure, 'Agent text', base_authoritative_revision_id, revision_id
+               FROM storyos.proposal_revisions
+              WHERE revision_id = (SELECT current_revision_id FROM storyos.proposal_heads
+                                    WHERE proposal_id = '{proposal}');
+             UPDATE storyos.proposal_heads SET current_revision_id = '{agent}'
+              WHERE proposal_id = '{proposal}';
+             UPDATE storyos.proposal_operations SET candidate_text = 'Agent text'
+              WHERE operation_id = '{operation}'",
+            agent = Uuid::now_v7(),
+            proposal = proposal.proposal_id,
+            operation = proposal.operations[0].0,
+        ),
+    )
+    .await;
+}
+
+/// The earlier form of the Undo of a withdrawal wrote a head with no Validation Receipt (ADR 0157). A
+/// Rejection of its Operation goes back, and then the act before the Rejection.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_opens_the_operations_of_a_head_with_no_validation_receipt() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut proposal = two_operation_proposal(&store, &admin, /*base*/ 0x1af0).await;
+    let candidates = operation_candidates(&admin, &proposal).await;
+    let letter = on(
+        /*operation*/ 0, /*suffix*/ 0x1af9, /*local_intent_sequence*/ 3,
+    );
+    let letter = edit(&store, &admin, &proposal, letter).await;
+    let of_proposal = format!("WHERE proposal_id = '{}'", proposal.proposal_id);
+    let removed = format!("DELETE FROM storyos.validation_receipts {of_proposal}");
+    run_without_foreign_keys(&admin, &removed).await;
+    let rejected = reject(&store, &admin, &proposal, &[0], /*suffix*/ 0x1afa).await;
+
+    let first = undo_source(&store, &admin, &mut proposal, /*suffix*/ 0x1afb).await;
+    let states = operation_states(&admin, &proposal).await;
+    let receipts = format!("SELECT count(*) FROM storyos.validation_receipts {of_proposal}");
+    let receipts = admin.query_one(&receipts, &[]).await.unwrap();
+    let second = undo_source(&store, &admin, &mut proposal, /*suffix*/ 0x1afc).await;
+
+    assert_eq!(
+        (first, states, receipts.get::<_, i64>(/*idx*/ 0), second),
+        (rejected, [PENDING, PENDING].map(str::to_owned), 0, letter)
+    );
+    assert_eq!(operation_candidates(&admin, &proposal).await, candidates);
+}
+
 /// A letter in the candidate and its Rejection go back one after the other. When the Agent wrote a
 /// Revision after the Rejection, the Undo of the letter must not replace the text of the Agent.
 #[tokio::test]
@@ -205,39 +261,7 @@ async fn author_undo_of_a_letter_below_a_rejection_keeps_a_later_text_of_the_age
         edit(&store, &admin, &proposal, letter).await;
         reject(&store, &admin, &proposal, &[1], base + 10).await;
         if agent_writes {
-            run_without_foreign_keys(
-                &admin,
-                &format!(
-                    "INSERT INTO storyos.proposal_revisions
-                       (owner_user_id, project_id, proposal_id, revision_id, generation, validation,
-                        closure, candidate_text, base_authoritative_revision_id, parent_revision_id)
-                     SELECT owner_user_id, project_id, proposal_id, '{agent}', generation,
-                            validation, closure, 'Agent text', base_authoritative_revision_id,
-                            revision_id
-                       FROM storyos.proposal_revisions
-                      WHERE revision_id = (SELECT current_revision_id FROM storyos.proposal_heads
-                                            WHERE proposal_id = '{proposal}');
-                     INSERT INTO storyos.validation_receipts
-                       (owner_user_id, project_id, validation_receipt_id, proposal_id,
-                        proposal_revision_id, result, base_authoritative_revision_id,
-                        manuscript_block_id, candidate_text, reservation_state)
-                     SELECT owner_user_id, project_id, gen_random_uuid(), proposal_id, '{agent}',
-                            result, base_authoritative_revision_id, manuscript_block_id,
-                            'Agent text', reservation_state
-                       FROM storyos.validation_receipts
-                      WHERE proposal_revision_id = (
-                        SELECT current_revision_id FROM storyos.proposal_heads
-                         WHERE proposal_id = '{proposal}');
-                     UPDATE storyos.proposal_heads SET current_revision_id = '{agent}'
-                      WHERE proposal_id = '{proposal}';
-                     UPDATE storyos.proposal_operations SET candidate_text = 'Agent text'
-                      WHERE operation_id = '{operation}'",
-                    agent = Uuid::now_v7(),
-                    proposal = proposal.proposal_id,
-                    operation = proposal.operations[0].0,
-                ),
-            )
-            .await;
+            agent_writes_text(&admin, &proposal).await;
         }
         compensated(&undo_latest(&store, &admin, &proposal, base + 11).await);
         let below = undo_latest(&store, &admin, &proposal, base + 12).await;

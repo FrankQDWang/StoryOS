@@ -8,7 +8,7 @@ use storyos_core::{
 use uuid::Uuid;
 
 use crate::author_edit_proposal::{
-    append_head_copy, decode_proposal_compensation, proposal_receipt_payload,
+    HeadCopy, append_head_copy, decode_proposal_compensation, proposal_receipt_payload,
     settle_proposal_compensation,
 };
 use crate::command_replay::ReplayFault;
@@ -27,6 +27,7 @@ pub(crate) struct ObservedRejection {
     proposal_id: String,
     operation_ids: Vec<String>,
     current_revision_id: String,
+    head_has_receipt: bool,
     /// The head at the Rejection. Each later act is undone, so the Chapter has the text of that
     /// time, and the base of this Revision is exact. The Undo of an Acceptance moved the one of
     /// the head.
@@ -66,7 +67,14 @@ impl CompensationAdapter for RejectionCompensation {
                         "proposal.project_id",
                         "proposal.source_run_id"
                     ),
-                    " AS later WHERE later.run_id > proposal.source_run_id)
+                    " AS later WHERE later.run_id > proposal.source_run_id),
+                            EXISTS (
+                              SELECT 1 FROM storyos.validation_receipts AS validation
+                               WHERE (validation.owner_user_id, validation.project_id,
+                                      validation.proposal_id, validation.proposal_revision_id) =
+                                     (head.owner_user_id, head.project_id, head.proposal_id,
+                                      head.current_revision_id)
+                            )
                        FROM storyos.author_action_entries AS action
                        JOIN storyos.proposal_rejection_receipts AS rejection
                          ON (rejection.owner_user_id, rejection.project_id,
@@ -125,6 +133,7 @@ impl CompensationAdapter for RejectionCompensation {
             chapter_id: row.get(/*idx*/ 0),
             proposal_id: row.get(/*idx*/ 1),
             current_revision_id: row.get(/*idx*/ 2),
+            head_has_receipt: row.get(/*idx*/ 9),
             rejected_revision_id: row.get(/*idx*/ 5),
             operation_ids: row.get(/*idx*/ 3),
             reopening_revision_id: (link == UndoRejectionLink::Reopen)
@@ -169,22 +178,20 @@ impl CompensationAdapter for RejectionCompensation {
             // The empty payload keeps no Activity position, so an exact retry gives 0.
             sequences.project_activity_position = 0;
         }
-        let (reopened, records) = tokio::join!(
-            biased;
-            async {
-                match reopening {
-                    Some(revision_id) => reopen(client, command, evidence, revision_id).await,
-                    None => Ok(()),
-                }
-            },
-            settle_proposal_compensation(
-                client,
-                command,
-                sequences,
-                source_sequence,
-                reopening.map(str::to_owned),
-            ),
+        let reopened = async {
+            match reopening {
+                Some(revision_id) => reopen(client, command, evidence, revision_id).await,
+                None => Ok(()),
+            }
+        };
+        let records = settle_proposal_compensation(
+            client,
+            command,
+            sequences,
+            source_sequence,
+            reopening.map(str::to_owned),
         );
+        let (reopened, records) = tokio::join!(biased; reopened, records);
         reopened?;
         records
     }
@@ -208,26 +215,35 @@ async fn reopen(
 ) -> Result<(), ProjectCommandError> {
     let owner = command.project_scope.owner_user_id.as_ref();
     let project = command.project_scope.project_id.as_ref();
-    let (proposal_id, head) = (&evidence.proposal_id, &evidence.current_revision_id);
-    let (copied, opened) = tokio::join!(
-        biased;
-        append_head_copy(
-            client,
-            command,
-            proposal_id,
-            head,
+    let copied = append_head_copy(
+        client,
+        command,
+        HeadCopy {
+            proposal_id: &evidence.proposal_id,
+            head_revision_id: &evidence.current_revision_id,
+            head_has_receipt: evidence.head_has_receipt,
             revision_id,
-            &evidence.rejected_revision_id,
-        ),
-        async { client.execute(
-            "UPDATE storyos.proposal_operations
-                SET resolution = 'pending', reservation_state = 'unresolved'
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid AND operation_id = ANY($4::text[]::uuid[])
-                AND resolution = 'rejected'",
-            &[&owner, &project, proposal_id, &evidence.operation_ids],
-        ).await },
+            base_of_revision_id: &evidence.rejected_revision_id,
+        },
     );
+    let opened = async {
+        client
+            .execute(
+                "UPDATE storyos.proposal_operations
+                    SET resolution = 'pending', reservation_state = 'unresolved'
+                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                    AND proposal_id = $3::text::uuid AND operation_id = ANY($4::text[]::uuid[])
+                    AND resolution = 'rejected'",
+                &[
+                    &owner,
+                    &project,
+                    &evidence.proposal_id,
+                    &evidence.operation_ids,
+                ],
+            )
+            .await
+    };
+    let (copied, opened) = tokio::join!(biased; copied, opened);
     copied?;
     if opened.map_err(unavailable)? != evidence.operation_ids.len() as u64 {
         return Err(ProjectCommandError::BindingConflict);

@@ -430,6 +430,19 @@ async fn an_undo_to_an_earlier_revision_with_no_block_gives_it_one() {
         ],
         [1, 1]
     );
+
+    // The same Undo on the warm connection: four more round trips than the Undo of another text.
+    let command = writer.edit("2012", 2).await;
+    writer.store.apply_author_edit(&command).await.unwrap();
+    let call = writer.undo_of_latest(0x2013).await;
+    writer.make_earlier_revision(&head).await;
+    let (_, waits) = writer
+        .trips(async {
+            let settled = undo(&writer.store, &call).await.unwrap();
+            assert!(matches!(settled.outcome, TransitionOutcome::Applied(_)));
+        })
+        .await;
+    assert_eq!(waits, 11);
 }
 
 /// The spellings of an identity that are not its stored form. Rust does not read the last two.

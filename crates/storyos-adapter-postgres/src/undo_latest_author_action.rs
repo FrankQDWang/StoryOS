@@ -9,7 +9,7 @@ use storyos_application::{
     UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement,
 };
 use storyos_core::{
-    AuthorUndoFrontier, ReceiptResult, TransitionOutcome, UndoLatestAuthorAction as CoreUndo,
+    AuthorUndoFrontier, TransitionOutcome, UndoLatestAuthorAction as CoreUndo,
     UndoLatestAuthorActionUnavailable, undo_latest_author_action as classify_undo,
 };
 
@@ -23,7 +23,7 @@ use crate::command_sequence::{
     ZeroReceipt, settle_project_command, unavailable,
 };
 use crate::open_author_action::{OpenAuthorAction, read_open_author_action};
-use crate::undo_compensation::{ForwardCommand, UndoDisposition, UndoRequest};
+use crate::undo_compensation::{ForwardCommand, UndoRequest};
 use crate::undo_frontier::{ObservedFrontier, editor_session_chapter, load_observed_frontier};
 
 mod profile;
@@ -48,12 +48,10 @@ impl PostgresProjectReader {
     }
 }
 
-/// The latest open action with the Chapter of the Editor Session, and then its evidence.
+/// The latest open action, and the Chapter of the Editor Session.
 pub(crate) struct UndoReads {
     action: Option<OpenAuthorAction>,
     session_chapter: Option<String>,
-    /// `None` when no action is open.
-    observed: Option<ObservedFrontier>,
 }
 
 /// One Author Undo of the latest Forward Author Action.
@@ -104,45 +102,22 @@ impl ProjectCommand for UndoLatestAuthorAction {
         Ok(UndoReads {
             action: action.map_err(unavailable)?,
             session_chapter: session_chapter?,
-            observed: None,
         })
-    }
-
-    /// Reads the evidence of the latest open action. Its stored Admission names the Chapter of that
-    /// action, so a stale Undo reads it too, but not for a command of the tree.
-    async fn read_again(
-        &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
-        project: &LockedProject,
-        mut reads: UndoReads,
-    ) -> Result<UndoReads, ProjectCommandError> {
-        let Some(action) = &reads.action else {
-            return Ok(reads);
-        };
-        let request = UndoRequest::new(envelope, &self.input);
-        let refused = request.editor.is_none() && project.current_chapter_id.is_some();
-        let stale = action.sequence != request.expected_author_undo_frontier_sequence;
-        let of_the_tree = matches!(action.disposition(), UndoDisposition::Structure(_));
-        reads.observed = Some(match refused || (stale && of_the_tree) {
-            true => ObservedFrontier::Barrier {
-                sequence: action.sequence,
-            },
-            // The box keeps the future of the command small on the stack.
-            false => Box::pin(load_observed_frontier(client, &request, action)).await?,
-        });
-        Ok(reads)
     }
 
     async fn classify(
         &self,
-        _client: &Client,
+        client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
         reads: UndoReads,
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let request = UndoRequest::new(envelope, &self.input);
-        let observed = reads.observed;
+        let observed = match &reads.action {
+            // The box keeps the future of the command small on the stack.
+            Some(action) => Some(Box::pin(load_observed_frontier(client, &request, action)).await?),
+            None => None,
+        };
         let revision = observed.as_ref().and_then(ObservedFrontier::revision);
         let (current_head, current_head_lineage) = revision
             .map(|revision| {
@@ -167,7 +142,15 @@ impl ProjectCommand for UndoLatestAuthorAction {
             Some(ObservedFrontier::Acceptance(loaded)) => {
                 unavailable_rows(loaded, UndoRequest::new(envelope, &self.input))
             }
-            _ => None,
+            Some(
+                ObservedFrontier::Prose(_)
+                | ObservedFrontier::Structure(_)
+                | ObservedFrontier::Proposal(_)
+                | ObservedFrontier::AuthorWithdrawal(_)
+                | ObservedFrontier::Rejection(_)
+                | ObservedFrontier::Barrier { .. },
+            )
+            | None => None,
         };
         let expected = request.expected_head();
         // With no Editor Session, the Receipt has no heads, as the Receipt of a command of the tree.
@@ -204,8 +187,13 @@ impl ProjectCommand for UndoLatestAuthorAction {
             | TransitionOutcome::Conflicted(_)
             | TransitionOutcome::Refused(_) => zero_heads,
         };
-        // An unavailable Undo of an Acceptance writes its child Receipt.
-        let zero_rows = zero_rows.filter(|_| outcome.receipt_result() == ReceiptResult::Refused);
+        // The Undo of an Acceptance whose source is unavailable writes its child Receipt.
+        let zero_rows = zero_rows.filter(|_| {
+            matches!(
+                outcome,
+                TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::SourceUnavailable)
+            )
+        });
         Ok(Classification {
             outcome,
             admission,

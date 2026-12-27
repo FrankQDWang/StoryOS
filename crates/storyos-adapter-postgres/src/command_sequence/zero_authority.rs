@@ -11,14 +11,14 @@ use super::{
 };
 use crate::command_replay::{CommandReplay, ReplayFault};
 
-/// The Activity rows and the stored effect of the zero-authority outcomes of the command `C`.
+/// The effect and the Activity record of the zero-authority outcomes of the command `C`.
 ///
-/// Only a command that writes such rows implements it, and its `ProjectCommand::zero_authority`
-/// returns the implementation. The sequence calls it after the Domain Receipt of a
-/// zero-authority outcome, and on an exact retry of that outcome.
+/// Only a command with an effect there implements it, and its `ProjectCommand::zero_authority`
+/// returns the implementation. An exact retry decodes the effect with it. Rows with no Activity
+/// record are in the `Classification`.
 pub(crate) trait ZeroAuthority<C: ProjectCommand + ?Sized> {
     /// Whether this zero-authority outcome writes effect rows with one Activity record, at a position
-    /// that the sequence allocates (ADR 0076). A `Classification` gives rows with no Activity.
+    /// that the sequence allocates (ADR 0076).
     fn writes_activity(&self, _outcome: &ZeroOutcome<'_, C>) -> bool {
         false
     }

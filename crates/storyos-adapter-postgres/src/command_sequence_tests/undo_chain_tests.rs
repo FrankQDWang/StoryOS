@@ -6,7 +6,7 @@ use storyos_application::{
     AcceptProposalInput, EditorSessionId, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
     UndoLatestAuthorActionSettlement, UndoRecords, open_project,
 };
-use storyos_core::{AcceptanceTargetResolution, TransitionOutcome};
+use storyos_core::{AcceptanceTargetResolution, TransitionOutcome, UndoLatestAuthorActionConflict};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::create_volume_authority::{NamedEdit, apply_named_edit};
@@ -436,5 +436,49 @@ async fn author_undo_takes_a_text_and_the_creation_of_its_chapter_back() {
             chapter_content(&admin, session).await
         ),
         earlier
+    );
+}
+
+/// A stale Undo is a conflict. Its Admission names the Chapter and the Revision of the latest open
+/// action, also when the Editor Session is in another Chapter.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_stale_undo_records_the_chapter_of_the_latest_open_text() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_a, _chapter_b, revision_b, session) =
+        two_chapter_writer(&store, /*base*/ 0x1e00).await;
+    let edited = edit(&store, &admin, &scope, &session, 0x1e09, "x").await;
+    let revision_a = session_chapter_head(&admin, &session).await;
+    edit_in_chapter_of(&admin, &session, &revision_b).await;
+    let input = UndoLatestAuthorActionInput {
+        editor: Some(UndoEditor {
+            editor_session_id: EditorSessionId::new(&session),
+            expected_authoritative_revision_id: revision_b,
+        }),
+        expected_author_undo_frontier_sequence: edited - 1,
+    };
+    let call = issued_undo(&store, &scope, /*suffix*/ 0x1e0a, input).await;
+    let outcome = undo(&store, &call).await.unwrap().outcome;
+    let admission = admin
+        .query_one(
+            "SELECT chapter_object_id::text, expected_authoritative_revision_id::text
+               FROM storyos.author_command_admissions
+              WHERE author_command_admission_id = $1::text::uuid",
+            &[&call.envelope.ids.author_command_admission_id],
+        )
+        .await
+        .unwrap();
+
+    assert!(
+        matches!(
+            outcome,
+            TransitionOutcome::Conflicted(UndoLatestAuthorActionConflict::FrontierMismatch)
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        [admission.get::<_, String>(0), admission.get::<_, String>(1)],
+        [chapter_a, revision_a]
     );
 }

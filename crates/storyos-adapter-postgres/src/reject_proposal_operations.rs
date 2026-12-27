@@ -7,7 +7,7 @@ use storyos_application::{
 };
 use storyos_core::{
     ProposalBundlePolicy, ProposalOperationSelection, ProposalSelectionIntent, ReceiptResult,
-    RejectProposalOperations as CoreReject, classify_proposal_selection,
+    RejectProposalOperations as CoreReject, TransitionOutcome, classify_proposal_selection,
     reject_proposal_operations,
 };
 use tokio_postgres::types::ToSql;
@@ -309,9 +309,12 @@ impl ProjectCommand for RejectProposalOperationsInput {
                 == Some(self.expected_authoritative_revision_id.as_str()),
         });
         // A conflicted or refused rejection writes its rejection record.
-        let zero_rows: Option<ZeroRowsWrite> = match outcome.receipt_result() {
-            ReceiptResult::AuthoritativeApplied => None,
-            result => {
+        let zero_rows: Option<ZeroRowsWrite> = match &outcome {
+            TransitionOutcome::Applied(_) => None,
+            TransitionOutcome::NoEffect(_)
+            | TransitionOutcome::Conflicted(_)
+            | TransitionOutcome::Refused(_) => {
+                let result = outcome.receipt_result();
                 let input = self.clone();
                 Some(Box::new(move |client, envelope| {
                     Box::pin(async move {

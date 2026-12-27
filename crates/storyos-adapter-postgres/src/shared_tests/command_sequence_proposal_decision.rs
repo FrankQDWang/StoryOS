@@ -200,12 +200,6 @@ async fn open_proposal(
                 closure, candidate_text, base_authoritative_revision_id)
              VALUES ('{owner}', '{project}', '{proposal}', '{revision}', 'ready', 'valid',
                      'open', 'Candidate', '{chapter_head}');
-             INSERT INTO storyos.validation_receipts
-               (owner_user_id, project_id, validation_receipt_id, proposal_id,
-                proposal_revision_id, result, base_authoritative_revision_id,
-                manuscript_block_id, candidate_text, reservation_state)
-             VALUES ('{owner}', '{project}', gen_random_uuid(), '{proposal}', '{revision}',
-                     'valid', '{chapter_head}', '{block}', 'Candidate', 'unresolved');
              INSERT INTO storyos.proposal_heads
                (owner_user_id, project_id, proposal_id, current_revision_id)
              VALUES ('{owner}', '{project}', '{proposal}', '{revision}');

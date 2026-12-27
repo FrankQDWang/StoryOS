@@ -95,7 +95,8 @@ pub(crate) type RowsWrite<'c, C> = Box<
         + 'c,
 >;
 
-/// The writes of the effect rows of a zero-authority outcome. They own their input.
+/// The writes of the effect rows of a zero-authority outcome. They own their input, because an Author
+/// Edit borrows its command.
 pub(crate) type ZeroRowsWrite =
     Box<dyn for<'a> FnOnce(&'a Client, &'a ProjectCommandEnvelope) -> AuthorityWrite<'a> + Send>;
 
@@ -202,20 +203,8 @@ pub(crate) trait ProjectCommand: Sync {
         envelope: &ProjectCommandEnvelope,
     ) -> impl Future<Output = Result<Self::Reads, Self::Error>> + Send;
 
-    /// Reads the facts that need the answers of `read`, in one more round trip. The default reads
-    /// nothing.
-    fn read_again(
-        &self,
-        _client: &Client,
-        _envelope: &ProjectCommandEnvelope,
-        _project: &LockedProject,
-        reads: Self::Reads,
-    ) -> impl Future<Output = Result<Self::Reads, Self::Error>> + Send {
-        async { Ok(reads) }
-    }
-
-    /// Classifies the facts through Core. A command that is not `IN_ONE_GROUP` also locks them
-    /// here. A refusal before Admission rolls back the transaction.
+    /// Classifies the facts through Core. A command that is not `IN_ONE_GROUP` also reads and locks
+    /// facts here. A refusal before Admission rolls back the transaction.
     fn classify(
         &self,
         client: &Client,
@@ -266,7 +255,8 @@ pub(crate) trait ProjectCommand: Sync {
     /// Decodes the applied effect from the stored acknowledgement evidence.
     fn decode(&self, replay: &CommandReplay) -> Result<Effect<Self>, ReplayFault>;
 
-    /// The zero-authority rows of the command. The default writes none.
+    /// The zero-authority side of a command that returns an effect or writes an Activity record there.
+    /// The default has none.
     fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
         None::<&NoZeroAuthority>
     }

@@ -213,9 +213,6 @@ impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
         let command = self.0;
         // A failed read ends the transaction, and the next steps can send one more read.
         let (reads, counters) = (reads?, counters.transpose()?);
-        let reads = command
-            .read_again(client, envelope, &project, reads)
-            .await?;
         let classified = command.classify(client, envelope, &project, reads).await?;
         let counters = match counters {
             Some(counters) => counters,

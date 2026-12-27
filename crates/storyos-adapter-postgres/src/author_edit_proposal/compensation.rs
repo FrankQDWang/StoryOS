@@ -133,17 +133,31 @@ pub(crate) fn proposal_receipt_payload(
     .collect()
 }
 
-/// Appends `revision_id`, an open copy of the head `head_revision_id` with its Validation Receipt,
-/// so that an Acceptance applies to it as to the head. It changes no candidate, and its base is the
-/// one of `base_of_revision_id`.
+/// The open copy of a head that a Compensation appends. It changes no candidate.
+pub(crate) struct HeadCopy<'a> {
+    pub proposal_id: &'a str,
+    pub head_revision_id: &'a str,
+    /// The earlier form of the Undo of a withdrawal wrote a Revision with none (ADR 0157).
+    pub head_has_receipt: bool,
+    pub revision_id: &'a str,
+    /// The copy has the base of this Revision.
+    pub base_of_revision_id: &'a str,
+}
+
+/// Appends the copy of the head with its Validation Receipt, so that an Acceptance applies to it as
+/// to the head.
 pub(crate) async fn append_head_copy(
     client: &Client,
     command: &UndoRequest,
-    proposal_id: &str,
-    head_revision_id: &str,
-    revision_id: &str,
-    base_of_revision_id: &str,
+    copy: HeadCopy<'_>,
 ) -> Result<(), ProjectCommandError> {
+    let HeadCopy {
+        proposal_id,
+        head_revision_id,
+        head_has_receipt,
+        revision_id,
+        base_of_revision_id,
+    } = copy;
     let owner = command.project_scope.owner_user_id.as_ref();
     let project = command.project_scope.project_id.as_ref();
     let revision = async {
@@ -223,7 +237,9 @@ pub(crate) async fn append_head_copy(
     };
     let (revision, receipt, moved) = tokio::join!(biased; revision, receipt, moved);
     one_row(revision, "the copy of the Proposal Revision has no row")?;
-    one_row(receipt, "the copy of the Validation Receipt has no row")?;
+    if receipt.map_err(unavailable)? != u64::from(head_has_receipt) {
+        return Err(unavailable("the copy of the Validation Receipt has no row"));
+    }
     if moved.map_err(unavailable)? != 1 {
         return Err(ProjectCommandError::BindingConflict);
     }

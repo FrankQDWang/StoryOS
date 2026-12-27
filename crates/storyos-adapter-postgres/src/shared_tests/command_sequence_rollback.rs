@@ -79,18 +79,6 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
         self.command.read(client, envelope).await
     }
 
-    async fn read_again(
-        &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
-        project: &LockedProject,
-        reads: C::Reads,
-    ) -> Result<C::Reads, C::Error> {
-        self.command
-            .read_again(client, envelope, project, reads)
-            .await
-    }
-
     async fn classify(
         &self,
         client: &Client,

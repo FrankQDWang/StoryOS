@@ -14,7 +14,7 @@ use crate::author_edit::{
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{
     AuthoritativeRevision, CommitCounters, RevisionSequences, SettlementProfile, SingleRecordSet,
-    ZeroRowsWrite,
+    ZeroRowsWrite, one_row,
 };
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, CompensationReplay, UndoRequest,
@@ -358,7 +358,7 @@ async fn insert_child(
     acceptance_receipt_id: &str,
     child: ChildReceipt<'_>,
 ) -> Result<(), ProjectCommandError> {
-    client
+    let inserted = client
         .execute(
             "INSERT INTO storyos.undo_acceptance_receipts
                (owner_user_id, project_id, undo_acceptance_receipt_id, author_undo_receipt_id,
@@ -383,9 +383,8 @@ async fn insert_child(
                 &child.activity_position.to_string(),
             ],
         )
-        .await
-        .map_err(database_error)?;
-    Ok(())
+        .await;
+    one_row(inserted, "the child Receipt of the Acceptance has no row")
 }
 
 fn database_error(error: tokio_postgres::Error) -> ProjectCommandError {

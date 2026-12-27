@@ -22,9 +22,9 @@ pub(crate) enum ObservedFrontier {
     Barrier { sequence: u64 },
 }
 
-/// Reads the evidence of the latest open Author Action, in one group. Each statement finds its rows
-/// from the sequence of the action. The claim of the command holds the lock of the Project, so no
-/// command adds or takes back an action between that read and this one.
+/// Reads the evidence of the latest open Author Action. Each statement finds its rows from the sequence
+/// of the action. The read of that action and this one use the snapshot of one Serializable
+/// transaction, so they agree.
 pub(crate) async fn load_observed_frontier(
     client: &Client,
     command: &UndoRequest,
@@ -167,15 +167,15 @@ pub(crate) async fn head_lineage_revision(
 
 /// Whether the Revision that the Author Action at `sequence` edited or withdrew is a Proposal Head
 /// Lineage Revision of the head of its Proposal (ADR 0068). Only later Proposal Compensations can
-/// explain a head that moved after the action. A Proposal Compensation appends a Revision to the head, and its Undo Receipt
-/// records the appended Revision and its parent. The Receipt of a save that is a Compensation
-/// (ADR 0154) binds its Revision. The walk goes from such a Revision to the prior Revision of the
-/// compensated Forward action, and continues. A save can take back a range of actions, so it is a
-/// step only when the actions from its source to itself made each Revision between: an Author Undo
-/// must not replace a Revision of the Agent. A Rejection changes no candidate, so its Compensation
-/// goes to its own parent, and not to the rejected Revision, for the same reason (ADR 0157). The
-/// walk goes from the reopen Revision of an Acceptance Compensation to the accepted Revision. It
-/// stops at the Revision of the action, or at one that no recorded Compensation explains.
+/// explain a head that moved after the action, so the walk goes back through them from the head:
+///
+/// - The Undo Receipt names the Revision that the Compensation appended and its parent. The Receipt
+///   of a save that is a Compensation (ADR 0154) binds its Revision.
+/// - The step goes to the prior Revision of the compensated Forward action.
+/// - A save can take back a range of actions, so it is a step only when the actions from its source to
+///   itself made each Revision between. An Author Undo must not replace a Revision of the Agent.
+/// - A Rejection changes no candidate, so its Compensation goes to its own parent (ADR 0157).
+/// - The reopen Revision of an Acceptance Compensation goes to the accepted Revision.
 pub(crate) async fn proposal_head_restores(
     client: &Client,
     command: &UndoRequest,

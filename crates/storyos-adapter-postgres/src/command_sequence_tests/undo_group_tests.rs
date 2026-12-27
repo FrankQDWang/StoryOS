@@ -14,7 +14,7 @@ use crate::shared_tests::failing_write::{sqlstate, with_hidden_column, with_trig
 /// A statement that fails or changes no row.
 #[derive(Clone, Copy, Debug)]
 enum Fault {
-    /// A read of the column fails. The other statements of its group come after it.
+    /// The one statement of the second reads that has the column fails.
     Read(&'static str, &'static str),
     /// The write of the row in the table changes no row, and gives this fault.
     Skipped(&'static str, &'static str, &'static str),
@@ -36,15 +36,14 @@ async fn each_failed_or_skipped_statement_of_an_undo_gives_its_own_error_and_wri
         (
             Case::ApplyAuthorEdit,
             0x13e0,
-            &[
-                Read("authoritative_payloads", "canonical_bytes"),
-                Read("authoritative_commits", "prior_revision_id"),
-            ],
+            // Each column of the read of the lineage is also in a read before it.
+            &[Read("authoritative_payloads", "canonical_bytes")],
         ),
         (
             Case::EditProposalCandidate,
             0x16b0,
             &[
+                Read("proposal_revisions", "prior_operation_candidate_text"),
                 Read("proposal_withdrawals", "withdrawal_reason"),
                 Skipped(
                     "INSERT",
@@ -76,7 +75,8 @@ async fn each_failed_or_skipped_statement_of_an_undo_gives_its_own_error_and_wri
             Case::WithdrawProposal,
             0x18b0,
             &[
-                Read("proposal_withdrawals", "withdrawal_reason"),
+                Read("proposal_revisions", "closure"),
+                Read("proposal_revisions", "parent_revision_id"),
                 Skipped("INSERT", "proposal_revisions", copy),
                 Skipped("UPDATE", "proposal_heads", CONFLICT),
             ],
