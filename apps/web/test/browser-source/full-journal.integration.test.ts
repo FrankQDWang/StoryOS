@@ -4,9 +4,9 @@ import { userEvent } from "vitest/browser";
 import { earlierJournalKey, recoveryPrefix, unsavedText } from "../../src/local-recovery-record.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
+import { P, asksToStay, journalFaults, openWorkspace } from "./chapter-arrival-harness.ts";
 import { ONE, RECOVERY, open as openPage, useDecisionPage } from "./decision-page.ts";
-import { CHAPTER } from "./scenario.ts";
+import { CHAPTER, requestResult } from "./scenario.ts";
 
 // The browser takes no write of the input, as on a full disk (#2579).
 useDecisionPage();
@@ -63,7 +63,7 @@ function rowsFail(matches: (key: string) => boolean) {
 }
 const inMemoryRow = (key: string) => key.startsWith("local_retained_recovery:memory:");
 
-it("shows the rows after the first page of the list", async () => {
+it.each(["reads", "does not read"])("shows the rows after the first page of the list, also after a load, when the store %s", async (store) => {
   const workspace = await openWorkspace();
   const { partition } = workspace.workspace();
   const metadata = () => workspace.workspace().database.transaction("metadata", "readwrite").objectStore("metadata");
@@ -78,15 +78,18 @@ it("shows the rows after the first page of the list", async () => {
   metadata().put({ key: `${recoveryPrefix}0-a-removed-chapter`, value: { ...closes, disposition: "retained_from_removed_chapter" } });
   const list = document.querySelector.bind(document);
   const press = (name: string) => userEvent.click([...list("[data-local-recovery]")!.querySelectorAll("button")].find((item) => item.textContent === name)!);
-  await workspace.reload();
-  await expect.poll(() => rows().length).toBe(20);
+  journalFaults.snapshotRead = store === "does not read";
+  await workspace.reload(true);
+  await expect.poll(() => [rows().length, workspace.shown().editable]).toEqual([20, store === "reads"]);
   await press("更多恢复内容");
   await expect.poll(rows).toEqual([[TEXT, "old 20"]]);
   await press("返回恢复内容首页");
   await expect.poll(() => rows().length).toBe(20);
   expect(list("[data-local-recovery] [role=alert]")).toBeNull();
   // With exactly one full page, there is no more.
-  metadata().delete(keys[20]!);
+  const database = await requestResult(indexedDB.open(workspace.journal));
+  database.transaction("metadata", "readwrite").objectStore("metadata").delete(keys[20]!);
+  database.close();
   await press("更多恢复内容");
   await new Promise((resolve) => { setTimeout(resolve, 100); });
   expect([rows().length, list("[data-local-recovery] [role=alert]")]).toEqual([20, null]);

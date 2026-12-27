@@ -5,7 +5,7 @@ import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, asksToStay, openWorkspace, refusedSave } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { failWrite } from "./failed-write.ts";
 import { frames } from "./frames.ts";
@@ -91,8 +91,9 @@ it.each(Object.keys(STOPS).flatMap((stop) => ["no load", "a load"].flatMap((load
     else server.release(AUTHOR_EDITS);
     if (act === "another Chapter") await goesOn(workspace, "Beta", undefined, rows);
     else await goesOn(workspace, act === "a save" ? `${BASE}~` : BASE, "First new.", rows);
-    // The closed request does not go again.
+    // The settled request does not go again after the row.
     expect(server.editRequests.filter((request) => request.chapter_id === CHAPTER).length).toBe(act === "another Chapter" ? 1 : 2);
+    expect(server.saveKeys.at(-1)).not.toBe(server.saveKeys[0]);
   });
 
 it("makes no row when the author took the letter of the refused save back", async () => {
@@ -209,6 +210,26 @@ it("saves a letter in a candidate of a save that did not arrive", async () => {
   await expect.poll(() => server.editKeys.size).toBe(1);
   server.refuse.delete(AUTHOR_EDITS);
   await goesOn(workspace, BASE, "First new.a", []);
+});
+
+it.each(["is refused", "finds a closed key"])("puts a letter in a candidate into one row when the repeat of its save %s", async (end) => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.refuse.add(AUTHOR_EDITS);
+  await typeInCandidate("a");
+  await expect.poll(() => server.editKeys.size).toBe(1);
+  if (end === "is refused") server.saveAnswer = refusedSave;
+  else {
+    // The read of the outcome tells the close too (ADR 0160).
+    server.closes.push({ key: server.saveKeys[0]!, digest: undefined });
+    server.outcomes = "rejected";
+  }
+  server.refuse.delete(AUTHOR_EDITS);
+  const rows: [string, string][] = [[CANDIDATE, "First new.a"]];
+  await expect.poll(kept).toEqual(rows);
+  server.saveAnswer = undefined;
+  await goesOn(workspace, BASE, "First new.", rows);
+  expect(server.saveKeys.at(-1)).not.toBe(server.saveKeys[0]);
 });
 
 it("copies the complete text of a row of the list", async () => {

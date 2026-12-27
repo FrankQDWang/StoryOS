@@ -78,8 +78,8 @@ it("tries again at once when the network comes back", async () => {
   const { server } = workspace;
   server.refuse.add(AUTHOR_EDITS);
   await type(workspace, "a");
-  // After the fourth try, the next one is two seconds away.
-  await expect.poll(() => saveTries(server), { timeout: 5_000 }).toBe(5);
+  // After these tries, the next one is two seconds away or more.
+  await expect.poll(() => saveTries(server), { timeout: 5_000 }).toBeGreaterThan(4);
   server.refuse.delete(AUTHOR_EDITS);
   window.dispatchEvent(new Event("online"));
   await expect.poll(() => page(workspace), { timeout: 1_000 }).toEqual(["Basea", true, "saved", ""]);

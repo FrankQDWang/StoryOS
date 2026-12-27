@@ -141,19 +141,14 @@ it.each([["another command", (answer: Answer) => { answer.receipt.command_digest
 ] as const)("does not count an answer for %s as the save", async (_name, change) => {
   const workspace = await open();
   const { server } = workspace;
-  const states: unknown[] = [];
   server.changeAnswer = async (answer) => {
     const changed = await answer.json() as Answer;
     change(changed);
     return jsonResponse(changed);
   };
   await type(workspace, "a");
-  await expect.poll(() => server.answered.includes(AUTHOR_EDITS)).toBe(true);
-  for (let frame = 0; frame < 10; frame += 1) {
-    await frames(1);
-    states.push(workspace.saveState());
-  }
-  expect([states.includes("saved"), workspace.shown().body]).toEqual([false, "Basea"]);
+  await expect.poll(() => workspace.saveState()).toBe("needs_attention");
+  expect([server.answered.includes(AUTHOR_EDITS), workspace.shown().body]).toEqual([true, "Basea"]);
   server.changeAnswer = undefined;
   await workspace.reload(true);
   await savesOnce(workspace);

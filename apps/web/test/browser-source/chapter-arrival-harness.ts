@@ -148,6 +148,8 @@ export function arrivalServer() {
   const holdingAnswers = new Set<string>();
   const held = new Map<string, (() => void)[]>();
   const wait = (name: string) => new Promise<void>((resolve) => { held.set(name, [...held.get(name) ?? [], resolve]); });
+  // The body of the first try of each idempotency key of an Author Edit.
+  const firstBodies = new Map<string, unknown>();
   // The idempotency keys of the Author Edit commands that the network refused.
   const editKeys = new Set<string>();
   // The idempotency keys of all Author Edit commands that the page sent.
@@ -220,7 +222,7 @@ export function arrivalServer() {
     derived: [] as (readonly [proposalId: string, revisionId: string])[],
     /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
     reserved: false,
-    listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "not_received" | "rejected" | "reconfirmation",
+    listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "not_received" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
     searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
@@ -370,6 +372,14 @@ export function arrivalServer() {
     }));
   };
   /** The answer of an Author Edit on an earlier Chapter Head than `head`, or of a conflict with another `reason`. */
+  /** Each replacement is in the text that it changes. */
+  const inText = (text: string, primitives: readonly Primitive[]) => {
+    let { length } = text;
+    for (const { from, to, text: put } of primitives) {
+      if (from < 0 || to < from || to > length) server.unexpected.push(`${AUTHOR_EDITS} of ${from} to ${to} in ${length} characters`);
+      length += put.length - (to - from);
+    }
+  };
   /** Each Revision of a candidate that another tab changed (`crates/storyos-core/src/manuscript_payload.rs:101`). */
   const earlierHeads = new Set<string>();
   const staleHead = (request: Record<string, unknown>, init: RequestInit | undefined, head: string,
@@ -468,6 +478,10 @@ export function arrivalServer() {
       : committed.get(`GET ${P}/manuscript/author-edit-outcomes/${server.saveKeys.at(-1)}`) as object | undefined;
     if (stored !== undefined && server.hidesOutcomes) throw new TypeError("Failed to fetch");
     if (stored !== undefined) return jsonResponse({ ...stored, editor_session_state: null });
+    // The admission of a new key needs an open Editor Session (`crates/storyos-adapter-postgres/src/author_edit/reads.rs`).
+    if (name === AUTHOR_EDITS && server.closedSessions.has((JSON.parse(String(init?.body)) as { editor_session_id: string }).editor_session_id)) {
+      return jsonResponse(BINDING_CONFLICT, 409);
+    }
     const closing = [...sentKeys].find((key) => name === `POST ${P}/manuscript/author-edit-outcomes/${key}/close`);
     if (closing !== undefined) {
       const read = async () => {
@@ -585,8 +599,7 @@ export function arrivalServer() {
       }
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199404", project_scope: scope,
-        outcome: server.outcomes === "rejected" ? { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" }
-          : RECONFIRMATION });
+        outcome: { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" } });
     }
     // With `editRefusal`, the Server refuses each Author Edit with this reason, and the Chapter does not change.
     const edited = name === AUTHOR_EDITS
@@ -637,6 +650,7 @@ export function arrivalServer() {
         if (primitive.kind !== "replace_block_selection") throw new Error(`unexpected primitive: ${primitive.kind}`);
         const block = prior.blocks === undefined ? blocks[0]!
           : blocks.find((item) => item.manuscript_block_id === primitive.manuscript_block_id)!;
+        inText(block.text, [primitive]);
         block.text = `${block.text.slice(0, primitive.from)}${primitive.text}${block.text.slice(primitive.to)}`;
       }
       const body = blocks.map((block) => block.text).join("\n");
@@ -680,6 +694,7 @@ export function arrivalServer() {
         const { operation_id: operation, revision_id: target } = request.proposal_target as Record<string, string>;
         const { before, after, head: latest, revise } = await server.candidateEdit(operation!,
           units.flatMap((unit) => unit.normalized_primitives));
+        inText(before, units.flatMap((unit) => unit.normalized_primitives));
         // The Server answers an earlier Revision with a conflict, and the page then needs the author.
         const heads = request.expected_proposal_head_revision_ids as string[];
         if (earlierHeads.has(target!)) return staleHead(request, init, now, "proposal_head_present");
@@ -946,7 +961,17 @@ export function arrivalServer() {
     server.requests.push(name);
     // No request has the header of a Command Challenge (ADR 0165).
     if (requestHeaders(init).has("x-storyos-anti-forgery")) server.unexpected.push(`${name} with a nonce`);
-    if (name === AUTHOR_EDITS) sentKeys.add(requestHeaders(init).get("idempotency-key") ?? "");
+    if (name === AUTHOR_EDITS) {
+      const key = requestHeaders(init).get("idempotency-key") ?? "";
+      sentKeys.add(key);
+      if (!firstBodies.has(key)) firstBodies.set(key, init?.body);
+      // As on the Server, one key has one command (`crates/storyos-adapter-postgres/src/command_sequence/idempotency_key.rs`).
+      // A copy that got no answer can have its row, so the rule is also for a first try that the network refused.
+      if (firstBodies.get(key) !== init?.body) {
+        server.unexpected.push(`${name} with another command for its key`);
+        return jsonResponse(BINDING_CONFLICT, 409);
+      }
+    }
     if (server.silent?.(name) === true) {
       // A request of no known route is unexpected also here. A route of `routes` can have an effect, so it does not run.
       if (!server.routes.has(name)) await answer(name, init);
@@ -1071,6 +1096,9 @@ export const asksToStay = () => {
   globalThis.dispatchEvent(event);
   return event.defaultPrevented;
 };
+/** The answer of the Server to a save that does not fit its key or its Editor Session (`author_edit_error` of `crates/storyos-server/src/author_edit.rs`). */
+const BINDING_CONFLICT = { schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",
+  message: "The Author Edit binding conflicts." };
 /** The answer of the Server to a save whose body it cannot read (`invalid_request_shape` of `crates/storyos-server/src/lib.rs`). */
 const RECONFIRMATION = { outcome_kind: "requires_reconfirmation", command_id: "018f0000-0000-7001-8000-000000199402",
   author_command_admission_id: "018f0000-0000-7001-8000-000000199403", reconfirmation_reason: "direct_edit_intent_unrecoverable" };

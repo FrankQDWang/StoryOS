@@ -68,8 +68,8 @@ const STATES = {
 } satisfies Record<string, Record<"starts" | "goes", (workspace: Workspace) => void> & { waits: (workspace: Workspace) => boolean }>;
 type State = keyof typeof STATES;
 
-type Way = { act: (workspace: Workspace, goes: () => void) => Promise<void>; typed?: string };
-const reloads = (options?: { crash: boolean }): Way["act"] => async (workspace, goes) => {
+type Way = { act: (workspace: Workspace, goes: () => void, place: Place) => Promise<void>; typed?: string };
+const reloads = (options?: { crash: boolean }) => async (workspace: Workspace, goes: () => void) => {
   await workspace.reload(true, options);
   goes();
 };
@@ -81,6 +81,19 @@ const WAYS = {
   "no act": { act: async (_workspace, goes) => { goes(); } },
   "a reload": { act: reloads() },
   "a crash": { act: reloads({ crash: true }) },
+  "a reload and one more letter": { act: async (workspace, goes, place) => {
+    await workspace.reload(true);
+    await expect.poll(() => candidates().length).toBe(2);
+    await type(place, "c");
+    await expect.poll(asksToStay).toBe(false);
+    goes();
+  }, typed: "abc" },
+  "the deletion of the second letter": { act: presses("{Backspace}"), typed: "a" },
+  "the deletion of the second letter and a reload": { act: async (workspace, goes) => {
+    await userEvent.keyboard("{Backspace}");
+    await expect.poll(asksToStay).toBe(false);
+    await reloads()(workspace, goes);
+  }, typed: "a" },
   "a take-over by a second tab": { act: async (_workspace, goes) => {
     const closeOtherTab = await editInOtherTab(PROJECT);
     await expect.poll(() => document.querySelector("[data-edit-here]")).not.toBeNull();
@@ -88,15 +101,26 @@ const WAYS = {
     await click("[data-edit-here]");
     closeOtherTab();
   } },
+  "a second tab that saves it": { act: async (workspace, goes, place) => {
+    const second = await openSecondTab(workspace.fetchImpl);
+    second.find("[data-edit-here]")!.click();
+    await expect.poll(() => second.find("[data-edit-here]")).toBeNull();
+    goes();
+    const saved = place === "the Chapter" ? "Secondab" : "Third new.ab";
+    await expect.poll(async () => [second.find("[data-save-state]")?.dataset.saveState, (await text(workspace)).server.join().includes(saved)],
+      { timeout: 10_000 }).toEqual(["saved", true]);
+    second.close();
+    comesBack();
+  } },
   "a closed Editor Session": { act: async (workspace, goes) => {
     for (const id of workspace.server.sessionIds()) workspace.server.closedSessions.add(id);
     await reloads()(workspace, goes);
   } },
-  "an accepted other candidate": { act: async (workspace, goes) => {
+  "接受 of another candidate": { act: async ({ server }, goes) => {
+    // The decision waits for the text.
     await click("[data-proposal-accept]");
-    // The decision waits for the text, or the page refuses the click.
     goes();
-    await expect.poll(() => workspace.server.answered.includes(ROUTES.accept) || workspace.shown().alert !== undefined).toBe(true);
+    await expect.poll(() => server.answered.includes(ROUTES.accept)).toBe(true);
   } },
   "one ⌘Z": { act: presses("{Meta>}z{/Meta}"), typed: "a" },
   "two ⌘Z": { act: presses("{Meta>}zz{/Meta}"), typed: "" },
@@ -118,12 +142,12 @@ it.each((Object.keys(PLACES) as Place[]).flatMap((place) => (Object.keys(STATES)
     await userEvent.keyboard("b");
     // The letters are in the browser.
     await expect.poll(asksToStay).toBe(false);
-    await act(workspace, () => { goes(workspace); });
+    await act(workspace, () => { goes(workspace); }, place);
 
     // The text of a Session that does not open again goes to the list, also beside a letter that the Server has.
     const closed = way === "a closed Editor Session";
     const saved = !closed ? typed : state === "that the Server has, with no answer" ? "a" : "";
-    const end = { first: server.answered.includes(ROUTES.accept) ? "First new." : "Base",
+    const end = { first: way === "接受 of another candidate" ? "First new." : "Base",
       rows: closed ? [PLACES[place].row("ab")] : [] };
     await has(workspace, place, saved, end);
     // The page goes on, and one more load changes nothing.
@@ -151,7 +175,7 @@ it.each(Object.keys(PLACES) as Place[])("keeps 260 letters in %s that wait behin
   await has(workspace, place, `a${letters}${letters}`);
 });
 
-const paragraphs = () => [...document.querySelectorAll<HTMLElement>("[data-manuscript-editor] > p")];
+const paragraphs = () => [...document.querySelectorAll<HTMLElement>("[data-manuscript-editor] > :is(p, h1)")];
 const choose = async (action: string) => {
   const box = paragraphs()[0]!.getBoundingClientRect();
   paragraphs()[0]!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: box.left + 20, clientY: box.top + 6 }));
@@ -179,6 +203,13 @@ const INPUTS: Record<string, readonly [act: () => Promise<unknown>, after: reado
     await applyImeComposition({ text: "ni", replacementStart: at, replacementEnd: at, selectionStart: 2, selectionEnd: 2 });
     await applyTrustedInput({ operation: "insert_text", text: "你" });
   }, [B, ["Second你", undefined], T]],
+  "a letter in the middle of a word": [() => userEvent.keyboard("{Home}{ArrowRight}x"), [B, ["Sxecond", undefined], T]],
+  "Enter in the last paragraph, and a letter in the first one": [async () => {
+    await applyTrustedInput({ operation: "click_block_end", block: 2 });
+    await userEvent.keyboard("{Enter}n");
+    await applyTrustedInput({ operation: "click_block_end", block: 0 });
+    await userEvent.keyboard("x");
+  }, [["Basex", undefined], S, T, ["n", undefined]]],
   "a first line at Backspace, and a letter": [() => userEvent.keyboard("{Home}{Backspace}n"), [B, ["nSecond", "flush"], T]],
   "删除段落 of the first paragraph": [() => choose("delete"), [S, T]],
   "顶格 of the first paragraph and 删除段落": [async () => {
@@ -187,9 +218,10 @@ const INPUTS: Record<string, readonly [act: () => Promise<unknown>, after: reado
     // The first Block takes the place and the look of the next one.
   }, [["Second", "indented"], T]],
 };
-it.each(Object.keys(INPUTS))("keeps %s one time behind a save with no answer, also after a reload", async (input) => {
-  const [act, after] = INPUTS[input]!;
-  const blocks = [B, S, T].map(([line], at) => ({ manuscript_block_id: [BLOCK, SECOND, THIRD][at]!, text: line }));
+it.each([...Object.keys(INPUTS), "删除段落 of a heading that is the first paragraph"])("keeps %s one time behind a save with no answer, also after a reload", async (input) => {
+  const [act, after] = INPUTS[input] ?? INPUTS["删除段落 of the first paragraph"]!;
+  const blocks = [B, S, T].map(([line], at) => ({ manuscript_block_id: [BLOCK, SECOND, THIRD][at]!, text: line,
+    ...at === 0 && input.includes("heading") ? { block_kind: "heading" as const } : {} }));
   const workspace = await openWorkspace((server) => {
     server.acceptEdits = true;
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond\nThird" };
@@ -211,7 +243,44 @@ it.each(Object.keys(INPUTS))("keeps %s one time behind a save with no answer, al
   server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => [server.texts[CHAPTER]!.blocks!.map((block) => [block.text, block.first_line]), workspace.saveState()],
     { timeout: 10_000 }).toEqual([after, "saved"]);
-  expect(paragraphs().map((paragraph) => paragraph.textContent)).toEqual(lines);
+  expect(paragraphs().map((paragraph) => [paragraph.textContent, paragraph.localName])).toEqual(lines.map((line) => [line, "p"]));
+  // No save writes a paragraph again that the author did not change.
+  const written = server.editRequests.flatMap((request) => (request.author_edit_units as { normalized_primitives: { text?: string }[] }[]))
+    .flatMap((unit) => unit.normalized_primitives).map((primitive) => primitive.text ?? "");
+  expect(written.filter((text) => /Base|econd|hird/.test(text))).toEqual([]);
+});
+
+it("keeps letters in a candidate and then in the Chapter one time, when both wait, also after a reload", async () => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.refuse.add(AUTHOR_EDITS);
+  await type("a candidate", "a");
+  await expect.poll(() => server.saveKeys.length).toBeGreaterThan(0);
+  await type("the Chapter", "b");
+  await expect.poll(asksToStay).toBe(false);
+  await workspace.reload(true);
+  server.refuse.delete(AUTHOR_EDITS);
+  const texts = ["Base\nSecondb\nThird", "Third new.a"];
+  await expect.poll(async () => ({ ...await text(workspace), save: workspace.saveState() }), { timeout: 10_000 })
+    .toEqual({ server: texts, screen: texts, list: [], save: "saved" });
+});
+
+it("refuses 接受 while a letter of its own candidate waits behind a lost save, and takes it after the save", async () => {
+  const workspace = await openPage(ONE, (server) => { Object.assign(server, { undoEdits: true, sessionBases: true }); });
+  const { server } = workspace;
+  server.refuse.add(AUTHOR_EDITS);
+  await userEvent.click(candidates()[0]!);
+  await userEvent.keyboard("{End}a");
+  await expect.poll(() => server.saveKeys.length).toBeGreaterThan(0);
+  await userEvent.keyboard("b");
+  await click("[data-proposal-accept]");
+  await expect.poll(() => document.querySelector(".editor-panel")!.textContent).toContain("请先保存候选文字。");
+  expect([candidates()[0]?.textContent, server.answered.includes(ROUTES.accept)]).toEqual(["First new.ab", false]);
+  server.refuse.delete(AUTHOR_EDITS);
+  await expect.poll(() => [workspace.saveState(), asksToStay()], { timeout: 10_000 }).toEqual(["saved", false]);
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [candidates().length, server.texts[CHAPTER]!.body, workspace.shown().body, workspace.saveState()])
+    .toEqual([0, "First new.ab\nSecond\nThird", "First new.ab\nSecond\nThird", "saved"]);
 });
 
 /** The Chapter of `texts`, whose first and last paragraph have an open candidate. */

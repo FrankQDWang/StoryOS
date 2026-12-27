@@ -10,7 +10,7 @@ import { captureManuscriptChange } from "../../src/manuscript-doc.ts";
 import {
   FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, openJournalAppendTestWorkspace,
 } from "./local-edit-journal-append-fixture.ts";
-import { BLOCK, CHAPTER, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, rateLimitedAnswer, requestHeaders }
+import { BLOCK, CHAPTER, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, requestHeaders }
   from "./scenario.ts";
 
 const PROPOSAL = "018f0000-0000-7001-8000-000000000c01";
@@ -46,28 +46,19 @@ async function revisedResponse(request: Record<string, unknown>, init: RequestIn
 type Respond = (request: Record<string, unknown>, init: RequestInit | undefined) => Promise<unknown>;
 
 /** A Server whose Author Edit responses a test releases one at a time. */
-async function openWriting(options: { rateLimits?: number; cryptoImpl?: Crypto; history?: ChapterHistory } = {}) {
+async function openWriting(options: { history?: ChapterHistory } = {}) {
   const test = await openJournalAppendTestWorkspace();
   const scenario = createBrowserScenario();
   const sent: Array<{ request: Record<string, unknown>; init: RequestInit | undefined }> = [];
   const waiting: Array<(respond: Respond) => Promise<void>> = [];
-  const outcomes: Array<() => Promise<unknown>> = [];
-  let limits = options.rateLimits ?? 0;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     if (path.includes("/editor-sessions/")) {
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
     }
-    if (path.includes("/manuscript/author-edit-outcomes/")) {
-      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-000000000081", project_scope: scenario.project.project_scope,
-        outcome: await outcomes.shift()!() });
-    }
+    // Each read of an outcome has no network.
+    if (path.includes("/manuscript/author-edit-outcomes/")) throw new TypeError("Failed to fetch");
     if (!path.endsWith("/manuscript/author-edits")) throw new Error(`No request handler: ${path}`);
-    if (limits > 0) {
-      limits -= 1;
-      return rateLimitedAnswer();
-    }
     const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
     sent.push({ request, init });
     return new Promise<Response>((resolve, reject) => {
@@ -80,14 +71,14 @@ async function openWriting(options: { rateLimits?: number; cryptoImpl?: Crypto; 
   const failures: unknown[] = [];
   let clock = Date.parse("2026-08-15T08:00:00.000Z");
   const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin, fetchImpl,
-    ...(options.cryptoImpl === undefined ? {} : { cryptoImpl: options.cryptoImpl }), history: options.history,
+    history: options.history,
     onFailure: (error) => { failures.push(error); }, now: () => clock,
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, done: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].done = true; } });
   const bodies: string[] = [];
   writing.subscribe(() => { bodies.push(writing.snapshot().projection.body); });
   return {
-    workspace: test.workspace, writing, sent, failures, bodies, outcomes,
+    workspace: test.workspace, writing, sent, failures, bodies,
     tick(milliseconds: number) { clock += milliseconds; },
     /** Runs every open timer with this timeout. */
     fire(timeout: number) {

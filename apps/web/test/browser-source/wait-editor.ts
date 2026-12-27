@@ -59,8 +59,6 @@ export async function openWaitEditor(options: {
   now?: () => number;
   /** While it gives true, no save reaches the Server. */
   noAnswer?: () => boolean;
-  /** The answer to the read of the outcome of a save, in place of 404 for a save that did not arrive. */
-  outcome?: () => Promise<Response>;
   authorEditGate?: Promise<void>;
   secondAuthorEditGate?: Promise<void>;
 }) {
@@ -82,7 +80,6 @@ export async function openWaitEditor(options: {
     const key = sends.find((sent) => path === `/api/v1/projects/${PROJECT}/manuscript/author-edit-outcomes/${sent}`);
     if (key !== undefined && (init?.method ?? "GET") === "GET") {
       reads.push(key);
-      if (options.outcome !== undefined) return options.outcome();
       if (options.noAnswer?.() === true) throw new TypeError("Failed to fetch");
       // The Server has no row of a save that did not arrive.
       if (authorEdits.every((edit) => edit.key !== key)) {

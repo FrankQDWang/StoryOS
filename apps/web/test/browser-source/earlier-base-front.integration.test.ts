@@ -72,7 +72,7 @@ function gate() {
 }
 
 /** The answer of the fake Server to an outcome Query. */
-type Outcome = "committed" | "rejected" | "still_unknown" | "unavailable";
+type Outcome = "committed" | "still_unknown" | "unavailable";
 
 /**
  * A fake Server of one Project. The Chapter starts at the base Revision, and `writeInOtherTab` gives it a later
@@ -84,7 +84,7 @@ type Outcome = "committed" | "rejected" | "still_unknown" | "unavailable";
  * the base for `gates.edit`, and a creation after the first for `gates.creation`, when the test gives them.
  * With `conflict`, an Author Edit on the current Revision gets that conflict. With `lostResponse`,
  * an Author Edit that applies gets no response. The outcome Query of an Author Edit that went out gets the answer of
- * `outcome`: the applied response, no Admission, a result that is still unknown, or a 503; with no `outcome`, it gets
+ * `outcome`: the applied response, a result that is still unknown, or a 503; with no `outcome`, it gets
  * no response. It records each request, and the body and the idempotency key of each Author Edit. It records and throws
  * on each request that it does not serve.
  */
@@ -238,7 +238,6 @@ function fakeServer(applies?: Revision | Revision[]) {
       if (hooks.outcome === "unavailable") return jsonResponse({}, 503);
       const answers: Record<Exclude<Outcome, "unavailable">, unknown> = {
         committed: { outcome_kind: "committed", response: lost },
-        rejected: { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" },
         still_unknown: { outcome_kind: "still_unknown", observation: { observation_kind: "admission_committed",
           command_id: "018f0000-0000-7001-8000-000000000a71", reconciliation_required: true,
           author_command_admission_id: "018f0000-0000-7001-8000-000000000a72" } },
@@ -289,7 +288,7 @@ function manualTimers() {
     due.clear();
     for (const callback of callbacks) callback();
   };
-  return { timers, fire, due: () => due.size };
+  return { timers, fire };
 }
 
 /** Records each Journal connection that the page opens, so the test can close them as a page close does. */

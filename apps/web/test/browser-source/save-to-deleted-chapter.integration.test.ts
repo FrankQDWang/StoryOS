@@ -234,8 +234,12 @@ it.each(Object.keys(NO_PROOF))("puts the text of a lost save into the list one t
   server.deleteAsAction(CHAPTER);
   await workspace.reload(true);
   await goesOn(workspace, "Chapter B", "Beta", ["Base!"]);
-  // No later load sends the save.
+  // The page closed the key one time, and no later load sends the save.
+  expect(server.requests.filter((name) => name.endsWith("/close")))
+    .toEqual([`POST ${P}/manuscript/author-edit-outcomes/${server.saveKeys[0]}/close`]);
+  expect(document.querySelector("[data-local-recovery] article p")!.textContent).toBe("正文修改 · 未能保存");
   expect(server.editRequests.map((request) => request.chapter_id)).toEqual([CHAPTER_B]);
+  expect(server.saveKeys.at(-1)).not.toBe(server.saveKeys[0]);
 });
 
 // The delete moved the base of the Editor Session, so no base of it has the text of the save.
