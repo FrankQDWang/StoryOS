@@ -94,7 +94,7 @@ async function openRateLimitedEditor() {
     async close() {
       idle.close();
       closeTrackedDatabases(openDatabases);
-      sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+      localStorage.removeItem(ACTIVE_SESSION_KEY);
       await deleteJournal(scenario.journalName);
     },
   };
@@ -103,7 +103,7 @@ async function openRateLimitedEditor() {
 // The browser test files of one lane share one sessionStorage. A later file must not read the
 // Editor Session of this file.
 afterAll(() => {
-  expect(sessionStorage.getItem(ACTIVE_SESSION_KEY)).toBeNull();
+  expect(localStorage.getItem(ACTIVE_SESSION_KEY)).toBeNull();
 });
 
 it("keeps an Author Edit saving through a Challenge rate limit and retries the same group", async () => {

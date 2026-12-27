@@ -2,6 +2,7 @@ import type { AcceptProposalRefusalReason, BlockProposalInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { ACCEPTANCE_REFUSED_SENTENCE, recoveryStatus, type SessionPosture } from "./proposal-recovery-surface.ts";
 import { NO_EFFECT_PROBLEM_CODES } from "./proposal-card-controls.ts";
+import { useReadOnlyTab } from "./read-only-line.tsx";
 
 /** The Core refusal of the latest Acceptance of a Proposal Revision. `earlier` marks a refusal that the Local Edit Journal kept from an earlier page. */
 export type AcceptanceRefusalStatus = { revisionId: string; reason: AcceptProposalRefusalReason; earlier: boolean };
@@ -49,7 +50,9 @@ export function ProposalDecisionStatus({
   onRetryRejection: () => void;
   onRetryWithdraw: () => void;
 }) {
-  const posture: SessionPosture = !sessionOpen ? "closed" : sessionBlocked ? "blocked" : "current";
+  // The line above the title already tells why a read-only tab takes no decision.
+  const readOnly = useReadOnlyTab();
+  const posture: SessionPosture = readOnly ? "current" : !sessionOpen ? "closed" : sessionBlocked ? "blocked" : "current";
   // An Acceptance problem that proves the request did nothing. It shows only while its record is the latest decision
   // record of the Proposal, and then before the result of an earlier Rejection (#2183 rule 4).
   const noEffect = problem !== undefined && NO_EFFECT_PROBLEM_CODES.includes(problem.code);

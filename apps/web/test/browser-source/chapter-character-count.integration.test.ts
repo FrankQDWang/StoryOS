@@ -100,7 +100,7 @@ it.each(Object.keys(STATISTICS_READS))(
   const openDatabases = new Set<IDBDatabase>();
   let view: ReturnType<typeof mountStage1View> | undefined;
   await deleteJournal(scenario.journalName);
-  sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+  localStorage.removeItem(ACTIVE_SESSION_KEY);
   try {
     document.body.innerHTML = '<main id="app"></main>';
     const loaded = await loadStoryOSWebState({ documentImpl: document,
@@ -146,7 +146,7 @@ it.each(Object.keys(STATISTICS_READS))(
     view?.unmount();
     closeTrackedDatabases(openDatabases);
     document.body.replaceChildren();
-    sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+    localStorage.removeItem(ACTIVE_SESSION_KEY);
     await deleteJournal(scenario.journalName);
   }
 });

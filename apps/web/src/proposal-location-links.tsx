@@ -3,6 +3,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import { OpenSymbol } from "./ui-symbols.tsx";
+import { useReadOnlyTab } from "./read-only-line.tsx";
 
 /** The sentence for the author of each reason of a refused location (issue 2527). */
 const REFUSED_SENTENCES: Readonly<Record<string, string>> = {
@@ -23,6 +24,7 @@ export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavi
   sourceChapterId: string;
   onNavigate?: ((destination: ProposalDestination) => void) | undefined;
 }) {
+  const readOnly = useReadOnlyTab();
   return <div className="proposal-locations">
     {locations.map((location, index) => {
       const outcome = location.outcome;
@@ -42,7 +44,7 @@ export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavi
           <span className="location-title">{title}</span>
           <span className="location-reason">{location.explanation}</span></p>;
       }
-      return <p key={outcome.operation_id}><button type="button" className="proposal-location"
+      return <p key={outcome.operation_id}><button type="button" className="proposal-location" disabled={readOnly}
         data-proposal-location={outcome.operation_id}
         onClick={() => onNavigate?.({ chapterId: location.chapter_id, focus: {
           proposalId: outcome.proposal_id, operationId: outcome.operation_id,
@@ -50,7 +52,7 @@ export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavi
         } })}><span className="location-title">{title}<OpenSymbol /></span>
           <span className="location-reason">{location.explanation}</span></button></p>;
     })}
-    {locations.length > 0 ? <button type="button" data-proposal-return=""
+    {locations.length > 0 ? <button type="button" data-proposal-return="" disabled={readOnly}
       onClick={() => onNavigate?.({ chapterId: sourceChapterId })}>回到原来的章节</button> : null}
   </div>;
 }

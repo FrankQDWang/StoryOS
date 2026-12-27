@@ -25,6 +25,9 @@
 .manuscript-notice { flex: none; min-height: 91px; padding-top: 28px; padding-bottom: 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
 .manuscript-notice > p { margin: 0; }
 .manuscript-notice + h2 { margin-top: 0; }
+.read-only-line button { margin-left: 10px; border: 0; border-bottom: 1px solid var(--line-strong); background: transparent; padding: 0; color: var(--muted); cursor: pointer; font: inherit; }
+.read-only-line button:hover:not(:disabled) { border-bottom-color: var(--muted); color: var(--ink); }
+.read-only-line button:disabled { color: var(--faint); cursor: default; }
 
 /* The ⋯ of the manuscript is 14 px from the edge of the column, on the middle of the two top rows. Its place is in the
    workspace, so that no scroll and no scrollbar of the column moves it. */

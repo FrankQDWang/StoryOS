@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { page as browserPage, userEvent } from "vitest/browser";
 
-import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import type { AcceptProposalRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { CHAPTER_B, P, SWITCH } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, P } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, PROPOSAL_READ, READY, RECOVERY, ROUTES, THIRD, TWO, buttons, cards, click, keyOf, lostAnswer, open, page, reroute,
   sends, useDecisionPage, type Control, type Workspace } from "./decision-page.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
@@ -103,38 +102,6 @@ it.each(PLACES)("opens the page again when the retry settles %s that the Server 
   await expect.poll(() => [workspace.shown().title, page(workspace)]).toEqual(["Chapter B", READY]);
 });
 
-it.each(PLACES)("keeps the author in the Chapter after the retry of %s that the Server %s when another tab set Chapter B current",
-  async (control, _place, received) => {
-    const { workspace, find } = await lost(control, received);
-    elsewhere(workspace);
-    workspace.server.moveTo(CHAPTER_B);
-    find();
-    await workspace.reload();
-    await expect.poll(() => waits(workspace, control).retry).toBe(1);
-    expect([workspace.shown().title, sends(workspace, SWITCH)]).toEqual(["Chapter A", 0]);
-    await retry(control);
-    await expect.poll(() => opened(workspace)).toEqual(after(control, received));
-    // The retry is the later action of the author, so its Chapter is the Current Chapter again (ADR 0107).
-    expect(sends(workspace, SWITCH)).toBe(1);
-    // Each later switch expects the true Current Chapter.
-    for (const [chapter, title] of [[CHAPTER_B, "Chapter B"], [CHAPTER, "Chapter A"]] as const) {
-      await userEvent.click(workspace.button(chapter));
-      await expect.poll(() => [workspace.shown().title, workspace.shown().alert, page(workspace)])
-        .toEqual([title, undefined, READY]);
-    }
-  });
-
-it.each(CONTROLS)("keeps the author in the Chapter after the retry of %s when another tab only set Chapter B current", async (control) => {
-  const { workspace, find } = await lost(control, false);
-  workspace.server.moveTo(CHAPTER_B);
-  find();
-  await workspace.reload();
-  await expect.poll(() => waits(workspace, control).retry).toBe(1);
-  await retry(control);
-  await expect.poll(() => [workspace.shown().title, workspace.shown().body, cards(), page(workspace), sends(workspace, SWITCH)])
-    .toEqual(["Chapter A", `${control === "accept" ? "First new." : "Base"}\nSecond\nThird`, [], READY, 1]);
-});
-
 it.each(["accept", "reject"] as const)("gives the sentence of %s on a later text also in a page that stayed open", async (control) => {
   const workspace = await open(ONE, (server) => { server.sessionBases = true; });
   elsewhere(workspace);
@@ -158,27 +125,6 @@ it("ends an Acceptance whose first answer is lost and whose second send gets a r
   await expect.poll(() => page(workspace)).toEqual(READY);
   expect({ sent, retry: buttons(RETRY.accept, "status line").length, cards: cards(), body: workspace.shown().body })
     .toEqual({ sent: 2, retry: 0, cards: [FIRST_PART.operation_id], body: "Base\nSecond\nThird" });
-});
-
-it.each(CONTROLS)("shows the retry of %s in a new tab after the author closed the tab", async (control) => {
-  const { workspace, find } = await lost(control, false);
-  elsewhere(workspace);
-  find();
-  for (const id of workspace.server.sessionIds()) releaseEditorSession(id);
-  sessionStorage.clear();
-  await workspace.reload();
-  await expect.poll(() => waits(workspace, control)).toEqual(waiting(control));
-  expect(workspace.server.sessionIds().length).toBe(1);
-});
-
-it.each(CONTROLS)("opens the Chapter of %s when another tab set Chapter B current, and sends no command", async (control) => {
-  const { workspace, find } = await lost(control, false);
-  elsewhere(workspace);
-  workspace.server.moveTo(CHAPTER_B);
-  find();
-  await workspace.reload();
-  await expect.poll(() => waits(workspace, control)).toEqual(waiting(control));
-  expect(sends(workspace, SWITCH)).toBe(0);
 });
 
 // Another tab accepted the same candidate, so the page has an open Acceptance of an applied Operation that it does not

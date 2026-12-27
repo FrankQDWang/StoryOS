@@ -182,6 +182,8 @@ export function closeTrackedDatabases(openDatabases: Set<IDBDatabase>): void {
 }
 
 export function deleteJournal(name: string): Promise<void> {
+  // A stored name of an Editor Session belongs to its Journal.
+  localStorage.removeItem(name.replace("storyos-local-edit-journal:", "active_session:"));
   const request = indexedDB.deleteDatabase(name);
   return new Promise((resolve, reject) => {
     request.onsuccess = () => {
@@ -197,7 +199,7 @@ export function deleteJournal(name: string): Promise<void> {
 
 export function requireEditorReady(state: EditorState): asserts state is EditorReadyState {
   if (state.kind !== "editor-ready") {
-    throw new Error(`workspace unavailable: ${state.code}`);
+    throw new Error(`workspace unavailable: ${"code" in state ? state.code : state.kind}`);
   }
 }
 

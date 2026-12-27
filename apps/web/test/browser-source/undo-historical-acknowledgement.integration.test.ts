@@ -27,7 +27,7 @@ it("explains a historical Undo Latest Author Action acknowledgement and does not
   // The browser test files of one lane share one sessionStorage. An earlier file can keep an
   // active Editor Session key, and then the editor reads that Session and does not
   // create one. This test needs the create path.
-  sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+  localStorage.removeItem(ACTIVE_SESSION_KEY);
   try {
     const loaded = await mountApp(fetchImpl, `/projects/${PROJECT}`, indexedDB);
     if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {

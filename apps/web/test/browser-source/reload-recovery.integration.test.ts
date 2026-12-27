@@ -234,7 +234,7 @@ it("recovers ApplyAuthorEdit from a persisted capsule after reload, with a secon
 
   async function closeScenario(workspace: EditorReadyState): Promise<void> {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 
@@ -275,7 +275,7 @@ it("recovers ApplyAuthorEdit from a persisted capsule after reload, with a secon
       code: "local_journal_unavailable",
     });
     await deleteJournal(scenario.journalName);
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
 
     counts.authorEdits = 0;
     counts.outcomes = 0;
@@ -489,7 +489,7 @@ it("recovers ApplyAuthorEdit from a persisted capsule after reload, with a secon
     await closeScenario(reopened);
   } finally {
     closeTrackedDatabases(openDatabases);
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });

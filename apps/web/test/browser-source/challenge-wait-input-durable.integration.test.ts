@@ -33,7 +33,7 @@ async function typeDuringWait(editor: Awaited<ReturnType<typeof openWaitEditor>>
 const WAIT_TIMES = [T0, T0 + 1, T0 + 2_000, T0 + 4_000];
 
 afterAll(() => {
-  expect(sessionStorage.getItem(ACTIVE_SESSION_KEY)).toBeNull();
+  expect(localStorage.getItem(ACTIVE_SESSION_KEY)).toBeNull();
 });
 
 it("saves input of a Challenge wait in the Journal at once and submits it in intent order on the installed base", async () => {

@@ -24,12 +24,16 @@ export class HeldPresses {
   #wakes = 0;
   #tells = false;
   readonly #listeners = new Set<() => void>();
+  readonly #takes: () => boolean;
   /** The press whose Author Undo runs, also after the end of its editor part. The next one starts at its outcome. */
   runs: HeldPress | undefined;
   /** Shows the sentence of a press that ends with no undo. The view that shows the page gives it. */
   tell: (() => void) | undefined;
   /** Gets each ⌘Z as work of the page. The view that shows the page gives it. */
   shownWork: Pick<ShownWork, "start"> | undefined;
+
+  /** `takes` is false in a read-only tab (ADR 0166), which holds no press. */
+  constructor(takes: () => boolean = () => true) { this.#takes = takes; }
 
   get next(): HeldPress | undefined { return this.#presses[0]; }
   get undoWaits(): boolean { return this.#presses.some(({ move }) => move === "undo"); }
@@ -52,6 +56,7 @@ export class HeldPresses {
 
   /** A ⇧⌘Z takes the ⌘Z before it away. */
   hold(press: HeldPress): void {
+    if (!this.#takes()) return;
     if (press.move === "redo" && this.#presses.at(-1)?.move === "undo") this.#presses.pop()!.work?.("gone");
     else this.#presses.push(press.move === "undo" ? { ...press, work: this.shownWork?.start() } : press);
     this.#shown = Math.min(this.#shown, this.#presses.length);

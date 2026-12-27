@@ -174,7 +174,7 @@ export async function mountApp(fetchImpl: typeof fetch, pathname: string, indexe
 export async function closeOpenedChapter(scenario: Scenario, openDatabases: Set<IDBDatabase>): Promise<void> {
   closeTrackedDatabases(openDatabases);
   document.body.replaceChildren();
-  sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+  localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
   await deleteJournal(scenario.journalName);
 }
 

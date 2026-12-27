@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { CheckSymbol } from "./ui-symbols.tsx";
 import "./menu.css";
+import { useReadOnlyTab } from "./read-only-line.tsx";
 
 /**
  * Where a menu opens. `x` is its left edge, or its right edge with `edge: "right"`. `y` is its top edge, or its
@@ -135,7 +136,11 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const groups = deletes === undefined ? given : [...given, { rows: [deletes] }];
-  const enabled = groups.flatMap((group) => group.rows).filter((row) => row.disabled !== true);
+  // An action has no effect in a read-only tab. A link and a choice still have one.
+  const readOnly = useReadOnlyTab();
+  const off = (row: MenuRow) => row.disabled === true
+    || readOnly && row.href === undefined && row.checked === undefined;
+  const enabled = groups.flatMap((group) => group.rows).filter((row) => !off(row));
   const keys = enabled.map((row) => row.key);
   // Until the author moves the highlight, it is on the last selected row, which is the choice of the last group, else
   // on the first row. So it follows the rows that come after the open.
@@ -258,10 +263,10 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
           "aria-selected": field === undefined ? undefined : row.key === active,
           tabIndex: field === undefined && row.key === active ? 0 : -1,
           onPointerMove: () => {
-            if (row.key !== active && row.disabled !== true) highlight(row.key, true);
+            if (row.key !== active && !off(row)) highlight(row.key, true);
           },
           onClick: () => {
-            if (row.disabled === true) return;
+            if (off(row)) return;
             row.onChoose();
             // A link keeps the menu until the page load, so that the link stays on the page for its load.
             if (field !== undefined || row.href !== undefined) return;
@@ -277,7 +282,7 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
           {row.checked === true ? <CheckSymbol /> : null}
         </>;
         return row.href === undefined
-          ? <button key={row.key} type="button" disabled={row.disabled} {...props}>{content}</button>
+          ? <button key={row.key} type="button" disabled={off(row)} {...props}>{content}</button>
           : <a key={row.key} href={row.href} {...props}>{content}</a>;
       })}
       {group.status === undefined ? null : <p className="menu-status" role="status">{group.status}</p>}

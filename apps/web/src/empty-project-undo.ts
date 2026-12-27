@@ -129,14 +129,14 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     document.addEventListener("keydown", listener);
     return () => { document.removeEventListener("keydown", listener); };
   }, []);
-  const refuses = () => runs.current;
+  const refuses = () => runs.current || changes.refuses();
   return {
     /** The sentence of the last Undo or of the last command of the tree. The next one of the two ends it. */
     sentence,
     tell: setSentence,
     controls,
     /** The changes of the tree. During an Undo the view takes none, held or sent. */
-    changes: { ...changes, refuses, waits: () => refuses() || changes.waits(),
+    changes: { ...changes, refuses, waits: () => runs.current || changes.waits(),
       add: (...press: Parameters<TreeChanges["add"]>) => {
         if (refuses() || !changes.add(...press)) return false;
         setSentence(undefined);

@@ -24,7 +24,7 @@ export interface LocalRecoveryMaterial {
 
 /**
  * A text of an earlier Journal partition: the last text of a version 5 partition that the upgrade did not change, the
- * text of a partition of a closed tab (ADR 0122), or the text of a tab that it cannot save (ADR 0158). It is the Chapter
+ * text of a partition of an earlier tab (ADR 0166), or the text of a tab that it cannot save (ADR 0158). It is the Chapter
  * text, or the text of one candidate when it has `proposal_target`. A text of `LocalRecoveryMaterial.others` has
  * `journal_submission_group_id`.
  */
@@ -86,12 +86,10 @@ export interface OpenProposalText {
 
 export const RECOVERY_PAGE_SIZE = 20;
 export const recoveryPrefix = "local_retained_recovery:";
-/** The metadata key of the mark of a partition (`PartitionMark`). */
+/** The metadata key of the mark of a partition: its text is in the recovery list, or in a later partition. */
 export const partitionMarkKey = (partitionId: string) => `partition_closed:${partitionId}`;
-/** The metadata key that the open of this client writes for its partition. Rows of an earlier client have none. */
-export const partitionSeenKey = (partitionId: string) => `partition_seen:${partitionId}`;
 export const recoveryKey = (material: LocalRecoveryMaterial) => recoveryPrefix + material.group.journal_partition_id + ":" + material.group.journal_submission_group_id;
-/** The keys of the rows of the memory of one editor part. No scan of closed tabs and no load removes or replaces them. */
+/** The keys of the rows of the memory of one editor part. No load removes or replaces them. */
 export const memoryPrefix = (partitionId: string, editorPartId: string) => `${recoveryPrefix}memory:${partitionId}:${editorPartId}:`;
 export const earlierJournalKey = (text: EarlierJournalText) => (text.memory
   ? memoryPrefix(text.journal_partition_id, text.memory.editor_part_id) + (text.memory.manuscript_block_id ?? "")

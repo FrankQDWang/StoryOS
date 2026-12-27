@@ -9,6 +9,7 @@ import {
 } from "./project-instruction.ts";
 import type { SettingsSectionProps } from "./project-settings.tsx";
 import { UNKNOWN_SAVE_SENTENCE } from "./save-sentences.ts";
+import { useReadOnlyTab } from "./read-only-line.tsx";
 
 /** The sentence of each save outcome. The author approved these words on 2026-11-16. */
 const OUTCOME_SENTENCES: Record<InstructionSaveOutcome["kind"], string> = {
@@ -29,6 +30,7 @@ export function ProjectInstructionSection({
   const [outcome, setOutcome] = useState<InstructionSaveOutcome["kind"]>();
   const flight = useRef<InstructionSaveFlight>(undefined);
   const { owner_user_id: ownerUserId, project_id: projectId } = scope;
+  const readOnly = useReadOnlyTab();
   useEffect(() => {
     let current = true;
     readProjectInstruction({ baseUrl, fetchImpl, scope: { owner_user_id: ownerUserId, project_id: projectId } })
@@ -69,9 +71,9 @@ export function ProjectInstructionSection({
       ) : (
         <form onSubmit={(event) => {
           event.preventDefault();
-          if (!saving) void save(saved);
+          if (!saving && !readOnly) void save(saved);
         }}>
-          <textarea aria-labelledby="project-instruction-heading" value={text} readOnly={saving}
+          <textarea aria-labelledby="project-instruction-heading" value={text} readOnly={saving || readOnly}
             data-project-instruction="" onChange={(event) => {
               setText(event.currentTarget.value);
               if (outcome === "applied") setOutcome(undefined);
@@ -80,7 +82,7 @@ export function ProjectInstructionSection({
             {outcome === undefined ? null : (
               <p role="status" data-project-instruction-outcome={outcome}>{OUTCOME_SENTENCES[outcome]}</p>
             )}
-            <button type="submit" disabled={saving} data-project-instruction-save="">保存</button>
+            <button type="submit" disabled={saving || readOnly} data-project-instruction-save="">保存</button>
           </div>
         </form>
       )}

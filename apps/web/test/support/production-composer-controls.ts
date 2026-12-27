@@ -204,9 +204,10 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     assert.equal((await getAgentRun({ ...options, runId: cancelledId })).status, "cancelled");
     const observer = await context.newPage();
     try {
-      // A second tab of the Project writes with no click, and the first tab stays editable (ADR 0107).
+      // A second tab of the Project is read-only, and the first tab stays editable (ADR 0166).
       await observer.goto(`${origin}/projects/${projectId}`);
-      await observer.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
+      await observer.locator("[data-read-only-line]").waitFor();
+      await expect(observer.locator('textarea[name="assistant-message"]')).toBeDisabled();
       await page.reload();
       await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
       assert.equal(admitted.effect.run_id, cancelledId);

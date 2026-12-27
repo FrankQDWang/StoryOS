@@ -204,7 +204,7 @@ it("collects Journal payload only after settlement and a durable successor", asy
     workspace.database.close();
   } finally {
     closeTrackedDatabases(openDatabases);
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });

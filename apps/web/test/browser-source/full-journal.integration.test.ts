@@ -408,7 +408,7 @@ it.each(["before", "after"])("puts the input in memory into one row when the edi
   else {
     const { put } = IDBObjectStore.prototype;
     const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, value: unknown, ...key) {
-      if ((value as { value?: { by?: string } }).value?.by === "left") journalFaults.snapshotRead = true;
+      if (String((value as { key?: unknown }).key).startsWith("local_retained_recovery:")) journalFaults.snapshotRead = true;
       return put.call(this, value, ...key);
     });
     onTestFinished(() => { spy.mockRestore(); });

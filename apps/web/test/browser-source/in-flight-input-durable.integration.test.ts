@@ -20,7 +20,7 @@ const JOURNAL_LIMIT = 120_000;
 const JOURNAL_TEST_LIMIT = 300_000;
 
 afterAll(() => {
-  expect(sessionStorage.getItem(ACTIVE_SESSION_KEY)).toBeNull();
+  expect(localStorage.getItem(ACTIVE_SESSION_KEY)).toBeNull();
 });
 
 /** The projection of a second open of the workspace: the text that a reload, a closed tab, or a crash keeps. */

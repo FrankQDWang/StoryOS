@@ -252,7 +252,10 @@ interface EditorReadOnlyState {
   error?: unknown;
 }
 
-export type EditorState = EditorReadyState | EditorReadOnlyState;
+/** Another tab of this browser edits the Project, so this tab only shows it (ADR 0166). */
+interface EditorInOtherTabState { kind: "editor-in-other-tab" }
+
+export type EditorState = EditorReadyState | EditorReadOnlyState | EditorInOtherTabState;
 
 export interface ReplaceSelectionEdit {
   from: number;
@@ -403,6 +406,8 @@ interface EmptyProjectReadyState {
   tree: GetManuscriptTreeResponse;
   /** The number of the read of `tree`. */
   treeSequence: number;
+  /** Another tab of this browser edits the Project. */
+  readOnly?: true;
 }
 
 export interface ProjectReadyState {
