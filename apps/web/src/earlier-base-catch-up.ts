@@ -102,7 +102,8 @@ export const notApplied = ({ settlement }: JournalSubmissionGroup): boolean =>
 export const hasStoppedSave = (snapshot: Parameters<typeof stoppedGroups>[0], chapterId: string): boolean =>
   stoppedGroups(snapshot, chapterId, notApplied).length > 0;
 
-const primitiveBlocks = (primitive: AuthorEditPrimitive): string[] => primitive.kind === "split_block"
+/** The Blocks that an edit of the Chapter names. */
+export const primitiveBlocks = (primitive: AuthorEditPrimitive): string[] => primitive.kind === "split_block"
   ? [primitive.manuscript_block_id, primitive.new_manuscript_block_id]
   : primitive.kind === "join_blocks" ? [primitive.left_manuscript_block_id, primitive.right_manuscript_block_id]
     : primitive.kind === "replace_selection" ? [] : [primitive.manuscript_block_id];

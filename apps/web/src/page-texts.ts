@@ -33,22 +33,18 @@ export async function takePageTexts({ scope, openDatabase, mintId, onChange }: {
     throw error;
   });
   let { texts, next } = taken;
-  let listWrites = 0;
   let closed = false;
   const inputs = new Map<string, TextInputs>();
   const inputsOf = ({ key }: UnsavedText): TextInputs => inputs.get(key) ?? { marks: [], history: undefined };
-  const writes = createTextWrites({ database, openDatabase, page, texts, onEnd: onChange, whenLost: (isStored) => {
-    listWrites += 1;
+  const writes = createTextWrites({ database, openDatabase, page, texts, onEnd: onChange, whenLost: (isStored) =>
     // The page that has the rows can put them into the list too, so these ones have new keys.
-    return toList(texts.filter((text) => !isStored(text)).map((text) => ({ ...text, key: mintId() })), place).list ?? [];
-  } });
+    toList(texts.filter((text) => !isStored(text)).map((text) => ({ ...text, key: mintId() })), place).list ?? [] });
   return {
     /** The store has a text that this page cannot read. */
     unread: taken.unread,
     place,
     writes,
     get all(): readonly UnsavedText[] { return texts; },
-    get listWrites() { return listWrites; },
     /** The texts have their end, or another page has them. */
     get isOver() { return closed || writes.lost; },
     /** The last sequence that a text has. */
@@ -68,7 +64,6 @@ export async function takePageTexts({ scope, openDatabase, mintId, onChange }: {
       const leaves = new Set([...remove, ...put].map(({ sequence }) => sequence));
       texts = [...texts.filter(({ sequence }) => !leaves.has(sequence)), ...put].sort((left, right) => left.sequence - right.sequence);
       for (const { key } of remove) if (!texts.some((text) => text.key === key)) inputs.delete(key);
-      if (list.length > 0) listWrites += 1;
       const end = writes.add(step);
       onChange();
       return end;
