@@ -195,7 +195,8 @@ async function endOf(text: SentText, { schema_id: schema, effect, receipt, proje
   const applied = effect.kind === "proposal_revised"
     ? { kind: "revised" as const, action: effect.author_action_sequence, revision: effect.proposal_revision_id }
     : { kind: "applied" as const, action: effect.author_action_sequence, position: BigInt(effect.project_activity_position) };
-  if (session === undefined) return applied;
+  // A stored answer of a candidate gives no Session: the base did not move, and the next Author Undo gives its state.
+  if (session === undefined || state == null && effect.kind === "proposal_revised") return applied;
   // The first answer has the state of the Editor Session. The stored answer of a key has none (ADR 0106). The Server has the
   // text, so no fault of this read changes the end.
   const next = await (async () => {

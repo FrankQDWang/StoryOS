@@ -161,7 +161,10 @@ test("applyAuthorEdit revises one Proposal candidate in place and Root Undo rest
     assert.deepEqual(edited.receipt.authoritative_commit_ids, []);
     assert.equal(edited.receipt.author_action_sequence, edited.effect.author_action_sequence);
     assert.match(edited.effect.author_action_sequence, /^[1-9][0-9]*$/);
-    assert.deepEqual(await applyAuthorEdit(editOptions), edited);
+    // The first answer has the state of the Editor Session, and the stored one has none (ADR 0106).
+    const { editor_session_state: state, ...stored } = edited;
+    assert.equal(state?.author_undo_frontier_sequence, edited.effect.author_action_sequence);
+    assert.deepEqual(await applyAuthorEdit(editOptions), stored);
     const revised = await getProposal({
       baseUrl: started.baseUrl,
       projectId: prepared.projectId,
