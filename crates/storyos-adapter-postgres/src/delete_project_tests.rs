@@ -2,9 +2,7 @@
 //! removes each row of its Project and changes no row of another Project.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
-use serde_json::Value;
 use storyos_application::{
     DeleteProjectInput, DeleteProjectOutcome, ProjectCommandError, ProjectScope,
     UndoLatestAuthorActionInput,
@@ -33,76 +31,40 @@ const OTHER_USER: &str = "018f0000-0000-7001-8000-000000000101";
 /// The user-scoped table that keeps the creation of a Project by its identity.
 const CREATION_TABLE: &str = "create_project_idempotency";
 
-fn repository_file(path: &str) -> String {
-    std::fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join(path),
-    )
-    .unwrap()
+/// The tables with a `project_id` column, and for each one the Project tables that its foreign keys
+/// reference.
+async fn project_tables(admin: &Client) -> BTreeMap<String, Vec<String>> {
+    let tables = "WITH project AS (
+           SELECT relation.oid, relation.relname::text AS name FROM pg_class AS relation
+             JOIN pg_attribute AS scope ON scope.attrelid = relation.oid
+              AND scope.attname = 'project_id' AND NOT scope.attisdropped
+            WHERE relation.relnamespace = 'storyos'::regnamespace AND relation.relkind IN ('r', 'p'))
+         SELECT child.name, ARRAY(
+                  SELECT DISTINCT parent.name FROM pg_constraint AS key
+                    JOIN project AS parent ON parent.oid = key.confrelid
+                   WHERE key.conrelid = child.oid AND key.contype = 'f' AND parent.oid <> child.oid)
+           FROM project AS child";
+    let rows = admin.query(tables, &[]).await.unwrap();
+    rows.iter().map(|row| (row.get(0), row.get(1))).collect()
 }
 
-/// The tables of the persistence catalog with a `project_id` column, and for each one the Project tables that its
-/// foreign keys reference.
-fn project_tables() -> BTreeMap<String, Vec<String>> {
-    let catalog: Value = serde_json::from_str(&repository_file(
-        "generated/persistence-catalog/release-1-schema.json",
-    ))
-    .unwrap();
-    let tables = catalog["tables"].as_object().unwrap();
-    let project = |name: &str| tables[name]["columns"].get("project_id").is_some();
-    tables
-        .iter()
-        .filter(|(name, _)| project(name))
-        .map(|(name, table)| {
-            let references = table["constraints"]
-                .as_object()
-                .unwrap()
-                .values()
-                .filter_map(|definition| {
-                    let definition = definition.as_str()?.strip_prefix("FOREIGN KEY")?;
-                    let target = definition
-                        .split("REFERENCES storyos.")
-                        .nth(1)?
-                        .split('(')
-                        .next()?;
-                    (target != name && project(target)).then(|| target.to_owned())
-                })
-                .collect();
-            (name.clone(), references)
-        })
-        .collect()
-}
-
-/// The tables of each `DELETE FROM` of the newest definition of `storyos.delete_project()`, in their order.
-fn deleted_tables() -> Vec<String> {
-    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("migrations");
-    let mut migrations = std::fs::read_dir(directory)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .collect::<Vec<_>>();
-    migrations.sort();
-    let text = migrations
-        .iter()
-        .rev()
-        .map(|path| std::fs::read_to_string(path).unwrap())
-        .find(|text| text.contains("FUNCTION storyos.delete_project()"))
-        .unwrap();
-    let body = text
-        .split("FUNCTION storyos.delete_project()")
-        .nth(1)
-        .unwrap();
-    let body = body.split("$$;").next().unwrap();
+/// The tables of each `DELETE FROM` of `storyos.delete_project()`, in their order.
+async fn deleted_tables(admin: &Client) -> Vec<String> {
+    let body = "SELECT prosrc FROM pg_proc WHERE oid = 'storyos.delete_project()'::regprocedure";
+    let body: String = admin.query_one(body, &[]).await.unwrap().get(0);
     body.split("DELETE FROM storyos.")
         .skip(1)
         .map(|statement| statement.split_whitespace().next().unwrap().to_owned())
         .collect()
 }
 
-#[test]
-fn the_delete_names_each_project_table_once_and_each_child_before_its_parent() {
-    let tables = project_tables();
-    let deleted = deleted_tables();
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_delete_names_each_project_table_once_and_each_child_before_its_parent() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (_, admin) = stores().await;
+    let tables = project_tables(&admin).await;
+    let deleted = deleted_tables(&admin).await;
     let position = |name: &str| deleted.iter().position(|each| each == name);
     let mut expected = tables
         .keys()
@@ -130,7 +92,8 @@ fn the_delete_names_each_project_table_once_and_each_child_before_its_parent() {
 /// The rows of `scope` in each Project table and the creation table.
 async fn rows(admin: &Client, scope: &ProjectScope) -> BTreeMap<String, i64> {
     let mut counts = BTreeMap::new();
-    let tables = project_tables()
+    let tables = project_tables(admin)
+        .await
         .into_keys()
         .map(|table| (table, "project_id"));
     let creation = (CREATION_TABLE.to_owned(), "prospective_project_id");

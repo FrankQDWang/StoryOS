@@ -25,8 +25,8 @@ mod work_wake_schedule_tests;
 mod closed_list_domain_tests;
 
 #[cfg(test)]
-#[path = "persistence_catalog_tests.rs"]
-mod persistence_catalog_tests;
+#[path = "row_security_tests.rs"]
+mod row_security_tests;
 
 #[cfg(test)]
 #[path = "create_project_tests.rs"]
