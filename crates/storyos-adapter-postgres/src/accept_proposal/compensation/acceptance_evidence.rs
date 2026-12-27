@@ -1,6 +1,6 @@
 //! The facts of an applied Acceptance that its Author Undo reads (ADR 0076, ADR 0116).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use storyos_application::ProjectCommandError;
 
@@ -45,12 +45,13 @@ fn loaded(
 ) -> LoadedAcceptance {
     let members = |revision_id: &str| members.get(revision_id).map_or(&[][..], Vec::as_slice);
     let prior_members = members(&revision.prior_revision_id);
+    let prior_ids: HashSet<&String> = prior_members.iter().collect();
     let resulting_members = members(&revision.resulting_revision_id);
     let mut loaded = LoadedAcceptance {
         prior_evidence_usable: false,
         split_added_blocks: resulting_members
             .iter()
-            .any(|block_id| !prior_members.contains(block_id)),
+            .any(|block_id| !prior_ids.contains(block_id)),
         prior_members_mismatch: false,
         // The reader gives no Block when the members and the payload disagree.
         prior_blocks: (revision.prior_payload.as_deref())

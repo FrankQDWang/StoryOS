@@ -82,8 +82,13 @@ impl CompensationAdapter for AcceptanceCompensation {
         );
         let child = ChildReceipt {
             commit_id: Some(&commit_id),
-            activity_position: sequences.project_activity_position,
-            ..ChildReceipt::new(facts, source_sequence, "compensated", placement.as_ref())
+            ..ChildReceipt::new(
+                facts,
+                source_sequence,
+                "compensated",
+                placement.as_ref(),
+                sequences.project_activity_position,
+            )
         };
         let (records, placed, child) = tokio::join!(
             biased;
@@ -196,15 +201,13 @@ pub(crate) async fn persist_reversal(
 ) -> Result<UndoRecords, ProjectCommandError> {
     let facts = (loaded.facts.as_ref()).ok_or(ProjectCommandError::BindingConflict)?;
     let placement = Placement::reversal(facts, &loaded.prior_blocks)?;
-    let child = ChildReceipt {
-        activity_position: sequences.project_activity_position,
-        ..ChildReceipt::new(
-            facts,
-            source_sequence,
-            "reversal_required",
-            Some(&placement),
-        )
-    };
+    let child = ChildReceipt::new(
+        facts,
+        source_sequence,
+        "reversal_required",
+        Some(&placement),
+        sequences.project_activity_position,
+    );
     let (placed, action, child) = tokio::join!(
         biased;
         placement.write(
@@ -272,6 +275,7 @@ impl<'a> ChildReceipt<'a> {
         source_sequence: u64,
         outcome: &'static str,
         placement: Option<&'a Placement<'a>>,
+        activity_position: u64,
     ) -> Self {
         Self {
             acceptance_receipt_id: &facts.acceptance_receipt_id,
@@ -280,7 +284,7 @@ impl<'a> ChildReceipt<'a> {
             commit_id: None,
             placement,
             reason: None,
-            activity_position: 0,
+            activity_position,
         }
     }
 }

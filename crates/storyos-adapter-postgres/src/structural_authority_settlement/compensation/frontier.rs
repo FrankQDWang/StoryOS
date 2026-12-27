@@ -28,7 +28,8 @@ pub(crate) enum ObservedStructureIdentity {
     Chapter {
         chapter_id: String,
         volume_id: Option<String>,
-        /// The Editor Sessions with their base Snapshot on the Chapter.
+        /// The Editor Sessions with their base Snapshot on the Chapter. Only the commit of a creation
+        /// names a Manuscript Object, so the read gives none for another command.
         editor_session_ids: Vec<String>,
         /// The Current Chapter at the creation. The first Chapter of a Project has none.
         prior_current_chapter_id: Option<String>,
@@ -48,6 +49,7 @@ pub(crate) enum ObservedStructureIdentity {
 /// The title and the place of a Volume or a Chapter before its update, and its live siblings now.
 pub(crate) struct PriorSibling {
     pub(super) title: String,
+    /// The stored text. The write parses it, because a stale Undo reads it and does not use it.
     order: String,
     siblings: SiblingOrder,
 }
@@ -98,7 +100,7 @@ pub(super) async fn load_structure_frontier(
                             FROM storyos.editor_session_base_snapshots AS base
                            WHERE (base.owner_user_id, base.project_id, base.chapter_object_id) =
                                  (commit.owner_user_id, commit.project_id,
-                                  commit.affected_chapter_id)
+                                  commit.manuscript_object_id)
                            ORDER BY base.editor_session_id)
                FROM storyos.author_action_entries AS action
                JOIN storyos.authoritative_commits AS commit

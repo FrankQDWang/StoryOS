@@ -178,8 +178,8 @@ struct Settle<'c, C>(&'c C);
 impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
     type Output = SettledCommand<C>;
     type Error = C::Error;
-    /// A command that settles `IN_ONE_GROUP` also reads the counters. They come last, because each
-    /// command locks its own rows before them.
+    /// A command that settles `IN_ONE_GROUP` also reads the counters, after the rows that `read` locks.
+    /// The Undo of a rename locks the live siblings later, in `classify`.
     type Reads = (
         Result<C::Reads, C::Error>,
         Option<Result<CommitCounters, ProjectCommandError>>,

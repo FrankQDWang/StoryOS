@@ -159,19 +159,18 @@ async fn write_head(
                     &revision.revision_id,
                 );
                 let (given, copied) = tokio::join!(biased; given, copied);
-                given.and(copied)
+                given.and(copied.map_err(unavailable))
             }
-            RevisionMembers::Blocks(blocks) => {
-                persist_revision_members_from_blocks(
-                    client,
-                    owner_user_id,
-                    project_id,
-                    &write.chapter_id,
-                    &revision.revision_id,
-                    blocks,
-                )
-                .await
-            }
+            RevisionMembers::Blocks(blocks) => persist_revision_members_from_blocks(
+                client,
+                owner_user_id,
+                project_id,
+                &write.chapter_id,
+                &revision.revision_id,
+                blocks,
+            )
+            .await
+            .map_err(unavailable),
         }
     };
     let envelope_row = async {
@@ -227,7 +226,7 @@ async fn write_head(
     );
     one_row(payload_row, "the text of the Revision has no row")?;
     one_row(revision_row, "the Revision has no row")?;
-    let member_rows = member_rows.map_err(unavailable)?;
+    let member_rows = member_rows?;
     let members_have_rows = match &write.members {
         // An earlier Revision with no members got its one Block.
         RevisionMembers::CopyFrom { count, .. } => member_rows == (*count).max(1) as u64,

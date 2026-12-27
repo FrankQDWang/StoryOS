@@ -261,6 +261,55 @@ pub(crate) async fn update_volume_call(
     issued(store, &scope, base + 9, &UPDATE_VOLUME, input).await
 }
 
+/// One applicable move of the first of two Volumes to the second place, in a new Project.
+pub(crate) async fn move_volume_call(
+    store: &PostgresProjectReader,
+    base: u16,
+) -> CommandCall<UpdateVolumeInput> {
+    let scope = seed_project(store, &format!("{base:04x}")).await;
+    let volume_id = new_volume(store, &scope, base + 1, /*expected_tree_revision*/ 1).await;
+    new_volume(store, &scope, base + 2, /*expected_tree_revision*/ 2).await;
+    let input = UpdateVolumeInput {
+        volume_id,
+        title: "Moved".to_owned(),
+        order: 2,
+        expected_tree_revision: 3,
+    };
+    issued(store, &scope, base + 9, &UPDATE_VOLUME, input).await
+}
+
+/// One applicable move of the first of two Chapters to the second place, in a new Project.
+pub(crate) async fn move_chapter_call(
+    store: &PostgresProjectReader,
+    base: u16,
+) -> CommandCall<UpdateChapterInput> {
+    let scope = seed_project(store, &format!("{base:04x}")).await;
+    let volume = new_volume(store, &scope, base + 1, /*expected_tree_revision*/ 1).await;
+    let chapter_id = new_chapter(
+        store,
+        &scope,
+        base + 2,
+        &volume,
+        /*expected_tree_revision*/ 2,
+    )
+    .await;
+    new_chapter(
+        store,
+        &scope,
+        base + 3,
+        &volume,
+        /*expected_tree_revision*/ 3,
+    )
+    .await;
+    let input = UpdateChapterInput {
+        chapter_id,
+        title: "Moved".to_owned(),
+        order: 2,
+        expected_tree_revision: 4,
+    };
+    issued(store, &scope, base + 9, &UPDATE_CHAPTER, input).await
+}
+
 /// One applicable Delete Volume in a new Project with one empty Volume.
 pub(crate) async fn delete_volume_call(
     store: &PostgresProjectReader,

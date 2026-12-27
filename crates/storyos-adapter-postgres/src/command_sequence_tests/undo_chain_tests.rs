@@ -30,6 +30,7 @@ use crate::shared_tests::command_sequence_support::{issued, stores, two_chapter_
 use crate::shared_tests::command_sequence_undo::{
     edit_in_chapter_of, issued_undo, latest_forward, resulting_revision, session_chapter_head, undo,
 };
+use crate::shared_tests::set_current_chapter_authority::open_session;
 
 /// One Author Edit that inserts `text` at the start of the Chapter of the Editor Session.
 async fn edit(
@@ -401,7 +402,7 @@ async fn author_undo_of_an_earlier_base_acceptance_restores_the_head_that_it_rep
 }
 
 /// The creation of a Chapter and a text in it go back one after the other. The second Undo opens the
-/// earlier Chapter in the Editor Session again, with its text.
+/// earlier Chapter again, with its text, in each of the two Editor Sessions on the new one.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn author_undo_takes_a_text_and_the_creation_of_its_chapter_back() {
@@ -416,7 +417,9 @@ async fn author_undo_takes_a_text_and_the_creation_of_its_chapter_back() {
     );
     let opened = store.set_current_chapter(&call.envelope, &call.input).await;
     assert!(opened.is_ok(), "{opened:?}");
+    let other = open_session(&store, scope, "1a9d").await;
     let new_chapter = chapter_content(&admin, session).await;
+    assert_eq!(chapter_content(&admin, &other).await, new_chapter);
     let created = latest_forward(&admin, scope).await;
     let edited = edit(&store, &admin, scope, session, 0x1a9a, "x").await;
 
@@ -433,13 +436,13 @@ async fn author_undo_takes_a_text_and_the_creation_of_its_chapter_back() {
             .map(|chapter| chapter.as_ref().to_owned()),
         Some(earlier.0.clone())
     );
-    assert_eq!(
-        (
+    for session in [session, &other] {
+        let open = (
             session_chapter(&admin, session).await,
-            chapter_content(&admin, session).await
-        ),
-        earlier
-    );
+            chapter_content(&admin, session).await,
+        );
+        assert_eq!(open, earlier);
+    }
 }
 
 /// A stale Undo is a conflict. Its Admission names the Chapter and the Revision of the latest open
@@ -502,7 +505,7 @@ async fn a_damaged_place_of_a_chapter_does_not_change_the_answer_of_a_stale_undo
     let damaged = admin
         .execute(
             "UPDATE storyos.project_activity_event_payloads
-                SET payload = jsonb_set(payload, '{prior_order}', to_jsonb('9'::text))
+                SET payload = jsonb_set(payload, '{prior_order}', to_jsonb('99999999999999999999'::text))
               WHERE receipt_id = $1::text::uuid",
             &[&rename.envelope.ids.receipt_id],
         )
@@ -523,8 +526,5 @@ async fn a_damaged_place_of_a_chapter_does_not_change_the_answer_of_a_stale_undo
         "{outcome:?}"
     );
     let failed = undo(&store, &call).await.unwrap_err();
-    assert!(
-        format!("{failed:?}").contains("the prior place is outside the live siblings"),
-        "{failed:?}"
-    );
+    assert!(format!("{failed:?}").contains("PosOverflow"), "{failed:?}");
 }

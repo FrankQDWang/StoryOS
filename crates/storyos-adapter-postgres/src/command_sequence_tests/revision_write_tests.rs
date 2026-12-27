@@ -398,9 +398,8 @@ async fn a_save_with_a_stale_head_gives_an_earlier_revision_its_block() {
     assert_eq!(writer.member_count(&head).await, 1);
 }
 
-/// The members of an earlier Revision with no Block come after the statements of the first group. A
-/// failed statement of the group gives its own error, and the Undo then gives the Revision its
-/// Block and copies it.
+/// The Undo gives an earlier Revision with no Block its one Block in the group of the writes, and
+/// copies it. A failed statement of the group gives its own error.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn an_undo_to_an_earlier_revision_with_no_block_gives_it_one() {

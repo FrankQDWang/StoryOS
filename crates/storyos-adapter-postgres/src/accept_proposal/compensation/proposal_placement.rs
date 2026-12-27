@@ -105,13 +105,12 @@ impl<'a> Placement<'a> {
                     Opens::Head(head) => {
                         self.reopen(client, command, facts, base_revision_id, head).await
                     }
-                    Opens::New { first_operation_id, reversed } => {
+                    Opens::New { reversed, .. } => {
                         self.open_new(
                             client,
                             command,
                             facts,
                             base_revision_id,
-                            first_operation_id,
                             reversed.as_deref(),
                         )
                         .await
@@ -154,7 +153,7 @@ impl<'a> Placement<'a> {
         let project = command.project_scope.project_id.as_ref();
         let (revision, moved, operations) = tokio::join!(
             biased;
-            self.insert_revision(client, command, facts, base_revision_id, Some(head), None, None),
+            self.insert_revision(client, command, facts, base_revision_id),
             async { client.execute(
                 "UPDATE storyos.proposal_heads
                     SET current_revision_id = $4::text::uuid
@@ -187,7 +186,6 @@ impl<'a> Placement<'a> {
         command: &UndoRequest,
         facts: &AcceptanceFacts,
         base_revision_id: &str,
-        first_operation_id: &str,
         reversed: Option<&[&ManuscriptBlock]>,
     ) -> Result<(), ProjectCommandError> {
         let owner = command.project_scope.owner_user_id.as_ref();
@@ -220,15 +218,7 @@ impl<'a> Placement<'a> {
                     &self.manuscript_block_id,
                 ],
             ).await },
-            self.insert_revision(
-                client,
-                command,
-                facts,
-                base_revision_id,
-                /*parent*/ None,
-                Some(first_operation_id),
-                reversed.map(|_| self.candidate_text),
-            ),
+            self.insert_revision(client, command, facts, base_revision_id),
             async { client.execute(
                 "INSERT INTO storyos.proposal_heads
                    (owner_user_id, project_id, proposal_id, current_revision_id)
@@ -272,17 +262,24 @@ impl<'a> Placement<'a> {
 
     /// Inserts the open Revision. It has the candidate of the accepted Revision, or of the first
     /// Operation, or `reversed_text`.
-    #[allow(clippy::too_many_arguments)]
     async fn insert_revision(
         &self,
         client: &Client,
         command: &UndoRequest,
         facts: &AcceptanceFacts,
         base_revision_id: &str,
-        parent_revision_id: Option<&str>,
-        first_operation_id: Option<&str>,
-        reversed_text: Option<&str>,
     ) -> Result<(), ProjectCommandError> {
+        let (parent_revision_id, first_operation_id, reversed_text) = match &self.opens {
+            Opens::Head(head) => (Some(*head), None, None),
+            Opens::New {
+                first_operation_id,
+                reversed,
+            } => (
+                None,
+                Some(*first_operation_id),
+                reversed.as_ref().map(|_| self.candidate_text),
+            ),
+        };
         let inserted = client
             .execute(
                 "INSERT INTO storyos.proposal_revisions
