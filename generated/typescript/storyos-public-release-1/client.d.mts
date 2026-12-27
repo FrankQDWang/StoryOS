@@ -752,7 +752,6 @@ export declare class StoryOSProtocolError extends Error {
   readonly code: string;
   readonly status?: number;
   readonly responseBody?: string;
-  readonly retryAfterSeconds?: number;
 }
 export interface StoryOSQueryOptions {
   baseUrl: string;

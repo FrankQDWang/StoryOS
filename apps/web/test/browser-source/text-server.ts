@@ -138,7 +138,7 @@ export function createTextServer(projectId = PROJECT) {
         return server.on("close", async () => {
           const known = results.get(key) ?? "closed";
           results.set(key, known);
-          return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v1", correlation_id: key, project_scope: scope,
+          return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v2", correlation_id: key, project_scope: scope,
             outcome: known === "closed" ? { outcome_kind: "rejected", reason: "key_closed" }
               : { outcome_kind: "committed", response: known } });
         });

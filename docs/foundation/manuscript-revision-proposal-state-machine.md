@@ -1119,10 +1119,6 @@ commit only its no-change Receipt and conflict projection. A failure before
 commit exposes no partial domain effect. External notification is delivered
 from durable outbox intent and is never transaction truth.
 
-`outcome_unknown` is nonterminal recovery evidence and cannot be
-linked as a command result, Receipt, Commit, Author Action, Draft, or Proposal
-condition.
-
 ## 10. Undo and reapplication
 
 ### 10.1 Unified newest-first routing
@@ -1340,7 +1336,7 @@ explicit command are never automatically invoked after restart.
 and
 [section 5](author-command-admission.md#5-first-invocation-and-recovery-rules),
 not the illustrative #46 facts that follow it. This state machine consumes
-that equality decision and does not redefine Admission issuance, expiry,
+that equality decision and does not redefine Admission issuance,
 settlement, or recovery lifecycle.
 
 This recovery flow creates no Draft Artifact. A later Retry uses a new
@@ -1429,8 +1425,7 @@ available.
     the exhaustive result variant allocates the Commit, Author Action, Draft, or
     Proposal condition named by its matrix.
 17. A missing response or temporarily unavailable store never proves
-    non-commit. Post-admission uncertainty remains `outcome_unknown` until
-    authoritative reconciliation reaches exactly one terminal settlement.
+    non-commit.
 18. This editor flow has no Draft Artifact kind.
     Proposal Conflict and Proposal Recovery Conflict remain conditions on
     preserved Proposal surfaces.

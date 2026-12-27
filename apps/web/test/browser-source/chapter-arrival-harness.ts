@@ -510,7 +510,7 @@ export function arrivalServer() {
         const outcome = committed.has(`GET ${P}/manuscript/author-edit-outcomes/${closing}`)
           ? { outcome_kind: "committed", response: committed.get(`GET ${P}/manuscript/author-edit-outcomes/${closing}`) }
           : { outcome_kind: "rejected", reason: "key_closed" };
-        return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v1",
+        return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v2",
           correlation_id: "018f0000-0000-7001-8000-000000199405", project_scope: scope, outcome });
       };
       return server.closeAnswer === undefined ? read() : server.closeAnswer(read);

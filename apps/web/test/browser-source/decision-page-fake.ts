@@ -39,8 +39,8 @@ const problem = (route: Route, answer: keyof typeof PROBLEMS) => new Response(JS
 /**
  * One answer of the Server to a decision command: `lost` is a fetch that rejects with a `TypeError`, `revoked` is a
  * fetch that rejects with a revoked `Proxy` (#2188), a key of `PROBLEMS` is that typed problem, and an effect is a
- * settled answer with that effect. `applies` marks a refusal of a command whose decision an earlier attempt applied in
- * fact: the Server state has the Operation as applied.
+ * settled answer with that effect. `applies`: at this answer, the Server state has the Operation as applied, by this
+ * command or by another browser.
  */
 export type Answer = "lost" | "revoked" | keyof typeof PROBLEMS | { kind: string; reason?: string; applies?: true };
 export type Route = "acceptances" | "rejections" | "withdrawals";

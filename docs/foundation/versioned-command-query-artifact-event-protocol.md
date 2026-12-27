@@ -633,10 +633,7 @@ reference, and commit time.
   if the first transaction has not committed, it returns
   `command_in_progress` without starting a second attempt.
 - A crash before the admission transaction commits leaves no effect or
-  acknowledgement. After an author-command admission commits, recovery first
-  resolves an existing Receipt. When settlement cannot yet be proven, the same
-  admission remains `outcome_unknown` and reconciliation-required rather than
-  authorizing another invocation.
+  acknowledgement.
 - A physical external resend always creates another Attempt and never reuses
   an earlier Destination Attempt merely because the logical command is the
   same.
@@ -725,10 +722,7 @@ replay returns the same acknowledgement and Receipt reference. Once a committed
 domain outcome is known at the responding boundary, it uses `Committed` rather
 than Problem Details so its stable Receipt path remains visible. A
 pre-admission Problem proves that no Author Command Admission or Receipt
-exists. A post-admission `outcome_unknown` Problem makes no claim whether the
-original admitted command has a committed Receipt: the current response
-provides no `ReceiptRef` and requires reconciliation through the same
-`settlement_query`. Other Problem responses carry only the semantics of their
+exists. Other Problem responses carry only the semantics of their
 code and owning section; they do not globally assert Receipt absence.
 
 `Accepted` uses HTTP `202`. It means only that asynchronous work and its
@@ -1225,10 +1219,7 @@ Project, hidden Artifact, Capability, Credential Reference, or registration
 identity.
 
 Problem Details never creates or serves as a domain Receipt. A pre-admission
-Problem proves that no Author Command Admission or Receipt exists. After
-durable admission, `outcome_unknown` does not prove either Receipt presence or
-absence: the current response provides no `ReceiptRef`, forbids blind
-resubmission, and carries the same `settlement_query`. Once a domain Receipt is
+Problem proves that no Author Command Admission or Receipt exists. Once a domain Receipt is
 known to be committed, refusal, conflict, invalidity, or no effect uses the
 `Committed` acknowledgement and its mandatory `receipt_ref`.
 
@@ -1245,11 +1236,7 @@ prove whether an external or authoritative effect occurred. It includes the
 logical command/operation and exact Attempt references the caller is allowed
 to inspect, consumes conservative budgets, and forbids blind resubmission.
 The caller must use the settlement Query or an explicitly authorized fenced
-recovery Command. For an Author Command Admission it returns the same
-`command_id`, `author_command_admission_id`, Project Scope, and
-`settlement_query`, exposes no `ReceiptRef`, and records a
-`recovery_disposition` of `reconciliation_required` until authoritative
-evidence settles the original admission.
+recovery Command.
 
 ## 12. Concurrency, Attempts, and recovery
 
@@ -2993,7 +2980,7 @@ An implementation conforms only if all of these remain true:
     upgrades append projections and migration evidence.
 15. Every operation freezes named effective bounds no wider than its immutable
     Protocol Limit Profile; numeric changes create a new revision, dynamic
-    pressure is temporary rate/concurrency admission, and token limits have an
+    pressure is temporary concurrency admission, and token limits have an
     exact counting profile and Provider mapping, without author settings.
 16. Rust contracts are the sole editable external source; OpenAPI, JSON Schema,
     TypeScript, catalogs, fixtures, and wire corpus cannot drift independently.

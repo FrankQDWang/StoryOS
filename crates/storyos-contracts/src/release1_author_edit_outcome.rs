@@ -38,7 +38,7 @@ pub const GET_APPLY_AUTHOR_EDIT_OUTCOME_METHOD: &str =
     GET_APPLY_AUTHOR_EDIT_OUTCOME.method.as_str();
 
 pub const CLOSE_AUTHOR_EDIT_KEY_RESPONSE_SCHEMA_ID: &str =
-    "storyos.command.close-author-edit-key.response.v1";
+    "storyos.command.close-author-edit-key.response.v2";
 
 pub(super) const CLOSE_AUTHOR_EDIT_KEY: QueryOperation = QueryOperation {
     operation_id: "closeAuthorEditKey",

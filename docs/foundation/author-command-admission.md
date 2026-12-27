@@ -85,7 +85,9 @@ The claim of that exact idempotency record, the Admission, the Core Transition,
 and the Receipt are one transaction. A stop before its commit leaves no
 admission, idempotency record, Command, Core effect, or acknowledgement, and the
 same request again has one effect. All issuance fields are immutable after
-commit.
+commit. The two exports are the exception of this document: their Admission
+commits with the request, and the Worker writes their Receipt and their
+settlement later, in one transaction.
 
 `CreateProject` is the only command admitted before its Project row exists.
 The request names a prospective `ProjectId`, and the Server binds the authenticated

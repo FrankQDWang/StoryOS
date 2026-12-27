@@ -22,8 +22,8 @@ pub struct ProjectCommandEnvelope {
 pub enum ProjectCommandError {
     BindingConflict,
     HistoricalAcknowledgementUnavailable,
-    /// The command did not apply and cannot apply later: its idempotency key is closed, or its Editor
-    /// Session is of another Client Session.
+    /// The command did not apply. With a closed idempotency key, it cannot apply later. With an Editor
+    /// Session of another Client Session, it can apply later with the same key (ADR 0165).
     NotApplied,
     MissingProject,
     Unavailable(Box<dyn std::error::Error + Send + Sync>),

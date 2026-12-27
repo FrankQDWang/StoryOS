@@ -358,8 +358,8 @@ async function sendDecision(kind: DecisionKind, target: DecisionTarget, values: 
  * refused its Editor Session (#2183), or, for an Acceptance, the Chapter has a later Revision than the command expects.
  * The Server reads the key before the Editor Session (ADR 0165), so a refusal of the Editor Session also tells that an
  * earlier send with no answer did not apply. The Server settles an Acceptance in one transaction, so that error rolls
- * all of it back, and a repeat of an applied Acceptance gives its stored Receipt and not that error (#2562). An Author Edit has its Admission in a transaction of its own, so
- * for it the error can mean that the first send is in progress. A Rejection on a later Revision has a stored conflict.
+ * all of it back, and a repeat of an applied Acceptance gives its stored Receipt and not that error (#2562). A
+ * Rejection on a later Revision has a stored conflict.
  */
 function decisionNotApplied(command: DecisionFlight["command_kind"], error: unknown): NotApplied | undefined {
   const code = commandRefusalCode(error);

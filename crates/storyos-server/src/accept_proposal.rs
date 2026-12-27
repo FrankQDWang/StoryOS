@@ -171,7 +171,12 @@ fn contract_target_resolution(
 
 fn accept_problem(error: RefusableCommandError<AcceptanceRefusalReason>) -> ApiError {
     match error {
-        RefusableCommandError::RefusedBeforeAdmission(_) => problem(
+        // Only a stored refusal of an earlier release has `StaleWriter` or `InvalidChallenge`.
+        RefusableCommandError::RefusedBeforeAdmission(
+            AcceptanceRefusalReason::SessionChanged
+            | AcceptanceRefusalReason::StaleWriter
+            | AcceptanceRefusalReason::InvalidChallenge,
+        ) => problem(
             StatusCode::CONFLICT,
             "acceptance_session_ineligible",
             "This Acceptance session is no longer eligible. Inspect the Proposal and open the Project again before a new attempt.",

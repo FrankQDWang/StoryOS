@@ -63,7 +63,6 @@ export class StoryOSProtocolError extends Error {
     this.code = code;
     this.status = details.status;
     this.responseBody = details.responseBody;
-    this.retryAfterSeconds = details.retryAfterSeconds;
   }
 }
 
@@ -141,9 +140,7 @@ async function commandJson({ baseUrl, path, body, method = "POST", commandHeader
   const response = await fetchImpl(new URL(path, baseUrl), { method, headers: { accept: "application/json", "content-type": "application/json", ...commandHeaders }, credentials: "same-origin", body: JSON.stringify(body), signal });
   const responseBody = await response.text();
   if (!response.ok) {
-    const retryAfter = response.headers.get("retry-after");
-    const retryAfterSeconds = /^(?:[1-9]|[1-5][0-9]|60)$/.test(retryAfter ?? "") ? Number(retryAfter) : undefined;
-    throw new StoryOSProtocolError("command_http_error", `StoryOS command failed with HTTP ${response.status}`, { status: response.status, responseBody, retryAfterSeconds });
+    throw new StoryOSProtocolError("command_http_error", `StoryOS command failed with HTTP ${response.status}`, { status: response.status, responseBody });
   }
   try { return JSON.parse(responseBody); } catch { throw new StoryOSProtocolError("command_invalid_json", "StoryOS command returned invalid JSON", { status: response.status, responseBody }); }
 }

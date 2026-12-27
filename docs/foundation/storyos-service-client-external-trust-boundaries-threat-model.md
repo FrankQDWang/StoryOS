@@ -260,7 +260,7 @@ boundary:
 | action and request contract | one closed author action class plus API major, method, route template, command schema, and command kind |
 | command meaning | Server-recomputed canonical command digest and Digest Profile covering exact targets, expected Heads or Revisions, and every typed command field |
 | replay protection | exact pre-domain idempotency-record identity and key |
-| settlement | one Admission with exactly one `ReceiptSettled` terminal settlement, in the transaction of the command |
+| settlement | one Admission with exactly one `ReceiptSettled` terminal settlement, in the transaction of the command, but for an [export](author-command-admission.md#3-exact-admission-bindings) |
 
 Release 1 therefore claims only: the exact Protected Web Client submitted this
 digest-covered command for this Server-derived User and Project Scope, and the
@@ -276,7 +276,7 @@ create another class or lifecycle:
 
 | Evidence or content | Fixed classification consumed here |
 |---|---|
-| Admission issuance, `outcome_unknown`, reconciliation observations, terminal settlement, sanitized pre-admission refusal, Author Action, and every typed Receipt | Operational Records under their owning contracts |
+| Admission issuance, terminal settlement, sanitized pre-admission refusal, Author Action, and every typed Receipt | Operational Records under their owning contracts |
 | Proposal Conflict | the `conflicted` condition on one exact Proposal Revision's validation axis, projected from immutable Core evidence |
 
 An identity or evidence record is not reusable authority. Browser cache,

@@ -45,7 +45,7 @@ type Answer = "ok" | "ok applied" | "ok invalid" | "ok conflicted" | "ok refused
 const PROBLEMS = {
   "401": [401, "authentication_required"], "403 site": [403, "request_site_refused"],
   "409": [409, "acceptance_session_ineligible"], "422": [422, "command_not_applied"], "403": [403, "forbidden"],
-  "409 other": [409, "proposal_conflict"], "429": [429, "rate_limited"], "429 wait": [429, "rate_limited"],
+  "409 other": [409, "proposal_conflict"], "429": [429, "rate_limited"],
   "503": [503, "project_store_unavailable"],
 } as const;
 /**
@@ -179,9 +179,8 @@ function fakeServer(workspace: EditorReadyState) {
     }
     if (!(item in PROBLEMS)) return undefined;
     const [status, code] = PROBLEMS[item as keyof typeof PROBLEMS];
-    const retryAfter = item === "429 wait" ? "5" : undefined;
     return new Response(problemBody(code, route === "acceptances" ? "Acceptance" : "Rejection"), { status,
-      headers: { "content-type": "application/json", ...retryAfter === undefined ? {} : { "retry-after": retryAfter } } });
+      headers: { "content-type": "application/json" } });
   }
   const refuse = (request: Request, reason: string): never => {
     const path = new URL(request.url).pathname;
@@ -359,7 +358,6 @@ const CELLS: Cell[] = [
   { ...typed("409 binding", 409, "idempotency_binding_conflict", SENT), only: "Acceptance" },
   { state: "none", only: "Acceptance", command: ["lost", "409 binding"], sent: `${SENT}, command`, result: HTTP(409),
     stored: [PROBLEM("409 idempotency_binding_conflict", "connection_lost, response_observed")] },
-  { state: "none", command: ["429 wait"], sent: SENT, result: HTTP(429), change: 5, stored: [UNPROVEN()] },
   // #2186 rule 5: a typed problem on an attempt after the first proves nothing.
   { state: "none", command: ["lost", "401"], sent: `${SENT}, command`, result: HTTP(401),
     stored: [UNPROVEN("connection_lost, response_observed")] },

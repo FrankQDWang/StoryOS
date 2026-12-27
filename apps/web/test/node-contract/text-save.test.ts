@@ -96,7 +96,7 @@ const saves = (effect: Effect, { state = false, key = KEY } = {}) => at(SAVE, as
 });
 const closes = (outcome: Effect | "closed", project = scope) => at(CLOSE, async (init, sent) => {
   expect(JSON.parse(String(init.body))).toEqual({ canonical_command_digest: await digestApplyAuthorEdit(sent) });
-  return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v1", correlation_id: KEY, project_scope: project,
+  return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v2", correlation_id: KEY, project_scope: project,
     outcome: outcome === "closed" ? { outcome_kind: "rejected", reason: "key_closed" }
       : { outcome_kind: "committed", response: await answerOf(sent, outcome, KEY) } });
 });

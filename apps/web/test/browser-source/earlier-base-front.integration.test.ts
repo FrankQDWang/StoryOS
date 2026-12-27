@@ -238,7 +238,7 @@ function fakeServer(applies?: Revision | Revision[]) {
     }
     const closed = keys.find((key) => route === `POST ${project}/manuscript/author-edit-outcomes/${key}/close`);
     if (closed !== undefined) {
-      return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v1",
+      return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v2",
         correlation_id: "018f0000-0000-7001-8000-000000000a73", project_scope: scope,
         outcome: receipts.has(closed) ? { outcome_kind: "committed", response: receipts.get(closed) }
           : { outcome_kind: "rejected", reason: "key_closed" } });

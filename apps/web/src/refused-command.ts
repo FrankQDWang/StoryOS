@@ -14,10 +14,13 @@ export function refusedWith(error: unknown,
   return error instanceof StoryOSProtocolError && error.status === 422 && problemCode(error.responseBody) === code;
 }
 
-/** The problem code of a refused command (a 4xx answer), "" when its body has none, or `undefined` for another error. */
+/**
+ * The problem code of a refused command (a 4xx answer), "" when its body has none, or `undefined` for another error. The
+ * status 429 comes from another hop, so it tells nothing about the command.
+ */
 export function commandRefusalCode(error: unknown): string | undefined {
   if (!(error instanceof StoryOSProtocolError) || error.code !== "command_http_error" || error.status === undefined
-    || error.status < 400 || error.status >= 500) return undefined;
+    || error.status < 400 || error.status === 429 || error.status >= 500) return undefined;
   return problemCode(error.responseBody) ?? "";
 }
 

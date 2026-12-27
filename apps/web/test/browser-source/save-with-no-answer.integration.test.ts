@@ -100,8 +100,10 @@ it("opens another Chapter while a save waits, and keeps the text", async () => {
 
 const ACTIVITY_LOSSES = {
   "gets no answer": undefined,
-  "gets a page of a proxy": "<!doctype html>\n<p>Sign in to this network.</p>",
-  "gets a stream that ends in a frame": 'id: 1\nevent: storyos.project-activity\ndata: {"envelope_version":1,"eve',
+  "gets a page of a proxy": () => new Response("<!doctype html>\n<p>Sign in to this network.</p>"),
+  "gets a 429 of a proxy": () => new Response("Slow down", { status: 429 }),
+  "gets a stream that ends in a frame":
+    () => new Response('id: 1\nevent: storyos.project-activity\ndata: {"envelope_version":1,"eve'),
 };
 it.each(Object.entries(ACTIVITY_LOSSES))("takes input while the Activity read after a save %s, and reads again by itself", async (_name, answer) => {
   const workspace = await open();
@@ -109,7 +111,7 @@ it.each(Object.entries(ACTIVITY_LOSSES))("takes input while the Activity read af
   const reads = () => server.requests.filter((request) => request === ACTIVITY).length;
   const before = reads();
   if (answer === undefined) server.refuse.add(ACTIVITY);
-  else server.routes.set(ACTIVITY, () => new Response(answer));
+  else server.routes.set(ACTIVITY, answer);
   await type(workspace, "a");
   await expect.poll(() => page(workspace)).toEqual(["Basea", true, "saved", ""]);
   await expect.poll(() => reads() - before, { timeout: 5_000 }).toBe(3);

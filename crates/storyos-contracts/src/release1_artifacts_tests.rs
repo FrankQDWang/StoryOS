@@ -591,7 +591,23 @@ fn assert_outcome_documents(generated: &GeneratedFiles) {
     assert_each_present_field_is_required(&response, &closed, "/outcome");
     for outcome in [
         serde_json::json!({"outcome_kind": "rejected", "reason": "unknown_reason"}),
-        serde_json::json!({"outcome_kind": "still_unknown"}),
+        // The outcomes of an earlier release.
+        serde_json::json!({"outcome_kind": "rejected", "reason": "challenge_expired_unconsumed"}),
+        serde_json::json!({
+            "outcome_kind": "requires_reconfirmation",
+            "command_id": "018f0000-0000-7001-8000-000000000031",
+            "author_command_admission_id": "018f0000-0000-7001-8000-000000000032",
+            "reconfirmation_reason": "direct_edit_intent_unrecoverable"
+        }),
+        serde_json::json!({
+            "outcome_kind": "still_unknown",
+            "observation": {
+                "observation_kind": "admission_committed",
+                "command_id": "018f0000-0000-7001-8000-000000000031",
+                "author_command_admission_id": "018f0000-0000-7001-8000-000000000032",
+                "reconciliation_required": true
+            }
+        }),
         with_value(
             &committed["outcome"],
             "/outcome_kind",

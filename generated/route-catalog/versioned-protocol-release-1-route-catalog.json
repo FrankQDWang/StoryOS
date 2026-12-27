@@ -3264,7 +3264,7 @@
       "schemas": {
         "request": "storyos.command.close-author-edit-key.request.v1",
         "request_source": "protocol",
-        "response": "storyos.command.close-author-edit-key.response.v1",
+        "response": "storyos.command.close-author-edit-key.response.v2",
         "response_source": "protocol",
         "semantic_source": "admission"
       },
