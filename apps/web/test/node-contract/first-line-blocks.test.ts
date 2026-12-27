@@ -5,9 +5,10 @@ import type { AuthorEditPrimitive, FirstLine, ManuscriptBlock }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import { editorParagraphs } from "../../src/chapter-copies.ts";
-import { blocksOnCurrent, keepCandidateText, stepsOnCurrent } from "../../src/earlier-base-catch-up.ts";
+import { blocksOnCurrent, keepCandidateText } from "../../src/earlier-base-catch-up.ts";
 import { captureManuscriptChange, editPrimitives, paragraphsEqual, type ManuscriptParagraph }
   from "../../src/manuscript-doc.ts";
+import { unitsBetween } from "../../src/text-difference.ts";
 
 // ADR 0126: a Block keeps its first line in each copy, and each comparison of Blocks reads it.
 
@@ -189,7 +190,7 @@ test("the catch-up takes the first line as a field of its own", () => {
 
 test("the steps of the catch-up give each first line of the result in the form that the editor captures", () => {
   const steps = (current: ManuscriptParagraph[], result: ManuscriptParagraph[]) => {
-    const edits = stepsOnCurrent(current, result);
+    const edits = unitsBetween(current, result);
     return edits === undefined ? "none"
       : { primitives: edits.flatMap(editPrimitives), blocks: edits.at(-1)?.resultingBlocks ?? current };
   };
@@ -208,6 +209,7 @@ test("the steps of the catch-up give each first line of the result in the form t
       { kind: "set_first_line", manuscript_block_id: A, first_line: "indented" },
     ], blocks: [block(A, "甲，风。", "indented")] },
     retypeThenSet: { primitives: [
+      { kind: "replace_block_selection", manuscript_block_id: A, from: 2, to: 2, text: "" },
       { kind: "retype_block", manuscript_block_id: A, block_kind: "paragraph" },
       { kind: "set_first_line", manuscript_block_id: A, first_line: "flush" },
     ], blocks: [block(A, "甲。", "flush")] },
@@ -216,8 +218,8 @@ test("the steps of the catch-up give each first line of the result in the form t
       { kind: "set_first_line", manuscript_block_id: A },
     ], blocks: [block(A, "甲，风。")] },
     added: { primitives: [
+      { kind: "replace_block_selection", manuscript_block_id: A, from: 2, to: 2, text: "乙。" },
       { kind: "split_block", manuscript_block_id: A, offset: 2, new_manuscript_block_id: B },
-      { kind: "replace_block_selection", manuscript_block_id: B, from: 0, to: 0, text: "乙。" },
       { kind: "set_first_line", manuscript_block_id: B, first_line: "flush" },
     ], blocks: [block(A, "甲。"), block(B, "乙。", "flush")] },
     kept: { primitives: [], blocks: [block(A, "甲。", "flush")] },

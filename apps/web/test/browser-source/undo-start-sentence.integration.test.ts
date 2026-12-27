@@ -120,18 +120,6 @@ it("ends 正在撤销… at new input, which abandons the Undo of a command of t
   expect(workspace.server.requests.filter((name) => name === UNDO)).toEqual([]);
 });
 
-it("shows 正在撤销… during the wait of a rate limit", async () => {
-  const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });
-  workspace.server.limited = true;
-  focusManuscriptEnd(workspace.editor(), window);
-  await applyTrustedInput({ operation: "undo_latest_author_action" });
-  await expect.poll(() => workspace.waits.length).toBe(1);
-  expect(workspace.footer()).toBe(UNDOING);
-  workspace.waits[0]!();
-  await expect.poll(() => workspace.server.answered.filter((name) => name === UNDO).length).toBe(2);
-  await expect.poll(() => workspace.footer()).not.toBe(UNDOING);
-});
-
 // A switch during an Undo waits for its end, so Chapter A keeps `正在撤销…`, and Chapter B shows no Undo sentence.
 it("keeps 正在撤销… on Chapter A while a switch waits for the Undo, and shows Chapter B with no Undo sentence", async () => {
   const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });

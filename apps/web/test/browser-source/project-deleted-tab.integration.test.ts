@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import type { CancelAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { keepEffort } from "../../src/reasoning-effort-choice.ts";
 import { saveRunControl } from "../../src/run-control-intent.ts";
-import { ACTIVITY, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { ACTIVITY, openWorkspace, refusedSave, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { OWNER, PROJECT, deleteJournal } from "./scenario.ts";
 
 // #2225: an open tab of a Project that is deleted elsewhere shows 此项目已删除 with a link to the home page, closes its
@@ -69,7 +69,7 @@ it("shows 此项目已删除 at the return to the front when the list does not n
 it("shows 此项目已删除 at the return to the front also while an unsent edit waits for its outcome", async () => {
   // The Chapter check of the return does not run while an edit is unsettled, and the list check still runs.
   const { shown, server, typeAtEnd, saveState } = await openTab((fake) => {
-    Object.assign(fake, { sessionBases: true, acceptEdits: true, reconfirmEdits: true });
+    Object.assign(fake, { sessionBases: true, acceptEdits: true, saveAnswer: refusedSave });
   });
   await typeAtEnd("!");
   await expect.poll(saveState, { timeout: 10_000 }).toBe("needs_attention");

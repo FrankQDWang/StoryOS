@@ -15,18 +15,17 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   ControlledProjectState,
-  EditorState,
   ProjectBlockedState,
   ProjectReadyState,
   ProtocolBlockedState,
   ProtocolBootState,
   StateDifference,
-  ShownText,
 } from "./editor-types.ts";
-import { keepTextsWithNoChapter, startEditorWorkspace, type EditorWorkspaceOpening, type OpenedEditorWorkspace } from "./editor-session.ts";
-import { askToEdit, editsProject, leaveEdit } from "./project-edit-lock.ts";
+import { openProjectTexts, startEditorWorkspace, type EditorWorkspaceOpening, type OpenedEditorWorkspace } from "./editor-session.ts";
+import { askToEdit, editsProject } from "./project-edit-lock.ts";
 import { countTreeRead } from "./manuscript-tree-read.ts";
 import { startProjectReads, type ProjectReads } from "./project-reads.ts";
+import { leaveProject } from "./unsaved-texts.ts";
 
 const { release_identity: expectedIdentity, required_capabilities: expectedCapabilities, ...expectedProtocol } = RELEASE_1_PROTOCOL_PROFILE;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -143,7 +142,7 @@ export async function openControlledProject(options: ProjectOpenOptions & {
   const asked = askToEdit(options.projectId);
   const opened = await openAskedProject(options, asked);
   // A page that shows no Project lets another tab edit it.
-  if (await asked && !("project" in opened)) leaveEdit(options.projectId);
+  if (await asked && !("project" in opened)) await leaveProject(options.projectId);
   return opened;
 }
 
@@ -167,10 +166,8 @@ async function openAskedProject(options: Parameters<typeof openControlledProject
 }
 
 type ReopenOptions = Omit<ProjectOpenOptions, "projectId"> & {
-  /** `editor` is the editor of the page, whose text no editor shows when the Project has no Chapter now. */
-  opened: Pick<ProjectReadyState, "profile" | "project"> & Partial<Pick<ProjectReadyState, "editor">>;
+  opened: Pick<ProjectReadyState, "profile" | "project">;
   chapterId?: string | undefined;
-  shown?: ShownText | undefined;
   chapter?: GetChapterResponse | undefined;
 };
 
@@ -187,9 +184,8 @@ type EarlyChapterOpen = {
  * `chapterId` (the Current Chapter that the command gave, else the Current Chapter of the page), and the Editor
  * Session. The Project read stays the authority: when it names another Chapter, or an empty Project, the open discards
  * the early Chapter read and the early Editor Session read and reads as the first open does. The open of the
- * workspace ends after the Chapter read of the Chapter of the Project read, and only that open writes to the Journal.
- * `shown` is the text of an editor whose base is earlier than the Server. The open puts it on the current Chapter
- * (ADR 0107). `chapter` is a read of the Chapter `chapterId` that the reopen uses instead of a new read.
+ * workspace ends after the Chapter read of the Chapter of the Project read. `chapter` is a read of the Chapter `chapterId`
+ * that the reopen uses instead of a new read.
  */
 export async function reopenControlledProject(options: ReopenOptions): Promise<ControlledProjectState> {
   const { baseUrl, opened, fetchImpl = globalThis.fetch, signal, indexedDBImpl = globalThis.indexedDB,
@@ -202,23 +198,19 @@ export async function reopenControlledProject(options: ReopenOptions): Promise<C
     chapter: settle(options.chapter?.chapter.chapter_id === chapterId ? Promise.resolve(options.chapter)
       : readCurrentChapter(queryOptions, scope.project_id, chapterId, scope.owner_user_id)),
     opening: startEditorWorkspace({ baseUrl, project: opened.project, profile: opened.profile, fetchImpl,
-      indexedDBImpl, cryptoImpl, shown: options.shown }) };
-  // The early open can put `shown` into the recovery list, so the caller waits for its end.
-  const endEarly = async () => {
-    const ended = early?.opening.abandon();
-    if (options.shown !== undefined) await ended;
-  };
+      indexedDBImpl, cryptoImpl }) };
+  const endEarly = () => { void early?.opening.abandon(); };
   try {
     const read = await readSessionProject(queryOptions, scope.project_id);
     if (read === undefined) {
-      await endEarly();
+      endEarly();
       return projectUnavailable();
     }
     if (read.project.project_scope.owner_user_id !== scope.owner_user_id) throw new Error("Project Scope mismatch");
     return await openProjectWorkspace({ ...options, projectId: scope.project_id }, opened.profile, read.project,
-      read.revision, early, options.shown, opened.editor);
+      read.revision, early);
   } catch (error) {
-    await endEarly();
+    endEarly();
     return projectUnavailable(error);
   }
 }
@@ -234,8 +226,6 @@ async function openProjectWorkspace(
   project: GetProjectResponse,
   revision: string,
   early?: EarlyChapterOpen,
-  shown?: ShownText,
-  editor?: EditorState,
 ): Promise<ControlledProjectState> {
   const { baseUrl, projectId, fetchImpl = globalThis.fetch, signal, reads, again = false,
     indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto } = options;
@@ -267,13 +257,13 @@ async function openProjectWorkspace(
         || treeView.tree_revision.length === 0
         || !Array.isArray(treeView?.volumes)) throw new Error("Manuscript tree Scope mismatch");
       const tree = treeValue as GetManuscriptTreeResponse;
-      // A failure keeps the Journal for the next open.
-      if (edits) await keepTextsWithNoChapter({ baseUrl, fetchImpl, project, profile, indexedDBImpl, cryptoImpl, tree, editor,
-        shown }).catch(() => {});
-      return { kind: "empty-project-ready", profile, project, revision, tree, treeSequence, ...(edits ? {} : { readOnly: true as const }) };
+      const texts = !edits ? undefined
+        : await openProjectTexts({ baseUrl, fetchImpl, project, indexedDBImpl, cryptoImpl }).catch(() => undefined);
+      return { kind: "empty-project-ready", profile, project, revision, tree, treeSequence, texts,
+        ...(edits ? {} : { readOnly: true as const }) };
     }
     const opening = used?.opening ?? (edits ? startEditorWorkspace({ baseUrl, project, profile, fetchImpl, indexedDBImpl,
-      cryptoImpl, shown, tree: reads?.tree }) : undefined);
+      cryptoImpl }) : undefined);
     const chapter = await (used?.chapter
       ?? settle(readCurrentChapter(queryOptions, projectId, open.current_chapter_id, ownerUserId)));
     if (chapter.kind === "failed") {
@@ -283,13 +273,13 @@ async function openProjectWorkspace(
         const now = await readSessionProject(queryOptions, projectId);
         if (now !== undefined) {
           return await openProjectWorkspace({ ...options, reads: undefined, again: true }, profile, now.project,
-            now.revision, undefined, shown, editor);
+            now.revision);
         }
       }
       throw chapter.error;
     }
     const opened: OpenedEditorWorkspace = opening === undefined
-      ? { chapter: chapter.value, editor: { kind: "editor-in-other-tab" } } : await opening.finish(chapter.value, project, shown);
+      ? { chapter: chapter.value, editor: { kind: "editor-in-other-tab" } } : await opening.finish(chapter.value, project);
     return { kind: "project-ready", profile, project, revision, chapter: opened.chapter, editor: opened.editor,
       ...(opened.atDecision ? { atDecision: true as const } : {}), ...(reads === undefined ? {} : { reads }) };
   } catch (error) {

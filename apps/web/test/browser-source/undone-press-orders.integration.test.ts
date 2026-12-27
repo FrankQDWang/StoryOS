@@ -213,17 +213,16 @@ it("tells that a later press did nothing when the Server gives a reversal for th
   expect([workspace.shown().alert, count(workspace, UNDO)]).toEqual([UNCHANGED, 1]);
 });
 
-it("keeps 需要处理 when a letter that shows cannot enter the Journal", async () => {
+it("ends the later press when the full disk does not take the text of a press, and then saves that text", async () => {
   const workspace = await decided(["accept", "accept"], "p");
   await pressed(workspace, 3);
-  const add = vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(() => { throw new DOMException("Full", "UnknownError"); });
+  const put = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => { throw new DOMException("Full", "UnknownError"); });
   workspace.server.release(UNDO);
-  await expect.poll(() => add.mock.calls.length).toBeGreaterThan(0);
-  add.mockRestore();
-  await expect.poll(() => [workspace.saveState(), workspace.failure() !== ""]).toEqual(["needs_attention", true]);
-  await frames(10);
+  await expect.poll(() => put.mock.calls.length).toBeGreaterThan(0);
+  put.mockRestore();
   // The text of the page is the one of the first 接受 with no letter, and not the text that the last press showed.
-  expect([workspace.saveState(), workspace.failure() !== "", body(workspace)]).toEqual(["needs_attention", true, NEW]);
+  await expect.poll(() => page(workspace)).toEqual(RESTS(NEW, TWO_PARTS.slice(1)));
+  expect(count(workspace, UNDO)).toBe(1);
 });
 
 it("keeps the sentence of a press that a rename ended at the answers of the presses before it", async () => {

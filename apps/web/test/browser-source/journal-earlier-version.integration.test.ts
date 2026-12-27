@@ -8,10 +8,9 @@ import statisticsFixture from "../../../../generated/golden-wire/storyos-public-
 import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
-import { appendAuthorEdit, openEditorWorkspace } from "../../src/editor-session.ts";
+import { openEditorWorkspace } from "../../src/editor-session.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { captureDownloads } from "../support/download-capture.ts";
-import { FIRST_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
 import { restoreJournalVersion } from "./journal-version-fixture.ts";
 import {
   CHAPTER,
@@ -29,7 +28,7 @@ import {
 } from "./scenario.ts";
 
 // A Journal of version 3 or 4 has no upgrade path (ADR 0099). The page opens the Server text read-only, and the
-// Journal stays as it is. The upgrade of a version 5 Journal has its tests in `journal-version-5-upgrade`.
+// Journal stays as it is. The texts of a version 5 Journal are in `earlier-store`.
 const VOLUME = "018f0000-0000-7001-8000-000000000816";
 const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
 const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(FIXTURE_PROJECT, PROJECT)) as T;
@@ -145,9 +144,10 @@ it.each([3, 4] as const)("shows the Server text read-only for a version %i Journ
         chapter: scenario.chapter, profile: scenario.profile, fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
       requireEditorReady(writing);
       trackDatabase(writing.database, openDatabases);
-      await appendAuthorEdit(writing, FIRST_APPEND_EDIT);
+      const text = { key: "unsaved_text:1", value: "Base!" };
+      await requestResult(writing.database.transaction("metadata", "readwrite").objectStore("metadata").put(text));
       const rows = await restoreJournalVersion(writing.database, version);
-      expect(rows.intents).toHaveLength(1);
+      expect(rows.metadata).toContainEqual(text);
 
       document.body.innerHTML = '<main id="app"></main>';
       const loaded = await loadStoryOSWebState({ documentImpl: document,
@@ -202,7 +202,6 @@ it("shows 此项目已删除 in a read-only recovery at the return to the front 
       cryptoImpl: crypto });
     requireEditorReady(writing);
     trackDatabase(writing.database, openDatabases);
-    await appendAuthorEdit(writing, FIRST_APPEND_EDIT);
     await restoreJournalVersion(writing.database, 4);
 
     document.body.innerHTML = '<main id="app"></main>';

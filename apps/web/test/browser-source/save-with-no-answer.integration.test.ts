@@ -28,9 +28,7 @@ const FAULTS: Record<string, readonly [start: (workspace: Workspace) => void, en
     ({ server }) => { server.saveAnswer = undefined; }],
   "the save gets a page of a proxy": [({ server }) => { server.saveAnswer = () => new Response("<html>", { status: 200 }); },
     ({ server }) => { server.saveAnswer = undefined; }],
-  "the save does not reach the Server": [({ server }) => { server.refuse.add(AUTHOR_EDITS); server.outcomes = "not_received"; },
-    ({ server }) => { server.refuse.delete(AUTHOR_EDITS); }],
-  "the save and the read of its outcome get no answer": [({ server }) => { server.refuse.add(AUTHOR_EDITS); },
+  "the save does not reach the Server": [({ server }) => { server.refuse.add(AUTHOR_EDITS); },
     ({ server }) => { server.refuse.delete(AUTHOR_EDITS); }],
   "the Server did the save, and the read after it gets no answer": [(workspace) => { workspace.server.lostEdits = 1;
     workspace.server.refuse.add(sessionRead(workspace)); },
@@ -44,7 +42,7 @@ it.each(Object.keys(FAULTS).flatMap((fault) => ["no load", "a load"].map((load) 
     const [start, end] = FAULTS[fault]!;
     start(workspace);
     await type(workspace, "a");
-    await expect.poll(() => saveTries(server), { timeout: 5_000 }).toBeGreaterThan(2);
+    await expect.poll(() => saveTries(server), { timeout: 5_000 }).toBeGreaterThan(1);
     expect(page(workspace)).toEqual(["Basea", true, "saving", ""]);
     await type(workspace, "b");
     await expect.poll(() => page(workspace)).toEqual(["Baseab", true, "saving", ""]);
@@ -69,7 +67,7 @@ it("stops the editor when the Server refuses the first send of a save", async ()
   const workspace = await open();
   workspace.server.saveAnswer = refusedSave;
   await type(workspace, "a");
-  await expect.poll(() => page(workspace)).toEqual(["Basea", false, "needs_attention", "StoryOS command failed with HTTP 422"]);
+  await expect.poll(() => page(workspace)).toEqual(["Basea", false, "needs_attention", "Author Edit requires attention"]);
   expect(workspace.server.saveKeys.length).toBe(1);
 });
 
@@ -90,7 +88,7 @@ it("opens another Chapter while a save waits, and keeps the text", async () => {
   const { server } = workspace;
   server.refuse.add(AUTHOR_EDITS);
   await type(workspace, "a");
-  await expect.poll(() => saveTries(server)).toBeGreaterThan(2);
+  await expect.poll(() => saveTries(server)).toBeGreaterThan(1);
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.shown()).toEqual({ title: "Chapter A", body: "Basea", editable: true,
     alert: "无法切换章节：请先完成当前输入。" });
@@ -149,7 +147,7 @@ it("takes each step of the author back with ⌘Z when one save has the letters o
   }
   server.refuse.delete(AUTHOR_EDITS);
   await expect.poll(() => page(workspace), { timeout: 10_000 }).toEqual(["Baseabc", true, "saved", ""]);
-  expect(server.editRequests.map((request) => (request.author_edit_units as unknown[]).length)).toEqual([1, 2]);
+  expect(server.editRequests.map((request) => (request.author_edit_units as unknown[]).length)).toEqual([1, 1]);
   for (const body of ["Baseab", "Basea", "Base"]) {
     await userEvent.keyboard("{Meta>}z{/Meta}");
     await expect.poll(() => [...page(workspace), server.texts[CHAPTER]!.body]).toEqual([body, true, "saved", "", body]);

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import type { ProposalSourceInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
-import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import { pageWriting } from "./page-writing.ts";
 import { ProposalReadCache, proposalLocatorOf, type ProposalRead, type ProposalReadRun }
   from "../../src/proposal-read-cache.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -135,7 +135,7 @@ async function openDisplay(prepare: (workspace: EditorReadyState, server: Server
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin,
+  const writing = pageWriting({ workspace, baseUrl: location.origin,
     fetchImpl: server.fetchImpl, onFailure: () => {} });
   let props = { locators, refreshKey: 0, reportedAt: new Map<string, number>() as ReadonlyMap<string, number> };
   function View({ current }: { current: typeof props }) {

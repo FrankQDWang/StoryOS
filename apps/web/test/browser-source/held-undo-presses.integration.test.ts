@@ -427,19 +427,15 @@ it("shows the sentence of a delete that failed, and no second one, for a press d
   await rests(workspace, { text: `${OLD}x`, alert: "无法删除章节。" });
 });
 
-it.each(["before its request", "in its wait after a rate limit"])("sends no undo when a command of the tree comes %s", async (time) => {
+it("sends no undo when a command of the tree comes before its request", async () => {
   const workspace = await renamed();
-  const limited = time !== "before its request";
-  if (limited) workspace.server.limited = true;
-  else workspace.server.hold(SESSION_READ);
+  workspace.server.hold(SESSION_READ);
   await undo();
-  if (limited) await expect.poll(() => workspace.waits.length).toBe(1);
-  else await held(workspace, SESSION_READ);
+  await held(workspace, SESSION_READ);
   await createVolume();
-  const expected = { text: `${OLD}x`, tree: [...RENAMED, "New"], alert: UNCHANGED, undos: limited ? 1 : 0 };
+  const expected = { text: `${OLD}x`, tree: [...RENAMED, "New"], alert: UNCHANGED, undos: 0 };
   await rests(workspace, expected);
-  if (limited) workspace.waits[0]!();
-  else workspace.server.release(SESSION_READ);
+  workspace.server.release(SESSION_READ);
   await treeRests();
   await rests(workspace, expected);
 });

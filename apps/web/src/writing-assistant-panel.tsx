@@ -21,7 +21,7 @@ import {
 } from "./assistant-request-record.ts";
 import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./assistant-versions.ts";
 import { shownPreview } from "./assistant-run-preview.ts";
-import type { TimerHandle } from "./challenge-admission-wait.ts";
+import type { TimerHandle } from "./page-timers.ts";
 import {
   answered, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun, type ShownRun,
 } from "./assistant-run-outcome.ts";

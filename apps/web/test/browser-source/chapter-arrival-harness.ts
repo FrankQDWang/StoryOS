@@ -20,7 +20,8 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import { undoClock } from "../../src/chapter-edit-history.ts";
-import { leaveEditorSession } from "../../src/editor-session.ts";
+import { pageTexts } from "../../src/unsaved-texts.ts";
+import { endPage, pageFetch } from "./page-end.ts";
 import { paragraphsEqual } from "../../src/manuscript-doc.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
@@ -33,7 +34,7 @@ import { runWatchFake } from "./run-watch-fake.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, activityStream, chapterRevision, closeTrackedDatabases,
   createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
-  requireDigestValue, trackDatabase, saveDigest, rateLimitedAnswer,
+  requireDigestValue, trackDatabase, saveDigest,
 } from "./scenario.ts";
 
 // The Arriving Chapter of a selection in the contents (ADR 0105).
@@ -91,7 +92,6 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * the Server refuses the Undo, or answers it with `undoAnswer`, which can be a function that also changes the fake.
  * `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
  * list. The Server does not find the Proposal itself. `effect` is the effect of each switch, which then changes nothing.
- * With `limited`, the Server refuses the next Undo with a rate limit.
  * With `emptyAfterSwitch`, the switch response names its Chapter, and each later
  * read of the Project gives a Project with no Current Chapter. With `truncated`, each list of open suggestions is not
  * complete.
@@ -110,8 +110,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * Chapter (`CreateChapterCurrent::PreserveExisting`). `createRevisions` has the tree revision of each create. Each applied
  * tree command gives the next tree revision.
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
- * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
- * gives `requires_reconfirmation`. The responses of the next `lostUndo` Undos of `undoEdits` do not arrive. A repeat
+ * `release(name)`. The responses of the next `lostUndo` Undos of `undoEdits` do not arrive. A repeat
  * with the same idempotency key gets the response of the first one. With no Chapter, the tree read has the Author Undo
  * Frontier, and only then an Undo with no Editor Session applies, to a command of the tree (ADR 0155). A name in `refuse` of an Undo, the Activity read, the Project read, or the Editor Session read
  * has no answer. `search` has the matches of each search of the manuscript scope.
@@ -125,11 +124,9 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `crates/storyos-core/src/delete_chapter.rs`), and each base on the Chapter moves to the Current Chapter
  * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). A base keeps the last Chapter of the
  * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
- * `deleteAsAction` is that removal as an Author Action of `undoEdits`. `outcomes` is the answer of the outcome
- * read of an Author Edit that the network refused: no answer while the network refuses it and then 404, always 404,
- * or `rejected` after the Challenge expired unconsumed. A close of such a key has the
- * answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0160). That read gives the answer of each Author Edit that the
- * Server got, as the Server does. While `hidesOutcomes` is true, no such answer arrives.
+ * `deleteAsAction` is that removal as an Author Action of `undoEdits`. A close of the key of a save with no answer
+ * has the answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0160). While `hidesOutcomes` is true, no
+ * answer to a repeat of an applied save arrives.
  */
 export function arrivalServer() {
   const scenario = createBrowserScenario();
@@ -156,8 +153,6 @@ export function arrivalServer() {
   const sentKeys = new Set<string>();
   /** The answer of each Author Edit that the Server refused, for the read of its outcome. */
   const committed = new Map<string, unknown>();
-  // The idempotency keys of the Author Edit commands whose outcome needs a reconfirmation.
-  const reconfirmKeys = new Set<string>();
   // The digest of the latest Author Edit.
   let editDigest: ReturnType<typeof requireDigestValue> | undefined;
   // The response of each applied switch, by its idempotency key.
@@ -167,7 +162,7 @@ export function arrivalServer() {
   const server = { requests: [] as string[], unexpected: [] as string[], texts, refuse: new Set<string>(),
     activity: [] as ProjectActivityEvent[], assistance: false, undo: false, undoAnswer: undefined as unknown,
     editKeys, lists: {} as Record<string, string>,
-    effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
+    effect: undefined as unknown, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false,
     /** The idempotency key of each send of a save, also of one with no answer. */
     saveKeys: [] as string[],
@@ -215,14 +210,14 @@ export function arrivalServer() {
     firstLine: "indented" as FirstLine,
     otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
       revision: string; open: { kind: "empty" }; archived: boolean }[],
-    reconfirmEdits: false, acceptRuns: false, admitRuns: false, watch: runWatchFake(),
+    acceptRuns: false, admitRuns: false, watch: runWatchFake(),
     /** The identity of each next Run that `admitRuns` admits. With no item, the Run is `RUN`. */
     runIds: [] as string[],
     /** The Proposals of Chapter A, with their Revisions, that an Undo of an Acceptance made. */
     derived: [] as (readonly [proposalId: string, revisionId: string])[],
     /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
     reserved: false,
-    listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "not_received" | "rejected",
+    listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false,
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
     searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
@@ -518,10 +513,6 @@ export function arrivalServer() {
       };
       return server.closeAnswer === undefined ? read() : server.closeAnswer(read);
     }
-    if (name === UNDO && server.limited) {
-      server.limited = false;
-      return rateLimitedAnswer();
-    }
     if (name === `POST ${P}/editor-sessions` && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (name === `POST ${P}/editor-sessions` && server.sessionBases) {
       const id = uuidV7(crypto);
@@ -610,15 +601,6 @@ export function arrivalServer() {
         completeness: server.searchCompleteness,
         items: server.search, lag: "0", projection_watermark: "1",
         source_snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope } });
-    }
-    if (!committed.has(name) && [...sentKeys].some((key) => !reconfirmKeys.has(key) && name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
-      if (server.outcomes === "unreachable" && server.refuse.has(AUTHOR_EDITS)) throw new TypeError("Failed to fetch");
-      if (server.outcomes === "unreachable" || server.outcomes === "not_received") {
-        return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
-      }
-      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-000000199404", project_scope: scope,
-        outcome: { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" } });
     }
     // With `editRefusal`, the Server refuses each Author Edit with this reason, and the Chapter does not change.
     const edited = name === AUTHOR_EDITS
@@ -781,11 +763,6 @@ export function arrivalServer() {
         idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }),
         schema_id: "storyos.command.apply-author-edit.response.v3",
         editor_session_state: state });
-    }
-    if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
-      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-000000199401", project_scope: scope,
-        outcome: RECONFIRMATION });
     }
     // With `acceptRuns`, the request of each new AgentRun is recorded with the responses that the fake gave before
     // it. It gets no response. With `admitRuns` also, the fake admits it as the claimed Run of the next item of
@@ -963,8 +940,6 @@ export function arrivalServer() {
     if ([`GET ${P}/manuscript/statistics`, `GET ${P}/skills`].includes(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
-    // No answer tells the outcome of an Author Edit that did not reach the Server.
-    if (name.startsWith(`GET ${P}/manuscript/author-edit-outcomes/`)) throw new TypeError("Failed to fetch");
     server.unexpected.push(name);
     throw new Error(`unexpected request: ${name}`);
   };
@@ -994,7 +969,6 @@ export function arrivalServer() {
       server.unreachableSwitch -= 1;
       throw new TypeError("Failed to fetch");
     }
-    const lostEdit = name === AUTHOR_EDITS && server.reconfirmEdits;
     const undoKey = name !== UNDO ? undefined : requestHeaders(init).get("idempotency-key") ?? "";
     if (undoKey !== undefined) {
       server.undoKeys.push(undoKey);
@@ -1003,10 +977,10 @@ export function arrivalServer() {
       if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
     }
     const undone = undoKey === undefined ? undefined : undoReplies.get(undoKey);
-    const response = lostEdit ? undefined : undone?.clone() ?? await answer(name, init);
+    const response = undone?.clone() ?? await answer(name, init);
     // A refusal is no Receipt, and a route of a test gives its own answers.
-    if (undoKey !== undefined && response?.ok === true && !server.routes.has(name)) undoReplies.set(undoKey, response.clone());
-    if (name === AUTHOR_EDITS && server.saveAnswer === undefined && response?.ok === true) {
+    if (undoKey !== undefined && response.ok === true && !server.routes.has(name)) undoReplies.set(undoKey, response.clone());
+    if (name === AUTHOR_EDITS && server.saveAnswer === undefined && response.ok === true) {
       const { editor_session_state: _state, ...stored } = await response.clone().json() as Record<string, unknown>;
       committed.set(`GET ${P}/manuscript/author-edit-outcomes/${requestHeaders(init).get("idempotency-key")}`, stored);
     }
@@ -1023,10 +997,6 @@ export function arrivalServer() {
       throw new TypeError("Failed to fetch");
     }
     if (holdingAnswers.delete(name)) await wait(name);
-    if (response === undefined) {
-      reconfirmKeys.add(requestHeaders(init).get("idempotency-key") ?? "");
-      throw new TypeError("Failed to fetch");
-    }
     server.answered.push(name);
     return name === AUTHOR_EDITS && server.changeAnswer !== undefined ? server.changeAnswer(response) : response;
   };
@@ -1082,6 +1052,8 @@ const cleanUp = async () => {
   const unexpected = closed.flatMap((server) => server.unexpected);
   for (const unmount of unmounts.splice(0)) unmount();
   const open = closed.map((server) => server.watch.open);
+  await endPage();
+  pageTexts.timers = {};
   endJournal();
   closeTrackedDatabases(openDatabases);
   document.body.replaceChildren();
@@ -1099,9 +1071,8 @@ export function useArrivalWorkspace() {
   beforeEach(() => { undoClock.now = () => authorTime; });
   afterEach(() => { undoClock.now = now; });
 }
-/** The requests of the page for its saves, also those that got no answer. A try of a save makes one or more of them. */
-export const saveTries = (server: { requests: readonly string[] }) =>
-  server.requests.filter((name) => name === AUTHOR_EDITS || name.includes("/author-edit-outcomes/")).length;
+/** The requests of the page for its saves, also those that got no answer. */
+export const saveTries = (server: { requests: readonly string[] }) => server.requests.filter((name) => name === AUTHOR_EDITS).length;
 /** True while the page asks the author before it leaves, because input is not in the Journal. */
 export const asksToStay = () => {
   const event = new Event("beforeunload", { cancelable: true });
@@ -1112,8 +1083,6 @@ export const asksToStay = () => {
 const BINDING_CONFLICT = { schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",
   message: "The Author Edit binding conflicts." };
 /** The answer of the Server to a save whose body it cannot read (`invalid_request_shape` of `crates/storyos-server/src/lib.rs`). */
-const RECONFIRMATION = { outcome_kind: "requires_reconfirmation", command_id: "018f0000-0000-7001-8000-000000199402",
-  author_command_admission_id: "018f0000-0000-7001-8000-000000199403", reconfirmation_reason: "direct_edit_intent_unrecoverable" };
 export const refusedSave = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "invalid_request_shape",
   message: "The request does not match its closed schema." }, 422);
 /** The answer to an Activity read of a tab with no login. It stops the editor. */
@@ -1134,15 +1103,10 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   prepare(server);
   await deleteJournal(scenario.journalName);
   document.body.innerHTML = '<main id="app"></main>';
-  const loaded = await loadStoryOSWebState({ documentImpl: document,
-    locationImpl: { origin: location.origin, pathname: path },
-    fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
   const stays: Timer[] = [];
   // After `holdPauses()`, the typing pause of the search ends only when the test calls `pause()`.
   let pausesHeld = false;
   const pauses: Timer[] = [];
-  // The wait for the Retry-After of a rate limit, which the test ends.
-  const waits: (() => void)[] = [];
   // After `stopIdle()`, an idle timer of the Author Edit batch, and the timer of the next try of a save, run only when the test calls `runIdle()`. Then the
   // writing controller reads the outcome of a refused Author Edit no second time while a test examines the requests of
   // the quiet step.
@@ -1161,14 +1125,12 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   const writingTimers: Parameters<typeof mountStage1View>[1]["writingTimers"] = {
     setTimeoutImpl: (callback, timeout) => timeout === POINTER_STAY_MS
       ? -stays.push({ callback, cleared: false, fired: false })
-      : timeout === 7_000 ? -1_000 - waits.push(callback)
       : idleStopped && timeout >= AUTHOR_EDIT_BATCH_IDLE_MS ? -100_000 - idles.push({ callback, cleared: false })
       : globalThis.setTimeout(callback, timeout),
-    // A cleared wait stays in `waits`, and the test does not run it.
     clearTimeoutImpl: (timer) => {
       if (typeof timer !== "number" || timer >= 0) globalThis.clearTimeout(timer);
       else if (timer <= -100_000) idles[-timer - 100_001]!.cleared = true;
-      else if (timer > -1_000) stays[-timer - 1]!.cleared = true;
+      else stays[-timer - 1]!.cleared = true;
     },
   };
   const searchTimers: Parameters<typeof mountStage1View>[1]["searchTimers"] = {
@@ -1179,25 +1141,32 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
       else pauses[-timer - 1]!.cleared = true;
     },
   };
+  // The timers of the saves are the ones of the page.
+  pageTexts.timers = writingTimers;
+  let own = pageFetch(fetchImpl);
+  const loaded = await loadStoryOSWebState({ documentImpl: document,
+    locationImpl: { origin: location.origin, pathname: path },
+    fetchImpl: own.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
   let view = mountStage1View(loaded.root, { ...loaded, writingTimers, searchTimers });
   unmounts.push(() => view.unmount());
   let root = loaded.root;
   let lastLoad = loaded;
   /**
-   * Loads the page again in the same tab, with the same Journal and the same stored Editor Session. With `real`, the page
-   * has no editor before the load, as in a browser, so the load asks the outcome of each save with no known result. After a
-   * `crash`, the page writes nothing more. `between` runs while no page is open.
+   * Loads the page again in the same tab, with the same store and the same stored Editor Session. The page before it sends
+   * nothing more, and after a `crash` it also writes nothing more. `between` runs while no page is open.
    */
-  const reload = async (real = false, { crash = false, between = async () => {} } = {}) => {
+  const reload = async (_real = false, { crash = false, between = async () => {} } = {}) => {
+    own.end();
     if (crash) closeTrackedDatabases(openDatabases);
     view.unmount();
-    if (real) leaveEditorSession();
+    await endPage({ crash });
+    own = pageFetch(fetchImpl);
     closeTrackedDatabases(openDatabases);
     await between();
     document.body.innerHTML = '<main id="app"></main>';
     lastLoad = await loadStoryOSWebState({ documentImpl: document,
       locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
-      fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
+      fetchImpl: own.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
     view = mountStage1View(lastLoad.root, { ...lastLoad, writingTimers, searchTimers });
     root = lastLoad.root;
     await expect.poll(() => root.querySelector("[data-save-state], .no-chapter-line")).not.toBeNull();
@@ -1318,7 +1287,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   return { server, fetchImpl, root, button, editor, shown, ready, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
     holdPauses, pause,
     saveState, failure, activity, footer,
-    typeAtEnd, waits, stopIdle, runIdle, reload, page: () => root,
+    typeAtEnd, stopIdle, runIdle, reload, page: () => root,
     /** The workspace of the Editor Session of the last load of the page. */
     workspace: () => {
       if (lastLoad.state.kind !== "project-ready" || lastLoad.state.editor.kind !== "editor-ready") {

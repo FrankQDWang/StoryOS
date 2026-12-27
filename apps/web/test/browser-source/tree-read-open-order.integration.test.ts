@@ -1,12 +1,13 @@
 import { expect, it } from "vitest";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, openWorkspace } from "./chapter-arrival-harness.ts";
+import { ONE, click, open, useDecisionPage } from "./decision-page.ts";
 import { startTreeRead } from "../../src/manuscript-tree-read.ts";
 import { startProjectReads } from "../../src/project-reads.ts";
 import { CHAPTER } from "./scenario.ts";
 
 // A tree read of an earlier open never takes the place of a later open, and each open gets its tree revision (#2294).
 
-useArrivalWorkspace();
+useDecisionPage();
 
 const TREE = `GET ${P}/manuscript/tree`;
 const STATISTICS = `GET ${P}/manuscript/statistics`;
@@ -32,18 +33,15 @@ async function rename(workspace: Workspace) {
   await expect.poll(() => count(workspace, TREE)).toBe(reads + 1);
 }
 
-/** Renames the Chapter B during an open (a continue after a local recovery). The open ends, and its tree reads wait. */
+/** Renames the Chapter B during an open: the 接受 of a candidate finds the text of another tab. The open ends, and its tree reads wait. */
 async function renameDuringOpen() {
-  const workspace = await openWorkspace((server) => { server.reconfirmEdits = true; });
-  await workspace.typeAtEnd("!");
-  await expect.poll(workspace.saveState).toBe("needs_attention");
-  workspace.server.reconfirmEdits = false;
-  await expect.poll(() => workspace.root.querySelector("[data-local-recovery-continue]")).not.toBeNull();
+  const workspace = await open(ONE, (server) => { server.sessionBases = true; });
+  workspace.server.editElsewhere(CHAPTER);
   const reads = count(workspace, TREE);
   workspace.server.hold(TREE);
   workspace.server.hold(READ_A);
   const statistics = count(workspace, STATISTICS);
-  workspace.root.querySelector<HTMLButtonElement>("[data-local-recovery-continue]")!.click();
+  await click("[data-proposal-accept]");
   await expect.poll(() => [count(workspace, TREE), workspace.server.isHeld(READ_A)]).toEqual([reads + 1, true]);
   await rename(workspace);
   workspace.server.release(READ_A);

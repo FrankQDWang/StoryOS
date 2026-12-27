@@ -10,7 +10,7 @@ import statisticsFixture
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
-import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
+import type { PageTimers } from "../../src/page-timers.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable }
@@ -193,13 +193,13 @@ function fakeServer() {
 }
 
 /** Timers that never fire, so the input of the tab stays unsent until the test starts a Chapter switch. */
-const heldTimers: ChallengeAdmissionTimers = { setTimeoutImpl: () => 0, clearTimeoutImpl: () => {} };
+const heldTimers: PageTimers = { setTimeoutImpl: () => 0, clearTimeoutImpl: () => {} };
 
 /** Timers that fire only when the test calls `fire`, so the test starts the save of the input. */
 function manualTimers() {
   const due = new Map<number, () => void>();
   let next = 0;
-  const timers: ChallengeAdmissionTimers = {
+  const timers: PageTimers = {
     setTimeoutImpl: (callback) => { next += 1; due.set(next, callback); return next; },
     clearTimeoutImpl: (timer) => { due.delete(timer as number); },
   };
@@ -284,8 +284,10 @@ it("puts its input and a keystroke behind the save on the later Revision when th
 
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜，风起。\n渡口。无人", editable: true,
       save: "saving", failure: "", stored: NEW_SESSION });
-    expect({ edits: count(server, AUTHOR_EDIT), alert: root.querySelector('[role="alert"]')?.textContent ?? "",
-      unexpected: server.unexpected }).toEqual({ edits: 1, alert: "", unexpected: [] });
+    // The text goes again at once on the later Revision.
+    await expect.poll(() => count(server, AUTHOR_EDIT)).toBe(2);
+    expect({ alert: root.querySelector('[role="alert"]')?.textContent ?? "", unexpected: server.unexpected })
+      .toEqual({ alert: "", unexpected: [] });
   }, timers);
 });
 
@@ -346,12 +348,10 @@ it("keeps the Server text of the paragraph of a candidate that the tab did not r
 
     edit.open();
 
-    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。人", editable: true,
-      save: "saving", failure: "", stored: NEW_SESSION });
     await expect.poll(() => kept(root)).toEqual([[OPEN_PROPOSAL_ROW, "雨夜。无"]]);
     await sent(server, fire, 2);
     await expect.poll(() => shown(root)).toEqual({ text: "雨夜。\n渡口。人", editable: true, save: "saved", failure: "",
-      stored: NEW_SESSION });
+      stored: SESSION });
     expect({ named: named(server), alert: root.querySelector('[role="alert"]')?.textContent ?? "",
       unexpected: server.unexpected }).toEqual({ named: [[["replace_block_selection", "first", "无"]],
       [["replace_block_selection", "second", "人"]]], alert: "", unexpected: [] });
@@ -378,7 +378,7 @@ it("sends nothing again after Enter in the paragraph of the candidate, and keeps
     edit.open();
 
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。", editable: true,
-      save: "saved", failure: "", stored: NEW_SESSION });
+      save: "saved", failure: "", stored: SESSION });
     await expect.poll(() => kept(root)).toEqual([[OPEN_PROPOSAL_ROW, "无\n渡口。人"]]);
     fire();
     expect({ edits: count(server, AUTHOR_EDIT), unexpected: server.unexpected }).toEqual({ edits: 1, unexpected: [] });
@@ -402,16 +402,15 @@ it("catches up one more time, with no loop, when an open candidate also stops th
       await typeIn(1, "人");
 
       edit.open();
-      await expect.poll(() => shown(root).stored, { timeout: 10_000 }).toBe(NEW_SESSION);
       await sent(server, fire, 2);
 
       await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。", editable: true,
-        save: "saved", failure: "", stored: THIRD_SESSION });
+        save: "saved", failure: "", stored: SESSION });
       await expect.poll(() => kept(root)).toEqual([[OPEN_PROPOSAL_ROW, "雨夜。无"], [OPEN_PROPOSAL_ROW, "渡口。人"]]);
-      // The third Editor Session has no input to send.
+      // No input is left to send.
       fire();
       expect({ edits: count(server, AUTHOR_EDIT), creations: count(server, `POST /api/v1/projects/${PROJECT}/editor-sessions`),
-        unexpected: server.unexpected }).toEqual({ edits: 2, creations: 3, unexpected: [] });
+        unexpected: server.unexpected }).toEqual({ edits: 2, creations: 1, unexpected: [] });
     }, timers);
   });
 
@@ -436,7 +435,7 @@ it("sends nothing again after a join with the paragraph of the candidate that th
     edit.open();
 
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。", editable: true,
-      save: "saved", failure: "", stored: NEW_SESSION });
+      save: "saved", failure: "", stored: SESSION });
     await expect.poll(() => kept(root)).toEqual([[OPEN_PROPOSAL_ROW, "雨夜。无渡口。"]]);
     fire();
     expect({ edits: count(server, AUTHOR_EDIT), unexpected: server.unexpected }).toEqual({ edits: 1, unexpected: [] });

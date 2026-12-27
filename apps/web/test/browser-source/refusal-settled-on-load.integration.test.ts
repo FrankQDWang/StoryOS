@@ -254,7 +254,7 @@ async function settlingLoad(workspace: EditorReadyState, proposal: Proposal, fet
   try {
     try {
       tab = await load(workspace, proposal, fetchImpl);
-      await expect.poll(() => journal.counts(), { timeout: 5000 }).toEqual({ reads: 15, writes: 1 });
+      await expect.poll(() => journal.counts(), { timeout: 5000 }).toEqual({ reads: 14, writes: 1 });
     } finally {
       journal.restore();
     }
@@ -272,7 +272,7 @@ const orders = (items: string[]): string[][] => items.length === 0 ? [[]]
 // The helpers that find the steps of the order tests accept only the exact step. The range of the product is
 // `IDBKeyRange.bound(prefix, prefix + "\uffff")` with two closed ends (acceptance-journal.ts, the reads of the flights).
 // The read of the Journal records is a `readonly` transaction on four stores (acceptance-journal.ts,
-// `readAcceptanceJournal`); `readJournalSnapshot` (local-edit-journal.ts) also has `intents`, in six stores.
+// `readAcceptanceJournal`).
 it("Acceptance: the helpers of the order tests accept only the flight range and the read of the Journal records",
   async () => {
   const test = await openJournalAppendTestWorkspace();
@@ -289,7 +289,7 @@ it("Acceptance: the helpers of the order tests accept only the flight range and 
     const records = ["intents", "submission_groups", "transport_capsules", "transport_attempts"];
     const transactions: [string, IDBTransactionMode, string[]][] = [
       ...orders(records).map((stores): [string, IDBTransactionMode, string[]] => [stores.join(","), "readonly", stores]),
-      ["readJournalSnapshot", "readonly", ["metadata", "payload_chains", ...records]],
+      ["six stores", "readonly", ["metadata", "payload_chains", ...records]],
       ["the four stores, readwrite", "readwrite", records],
     ];
     expect({
@@ -316,7 +316,7 @@ it("Acceptance: the load that settles a recorded refusal shows the result on tha
       try {
         const tab = await load(test.workspace, proposal, transport.fetchImpl);
         try {
-          await settles(tab.host, resultPage(proposal), journal, journal.counts, { reads: 15, writes: 1 });
+          await settles(tab.host, resultPage(proposal), journal, journal.counts, { reads: 14, writes: 1 });
           // Also between the two runs of the second check, when the page shows the result that is not confirmed.
           expect({ requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
             unexpected: transport.unexpected }).toEqual({ requests: loadRequests(test.workspace, proposal).sort(),
@@ -350,7 +350,7 @@ it("Acceptance: the load that settles a recorded refusal writes the Journal one 
       await withActEnvironment(async () => {
         const tab = await load(test.workspace, proposal, transport.fetchImpl);
         try {
-          await settles(tab.host, resultPage(proposal), journal, journal.counts, { reads: 15, writes: 1 });
+          await settles(tab.host, resultPage(proposal), journal, journal.counts, { reads: 14, writes: 1 });
           expect({ requests: tab.sorted(), unexpected: transport.unexpected }).toEqual({
             requests: loadRequests(test.workspace, proposal).sort(), unexpected: [] });
         } finally {
@@ -585,13 +585,13 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
 // `e20c0a5f`. The open list of the fake keeps a Proposal with an applied Operation, so the `applied` rows pin the page
 // only.
 const PINS: [string, (proposal: Proposal) => object, string[], { reads: number; writes: number }, string[]][] = [
-  ["none", (proposal) => decisionPage(proposal, []), [], { reads: 8, writes: 0 }, []],
-  ["unconfirmed", (proposal) => retryPage(proposal, UNCONFIRMED), [], { reads: 8, writes: 0 },
+  ["none", (proposal) => decisionPage(proposal, []), [], { reads: 7, writes: 0 }, []],
+  ["unconfirmed", (proposal) => retryPage(proposal, UNCONFIRMED), [], { reads: 7, writes: 0 },
     ["flight delivery_unknown"]],
-  ["applied", appliedPage, [], { reads: 8, writes: 0 }, ["flight delivery_unknown"]],
-  ["applied_not_shown", appliedPage, ["onDecisionEnd", "onAccepted true"], { reads: 8, writes: 0 },
+  ["applied", appliedPage, [], { reads: 7, writes: 0 }, ["flight delivery_unknown"]],
+  ["applied_not_shown", appliedPage, ["onDecisionEnd", "onAccepted true"], { reads: 7, writes: 0 },
     ["flight delivery_unknown"]],
-  ["settled already", resultPage, [], { reads: 8, writes: 0 }, []],
+  ["settled already", resultPage, [], { reads: 7, writes: 0 }, []],
 ];
 it.each(PINS)("Acceptance pin: the load of %s", async (row, expected, calls, counts, flights) => {
   const test = await openJournalAppendTestWorkspace();
@@ -642,10 +642,10 @@ it("Acceptance pin: the load of a Rejection that waits", async () => {
         const tab = await load(test.workspace, proposal, transport.fetchImpl);
         try {
           await settles(tab.host, retryPage(proposal, "拒绝结果尚未确认。请重试同一操作。", "重试拒绝"), journal,
-            journal.counts, { reads: 8, writes: 0 });
+            journal.counts, { reads: 7, writes: 0 });
           expect({ requests: tab.sorted(), calls: tab.calls, counts: journal.counts(),
             failures: tab.failures, unexpected: transport.unexpected }).toEqual({
-            requests: loadRequests(test.workspace, proposal).sort(), calls: [], counts: { reads: 8, writes: 0 },
+            requests: loadRequests(test.workspace, proposal).sort(), calls: [], counts: { reads: 7, writes: 0 },
             failures: [], unexpected: [] });
         } finally {
           await tab.unmount();

@@ -11,7 +11,7 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
 import { withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposal.ts";
 import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson, withdrawalAnswer } from "./decision-answer-fixture.ts";
-import { sha256 } from "./chapter-arrival-harness.ts";
+import { refusedSave, sha256 } from "./chapter-arrival-harness.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
 import { createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, withOpenProposalList } from "./scenario.ts";
@@ -58,7 +58,7 @@ export const withdrawn = (answer: Answer): Planned => ["withdrawals", answer];
  */
 function appliedEffect(workspace: EditorReadyState, proposal: Proposal, selected: string[]) {
   const operation = proposal.operations.find((item) => item.operation_id === selected[0]);
-  const blocks = workspace.openedProjection.blocks;
+  const { blocks } = workspace.session.base_snapshot.materialized_revision;
   if (operation === undefined || selected.length !== 1 || operation.candidate_text.includes("\n")
     || blocks.some((block) => block.block_kind !== "paragraph")
     || !blocks.some((block) => block.manuscript_block_id === operation.manuscript_block_id)) {
@@ -94,7 +94,7 @@ export const receiptOf = (revisionId: string) => revisionId.replace(/^018f0000/,
  * The options of the fake for the decisions that show at the click (ADR 0123). `holdDecisions`: the first
  * request of each decision command waits until `release`, before the Server reads it. `holdEdits`: each Author Edit command waits until `releaseEdits`. `revisions`: the
  * Proposal Revision that each Author Edit in a candidate makes, in order. `holdAnswers`: the Server applies each
- * decision command, and its answer waits until `releaseAnswers`. `refuseEdits`: the Server refuses each Author Edit.
+ * decision command, and its answer waits until `releaseAnswers`. `refuseEdits`: the Server refuses each Author Edit before it looks at it.
  */
 export type FakeOptions = { holdDecisions?: boolean; holdEdits?: boolean; holdAnswers?: boolean; revisions?: string[];
   refuseEdits?: boolean;
@@ -194,17 +194,11 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     const body = JSON.parse(await request.text()) as ApplyAuthorEditRequest;
     const target = body.proposal_target;
     const head = body.expected_authoritative_revision_id;
-    if (options.refuseEdits === true) {
-      const answer = createAppliedAuthorEditResponse({ request: body, commandDigest: await digestApplyAuthorEdit(body),
-        idempotencyKey: key });
-      return jsonResponse({ ...answer, effect: { kind: "refused", reason: "target_mismatch" }, receipt: { ...answer.receipt,
-        result: "refused", prior_heads: [head], resulting_heads: [head], authoritative_revision_ids: [],
-        authoritative_commit_ids: [], author_action_sequence: null } });
-    }
+    if (options.refuseEdits === true) return refusedSave();
     const revised = revisions.shift();
     // An edit of the text of the Chapter gives the next Chapter Revision (`authoritative_applied`).
     if (target == null && revised !== undefined) {
-      const { editor_session, base_snapshot: base } = workspace.session;
+      const { editor_session, base_snapshot: base } = workspace.texts.snapshot().session!;
       const blocks = base.materialized_revision.blocks.map((block) => ({ ...block }));
       for (const primitive of body.author_edit_units.flatMap((unit) => unit.normalized_primitives)) {
         applyAuthorEditPrimitive(blocks, primitive as AuthorEditPrimitive);

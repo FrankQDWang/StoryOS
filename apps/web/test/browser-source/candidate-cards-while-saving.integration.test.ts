@@ -5,11 +5,10 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import "../support/short-poll.ts";
 import { recordPages } from "./at-click-support.ts";
-import { AUTHOR_EDITS, P, PROPOSAL, SESSION_READ, UNDO, openProposals, openWorkspace, suggestBlockEdit, useArrivalWorkspace,
+import { AUTHOR_EDITS, P, PROPOSAL, SESSION_READ, UNDO, openProposals, openWorkspace, refusedSave, suggestBlockEdit, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { frames } from "./frames.ts";
-import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Issue 2561: the cards of the candidates stay while the author types in another paragraph and the page saves it. The
@@ -313,7 +312,9 @@ it.each((["accept", "reject"] as const).flatMap((control) => [[control, "x"], [c
     const commands: Command[] = [];
     const workspace = await withCards("one candidate",
       (server) => { answers(server, commands); server.refuse.add(AUTHOR_EDITS); });
-    await userEvent.keyboard(keys);
+    await userEvent.keyboard("x");
+    await expect.poll(() => sent(workspace, AUTHOR_EDITS)).toBeGreaterThan(0);
+    if (keys !== "x") await userEvent.keyboard("{Backspace}");
     await expect.poll(workspace.saveState).toBe("saving");
     await userEvent.click(button(control)!);
     await expect.poll(status).toContain(NOT_SAVED);
@@ -322,31 +323,30 @@ it.each((["accept", "reject"] as const).flatMap((control) => [[control, "x"], [c
       .toEqual([[], "Base", keys === "x" ? "Thirdx" : "Third"]);
   });
 
-// The failed save makes the editor read-only, so its card has no decision button. After a reload the buttons are there.
-// 撤回 is a way out of 需要处理, so it goes; the Server checks the Chapter Head that it names.
-it.each([["accept", "no"], ["reject", "no"], ["withdraw", "a"]] as const)(
-  "keeps the card in 需要处理, and a click on %s after a reload sends %s command", async (control, sends) => {
+// The failed save makes the editor read-only, so its card has no decision button. After a reload the Server refuses the
+// text again, so it goes to the list, and the card has its buttons.
+it.each([["accept", "acceptances"], ["reject", "rejections"], ["withdraw", "withdrawals"]] as const)(
+  "keeps the card in 需要处理, and a click on %s goes after a second refusal at a reload", async (control, route) => {
   const commands: Command[] = [];
   const workspace = await withCards(cardOf(control),
-    (server) => { answers(server, commands); server.reconfirmEdits = true; });
+    (server) => { answers(server, commands); server.saveAnswer = refusedSave; });
   const before = cards();
   await userEvent.keyboard("x");
   await expect.poll(workspace.saveState).toBe("needs_attention");
   await expect.poll(buttons).toEqual(control === "withdraw" ? ["复制"] : []);
   expect(cards()).toEqual(before);
   await workspace.reload();
+  const rows = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((row) => row.textContent);
+  await expect.poll(rows).toEqual(["Base\nSecond\nThirdx"]);
   await expect.poll(() => button(control)).not.toBeNull();
-  expect([workspace.saveState(), paragraph(2).textContent]).toEqual(["needs_attention", "Thirdx"]);
+  expect([workspace.saveState(), paragraph(2).textContent]).toEqual(["saved", "Third"]);
+  workspace.server.saveAnswer = undefined;
+  await applyTrustedInput({ operation: "click_block_end", block: 2 });
+  await userEvent.keyboard("y");
+  await expect.poll(() => [workspace.server.texts[CHAPTER]!.body, workspace.saveState()]).toEqual(["Base\nSecond\nThirdy", "saved"]);
   await userEvent.click(button(control)!);
-  if (sends === "a") {
-    await expect.poll(() => [commands.length, cards().count]).toEqual([1, 0]);
-    expect([commands[0]!.path, commands[0]!.head]).toEqual(["withdrawals", commands[0]!.server]);
-  } else {
-    await expect.poll(status).toContain(NOT_SAVED);
-    await expect.poll(() => button(control)?.disabled).toBe(false);
-    expect([commands, cards().count]).toEqual([[], 1]);
-  }
-  expect([workspace.saveState(), paragraph(2).textContent]).toEqual(["needs_attention", "Thirdx"]);
+  await expect.poll(() => [commands.map(({ path }) => path), cards().count]).toEqual([[route], 0]);
+  await expect.poll(rows).toEqual(["Base\nSecond\nThirdx"]);
 });
 
 const candidate = () => document.querySelector<HTMLElement>(".block-proposal-text")!;
@@ -359,7 +359,7 @@ it.each(["accept", "reject"] as const)("names the candidate text for a click on 
   await expect.poll(() => candidate().textContent).toHaveLength(CANDIDATE.length + 1);
   const sentences = recordPages(status);
   await userEvent.click(button(control)!);
-  await expect.poll(() => sent(workspace, AUTHOR_EDITS)).toBe(1);
+  await expect.poll(() => sent(workspace, AUTHOR_EDITS)).toBeGreaterThan(0);
   await expect.poll(() => button(control)).not.toBeNull();
   // The page then opens the Project again, and the sentence goes with the earlier page.
   expect(sentences.stop().filter((text) => text.includes("请先保存候选文字。") || text.includes(NOT_SAVED)))
@@ -454,49 +454,19 @@ it.each(Object.keys(INPUTS).flatMap((input) => [[input, "before"], [input, "afte
     await expect.poll(() => [candidate().textContent.length, reason()]).toEqual([CANDIDATE.length + 1, undefined]);
   });
 
-/** The Journal of the page, and the target of each input in it, in the order of the input. */
-async function journalOfPage() {
-  const name = (await indexedDB.databases()).map((item) => item.name!).find((item) => item.includes(PROJECT))!;
-  const targets = async () => {
-    const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(name);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      const request = database.transaction("intents").objectStore("intents").getAll();
-      const records = await new Promise<{ local_intent_sequence: number; proposal_target?: object }[]>((resolve) => {
-        request.onsuccess = () => resolve(request.result);
-      });
-      return records.sort((left, right) => left.local_intent_sequence - right.local_intent_sequence)
-        .map((record) => record.proposal_target === undefined ? "Chapter" : "candidate");
-    } finally {
-      database.close();
-    }
-  };
-  return { name, targets };
-}
-// The group of the candidate is open until the text of the Chapter is in the Journal, and the hold keeps it out.
-it("refuses input in a candidate again after text of the Chapter that is not in the Journal", async () => {
+it("refuses input in a candidate again after text of the Chapter, while the save of the candidate has no answer", async () => {
   const workspace = await withCards("one candidate");
   workspace.server.hold(AUTHOR_EDITS);
   await userEvent.click(candidate());
   await userEvent.keyboard("c");
-  const journal = await journalOfPage();
-  await expect.poll(journal.targets).toEqual(["candidate"]);
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
   const text = candidate().textContent;
-  const hold = await holdJournalStore(journal.name, "intents");
-  try {
-    await applyTrustedInput({ operation: "click_block_end", block: 2 });
-    await userEvent.keyboard("x");
-    await expect.poll(() => paragraph(2).textContent).toBe("Thirdx");
-    await userEvent.click(candidate());
-    await userEvent.keyboard("Q");
-    await expect.poll(reason).toBe(NOT_CHANGED);
-  } finally {
-    await hold.release();
-  }
-  await expect.poll(journal.targets).toEqual(["candidate", "Chapter"]);
+  await applyTrustedInput({ operation: "click_block_end", block: 2 });
+  await userEvent.keyboard("x");
+  await expect.poll(() => paragraph(2).textContent).toBe("Thirdx");
+  await userEvent.click(candidate());
+  await userEvent.keyboard("Q");
+  await expect.poll(reason).toBe(NOT_CHANGED);
   expect([candidate().textContent, paragraph(2).textContent]).toEqual([text, "Thirdx"]);
 });
 

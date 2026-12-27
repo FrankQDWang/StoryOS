@@ -1,9 +1,8 @@
 import type { ChapterText } from "./chapter-copies.ts";
 import type { InputMark } from "./chapter-edit-history.ts";
-import type { EditorSessionWritingController } from "./editor-session-writing.ts";
+import type { CapturedEdit, EditorSessionWritingController } from "./editor-session-writing.ts";
 import type { InputOrigin } from "./editor-types.ts";
 import { AUTHOR_EDIT_MAX_UNITS } from "./author-edit-limit.ts";
-import type { JournalAuthorEdit } from "./editor-types.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 
@@ -32,7 +31,7 @@ export interface EditorSelection {
 
 /** One captured edit of Arrival Input, with its origin and the blocks after it. */
 export interface HeldEdit {
-  readonly edit: JournalAuthorEdit;
+  readonly edit: CapturedEdit;
   readonly origin: InputOrigin;
   readonly blocks: readonly ManuscriptParagraph[];
   readonly mark?: InputMark | undefined;
@@ -102,10 +101,10 @@ export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt
     revisionId: copy.revisionId,
     // The bound of the in-memory submission queue applies to Arrival Input too.
     accepts: (origin) => !halted && held.length < AUTHOR_EDIT_MAX_UNITS && !REFUSED_ORIGINS.has(origin),
-    capture(edit, origin, blocks, mark) {
+    capture(edit, origin, mark) {
       if (!input.accepts(origin)) return;
-      held.push({ edit, origin, blocks: blocks ?? shown, mark });
-      shown = blocks ?? shown;
+      if (edit.kind !== "candidate_selection") shown = edit.resultingBlocks;
+      held.push({ edit, origin, blocks: shown, mark });
       composed = undefined;
       changed();
     },

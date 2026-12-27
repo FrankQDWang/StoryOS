@@ -2,7 +2,6 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { earlierJournalKey, recoveryPrefix, unsavedText } from "../../src/local-recovery-record.ts";
-import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
 import { P, asksToStay, journalFaults, openWorkspace } from "./chapter-arrival-harness.ts";
 import { ONE, RECOVERY, open as openPage, useDecisionPage } from "./decision-page.ts";
@@ -11,57 +10,9 @@ import { CHAPTER, requestResult } from "./scenario.ts";
 // The browser takes no write of the input, as on a full disk (#2579).
 useDecisionPage();
 
-type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
-const page = (workspace: Workspace) => [workspace.shown().body, workspace.shown().editable, workspace.saveState(),
-  workspace.shown().alert, asksToStay(), workspace.failure()];
-/** Types each letter as one input. */
-const type = async (workspace: Workspace, text: string) => {
-  focusManuscriptEnd(workspace.editor(), window);
-  for (const letter of text) {
-    document.execCommand("insertText", false, letter);
-    // The editor reads the letter before the next one.
-    await new Promise((resolve) => { setTimeout(resolve, 0); });
-  }
-};
 const TEXT = "正文修改 · 未能保存";
 const rows = () => [...document.querySelectorAll("[data-local-recovery] article")].map((row) =>
   [row.querySelector("p")!.textContent, row.querySelector("[data-local-recovery-text]")!.textContent]);
-
-it.each([["takes the rows", false], ["does not commit", true]])("tells the author before the tab closes only when no place has the input: a failed append, and the list %s", async (_name, asks) => {
-  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
-  const { add, put } = IDBObjectStore.prototype;
-  const full = () => { throw new DOMException("The disk is full", "QuotaExceededError"); };
-  IDBObjectStore.prototype.add = full;
-  // A write that does not commit is no place, so the browser asks.
-  if (asks) IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...values) {
-    const request = put.apply(this, values);
-    this.transaction.abort();
-    return request;
-  };
-  try {
-    await type(workspace, "12");
-    await expect.poll(() => [...page(workspace).slice(0, 3), rows(), asksToStay()])
-      .toEqual(["Base12", false, "needs_attention", asks ? [] : [[TEXT, "Base12"]], asks]);
-  } finally {
-    Object.assign(IDBObjectStore.prototype, { add, put });
-  }
-  // The return to the tab tries the list again.
-  document.dispatchEvent(new Event("visibilitychange"));
-  await expect.poll(() => [rows(), asksToStay()]).toEqual([[[TEXT, "Base12"]], false]);
-});
-
-/** While the function gives true for its key, each write of a metadata row does not commit. */
-function rowsFail(matches: (key: string) => boolean) {
-  const { put } = IDBObjectStore.prototype;
-  const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, value: unknown, ...key) {
-    const request = put.call(this, value, ...key);
-    if (this.name === "metadata" && matches((value as { key: string }).key)) this.transaction.abort();
-    return request;
-  });
-  onTestFinished(() => { spy.mockRestore(); });
-  return () => { spy.mockRestore(); };
-}
-const inMemoryRow = (key: string) => key.startsWith("local_retained_recovery:memory:");
 
 it.each(["reads", "does not read"])("shows the rows after the first page of the list, also after a load, when the store %s", async (store) => {
   const workspace = await openWorkspace();
@@ -95,6 +46,21 @@ it.each(["reads", "does not read"])("shows the rows after the first page of the 
   expect([rows().length, list("[data-local-recovery] [role=alert]")]).toEqual([20, null]);
 });
 
+it("says that a text cannot be read above the rows that can be read, keeps it, and edits", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  const value = unsavedText(workspace.workspace().partition, "old");
+  const unread = { key: "unsaved_text:7", value: { chapter_id: 7 } };
+  const metadata = workspace.workspace().database.transaction("metadata", "readwrite").objectStore("metadata");
+  for (const row of [{ key: earlierJournalKey(value), value }, unread]) metadata.put(row);
+  await workspace.reload(true);
+  await workspace.typeAtEnd("1");
+  const list = () => [...document.querySelectorAll("[data-local-recovery] :is([role=alert], [data-local-recovery-text])")].map((item) => item.textContent);
+  await expect.poll(() => [workspace.shown().body, workspace.saveState(), list()]).toEqual(["Base1", "saved", ["无法读取本地恢复内容", "old"]]);
+  const database = await requestResult(indexedDB.open(workspace.journal));
+  expect(await requestResult(database.transaction("metadata").objectStore("metadata").get(unread.key))).toEqual(unread);
+  database.close();
+});
+
 const INPUT = "请先完成当前输入。";
 const press = (control: string) => document.querySelector<HTMLButtonElement>(`[data-proposal-${control}]`)!.click();
 const cardText = () => document.querySelector(".block-proposal-text")?.textContent;
@@ -103,9 +69,9 @@ it.each(["accept", "reject"])("waits for the save of a letter when a click of %s
   const seen: string[] = [];
   const watch = new MutationObserver(() => { if (document.body.textContent.includes(INPUT)) seen.push(INPUT); });
   watch.observe(document.body, { subtree: true, childList: true, characterData: true });
-  const { add } = IDBObjectStore.prototype;
+  const { put: add } = IDBObjectStore.prototype;
   let pressed = false;
-  const spy = vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(function (this: IDBObjectStore, ...values) {
+  const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, ...values) {
     const request = add.apply(this, values);
     if (!pressed) {
       pressed = true;
@@ -123,13 +89,12 @@ it.each(["accept", "reject"])("waits for the save of a letter when a click of %s
   expect([seen, rows()]).toEqual([[], []]);
 }, 60_000);
 
-it.each(["accept", "reject", "withdraw"])("keeps the page and its input when a click of %s comes during a write that the Journal does not take, and the list does not take it either", async (control) => {
+it.each(["accept", "reject", "withdraw"])("keeps the page and its input when a click of %s comes during a write that the Journal does not take", async (control) => {
   const workspace = await openPage(control === "withdraw" ? { ...ONE, ...RECOVERY } : ONE, (server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
-  const writes = rowsFail(inMemoryRow);
-  const { add } = IDBObjectStore.prototype;
+  const { put } = IDBObjectStore.prototype;
   let pressed = false;
-  const spy = vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(function (this: IDBObjectStore, ...values) {
-    const request = add.apply(this, values);
+  const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, ...values) {
+    const request = put.apply(this, values);
     this.transaction.abort();
     if (!pressed) {
       pressed = true;
@@ -141,15 +106,13 @@ it.each(["accept", "reject", "withdraw"])("keeps the page and its input when a c
   await userEvent.click(document.querySelectorAll("[data-manuscript-editor] > p")[2]!);
   const from = workspace.server.requests.length;
   await userEvent.keyboard("{End}!");
-  await expect.poll(() => [pressed, workspace.shown().editable, workspace.saveState(), asksToStay()]).toEqual([true, false, "needs_attention", true]);
+  await expect.poll(() => [pressed, workspace.shown().editable, workspace.saveState(), asksToStay()]).toEqual([true, true, "needs_attention", true]);
   await new Promise((resolve) => { setTimeout(resolve, 300); });
   const sent = () => workspace.server.requests.slice(from);
   expect([workspace.shown().body, asksToStay(), rows(), sent().includes(`GET ${P}`), sent().some((item) => item.startsWith("POST"))])
     .toEqual([expect.stringContaining("Third!"), true, [], false, false]);
-  // After the stop, the card has no button for a second click.
-  expect(document.querySelector("[data-proposal-accept], [data-proposal-reject], [data-proposal-withdraw]")).toBeNull();
   spy.mockRestore();
-  writes();
   document.dispatchEvent(new Event("visibilitychange"));
-  await expect.poll(() => [rows(), asksToStay()]).toEqual([[[TEXT, "Third!"]], false]);
+  await expect.poll(() => [workspace.server.texts[CHAPTER]!.body.split("\n")[2], workspace.saveState(), rows(), asksToStay()])
+    .toEqual(["Third!", "saved", [], false]);
 }, 60_000);

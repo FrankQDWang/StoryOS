@@ -15,6 +15,7 @@ import type {
   ProjectActivityEvent,
 } from "../../src/editor-types.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
+import { endPage } from "./page-end.ts";
 
 export { requestResult };
 
@@ -181,7 +182,9 @@ export function closeTrackedDatabases(openDatabases: Set<IDBDatabase>): void {
   openDatabases.clear();
 }
 
-export function deleteJournal(name: string): Promise<void> {
+/** Ends the page, and deletes its Journal. */
+export async function deleteJournal(name: string): Promise<void> {
+  await endPage();
   // A stored name of an Editor Session belongs to its Journal.
   localStorage.removeItem(name.replace("storyos-local-edit-journal:", "active_session:"));
   const request = indexedDB.deleteDatabase(name);
@@ -218,11 +221,6 @@ export function requireRequestBody(init: RequestInit | undefined): Record<string
 /** The digest that the Server computes from the body of a save. */
 export const saveDigest = (init: RequestInit | undefined): Promise<DigestValue> =>
   digestApplyAuthorEdit(JSON.parse(String(init?.body)));
-
-/** The answer of the Server at the rate limit, with a `Retry-After` of 7 s. */
-export const rateLimitedAnswer = (): Response => new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
-  code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
-{ status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
 
 export function requireRecord(value: unknown, name: string): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {

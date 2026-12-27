@@ -18,6 +18,12 @@ export async function editInOtherTab(projectId: string): Promise<() => void> {
   return () => { frame.remove(); };
 }
 
+/** A request with no network fails with the `TypeError` of its own tab. */
+const fetchOf = (tab: Window & typeof globalThis, fetchImpl: typeof fetch): typeof fetch => (input, init) =>
+  fetchImpl(input, init).catch((error: unknown) => {
+    throw error instanceof TypeError ? new tab.TypeError(error.message) : error;
+  });
+
 /** Opens the Project in a second tab: a frame that runs the page with its own modules, in the same browser. */
 export async function openSecondTab(fetchImpl: typeof fetch) {
   const frame = document.createElement("iframe");
@@ -26,7 +32,7 @@ export async function openSecondTab(fetchImpl: typeof fetch) {
   document.documentElement.append(frame);
   const tab = frame.contentWindow! as Window & typeof globalThis;
   // The test runner changes each dynamic import of a module that it serves.
-  Object.assign(tab, { fetchImpl, __vitest_browser_runner__: { wrapDynamicImport: (load: () => unknown) => load() } });
+  Object.assign(tab, { fetchImpl: fetchOf(tab, fetchImpl), __vitest_browser_runner__: { wrapDynamicImport: (load: () => unknown) => load() } });
   const script = tab.document.createElement("script");
   script.type = "module";
   script.src = new URL("./second-tab.ts", import.meta.url).href;

@@ -4,7 +4,6 @@ import { beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { Menu } from "../../src/menu.tsx";
-import { INPUT_BOUND_STOP_MESSAGE } from "../../src/stage1-view.tsx";
 import * as symbols from "../../src/ui-symbols.tsx";
 import { WorkspaceCard } from "../../src/workspace-card.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
@@ -131,7 +130,7 @@ it("keeps the sentence above the manuscript at the left edge of the text, and th
     above: sentence.getBoundingClientRect().bottom < title(), size: getComputedStyle(sentence).fontSize,
     colour: getComputedStyle(sentence).color };
   // The longest sentence, in a window of 1000 px and in the smallest column of 480 px.
-  sentence.textContent = INPUT_BOUND_STOP_MESSAGE;
+  sentence.textContent = "这次改动太大，没有执行。请分几次进行，一次最多 2,000 段或约 20 万字。";
   const longest = () => ({ moved: title() - before, lines: Math.round(sentence.getBoundingClientRect().height / 18),
     above: sentence.getBoundingClientRect().bottom < title() });
   await page.viewport(1000, 860);

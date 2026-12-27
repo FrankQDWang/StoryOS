@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ApplyAuthorEditResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import { pageWriting } from "./page-writing.ts";
 import { FIRST_APPEND_EDIT, openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import {
   CHAPTER, SESSION, chapterRevision, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse,
@@ -59,7 +59,7 @@ async function saveOnce(respond: (applied: ApplyAuthorEditResponse) => Promise<u
   };
   const timers: Array<{ callback: () => void; timeout: number; done: boolean }> = [];
   const failures: unknown[] = [];
-  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
+  const writing = pageWriting({ workspace: test.workspace, baseUrl: location.origin,
     fetchImpl, onFailure: (error) => { failures.push(error); },
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, done: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].done = true; } });
@@ -74,7 +74,7 @@ async function saveOnce(respond: (applied: ApplyAuthorEditResponse) => Promise<u
     await expect.poll(() => ({ save: writing.snapshot().projection.save_state, failures }))
       .toEqual({ save: "saved", failures: [] });
     await writing.whenIdle();
-    return { requests, failures, session: test.workspace.session, projection: writing.snapshot().projection };
+    return { requests, failures, session: test.workspace.texts.snapshot().session!, projection: writing.snapshot().projection };
   } finally {
     writing.close();
     await test.close();

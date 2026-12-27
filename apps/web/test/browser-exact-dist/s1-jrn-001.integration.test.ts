@@ -25,9 +25,9 @@ import {
   OPEN_BODY,
   PROJECT_A,
   USER_A,
-  type JourneyJournal,
   type JourneyRow,
   type ObservedStage1Journey,
+  type UnsavedBodies,
   expectedStage1Journey,
   normalizeStage1Journey,
 } from "./stage1-journey-expectation.ts";
@@ -38,6 +38,8 @@ import {
   openApplicationFrame,
 } from "../support/exact-dist-frame.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
+import { flattenChapterBody } from "../../src/manuscript-doc.ts";
+import type { UnsavedText } from "../../src/text-record.ts";
 
 interface PendingSurface {
   readonly authoritative_revision_id: string | null;
@@ -57,13 +59,6 @@ function row(value: unknown, label: string): JourneyRow {
   return value;
 }
 
-function rows(value: unknown, label: string): JourneyRow[] {
-  if (!Array.isArray(value) || !value.every(isRow)) {
-    throw new Error(`${label} is not an object array`);
-  }
-  return value;
-}
-
 function valueAt(value: unknown, key: string): unknown {
   return Reflect.get(row(value, key), key);
 }
@@ -72,17 +67,6 @@ function stringAt(value: unknown, key: string): string {
   const result = valueAt(value, key);
   if (typeof result !== "string") throw new Error(`${key} is not a string`);
   return result;
-}
-
-function fenceSequence(fence: JourneyRow): number {
-  return Number(valueAt(valueAt(first(rows(valueAt(fence, "collected_groups"), "collected groups"),
-    "collected groups"), "covered_sequence_range"), "first"));
-}
-
-function first<Value>(values: readonly Value[], label: string): Value {
-  const value = values[0];
-  if (value === undefined) throw new Error(`${label} is empty`);
-  return value;
 }
 
 async function waitFor(
@@ -147,72 +131,27 @@ function focusAtEnd(frame: HTMLIFrameElement): number {
   return manuscriptBody(currentEditor).length;
 }
 
-async function readJourneyJournal(childWindow: Window): Promise<JourneyJournal> {
-  const database = await requestResult(
-    childWindow.indexedDB.open(JOURNAL_NAME, JOURNAL_DATABASE_VERSION),
-  );
+async function unsavedBodies(childWindow: Window): Promise<UnsavedBodies> {
+  const database = await requestResult(childWindow.indexedDB.open(JOURNAL_NAME, JOURNAL_DATABASE_VERSION));
   try {
-    const transaction = database.transaction(
-      ["submission_groups", "intents", "metadata"],
-      "readonly",
-    );
-    const groupsRequest = transaction.objectStore("submission_groups").getAll();
-    const intentsRequest = transaction.objectStore("intents").getAll();
-    const metadataRequest = transaction.objectStore("metadata").getAll();
-    const [groupValues, intentValues, metadataValues] = await Promise.all([
-      requestResult(groupsRequest),
-      requestResult(intentsRequest),
-      requestResult(metadataRequest),
-    ]);
-    const groupsResult = rows(groupValues, "Journal groups").sort((left, right) =>
-      Number(valueAt(valueAt(left, "covered_sequence_range"), "first"))
-      - Number(valueAt(valueAt(right, "covered_sequence_range"), "first")));
-    const intentsResult = rows(intentValues, "Journal intents").sort((left, right) =>
-      Number(valueAt(left, "local_intent_sequence"))
-      - Number(valueAt(right, "local_intent_sequence")));
-    // A fence of a group that left the working set is a retained fence.
-    const metadataRows = rows(metadataValues, "Journal metadata");
-    const fences = [
-      ...metadataRows.filter((entry) => stringAt(entry, "key").startsWith("collection_fences:"))
-        .flatMap((entry) => rows(valueAt(entry, "value"), "Journal collection fences")),
-      ...metadataRows.filter((entry) => stringAt(entry, "key").startsWith("retained_collection_fence:"))
-        .map((entry) => row(valueAt(entry, "value"), "Journal retained collection fence")),
-    ].sort((left, right) => fenceSequence(left) - fenceSequence(right));
-    return { fences, groups: groupsResult, intents: intentsResult };
+    const stored: { key: string; value: UnsavedText }[] = await requestResult(
+      database.transaction("metadata").objectStore("metadata").getAll(IDBKeyRange.bound("unsaved_text:", "unsaved_text:\uffff")));
+    return stored.map(({ value: { before, after } }) => {
+      if (typeof before === "string" || typeof after === "string") throw new Error("the unsaved text is of a candidate");
+      return { before: flattenChapterBody(before), after: flattenChapterBody(after) };
+    });
   } finally {
     database.close();
   }
 }
 
-function collectedGroups(journal: JourneyJournal, count: number): boolean {
-  return journal.groups.filter((group) => {
-    const collection = valueAt(group, "payload_collection");
-    return isRow(collection) && valueAt(collection, "kind") === "collected";
-  }).length === count
-    && journal.intents.length === count
-    && journal.intents.every((intent) => valueAt(intent, "author_edit_unit") === undefined);
-}
-
-function hasRetainedIntent(journal: JourneyJournal): boolean {
-  return journal.intents.some((intent) => valueAt(intent, "author_edit_unit") !== undefined);
-}
-
-function settledAuthority(journal: JourneyJournal): {
-  readonly effects: JourneyRow[];
-  readonly receipts: JourneyRow[];
-} {
-  const settlements = journal.groups.map((group) => row(valueAt(group, "settlement"), "settlement"));
-  const receipts = settlements.map((settlement) => row(valueAt(settlement, "receipt"), "receipt"));
-  const effects = settlements.map((settlement) => ({
-    kind: valueAt(settlement, "kind") === "applied_receipt_settled"
-      ? "authoritative_applied"
-      : valueAt(settlement, "kind"),
-    authoritative_revision: valueAt(settlement, "authoritative_revision"),
-    authoritative_commit_id: valueAt(settlement, "authoritative_commit_id"),
-    author_action_sequence: valueAt(settlement, "author_action_sequence"),
-    project_activity_position: valueAt(settlement, "project_activity_position"),
-  }));
-  return { effects, receipts };
+/** The Snapshot of the first Activity read of the page. */
+function openSnapshotId(childWindow: Window): string {
+  const read = childWindow.performance.getEntriesByType("resource").map(({ name }) => new URL(name))
+    .find(({ pathname }) => pathname.endsWith("/activity"));
+  const snapshotId = read?.searchParams.get("snapshot_id");
+  if (snapshotId === null || snapshotId === undefined) throw new Error("the page read no Project Activity");
+  return snapshotId;
 }
 
 function canonicalJson(value: unknown): unknown {
@@ -316,8 +255,6 @@ it("S1-JRN-001 uses the Vite production page, storyos-server, Application, Core,
       && input.unsettled_intent_count === 1;
   });
   await updateAuthorEditSubmissionHold({ action: "release" });
-  await waitFor("the first collected Journal group", async () =>
-    collectedGroups(await readJourneyJournal(applicationWindow(frame)), 1));
   await waitFor("the first saved projection", () => {
     const pending = pendingWithLiveBody(frame);
     return pending.body === AFTER_TYPE && pending.save_state === "saved";
@@ -334,8 +271,6 @@ it("S1-JRN-001 uses the Vite production page, storyos-server, Application, Core,
       && afterImeInput.unsettled_intent_count === 1;
   });
   await updateAuthorEditSubmissionHold({ action: "release" });
-  await waitFor("the second collected Journal group", async () =>
-    collectedGroups(await readJourneyJournal(applicationWindow(frame)), 2));
   await waitFor("the IME saved projection", () => {
     const pending = pendingWithLiveBody(frame);
     return pending.body === AFTER_IME && pending.save_state === "saved";
@@ -353,27 +288,26 @@ it("S1-JRN-001 uses the Vite production page, storyos-server, Application, Core,
       && afterPasteInput.unsettled_intent_count === 1;
   });
   await updateAuthorEditSubmissionHold({ action: "release" });
-  await waitFor("the third collected Journal group", async () =>
-    collectedGroups(await readJourneyJournal(applicationWindow(frame)), 3));
   await waitFor("the paste saved projection", () => {
     const pending = pendingWithLiveBody(frame);
     return pending.body === AFTER_PASTE && pending.save_state === "saved";
   });
   const settlePending = pendingWithLiveBody(frame);
-  const settledJournal = await readJourneyJournal(applicationWindow(frame));
+  const settledTexts = await unsavedBodies(applicationWindow(frame));
+  const openSnapshot = openSnapshotId(firstRealm);
 
   // The hold stays through the reload, so the recovered projection is still saving when observed.
   await updateAuthorEditSubmissionHold({ action: "hold" });
   focusAtEnd(frame);
   await applyTrustedInput({ operation: "insert_text", text: "!" });
-  await waitFor("the retained fourth intent", async () => {
+  await waitFor("the row of the fourth save", async () => {
     const pending = pendingWithLiveBody(frame);
     return pending.body === AFTER_UNSETTLED
       && pending.save_state === "saving"
-      && hasRetainedIntent(await readJourneyJournal(applicationWindow(frame)));
+      && (await unsavedBodies(applicationWindow(frame)))[0]?.after === AFTER_UNSETTLED;
   });
   const interruptPending = pendingWithLiveBody(frame);
-  const unsettledJournal = await readJourneyJournal(applicationWindow(frame));
+  const waitingTexts = await unsavedBodies(applicationWindow(frame));
 
   const reloaded = nextFrameLoad(frame);
   firstRealm.location.reload();
@@ -397,11 +331,8 @@ it("S1-JRN-001 uses the Vite production page, storyos-server, Application, Core,
     ...readSurface(frame),
     pending: pendingWithLiveBody(frame),
   };
-  const collectedJournal = await readJourneyJournal(applicationWindow(frame));
-  const authority = settledAuthority(collectedJournal);
-  const activities = await projectActivities(
-    stringAt(first(collectedJournal.intents, "Journal intents"), "base_snapshot_id"),
-  );
+  const savedTexts = await unsavedBodies(applicationWindow(frame));
+  const activities = await projectActivities(openSnapshot);
   const observed: ObservedStage1Journey = {
     id: "S1-JRN-001",
     open,
@@ -410,15 +341,14 @@ it("S1-JRN-001 uses the Vite production page, storyos-server, Application, Core,
     afterImeInput,
     afterIme,
     afterPasteInput,
-    settle: { pending: settlePending, journal: settledJournal },
-    interrupt: { pending: interruptPending, journal: unsettledJournal },
+    settle: { pending: settlePending, unsaved: settledTexts },
+    interrupt: { pending: interruptPending, unsaved: waitingTexts },
     recover: {
       pending: recoveredPending,
       saved: recoveredSaved,
-      journal: collectedJournal,
+      unsaved: savedTexts,
     },
     authority: {
-      ...authority,
       activities,
       manuscript: {
         revision_id: recoveredSaved.pending.authoritative_revision_id,

@@ -1,7 +1,8 @@
 import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { openEditorWorkspace } from "../../src/editor-session.ts";
-import type { ReplaceSelectionEdit } from "../../src/editor-types.ts";
+import { openPageWorkspace } from "./page-writing.ts";
+import { captureManuscriptChange, type CapturedManuscriptEdit } from "../../src/manuscript-doc.ts";
 import {
+  BLOCK,
   OWNER,
   PROJECT,
   SESSION,
@@ -13,25 +14,13 @@ import {
   trackDatabase,
 } from "./scenario.ts";
 
-export const FIRST_APPEND_EDIT: ReplaceSelectionEdit = {
-  from: 4,
-  to: 4,
-  text: "!",
-  resultingBody: "Base!",
-  inputOrigin: "typing",
-  undoGroupId: "018f0000-0000-7001-8000-000000000040",
-  createdAt: "2026-08-15T08:00:00.000Z",
-};
-
-export const SECOND_APPEND_EDIT: ReplaceSelectionEdit = {
-  from: 5,
-  to: 5,
-  text: "?",
-  resultingBody: "Base!?",
-  inputOrigin: "typing",
-  undoGroupId: "018f0000-0000-7001-8000-000000000040",
-  createdAt: "2026-08-15T08:00:00.001Z",
-};
+/** The change of the one Block of the scenario from `before` to `after`. */
+export function changedBlock(before: string, after: string): CapturedManuscriptEdit {
+  const [from, to] = [before, after].map((text) => [{ manuscript_block_id: BLOCK, block_kind: "paragraph" as const, text }]);
+  return captureManuscriptChange(from!, to!)!;
+}
+export const FIRST_APPEND_EDIT = changedBlock("Base", "Base!");
+export const SECOND_APPEND_EDIT = changedBlock("Base!", "Base!?");
 
 /** Holds a store of the Journal `name` with a readwrite transaction of a second connection until the release. */
 export async function holdJournalStore(name: string, storeName: string) {
@@ -43,19 +32,16 @@ export async function holdJournalStore(name: string, storeName: string) {
   const transaction = database.transaction(storeName, "readwrite");
   const store = transaction.objectStore(storeName);
   let held = true;
-  let count: number | undefined;
   // A transaction with no open request commits, so the hold keeps one read open until the release.
   const keep = () => {
     const request = store.count();
     request.onsuccess = () => {
-      count = request.result;
       if (held) keep();
     };
   };
   keep();
   const ended = new Promise<void>((resolve) => { transaction.oncomplete = () => { resolve(); }; });
   return {
-    count: () => count,
     async release() {
       if (!held) return;
       held = false;
@@ -88,7 +74,7 @@ export async function openJournalAppendTestWorkspace(firstLine?: FirstLine) {
   const openDatabases = new Set<IDBDatabase>();
   await deleteJournal(scenario.journalName);
   async function open() {
-    const workspace = await openEditorWorkspace({
+    const workspace = await openPageWorkspace({
       baseUrl: location.origin,
       project: scenario.project,
       chapter: scenario.chapter,

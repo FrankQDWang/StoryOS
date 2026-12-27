@@ -19,22 +19,22 @@ const unknown = ({ settlement }: JournalSubmissionGroup): boolean => settlement?
 /**
  * Moves the unsaved text of the store of an earlier page into 本地恢复内容 (#2689). `session` is the stored name of the
  * Editor Session, and its text moves. With `null`, the browser has no name, and the text of each partition that no page
- * moved or left moves. The empty name moves nothing. It is true when a text moved: the page then opens a new Editor
- * Session. The rows of a partition that the page cannot read stay as they are.
+ * moved or left moves. The empty name moves nothing. With `moved`, a text moved, and the page then opens a new Editor
+ * Session. With `unread`, the page cannot read a text: its rows stay as they are, and the next load tries again.
  */
-export async function moveEarlierTexts(database: IDBDatabase, session: string | null): Promise<boolean> {
-  if (session === "") return false;
+export async function moveEarlierTexts(database: IDBDatabase, session: string | null): Promise<{ moved: boolean; unread: boolean }> {
+  if (session === "") return { moved: false, unread: false };
   const read = database.transaction(["partitions", "metadata"], "readonly");
   const prefix = partitionMarkKey("");
   const [partitions, marks] = await Promise.all([
     requestResult(read.objectStore("partitions").getAll()) as Promise<JournalPartition[]>,
     requestResult(read.objectStore("metadata").getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`))),
   ]);
-  let moved = false;
+  let [moved, unread] = [false, false];
   for (const partition of partitions) {
     const mark = partitionMarkKey(partition.journal_partition_id);
     if (marks.includes(mark) || session !== null && partition.editor_session_id !== session) continue;
-    const texts = await textsOf(database, partition);
+    const texts = await textsOf(database, partition, () => { unread = true; });
     if (texts.length === 0) continue;
     const transaction = database.transaction("metadata", "readwrite", { durability: "strict" });
     for (const text of texts) transaction.objectStore("metadata").put({ key: recoveryRowKey(text), value: text });
@@ -42,11 +42,11 @@ export async function moveEarlierTexts(database: IDBDatabase, session: string | 
     await transactionResult(transaction);
     moved = true;
   }
-  return moved;
+  return { moved, unread };
 }
 
 /** The last text of the Chapter and of each candidate of `partition` with input that no applied save has. */
-async function textsOf(database: IDBDatabase, partition: JournalPartition): Promise<EarlierJournalText[]> {
+async function textsOf(database: IDBDatabase, partition: JournalPartition, onUnread: () => void): Promise<EarlierJournalText[]> {
   const id = partition.journal_partition_id;
   const transaction = database.transaction(["metadata", "intents", "payload_chains", "submission_groups"], "readonly");
   const rows = (store: string) => requestResult(transaction.objectStore(store).index("working_partition").getAll(id));
@@ -65,7 +65,7 @@ async function textsOf(database: IDBDatabase, partition: JournalPartition): Prom
       if (settled.has(sequence) || closedByRemoval({ removedChapters }, chapter, sequence)) continue;
       last.set(target ? `${target.proposal_id}:${target.operation_id}` : chapter, record);
     }
-    return [...last.values()].flatMap((record) => {
+    const textOf = (record: JournalIntentRecord): EarlierJournalText[] => {
       const target = record.proposal_target;
       const chain = chains.find((item) => item.payload_chain_id === record.payload_chain_ref);
       const checkpoint = chain?.checkpoint_ref.materialized_payload;
@@ -85,8 +85,18 @@ async function textsOf(database: IDBDatabase, partition: JournalPartition): Prom
         target && { proposal_id: target.proposal_id, operation_id: target.operation_id }),
       // The row of the Chapter of the base has the key of the page of before. Another Chapter gets a row of its own.
       ...target === undefined && !ofBase ? { journal_submission_group_id: chapter } : {} }];
+    };
+    return [...last.values()].flatMap((record) => {
+      try {
+        return textOf(record);
+      } catch {
+        // The other texts of the Session still move.
+        onUnread();
+        return [];
+      }
     });
   } catch {
+    onUnread();
     return [];
   }
 }
@@ -128,7 +138,7 @@ function blocksFromCheckpoint(
   }];
 }
 
-export function checkpointBlocksForChain(chain: JournalPayloadChain): ManuscriptBlock[] {
+function checkpointBlocksForChain(chain: JournalPayloadChain): ManuscriptBlock[] {
   const firstPrimitive = chain.ordered_patch_refs[0]?.normalized_primitives?.[0];
   const checkpointBlockId = firstPrimitive?.kind === "replace_block_selection"
     || firstPrimitive?.kind === "split_block"

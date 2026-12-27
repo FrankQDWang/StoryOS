@@ -7,7 +7,7 @@ import {
   type SearchManuscriptResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
-import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
+import type { PageTimers, TimerHandle } from "./page-timers.ts";
 import type { ManuscriptPlace } from "./manuscript-editor.tsx";
 import { composing } from "./composing.ts";
 import { SymbolButton } from "./symbol-button.tsx";
@@ -90,7 +90,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   chapterTitles: ReadonlyMap<string, string>;
   currentChapterId: string | undefined;
   onSelectMatch?: (place: SearchPlace) => void;
-  timers?: ChallengeAdmissionTimers | undefined;
+  timers?: PageTimers | undefined;
 }): ManuscriptSearch {
   const later = timers?.setTimeoutImpl ?? ((callback: () => void, timeout: number) => setTimeout(callback, timeout));
   const stop = (handle: TimerHandle | undefined) => {

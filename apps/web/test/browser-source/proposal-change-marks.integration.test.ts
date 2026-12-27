@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 
 import type { ApplyAuthorEditRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { projectBlockProposals, type BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
-import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import { pageWriting } from "./page-writing.ts";
 import { manuscriptJson } from "../../src/manuscript-doc.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import {
@@ -272,7 +272,7 @@ it("sends the same request for an edit of a candidate with marks", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const block = test.workspace.openedProjection.blocks[0]!.manuscript_block_id;
+  const block = test.workspace.session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id;
   const failures: unknown[] = [];
   const requests: ApplyAuthorEditRequest[] = [];
   const unknown: string[] = [];
@@ -283,11 +283,11 @@ it("sends the same request for an edit of a candidate with marks", async () => {
     } else unknown.push(route);
     return new Promise(() => {});
   };
-  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
+  const writing = pageWriting({ workspace: test.workspace, baseUrl: location.origin,
     fetchImpl, onFailure: (error) => { failures.push(error); } });
   await withActEnvironment(async () => {
     try {
-      await act(async () => { root.render(createElement(ManuscriptEditor, { blocks: test.workspace.openedProjection.blocks,
+      await act(async () => { root.render(createElement(ManuscriptEditor, { blocks: test.workspace.session.base_snapshot.materialized_revision.blocks,
         proposals: [candidate("Base, and the rain stopped.", { blockId: block })], editable: true, writing })); });
       const text = host.querySelector<HTMLElement>(".block-proposal-text")!;
       expect(shownInEditor(text)).toBe("Base【, and the rain stopped.】");

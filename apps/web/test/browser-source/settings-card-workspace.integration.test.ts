@@ -9,7 +9,7 @@ import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE } from "../../src/address-chapter.ts
 import { CONVERSATION_BUSY_SENTENCE } from "../../src/writing-assistant-panel.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import {
-  AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, RUN, openWorkspace, seedRun, useArrivalWorkspace,
+  AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, RUN, openWorkspace, refusedSave, seedRun, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { memoryCommandAnswer, type MemoryCommandReply } from "./memory-command-answer.ts";
 import { cardShown } from "./settings-card-host.ts";
@@ -310,9 +310,8 @@ it("gives a message back when the save of the card fails while the save of the m
 
 it("gives a message back when the save of the manuscript fails while the save of the card runs", async () => {
   const { workspace, give } = await sendDuringTwoSaves();
-  // The response of the held Author Edit does not arrive, and its outcome needs a reconfirmation of the author: the
-  // save ends with no result, and the page cannot send.
-  workspace.server.reconfirmEdits = true;
+  // The Server refuses the held Author Edit before it looks at the text, so the page cannot send.
+  workspace.server.saveAnswer = refusedSave;
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(() => message().value).toBe("Help.");
   const back = { state: workspace.saveState(), card: workspace.server.answered.includes(`PUT ${INSTRUCTION}`) };

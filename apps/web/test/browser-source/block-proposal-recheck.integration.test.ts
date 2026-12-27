@@ -6,7 +6,7 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { projectBlockProposals, type BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
-import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import { pageWriting } from "./page-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { manuscriptJson } from "../../src/manuscript-doc.ts";
 import { storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter.ts";
@@ -19,9 +19,9 @@ import { BLOCK, PROJECT, SESSION, createAppliedAuthorEditResponse, createBrowser
 type Proposal = typeof proposalFixture.proposal;
 
 function candidateFor(workspace: EditorReadyState): Proposal {
-  const blockId = workspace.openedProjection.blocks[0]!.manuscript_block_id;
+  const blockId = workspace.session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id;
   return { ...proposalFixture.proposal, chapter_id: workspace.session.base_snapshot.chapter_id,
-    manuscript_block_id: blockId, base_authoritative_revision_id: workspace.openedProjection.authoritative_revision_id,
+    manuscript_block_id: blockId, base_authoritative_revision_id: workspace.session.base_snapshot.authoritative_head_revision_id,
     operations: proposalFixture.proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: blockId })) };
 }
 
@@ -33,7 +33,7 @@ async function renderCandidate(workspace: EditorReadyState, proposal: Proposal, 
   const locator: ProposalLocator = { proposalId: proposal.proposal_id, runId: proposal.source.run_id,
     decisionId: proposal.source.decision_id };
   const failures: unknown[] = [];
-  const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
+  const writing = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { failures.push(error); } });
   function View() {
     const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
