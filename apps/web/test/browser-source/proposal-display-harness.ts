@@ -1,9 +1,10 @@
-import { act, createElement, useState, useSyncExternalStore } from "react";
+import { act, createElement, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { expect } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import type { AcceptProposalResponse, FirstLine }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { createAuthorQueue, isDecision } from "../../src/author-queue.ts";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
 import { editorParagraphs } from "../../src/chapter-copies.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
@@ -36,6 +37,12 @@ export function candidateFor(workspace: EditorReadyState): Proposal {
     operations: proposalFixture.proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: blockId })) };
 }
 
+/** The queue of a page with no tree: it has only decisions. */
+export const decisionQueue = () => {
+  const noTree = () => { throw new Error("the page has no tree"); };
+  return createAuthorQueue({ started: () => 0, read: noTree, send: noTree, newKey: () => crypto.randomUUID() });
+};
+
 // One tab of the author: the display gets only the locators of this tab and reads the rest from the transport.
 // `onAccepted` is the reopen after a decision; by default it does nothing. After an `onAccepted` of an applied
 // Acceptance that does not throw, the tab installs the Revision of the answer, as the app does (`stage1-view.tsx`).
@@ -46,6 +53,7 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   const failures: unknown[] = [];
+  const queue = decisionQueue();
   const writing = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { failures.push(error); } });
   const more = typeof props === "function" ? props(writing) : props;
@@ -63,15 +71,20 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
     const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
     const [installed, setInstalled] = useState<Installed>();
     install = setInstalled;
+    // As the app does, the page refuses a switch of the Chapter while a decision has no answer.
+    const waits = useSyncExternalStore(queue.subscribe, queue.snapshot).entries.some((entry) => isDecision(entry) && entry.phase === "waits");
+    useLayoutEffect(() => waits ? writing.startDecision() : undefined, [waits]);
     return createElement(BlockProposalDisplay, { scope: workspace.partition.project_scope,
       chapterId: workspace.session.base_snapshot.chapter_id,
-      authoritativeRevisionId: installed?.revisionId ?? projection.authoritative_revision_id,
+      authoritativeRevisionId: installed?.revisionId ?? projection.authoritative_revision_id, decisions: queue,
       locators, refreshKey: 0, safeToProject: true, onAccepted: reopen,
       blocks: installed?.blocks ?? projection.blocks, editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, onFailure: (error) => { failures.push(error); }, ...more });
   }
   await act(async () => { root.render(createElement(View)); });
   return { host, failures,
+    /** The count of the decisions that did not end. */
+    decisions: () => queue.snapshot().entries.filter(isDecision).length,
     /** Renders the display again with no other change: a getter in `props` gives its value of that render. */
     async rerender() { await act(async () => { root.render(createElement(View)); }); },
     async unmount() { await act(async () => { root.unmount(); }); writing.close(); host.remove(); } };

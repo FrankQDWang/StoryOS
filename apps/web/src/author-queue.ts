@@ -1,6 +1,8 @@
 import { tryCommand } from "./command-tries.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
+import type { DecisionAct } from "./proposal-decision.ts";
+import type { WorkEnd } from "./shown-work.ts";
 import { type AuthorAct, kindOf, type Tree } from "./tree-acts.ts";
 import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
 
@@ -17,6 +19,22 @@ export interface QueueEntry {
   request?: TreeRequest | undefined;
 }
 
+/**
+ * A decision on a candidate. `waits`: it has no answer. `released`: it is a Withdrawal whose request went, so the page can
+ * open another Chapter. `applied`: its parts stay away. `back`: it did not apply, so its cards show again.
+ */
+export interface DecisionEntry {
+  act: DecisionAct;
+  key: string;
+  phase: "waits" | "released" | "applied" | "back";
+  /** The answer of an applied Acceptance: its parts, its Revision, and the Revision that the page showed then. */
+  accepted?: { readonly operationIds: readonly string[]; readonly revisionId: string; readonly shownRevisionId: string } | undefined;
+  /** Ends the decision as work of the page (#2342). Only the first end counts. */
+  work: (end: WorkEnd) => void;
+}
+export type Entry = QueueEntry | DecisionEntry;
+export const isDecision = (entry: Entry): entry is DecisionEntry => "phase" in entry;
+
 /** `unconfirmed`: no answer or an HTTP refusal, and the tree read after it does not show the act. */
 export type ActFailure = "refused" | "conflicted" | "unconfirmed" | "historical";
 /**
@@ -29,14 +47,14 @@ export type ActEnd = { kind: "applied"; action: string | null; id?: string | und
 const APPLIED: ActEnd = { kind: "applied", action: null };
 
 /** What the page shows: `state` with the acts that the Server did not confirm. */
-export const shownWith = (state: Tree, entries: readonly QueueEntry[]): Tree =>
-  entries.reduce((shown, { act }) => kindOf(act).apply(shown, act), state);
+export const shownWith = (state: Tree, entries: readonly Entry[]): Tree =>
+  entries.reduce((shown, entry) => isDecision(entry) ? shown : kindOf(entry.act).apply(shown, entry.act), state);
 
 export interface QueueState {
   /** What the Server said last. */
   confirmed: Tree | undefined;
   /** The acts that are not confirmed, in the order of the presses. */
-  entries: readonly QueueEntry[];
+  entries: readonly Entry[];
   /** True from the press of an act until the last entry and the steps of the view around it ended. */
   runs: boolean;
 }
@@ -70,7 +88,16 @@ export interface AuthorQueue {
    * during a request, because the read can have the result of that request already.
    */
   take: (sequence: number, tree: Tree) => boolean;
+  /** Adds a decision at its press. It leaves the queue at the end of the steps of `deciding`. */
+  decide: (act: DecisionAct, work: DecisionEntry["work"]) => void;
+  /** `run` does a decision at its turn, for the view that shows the page then. Gives the end of it. */
+  deciding: (run: (entry: DecisionEntry) => Promise<void>) => () => void;
+  change: (key: string, change: Pick<DecisionEntry, "phase" | "accepted">) => void;
+  /** Ends each decision whose turn did not come, and gives them. */
+  dropDecisions: () => readonly DecisionEntry[];
 }
+/** The part of the queue for decisions. */
+export type DecisionQueue = Pick<AuthorQueue, "snapshot" | "subscribe" | "decide" | "deciding" | "change" | "dropDecisions">;
 
 export function createAuthorQueue({ started, read, send, newKey }: {
   started: () => number;
@@ -83,6 +110,8 @@ export function createAuthorQueue({ started, read, send, newKey }: {
   let taken = 0;
   let inFlight = false;
   let view: QueueView | undefined;
+  let decider: ((entry: DecisionEntry) => Promise<void>) | undefined;
+  let turn: string | undefined;
   const presses = new Map<string, (end: ActEnd) => void>();
   const listeners = new Set<() => void>();
   const tell = () => { for (const listener of [...listeners]) listener(); };
@@ -102,7 +131,8 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     };
     ends(head, result);
     let shown = confirmed;
-    for (const entry of state.entries.filter((each) => each !== head)) {
+    for (const entry of state.entries) {
+      if (entry === head || isDecision(entry)) continue;
       const failure = entry.needs.map((key) => failures.get(key)).find((each) => each !== undefined);
       const kind = kindOf(entry.act);
       if (entry.request === undefined && kind.done(shown, entry.act)) ends(entry, APPLIED);
@@ -110,7 +140,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       else if (entry.request === undefined && !kind.fits(shown, entry.act)) ends(entry, { kind: "conflicted", treeRead: true });
       else shown = kind.apply(shown, entry.act);
     }
-    state = { ...state, confirmed, entries: state.entries.filter((entry) => !results.has(entry)) };
+    state = { ...state, confirmed, entries: state.entries.filter((entry) => isDecision(entry) || !results.has(entry)) };
     for (const [entry, each] of results) {
       const ended = presses.get(entry.key)!;
       presses.delete(entry.key);
@@ -177,6 +207,14 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     await Promise.resolve();
     for (let [head] = state.entries; head !== undefined; [head] = state.entries) {
       const entry = head;
+      turn = entry.key;
+      if (isDecision(entry)) {
+        await decider?.(entry).catch(() => {});
+        state = { ...state, entries: state.entries.filter(({ key }) => key !== entry.key) };
+        entry.work("not_saved");
+        tell();
+        continue;
+      }
       const go = () => settle(entry);
       try {
         await (view === undefined ? go() : view.steps(entry.act, go));
@@ -187,6 +225,12 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     }
     state = { ...state, runs: false };
     tell();
+  };
+  const enter = (entry: Entry) => {
+    const { runs } = state;
+    state = { ...state, runs: true, entries: [...state.entries, entry] };
+    tell();
+    if (!runs) void run();
   };
   return {
     snapshot: () => state,
@@ -200,11 +244,9 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       if (lost === undefined && kind.done(shownWith(state.confirmed, state.entries), act)) return false;
       const key = lost?.key ?? newKey();
       presses.set(key, ended);
-      const needs = lost !== undefined ? [] : state.entries.filter((entry) => kind.needs(act, entry.act)).map((entry) => entry.key);
-      const { runs } = state;
-      state = { ...state, runs: true, entries: [...state.entries, { act, key, needs, request: lost?.request }] };
-      tell();
-      if (!runs) void run();
+      const needs = lost !== undefined ? [] : state.entries.filter((entry) => !isDecision(entry) && kind.needs(act, entry.act))
+        .map((entry) => entry.key);
+      enter({ act, key, needs, request: lost?.request });
       return true;
     },
     around: (next) => {
@@ -218,6 +260,21 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       state = { ...state, confirmed: tree };
       tell();
       return true;
+    },
+    decide: (act, work) => { enter({ act, key: newKey(), phase: "waits", work }); },
+    deciding: (next) => {
+      decider = next;
+      return () => { if (decider === next) decider = undefined; };
+    },
+    change: (key, change) => {
+      state = { ...state, entries: state.entries.map((entry) => entry.key === key && isDecision(entry) ? { ...entry, ...change } : entry) };
+      tell();
+    },
+    dropDecisions: () => {
+      const dropped = state.entries.filter(isDecision).filter(({ key }) => key !== turn);
+      state = { ...state, entries: state.entries.filter((entry) => !isDecision(entry) || entry.key === turn) };
+      tell();
+      return dropped;
     },
   };
 }

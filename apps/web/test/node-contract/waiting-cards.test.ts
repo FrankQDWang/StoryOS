@@ -59,13 +59,17 @@ test("adds each kept card that no read gives one time, and none on a Block with 
   const other = { ...CARD, operationId: "o2", blockId: "b2" };
   const undone = { ...CARD, operationId: "o3", blockId: "b3" };
   const shown = (change: Partial<Parameters<typeof withKeptCards>[0]> = {}) => withKeptCards({ cards: [CARD],
-    kept: [CARD, other, undone], undone: [undone], openCandidates: [CARD], runs: true, pressWaits: false, stopped: false,
+    kept: [CARD, other, undone], undone: [undone], openCandidates: [CARD], runs: true, pressWaits: false, pressable: false, stopped: false,
     isGone: () => false, ...change });
   const parts = ({ cards, added }: ReturnType<typeof shown>) => [cards, added].map((list) =>
     list.map((card) => [card.operationId, card.waits !== undefined]));
   assert.deepEqual(parts(shown()), [[["o1", true], ["o3", true], ["o2", true]], [["o3", true], ["o2", true]]]);
   assert.deepEqual(parts(shown({ stopped: true, runs: false })), [[["o1", false], ["o3", false], ["o2", false]],
     [["o3", false], ["o2", false]]]);
+  // The cards that a decision leaves keep their buttons, also before a read gives them.
+  const pressed = shown({ cards: [NO_BUTTON], pressable: true, runs: false });
+  assert.deepEqual(pressed.cards.map((card) => [card.operationId, cardAtClick(card)]), [["o1", BOTH], ["o3", BOTH], ["o2", BOTH]]);
+  assert.deepEqual(parts({ ...pressed }), [[["o1", false], ["o3", false], ["o2", false]], [["o3", false], ["o2", false]]]);
   assert.deepEqual(parts(shown({ isGone: (card) => card.operationId === "o2" }))[1], [["o3", true]]);
   assert.deepEqual(parts(shown({ openCandidates: [CARD, { ...other, operationId: "o4" }] })), [[["o1", true]], []]);
 });

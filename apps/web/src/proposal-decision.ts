@@ -4,24 +4,29 @@ import type {
   AcceptProposalRequest, AcceptProposalResponse, BlockProposalInspect, RejectProposalOperationsRequest,
   RejectProposalOperationsResponse, WithdrawProposalRequest, WithdrawProposalResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { BlockProposalProjection, DecisionTarget } from "./block-proposal-decoration.ts";
 import { tryCommand } from "./command-tries.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import { type CommandFlight, type OwnedCommand, sendOwnedCommand } from "./owned-command.ts";
 import { commandRefusalCode } from "./refused-command.ts";
 
-/**
- * One decision call of the page, also after the end of the display that started it (#2562). A Chapter switch is refused
- * while it `waits`. A Withdrawal is `released` when its request goes. A call is `answered` when its tries ended, and the
- * page can then open again before the call is `ended`.
- */
-export type PageDecisionCall = { readonly proposalId: string;
-  readonly phase: "waits" | "released" | "answered" | "ended"; readonly end: () => void };
-
 /** The answers of 接受, 拒绝, and 撤回. */
 export type DecisionAnswers = { accept: AcceptProposalResponse; reject: RejectProposalOperationsResponse;
   withdraw: WithdrawProposalResponse };
 export type DecisionKind = keyof DecisionAnswers;
+
+/** A decision of the author, with what the page showed at the press. */
+export interface DecisionAct {
+  readonly kind: DecisionKind;
+  readonly chapterId: string;
+  readonly target: DecisionTarget;
+  /** The parts of the Proposal that it takes off the page. A Withdrawal takes each one. */
+  readonly operationIds: readonly string[] | "*";
+  readonly proposal: BlockProposalInspect;
+  /** The cards of its parts. */
+  readonly cards: readonly BlockProposalProjection[];
+}
 
 /** The parts of `proposal` that the author decided on, and the Chapter Head of the decision. */
 export type ProposalDecision = { readonly proposal: BlockProposalInspect; readonly operationIds: readonly string[];

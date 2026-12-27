@@ -12,7 +12,7 @@ import { manuscriptJson } from "../../src/manuscript-doc.ts";
 import { storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { SECOND_BLOCK, openBlocksWorkspace } from "./proposal-display-harness.ts";
+import { SECOND_BLOCK, decisionQueue, openBlocksWorkspace } from "./proposal-display-harness.ts";
 import { BLOCK, PROJECT, SESSION, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse,
   withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
 import { withCandidateState } from "./revised-response.ts";
@@ -34,13 +34,14 @@ async function renderCandidate(workspace: EditorReadyState, proposal: Proposal, 
   const locator: ProposalLocator = { proposalId: proposal.proposal_id, runId: proposal.source.run_id,
     decisionId: proposal.source.decision_id };
   const failures: unknown[] = [];
+  const decisions = decisionQueue();
   const writing = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { failures.push(error); } });
   function View() {
     const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
     return createElement(BlockProposalDisplay, { scope: workspace.partition.project_scope,
       chapterId: workspace.session.base_snapshot.chapter_id, authoritativeRevisionId: projection.authoritative_revision_id,
-      locators: [locator], refreshKey: 0, safeToProject: true, onAccepted: async () => {},
+      decisions, locators: [locator], refreshKey: 0, safeToProject: true, onAccepted: async () => {},
       focusProposal: { proposalId: proposal.proposal_id, operationId: proposal.operation_id,
         revisionId: proposal.revision_id, blockId: proposal.manuscript_block_id },
       blocks: projection.blocks, editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl,

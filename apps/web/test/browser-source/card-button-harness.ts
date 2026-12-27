@@ -69,8 +69,6 @@ export async function withCards(control: Control, check: (view: View) => Promise
   // Each end of a read of the list or of the Proposals in the display.
   const ends: string[] = [];
   const list: { heads: readonly string[] | undefined } = { heads: undefined };
-  // The decision calls that did not end.
-  const running = { decisions: 0 };
   let writing: Writing;
   const history = new ChapterEditHistory();
   await withActEnvironment(async () => {
@@ -79,14 +77,13 @@ export async function withCards(control: Control, check: (view: View) => Promise
       writing = made;
       return { history, get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
         onSuggestionReads: (read: string) => { ends.push(read); },
-        onSuggestionList: (heads: readonly string[] | undefined) => { list.heads = heads; },
-        decisionCall: () => { running.decisions += 1; return () => { running.decisions -= 1; }; } };
+        onSuggestionList: (heads: readonly string[] | undefined) => { list.heads = heads; } };
     });
     try {
       const view = viewOf(tab, fake, control, decided, writing, async (id) => {
         props.reportedAt = new Map([[id, props.refreshKey += 1]]);
         await tab.rerender();
-      }, other, ends, list, running, selected);
+      }, other, ends, list, selected);
       await decisionControlsReady(view.card);
       if (bundle === undefined) await decisionControlsReady(() => view.card(OTHER));
       await check(view);
@@ -103,8 +100,7 @@ export type View = ReturnType<typeof viewOf>;
 function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typeof server>, control: Control,
   decided: string[], writing: Writing,
   report: (id: string) => Promise<void>, other: Proposal, ends: string[],
-  list: { readonly heads: readonly string[] | undefined }, running: { readonly decisions: number },
-  selected: string[][]) {
+  list: { readonly heads: readonly string[] | undefined }, selected: string[][]) {
   const dom = tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
   const card = (id = ID) => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${id}"]`);
   const button = (kind = control) => card()?.querySelector<HTMLButtonElement>(`button[data-proposal-${kind}]`) ?? null;
@@ -123,14 +119,14 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
     await tab.rerender();
   };
   return { tab, dom, fake, card, button, decided, selected, report, listed,
-    /** The number of decision calls that did not end. */
-    running: () => running.decisions,
+    /** The number of decisions that did not end. */
+    running: tab.decisions,
     /** What a structural command, for example a switch of the Chapter, gets now. */
     quiet: async () => (await writing.runAfterQuiesce(async () => undefined)).kind,
     /** The display has an answer of the list. */
     listAnswered: () => ends.includes("list"),
     /** The decision that the click started ended, and the page has its result. */
-    async ended() { await expect.poll(() => running.decisions).toBe(0); if (tab.host.isConnected) await tab.rerender(); },
+    async ended() { await expect.poll(tab.decisions).toBe(0); if (tab.host.isConnected) await tab.rerender(); },
     text: () => card()?.querySelector(".block-proposal-text")?.textContent,
     statuses: () => JSON.stringify(page(tab.host).statuses),
     /** Where the focus is, and the text before the caret of the page. */

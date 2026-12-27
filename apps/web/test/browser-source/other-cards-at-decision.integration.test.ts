@@ -10,8 +10,8 @@ import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SECOND, S
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
 
-// Issue 2604: a decision on one card leaves each other card of the Chapter as it was at the click, and its
-// buttons wait.
+// Issue 2604: a decision on one card leaves each other card of the Chapter as it was at the click. Its buttons take the next
+// decision, which waits in the queue (#2712). At an Author Undo they wait.
 useDecisionPage();
 
 const P2 = "018f0000-0000-7001-8000-000000260401";
@@ -118,13 +118,10 @@ it.each([
   await click(`[data-proposal-${decision}]`);
   await held(workspace, ROUTES[decision]);
   await frames(3);
-  const during = card().waits;
   server.hold(read);
   server.release(ROUTES[decision]);
   await held(workspace, LIST);
   await frames(3);
-  // After a Rejection the page can take the next decision at once: the text did not change.
-  expect([during, card().waits]).toEqual([[true], [decision === "accept"]]);
   server.release(LIST);
   await held(workspace, read);
   await frames(3);
@@ -132,7 +129,7 @@ it.each([
   await expect.poll(() => card().waits).toEqual([false]);
   await frames(3);
   const { waits: _waits, ...same } = before;
-  expect(kinds(shown())).toEqual({ cards: [JSON.stringify(same)], waits: ["[false]", "[true]"] });
+  expect(kinds(shown())).toEqual({ cards: [JSON.stringify(same)], waits: ["[false]"] });
   expect([before.note ?? null, before.buttons]).toEqual([kind === "a Proposal with the note" ? NOTE : null,
     kind === "a Proposal with a recovery conflict" ? ["拒绝", "撤回", "复制"] : ["接受", "拒绝"]]);
   // The card takes its own decision now.
@@ -147,13 +144,13 @@ it("keeps the text that the author wrote in the other candidate", async () => {
   await expect.poll(() => [element(OTHER)!.textContent.includes("Second new.!"), workspace.saveState(), buttons()])
     .toEqual([true, "saved", READY]);
   await acceptedBeforeReads(workspace);
-  expect([element(OTHER)!.textContent.includes("Second new.!"), buttons()]).toEqual([true, WAITING]);
+  expect([element(OTHER)!.textContent.includes("Second new.!"), buttons()]).toEqual([true, READY]);
 });
 
 it("takes the card away at the read when another tab decided on it", async () => {
   const workspace = await start("another Proposal");
   await acceptedBeforeReads(workspace);
-  expect(buttons()).toEqual(WAITING);
+  expect(buttons()).toEqual(READY);
   workspace.server.derived.length = 0;
   workspace.server.release(LIST);
   await expect.poll(() => element(OTHER)).toBeNull();
@@ -166,36 +163,40 @@ it.each<[string, (workspace: Workspace) => Promise<unknown> | void]>([
     await applyTrustedInput({ operation: "click_block_end", block: 0 });
     await userEvent.keyboard("x");
   }],
-])("gives the buttons back at %s after a failed read of the list", async (_name, act) => {
+])("keeps the card with its buttons at a failed read of the list after 接受, and reads again at %s", async (_name, act) => {
   const workspace = await start("another Proposal");
   workspace.server.refuse.add(LIST);
   await click("[data-proposal-accept]");
   await expect.poll(() => [workspace.shown().body, workspace.shown().editable]).toEqual(["First new.\nSecond\nThird", true]);
   await frames(5);
-  expect(buttons()).toEqual(WAITING);
+  expect(buttons()).toEqual(READY);
   // The paragraph of the card takes no input, as before the decision.
   await applyTrustedInput({ operation: "click_block_end", block: 2 });
   await userEvent.keyboard("y");
   expect(workspace.shown().body).toBe("First new.\nSecond\nThird");
   workspace.server.refuse.delete(LIST);
+  const reads = count(workspace.server.answered, P2_READ);
   await act(workspace);
-  await expect.poll(() => buttons()).toEqual(READY);
+  await expect.poll(() => [count(workspace.server.answered, P2_READ) > reads, buttons()]).toEqual([true, READY]);
 });
 
-it("keeps the caret in the text at a press on a button that waits", async () => {
+it("keeps the focus at a press on a button that waits for ⌘Z", async () => {
   const workspace = await start("another Proposal");
-  workspace.server.refuse.add(LIST);
-  await click("[data-proposal-accept]");
-  await expect.poll(() => [workspace.shown().body, workspace.shown().editable]).toEqual(["First new.\nSecond\nThird", true]);
   await applyTrustedInput({ operation: "click_block_end", block: 1 });
-  await frames(5);
-  expect(buttons()).toEqual(WAITING);
+  await userEvent.keyboard("x");
+  workspace.server.hold(UNDO);
+  await expect.poll(() => workspace.saveState()).toBe("saved");
+  await click("[data-proposal-accept]");
+  await expect.poll(() => [workspace.shown().body, workspace.shown().editable]).toEqual(["First new.\nSecondx\nThird", true]);
+  await applyTrustedInput({ operation: "click_block_end", block: 1 });
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await expect.poll(() => buttons()).toEqual(WAITING);
+  const focus = document.activeElement;
   for (const control of ["accept", "reject"]) {
     await applyTrustedInput({ operation: "pointer_down", selector: `button[data-proposal-${control}]` });
     await applyTrustedInput({ operation: "pointer_up" });
   }
-  await userEvent.keyboard("y");
-  expect(workspace.shown().body).toBe("First new.\nSecondy\nThird");
+  expect([document.activeElement === focus, focus?.tagName === "BUTTON", buttons()]).toEqual([true, false, WAITING]);
 });
 
 it("shows the accepted card again beside the other one at ⌘Z before the reads", async () => {
@@ -269,7 +270,7 @@ it("shows no sentence of a candidate that is not available beside a kept card", 
   workspace.server.release(LIST);
   await expect.poll(() => workspace.server.requests.at(-1)).toBe(P2_READ);
   await frames(5);
-  expect([buttons(), element("[data-proposal-unavailable]")]).toEqual([WAITING, null]);
+  expect([buttons(), element("[data-proposal-unavailable]")]).toEqual([READY, null]);
   workspace.server.routes.set(P2_READ, read);
   globalThis.dispatchEvent(new Event("online"));
   await expect.poll(() => buttons()).toEqual(READY);

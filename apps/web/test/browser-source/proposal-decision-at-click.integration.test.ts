@@ -296,7 +296,7 @@ it.each([
   }, { two: true, fake: { holdEdits: true, revisions: [REVISED] } });
 });
 
-it("shows a later Proposal Revision of another source during the wait of a reject", async () => {
+it("shows a later Proposal Revision of another source at the end of a reject that the Server refuses", async () => {
   let refreshKey = 0;
   await withDisplay(candidateFor, [rejected(STALE)], async (view, fake) => {
     await view.click("reject");
@@ -304,9 +304,10 @@ it("shows a later Proposal Revision of another source during the wait of a rejec
     fake.revise(ELSEWHERE, "Changed elsewhere.");
     refreshKey = 1;
     await view.tab.rerender();
-    await expect.poll(() => view.card()?.getAttribute("data-proposal-revision-id")).toBe(ELSEWHERE);
+    expect(view.card()).toBeNull();
     fake.release();
-    await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, REJECT_REFUSED, []]]);
+    await expect.poll(() => [view.card()?.getAttribute("data-proposal-revision-id"), page(view.tab.host).statuses])
+      .toEqual([ELSEWHERE, [[ID, REJECT_REFUSED, []]]]);
   }, { props: { get refreshKey() { return refreshKey; } } });
 });
 
@@ -317,12 +318,11 @@ it("keeps the other Operation of the Proposal and its status while the reject of
       const before = page(view.tab.host);
       await view.click("reject");
       await expect.poll(fake.held).toBe(1);
-      // During a decision, another card keeps its decision controls at their place, disabled (#2604). This card, with a
-      // recovery conflict, has 拒绝 and 撤回.
+      // During a decision, another card keeps its decision controls (#2712). This card, with a recovery conflict, has 拒绝
+      // and 撤回.
       expect({ operations: view.operations(), controls: page(view.tab.host).controls,
         statuses: page(view.tab.host).statuses })
-        .toEqual({ operations: [SECOND_OPERATION], controls: [[ID, "拒绝", "disabled"], [ID, "撤回", "disabled"],
-          [ID, "复制"]], statuses: before.statuses });
+        .toEqual({ operations: [SECOND_OPERATION], controls: [[ID, "拒绝"], [ID, "撤回"], [ID, "复制"]], statuses: before.statuses });
       fake.release();
       await ended(fake, "rejections");
       // After the resolved answer, the other Operation shows with the status of the Proposal, as before the click.
@@ -440,9 +440,8 @@ it.each([
     fake.revise(ELSEWHERE, text);
     refreshKey = 1;
     await view.tab.rerender();
-    // The candidate of the other source shows during the wait, with no reference to its text.
-    await expect.poll(() => view.card()?.getAttribute("data-proposal-revision-id")).toBe(ELSEWHERE);
-    expect(references(workspace)).toEqual([]);
+    // The candidate stays away during the wait, and the draft keeps its reference.
+    expect([view.card(), references(workspace).length]).toEqual([null, 1]);
     fake.release();
     await expect.poll(() => ({ revision: view.card()?.getAttribute("data-proposal-revision-id"),
       statuses: page(view.tab.host).statuses })).toEqual({ revision: ELSEWHERE, statuses: [[ID, REJECT_REFUSED, []]] });
@@ -580,8 +579,8 @@ it("keeps the accepted text of an applied Operation of an independent group on e
       async (view, fake) => {
         await view.click("accept");
         await expect.poll(fake.held).toBe(1);
-        // The other Operation keeps its card, with its controls disabled during the wait (#2604).
-        expect(acceptPage(view)).toMatchObject({ cards: [ID], controls: WAITING, statuses: [[ID, ACCEPTED, []]],
+        // The other Operation keeps its card with its controls (#2712).
+        expect(acceptPage(view)).toMatchObject({ cards: [ID], controls: WAITING.map(([id, text]) => [id, text]), statuses: [[ID, ACCEPTED, []]],
           texts: [CANDIDATE, "Second"] });
         const shown = firstTexts(view);
         fake.release();
@@ -663,11 +662,12 @@ it("keeps the first line of the accepted Block at the click and after the instal
 
 it("ends the accepted form of an applied Accept when the display shows another Revision", async () => {
   let installed: { authoritativeRevisionId: string; blocks: readonly unknown[] } | undefined;
+  const reopen = heldReopen();
   await withDisplay(candidateFor, [accepted({ kind: "applied" })], async (view, fake, workspace) => {
     await view.click("accept");
     await expect.poll(fake.held).toBe(1);
     fake.release();
-    await ended(fake, "acceptances");
+    await expect.poll(reopen.calls).toBe(1);
     expect(view.tab.host.querySelector("[data-accepted-text]")).not.toBeNull();
     installed = { authoritativeRevisionId: "018f0000-0000-7001-8000-000000229605",
       blocks: workspace.session.base_snapshot.materialized_revision.blocks.map((block, index) => index === 0 ? { ...block, text: CANDIDATE }
@@ -675,7 +675,8 @@ it("ends the accepted form of an applied Accept when the display shows another R
     await view.tab.rerender();
     await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), texts: blockTexts(view) }))
       .toEqual({ form: null, texts: [CANDIDATE, "Second"] });
-  }, { two: true, props: (writing) => Object.defineProperties({}, {
+    reopen.release();
+  }, { two: true, onAccepted: reopen.onAccepted, props: (writing) => Object.defineProperties({}, {
     authoritativeRevisionId: { enumerable: true,
       get: () => installed?.authoritativeRevisionId ?? writing.snapshot().projection.authoritative_revision_id },
     blocks: { enumerable: true, get: () => installed?.blocks ?? writing.snapshot().projection.blocks } }) });

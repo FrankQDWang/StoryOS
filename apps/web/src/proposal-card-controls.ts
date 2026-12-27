@@ -22,8 +22,6 @@ export type ProposalCardFacts = {
     allRead: boolean;
     sessionOpen: boolean;
     editable: boolean;
-    /** A decision click of this Proposal is in flight. */
-    clickInFlight: boolean;
   };
 };
 
@@ -46,7 +44,7 @@ const acceptableValidation = (result: string | undefined) => result === "valid" 
  */
 export function proposalCardControls({ proposal, operation, local }: ProposalCardFacts): ProposalCardControls {
   // A click with a read that is not current reads its Proposal itself (#2541).
-  const controlsReady = local.allRead && local.sessionOpen && local.editable && !local.clickInFlight;
+  const controlsReady = local.allRead && local.sessionOpen && local.editable;
   const open = proposal.closure === "open";
   const recoveryConflict = proposal.condition === "proposal_recovery_conflict";
   const eligible = controlsReady
