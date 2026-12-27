@@ -264,22 +264,26 @@ impl SettlementProfile for UndoCompensation {
                 )),
             }
         });
-        let records = records.await?;
-        // The read comes after the writes, so it gives the action that is open then.
-        let frontier = match &plan.family {
-            UndoFamily::Reversal(_) => None,
-            UndoFamily::Prose(_)
-            | UndoFamily::Acceptance(_)
-            | UndoFamily::Structure(_)
-            | UndoFamily::ProposalEdit(_)
-            | UndoFamily::AuthorWithdrawal(_)
-            | UndoFamily::Rejection(_) => {
-                latest_open_author_action(client, &envelope.project_scope)
-                    .await
-                    .map_err(unavailable)?
+        // The database runs this read after the row of the action, so it gives the action that is open
+        // then. No write of a kind waits for an answer before that row.
+        let frontier = async {
+            match &plan.family {
+                UndoFamily::Reversal(_) => Ok(None),
+                UndoFamily::Prose(_)
+                | UndoFamily::Acceptance(_)
+                | UndoFamily::Structure(_)
+                | UndoFamily::ProposalEdit(_)
+                | UndoFamily::AuthorWithdrawal(_)
+                | UndoFamily::Rejection(_) => {
+                    latest_open_author_action(client, &envelope.project_scope).await
+                }
             }
         };
-        let author_undo_frontier_sequence = frontier.map(|frontier| frontier.sequence);
+        let (records, frontier) = tokio::join!(biased; records, frontier);
+        let records = records?;
+        let author_undo_frontier_sequence = frontier
+            .map_err(unavailable)?
+            .map(|frontier| frontier.sequence);
         Ok(UndoApplied {
             effect,
             source_sequence: source,

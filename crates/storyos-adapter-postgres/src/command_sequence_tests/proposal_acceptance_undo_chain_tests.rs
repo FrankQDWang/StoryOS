@@ -416,14 +416,17 @@ async fn the_undo_of_an_unselected_edit_compensates_after_a_derived_acceptance_u
     );
 }
 
-/// The kind, the head candidate, and the head Validation Receipt result of one Proposal, and the
-/// resolution, the reservation state, and the candidate of each Operation, primary first.
-type ProposalContents = (String, String, Option<String>, Vec<[String; 3]>);
+/// The kind, the Block, the base Revision and the candidate of the head, and the head Validation
+/// Receipt result of one Proposal, and the resolution, the reservation state, and the candidate of
+/// each Operation, primary first.
+type ProposalContents = ([String; 4], Option<String>, Vec<[String; 3]>);
 
 async fn proposal_contents(admin: &Client, proposal_id: &str) -> ProposalContents {
     let head = admin
         .query_one(
-            "SELECT proposal.kind, revision.candidate_text, receipt.result
+            "SELECT proposal.kind, proposal.manuscript_block_id::text,
+                    revision.base_authoritative_revision_id::text, revision.candidate_text,
+                    receipt.result
                FROM storyos.proposals AS proposal
                JOIN storyos.proposal_heads AS head ON head.proposal_id = proposal.proposal_id
                JOIN storyos.proposal_revisions AS revision
@@ -449,15 +452,18 @@ async fn proposal_contents(admin: &Client, proposal_id: &str) -> ProposalContent
         .iter()
         .map(|row| std::array::from_fn(|idx| row.get(idx)))
         .collect();
-    (head.get(0), head.get(1), head.get(2), operations)
+    (
+        std::array::from_fn(|idx| head.get(idx)),
+        head.get(/*idx*/ 4),
+        operations,
+    )
 }
 
-/// An open Proposal of `kind` whose Operations are pending and unresolved, with a valid
-/// Validation Receipt.
-fn pending_contents(kind: &str, candidate: &str, candidates: [&str; 2]) -> ProposalContents {
+/// An open Proposal of `kind` on the Block and the base Revision of `place`, whose Operations are
+/// pending and unresolved, with a valid Validation Receipt.
+fn pending_contents(kind: &str, place: [&str; 2], candidates: [&str; 2]) -> ProposalContents {
     (
-        kind.to_owned(),
-        candidate.to_owned(),
+        [kind, place[0], place[1], candidates[0]].map(str::to_owned),
         Some("valid".to_owned()),
         candidates
             .iter()
@@ -515,6 +521,7 @@ async fn the_undo_of_an_acceptance_reopens_the_proposal_for_a_new_acceptance() {
         .await
         .map(|row| [row.get::<_, i64>(/*idx*/ 0), row.get(/*idx*/ 1)])
         .unwrap();
+    let undone_revision = proposal.chapter_revision_id.clone();
     let reopened = proposal_contents(&admin, &proposal.proposal_id).await;
     let restored = chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
     accept(
@@ -550,7 +557,11 @@ async fn the_undo_of_an_acceptance_reopens_the_proposal_for_a_new_acceptance() {
         (
             ("compensated", proposal.proposal_id.clone()),
             [1, 1],
-            pending_contents("block_edit", PRIMARY_TEXT, [PRIMARY_TEXT, SECONDARY_TEXT]),
+            pending_contents(
+                "block_edit",
+                [&before[0].0, &undone_revision],
+                [PRIMARY_TEXT, SECONDARY_TEXT],
+            ),
             before,
             reaccepted,
             2,
@@ -636,7 +647,11 @@ async fn a_drifted_acceptance_undo_places_a_derived_or_a_reversal_proposal() {
                 "compensated",
                 (
                     true,
-                    pending_contents("block_edit", PRIMARY_TEXT, [PRIMARY_TEXT, SECONDARY_TEXT]),
+                    pending_contents(
+                        "block_edit",
+                        [&before[0].0, &drifted.chapter_revision_id],
+                        [PRIMARY_TEXT, SECONDARY_TEXT],
+                    ),
                     before,
                 ),
             ),
@@ -644,7 +659,7 @@ async fn a_drifted_acceptance_undo_places_a_derived_or_a_reversal_proposal() {
                 "reversal_required",
                 pending_contents(
                     "reversal",
-                    &prior_blocks[0].1,
+                    [&prior_blocks[0].0, &reversed.chapter_revision_id],
                     [&prior_blocks[0].1, &prior_blocks[1].1],
                 ),
             ),

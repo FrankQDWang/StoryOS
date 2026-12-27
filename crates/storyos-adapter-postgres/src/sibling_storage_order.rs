@@ -4,6 +4,7 @@ use tokio_postgres::types::ToSql;
 use crate::command_sequence::unavailable;
 
 /// A new order of the live Volumes of a Project, or of the live Chapters of a Volume.
+#[derive(Clone)]
 pub(crate) struct SiblingOrder {
     pub(crate) ids: Vec<String>,
     /// The present storage keys of `ids`, in ascending order.

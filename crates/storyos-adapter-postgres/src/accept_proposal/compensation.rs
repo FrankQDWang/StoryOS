@@ -9,12 +9,11 @@ use uuid::Uuid;
 
 use crate::author_edit::{
     ObservedProseFrontier, compensate_revision, decode_revision_compensation,
-    load_revision_evidence,
 };
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{
-    AuthoritativeRevision, CommitCounters, RevisionSequences, SettlementProfile, SingleRecordSet,
-    ZeroRowsWrite, one_row,
+    ActionDisposition, AuthoritativeRevision, CommitCounters, RevisionSequences, SettlementProfile,
+    SingleRecordSet, ZeroRowsWrite, insert_author_action, one_row,
 };
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, CompensationReplay, UndoRequest,
@@ -22,8 +21,8 @@ use crate::undo_compensation::{
 
 mod acceptance_evidence;
 mod proposal_placement;
-use acceptance_evidence::enrich;
-use proposal_placement::{LinkMode, evidence_usable, place_proposal, reservation_blocked};
+use acceptance_evidence::load_acceptance;
+use proposal_placement::Placement;
 
 /// Compensates one applied Acceptance and links its Proposal again.
 pub(crate) struct AcceptanceCompensation;
@@ -39,25 +38,7 @@ impl CompensationAdapter for AcceptanceCompensation {
         (): (),
         sequence: u64,
     ) -> Result<Option<LoadedAcceptance>, ProjectCommandError> {
-        let Some(revision) = load_revision_evidence(client, command, sequence).await? else {
-            return Ok(None);
-        };
-        let split_added_blocks = split_added_blocks(
-            client,
-            command,
-            &revision.resulting_revision_id,
-            &revision.prior_revision_id,
-        )
-        .await?;
-        let loaded = LoadedAcceptance {
-            revision,
-            prior_evidence_usable: false,
-            split_added_blocks,
-            prior_members_mismatch: false,
-            prior_blocks: Vec::new(),
-            facts: None,
-        };
-        enrich(client, command, loaded).await.map(Some)
+        load_acceptance(client, command, sequence).await
     }
 
     fn frontier_kind(evidence: &LoadedAcceptance) -> AuthorUndoFrontierKind {
@@ -86,34 +67,53 @@ impl CompensationAdapter for AcceptanceCompensation {
         sequences: RevisionSequences,
         source_sequence: u64,
     ) -> Result<UndoRecords, ProjectCommandError> {
-        let mut records = compensate_revision(
-            client,
-            command,
-            &evidence.revision,
-            sequences,
-            source_sequence,
-        )
-        .await?;
-        let UndoRecords::Revision {
-            authoritative_commit_id,
-            revision_id,
-            project_activity_position,
+        let facts = (evidence.facts.as_ref()).ok_or(ProjectCommandError::BindingConflict)?;
+        let link = storyos_core::undo_acceptance_link(storyos_core::UndoAcceptanceLinkFacts {
+            source_run_replaced: facts.source_run_replaced,
+            head_current: facts.reopening_head_revision_id.is_some(),
+            reservation_blocked: facts.reservation_blocked,
+        });
+        let placement = link
+            .map(|link| Placement::linked(facts, link))
+            .transpose()?;
+        let (commit_id, base) = (
+            sequences.ids.authoritative_commit_id.clone(),
+            sequences.ids.revision_id.clone(),
+        );
+        let child = ChildReceipt {
+            commit_id: Some(&commit_id),
+            ..ChildReceipt::new(
+                facts,
+                source_sequence,
+                "compensated",
+                placement.as_ref(),
+                sequences.project_activity_position,
+            )
+        };
+        let (records, placed, child) = tokio::join!(
+            biased;
+            compensate_revision(client, command, &evidence.revision, sequences, source_sequence),
+            async {
+                match &placement {
+                    Some(placement) => placement.write(client, command, facts, &base).await,
+                    None => Ok(()),
+                }
+            },
+            insert_child(client, command, &child),
+        );
+        let mut records = records?;
+        placed?;
+        child?;
+        if let UndoRecords::Revision {
             proposal_id,
             proposal_revision_id,
             ..
         } = &mut records
-        else {
-            return Err(ProjectCommandError::BindingConflict);
-        };
-        (*proposal_id, *proposal_revision_id) = link_after_compensation(
-            client,
-            command,
-            evidence,
-            authoritative_commit_id,
-            revision_id,
-            *project_activity_position,
-        )
-        .await?;
+            && let Some(placement) = placement
+        {
+            *proposal_id = Some(placement.proposal_id);
+            *proposal_revision_id = Some(placement.revision_id);
+        }
         Ok(records)
     }
 
@@ -134,39 +134,6 @@ impl CompensationAdapter for AcceptanceCompensation {
         }
         Ok(records)
     }
-}
-
-/// True when the resulting Revision of an Acceptance has a Block member that its prior Revision
-/// does not have.
-async fn split_added_blocks(
-    client: &Client,
-    command: &UndoRequest,
-    resulting_revision_id: &str,
-    prior_revision_id: &str,
-) -> Result<bool, ProjectCommandError> {
-    Ok(client
-        .query_one(
-            "SELECT EXISTS (
-               SELECT 1 FROM storyos.manuscript_revision_members AS resulting
-                WHERE resulting.owner_user_id = $1::text::uuid
-                  AND resulting.project_id = $2::text::uuid
-                  AND resulting.revision_id = $3::text::uuid
-                  AND NOT EXISTS (
-                    SELECT 1 FROM storyos.manuscript_revision_members AS prior
-                     WHERE prior.owner_user_id = resulting.owner_user_id
-                       AND prior.project_id = resulting.project_id
-                       AND prior.revision_id = $4::text::uuid
-                       AND prior.manuscript_block_id = resulting.manuscript_block_id))",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &resulting_revision_id,
-                &prior_revision_id,
-            ],
-        )
-        .await
-        .map_err(database_error)?
-        .get(/*idx*/ 0))
 }
 
 pub(crate) struct LoadedAcceptance {
@@ -194,6 +161,7 @@ struct AcceptanceFacts {
     /// A later version of the turn of the source Run is admitted (ADR 0139).
     source_run_replaced: bool,
     selected_operation_ids: Vec<String>,
+    first_operation: Option<FirstOperation>,
     block_ids: Vec<String>,
     /// The Blocks of the selected removal Operations (ADR 0116).
     removed_block_ids: Vec<String>,
@@ -201,48 +169,12 @@ struct AcceptanceFacts {
     reservation_blocked: bool,
 }
 
-async fn link_after_compensation(
-    client: &crate::statement_cache::Client,
-    command: &UndoRequest,
-    loaded: &LoadedAcceptance,
-    authoritative_commit_id: &str,
-    base_revision_id: &str,
-    activity_position: u64,
-) -> Result<(Option<String>, Option<String>), ProjectCommandError> {
-    let Some(facts) = loaded.facts.as_ref() else {
-        return Err(ProjectCommandError::BindingConflict);
-    };
-    let link = storyos_core::undo_acceptance_link(storyos_core::UndoAcceptanceLinkFacts {
-        source_run_replaced: facts.source_run_replaced,
-        head_current: facts.reopening_head_revision_id.is_some(),
-        reservation_blocked: facts.reservation_blocked,
-    });
-    let linked = match link.map(|link| match link {
-        storyos_core::UndoAcceptanceLink::Reopen => LinkMode::Reopen,
-        storyos_core::UndoAcceptanceLink::Derived => LinkMode::Derived,
-    }) {
-        Some(mode) => Some(place_proposal(client, command, facts, base_revision_id, mode).await?),
-        None => None,
-    };
-    insert_child(
-        client,
-        command,
-        &facts.acceptance_receipt_id,
-        ChildReceipt {
-            source_sequence: loaded.revision.sequence,
-            outcome: "compensated",
-            commit_id: Some(authoritative_commit_id),
-            proposal_id: linked.as_ref().map(|(proposal_id, _)| proposal_id.as_str()),
-            proposal_revision_id: linked.as_ref().map(|(_, revision_id)| revision_id.as_str()),
-            reason: None,
-            activity_position,
-        },
-    )
-    .await?;
-    Ok(match linked {
-        Some((proposal_id, revision_id)) => (Some(proposal_id), Some(revision_id)),
-        None => (None, None),
-    })
+/// The selected Operation with the lowest identity. A new Proposal is placed on its Block with its
+/// candidate, as `open_block_proposal` places a Proposal on its first target.
+struct FirstOperation {
+    operation_id: String,
+    manuscript_block_id: String,
+    candidate_text: String,
 }
 
 impl LoadedAcceptance {
@@ -267,54 +199,39 @@ pub(crate) async fn persist_reversal(
     sequences: CompensationAction,
     source_sequence: u64,
 ) -> Result<UndoRecords, ProjectCommandError> {
-    let facts = loaded
-        .facts
-        .as_ref()
-        .ok_or(ProjectCommandError::BindingConflict)?;
-    let (proposal_id, proposal_revision_id) = place_proposal(
-        client,
-        command,
+    let facts = (loaded.facts.as_ref()).ok_or(ProjectCommandError::BindingConflict)?;
+    let placement = Placement::reversal(facts, &loaded.prior_blocks)?;
+    let child = ChildReceipt::new(
         facts,
-        &loaded.revision.current_head_revision_id,
-        LinkMode::Reversal {
-            blocks: &loaded.prior_blocks,
-        },
-    )
-    .await?;
-    client
-        .execute(
-            "INSERT INTO storyos.author_action_entries
-               (owner_user_id, project_id, author_action_sequence, disposition,
-                receipt_id, receipt_result_kind)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::numeric, 'forward',
-                     $4::text::uuid, 'authoritative_applied')",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &sequences.author_action_sequence.to_string(),
-                &command.ids.receipt_id,
-            ],
-        )
-        .await
-        .map_err(database_error)?;
-    insert_child(
-        client,
-        command,
-        &facts.acceptance_receipt_id,
-        ChildReceipt {
-            source_sequence,
-            outcome: "reversal_required",
-            commit_id: None,
-            proposal_id: Some(proposal_id.as_str()),
-            proposal_revision_id: Some(proposal_revision_id.as_str()),
-            reason: None,
-            activity_position: sequences.project_activity_position,
-        },
-    )
-    .await?;
+        source_sequence,
+        "reversal_required",
+        Some(&placement),
+        sequences.project_activity_position,
+    );
+    let (placed, action, child) = tokio::join!(
+        biased;
+        placement.write(
+            client,
+            command,
+            facts,
+            &loaded.revision.current_head_revision_id,
+        ),
+        insert_author_action(
+            client,
+            &command.project_scope,
+            sequences.author_action_sequence,
+            &ActionDisposition::Forward,
+            /*authoritative_commit_id*/ None,
+            &command.ids.receipt_id,
+        ),
+        insert_child(client, command, &child),
+    );
+    placed?;
+    action?;
+    child?;
     Ok(UndoRecords::ReversalRequired {
-        proposal_id,
-        proposal_revision_id,
+        proposal_id: placement.proposal_id,
+        proposal_revision_id: placement.revision_id,
     })
 }
 
@@ -329,34 +246,53 @@ pub(crate) fn unavailable_rows(
     Some(Box::new(move |client, _envelope| {
         Box::pin(async move {
             let child = ChildReceipt {
+                acceptance_receipt_id: &acceptance_receipt_id,
                 source_sequence,
                 outcome: "unavailable",
                 commit_id: None,
-                proposal_id: None,
-                proposal_revision_id: None,
+                placement: None,
                 reason: Some("source_unavailable"),
                 activity_position: 0,
             };
-            insert_child(client, &request, &acceptance_receipt_id, child).await
+            insert_child(client, &request, &child).await
         })
     }))
 }
 
 struct ChildReceipt<'a> {
+    acceptance_receipt_id: &'a str,
     source_sequence: u64,
-    outcome: &'a str,
+    outcome: &'static str,
     commit_id: Option<&'a str>,
-    proposal_id: Option<&'a str>,
-    proposal_revision_id: Option<&'a str>,
-    reason: Option<&'a str>,
+    placement: Option<&'a Placement<'a>>,
+    reason: Option<&'static str>,
     activity_position: u64,
 }
 
+impl<'a> ChildReceipt<'a> {
+    fn new(
+        facts: &'a AcceptanceFacts,
+        source_sequence: u64,
+        outcome: &'static str,
+        placement: Option<&'a Placement<'a>>,
+        activity_position: u64,
+    ) -> Self {
+        Self {
+            acceptance_receipt_id: &facts.acceptance_receipt_id,
+            source_sequence,
+            outcome,
+            commit_id: None,
+            placement,
+            reason: None,
+            activity_position,
+        }
+    }
+}
+
 async fn insert_child(
-    client: &crate::statement_cache::Client,
+    client: &Client,
     command: &UndoRequest,
-    acceptance_receipt_id: &str,
-    child: ChildReceipt<'_>,
+    child: &ChildReceipt<'_>,
 ) -> Result<(), ProjectCommandError> {
     let inserted = client
         .execute(
@@ -373,20 +309,16 @@ async fn insert_child(
                 &command.project_scope.project_id.as_ref(),
                 &Uuid::now_v7().to_string(),
                 &command.ids.receipt_id,
-                &acceptance_receipt_id,
+                &child.acceptance_receipt_id,
                 &child.source_sequence.to_string(),
                 &child.outcome,
                 &child.commit_id,
-                &child.proposal_id,
-                &child.proposal_revision_id,
+                &child.placement.map(|placement| &placement.proposal_id),
+                &child.placement.map(|placement| &placement.revision_id),
                 &child.reason,
                 &child.activity_position.to_string(),
             ],
         )
         .await;
     one_row(inserted, "the child Receipt of the Acceptance has no row")
-}
-
-fn database_error(error: tokio_postgres::Error) -> ProjectCommandError {
-    ProjectCommandError::Unavailable(Box::new(error))
 }
