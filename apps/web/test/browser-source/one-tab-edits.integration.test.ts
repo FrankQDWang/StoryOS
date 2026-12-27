@@ -13,14 +13,20 @@ import { BLOCK, CHAPTER, PROJECT, jsonResponse } from "./scenario.ts";
 useDecisionPage();
 
 let closeOtherTab = () => {};
+/** The author comes to this tab, or leaves it. */
+const author = (does: "comes" | "leaves") => { window.dispatchEvent(new Event(does === "comes" ? "focus" : "blur")); };
+const comesBack = () => { author("leaves"); author("comes"); };
 afterEach(async () => {
   closeOtherTab();
+  author("comes");
   await expect.poll(() => editsProject(PROJECT)).toBe(true);
 });
 const otherTabEdits = async () => { closeOtherTab = await editInOtherTab(PROJECT); };
 
 const SESSION_CREATE = `POST ${P}/editor-sessions`;
 const LINE = "这个项目正在另一个标签页中编辑。在这里编辑";
+const lockIsHeld = async (projectId: string) =>
+  (await navigator.locks.query()).held?.some(({ name }) => name === projectEditLock(projectId));
 const line = () => element("[data-read-only-line]")?.textContent;
 type Page = Awaited<ReturnType<typeof openWorkspace>>;
 /** Each request that is no read. The search is a query with a body. */
@@ -98,31 +104,9 @@ it("reads the shown Chapter again when a read-only tab comes to the front", asyn
   await otherTabEdits();
   const page = await openWorkspace(undefined, { editable: false });
   page.server.editElsewhere(CHAPTER);
-  document.dispatchEvent(new Event("visibilitychange"));
+  comesBack();
   await expect.poll(() => page.shown().body).toBe("Base~");
   expect(commands(page)).toEqual([]);
-});
-
-it("gives the unsaved text to the tab that takes the edit, and sends it one time", async () => {
-  const page = await openWorkspace((server) => { server.acceptEdits = true; });
-  page.stopIdle();
-  await page.typeAtEnd(" and more");
-  expect(page.shown().body).toBe("Base and more");
-  const before = commands(page).length;
-  await otherTabEdits();
-  // The first tab: the text is in the Journal, and no request goes.
-  await expect.poll(line).toBe(LINE);
-  await expect.poll(page.shown).toEqual({ title: "Chapter A", body: "Base", editable: false, alert: undefined });
-  page.runIdle();
-  expect(commands(page).length).toBe(before);
-  // The tab that takes the edit.
-  await click("[data-edit-here]");
-  await expect.poll(page.shown).toEqual({ title: "Chapter A", body: "Base and more", editable: true, alert: undefined });
-  expect(line()).toBeUndefined();
-  page.stopIdle(false);
-  page.runIdle();
-  await expect.poll(page.saveState).toBe("saved");
-  expect([commands(page).slice(before), page.server.texts[CHAPTER]!.body]).toEqual([[AUTHOR_EDITS], "Base and more"]);
 });
 
 it("ends a save that was in flight when another tab took the edit with one stored text", async () => {
@@ -161,14 +145,20 @@ it("offers the retry of a decision that was in flight when another tab took the 
   expect([page.server.texts[CHAPTER]!.body, keys.length, new Set(keys).size]).toEqual(["First new.\nSecond\nThird", 2, 1]);
 });
 
-it("edits with no act of the author when the tab that edited closes", async () => {
+it("edits when the author comes to it after the tab that edited closed, and not before, at its own Chapter", async () => {
   await otherTabEdits();
-  const page = await openWorkspace((server) => { server.acceptEdits = true; }, { editable: false });
-  await expect.poll(line).toBe(LINE);
+  const page = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); }, { editable: false });
+  await userEvent.click(page.button(CHAPTER_B));
+  await expect.poll(() => page.shown().title).toBe("Chapter B");
+  author("leaves");
   closeOtherTab();
-  await expect.poll(() => [page.shown().editable, line()]).toEqual([true, undefined]);
-  await page.typeAtEnd(" and more");
-  await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Base and more");
+  await expect.poll(() => lockIsHeld(PROJECT)).toBe(false);
+  expect([line(), page.shown().editable, commands(page)]).toEqual([LINE, false, []]);
+  author("comes");
+  await expect.poll(page.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
+  expect(line()).toBeUndefined();
+  await page.typeAtEnd("!");
+  await expect.poll(() => page.server.texts[CHAPTER_B]!.body).toBe("Beta!");
 });
 
 it("shows the line in a Project with no Chapter, and edits after the click", async () => {
@@ -203,7 +193,7 @@ it("edits and shows no line in a browser with no Web Locks", async () => {
 
 it("lets another tab edit when the open of a Project fails, and asks in a browser that blocks the site data", async () => {
   const other = "018f0000-0000-7001-8000-000000268501";
-  const held = async () => (await navigator.locks.query()).held?.some(({ name }) => name === projectEditLock(other));
+  const held = () => lockIsHeld(other);
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("No storage", "SecurityError"); });
   try {
     await askToEdit(other);
@@ -219,6 +209,16 @@ it("lets another tab edit when the open of a Project fails, and asks in a browse
   await expect.poll(held).toBe(false);
 });
 
+it("lets another tab edit when a later open of the Project fails", async () => {
+  const page = await openWorkspace();
+  expect(await lockIsHeld(PROJECT)).toBe(true);
+  page.server.editElsewhere(CHAPTER);
+  page.server.refuse.add(`GET ${P}`);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => element("[data-manuscript-editor]")).toBeNull();
+  await expect.poll(() => lockIsHeld(PROJECT)).toBe(false);
+});
+
 const nativeClick = (selector: string) => { for (const each of document.querySelectorAll<HTMLElement>(selector)) each.click(); };
 /** An Enter in a field of the form, which a disabled button does not stop here. */
 const enter = (form: string) => { element<HTMLFormElement>(form)?.requestSubmit(); };
@@ -231,7 +231,7 @@ const settingsCard = (section: string, control: string) => async () => {
 };
 const nothing = async () => {};
 // Each entry of an act of the author: what the author did before the loss, and the act after it.
-const ENTRIES: Record<string, [() => Promise<unknown>, () => unknown]> = {
+const ENTRIES: Record<string, [() => Promise<unknown>, () => unknown, target?: string]> = {
   "a letter": [() => click("[data-manuscript-editor]"), () => userEvent.keyboard("x")],
   "a paste": [nothing, () => {
     const clipboardData = new DataTransfer();
@@ -241,57 +241,58 @@ const ENTRIES: Record<string, [() => Promise<unknown>, () => unknown]> = {
   "the paragraph menu": [async () => {
     await userEvent.hover(document.querySelectorAll("[data-manuscript-editor] > p")[1]!);
     await click("[data-paragraph-handle]");
-  }, () => { nativeClick("[data-paragraph-menu] [role^=menuitem]"); }],
+  }, () => { nativeClick("[data-paragraph-menu] [role^=menuitem]"); }, "[data-paragraph-menu] [role^=menuitem]"],
   "the card of a selection": [async () => {
     await userEvent.tripleClick(document.querySelectorAll("[data-manuscript-editor] > p")[1]!);
     await expect.poll(() => element("[data-selection-kind=heading]")).not.toBeNull();
-  }, () => { nativeClick("[data-selection-kind=heading], [data-selection-first-line=flush], [data-selection-card-send]"); }],
-  "接受": [nothing, () => { nativeClick("[data-proposal-accept]"); }],
-  "拒绝": [nothing, () => { nativeClick("[data-proposal-reject]"); }],
-  "撤回": [nothing, () => { nativeClick("[data-proposal-withdraw]"); }],
+  }, () => { nativeClick("[data-selection-kind=heading], [data-selection-first-line=flush], [data-selection-card-send]"); }, "[data-selection-kind=heading], [data-selection-first-line=flush], [data-selection-card-send]"],
+  "接受": [nothing, () => { nativeClick("[data-proposal-accept]"); }, "[data-proposal-accept]"],
+  "拒绝": [nothing, () => { nativeClick("[data-proposal-reject]"); }, "[data-proposal-reject]"],
+  "撤回": [nothing, () => { nativeClick("[data-proposal-withdraw]"); }, "[data-proposal-withdraw]"],
   "⌘Z": [nothing, undoKey],
   "a rename in the tree": [treeRow("[data-begin-rename-chapter]"), () => {
     element<HTMLInputElement>("[data-rename-chapter] input")!.value = "New";
     enter("form[data-rename-chapter]");
-  }],
-  "a delete in the tree": [treeRow('[data-menu-row="delete"]'), () => { nativeClick("[data-confirm-delete-chapter]"); }],
+  }, "form[data-rename-chapter]"],
+  "a delete in the tree": [treeRow('[data-menu-row="delete"]'), () => { nativeClick("[data-confirm-delete-chapter]"); }, "[data-confirm-delete-chapter]"],
   "a row of the menu at the pointer": [async () => {
     await userEvent.click(element(`li[data-chapter-id="${CHAPTER}"]`)!, { button: "right" });
     await expect.poll(openRows).not.toEqual([]);
-  }, () => { nativeClick("[data-chapter-move=down], [data-menu-row=delete], [data-chapter-placement=after]"); nativeClick("[data-confirm-delete-chapter]"); }],
+  }, () => { nativeClick("[data-chapter-move=down], [data-menu-row=delete], [data-chapter-placement=after]"); nativeClick("[data-confirm-delete-chapter]"); },
+  "[data-chapter-move=down]"],
   "a new Volume": [async () => {
     await click("[data-add-chapter]");
     await click("[data-create-volume-action]");
     await userEvent.keyboard("New");
-  }, () => { enter("form[data-create-volume]"); }],
+  }, () => { enter("form[data-create-volume]"); }, "form[data-create-volume]"],
   "a rename of the Project": [treeRow("[data-begin-rename-project]", "[data-project-menu]"), () => {
     element<HTMLInputElement>("[data-rename] input")!.value = "New";
     enter("form[data-rename]");
-  }],
+  }, "form[data-rename]"],
   "a message": [async () => {
     await click("[name=assistant-message]");
     await userEvent.keyboard("Write");
   }, () => {
     element("[name=assistant-message]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  }],
+  }, "[name=assistant-message]"],
   "the Project Instruction": [async () => {
     await settingsCard("instruction", "[data-project-instruction]")();
     await userEvent.keyboard("New");
-  }, () => { enter("form:has([data-project-instruction])"); }],
+  }, () => { enter("form:has([data-project-instruction])"); }, "form:has([data-project-instruction])"],
   "the first line of the Project": [settingsCard("body", "[data-first-line-choice=flush]:not([aria-pressed=true]), [data-first-line-choice=indented]"),
-    () => { nativeClick("[data-first-line-choice=flush]"); }],
+    () => { nativeClick("[data-first-line-choice=flush]"); }, "[data-first-line-choice=flush]"],
   "a change of a Memory Entry": [async () => {
     await settingsCard("memory", "[data-memory-edit]")();
     await userEvent.keyboard("New");
-  }, () => { enter("[data-memory-edit-form]"); }],
+  }, () => { enter("[data-memory-edit-form]"); }, "[data-memory-edit-form]"],
   "a delete of a Memory Entry": [settingsCard("memory", "[data-memory-item]"), async () => {
     nativeClick("[data-memory-delete]");
     await userEvent.keyboard("{Escape}");
-  }],
-  "a click on another Chapter": [nothing, () => { nativeClick(`button[data-chapter-id="${CHAPTER_B}"]`); }],
+  }, "[data-memory-delete]"],
+  "a click on another Chapter": [nothing, () => { nativeClick(`button[data-chapter-id="${CHAPTER_B}"]`); }, `button[data-chapter-id="${CHAPTER_B}"]`],
 };
 it.each(Object.keys(ENTRIES))("sends no command after another tab took the edit: %s", async (entry) => {
-  const [before, act] = ENTRIES[entry]!;
+  const [before, act, target = "[data-manuscript-editor] p"] = ENTRIES[entry]!;
   const page = await open(entry === "撤回" ? { ...ONE, ...RECOVERY } : ONE, (server) => {
     settings(server);
     Object.assign(server, { assistance: true, undoEdits: true, deleteChapter: true });
@@ -299,6 +300,7 @@ it.each(Object.keys(ENTRIES))("sends no command after another tab took the edit:
   await page.typeAtEnd("!");
   await expect.poll(page.saveState).toBe("saved");
   await before();
+  await expect.poll(() => element(target)).not.toBeNull();
   const sent = commands(page);
   // The page of before the loss stays while the read of the Project waits.
   page.server.hold(`GET ${P}`);
@@ -311,6 +313,10 @@ it.each(Object.keys(ENTRIES))("sends no command after another tab took the edit:
   await expect.poll(() => [page.shown().title, page.shown().editable])
     .toEqual([entry === "a click on another Chapter" ? "Chapter B" : "Chapter A", false]);
   await undoKey();
+  const reads = () => page.server.answered.filter((name) => name === `GET ${P}/manuscript/tree`).length;
+  const earlier = reads();
+  // The open of after the loss can still run at the first return to the front.
+  await expect.poll(() => { comesBack(); return reads(); }).toBeGreaterThan(earlier);
   expect(commands(page)).toEqual(sent);
 });
 
@@ -409,14 +415,61 @@ it("gives a message that waited for the save back to the message field", async (
   expect(page.server.requests).not.toContain(RUN_START);
 });
 
-it("stays on the Chapter on the page after a click on 在这里编辑", async () => {
+it.each(["before the click", "in a read at the click", "during the open"])("goes to the Chapter that the author chose: %s", async (time) => {
   await otherTabEdits();
   const page = await openWorkspace((server) => { server.sessionBases = true; }, { editable: false });
+  const choose = () => userEvent.click(page.button(CHAPTER_B));
+  if (time !== "during the open") {
+    if (time !== "before the click") page.server.hold(READ_B);
+    await choose();
+    await expect.poll(() => page.server.isHeld(READ_B) || page.shown().title === "Chapter B").toBe(true);
+  }
+  page.server.hold(`GET ${P}`);
+  await click("[data-edit-here]");
+  await expect.poll(() => page.server.isHeld(`GET ${P}`)).toBe(true);
+  // The line stays until the page takes input.
+  expect([line(), page.shown().editable, element<HTMLButtonElement>("[data-edit-here]")?.disabled]).toEqual([LINE, false, true]);
+  if (time === "during the open") await choose();
+  page.server.release(`GET ${P}`);
+  if (time === "in a read at the click") page.server.release(READ_B);
+  await expect.poll(page.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
+  expect([line(), commands(page)]).toEqual([undefined, [SESSION_CREATE, SWITCH]]);
+});
+
+it.each([false, true])("gives the unsaved text to the tab that takes the edit, which saves it one time and then goes to its own Chapter; the save gets no answer: %s", async (lost) => {
+  const page = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
+  page.stopIdle();
+  await page.typeAtEnd(" and more");
+  const before = commands(page).length;
+  await otherTabEdits();
+  await expect.poll(() => [line(), page.shown().editable]).toEqual([LINE, false]);
   await userEvent.click(page.button(CHAPTER_B));
   await expect.poll(() => page.shown().title).toBe("Chapter B");
+  // The text is in the Journal, and the first tab sends nothing.
+  page.runIdle();
+  expect(commands(page).length).toBe(before);
+  if (lost) page.server.refuse.add(AUTHOR_EDITS);
+  page.stopIdle(false);
   await click("[data-edit-here]");
-  await expect.poll(page.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
-  expect(commands(page)).toEqual([SESSION_CREATE, SWITCH]);
+  await expect.poll(page.shown).toEqual(lost
+    ? { title: "Chapter A", body: "Base and more", editable: true, alert: "无法切换章节：请先完成当前输入。" }
+    : { title: "Chapter B", body: "Beta", editable: true, alert: undefined });
+  const sent = commands(page).slice(before);
+  expect([lost ? sent.filter((name) => name !== AUTHOR_EDITS) : sent, page.server.texts[CHAPTER]!.body])
+    .toEqual(lost ? [[], "Base"] : [[AUTHOR_EDITS, SWITCH], "Base and more"]);
+});
+
+it("opens the Chapter of its address in a read-only tab", async () => {
+  await otherTabEdits();
+  const address = location.href;
+  history.replaceState(null, "", `?chapter=${CHAPTER_B}`);
+  try {
+    const page = await openWorkspace(undefined, { editable: false });
+    await expect.poll(page.shown).toEqual({ title: "Chapter B", body: "Beta", editable: false, alert: undefined });
+    expect(commands(page)).toEqual([]);
+  } finally {
+    history.replaceState(null, "", address);
+  }
 });
 
 it("takes no ⌘Z in a read-only Project with no Chapter, and reads it again at the return to the front", async () => {
@@ -449,7 +502,7 @@ it("takes no ⌘Z in a read-only Project with no Chapter, and reads it again at 
   page.server.moveTo(CHAPTER_C);
   // The open of after the loss can still run at the first return to the front.
   await expect.poll(() => {
-    document.dispatchEvent(new Event("visibilitychange"));
+    comesBack();
     return element(".no-chapter-line");
   }).toBeNull();
   await expect.poll(page.shown).toEqual({ title: "Chapter C", body: "Gamma", editable: false, alert: undefined });

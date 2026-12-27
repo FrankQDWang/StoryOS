@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext } from "react";
 
 import { editHere } from "./project-edit-lock.ts";
 
@@ -7,12 +7,8 @@ export const ReadOnlyTab = createContext(false);
 
 export const useReadOnlyTab = (): boolean => useContext(ReadOnlyTab);
 
-/** The line above the title of a read-only tab, with the button that takes the edit. */
+/** The line above the title of a read-only tab, with the button that takes the edit. It stays until the tab takes input. */
 export function ReadOnlyLine({ projectId }: { projectId: string }) {
-  const [asks, setAsks] = useState(false);
   return <p className="read-only-line" data-read-only-line="">这个项目正在另一个标签页中编辑。
-    <button type="button" data-edit-here="" disabled={asks} onClick={() => {
-      setAsks(true);
-      void editHere(projectId).then((edits) => { if (!edits) setAsks(false); });
-    }}>在这里编辑</button></p>;
+    <button type="button" data-edit-here="" disabled={!useReadOnlyTab()} onClick={() => { editHere(projectId); }}>在这里编辑</button></p>;
 }

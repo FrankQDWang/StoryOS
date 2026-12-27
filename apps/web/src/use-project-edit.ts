@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } fro
 
 import type { ControlledProjectState } from "./editor-types.ts";
 import type { HeldPresses } from "./held-presses.ts";
-import { editsProject, leaveEdit, onProjectEdit } from "./project-edit-lock.ts";
+import { editsProject, onProjectEdit, waitToEdit } from "./project-edit-lock.ts";
 
 /** What the view of the open Project does when the lock changes. A view with no Chapter gives nothing. */
 export interface ProjectEditView {
@@ -19,7 +19,8 @@ export const inOtherTab = (state: ControlledProjectState): boolean => state.kind
 /**
  * Lets the page follow the lock of its Project (ADR 0166), with a Chapter and with none. `edits` is false from the moment
  * of the loss, so each control of an act is disabled then. After the loss, and after this tab gets the lock, the view ends
- * its work and the Project opens again. A read-only page reads the Project again at each return to the front.
+ * its work and the Project opens again. While the author is at a read-only page, it waits for the lock, and it reads the
+ * Project again at each return to the front. So no tab that the author does not see gets the edit.
  */
 export function useProjectEdit({ current, presses, open, show }: {
   current: ControlledProjectState;
@@ -42,21 +43,36 @@ export function useProjectEdit({ current, presses, open, show }: {
       let next = await open(id);
       // The lock can change again during the open.
       while ("project" in next && inOtherTab(next) === editsProject(id)) next = await open(id);
-      if (!("project" in next)) leaveEdit(id);
       show(next);
     }
     opens.current = false;
   });
   useEffect(() => { if (projectId !== undefined && edits === readOnly) void follow(projectId); }, [projectId, edits, readOnly]);
   const readAgain = useEffectEvent((id: string) => {
+    if (opens.current) return;
     if (view.readAgain !== undefined) view.readAgain();
     else void open(id).then((next) => { if ("project" in next && !opens.current) show(next); });
   });
   useEffect(() => {
-    if (projectId === undefined || !readOnly) return undefined;
-    const front = () => { if (document.visibilityState === "visible") readAgain(projectId); };
-    document.addEventListener("visibilitychange", front);
-    return () => { document.removeEventListener("visibilitychange", front); };
-  }, [projectId, readOnly]);
+    if (projectId === undefined || edits) return undefined;
+    let endWait = document.hasFocus() ? waitToEdit(projectId) : undefined;
+    // The two events of one return to the front read one time.
+    const front = () => {
+      if (endWait !== undefined) return;
+      endWait = waitToEdit(projectId);
+      readAgain(projectId);
+    };
+    const leave = () => { endWait?.(); endWait = undefined; };
+    const turn = () => { if (document.visibilityState === "visible") front(); else leave(); };
+    document.addEventListener("visibilitychange", turn);
+    window.addEventListener("focus", front);
+    window.addEventListener("blur", leave);
+    return () => {
+      leave();
+      document.removeEventListener("visibilitychange", turn);
+      window.removeEventListener("focus", front);
+      window.removeEventListener("blur", leave);
+    };
+  }, [projectId, edits]);
   return { edits, view };
 }

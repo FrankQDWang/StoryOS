@@ -1,12 +1,12 @@
 // ADR 0166: one tab of a browser edits a Project. That tab holds the Web Lock of the Project until its page ends, and each
-// other tab waits for the lock and shows the Project read-only. `editsProject` is the one state of this: each entry of an
-// act asks it, and the views draw it.
+// other tab shows the Project read-only and waits for the lock only while the author is at it. `editsProject` is the one
+// state of this: each entry of an act asks it, and the views draw it.
 
 /** The name of the Web Lock of a Project. */
 export const projectEditLock = (projectId: string): string => `storyos-project-editor:${projectId}`;
 
-/** What this page knows of the lock of one Project. `end` ends its request: the wait, or the hold. */
-interface Asked { edits: boolean; readonly end: AbortController }
+/** What this page knows of the lock of one Project. `free` gives a lock back. */
+interface Asked { edits: boolean; free?: () => void }
 
 const asked = new Map<string, Asked>();
 const listeners = new Set<() => void>();
@@ -43,59 +43,59 @@ function set(projectId: string, state: Asked): void {
   for (const listener of [...listeners]) listener();
 }
 
-/** Asks for the lock with `options`. The promise gives the answer of a request that does not wait. */
+/** Asks for the lock with `options`. The promise gives the answer: true when this tab has the lock. */
 function request(projectId: string, options: LockOptions): Promise<boolean> {
-  const state = { edits: true, end: new AbortController() };
+  let state: Asked | undefined;
   return new Promise((answer) => {
     navigator.locks.request(projectEditLock(projectId), options, (lock) => {
       answer(lock !== null);
-      if (lock === null) return undefined;
-      asked.get(projectId)?.end.abort();
-      set(projectId, state);
       // The browser ends the lock with the page.
-      return new Promise<void>((free) => { state.end.signal.addEventListener("abort", () => { free(); }); });
+      return lock === null ? undefined : new Promise<void>((free) => { set(projectId, state = { edits: true, free }); });
     }).catch(() => {
       answer(false);
       // Another tab took the lock.
-      if (asked.get(projectId) === state) waitToEdit(projectId);
+      if (state !== undefined && asked.get(projectId) === state) set(projectId, { edits: false });
     });
   });
 }
 
-/** This tab is read-only from now, until the lock is free. */
-function waitToEdit(projectId: string): void {
-  const end = new AbortController();
-  set(projectId, { edits: false, end });
-  void request(projectId, { signal: end.signal });
-}
-
 /**
- * Asks for the lock at the first open of a Project, and waits for it after the answer. The reload of the page that edits
- * takes the lock back, because a waiting tab can get it between the two documents. A browser with no Web Locks gives each
- * tab the edit. Gives false when an earlier open of this page asked.
+ * Asks for the lock at the first open of a Project. The reload of the page that edits takes the lock back, because the
+ * browser can answer the new document before the lock of the earlier one ended. A browser with no Web Locks gives each tab
+ * the edit. Gives false when an earlier open of this page asked.
  */
 export async function askToEdit(projectId: string): Promise<boolean> {
   if (asked.has(projectId)) return false;
   if (globalThis.navigator?.locks === undefined) {
-    asked.set(projectId, { edits: true, end: new AbortController() });
+    asked.set(projectId, { edits: true });
     return true;
   }
   const back = reloads() && mark() === projectId;
   if (!await request(projectId, back ? { steal: true } : { ifAvailable: true }) && !asked.has(projectId)) {
-    waitToEdit(projectId);
+    set(projectId, { edits: false });
   }
   return true;
 }
 
+/**
+ * Waits for the lock while the author is at this read-only tab. The returned function ends the wait. The lock of a closed
+ * tab can end after this tab came to the front, so a request that does not wait gets a refusal then.
+ */
+export function waitToEdit(projectId: string): () => void {
+  const end = new AbortController();
+  void request(projectId, { signal: end.signal });
+  return () => { end.abort(); };
+}
+
 /** Takes the lock from the tab that has it: the author chose to edit here. */
-export const editHere = (projectId: string): Promise<boolean> => request(projectId, { steal: true });
+export const editHere = (projectId: string): void => { void request(projectId, { steal: true }); };
 
 /** This page does not show the Project, so another tab can edit it. */
 export function leaveEdit(projectId: string): void {
   const state = asked.get(projectId);
   asked.delete(projectId);
   if (mark() === projectId) setMark(undefined);
-  state?.end.abort();
+  state?.free?.();
 }
 
 /** Tells if this tab edits the Project. */
