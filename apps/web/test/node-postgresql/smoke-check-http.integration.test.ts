@@ -177,7 +177,7 @@ async function buildReadFixture() {
     fetchImpl: story.fetchImpl });
   const { conversation_id: conversationId } = await client.getAgentRun({ baseUrl: story.baseUrl,
     projectId: story.projectId, runId: proposal.source.run_id, fetchImpl: story.fetchImpl });
-  return { story, proposal, edit, session, snapshotId: tree.snapshot.snapshot_id, conversationId, subrunId,
+  return { story, proposal, session, snapshotId: tree.snapshot.snapshot_id, conversationId, subrunId,
     archiveId: archive.response.effect.export_id, readableId: readable.response.effect.export_id,
     researchArtifactId: await researchArtifact(proposal.source.run_id) };
 }

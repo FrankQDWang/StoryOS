@@ -426,9 +426,9 @@ export function arrivalServer() {
           archived: false },
           ...server.otherProjects] });
     }
-    const sessionRead = [SESSION, ...bases.keys()].find((id) => name === `GET ${P}/editor-sessions/${id}`);
+    const sessionRead = [...bases.keys()].find((id) => name === `GET ${P}/editor-sessions/${id}`);
     if (server.deleted) {
-      if (![`GET ${P}`, ACTIVITY, AUTHOR_EDITS].includes(name) && sessionRead === undefined) {
+      if (![`GET ${P}`, `GET ${P}/chapters/${current}`, ACTIVITY, AUTHOR_EDITS, SESSION_READ].includes(name) && sessionRead === undefined) {
         server.unexpected.push(name);
         throw new Error(`unexpected request: ${name}`);
       }
@@ -527,7 +527,7 @@ export function arrivalServer() {
         position: snapshot.position });
       return jsonResponse(await stateOf(id));
     }
-    if (sessionRead !== undefined && server.sessionAnswer !== undefined) return server.sessionAnswer();
+    if ((sessionRead !== undefined || name === SESSION_READ) && server.sessionAnswer !== undefined) return server.sessionAnswer();
     if (sessionRead !== undefined && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (sessionRead !== undefined && server.closedSessions.has(sessionRead)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
