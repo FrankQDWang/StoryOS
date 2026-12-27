@@ -105,12 +105,17 @@ const removedChapterPrefix = (partitionId: string) => `${recoveryPrefix}${partit
 export const removedChapterKey = (text: RemovedChapterText) => removedChapterPrefix(text.journal_partition_id)
   + text.chapter_id + `:${text.closed_through_sequence}` + (text.proposal_target ? `:${text.proposal_target.proposal_id}:${text.proposal_target.operation_id}` : "");
 
+/** A row of the recovery list that has a text and no group of the Journal. */
+export type RecoveryRow = EarlierJournalText | OpenProposalText | RemovedChapterText;
+export const recoveryRowKey = (row: RecoveryRow): string => row.disposition === "retained_from_removed_chapter"
+  ? removedChapterKey(row) : row.disposition === "retained_from_open_proposal" ? openProposalKey(row) : earlierJournalKey(row);
+
 /**
  * For each Chapter of `chapterIds` whose open Author Edit work the partition closed because the Server removed it, the
  * last closed sequence. The rows of other removed Chapters stay in the store for the recovery list, and this read does
  * not count them.
  */
-export async function readRemovedChapters(transaction: IDBTransaction, workspace: EditorWorkspace,
+export async function readRemovedChapters(transaction: IDBTransaction, workspace: Pick<EditorWorkspace, "partition">,
   chapterIds: string[]): Promise<Record<string, number>> {
   const prefix = removedChapterPrefix(workspace.partition.journal_partition_id);
   const chapters = [...new Set(chapterIds)].sort();
@@ -136,7 +141,7 @@ export function closedByRemoval(snapshot: Pick<JournalSnapshot, "removedChapters
   return Object.hasOwn(snapshot.removedChapters ?? {}, chapterId) && snapshot.removedChapters![chapterId]! >= sequence;
 }
 
-export async function readRecoveryDispositions(transaction: IDBTransaction, workspace: EditorWorkspace): Promise<LocalRecoveryMaterial[]> {
+export async function readRecoveryDispositions(transaction: IDBTransaction, workspace: Pick<EditorWorkspace, "partition">): Promise<LocalRecoveryMaterial[]> {
   const prefix = recoveryPrefix + workspace.partition.journal_partition_id + ":";
   // The keys of the rows of removed Chapters come after the keys of groups and of a version 5 Journal.
   const rows = await recoveryRequest(transaction.objectStore("metadata").getAll(

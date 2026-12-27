@@ -51,7 +51,7 @@ export const JOURNAL_OBJECT_STORES = Object.freeze([
   "outcome_query_attempts",
   "outcome_query_observations",
 ]);
-const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
+export const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
 export const AUTHOR_EDIT_BATCH_POLICY_REVISION =
   "storyos.author-edit-batch.release-1.preview.v1";
 export const AUTHOR_EDIT_BATCH_IDLE_MS = 250;
@@ -347,7 +347,7 @@ function blocksFromCheckpoint(
   }];
 }
 
-function checkpointBlocksForChain(chain: JournalPayloadChain): ManuscriptBlock[] {
+export function checkpointBlocksForChain(chain: JournalPayloadChain): ManuscriptBlock[] {
   const firstPrimitive = chain.ordered_patch_refs[0]?.normalized_primitives?.[0];
   const checkpointBlockId = firstPrimitive?.kind === "replace_block_selection"
     || firstPrimitive?.kind === "split_block"
