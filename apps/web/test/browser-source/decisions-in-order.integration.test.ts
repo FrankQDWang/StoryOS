@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
-import { CHAPTER_B, CHAPTER_C, openProposals, P, PROPOSAL, UNDO } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, openProposals, P, PROPOSAL, UNDO } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { cards, click, type Control, element, FIRST_PART, keyOf, ONE, open, OTHER_PART, page, PROPOSAL_READ, READY, reroute, ROUTES,
   sends, sentences, type Server, SESSION, suggestOther, takesInput, THIRD_PART, TWO, useDecisionPage, type Workspace } from "./decision-page.ts";
@@ -108,11 +108,14 @@ it("does three decisions in the order of the presses, before the first answer", 
 
 it("decides on two Proposals, and the save of a letter in the second one comes before both", async () => {
   const workspace = await open(ONE, withOther);
+  workspace.server.hold(AUTHOR_EDITS);
   await userEvent.click(element(`.block-proposal[data-proposal-id="${P2}"] .block-proposal-text`)!);
   await userEvent.keyboard("Q");
   workspace.server.holdAnswer(ROUTES.accept);
   await press("accept", PARTS[0]!);
   await press("reject", PARTS[2]!);
+  await held(workspace, AUTHOR_EDITS);
+  workspace.server.release(AUTHOR_EDITS);
   await held(workspace, ROUTES.accept);
   expect([cards(), sends(workspace, REJECTIONS_2)]).toEqual([[], 0]);
   workspace.server.release(ROUTES.accept);
@@ -132,6 +135,32 @@ it.each(["accept", "reject"] as const)("gives the first card back when the Serve
   await expect.poll(() => shows(workspace)).toEqual({ body: text("reject", second), cards: [PARTS[0]], sentences: [REFUSED], ...READY });
   await press("accept", PARTS[0]!);
   await expect.poll(() => shows(workspace)).toEqual({ body: text("accept", second), cards: [], sentences: [], ...READY });
+});
+
+it("keeps the sentence of a decision on an earlier text over the open of the Project and the next decision", async () => {
+  const workspace = await open(TWO);
+  workspace.server.hold(ROUTES.reject);
+  await press("reject", PARTS[0]!);
+  await held(workspace, ROUTES.reject);
+  // Another tab changes the last paragraph.
+  workspace.server.editElsewhere(CHAPTER);
+  await press("accept", PARTS[1]!);
+  workspace.server.release(ROUTES.reject);
+  await expect.poll(() => shows(workspace), { timeout: 5_000 }).toMatchObject({ cards: [PARTS[0]], sentences: ["正文已变化，拒绝结果请检查。"], ...READY });
+  expect(workspace.server.texts[CHAPTER]!.body).toContain("Second new.");
+});
+
+it("gives the card of a refused decision back before the reads of the new editor part", async () => {
+  const workspace = await open(TWO);
+  refuses(workspace);
+  const list = openProposals(CHAPTER);
+  workspace.server.hold(list);
+  await press("accept", PARTS[0]!);
+  await press("reject", PARTS[1]!);
+  await held(workspace, list);
+  await expect.poll(() => [sends(workspace, ROUTES.reject), seen()]).toEqual([1, { body: "First new.\nSecond\nThird", cards: [PARTS[1]] }]);
+  workspace.server.release(list);
+  await expect.poll(() => shows(workspace)).toEqual({ body: "First new.\nSecond\nThird", cards: [PARTS[1]], sentences: [REFUSED], ...READY });
 });
 
 it("ends each decision that waits when the Server gives no answer, and the command of the tree behind them goes", async () => {
