@@ -6,37 +6,6 @@ use crate::release1::{DigestValue, HttpMethod, ProjectScope, QueryOperation};
 use crate::release1_author_edit::DomainReceipt;
 use crate::release1_author_edit::{ApplyAuthorEditEffect, ApplyAuthorEditResponse};
 
-pub const GET_APPLY_AUTHOR_EDIT_OUTCOME_REQUEST_SCHEMA_ID: &str =
-    "storyos.query.apply-author-edit-outcome.request.v1";
-pub const GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE_SCHEMA_ID: &str =
-    "storyos.query.apply-author-edit-outcome.response.v2";
-
-pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME: QueryOperation = QueryOperation {
-    operation_id: "getApplyAuthorEditOutcome",
-    method: HttpMethod::Get,
-    path: "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}",
-    request_schema: GET_APPLY_AUTHOR_EDIT_OUTCOME_REQUEST_SCHEMA_ID,
-    response_schema: GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE_SCHEMA_ID,
-    responses: &[
-        (200, "Current Apply Author Edit outcome"),
-        (400, "Invalid request"),
-        (401, "Authentication required"),
-        (403, "Request origin refused"),
-        (404, "Outcome unavailable"),
-        (405, "Method not allowed"),
-        (409, "Protocol or cursor conflict"),
-        (413, "Request too large"),
-        (415, "Unsupported content type"),
-        (422, "Request refused"),
-        (503, "Service unavailable"),
-    ],
-    fixture: "storyos.golden.getApplyAuthorEditOutcome.positive.v1",
-};
-
-pub const GET_APPLY_AUTHOR_EDIT_OUTCOME_PATH: &str = GET_APPLY_AUTHOR_EDIT_OUTCOME.path;
-pub const GET_APPLY_AUTHOR_EDIT_OUTCOME_METHOD: &str =
-    GET_APPLY_AUTHOR_EDIT_OUTCOME.method.as_str();
-
 pub const CLOSE_AUTHOR_EDIT_KEY_RESPONSE_SCHEMA_ID: &str =
     "storyos.command.close-author-edit-key.response.v2";
 
@@ -80,13 +49,6 @@ pub struct CloseAuthorEditKeyResponse {
     pub correlation_id: String,
     pub project_scope: ProjectScope,
     pub outcome: ApplyAuthorEditOutcome,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct GetApplyAuthorEditOutcomeRequest {
-    pub project_id: String,
-    pub idempotency_key: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -148,13 +110,4 @@ pub enum ApplyAuthorEditOutcome {
     Rejected {
         reason: ApplyAuthorEditRejectionReason,
     },
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct GetApplyAuthorEditOutcomeResponse {
-    pub schema_id: String,
-    pub correlation_id: String,
-    pub project_scope: ProjectScope,
-    pub outcome: ApplyAuthorEditOutcome,
 }

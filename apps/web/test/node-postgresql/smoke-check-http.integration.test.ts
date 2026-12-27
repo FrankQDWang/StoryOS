@@ -611,10 +611,6 @@ const READS: Record<string, ReadRow> = {
     call: ({ story }, fetchImpl) => client.listChapterOpenProposals({ ...scope(story), fetchImpl,
       chapterId: story.chapterIds[0] ?? "" }),
   },
-  getApplyAuthorEditOutcome: {
-    call: ({ story, edit }, fetchImpl) => client.getApplyAuthorEditOutcome({ ...scope(story), fetchImpl,
-      idempotencyKey: edit.key }),
-  },
   closeAuthorEditKey: {
     call: ({ story }, fetchImpl) => client.closeAuthorEditKey({ ...scope(story), fetchImpl, idempotencyKey: story.key(),
       request: { canonical_command_digest: { algorithm: "sha256", profile: "storyos.command.applyAuthorEdit.jcs.v1",

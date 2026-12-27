@@ -744,20 +744,25 @@ async fn a_replay_refuses_a_changed_binding_and_fails_on_a_damaged_receipt_shape
     );
 }
 
-/// The outcome of one Author Edit, as the Server gives it to a page that lost the answer.
-async fn outcome(
+/// The close of the key of one Author Edit, whose answer the page did not get.
+async fn close(
     store: &PostgresProjectReader,
     command: &ApplyAuthorEditCommand,
-) -> Result<Option<ApplyAuthorEditOutcome>, ProjectCommandError> {
-    let key = &command.command_binding.idempotency_key;
+) -> Result<ApplyAuthorEditOutcome, ProjectCommandError> {
+    let key = &command.command_binding;
     store
-        .author_edit_outcome(&command.project_scope, &command.client_binding, key)
+        .close_author_edit_key(
+            &command.project_scope,
+            &command.client_binding,
+            &key.idempotency_key,
+            key.canonical_command_digest.clone(),
+        )
         .await
 }
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_query_gives_the_receipt_of_each_author_edit() {
+async fn the_close_gives_the_receipt_of_each_author_edit() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let bases: [u16; EDITS.len()] = [
@@ -768,27 +773,25 @@ async fn the_outcome_query_gives_the_receipt_of_each_author_edit() {
         let first = store.apply_author_edit(&command).await.unwrap();
         let key = &command.command_binding;
         assert_eq!(
-            outcome(&store, &command).await.unwrap(),
-            Some(ApplyAuthorEditOutcome::Committed(Box::new(
-                CommittedApplyAuthorEdit {
-                    correlation_id: command.correlation_id.clone(),
-                    canonical_command_digest: key.canonical_command_digest.clone(),
-                    idempotency_key: key.idempotency_key.clone(),
-                    expected_authoritative_revision_id: command
-                        .expected_authoritative_revision_id
-                        .clone(),
-                    settlement: replayed_form(&first),
-                }
-            ))),
+            close(&store, &command).await.unwrap(),
+            ApplyAuthorEditOutcome::Committed(Box::new(CommittedApplyAuthorEdit {
+                correlation_id: command.correlation_id.clone(),
+                canonical_command_digest: key.canonical_command_digest.clone(),
+                idempotency_key: key.idempotency_key.clone(),
+                expected_authoritative_revision_id: command
+                    .expected_authoritative_revision_id
+                    .clone(),
+                settlement: replayed_form(&first),
+            })),
             "{edit:?}"
         );
     }
 }
 
-/// The outcome Query does not read the stored request, so only the repeat finds a change of it.
+/// The close does not read the stored request, so only the repeat finds a change of it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_repeat_finds_a_changed_stored_request_and_the_outcome_query_a_corrupt_commit() {
+async fn a_repeat_finds_a_changed_stored_request_and_the_close_a_corrupt_commit() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
@@ -814,7 +817,7 @@ async fn a_repeat_finds_a_changed_stored_request_and_the_outcome_query_a_corrupt
         )
         .await;
         observed.push([
-            outcome(&store, &command).await.err(),
+            close(&store, &command).await.err(),
             store.apply_author_edit(&exact_retry(&command)).await.err(),
         ]);
     }

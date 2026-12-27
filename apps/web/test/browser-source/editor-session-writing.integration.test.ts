@@ -44,7 +44,7 @@ async function openWriting(options: { history?: ChapterHistory } = {}) {
     if (path.includes("/editor-sessions/")) {
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
     }
-    // Each read of an outcome has no network.
+    // A close has no network.
     if (path.includes("/manuscript/author-edit-outcomes/")) throw new TypeError("Failed to fetch");
     if (!path.endsWith("/manuscript/author-edits")) throw new Error(`No request handler: ${path}`);
     const request = JSON.parse(String(init?.body)) as Record<string, unknown>;

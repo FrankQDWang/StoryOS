@@ -653,15 +653,11 @@ export type OpenProposalListCompleteness = "complete" | "truncated";
 
 export type ListChapterOpenProposalsResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, chapter_id: string, completeness: OpenProposalListCompleteness, proposals: Array<OpenProposalEntry>, };
 
-export type GetApplyAuthorEditOutcomeRequest = { project_id: string, idempotency_key: string, };
-
 export type ApplyAuthorEditRejectionReason = "key_closed";
 
 export type CommittedApplyAuthorEdit = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, effect: ApplyAuthorEditEffect, completed_intent_record_id: string, local_intent_sequence: string, };
 
 export type ApplyAuthorEditOutcome = { "outcome_kind": "committed", response: CommittedApplyAuthorEdit, } | { "outcome_kind": "rejected", reason: ApplyAuthorEditRejectionReason, };
-
-export type GetApplyAuthorEditOutcomeResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, outcome: ApplyAuthorEditOutcome, };
 
 export type CloseAuthorEditKeyRequest = { canonical_command_digest: DigestValue, };
 
@@ -740,7 +736,6 @@ export declare const RELEASE_1_OPERATIONS: {
   readonly getStatistics: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/statistics"; readonly requestSchema: "storyos.query.statistics.request.v1" };
   readonly getProposal: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}"; readonly requestSchema: "storyos.query.proposal.request.v1" };
   readonly listChapterOpenProposals: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}/open-proposals"; readonly requestSchema: "storyos.query.chapter-open-proposals.request.v1" };
-  readonly getApplyAuthorEditOutcome: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}"; readonly requestSchema: "storyos.query.apply-author-edit-outcome.request.v1" };
   readonly closeAuthorEditKey: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close"; readonly requestSchema: "storyos.command.close-author-edit-key.request.v1" };
   readonly getSnapshot: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/snapshots/{snapshot_id}"; readonly requestSchema: "storyos.query.snapshot.request.v1" };
   readonly activityStream: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/activity"; readonly requestSchema: "storyos.stream.activity-stream.request.v1" };
@@ -828,7 +823,6 @@ export declare function getChapter(options: StoryOSQueryOptions & { projectId: s
 export declare function getStatistics(options: StoryOSQueryOptions & { projectId: string; requiredWatermark?: string | null }): Promise<GetStatisticsResponse>;
 export declare function getProposal(options: StoryOSQueryOptions & { projectId: string; proposalId: string }): Promise<GetProposalResponse>;
 export declare function listChapterOpenProposals(options: StoryOSQueryOptions & { projectId: string; chapterId: string }): Promise<ListChapterOpenProposalsResponse>;
-export declare function getApplyAuthorEditOutcome(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string }): Promise<GetApplyAuthorEditOutcomeResponse>;
 export declare function closeAuthorEditKey(options: StoryOSQueryOptions & { projectId: string; idempotencyKey: string; request: CloseAuthorEditKeyRequest }): Promise<CloseAuthorEditKeyResponse>;
 export declare function getSnapshot(options: StoryOSQueryOptions & { projectId: string; snapshotId: string }): Promise<GetSnapshotResponse>;
 export declare function activityStream(options: StoryOSQueryOptions & { projectId: string; snapshotId: string; protocolRelease: string; lastEventId?: string }): Promise<string>;

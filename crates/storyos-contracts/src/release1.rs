@@ -186,7 +186,7 @@ pub const CREATE_EDITOR_SESSION_PATH: &str = CREATE_EDITOR_SESSION.path;
 pub const CREATE_EDITOR_SESSION_METHOD: &str = CREATE_EDITOR_SESSION.method.as_str();
 pub const GET_EDITOR_SESSION_PATH: &str = GET_EDITOR_SESSION.path;
 pub const GET_EDITOR_SESSION_METHOD: &str = GET_EDITOR_SESSION.method.as_str();
-pub(super) const REQUIRED_CAPABILITIES: [&str; 14] = [
+pub(super) const REQUIRED_CAPABILITIES: [&str; 13] = [
     "project_lifecycle",
     "volume_chapter_lifecycle",
     "chapter_navigation",
@@ -200,7 +200,6 @@ pub(super) const REQUIRED_CAPABILITIES: [&str; 14] = [
     "snapshot_resync",
     "proposal_draft_lifecycle",
     "project_activity",
-    "acknowledgement_loss_outcome_query",
 ];
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

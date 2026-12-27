@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
 
-import { getApplyAuthorEditOutcome, getChapter, getEditorSession, getManuscriptTree, getProject, getProposal,
+import { getChapter, getEditorSession, getManuscriptTree, getProject, getProposal,
   listChapterOpenProposals } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { USER_A, UUID_V7, addVolume, assertForeignRefused, authorEditInput, authorUndoInput, createStory, drainLeftoverWork, openProposal,
   problemOf, serverForFile } from "../support/http-harness.ts";
@@ -284,13 +284,10 @@ test("a save that names an action takes it back, and each answer tells the page 
   const own = applied(undone.response);
   assert.equal(undone.response.editor_session_state?.author_undo_frontier_sequence, deletion);
   assert.notEqual(own, deletion);
-  // An exact retry and the outcome Query give the same action and no Editor Session, and the page then reads it.
+  // An exact retry gives the same action and no Editor Session, and the page then reads it.
   const retried = await undone.command.send();
   assert.deepEqual([applied(retried.response), retried.response.editor_session_state ?? null, await sessionFrontier()],
     [own, null, deletion]);
-  const { outcome } = await getApplyAuthorEditOutcome({ ...call, idempotencyKey: undone.command.key });
-  if (outcome.outcome_kind !== "committed") throw new Error("the outcome Query must give the settlement");
-  assert.equal(outcome.response.receipt.author_action_sequence, own);
 
   const restored = await story.send("undoLatestAuthorAction", authorUndoInput(story, { expectedFrontier: deletion ?? "",
     expectedRevisionId: (await revision()).revision_id, editorSessionId }));

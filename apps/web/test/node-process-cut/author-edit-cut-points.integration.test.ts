@@ -1,11 +1,11 @@
-// Verification: {"phase":"author-edit-process-cut","after":["apps/web/test/node-process-cut/apply-author-edit-process-cut.integration.test.ts"]}
+// Verification: {"phase":"author-edit-process-cut","after":[]}
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { test } from "vitest";
 
-import { applyAuthorEdit, getApplyAuthorEditOutcome } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { TestServer, problemOf, startServer, waitFor } from "../support/http-harness.ts";
+import { applyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { TestServer, startServer, waitFor } from "../support/http-harness.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 import { NOTHING_STORED, storedCommand, writer } from "../support/stored-command.ts";
 
@@ -41,6 +41,10 @@ async function hold(projectId: string, when: string): Promise<() => Promise<void
   return releaseOnce;
 }
 
+/** The number of saves of the Project that have an effect. */
+const receipts = (projectId: string) => queryStoryOSPostgres(`SELECT count(*) FROM storyos.domain_receipts
+  WHERE project_id = '${projectId}'::uuid AND command_kind = 'applyAuthorEdit'`);
+
 /** The place of the cut, and whether the database has the effect of the save after it. */
 const CUTS: readonly [string, string | undefined, boolean][] = [
   ["in the reads", "TRIGGER test_cut BEFORE INSERT ON storyos.command_idempotency", false],
@@ -58,7 +62,6 @@ test.each(CUTS)("a Server that stops %s of a save leaves one effect after the sa
     const idempotencyKey = story.key();
     const { baseUrl, projectId, fetchImpl } = story;
     const send = () => applyAuthorEdit({ baseUrl, projectId, fetchImpl, idempotencyKey, request });
-    const outcome = () => getApplyAuthorEditOutcome({ baseUrl, projectId, fetchImpl, idempotencyKey });
 
     if (when !== undefined) release = await hold(projectId, when);
     const lost = send().then(() => "answered", () => "lost");
@@ -71,19 +74,41 @@ test.each(CUTS)("a Server that stops %s of a save leaves one effect after the sa
     await release?.();
 
     started = await startServer({ bind: new URL(baseUrl).host });
-    if (applied) assert.equal((await outcome()).outcome.outcome_kind, "committed");
-    else {
-      assert.deepEqual(await storedCommand(story, idempotencyKey), NOTHING_STORED);
-      assert.equal((await problemOf(outcome())).status, 404);
-    }
+    const stored = await storedCommand(story, idempotencyKey);
+    if (applied) assert.notDeepEqual(stored, NOTHING_STORED);
+    else assert.deepEqual(stored, NOTHING_STORED);
     const { editor_session_state: _state, ...again } = await send();
     assert.equal(again.effect.kind, "authoritative_applied");
     assert.deepEqual(await send(), again);
-    assert.deepEqual((await outcome()).outcome, { outcome_kind: "committed", response: again });
-    assert.equal(await queryStoryOSPostgres(`SELECT count(*) FROM storyos.domain_receipts
-      WHERE project_id = '${projectId}'::uuid AND command_kind = 'applyAuthorEdit'`), "1");
+    assert.equal(await receipts(projectId), "1");
   } finally {
     if (started.server.signalCode === null) await stopStoryOSServer(started.server);
+    await release?.();
+  }
+});
+
+test("a save that the page stops while the database does not go on has one effect after the same request again", async () => {
+  const started = await startServer();
+  let release: (() => Promise<void>) | undefined;
+  try {
+    const { story, save } = await writer(TestServer.at(started.baseUrl), "Paused Save Novel");
+    const { baseUrl, projectId, fetchImpl } = story;
+    const command = { baseUrl, projectId, fetchImpl, idempotencyKey: story.key(), request: save("雨落。") };
+    release = await hold(projectId, "TRIGGER test_cut BEFORE INSERT ON storyos.project_snapshots");
+    const page = new AbortController();
+    const lost = applyAuthorEdit({ ...command, signal: page.signal }).then(() => "answered", () => "lost");
+    await waitFor(() => lockCount(false), (count) => count === "1");
+    page.abort();
+    assert.equal(await lost, "lost");
+    // The same request goes while the database still waits, and then the database goes on.
+    const again = applyAuthorEdit(command);
+    await release();
+    const { editor_session_state: _state, ...applied } = await again;
+    assert.equal(applied.effect.kind, "authoritative_applied");
+    assert.deepEqual(await applyAuthorEdit(command), applied);
+    assert.equal(await receipts(projectId), "1");
+  } finally {
+    await stopStoryOSServer(started.server);
     await release?.();
   }
 });

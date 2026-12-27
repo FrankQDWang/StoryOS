@@ -342,31 +342,10 @@ Every state-changing request:
 
 The claim, the Admission, and the business writes are one PostgreSQL transaction,
 so they commit together, or a rollback leaves no row. An exact retry gives the
-in-progress or immutable prior result of the same record, key, and digest, and
+immutable prior result of the same record, key, and digest, and
 it cannot start another admission. Another body with the same key
 conflicts. A cookie is one validated input to the Server-created Author Command
 Admission.
-
-One protected Query names a command attempt by its key, `getApplyAuthorEditOutcome`:
-
-```text
-GET /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}
-```
-
-This exact named Query is available when the first `applyAuthorEdit`
-acknowledgement is absent and the client does not know the Server-assigned
-`CommandId`. The idempotency key is the durable command-attempt identity. The
-Server derives the User and the Project Scope from the Client Session. A committed result passes the existing
-Receipt-first settlement validation. The Query writes nothing (ADR 0163). A key
-with no effect gives `404`, and a failure of the store gives `503`. Every success
-and Problem response uses `Cache-Control: no-store`.
-
-The result is the closed `Committed | Rejected` union.
-The response form is `storyos.query.apply-author-edit-outcome.response.v2`.
-`Committed` contains the exact `ApplyAuthorEditResponse` v3 with no Editor
-Session state: the state is a read after the command, not a part of the
-acknowledgement (ADR 0106). `Rejected` with `key_closed` tells that the key is
-closed, so no command of the key applies.
 
 `closeAuthorEditKey` ends an idempotency key before the client puts the text of
 its command at another place (ADR 0163):
@@ -381,8 +360,10 @@ CloseAuthorEditKeyRequest {
 
 The Server marks the idempotency record of a key with no effect as closed. A
 command of the key that runs ends first, and its record does not change. The
-response has the same closed outcome union, read after the close. Only `Rejected`
-proves that the command can never apply. A different digest conflicts and closes
+response is `Committed | Rejected`, read after the close. `Committed` contains the
+exact `ApplyAuthorEditResponse` v3 with no Editor Session state: the state is a
+read after the command, not a part of the acknowledgement (ADR 0106). Only
+`Rejected` with `key_closed` proves that the command can never apply. A different digest conflicts and closes
 nothing. A Problem response (`404`, `409`, or `503`) or no response proves nothing.
 
 ### 5.3 Reads and SSE
@@ -629,9 +610,8 @@ reference, and commit time.
   independent record under the same opaque key value.
 - Same scope and kind with another digest returns `idempotency_conflict` and
   changes nothing.
-- A concurrent duplicate may wait only within the synchronous response budget;
-  if the first transaction has not committed, it returns
-  `command_in_progress` without starting a second attempt.
+- A concurrent duplicate waits for the end of the first transaction, and it
+  starts no second attempt.
 - A crash before the admission transaction commits leaves no effect or
   acknowledgement.
 - A physical external resend always creates another Attempt and never reuses
@@ -663,7 +643,7 @@ precondition.
 ### 7.5 Command Acknowledgement
 
 Public-command responses that are acknowledgements use the closed union below.
-`StoryOSProblem`, including post-admission `outcome_unknown`, is separate.
+`StoryOSProblem` is separate.
 `CommandAcknowledgement` is a transport response union, not the
 `AuthorCommandAdmissionSettlement` state:
 
@@ -1165,9 +1145,6 @@ StoryOSProblem {
   correlation_id
   project_scope | null
   command_id | null
-  author_command_admission_id | null
-  settlement_query | null
-  recovery_disposition: "reconciliation_required" | null
   safe_conflict | null
   resync | null
   limit_profile_revision
@@ -1178,11 +1155,8 @@ StoryOSProblem {
 machine identifier within the API major. `title` and `detail` are localized or
 human-safe display text and are never parsed. `instance` is an opaque safe
 diagnostic reference, not a database key. `retryability` is one of
-`never`, `same_request`, `after_condition`, or `outcome_unknown`; it is advice,
-not authorization to bypass idempotency, expected Revision, or current grants.
-The admission identity, settlement Query, and recovery disposition are
-non-null together only for an authorized caller observing `outcome_unknown`
-after Author Command Admission; they do not grant invocation authority.
+`never`, `same_request`, or `after_condition`; it is advice, not authorization to
+bypass idempotency, expected Revision, or current grants.
 
 ### 11.2 Required error semantics
 
@@ -1195,7 +1169,6 @@ after Author Command Admission; they do not grant invocation authority.
 | `method_not_allowed` | 405 | never | route exists but method is not admitted |
 | `domain_conflict` | 409 | after_condition | current in-Scope state prevents a non-command or pre-domain-attempt operation |
 | `idempotency_conflict` | 409 | never | same arbitration key has another command digest |
-| `command_in_progress` | 409 | same_request | identical admission has not settled its first transaction |
 | `activity_cursor_too_old` | 409 | after_condition | authorized replay position precedes the current replay floor |
 | `cursor_scope_mismatch` | 409 | never | cursor binding does not match the requested view |
 | `snapshot_expired` | 409 | after_condition | the exact stable Snapshot is no longer available |
@@ -1205,7 +1178,6 @@ after Author Command Admission; they do not grant invocation authority.
 | `unprocessable_content` | 422 | never | well-formed content violates typed semantic validation |
 | `archive_integrity_failed` | 422 | never | archive root coverage or trusted integrity protection did not verify |
 | `precondition_required` | 428 | never | a mandatory expected Revision/Head is absent |
-| `outcome_unknown` | 503 | outcome_unknown | an admitted effect cannot safely be classified or repeated |
 | `snapshot_not_ready` | 503 | after_condition | required canonical position is not yet readable within budget |
 | `projection_not_ready` | 503 | after_condition | required projection watermark is unavailable |
 | `upgrade_required` | 409 | after_condition | no safe compatible protocol projection exists |
@@ -1232,7 +1204,7 @@ a way intended to reveal existence. Security logs may keep a sanitized reason
 code and correlation reference, never the rejected secret or full body.
 
 `outcome_unknown` is used only after durable admission when the system cannot
-prove whether an external or authoritative effect occurred. It includes the
+prove whether an external effect occurred. It is a state of an operation, and no error code. It includes the
 logical command/operation and exact Attempt references the caller is allowed
 to inspect, consumes conservative budgets, and forbids blind resubmission.
 The caller must use the settlement Query or an explicitly authorized fenced

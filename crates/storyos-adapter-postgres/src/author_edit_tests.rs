@@ -70,13 +70,13 @@ async fn the_outcome_query_gives_the_receipt_of_a_lost_answer_and_keeps_the_rece
     // The page does not get this answer.
     store.apply_author_edit(&command).await.unwrap();
     let committed_outcome = store
-        .author_edit_outcome(
+        .close_author_edit_key(
             &scope,
             &command.client_binding,
             &command.command_binding.idempotency_key,
+            command.command_binding.canonical_command_digest.clone(),
         )
         .await
-        .unwrap()
         .unwrap();
     let replay = store.apply_author_edit(&command).await.unwrap();
     assert_eq!(

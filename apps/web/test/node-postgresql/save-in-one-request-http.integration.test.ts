@@ -2,8 +2,7 @@
 import assert from "node:assert/strict";
 import { afterAll, test } from "vitest";
 
-import { applyAuthorEdit, closeAuthorEditKey, digestApplyAuthorEdit, getApplyAuthorEditOutcome,
-} from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { applyAuthorEdit, closeAuthorEditKey, digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ApplyAuthorEditRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { drainLeftoverWork, freshNamespace, id, problemOf, serverForFile,
 } from "../support/http-harness.ts";
@@ -20,8 +19,6 @@ const CLOSED = { outcome_kind: "rejected", reason: "key_closed" };
 const scope = ({ baseUrl, projectId, fetchImpl }: TestStory) => ({ baseUrl, projectId, fetchImpl });
 const send = (story: TestStory, idempotencyKey: string, request: ApplyAuthorEditRequest) =>
   applyAuthorEdit({ ...scope(story), idempotencyKey, request });
-const outcome = async (story: TestStory, idempotencyKey: string) =>
-  (await getApplyAuthorEditOutcome({ ...scope(story), idempotencyKey })).outcome;
 const close = async (story: TestStory, idempotencyKey: string, request: ApplyAuthorEditRequest) =>
   (await closeAuthorEditKey({ ...scope(story), idempotencyKey,
     request: { canonical_command_digest: await digestApplyAuthorEdit(request) } })).outcome;
@@ -41,7 +38,6 @@ test("a save has one effect and one Receipt, also when it comes again", async ()
   const { editor_session_state: _state, ...receipt } = response;
   assert.deepEqual(await send(story, key, request), receipt);
   assert.deepEqual(await storedCommand(story, key), stored);
-  assert.deepEqual(await outcome(story, key), { outcome_kind: "committed", response: receipt });
   assert.deepEqual(await refusal(send(story, key, save("雪落。"))), [409, "idempotency_binding_conflict"]);
 });
 
@@ -83,7 +79,7 @@ test("a close checks the Origin and the digest, refuses the late save, and gives
   };
   assert.deepEqual(await refusal(closeAuthorEditKey({ ...scope(story), fetchImpl: wrongOrigin, idempotencyKey: lostKey,
     request: { canonical_command_digest: await digestApplyAuthorEdit(lost) } })), [403, "request_site_refused"]);
-  assert.deepEqual(await refusal(outcome(story, lostKey)), [404, "resource_unavailable"]);
+  assert.deepEqual(await storedCommand(story, lostKey), NOTHING_STORED);
   assert.deepEqual(await close(story, lostKey, lost), CLOSED);
   assert.deepEqual(await refusal(close(story, lostKey, used)), [409, "idempotency_binding_conflict"]);
   assert.deepEqual(await refusal(send(story, lostKey, lost)), [422, "command_not_applied"]);

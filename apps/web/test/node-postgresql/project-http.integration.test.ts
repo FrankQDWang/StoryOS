@@ -7,7 +7,7 @@ import { test } from "vitest";
 import {
   applyAuthorEdit, createEditorSession, createProject,
   digestCreateEditorSession,
-  getApplyAuthorEditOutcome, getChapter, getEditorSession, getProject, updateProject,
+  getChapter, getEditorSession, getProject, updateProject,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   ApplyAuthorEditRequest,
@@ -291,95 +291,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       assert.deepEqual(await projectAuthoritySnapshot(), emptyAuthority, limitCase.name);
     }
     const authorEditKey = "018f0000-0000-7001-8000-000000000027";
-    const pendingOutcomeUrl = new URL(
-      `/api/v1/projects/${PROJECT_A}/manuscript/author-edit-outcomes/${authorEditKey}`,
-      baseUrl,
-    );
-    const refererOnlyOutcome = await fetch(pendingOutcomeUrl, {
-      headers: {
-        referer: `${baseUrl}/projects/${PROJECT_A}?panel=journal`,
-        cookie: "storyos_session=session-a",
-      },
-    });
-    // The read passes the site check, and a key with no Receipt has no outcome (ADR 0163).
-    assert.equal(refererOnlyOutcome.status, 404);
-    assert.equal(refererOnlyOutcome.headers.get("cache-control"), "no-store");
-    const hostileOrigin = await fetch(pendingOutcomeUrl, {
-      headers: {
-        origin: "https://attacker.invalid",
-        referer: `${baseUrl}/projects/${PROJECT_A}`,
-        cookie: "storyos_session=session-a",
-      },
-    });
-    assert.equal(hostileOrigin.status, 403);
-    assert.equal(hostileOrigin.headers.get("cache-control"), "no-store");
-    assert.equal((await hostileOrigin.json()).code, "request_site_refused");
-    const unauthenticatedOutcome = await fetch(pendingOutcomeUrl, {
-      headers: {
-        origin: baseUrl,
-      },
-    });
-    assert.equal(unauthenticatedOutcome.status, 401);
-    assert.equal(unauthenticatedOutcome.headers.get("cache-control"), "no-store");
-    assert.equal((await unauthenticatedOutcome.json()).code, "authentication_required");
-    const unavailableCases = [
-      {
-        url: pendingOutcomeUrl,
-        headers: {
-          origin: baseUrl,
-          cookie: "storyos_session=session-a",
-        },
-      },
-      {
-        url: new URL(
-          `/api/v1/projects/${PROJECT_A}/manuscript/author-edit-outcomes/`
-            + "018f0000-0000-7001-8000-000000000121",
-          baseUrl,
-        ),
-        headers: {
-          origin: baseUrl,
-          cookie: "storyos_session=session-a",
-        },
-      },
-      {
-        url: new URL(
-          `/api/v1/projects/${PROJECT_B}/manuscript/author-edit-outcomes/${authorEditKey}`,
-          baseUrl,
-        ),
-        headers: {
-          origin: baseUrl,
-          cookie: "storyos_session=session-b",
-        },
-      },
-    ];
-    const unavailableProblem = {
-      schema_id: "storyos.problem.v1",
-      code: "resource_unavailable",
-      message: "The requested resource is unavailable.",
-    };
-    for (const unavailableCase of unavailableCases) {
-      const response = await fetch(unavailableCase.url, { headers: unavailableCase.headers });
-      assert.equal(response.status, 404);
-      assert.equal(response.headers.get("cache-control"), "no-store");
-      const problemBody = await response.json();
-      assert.deepEqual(problemBody, unavailableProblem);
-      assert.ok(!JSON.stringify(problemBody).includes(authorEditKey));
-    }
-    const wrongMethod = await fetch(pendingOutcomeUrl, {
-      method: "POST",
-      headers: {
-        origin: baseUrl,
-        cookie: "storyos_session=session-a",
-      },
-    });
-    assert.equal(wrongMethod.status, 405);
-    assert.equal(wrongMethod.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await wrongMethod.json(), {
-      schema_id: "storyos.problem.v1",
-      code: "method_not_allowed",
-      message: "The request method is not allowed.",
-    });
-    assert.deepEqual(await projectAuthoritySnapshot(), emptyAuthority);
     const authorEditUrl = new URL(
       `/api/v1/projects/${PROJECT_A}/manuscript/author-edits`, baseUrl,
     );
@@ -409,31 +320,12 @@ test("each Editor Session settles its own Author Edit and exact retries return o
         throw new Error("simulated acknowledgement delivery loss");
       },
     }), /simulated acknowledgement delivery loss/);
-    let committedOutcomeResponse: Response | undefined;
-    const committedOutcome = await getApplyAuthorEditOutcome({
-      baseUrl, projectId: PROJECT_A, idempotencyKey: authorEditKey,
-      fetchImpl: async (url, options) => {
-        committedOutcomeResponse = await browserFetch(baseUrl, "session-a")(url, options);
-        return committedOutcomeResponse;
-      },
-    });
-    assert.ok(committedOutcomeResponse);
-    assert.equal(committedOutcomeResponse.headers.get("cache-control"), "no-store");
-    assert.match(committedOutcome.correlation_id, UUID);
-    assert.notEqual(committedOutcome.correlation_id, authorEditRequest.correlation_id);
-    if (committedOutcome.outcome.outcome_kind !== "committed") {
-      throw new Error("the lost acknowledgement did not settle as committed");
-    }
-    const settlement = committedOutcome.outcome.response;
-    // Another Client Session of the User reads the outcome, and another User does not.
-    const readBy = (session: string, projectId: string) => fetch(
-      new URL(`/api/v1/projects/${projectId}/manuscript/author-edit-outcomes/${authorEditKey}`, baseUrl),
-      { headers: { origin: baseUrl, cookie: `storyos_session=${session}` } });
-    const otherClient = await readBy("session-a-alt", PROJECT_A);
-    assert.deepEqual((await otherClient.json()).outcome, committedOutcome.outcome);
-    for (const projectId of [PROJECT_A, PROJECT_B]) {
-      assert.equal((await readBy("session-b", projectId)).status, 404);
-    }
+    // The same request again gives the settlement, also to another Client Session of the User, and not to another User.
+    const settlement = await applyAuthorEdit(authorEditOptions);
+    const authorityAfterLostAcknowledgement = await projectAuthoritySnapshot();
+    const repeatBy = (session: string) => applyAuthorEdit({ ...authorEditOptions, fetchImpl: browserFetch(baseUrl, session) });
+    assert.deepEqual(await repeatBy("session-a-alt"), settlement);
+    await assert.rejects(repeatBy("session-b"), (error) => protocolFailure(error, 404));
     assert.equal(settlement.correlation_id, authorEditRequest.correlation_id);
     assert.equal(settlement.receipt.result, "authoritative_applied");
     if (settlement.effect.kind !== "authoritative_applied") {
@@ -442,16 +334,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     assert.equal(settlement.effect.authoritative_revision.body, "Authoritative A!");
     assert.equal(settlement.completed_intent_record_id,
       authorEditRequest.completed_intent_record_id);
-    assert.deepEqual(await applyAuthorEdit(authorEditOptions), settlement);
-    const authorityAfterLostAcknowledgement = await projectAuthoritySnapshot();
-    const repeatedCommitted = await getApplyAuthorEditOutcome({
-      baseUrl, projectId: PROJECT_A, idempotencyKey: authorEditKey,
-      fetchImpl: browserFetch(baseUrl, "session-a"),
-    });
-    if (repeatedCommitted.outcome.outcome_kind !== "committed") {
-      throw new Error("the repeated outcome did not stay committed");
-    }
-    assert.deepEqual(repeatedCommitted.outcome.response, settlement);
     assert.deepEqual(await projectAuthoritySnapshot(), authorityAfterLostAcknowledgement);
 
     const outcomeRequests: Array<{
@@ -526,18 +408,6 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       assert.deepEqual(result.receipt.authoritative_commit_ids, []);
       assert.equal(result.receipt.author_action_sequence, null);
       assert.deepEqual(await applyAuthorEdit(options), result);
-      const authorityBeforeOutcomeRead = await projectAuthoritySnapshot();
-      const queried = await getApplyAuthorEditOutcome({
-        baseUrl, projectId: PROJECT_A, idempotencyKey,
-        fetchImpl: browserFetch(baseUrl, "session-a"),
-      });
-      assert.match(queried.correlation_id, UUID);
-      assert.notEqual(queried.correlation_id, result.correlation_id);
-      if (queried.outcome.outcome_kind !== "committed") {
-        throw new Error("the settled zero-authority outcome was unavailable");
-      }
-      assert.deepEqual(queried.outcome.response, result);
-      assert.deepEqual(await projectAuthoritySnapshot(), authorityBeforeOutcomeRead);
     }
 
     // The other Editor Session names the current Revision, and its Author Edit applies.

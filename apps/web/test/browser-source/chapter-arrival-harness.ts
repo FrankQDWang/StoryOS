@@ -151,7 +151,7 @@ export function arrivalServer() {
   const editKeys = new Set<string>();
   // The idempotency keys of all Author Edit commands that the page sent.
   const sentKeys = new Set<string>();
-  /** The answer of each Author Edit that the Server refused, for the read of its outcome. */
+  /** The answer of each Author Edit that the Server refused, for a repeat and for the close of its key. */
   const committed = new Map<string, unknown>();
   // The digest of the latest Author Edit.
   let editDigest: ReturnType<typeof requireDigestValue> | undefined;
@@ -483,7 +483,7 @@ export function arrivalServer() {
       server.saveKeys.push(requestHeaders(init).get("idempotency-key") ?? "");
       editDigest = await saveDigest(init);
     }
-    // With no network, the Author Edit command and the read of its outcome fail.
+    // With no network, the Author Edit command fails.
     if (name === AUTHOR_EDITS && server.refuse.has(name)) {
       editKeys.add(new Headers(init?.headers).get("idempotency-key") ?? "");
       throw new TypeError("Failed to fetch");
@@ -491,7 +491,7 @@ export function arrivalServer() {
     if (name === AUTHOR_EDITS && server.saveAnswer !== undefined) return server.saveAnswer();
     // As the Server does, a save whose key has an answer gets that answer again, with no state of the Editor Session.
     const stored = name !== AUTHOR_EDITS ? undefined
-      : committed.get(`GET ${P}/manuscript/author-edit-outcomes/${server.saveKeys.at(-1)}`) as object | undefined;
+      : committed.get(server.saveKeys.at(-1) ?? "") as object | undefined;
     if (stored !== undefined && server.hidesOutcomes) throw new TypeError("Failed to fetch");
     if (stored !== undefined) return jsonResponse({ ...stored, editor_session_state: null });
     // A close changes no key that has an answer (`close_key` of `idempotency_key.rs`).
@@ -507,8 +507,8 @@ export function arrivalServer() {
     if (closing !== undefined) {
       const read = async () => {
         server.closes.push({ key: closing, digest: (JSON.parse(String(init?.body)) as Record<string, unknown>).canonical_command_digest });
-        const outcome = committed.has(`GET ${P}/manuscript/author-edit-outcomes/${closing}`)
-          ? { outcome_kind: "committed", response: committed.get(`GET ${P}/manuscript/author-edit-outcomes/${closing}`) }
+        const outcome = committed.has(closing)
+          ? { outcome_kind: "committed", response: committed.get(closing) }
           : { outcome_kind: "rejected", reason: "key_closed" };
         return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v2",
           correlation_id: "018f0000-0000-7001-8000-000000199405", project_scope: scope, outcome });
@@ -627,14 +627,8 @@ export function arrivalServer() {
         receipt: { ...answer.receipt, result: "refused", resulting_heads: [head], authoritative_revision_ids: [],
           authoritative_commit_ids: [], author_action_sequence: null } };
       const { editor_session_state: _state, ...stored } = refusal;
-      committed.set(`GET ${P}/manuscript/author-edit-outcomes/${idempotencyKey}`, stored);
+      committed.set(idempotencyKey, stored);
       return jsonResponse(refusal);
-    }
-    if (committed.has(name)) {
-      if (server.hidesOutcomes) throw new TypeError("Failed to fetch");
-      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-000000199404", project_scope: scope,
-        outcome: { outcome_kind: "committed", response: committed.get(name) } });
     }
     if (name === AUTHOR_EDITS && server.acceptEdits && server.sessionBases
       && (JSON.parse(String(init?.body)) as { proposal_target?: unknown }).proposal_target == null) {
@@ -985,7 +979,7 @@ export function arrivalServer() {
     if (undoKey !== undefined && response.ok === true && !server.routes.has(name)) undoReplies.set(undoKey, response.clone());
     if (name === AUTHOR_EDITS && server.saveAnswer === undefined && response.ok === true) {
       const { editor_session_state: _state, ...stored } = await response.clone().json() as Record<string, unknown>;
-      committed.set(`GET ${P}/manuscript/author-edit-outcomes/${requestHeaders(init).get("idempotency-key")}`, stored);
+      committed.set(requestHeaders(init).get("idempotency-key") ?? "", stored);
     }
     if (undoKey !== undefined && server.lostUndo > 0) {
       server.lostUndo -= 1;

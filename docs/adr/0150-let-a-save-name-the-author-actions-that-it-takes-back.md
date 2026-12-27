@@ -19,4 +19,4 @@ The undo of the page (#2577) saves its result as an Author Edit, so a letter and
 - The Server does not check the Chapter Head on its own: each move of a Chapter Head writes an Author Action, so when each open action from the named one on is an edit of the Chapter, the Head came from them.
 - The answer has no new field. The save is the Compensation when its own Author Action Sequence is not the Author Undo Frontier that the answer or the read of the Editor Session after it gives.
 - A save of a candidate has the same rule for its own text ([ADR 0154](0154-let-a-save-of-a-candidate-take-back-what-it-names.md)).
-- Two commands at the same time can fail one of them with a serialization failure, as before. The outcome Query or the exact retry settles it, with the same rule.
+- Two commands at the same time can fail one of them with a serialization failure, as before. The exact retry settles it, with the same rule.

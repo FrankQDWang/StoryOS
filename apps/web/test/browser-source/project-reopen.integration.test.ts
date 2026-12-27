@@ -74,7 +74,6 @@ const STATISTICS = `GET ${P}/manuscript/statistics`;
 const ACTIVITY_READ = `GET ${P}/activity`;
 const SWITCH = `PUT ${P}/current-chapter`;
 const AUTHOR_EDITS = `POST ${P}/manuscript/author-edits`;
-const authorEditOutcomeRead = (idempotencyKey: string) => `GET ${P}/manuscript/author-edit-outcomes/${idempotencyKey}`;
 const PROPOSAL = { ...proposalFixture.proposal, chapter_id: CHAPTER, manuscript_block_id: BLOCK,
   base_authoritative_revision_id: REVISION, operations: proposalFixture.proposal.operations
     .map((operation) => ({ ...operation, manuscript_block_id: BLOCK })) };
@@ -135,8 +134,7 @@ const REJECTION = `POST ${P}/proposals/${PROPOSAL.proposal_id}/rejections`;
  * the next request of each given name after the trigger request ends, until `release`. After
  * `answerBeforeHold(names)`, a held request of these names has the answer of the Server at its start. `holdEach` holds
  * each request until `release`. `unavailable` answers the given requests with a 503 problem. `lost` applies the given
- * requests and then loses their response. When `unavailable` has the Author Edit command, the outcome read of each
- * Author Edit that went out also answers a 503 problem, so the input has no known result. After `applyLate`, a `late`
+ * requests and then loses their response. After `applyLate`, a `late`
  * Acceptance that came applies at the first Proposal read after the next Chapter A read and Editor Session read. `rejection` gives the effect of a Rejection. Before a `conflicted` Rejection,
  * another tab changes the text of Chapter A, and the Operation stays pending. Before a `refused` Rejection, another tab
  * applies the Operation. `decideElsewhere` is a change of the Proposal in another tab: a new Proposal revision, or a
@@ -215,7 +213,6 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     }
   };
   // The Idempotency-Key of each Author Edit that went out.
-  const authorEditKeys: string[] = [];
   let creations = 0;
   const open = () => ({ kind: "current_chapter" as const, current_chapter_id: state.current });
   const current = () => ({ ...state.revised ? REVISED_PROPOSAL : PROPOSAL,
@@ -248,14 +245,11 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     state.snapshot = { id: snapshotId, position: String(Number(state.snapshot.position) + 1) };
   };
   const answer = async (name: string, init: RequestInit | undefined): Promise<Response> => {
-    const outcomeRead = unavailable.includes(AUTHOR_EDITS)
-      && authorEditKeys.some((key) => name === authorEditOutcomeRead(key));
-    if (!reads.includes(name) && !commands.includes(name) && !outcomeRead) {
+    if (!reads.includes(name) && !commands.includes(name)) {
       log.unexpected.push(name);
       throw new Error(`unexpected request: ${name}`);
     }
-    if (name === AUTHOR_EDITS) authorEditKeys.push(new Headers(init?.headers).get("idempotency-key") ?? "");
-    if (unavailable.includes(name) || outcomeRead || failing.delete(name)) {
+    if (unavailable.includes(name) || failing.delete(name)) {
       // The problem of a Server whose Project store is unavailable (`project_reader` of `storyos-server`).
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
         message: "The Project store is unavailable." }, 503);

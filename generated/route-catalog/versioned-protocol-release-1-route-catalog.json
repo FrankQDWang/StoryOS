@@ -58,12 +58,10 @@
       "resource_not_found",
       "method_not_allowed",
       "idempotency_conflict",
-      "command_in_progress",
       "payload_too_large",
       "unsupported_media_type",
       "unprocessable_content",
       "precondition_required",
-      "outcome_unknown",
       "upgrade_required",
       "limit_exceeded"
     ],
@@ -88,13 +86,11 @@
       "method_not_allowed",
       "domain_conflict",
       "idempotency_conflict",
-      "command_in_progress",
       "precondition_failed",
       "payload_too_large",
       "unsupported_media_type",
       "unprocessable_content",
       "precondition_required",
-      "outcome_unknown",
       "upgrade_required",
       "historical_acknowledgement_unavailable",
       "limit_exceeded"
@@ -107,13 +103,11 @@
       "method_not_allowed",
       "domain_conflict",
       "idempotency_conflict",
-      "command_in_progress",
       "precondition_failed",
       "payload_too_large",
       "unsupported_media_type",
       "unprocessable_content",
       "precondition_required",
-      "outcome_unknown",
       "snapshot_not_ready",
       "projection_not_ready",
       "upgrade_required",
@@ -183,11 +177,9 @@
       "resource_not_found",
       "method_not_allowed",
       "idempotency_conflict",
-      "command_in_progress",
       "precondition_failed",
       "unprocessable_content",
       "precondition_required",
-      "outcome_unknown",
       "upgrade_required",
       "historical_acknowledgement_unavailable"
     ],
@@ -3175,69 +3167,6 @@
         "no_effect": [],
         "pre_admission": "none",
         "success": [],
-        "visibility": "returns the current durable outcome; this Query writes nothing"
-      },
-      "admission": "query",
-      "editor": {
-        "session": "required"
-      },
-      "error_profile": "query_canonical",
-      "fixtures": {
-        "positive": "storyos.golden.getApplyAuthorEditOutcome.positive.v1"
-      },
-      "idempotency": "none",
-      "kind": "query",
-      "method": "GET",
-      "notes": "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key. Committed reuses the exact Receipt-backed response-v2 settlement; Rejected tells that the key is closed. A key with no effect gives 404, and the same command again with the same key has one effect. The route is not applyAuthorEdit.settlement_query and writes nothing.",
-      "operation_id": "getApplyAuthorEditOutcome",
-      "path": "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}",
-      "preconditions": [
-        "server_derived_project_scope",
-        "sensitive_safe_read_origin",
-        "protected_client_session_binding",
-        "idempotency_key",
-        "receipt_first_settlement_validation"
-      ],
-      "query_proof": {
-        "cache_control": "no-store",
-        "identity": "apply_author_edit_idempotency_key"
-      },
-      "schemas": {
-        "request": "storyos.query.apply-author-edit-outcome.request.v1",
-        "request_source": "protocol",
-        "response": "storyos.query.apply-author-edit-outcome.response.v2",
-        "response_source": "protocol",
-        "semantic_source": "admission"
-      },
-      "semantic_owner": "admission",
-      "settlement": {
-        "acknowledgements": [],
-        "http_statuses": [
-          200,
-          400,
-          401,
-          403,
-          404,
-          405,
-          409,
-          413,
-          415,
-          422,
-          503
-        ],
-        "mode": "read",
-        "operation_ref": null,
-        "settlement_query": null
-      },
-      "shape": "apply-author-edit-outcome:read-by-idempotency-proof",
-      "wire_owner": "protocol"
-    },
-    {
-      "action_class": "none",
-      "activity": {
-        "no_effect": [],
-        "pre_admission": "none",
-        "success": [],
         "visibility": "only after the durable transition or async settlement named by the operation"
       },
       "admission": "command_key",
@@ -3251,7 +3180,7 @@
       "idempotency": "path_key",
       "kind": "command_key",
       "method": "POST",
-      "notes": "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0163). A key with no effect is closed, so a later arrival of the command is refused and the outcome is Rejected. A command of the key that runs ends first, and a used key does not change. The response is the current outcome of getApplyAuthorEditOutcome. Only Rejected proves that the command can never apply; a Problem response or no response proves nothing. Creates no Admission or Receipt of its own.",
+      "notes": "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0163). A key with no effect is closed, so a later arrival of the command is refused and the outcome is Rejected. A command of the key that runs ends first, and a used key does not change. The response is the outcome of the key after the close: Committed has the Receipt of the command. Only Rejected proves that the command can never apply; a Problem response or no response proves nothing. Creates no Admission or Receipt of its own.",
       "operation_id": "closeAuthorEditKey",
       "path": "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close",
       "preconditions": [
@@ -3679,13 +3608,6 @@
         ]
       },
       {
-        "capability_id": "acknowledgement_loss_outcome_query",
-        "journey": "Read one exact Apply Author Edit outcome after a missing acknowledgement",
-        "required_operations": [
-          "getApplyAuthorEditOutcome"
-        ]
-      },
-      {
         "capability_id": "single_match_replace",
         "journey": "Single current visible-match replacement",
         "operation_actions": {
@@ -3776,8 +3698,7 @@
       "portable_project_archive",
       "snapshot_resync",
       "proposal_draft_lifecycle",
-      "project_activity",
-      "acknowledgement_loss_outcome_query"
+      "project_activity"
     ]
   },
   "release_identity": {

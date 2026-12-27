@@ -246,10 +246,8 @@ pub(super) struct OperationCatalog {
     binding: Binding,
     success: &'static [ProjectActivityKind],
     no_effect: &'static [ProjectActivityKind],
-    visibility: &'static str,
     notes: Option<&'static str>,
     action_coverage: &'static [&'static str],
-    query_proof: &'static [(&'static str, &'static str)],
 }
 
 impl OperationCatalog {
@@ -260,10 +258,8 @@ impl OperationCatalog {
             binding,
             success: &[],
             no_effect: &[],
-            visibility: DURABLE_VISIBILITY,
             notes: None,
             action_coverage: &[],
-            query_proof: &[],
         }
     }
 
@@ -280,10 +276,6 @@ impl OperationCatalog {
         }
     }
 
-    pub(super) const fn visibility(self, visibility: &'static str) -> Self {
-        Self { visibility, ..self }
-    }
-
     pub(super) const fn notes(self, notes: &'static str) -> Self {
         Self {
             notes: Some(notes),
@@ -294,16 +286,6 @@ impl OperationCatalog {
     pub(super) const fn action_coverage(self, action_coverage: &'static [&'static str]) -> Self {
         Self {
             action_coverage,
-            ..self
-        }
-    }
-
-    pub(super) const fn query_proof(
-        self,
-        query_proof: &'static [(&'static str, &'static str)],
-    ) -> Self {
-        Self {
-            query_proof,
             ..self
         }
     }
@@ -344,7 +326,7 @@ fn operation_json(registered: &RegisteredOperation) -> Value {
         "preconditions": registered.graph.preconditions(),
         "activity": {
             "success": event_schemas(catalog.success), "no_effect": event_schemas(catalog.no_effect),
-            "pre_admission": "none", "visibility": catalog.visibility,
+            "pre_admission": "none", "visibility": DURABLE_VISIBILITY,
         },
         "fixtures": { "positive": operation.fixture },
     });
@@ -354,13 +336,6 @@ fn operation_json(registered: &RegisteredOperation) -> Value {
     }
     if !catalog.action_coverage.is_empty() {
         entry["action_coverage"] = json!(catalog.action_coverage);
-    }
-    if !catalog.query_proof.is_empty() {
-        entry["query_proof"] = catalog
-            .query_proof
-            .iter()
-            .map(|(key, value)| ((*key).to_owned(), json!(value)))
-            .collect();
     }
     entry
 }

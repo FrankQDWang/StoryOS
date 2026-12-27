@@ -61,22 +61,11 @@ export async function openWaitEditor(options: {
   const authorEdits: Array<{ key: string; expected: unknown; units: number; target?: unknown; heads?: unknown }> = [];
   /** The key of each request of an Author Edit, also of one that did not reach the Server. */
   const sends: string[] = [];
-  /** The key of each read of the outcome of a save. */
-  const reads: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
     if (path.endsWith(`/editor-sessions/${SESSION}`)) {
       return jsonResponse(canonicalSession);
-    }
-    const key = sends.find((sent) => path === `/api/v1/projects/${PROJECT}/manuscript/author-edit-outcomes/${sent}`);
-    if (key !== undefined && (init?.method ?? "GET") === "GET") {
-      reads.push(key);
-      if (options.noAnswer?.() === true) throw new TypeError("Failed to fetch");
-      // The Server has no row of a save that did not arrive.
-      if (authorEdits.every((edit) => edit.key !== key)) {
-        return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
-      }
     }
     if (path.endsWith("/manuscript/author-edits")) {
       sends.push(requestHeaders(init).get("idempotency-key") ?? "");
@@ -146,7 +135,7 @@ export async function openWaitEditor(options: {
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; } });
   const writing = controller(workspace);
   return {
-    workspace, writing, timers, failures, authorEdits, sends, reads, open, controller,
+    workspace, writing, timers, failures, authorEdits, sends, open, controller,
     async close() {
       writing.close();
       closeTrackedDatabases(openDatabases);

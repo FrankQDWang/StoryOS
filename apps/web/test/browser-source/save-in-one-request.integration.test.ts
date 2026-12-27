@@ -7,8 +7,7 @@ import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, saveTries, useArrivalWo
 import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
-// Issue 2628: a save of the page is one request (ADR 0160). The harness refuses a nonce on a save and on
-// the read of its outcome.
+// Issue 2628: a save of the page is one request (ADR 0160). The harness refuses a nonce on a save.
 useArrivalWorkspace();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;

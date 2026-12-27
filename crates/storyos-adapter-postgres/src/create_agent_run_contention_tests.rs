@@ -1,7 +1,7 @@
 use super::*;
 use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT_INSTRUCTION;
 use crate::shared_tests::command_sequence_support::issued;
-use storyos_application::UpdateProjectInstructionInput;
+use storyos_application::{ProjectCommandBinding, UpdateProjectInstructionInput};
 
 /// Starts the Run of `binding` while a serializable transaction of another command reads the row
 /// of its idempotency key, which is not there, and keeps the Project lock. When the Run start waits
