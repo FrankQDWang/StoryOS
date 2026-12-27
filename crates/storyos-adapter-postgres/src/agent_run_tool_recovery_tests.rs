@@ -354,6 +354,13 @@ async fn a_cancel_during_the_exchange_drops_it_locally_and_keeps_the_tool_call_u
     drop(release);
     let outcome = json!({"external_read": "unknown", "outbound_disclosure": "unknown"});
     let facts = tool_facts(&admin, &run_id).await;
+    // The record of the ToolCall has the fence that the cancellation gave to the Run.
+    let fence = "SELECT run.fence_token::text = call.attempt #>> '{fence,run_fence_token}'
+                   FROM storyos.agent_runs AS run
+                   JOIN storyos.tool_calls AS call ON call.run_id = run.run_id
+                  WHERE run.run_id = $1::text::uuid AND call.state = 'unknown'";
+    let fence = admin.query_one(fence, &[&run_id]).await.unwrap();
+    assert_eq!(fence.get::<_, Option<bool>>(/*idx*/ 0), Some(true));
 
     let page = store
         .agent_trace_calls(&scope, &run_id, /*after*/ None)

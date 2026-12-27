@@ -30,7 +30,6 @@ mod skeleton;
 mod structural;
 mod structural_records;
 mod surface;
-mod zero_authority;
 use crate::command_replay::{CommandReplay, EffectKey, ReplayFault, read_command_replay};
 pub(crate) use action_only::{ActionOnly, ActionSequence};
 pub(crate) use activity_only::{ActivityOnly, ActivitySequences, ActivityWrite};
@@ -62,9 +61,9 @@ pub(crate) use structural::{
 use surface::Effect;
 pub(crate) use surface::{
     AppliedReceipt, Classification, Classified, CommandSpec, CommandWrite, Conflict, NoEffect,
-    ProfileSequences, ProjectCommand, Refusal, SettledCommand, ZeroEffect, ZeroRowsWrite,
+    ProfileSequences, ProjectCommand, Refusal, SettledCommand, ZeroEffect, ZeroReceipt,
+    ZeroRowsWrite,
 };
-pub(crate) use zero_authority::ZeroReceipt;
 
 /// The action class and Editor Session binding that the Author Command Admission records.
 pub(crate) enum Admission {

@@ -111,8 +111,9 @@ impl ProjectCommand for SteerAgentRunInput {
             if reads.references.len() > storyos_core::SELECTION_REFERENCE_LIMIT {
                 return Err(refused(AgentRunControlRefusal::ReferenceLimit));
             }
-            classification.zero_receipt = retained_input(self, envelope, input_position);
-            let run_id = self.run_id.clone();
+            classification.zero_receipt =
+                retained_input(self, envelope, &run.run_id, input_position);
+            let run_id = run.run_id;
             classification.zero_rows = Some(Box::new(move |client, envelope| {
                 Box::pin(resume_paused_run(client, envelope, run_id))
             }));
@@ -158,7 +159,8 @@ impl ProjectCommand for SteerAgentRunInput {
 }
 
 /// The facts of a steering input. The reads need no answer of each other, because they have one
-/// snapshot, and the lock of the Run ends the transaction when the Run is newer.
+/// snapshot. When the Run is newer, its lock ends the transaction. When another message is newer, the
+/// lock of the counters ends it.
 pub(crate) struct SteeringReads {
     run: LockedAgentRun,
     /// The position of the last input that the Run retains, or 0.
@@ -173,10 +175,11 @@ pub(crate) struct SteeringReads {
 fn retained_input(
     input: &SteerAgentRunInput,
     envelope: &ProjectCommandEnvelope,
+    run_id: &str,
     input_position: u64,
 ) -> ZeroReceipt<SteeringRetained> {
     let effect = SteeringRetained {
-        run_id: input.run_id.clone(),
+        run_id: run_id.to_owned(),
         steering_input_id: envelope.ids.author_command_admission_id.clone(),
         input_position,
     };
@@ -230,7 +233,8 @@ async fn retained_inputs(
                     COALESCE(sum(char_length(payload->>'author_message') + 1), 0)
                FROM storyos.project_activity_event_payloads
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND event_kind = 'agent_run_steering_retained' AND payload->>'run_id' = $3",
+                AND event_kind = 'agent_run_steering_retained'
+                AND (payload->>'run_id')::uuid = $3::text::uuid",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),

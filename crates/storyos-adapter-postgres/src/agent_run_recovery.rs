@@ -192,7 +192,7 @@ pub(crate) async fn record_cancelled_create(
         crate::agent_run_successor::prohibit_automatic_successor(
             client,
             &claim.project_scope,
-            std::slice::from_ref(&claim.run_id),
+            &[&claim.run_id],
         )
         .await?;
     }

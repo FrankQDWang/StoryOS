@@ -22,8 +22,9 @@ use crate::shared_tests::command_sequence_agent_run::PAUSE_AGENT_RUN;
 use crate::shared_tests::command_sequence_background_run::claim_in_project;
 use crate::shared_tests::command_sequence_support::{CommandCall, issued, stores};
 use crate::shared_tests::json_row::json_of;
-use crate::shared_tests::memory_work_schedule::claim_due;
+use crate::shared_tests::memory_work_schedule::{claim_due, due};
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run};
+use crate::statement_cache::waits::counted_groups;
 
 /// The command that the author sends to the parent Run while its Subrun works.
 pub(super) enum Command {
@@ -173,6 +174,130 @@ async fn a_cancellation_of_the_parent_cancels_its_subrun() {
                 [["decision", "uncertain"], ["abort", "settled", true]]
             ]),
         )
+    );
+}
+
+/// Cancels the parent at the first dispatch claim of its first Subrun, on the one connection of
+/// `store`, and keeps the count of the round trips. Its second Subrun is then queued, and the due
+/// time of its Conversation is empty.
+struct CancelTwoSubruns<'a> {
+    store: &'a PostgresProjectReader,
+    admin: &'a Client,
+    parent: &'a ClaimedAgentRun,
+    cancel: CommandCall<CancelAgentRunInput>,
+    dispatches: std::sync::atomic::AtomicUsize,
+    round_trips: std::sync::OnceLock<usize>,
+}
+
+impl ContractFaultObserver for CancelTwoSubruns<'_> {
+    async fn reached(&self, point: ContractFaultPoint) {
+        let relaxed = std::sync::atomic::Ordering::Relaxed;
+        if point != ContractFaultPoint::DispatchClaimed
+            || self.dispatches.fetch_add(1, relaxed) != 1
+        {
+            return;
+        }
+        let (scope, run_id) = (&self.parent.project_scope, &self.parent.run_id);
+        let second = "SELECT tool_call_id::text FROM storyos.tool_calls
+                       WHERE run_id = $1::text::uuid ORDER BY call_position DESC LIMIT 1";
+        let second = self.admin.query_one(second, &[run_id]).await.unwrap();
+        let transaction = (self.store)
+            .begin_serializable_project_command_transaction(scope)
+            .await
+            .unwrap();
+        super::start(
+            &transaction.client,
+            self.parent,
+            second.get(/*idx*/ 0),
+            "读",
+            "读第一章",
+        )
+        .await
+        .unwrap();
+        transaction.commit().await.unwrap();
+        let empty = "INSERT INTO storyos.memory_work_schedules
+               (owner_user_id, project_id, work_kind, source_id, conversation_id, due_at)
+             SELECT owner_user_id, project_id, 'conversation_capture', conversation_id,
+                    conversation_id, NULL
+               FROM storyos.agent_runs WHERE run_id = $1::text::uuid
+             ON CONFLICT (owner_user_id, project_id, work_kind, source_id)
+             DO UPDATE SET due_at = NULL";
+        self.admin.execute(empty, &[run_id]).await.unwrap();
+        let cancelled = (self.store).cancel_agent_run(&self.cancel.envelope, &self.cancel.input);
+        let (cancelled, waits) = counted_groups(cancelled).await;
+        cancelled.unwrap();
+        self.round_trips.set(waits).unwrap();
+    }
+}
+
+/// A cancellation of a parent whose two `start_subrun` ToolCalls did not end, with an empty due
+/// time, has three round trips (#2700). Each Run gets one fence. Only the Subrun with a Model
+/// Attempt in flight gets the wakeup. Each ToolCall refuses, and the due time is set.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_cancellation_of_a_parent_with_two_subruns_has_three_round_trips() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    // The first pass prepares each statement on the connection of the cancellation.
+    let (counted, _) = stores().await;
+    let mut observed = Vec::new();
+    for (prefix, next, key) in [("1f0", "21d", 0x21f1), ("230", "237", 0x23b1)] {
+        observed.clear();
+        let script = format!("{START_SUBRUN_SCRIPT} 2");
+        let (scope, run_id) = scripted(&store, &admin, prefix, next, &script).await;
+        let cancel = cancellation(&store, &scope, key, &run_id).await;
+        let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+        let observer = CancelTwoSubruns {
+            store: &counted,
+            admin: &admin,
+            parent: &claim,
+            cancel,
+            dispatches: Default::default(),
+            round_trips: Default::default(),
+        };
+        let end = complete_agent_run(&store, &FakeDestination, &observer, &RuntimeClock, &claim);
+        let stopped = matches!(Box::pin(end).await, Err(CompleteAgentRunError::StaleFence));
+        let mut runs = subruns(&admin, &run_id).await;
+        runs.insert(0, run_id.clone());
+        let states = json_of(
+            &admin,
+            "SELECT jsonb_agg(jsonb_build_array(status, fence_token, wakeup_pending)
+                              ORDER BY array_position($1::text[], run_id::text))::text
+               FROM storyos.agent_runs WHERE run_id = ANY($1::text[]::uuid[])",
+            &[&runs],
+        )
+        .await;
+        let conversation = "SELECT conversation_id::text FROM storyos.agent_runs
+                             WHERE run_id = $1::text::uuid";
+        let conversation = admin.query_one(conversation, &[&run_id]).await.unwrap();
+        observed.push((
+            stopped,
+            observer.round_trips.get().copied(),
+            states,
+            subrun_calls(&admin, &run_id).await,
+            due(&admin, conversation.get(/*idx*/ 0)).await,
+        ));
+        // Later files drain all queued work.
+        crate::shared_tests::wake_probe::park_work_of(&admin, &[&scope]).await;
+    }
+
+    assert_eq!(
+        observed,
+        [(
+            true,
+            Some(3),
+            json!([
+                ["cancelled", 2, false],
+                // The claim of the Worker gave the first fence.
+                ["cancelled", 2, true],
+                ["cancelled", 1, false]
+            ]),
+            json!([
+                ["refused", "run_cancelled", null],
+                ["refused", "run_cancelled", null]
+            ]),
+            Some(Some(true)),
+        )]
     );
 }
 

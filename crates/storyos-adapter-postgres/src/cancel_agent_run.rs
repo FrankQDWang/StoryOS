@@ -1,3 +1,4 @@
+use std::time::SystemTime;
 use storyos_contracts::CommandKind;
 
 use crate::statement_cache::Client;
@@ -5,11 +6,12 @@ use storyos_application::{
     CancelAgentRunApplied, CancelAgentRunError, CancelAgentRunInput, CancelAgentRunSettlement,
     ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
 };
-use storyos_core::{TransitionOutcome, classify_cancel_agent_run};
+use storyos_core::classify_cancel_agent_run;
 
 use crate::PostgresProjectReader;
 use crate::agent_run_control::{FencedStatus, LockedAgentRun, fence_agent_runs, lock_agent_run};
 use crate::agent_run_successor::prohibit_automatic_successor;
+use crate::agent_run_tool_authority::{ToolCallRow, unresolved_with_subruns};
 use crate::agent_run_tool_recovery::fence_on_cancel;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
@@ -17,17 +19,18 @@ use crate::command_sequence::{
     CommandResponse, CommandSpec, CommandWrite, LockedProject, ProjectActionClass, ProjectCommand,
     ReceiptHeads, ReplayEffect, ZeroReceipt, settle_project_command, unavailable,
 };
-use crate::memory_work_due::{AuthorRunEnd, mark_conversation_due};
+use crate::memory_work_due::{empty_conversations, set_empty_due};
 
-/// Each Subrun of the Run `run_id` that works by the rule of Core (`subrun_works`).
+/// Each Subrun of the Run `run_id` that works by the rule of Core (`subrun_works`), with the fence
+/// generation that the cancellation gives.
 async fn working_subruns(
     client: &Client,
     scope: &ProjectScope,
     run_id: &str,
-) -> Result<Vec<String>, ProjectCommandError> {
+) -> Result<Vec<(String, u64)>, ProjectCommandError> {
     let rows = client
         .query(
-            "SELECT subrun.run_id::text, subrun.status
+            "SELECT subrun.run_id::text, subrun.status, subrun.fence_token + 1
                FROM storyos.subrun_requests AS request
                JOIN storyos.agent_runs AS subrun
                  ON (subrun.owner_user_id, subrun.project_id, subrun.run_id) =
@@ -50,10 +53,21 @@ async fn working_subruns(
         let status = storyos_core::AgentRunStatus::parse(row.get(/*idx*/ 1))
             .ok_or_else(|| unavailable(std::io::Error::other("The Subrun status is damaged")))?;
         if storyos_core::subrun_works(status) {
-            working.push(row.get(/*idx*/ 0));
+            let fence = u64::try_from(row.get::<_, i64>(/*idx*/ 2)).map_err(unavailable)?;
+            working.push((row.get(/*idx*/ 0), fence));
         }
     }
     Ok(working)
+}
+
+/// The facts of a cancellation. The sequence reads them together, in this order.
+pub(crate) struct CancelReads {
+    run: LockedAgentRun,
+    subruns: Vec<(String, u64)>,
+    /// The unresolved ToolCalls of the Run and of its Subruns, each with its Run.
+    tool_calls: Vec<(String, ToolCallRow)>,
+    /// The Conversation of the Run when its empty due time can become due, and the time of the read.
+    due: Option<(Vec<String>, SystemTime)>,
 }
 
 impl PostgresProjectReader {
@@ -80,11 +94,9 @@ impl ProjectCommand for CancelAgentRunInput {
     type Error = CancelAgentRunError;
     type Profile = ActivityOnly;
     type Applied = ();
-    /// The new fence generation of the Run.
-    type Plan = u64;
+    type Plan = CancelReads;
     type Settlement = CancelAgentRunSettlement;
-    /// The Run, and its Subruns that work.
-    type Reads = (LockedAgentRun, Vec<String>);
+    type Reads = CancelReads;
     const IN_ONE_GROUP: bool = true;
 
     async fn read(
@@ -93,44 +105,31 @@ impl ProjectCommand for CancelAgentRunInput {
         envelope: &ProjectCommandEnvelope,
     ) -> Result<Self::Reads, CancelAgentRunError> {
         let scope = &envelope.project_scope;
-        let (run, subruns) = tokio::join!(
+        let (run, subruns, tool_calls, due) = tokio::join!(
             biased;
             lock_agent_run(client, scope, &self.run_id),
             working_subruns(client, scope, &self.run_id),
+            unresolved_with_subruns(client, scope, &self.run_id),
+            empty_conversations(client, scope, Some(&self.run_id)),
         );
-        Ok((run?, subruns?))
+        Ok(CancelReads {
+            run: run?,
+            subruns: subruns?,
+            tool_calls: tool_calls.map_err(unavailable)?,
+            due: due.map_err(unavailable)?,
+        })
     }
 
-    /// An applied cancellation fences the Run and each Subrun of the Run that did not end, and does
-    /// the steps of a cancelled Run: no automatic successor, the fence of each ToolCall that did not
-    /// end, and the due time of the empty row of its Conversation. Only an in-flight Model Attempt
-    /// sets the wakeup, so a new Worker claim sends its one Abort (ADR 0039, ADR 0103).
     async fn classify(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-        (run, mut runs): Self::Reads,
+        reads: CancelReads,
     ) -> Result<Classification<Self>, CancelAgentRunError> {
-        let (scope, run_id) = (&envelope.project_scope, &self.run_id);
-        let outcome = classify_cancel_agent_run(run.lifecycle);
-        let mut fence_generation = 0;
-        if let TransitionOutcome::Applied(()) = outcome {
-            runs.insert(0, run_id.clone());
-            let (fenced, successors, tool_calls, due) = tokio::join!(
-                biased;
-                fence_agent_runs(client, scope, run_id, &runs[1..], FencedStatus::Cancelled),
-                prohibit_automatic_successor(client, scope, &runs),
-                fence_on_cancel(client, scope, &runs),
-                mark_conversation_due(client, scope, run_id, AuthorRunEnd::NotCompleted),
-            );
-            fence_generation = fenced?;
-            successors.map_err(unavailable)?;
-            tool_calls.map_err(unavailable)?;
-            due.map_err(unavailable)?;
-        }
+        let outcome = classify_cancel_agent_run(reads.run.lifecycle);
         Ok(Classification {
-            outcome: outcome.map_applied(|()| ((), fence_generation)),
+            outcome: outcome.map_applied(|()| ((), reads)),
             admission: Admission::Project(ProjectActionClass::AgentRunControl),
             heads: ReceiptHeads::default(),
             zero_receipt: ZeroReceipt::Reason,
@@ -138,16 +137,21 @@ impl ProjectCommand for CancelAgentRunInput {
         })
     }
 
+    /// Fences the Run and each Subrun of the Run that did not end, and does the steps of a cancelled
+    /// Run: no automatic successor, the fence of each ToolCall that did not end, and the due time of
+    /// the empty row of its Conversation. Only an in-flight Model Attempt sets the wakeup, so a new
+    /// Worker claim sends its one Abort (ADR 0039, ADR 0103).
     async fn apply(
         &self,
         _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,
-        fence_generation: u64,
+        reads: CancelReads,
         _applied: (),
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        Ok(CommandWrite::new(ActivityWrite {
+        let fence_generation = reads.run.next_fence;
+        let write = ActivityWrite {
             activity: serde_json::json!({
                 "run_id": self.run_id,
                 "fence_generation": fence_generation.to_string(),
@@ -156,7 +160,36 @@ impl ProjectCommand for CancelAgentRunInput {
                 run_id: self.run_id.clone(),
                 fence_generation,
             },
-        }))
+        };
+        let mut runs = reads.subruns;
+        runs.insert(0, (reads.run.run_id, fence_generation));
+        let (tool_calls, due) = (reads.tool_calls, reads.due);
+        Ok(CommandWrite::with_rows(
+            write,
+            move |_: &Self, client, envelope| {
+                Box::pin(async move {
+                    let scope = &envelope.project_scope;
+                    let ids: Vec<&str> = runs.iter().map(|(run_id, _)| run_id.as_str()).collect();
+                    let (fenced, prohibited, settled, due) = tokio::join!(
+                        biased;
+                        fence_agent_runs(client, scope, &ids, FencedStatus::Cancelled),
+                        prohibit_automatic_successor(client, scope, &ids),
+                        fence_on_cancel(client, scope, &runs, &tool_calls),
+                        async {
+                            let Some((conversations, now)) = &due else {
+                                return Ok(());
+                            };
+                            let due_at = storyos_core::conversation_capture_due(*now);
+                            set_empty_due(client, scope, conversations, due_at).await
+                        },
+                    );
+                    fenced?;
+                    prohibited.map_err(unavailable)?;
+                    settled.map_err(unavailable)?;
+                    due.map_err(unavailable)
+                })
+            },
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<CancelAgentRunApplied, ReplayFault> {

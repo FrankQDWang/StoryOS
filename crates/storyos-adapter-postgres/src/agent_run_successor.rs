@@ -237,55 +237,48 @@ pub(crate) async fn pause(
     .await
 }
 
+/// Seals the successor marker of the last unknown create of each Run of `runs`, so that no automatic
+/// successor starts. A marker with a successor, and one whose Attempt has its Decision, stay.
 pub(crate) async fn prohibit_automatic_successor(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
-    runs: &[String],
+    runs: &[&str],
 ) -> Result<(), CompleteAgentRunError> {
-    let markers = client
-        .query(
-            "SELECT DISTINCT ON (run_id) model_attempt_id::text, payload::text, run_id::text
-               FROM storyos.model_attempts
-              WHERE owner_user_id = $1::text::uuid
-                AND project_id = $2::text::uuid
-                AND run_id = ANY($3::text[]::uuid[]) AND attempt_role = 'decision'
-                AND payload ? 'unknown_create_successor'
-              ORDER BY run_id, decision_position DESC",
+    let mut sealed = serde_json::json!({ "dispatch_prohibited": true });
+    seal(
+        &mut sealed,
+        "prohibited",
+        /*pause_reason*/ None,
+        /*allowance_consumed*/ false,
+        /*predecessor_fenced*/ false,
+    );
+    client
+        .execute(
+            // The marker keeps its two facts of the allowance and of the predecessor.
+            "UPDATE storyos.model_attempts AS attempt
+                SET payload = jsonb_set(attempt.payload, '{unknown_create_successor}',
+                      $4::text::jsonb || (attempt.payload->'unknown_create_successor')
+                        || ($4::text::jsonb - '{allowance_consumed,predecessor_fenced}'::text[]))
+               FROM (SELECT DISTINCT ON (run_id) model_attempt_id
+                       FROM storyos.model_attempts
+                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                        AND run_id = ANY($3::text[]::uuid[]) AND attempt_role = 'decision'
+                        AND payload ? 'unknown_create_successor'
+                      ORDER BY run_id, decision_position DESC) AS latest
+              WHERE attempt.owner_user_id = $1::text::uuid AND attempt.project_id = $2::text::uuid
+                AND attempt.model_attempt_id = latest.model_attempt_id
+                AND attempt.decision_id IS NULL
+                AND attempt.payload->'unknown_create_successor'->>'successor_model_attempt_id'
+                    IS NULL",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &runs,
+                &sealed.to_string(),
             ],
         )
         .await
         .map_err(complete_unavailable)?;
-    for row in markers {
-        let attempt_id: String = row.get(0);
-        let mut payload: serde_json::Value =
-            serde_json::from_str(&row.get::<_, String>(1)).map_err(complete_unavailable)?;
-        let Some(marker) = payload.get_mut("unknown_create_successor") else {
-            continue;
-        };
-        if text(marker, "successor_model_attempt_id").is_some() {
-            continue;
-        }
-        let consumed = flag(marker, "allowance_consumed");
-        let fenced = flag(marker, "predecessor_fenced");
-        seal(
-            marker,
-            "prohibited",
-            /*pause_reason*/ None,
-            consumed,
-            fenced,
-        );
-        marker["dispatch_prohibited"] = serde_json::json!(true);
-        let claim = ClaimedAgentRun {
-            project_scope: scope.clone(),
-            run_id: row.get(/*idx*/ 2),
-            fence_token: 0,
-        };
-        write_decision_payload(client, &claim, &attempt_id, &payload).await?;
-    }
     Ok(())
 }
 

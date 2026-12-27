@@ -11,7 +11,7 @@ use storyos_core::TransitionOutcome;
 use super::{
     Admission, AppliedVariant, CommandError, CommandResponse, CommitCounters, LockedProject,
     ProjectActionClass, ReceiptHeads, ReceiptRefs, ReplayEffect, SelectsRecords, SettlementProfile,
-    SettlementShape, ZeroReceipt,
+    SettlementShape,
 };
 use crate::command_replay::{CommandReplay, ReplayFault};
 
@@ -52,8 +52,26 @@ pub(crate) struct Classification<C: ProjectCommand + ?Sized> {
     pub(crate) admission: Admission,
     pub(crate) heads: ReceiptHeads,
     pub(crate) zero_receipt: ZeroReceipt<ZeroEffect<C>>,
-    /// The rows that a zero-authority outcome writes after its Receipt, with no Activity record.
+    /// The rows that a zero-authority outcome writes after its Receipt.
     pub(crate) zero_rows: Option<ZeroRowsWrite>,
+}
+
+/// The Domain Receipt payload and references of a zero-authority outcome.
+pub(crate) enum ZeroReceipt<Z> {
+    /// The payload `{"reason": code}` and no references.
+    Reason,
+    /// The payload fields that the command observed, which the sequence completes with `reason`.
+    Observed {
+        fields: serde_json::Map<String, serde_json::Value>,
+        refs: ReceiptRefs,
+        effect: Z,
+    },
+    /// The payload `{"reason": code}`, and one Activity record at a position that the sequence
+    /// allocates. `activity` is its complete payload, with its `kind`.
+    Activity {
+        effect: Z,
+        activity: serde_json::Value,
+    },
 }
 
 impl<C: ProjectCommand + ?Sized> Classification<C> {
@@ -192,8 +210,8 @@ pub(crate) trait ProjectCommand: Sync {
     /// go in one group, and the `COMMIT` goes alone. `apply` then sends no statement, and no write
     /// waits for the answer of another one: a `CommandResponse::Project` is the last statement of the
     /// group, and it reads the Project after the writes before it. `classify` is a fourth trip for an
-    /// Author Undo, which reads its evidence, and for a pause and a cancellation, which fence the Run.
-    /// A save of a candidate has a second group of reads (ADR 0163), and its response is no Project.
+    /// Author Undo, which reads its evidence. A save of a candidate has a second group of reads
+    /// (ADR 0163), and its response is no Project.
     const IN_ONE_GROUP: bool = false;
 
     /// Reads the facts that need no earlier answer, under their locks, with the claim of the key.
@@ -205,9 +223,8 @@ pub(crate) trait ProjectCommand: Sync {
     ) -> impl Future<Output = Result<Self::Reads, Self::Error>> + Send;
 
     /// Classifies the facts through Core. A command that is not `IN_ONE_GROUP` also reads and locks
-    /// facts here, and an Author Undo reads the evidence of its action. A pause and a cancellation
-    /// fence the Run here, because their Activity has the new fence. A refusal before Admission rolls
-    /// back the transaction.
+    /// facts here, and an Author Undo reads the evidence of its action. A refusal before Admission
+    /// rolls back the transaction.
     fn classify(
         &self,
         client: &Client,

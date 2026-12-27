@@ -170,8 +170,8 @@ async fn a_create_agent_run_refusal_writes_no_row_and_a_missing_run_is_damaged()
     assert_eq!(missing_run, ReplayError::Unavailable);
 }
 
-/// The round trips of each control of a Run on a warm connection (#2700). The Run of the
-/// cancellation has two Subruns that work.
+/// The round trips of a message during a Run and of a pause on a warm connection (#2700).
+/// `subrun_control_tests.rs` has those of a cancellation, with a real parent.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_control_of_a_run_has_a_fixed_number_of_round_trips() {
@@ -182,22 +182,9 @@ async fn a_control_of_a_run_has_a_fixed_number_of_round_trips() {
     for base in [0x29c0_u16, 0x29d0] {
         observed.clear();
         let scope = seed_project(&store, &format!("{base:04x}")).await;
-        let runs = [(); 4].map(|()| Uuid::now_v7().to_string());
-        for (run_id, status) in runs.iter().zip(["waiting", "paused", "queued", "queued"]) {
+        let runs = [(); 2].map(|()| Uuid::now_v7().to_string());
+        for (run_id, status) in runs.iter().zip(["waiting", "paused"]) {
             seed_run(&admin, &scope, run_id, status).await;
-        }
-        for subrun in &runs[2..] {
-            let request = "INSERT INTO storyos.subrun_requests
-               SELECT owner_user_id, project_id, run_id, '{parent}', gen_random_uuid(), 'a', 'b'
-                 FROM storyos.agent_runs WHERE run_id = '{subrun}'; COMMIT";
-            let request = request
-                .replace("{parent}", &runs[0])
-                .replace("{subrun}", subrun);
-            let begin = "BEGIN; SET LOCAL session_replication_role = replica;";
-            admin
-                .batch_execute(&format!("{begin}{request}"))
-                .await
-                .unwrap();
         }
         let plain = steering(&admin, &runs[0], /*characters*/ 4).await;
         let mut selected = steering(&admin, &runs[1], /*characters*/ 4).await;
@@ -234,21 +221,6 @@ async fn a_control_of_a_run_has_a_fixed_number_of_round_trips() {
             counted_groups(store.pause_agent_run(&call.envelope, &call.input)).await;
         settled.unwrap();
         observed.push(("pause", waits));
-        let input = CancelAgentRunInput {
-            run_id: runs[0].clone(),
-        };
-        let call = issued(
-            &store,
-            &scope,
-            block_suffix(base, /*offset*/ 4),
-            &CANCEL_AGENT_RUN,
-            input,
-        )
-        .await;
-        let (settled, waits) =
-            counted_groups(store.cancel_agent_run(&call.envelope, &call.input)).await;
-        settled.unwrap();
-        observed.push(("cancel", waits));
         let states: Vec<(String, i64)> = admin
             .query(
                 "SELECT status, fence_token FROM storyos.agent_runs
@@ -261,18 +233,11 @@ async fn a_control_of_a_run_has_a_fixed_number_of_round_trips() {
             .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
             .collect();
         let state = |status: &str, fence| (status.to_owned(), fence);
-        let subrun = state("cancelled", 1);
-        assert_eq!(
-            states,
-            [
-                state("cancelled", 2),
-                state("queued", 0),
-                subrun.clone(),
-                subrun
-            ]
-        );
+        assert_eq!(states, [state("paused", 1), state("queued", 0)]);
         // Later files drain all queued work.
-        store_cancelled(&admin, &runs[1]).await;
+        for run_id in &runs {
+            store_cancelled(&admin, run_id).await;
+        }
     }
 
     assert_eq!(
@@ -280,8 +245,7 @@ async fn a_control_of_a_run_has_a_fixed_number_of_round_trips() {
         [
             ("message", 3),
             ("message with a selection", 3),
-            ("pause", 4),
-            ("cancel", 4)
+            ("pause", 3)
         ]
     );
 }

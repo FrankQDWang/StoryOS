@@ -5,7 +5,7 @@ use storyos_application::{
     PauseAgentRunApplied, PauseAgentRunError, PauseAgentRunInput, PauseAgentRunSettlement,
     ProjectCommandEnvelope, ProjectCommandError,
 };
-use storyos_core::{TransitionOutcome, classify_pause_agent_run};
+use storyos_core::classify_pause_agent_run;
 
 use crate::PostgresProjectReader;
 use crate::agent_run_control::{FencedStatus, LockedAgentRun, fence_agent_runs, lock_agent_run};
@@ -56,20 +56,14 @@ impl ProjectCommand for PauseAgentRunInput {
 
     async fn classify(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         run: LockedAgentRun,
     ) -> Result<Classification<Self>, PauseAgentRunError> {
-        let scope = &envelope.project_scope;
         let outcome = classify_pause_agent_run(run.lifecycle);
-        let mut fence_generation = 0;
-        if let TransitionOutcome::Applied(()) = outcome {
-            let paused = FencedStatus::Paused;
-            fence_generation = fence_agent_runs(client, scope, &self.run_id, &[], paused).await?;
-        }
         Ok(Classification {
-            outcome: outcome.map_applied(|()| ((), fence_generation)),
+            outcome: outcome.map_applied(|()| ((), run.next_fence)),
             admission: Admission::Project(ProjectActionClass::AgentRunControl),
             heads: ReceiptHeads::default(),
             zero_receipt: ZeroReceipt::Reason,
@@ -86,7 +80,7 @@ impl ProjectCommand for PauseAgentRunInput {
         fence_generation: u64,
         _applied: (),
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        Ok(CommandWrite::new(ActivityWrite {
+        let write = ActivityWrite {
             activity: serde_json::json!({
                 "run_id": self.run_id,
                 "fence_generation": fence_generation.to_string(),
@@ -95,7 +89,16 @@ impl ProjectCommand for PauseAgentRunInput {
                 run_id: self.run_id.clone(),
                 fence_generation,
             },
-        }))
+        };
+        Ok(CommandWrite::with_rows(
+            write,
+            |input: &Self, client, envelope| {
+                Box::pin(async move {
+                    let (scope, run) = (&envelope.project_scope, input.run_id.as_str());
+                    fence_agent_runs(client, scope, &[run], FencedStatus::Paused).await
+                })
+            },
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<PauseAgentRunApplied, ReplayFault> {
