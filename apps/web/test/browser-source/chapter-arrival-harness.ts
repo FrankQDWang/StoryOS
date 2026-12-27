@@ -708,9 +708,10 @@ export function arrivalServer() {
             proposal_revision_ids: [revision], authoritative_revision_ids: [], authoritative_commit_ids: [],
             author_action_sequence } });
       }
-      // As the Server does, it refuses an edit of a Block with an open candidate (ADR 0125).
+      // As the Server does, it refuses an edit that names a Block with an open candidate (ADR 0125).
       const held = current === CHAPTER ? await server.candidateBlocks() : [];
-      if (units.some((unit) => unit.normalized_primitives.some((primitive) => held.includes(primitive.manuscript_block_id!)))) {
+      if (units.some((unit) => unit.normalized_primitives.some((primitive) => Object.entries(primitive).some(([field, id]) =>
+        field.endsWith("manuscript_block_id") && held.includes(id as string))))) {
         const head = texts[current]!.revision;
         const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
           idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
@@ -1274,7 +1275,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     for (const timer of waiting) { timer.fired = true; timer.callback(); }
     return waiting.length;
   };
-  return { server, root, button, editor, shown, ready, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
+  return { server, fetchImpl, root, button, editor, shown, ready, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
     holdPauses, pause,
     saveState, failure, activity, footer,
     typeAtEnd, waits, stopIdle, runIdle, reload, page: () => root,

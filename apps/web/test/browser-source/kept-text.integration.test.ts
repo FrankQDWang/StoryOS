@@ -5,7 +5,7 @@ import { applyImeComposition, applyTrustedInput } from "../support/browser-comma
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, asksToStay, authorWaits, openWorkspace } from "./chapter-arrival-harness.ts";
 import { ONE, ROUTES, SECOND, THIRD, THIRD_PART, click, open as openPage, suggestOther, useDecisionPage, type Workspace } from "./decision-page.ts";
-import { editInOtherTab } from "./other-page-lock.ts";
+import { editInOtherTab, openSecondTab } from "./other-page-lock.ts";
 import { BLOCK, CHAPTER, PROJECT } from "./scenario.ts";
 
 // Each typed letter is one time on the Server, or one time in 本地恢复内容, for each way in which a page ends or changes
@@ -39,6 +39,13 @@ const has = (workspace: Workspace, place: Place, typed: string, { first = "Base"
   return expect.poll(async () => ({ ...await text(workspace), editable: workspace.shown().editable, save: workspace.saveState(),
     failure: workspace.failure(), asks: asksToStay() }), { timeout: 10_000 })
     .toEqual({ server: texts, screen: texts, list: rows, editable: true, save: "saved", failure: "", asks: false });
+};
+
+/** The author comes back to the tab. */
+const comesBack = () => {
+  window.dispatchEvent(new Event("blur"));
+  window.dispatchEvent(new Event("focus"));
+  document.dispatchEvent(new Event("visibilitychange"));
 };
 
 const open = async () => {
@@ -207,6 +214,104 @@ it.each(Object.keys(INPUTS))("keeps %s one time behind a save with no answer, al
   expect(paragraphs().map((paragraph) => paragraph.textContent)).toEqual(lines);
 });
 
+/** The Chapter of `texts`, whose first and last paragraph have an open candidate. */
+const openLong = (texts: readonly string[]) => openPage(ONE, (server) => {
+  server.undoEdits = true;
+  const blocks = texts.map((line, at) => ({ text: line, manuscript_block_id: at === 0 ? BLOCK : at === texts.length - 1 ? THIRD
+    : `018f0000-0000-7001-8000-00002689${String(at).padStart(4, "0")}` }));
+  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: texts.join("\n") };
+  suggestOther(server);
+});
+const middle = Array.from({ length: 297 }, (_, at) => `Line ${at}`);
+it.each([["of five", ["Base", "Second", "", "Fourth", "Third"]], ["of 300", ["Base", "Second", "", ...middle.slice(1), "Third"]]] as const)(
+  "saves the deletion of the empty paragraph 3 %s, and no other paragraph is in it", async (_name, texts) => {
+    const workspace = await openLong(texts);
+    const { server } = workspace;
+    const after = texts.filter((line) => line !== "").join("\n");
+    server.refuse.add(AUTHOR_EDITS);
+    await applyTrustedInput({ operation: "click_block_end", block: 1 });
+    await userEvent.keyboard("!");
+    await expect.poll(() => server.saveKeys.length).toBeGreaterThan(0);
+    await userEvent.keyboard("{Backspace}");
+    await applyTrustedInput({ operation: "click_block_end", block: 2 });
+    // The first Backspace takes the first line away.
+    await userEvent.keyboard("{Backspace}{Backspace}");
+    await expect.poll(() => workspace.shown().body).toBe(after);
+    await expect.poll(asksToStay).toBe(false);
+    server.refuse.delete(AUTHOR_EDITS);
+    const saved = () => expect.poll(() => [server.texts[CHAPTER]!.body === after, workspace.shown().body === after, workspace.saveState(),
+      workspace.failure(), document.querySelectorAll("[data-local-recovery] article").length, candidates().length],
+    { timeout: 10_000 }).toEqual([true, true, "saved", "", 0, 2]);
+    await saved();
+    await workspace.reload(true);
+    await saved();
+    // The Server takes 240 units at most.
+    expect(Math.max(...server.editRequests.map((request) => (request.author_edit_units as unknown[]).length))).toBeLessThan(4);
+  });
+
+it.each(Object.keys(PLACES) as Place[])("takes the letter before back with one ⌘Z after a letter in %s and its deletion, which are two saves", async (place) => {
+  const workspace = await open();
+  await type(place, "a");
+  await has(workspace, place, "a");
+  authorWaits();
+  await userEvent.keyboard("x");
+  await has(workspace, place, "ax");
+  await userEvent.keyboard("{Backspace}");
+  await has(workspace, place, "a");
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await has(workspace, place, "");
+  await workspace.reload(true);
+  await has(workspace, place, "");
+});
+
+it("keeps the text that a second tab saved, when the store takes the last letter of the first tab only later", async () => {
+  const workspace = await open();
+  workspace.stopIdle();
+  await type("the Chapter", "a");
+  await expect.poll(asksToStay).toBe(false);
+  // The store takes no write of the first tab.
+  const spies = (["add", "put"] as const).map((name) => vi.spyOn(IDBObjectStore.prototype, name)
+    .mockImplementation(() => { throw new DOMException("The disk is full.", "QuotaExceededError"); }));
+  await userEvent.keyboard("z");
+  await expect.poll(asksToStay).toBe(true);
+  const second = await openSecondTab(workspace.fetchImpl);
+  try {
+    second.find("[data-edit-here]")!.click();
+    const paragraph = () => second.tab.document.querySelectorAll<HTMLElement>("[data-manuscript-editor] > p")[1];
+    await expect.poll(() => [paragraph()?.textContent, paragraph()?.isContentEditable], { timeout: 10_000 }).toEqual(["Seconda", true]);
+    paragraph()!.parentElement!.focus();
+    second.tab.getSelection()!.setBaseAndExtent(paragraph()!.firstChild!, 7, paragraph()!.firstChild!, 7);
+    second.tab.document.execCommand("insertText", false, " more");
+    await expect.poll(() => workspace.server.texts[CHAPTER]!.body, { timeout: 10_000 }).toBe("Base\nSeconda more\nThird");
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    second.close();
+  }
+  // The author comes back to the first tab. The letter is only on its page, which asks before it closes.
+  comesBack();
+  await expect.poll(() => document.querySelector("[data-read-only-line]")).toBeNull();
+  expect([workspace.shown().body, asksToStay()]).toEqual(["Base\nSecondaz\nThird", true]);
+  workspace.stopIdle(false);
+  await workspace.reload(true);
+  await has(workspace, "the Chapter", "a more");
+});
+
+it.each(Object.keys(PLACES) as Place[])("puts the text in %s of two conflicts into two rows", async (place) => {
+  const workspace = await open();
+  const { server } = workspace;
+  const rows: (readonly string[])[] = [];
+  for (const letter of ["a", "b"]) {
+    server.editConflict = "ownership_changed";
+    await type(place, letter);
+    await expect.poll(() => server.answered.filter((name) => name === AUTHOR_EDITS).length).toBe(rows.length + 1);
+    server.editConflict = undefined;
+    rows.push(PLACES[place].row(letter));
+    await has(workspace, place, "", { rows });
+  }
+  await workspace.reload(true);
+  await has(workspace, place, "", { rows });
+});
+
 it.each(Object.keys(PLACES) as Place[])("keeps text in %s one time when the disk is full, and then not", async (place) => {
   const workspace = await open();
   const spies = (["add", "put"] as const).map((name) => vi.spyOn(IDBObjectStore.prototype, name)
@@ -217,10 +322,7 @@ it.each(Object.keys(PLACES) as Place[])("keeps text in %s one time when the disk
   } finally {
     for (const spy of spies) spy.mockRestore();
   }
-  // The author comes back to the tab.
-  window.dispatchEvent(new Event("blur"));
-  window.dispatchEvent(new Event("focus"));
-  document.dispatchEvent(new Event("visibilitychange"));
+  comesBack();
   await expect.poll(asksToStay).toBe(false);
   const rows = [place === "the Chapter" ? ["正文修改 · 未能保存", "Seconda"] : PLACES[place].row("a")];
   await workspace.reload(true);
