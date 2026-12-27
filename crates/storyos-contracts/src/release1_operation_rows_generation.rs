@@ -18,18 +18,9 @@ use crate::release1_proposal::{
     ProposalOperationKind, ProposalSourceConditionInspect, ProposalSourceInspect,
     ReplacementSpanInspect,
 };
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
 pub(super) const GET_PROPOSAL_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_PROPOSAL,
-        &[
-            "proposal_scope_join",
-            "exact_revision_or_current_projection",
-            "redaction_profile",
-        ],
-        OperationCatalog::new("proposal:read", Owner::Core, Binding::CANONICAL_QUERY),
-    ),
+    operation: RegisteredOperation::query(&GET_PROPOSAL),
     summary: "Inspect one current Proposal",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -108,19 +99,7 @@ pub(super) const GET_PROPOSAL_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const LIST_CHAPTER_OPEN_PROPOSALS_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &LIST_CHAPTER_OPEN_PROPOSALS,
-        &[
-            "server_derived_project_scope",
-            "chapter_scope_join",
-            "bounded_open_proposal_list",
-        ],
-        OperationCatalog::new(
-            "proposal:chapter-open-list",
-            Owner::Core,
-            Binding::CANONICAL_QUERY,
-        ),
-    ),
+    operation: RegisteredOperation::query(&LIST_CHAPTER_OPEN_PROPOSALS),
     summary: "List the open Proposals of one Chapter",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(

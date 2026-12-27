@@ -7,7 +7,6 @@ use super::{
     SchemaSources, UUID, raw_schema,
 };
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_project_activity::ProjectActivityKind;
 use crate::release1_project_export::{
     EXPORT_PROJECT_ARCHIVE, ExportProjectArchiveEffect, ExportProjectArchiveInput,
     ExportProjectArchiveRequest, ExportProjectArchiveResponse, ProjectExportRef,
@@ -21,37 +20,9 @@ use crate::release1_readable_export::{
 use crate::release1_readable_export_query::{
     GET_HUMAN_READABLE_MANUSCRIPT_EXPORT, GetHumanReadableManuscriptExportResponse,
 };
-use crate::release1_route_catalog::{
-    ActionClass, Admission, Binding, EditorRule, ErrorProfile, Idempotency, OperationCatalog,
-    Owner, Settlement,
-};
 
 pub(super) const EXPORT_PROJECT_ARCHIVE_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &EXPORT_PROJECT_ARCHIVE,
-        &[
-            "server_derived_project_scope",
-            "consistent_source_snapshot",
-            "archive_path_profile",
-            "integrity_protection_before_completion",
-        ],
-        OperationCatalog::new(
-            "project-archive:export",
-            Owner::Storage,
-            Binding {
-                action_class: ActionClass::ExplicitProjectCommand,
-                admission: Admission::AuthorCommandOrAsyncOperation,
-                editor: EditorRule::Optional,
-                idempotency: Idempotency::HeaderAndAdmissionRecord,
-                settlement: Settlement::Accepted {
-                    query: &GET_EXPORT_OPERATION,
-                    operation_ref: "project_export",
-                },
-                error_profile: ErrorProfile::AsyncCommand,
-            },
-        )
-        .activity(&[ProjectActivityKind::ProjectExportSettled], &[]),
-    ),
+    operation: RegisteredOperation::command(&EXPORT_PROJECT_ARCHIVE),
     summary: "Admit one durable Project Export Archive operation",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -119,35 +90,7 @@ pub(super) const EXPORT_PROJECT_ARCHIVE_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const EXPORT_HUMAN_READABLE_MANUSCRIPT_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &EXPORT_HUMAN_READABLE_MANUSCRIPT,
-        &[
-            "server_derived_project_scope",
-            "consistent_source_snapshot",
-            "deterministic_volume_chapter_order",
-            "unavailable_content_representation_profile",
-        ],
-        OperationCatalog::new(
-            "manuscript-export:human-readable",
-            Owner::Release,
-            Binding {
-                action_class: ActionClass::ExplicitProjectCommand,
-                admission: Admission::AuthorCommandOrAsyncOperation,
-                editor: EditorRule::Optional,
-                idempotency: Idempotency::HeaderAndAdmissionRecord,
-                settlement: Settlement::Accepted {
-                    query: &GET_HUMAN_READABLE_MANUSCRIPT_EXPORT,
-                    operation_ref: "human_readable_manuscript_export",
-                },
-                error_profile: ErrorProfile::AsyncCommand,
-            },
-        )
-        .activity(
-            &[ProjectActivityKind::HumanReadableManuscriptExportSettled],
-            &[],
-        )
-        .notes(EXPORT_HUMAN_READABLE_MANUSCRIPT_NOTES),
-    ),
+    operation: RegisteredOperation::command(&EXPORT_HUMAN_READABLE_MANUSCRIPT),
     summary: "Admit one durable human-readable manuscript export",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -218,19 +161,7 @@ pub(super) const EXPORT_HUMAN_READABLE_MANUSCRIPT_ROW: OperationRow = OperationR
 };
 
 pub(super) const GET_EXPORT_OPERATION_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_EXPORT_OPERATION,
-        &[
-            "export_scope_join",
-            "export_operation_visibility",
-            "redaction_profile",
-        ],
-        OperationCatalog::new(
-            "project-archive:export-status",
-            Owner::Storage,
-            Binding::CANONICAL_QUERY,
-        ),
-    ),
+    operation: RegisteredOperation::query(&GET_EXPORT_OPERATION),
     summary: "Inspect or download one settled Project Export Archive",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -276,22 +207,7 @@ pub(super) const GET_EXPORT_OPERATION_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const GET_HUMAN_READABLE_MANUSCRIPT_EXPORT_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_HUMAN_READABLE_MANUSCRIPT_EXPORT,
-        &[
-            "server_derived_project_scope",
-            "export_scope_join",
-            "export_operation_visibility",
-            "deterministic_order_profile",
-            "unavailable_content_representation_profile",
-        ],
-        OperationCatalog::new(
-            "manuscript-export:human-readable-status",
-            Owner::Release,
-            Binding::CANONICAL_QUERY,
-        )
-        .notes(GET_HUMAN_READABLE_MANUSCRIPT_EXPORT_NOTES),
-    ),
+    operation: RegisteredOperation::query(&GET_HUMAN_READABLE_MANUSCRIPT_EXPORT),
     summary: "Inspect one human-readable manuscript export",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -334,10 +250,6 @@ pub(super) const GET_HUMAN_READABLE_MANUSCRIPT_EXPORT_ROW: OperationRow = Operat
     }"##,
     ),
 };
-
-const EXPORT_HUMAN_READABLE_MANUSCRIPT_NOTES: &str = "This is the human-readable manuscript delivery required by the Release 1 editor baseline. It is separate from the portable Project Export Archive: output follows deterministic volume/chapter order and explicitly represents unavailable content; archive manifest, entry, and integrity semantics do not apply.";
-
-const GET_HUMAN_READABLE_MANUSCRIPT_EXPORT_NOTES: &str = "This is the exact asynchronous settlement/status query for exportHumanReadableManuscript. It is not getExportOperation, whose shape and owner remain the portable Project Export Archive contract.";
 
 const EXPORT_PROJECT_ARCHIVE_REQUEST: &[Patch] = &[
     Patch(

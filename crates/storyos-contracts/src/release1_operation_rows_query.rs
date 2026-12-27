@@ -19,23 +19,10 @@ use crate::release1_manuscript_tree::{
     GET_MANUSCRIPT_TREE, GetManuscriptTreeResponse, ManuscriptChapterNode, ManuscriptVolumeNode,
 };
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 use crate::release1_wire::U64_WIRE;
 
 pub(super) const GET_MANUSCRIPT_TREE_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_MANUSCRIPT_TREE,
-        &[
-            "server_derived_project_scope",
-            "canonical_snapshot",
-            "tree_scope_join",
-        ],
-        OperationCatalog::new(
-            "manuscript-tree:read",
-            Owner::Release,
-            Binding::CANONICAL_QUERY,
-        ),
-    ),
+    operation: RegisteredOperation::query(&GET_MANUSCRIPT_TREE),
     summary: "Read the ordered canonical manuscript tree",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -80,19 +67,7 @@ pub(super) const GET_MANUSCRIPT_TREE_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const GET_CHAPTER_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_CHAPTER,
-        &[
-            "server_derived_project_scope",
-            "chapter_scope_join",
-            "canonical_snapshot",
-        ],
-        OperationCatalog::new(
-            "chapter:read",
-            Owner::Release,
-            Binding::CURRENT_CHAPTER_QUERY,
-        ),
-    ),
+    operation: RegisteredOperation::query(&GET_CHAPTER),
     summary: "Read the controlled Project current Chapter",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -131,19 +106,8 @@ pub(super) const GET_CHAPTER_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const GET_STATISTICS_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_STATISTICS,
-        &[
-            "server_derived_project_scope",
-            "canonical_snapshot_or_projection_watermark",
-        ],
-        OperationCatalog::new(
-            "manuscript:statistics",
-            Owner::Release,
-            Binding::PROJECTION_QUERY,
-        ),
-    )
-    .client(ClientOverride::OptionalQueryParameter("required_watermark")),
+    operation: RegisteredOperation::query(&GET_STATISTICS)
+        .client(ClientOverride::OptionalQueryParameter("required_watermark")),
     summary: "Rebuild Chapter and manuscript statistics",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -207,21 +171,7 @@ pub(super) const GET_STATISTICS_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const SEARCH_MANUSCRIPT_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &SEARCH_MANUSCRIPT,
-        &[
-            "server_derived_project_scope",
-            "bounded_search_query",
-            "projection_watermark_if_required",
-            "redaction_profile",
-        ],
-        OperationCatalog::new(
-            "manuscript:search",
-            Owner::Release,
-            Binding::PROJECTION_QUERY,
-        )
-        .notes(SEARCH_MANUSCRIPT_NOTES),
-    ),
+    operation: RegisteredOperation::query(&SEARCH_MANUSCRIPT),
     summary: "Search the current Chapter or manuscript",
     headers: Headers::NONE,
     schemas: SchemaSources::new(
@@ -285,8 +235,6 @@ pub(super) const SEARCH_MANUSCRIPT_ROW: OperationRow = OperationRow {
     }"#,
     ),
 };
-
-const SEARCH_MANUSCRIPT_NOTES: &str = "Search selection is a read projection. A direct current visible replacement uses ApplyAuthorEdit; selected multi-match or cross-location replacement remains an author-edit classification input and cannot choose a proposal route.";
 
 const GET_MANUSCRIPT_TREE_RESPONSE: &[Patch] = &[
     Patch(

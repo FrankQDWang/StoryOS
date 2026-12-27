@@ -475,20 +475,8 @@ fn every_registered_operation_matches_its_generated_wire() {
             .expect("contract graph operations must be an array")
             .iter()
             .find(|entry| entry["operation_id"] == id);
-        match registered.graph {
-            crate::release1_operation_registry::ContractGraphEntry::Preconditions(
-                preconditions,
-            ) => {
-                let graph_entry =
-                    graph_entry.unwrap_or_else(|| panic!("contract graph must contain {id}"));
-                assert_eq!(graph_entry["kind"], registered.kind.as_str(), "{id}");
-                assert_eq!(
-                    graph_entry["preconditions"],
-                    serde_json::json!(preconditions),
-                    "{id}"
-                );
-            }
-        }
+        let graph_entry = graph_entry.unwrap_or_else(|| panic!("contract graph must contain {id}"));
+        assert_eq!(graph_entry["kind"], registered.kind.as_str(), "{id}");
     }
     for positions in [client_positions, declaration_positions] {
         assert!(positions.iter().all(Option::is_some));

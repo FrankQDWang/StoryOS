@@ -7,15 +7,10 @@ use super::{
     raw_schema,
 };
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 use crate::release1_subrun::{GET_SUBRUN, GetSubrunResponse, SubrunStepInspect};
 
 pub(super) const GET_SUBRUN_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_SUBRUN,
-        &["server_derived_project_scope", "subrun_request_scope_join"],
-        OperationCatalog::new("subrun:read", Owner::Core, Binding::CANONICAL_QUERY),
-    ),
+    operation: RegisteredOperation::query(&GET_SUBRUN),
     summary: "Read the record of one Subrun of a Run of the author",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(

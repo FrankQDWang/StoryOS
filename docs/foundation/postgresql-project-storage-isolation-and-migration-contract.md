@@ -31,7 +31,6 @@ StorageCompatibilityIdentity {
   migration_chain_digest: sha256 over the ordered path and LF-normalized checksum pairs of the migrations directory, which the storage build computes
   public_release: storyos.public.release.1
   route_catalog_id: storyos.public.route-catalog.release-1.v1
-  route_catalog_contract_revision: release1-wire-catalog-2026-09-14-responses-memory
   route_catalog_sha256: sha256 over the LF-normalized generated route catalog, which the storage build computes
   compatibility_profile: storyos.public.same-release.v1
   release_identity_schema_id: storyos.compatibility.release-identity.v1
@@ -1440,10 +1439,9 @@ covers at least:
     have disjoint physical table ownership; typed Receipt kinds, Author Action,
     Admission, Application Wire Record, Project Activity, Snapshot/cursor,
     replay, and disposable projection rows are not silently merged;
-22. every Release 1 route with a persistence-bearing owner is mechanically
-    covered by a catalog family, every settlement query is the exact named GET
-    operation, every success/no-effect Activity Event is catalogued, every
-    public Event has an Activity owner, and wire-history coverage is explicit;
+22. the generated route catalog has each served operation and each public Event
+    kind with its schemas, and the database holds each command kind and Event
+    kind that the code can persist;
 23. every disposable projection names canonical dependencies, a generation,
     source watermark, invalidation set, rebuild rule, and recovery visibility
     gate; deletion and rebuild cannot expose a partial generation;

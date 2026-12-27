@@ -17,8 +17,6 @@ use crate::release1_delete_chapter::{
     DeleteChapterResponse,
 };
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_project_activity::ProjectActivityKind;
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 use crate::release1_update_chapter::{
     UPDATE_CHAPTER, UpdateChapterConflictReason, UpdateChapterEffect, UpdateChapterInput,
     UpdateChapterNoEffectReason, UpdateChapterRefusalReason, UpdateChapterRequest,
@@ -26,17 +24,7 @@ use crate::release1_update_chapter::{
 };
 
 pub(super) const CREATE_CHAPTER_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &CREATE_CHAPTER,
-        &[
-            "server_derived_project_scope",
-            "volume_scope_join",
-            "project_active",
-            "expected_tree_revision",
-        ],
-        OperationCatalog::new("chapter:create", Owner::Release, Binding::PROJECT_COMMAND)
-            .activity(&[ProjectActivityKind::ChapterCreated], &[]),
-    ),
+    operation: RegisteredOperation::command(&CREATE_CHAPTER),
     summary: "Create one named Chapter",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -123,17 +111,7 @@ pub(super) const CREATE_CHAPTER_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const UPDATE_CHAPTER_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &UPDATE_CHAPTER,
-        &[
-            "server_derived_project_scope",
-            "chapter_scope_join",
-            "expected_tree_revision",
-        ],
-        OperationCatalog::new("chapter:update", Owner::Release, Binding::PROJECT_COMMAND)
-            .activity(&[ProjectActivityKind::ChapterUpdated], &[])
-            .action_coverage(&["rename", "reorder"]),
-    ),
+    operation: RegisteredOperation::command(&UPDATE_CHAPTER),
     summary: "Rename or reorder one named Chapter",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -215,16 +193,7 @@ pub(super) const UPDATE_CHAPTER_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const DELETE_CHAPTER_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &DELETE_CHAPTER,
-        &[
-            "server_derived_project_scope",
-            "chapter_scope_join",
-            "expected_tree_revision",
-        ],
-        OperationCatalog::new("chapter:delete", Owner::Release, Binding::PROJECT_COMMAND)
-            .activity(&[ProjectActivityKind::ChapterDeleted], &[]),
-    ),
+    operation: RegisteredOperation::command(&DELETE_CHAPTER),
     summary: "Remove one named Chapter",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(

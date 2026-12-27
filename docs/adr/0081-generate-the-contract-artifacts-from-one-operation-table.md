@@ -13,4 +13,5 @@ A hand-kept Route Catalog repeated the facts of the Operation Registry and liste
 
 - A refactor of the generator keeps each file under `generated/` byte-identical.
 - A hand field of a row does not repeat a fact that the registered operation holds, and a row does not repeat a patch that the shared schema helpers apply to each schema.
+- The Route Catalog has only the name, the method, the path, and the response schema of each operation, and the schemas of each Event kind. The Events stay because the identity of the storage activation takes the digest of this file, so a changed Event schema gives a new identity. The owners, the preconditions, the error profiles, and the capability coverage are deleted: a person wrote each one by hand, and no program compared them with the Server.
 - The writer emits no file that has no reader. For example, it emits no request schema file for a GET or stream operation.

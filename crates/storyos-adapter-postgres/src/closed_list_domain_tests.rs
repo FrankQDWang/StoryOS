@@ -1,10 +1,8 @@
-//! The command kind and event kind domains of the baseline hold the kinds of the embedded Route
-//! Catalog (ADR 0079).
+//! The command kind and event kind domains of the database hold the kinds of the code (ADR 0079).
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::storage_activation::ROUTE_CATALOG_JSON;
-use serde_json::Value;
 use std::collections::BTreeSet;
+use storyos_contracts::{CommandKind, ProjectActivityKind};
 use tokio_postgres::NoTls;
 
 use crate::statement_cache::Client;
@@ -31,15 +29,9 @@ async fn domain_members(client: &Client, domain: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn catalog_strings<'a>(entries: impl Iterator<Item = &'a Value>, field: &str) -> BTreeSet<String> {
-    entries
-        .map(|entry| entry[field].as_str().unwrap().to_owned())
-        .collect()
-}
-
 #[tokio::test]
 #[ignore = "run through scripts/dev-postgres.sh with"]
-async fn the_command_and_event_kind_domains_equal_the_route_catalog() {
+async fn the_command_and_event_kind_domains_equal_the_kinds_of_the_code() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (client, connection) = tokio_postgres::connect(
         &std::env::var("STORYOS_TEST_ADMIN_DATABASE_URL")
@@ -50,7 +42,6 @@ async fn the_command_and_event_kind_domains_equal_the_route_catalog() {
     .unwrap();
     let client = crate::statement_cache::Client::new(client);
     tokio::spawn(connection);
-    let catalog: Value = serde_json::from_str(ROUTE_CATALOG_JSON).unwrap();
 
     assert_eq!(
         (
@@ -58,22 +49,18 @@ async fn the_command_and_event_kind_domains_equal_the_route_catalog() {
             domain_members(&client, "event_kind").await,
         ),
         (
-            catalog_strings(
-                catalog["operations"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    // The Project delete stores no Admission or Receipt, so the domain does not hold its kind (ADR 0120).
-                    .filter(|operation| {
-                        operation["kind"] == "command"
-                            && operation["admission"] != "command_without_record"
-                    }),
-                "operation_id",
-            )
-            .into_iter()
-            .chain(HISTORY_COMMAND_KINDS.iter().map(|kind| (*kind).to_owned()))
-            .collect::<BTreeSet<_>>(),
-            catalog_strings(catalog["events"].as_array().unwrap().iter(), "event_kind"),
+            CommandKind::ALL
+                .iter()
+                // The Project delete stores no Admission or Receipt, so the domain does not hold its kind (ADR 0120).
+                .filter(|kind| **kind != CommandKind::DeleteProject)
+                .map(|kind| kind.as_str())
+                .chain(HISTORY_COMMAND_KINDS.iter().copied())
+                .map(str::to_owned)
+                .collect(),
+            ProjectActivityKind::ALL
+                .iter()
+                .map(|kind| kind.as_str().to_owned())
+                .collect(),
         )
     );
 }

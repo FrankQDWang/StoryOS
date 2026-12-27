@@ -13,11 +13,6 @@ use crate::release1_author_edit::{
     DomainReceiptProducerCause, DomainReceiptResult, NoEffectReason, SelectionSnapshot,
 };
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_project_activity::ProjectActivityKind;
-use crate::release1_route_catalog::{
-    ActionClass, Admission, Binding, EditorRule, ErrorProfile, Idempotency, OperationCatalog,
-    Owner, Settlement,
-};
 use crate::release1_undo_latest_author_action::{
     UNDO_LATEST_AUTHOR_ACTION, UndoLatestAuthorActionConflictReason, UndoLatestAuthorActionEffect,
     UndoLatestAuthorActionInput, UndoLatestAuthorActionRequest, UndoLatestAuthorActionResponse,
@@ -25,31 +20,7 @@ use crate::release1_undo_latest_author_action::{
 };
 
 pub(super) const APPLY_AUTHOR_EDIT_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &APPLY_AUTHOR_EDIT,
-        &[
-            "server_derived_project_scope",
-            "strict_origin",
-            "protected_client_session_binding",
-            "idempotency_key",
-            "session_scope_join",
-            "expected_authoritative_head",
-        ],
-        OperationCatalog::new(
-            "manuscript:apply-author-edit",
-            Owner::Core,
-            Binding {
-                action_class: ActionClass::DirectEditorAction,
-                admission: Admission::AuthorCommand,
-                editor: EditorRule::Required,
-                idempotency: Idempotency::HeaderAndAdmissionRecord,
-                settlement: Settlement::Committed,
-                error_profile: ErrorProfile::EditorCommand,
-            },
-        )
-        .activity(&[ProjectActivityKind::AuthoritativeAuthorEditApplied], &[])
-        .notes(APPLY_AUTHOR_EDIT_NOTES),
-    ),
+    operation: RegisteredOperation::command(&APPLY_AUTHOR_EDIT),
     summary: "Settle one direct Author Edit",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -182,26 +153,7 @@ pub(super) const APPLY_AUTHOR_EDIT_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const UNDO_LATEST_AUTHOR_ACTION_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &UNDO_LATEST_AUTHOR_ACTION,
-        &[
-            "server_derived_project_scope",
-            "project_active",
-            "session_scope_join",
-            "author_undo_frontier_exact",
-            "expected_authoritative_head",
-        ],
-        OperationCatalog::new(
-            "author-action:undo",
-            Owner::Core,
-            // A Project with no Current Chapter has no Editor Session (ADR 0155).
-            Binding {
-                editor: EditorRule::Optional,
-                ..Binding::EDITOR_COMMAND
-            },
-        )
-        .notes(UNDO_LATEST_AUTHOR_ACTION_NOTES),
-    ),
+    operation: RegisteredOperation::command(&UNDO_LATEST_AUTHOR_ACTION),
     summary: "Undo one exact admitted Author Action",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -293,11 +245,6 @@ pub(super) const UNDO_LATEST_AUTHOR_ACTION_ROW: OperationRow = OperationRow {
     }"#,
     ),
 };
-
-const APPLY_AUTHOR_EDIT_NOTES: &str = "This is the only author-edit ingress. Core classifies the whole command as AuthoritativeApplied, ProposalRevised, Refused, Conflicted, or NoEffect. The Web Client never chooses an authoritative-vs-Proposal route. A current single match may settle directly; selected multi-match or cross-location replacement remains on this route and is classified as a Core Proposal.";
-
-const UNDO_LATEST_AUTHOR_ACTION_NOTES: &str =
-    "The same command again with the same key has one effect and one Receipt.";
 
 const APPLY_AUTHOR_EDIT_REQUEST: &[Patch] = &[Patch(U64, &["/properties/local_intent_sequence"])];
 

@@ -145,8 +145,8 @@ async fn an_active_database_of_an_earlier_package_takes_the_upgrade_edge() {
 
     // The same files with another route catalog: a new attempt and a new proof, and no file row.
     let other_catalog = ROUTE_CATALOG_JSON.replacen(
-        "\"error_profile\": \"query_protocol\"",
-        "\"error_profile\": \"query_canonical\"",
+        "\"operation_id\": \"getProtocolProfile\"",
+        "\"operation_id\": \"getAnotherProfile\"",
         1,
     );
     assert_ne!(other_catalog, ROUTE_CATALOG_JSON);
