@@ -275,8 +275,12 @@ it("sends the same request for an edit of a candidate with marks", async () => {
   const block = test.workspace.openedProjection.blocks[0]!.manuscript_block_id;
   const failures: unknown[] = [];
   const requests: ApplyAuthorEditRequest[] = [];
-  const fetchImpl: typeof fetch = (_input, init) => {
-    requests.push(JSON.parse(String(init?.body)));
+  const unknown: string[] = [];
+  const fetchImpl: typeof fetch = (input, init) => {
+    const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : String(input)).pathname}`;
+    if (route === `POST /api/v1/projects/${test.workspace.partition.project_scope.project_id}/manuscript/author-edits`) {
+      requests.push(JSON.parse(String(init?.body)));
+    } else unknown.push(route);
     return new Promise(() => {});
   };
   const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
@@ -297,11 +301,11 @@ it("sends the same request for an edit of a candidate with marks", async () => {
       const [request] = requests;
       // The normalized primitive puts the inserted text after the equal space.
       expect({ text: text.textContent, units: request!.author_edit_units.map((unit) => unit.normalized_primitives),
-        target: request!.proposal_target, failures }).toEqual({
+        target: request!.proposal_target, failures, unknown }).toEqual({
         text: "Base, and soon the rain stopped.",
         units: [[{ kind: "replace_selection", from: 10, to: 10, text: "soon " }]],
         target: { proposal_id: PROPOSAL, operation_id: PROPOSAL, revision_id: PROPOSAL, manuscript_block_id: block },
-        failures: [] });
+        failures: [], unknown: [] });
     } finally {
       await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     }

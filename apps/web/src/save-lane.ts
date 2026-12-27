@@ -64,7 +64,7 @@ export function createSaveLane(step: () => Promise<LaneStep>, timers: ChallengeA
         pauses.end();
       } else wake();
     },
-    rests: () => runs && !waits ? new Promise((resolve) => { waiters.push(resolve); }) : Promise.resolve(),
+    rests: () => runs && !waits && !closed ? new Promise((resolve) => { waiters.push(resolve); }) : Promise.resolve(),
     close() {
       closed = true;
       pauses.close();

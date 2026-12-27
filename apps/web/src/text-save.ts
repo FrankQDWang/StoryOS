@@ -135,7 +135,8 @@ interface SendOptions {
   /** The Editor Session of the open editor. An open of the Project gives none, because it reads the Session after the send. */
   session?: GetEditorSessionResponse;
 }
-type SentText = UnsavedText & { sent: ApplyAuthorEditRequest };
+/** A text with its request. */
+export type SentText = UnsavedText & { sent: ApplyAuthorEditRequest };
 const same = (left: unknown, right: unknown) => canonicalValue(left) === canonicalValue(right);
 
 /** No answer of the Server, or the answer of another hop, for example a proxy with a page or a 429. */

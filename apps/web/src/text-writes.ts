@@ -14,7 +14,7 @@ function bothChanges(first: TextChange, next: TextChange): TextChange {
 }
 
 export interface TextWrites {
-  /** Adds a change and writes. */
+  /** Adds a change and writes. After the loss of the rows, it writes only the rows of the list. */
   add(change: TextChange): Promise<boolean>;
   /** Writes what waits. True when the store has everything. */
   write(): Promise<boolean>;
@@ -29,7 +29,7 @@ export interface TextWrites {
 
 /**
  * The one writer of the rows of `page`. `texts` are the rows in the store. When another page takes them, this page writes
- * one time the rows of 本地恢复内容 that `whenLost` gives, and then nothing. `isStored` tells if the store has a text.
+ * one time the rows of 本地恢复内容 that `whenLost` gives. `isStored` tells if the store has a text.
  */
 export function createTextWrites({ database: opened, openDatabase, page, texts, whenLost, onEnd }: {
   database: IDBDatabase;
@@ -49,7 +49,7 @@ export function createTextWrites({ database: opened, openDatabase, page, texts, 
     if (lost) return writeKeptTexts(database, change.list ?? []);
     if (!await changeTexts(database, page, change)) {
       lost = true;
-      pending = { list: [...change.list ?? [], ...whenLost(({ sequence, after }) => stored.get(sequence) === after)] };
+      pending = { list: [...change.list ?? [], ...pending.list ?? [], ...whenLost(({ sequence, after }) => stored.get(sequence) === after)] };
       return;
     }
     for (const { sequence } of change.remove ?? []) stored.delete(sequence);
@@ -77,7 +77,7 @@ export function createTextWrites({ database: opened, openDatabase, page, texts, 
   const write = () => writing ??= hasChange(pending) ? writeAll() : undefined;
   return {
     add(change) {
-      if (!lost) pending = bothChanges(pending, change);
+      pending = bothChanges(pending, lost ? { list: change.list ?? [] } : change);
       return this.write();
     },
     write: () => write() ?? Promise.resolve(true),

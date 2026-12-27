@@ -29,7 +29,7 @@ export function marksGo(text: UnsavedText, { marks, history }: TextMarks, sessio
 
 /**
  * The text has its end. With no `action`, the Server changed nothing for it, and its place is after each action that the
- * page knows.. A text of the Chapter also needs `chapterMarksEnd`.
+ * page knows. A text of the Chapter also needs `chapterMarksEnd`.
  */
 export function marksEnd(text: UnsavedText, { marks, history }: TextMarks, action?: string): void {
   if (history === undefined) return;
