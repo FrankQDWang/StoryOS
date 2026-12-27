@@ -4,8 +4,7 @@ import { SECURITY_POLICY_REVISION } from "./client-identity.ts";
 import type { JournalPartition } from "./editor-types.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { examinePartition, retainPartitionTexts } from "./journal-version-5-upgrade.ts";
-import { earlierJournalKey, openProposalKey, partitionMarkKey, type EarlierJournalText, type OpenProposalText }
-  from "./local-recovery-record.ts";
+import { partitionMarkKey, recoveryRowKey, type RecoveryRow } from "./local-recovery-record.ts";
 
 // The Local Edit Journal has a partition for each Editor Session. The tab that edits a Project goes on in the one
 // Session whose name this browser stores (ADR 0166), so the text of each other partition goes into the recovery list.
@@ -72,15 +71,11 @@ export async function chapterOfSession(database: IDBDatabase, scope: ProjectScop
   return bases.find(({ key }) => ownPartition(key, revisions))?.value?.chapter_id;
 }
 
-/** Writes the rows of the text that a new Editor Session does not send. */
-export async function writeKeptTexts(database: IDBDatabase, kept: readonly (OpenProposalText | EarlierJournalText)[]):
-  Promise<void> {
+/** Writes rows of 本地恢复内容 with a text that no page sends. They stay after a crash of the browser. */
+export async function writeKeptTexts(database: IDBDatabase, kept: readonly RecoveryRow[]): Promise<void> {
   if (kept.length === 0) return;
-  const transaction = database.transaction("metadata", "readwrite");
-  for (const text of kept) {
-    transaction.objectStore("metadata").put({ value: text,
-      key: text.disposition === "retained_from_open_proposal" ? openProposalKey(text) : earlierJournalKey(text) });
-  }
+  const transaction = database.transaction("metadata", "readwrite", { durability: "strict" });
+  for (const text of kept) transaction.objectStore("metadata").put({ key: recoveryRowKey(text), value: text });
   await transactionResult(transaction);
 }
 

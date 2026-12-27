@@ -41,7 +41,7 @@ const paragraph = (manuscriptBlockId: string, text: string, firstLine?: Manuscri
  * The Block IDs that the tab moved: of the blocks that the base and the tab both have, the blocks out of the longest
  * run that keeps the order of the base.
  */
-function movedBlocks(base: readonly ManuscriptParagraph[], shown: readonly ManuscriptParagraph[]): Set<string> {
+export function movedBlocks(base: readonly ManuscriptParagraph[], shown: readonly ManuscriptParagraph[]): Set<string> {
   const at = new Map(base.map((block, index) => [block.manuscript_block_id, index]));
   const common = shown.filter((block) => at.has(block.manuscript_block_id));
   // The longest increasing run of base positions, by patience sorting.
