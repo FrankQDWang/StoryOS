@@ -48,6 +48,21 @@ fn named(name: &str) -> PostgresProjectReader {
     named_store(&std::env::var("STORYOS_TEST_DATABASE_URL").unwrap(), name)
 }
 
+const COUNTERS: &str = "storyos.scope_counters";
+
+/// A connection that holds the counters of the Project until its `ROLLBACK`, and its process ID.
+async fn counters_gate(scope: &ProjectScope) -> (Client, i32) {
+    let (_, gate) = stores().await;
+    let project_id = scope.project_id.as_ref();
+    gate.batch_execute(&format!(
+        "BEGIN; SELECT 1 FROM {COUNTERS} WHERE project_id = '{project_id}' FOR UPDATE"
+    ))
+    .await
+    .unwrap();
+    let pid = gate.query_one("SELECT pg_backend_pid()", &[]).await;
+    (gate, pid.unwrap().get(/*idx*/ 0))
+}
+
 /// Runs `first` until the command of `names[0]` waits at its read of the counters, which locks them
 /// after the Project, and `second` until the command of `names[1]` waits for the Project.
 async fn in_turn<A, B>(
@@ -57,18 +72,9 @@ async fn in_turn<A, B>(
     first: impl Future<Output = A>,
     second: impl Future<Output = B>,
 ) -> (A, B) {
-    let (_, gate) = stores().await;
-    let project_id = scope.project_id.as_ref();
-    let counters = "storyos.scope_counters";
-    gate.batch_execute(&format!(
-        "BEGIN; SELECT 1 FROM {counters} WHERE project_id = '{project_id}' FOR UPDATE"
-    ))
-    .await
-    .unwrap();
-    let pid = gate.query_one("SELECT pg_backend_pid()", &[]).await;
-    let pid = pid.unwrap().get(/*idx*/ 0);
+    let (gate, pid) = counters_gate(scope).await;
     let second = async {
-        let first_pid = wait_for_row_lock_of(admin, names[0], pid, counters).await;
+        let first_pid = wait_for_row_lock_of(admin, names[0], pid, COUNTERS).await;
         let open_gate = async {
             wait_for_row_lock_of(admin, names[1], first_pid, "storyos.projects").await;
             gate.batch_execute("ROLLBACK").await.unwrap();
@@ -409,7 +415,6 @@ async fn an_undo_that_waited_for_a_save_reads_the_action_of_the_save() {
 async fn an_undo_of_a_candidate_edit_keeps_a_text_that_the_agent_wrote_after_its_snapshot() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (_, gate) = stores().await;
     let name = "storyos_one_undo";
     let proposal = two_operation_proposal(&store, &admin, /*base*/ 0x1df0).await;
     let letter = on(
@@ -420,20 +425,12 @@ async fn an_undo_of_a_candidate_edit_keeps_a_text_that_the_agent_wrote_after_its
     let head = &proposal.chapter_revision_id;
     let call = latest_undo_call(&store, &admin, scope, session, head, /*suffix*/ 0x1dfa).await;
 
-    let counters = "storyos.scope_counters";
-    gate.batch_execute(&format!(
-        "BEGIN; SELECT 1 FROM {counters} WHERE project_id = '{}' FOR UPDATE",
-        scope.project_id.as_ref()
-    ))
-    .await
-    .unwrap();
-    let pid = gate.query_one("SELECT pg_backend_pid()", &[]).await;
-    let pid = pid.unwrap().get(/*idx*/ 0);
+    let (gate, pid) = counters_gate(scope).await;
     let undo_store = named(name);
     let mut settled = None;
     let runs = counting(&admin, "storyos.command_idempotency", scope, async {
         let agent = async {
-            wait_for_row_lock_of(&admin, name, pid, counters).await;
+            wait_for_row_lock_of(&admin, name, pid, COUNTERS).await;
             agent_writes_text(&admin, &proposal).await;
             gate.batch_execute("ROLLBACK").await.unwrap();
         };
