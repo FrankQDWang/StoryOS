@@ -3,8 +3,8 @@
 use std::future::Future;
 
 use storyos_application::{
-    AuthorEditSettlementEffect, ChapterId, ProjectScope, UpdateChapterInput, UpdateProjectInput,
-    create_editor_session,
+    ApplyAuthorEditCommand, AuthorEditSettlementEffect, ChapterId, ProjectScope,
+    UpdateChapterInput, UpdateProjectInput, create_editor_session,
 };
 use storyos_core::TransitionOutcome;
 
@@ -91,73 +91,113 @@ async fn rename_call(
     issued(store, scope, key, &UPDATE_CHAPTER, input).await
 }
 
-/// A rename and a save of one Project run at the same time, in each order. The one that waited runs
-/// again on the committed state, and the other one runs one time. Each one applies, but a save that
-/// expects an earlier Revision gives its conflict: it reads the Blocks of the Head after the reads
-/// that failed in its first run.
+async fn current_chapter(admin: &Client, scope: &ProjectScope) -> String {
+    let current = "SELECT current_chapter_id::text FROM storyos.projects
+                    WHERE project_id = $1::text::uuid";
+    let row = admin
+        .query_one(current, &[&scope.project_id.as_ref()])
+        .await;
+    row.unwrap().get(/*idx*/ 0)
+}
+
+/// The save `key` of the text `x` in the Chapter of `session`.
+async fn save_call(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+    key: u16,
+    (session, chapter, head): (&str, &str, &str),
+    local_intent_sequence: u64,
+) -> ApplyAuthorEditCommand {
+    let edit = NamedEdit {
+        editor_session_id: session,
+        chapter_id: chapter,
+        expected_revision_id: head,
+        suffix: &format!("{key:04x}"),
+        local_intent_sequence,
+        text: "x",
+        proposal_target: None,
+    };
+    named_edit_command(store, scope, edit).await
+}
+
+/// A rename and a save of one Project run at the same time, in each order. Each one applies: the one
+/// that waited runs again on the committed state, and the other one runs one time.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_command_and_a_save_of_one_project_at_the_same_time_both_settle() {
+async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let names = ["storyos_one_rename", "storyos_one_save"];
     let [rename_store, save_store] = names.map(named);
-    for (base, save_is_first, stale) in [
-        (0x16e0, false, false),
-        (0x17e0, true, false),
-        (0x2100, false, true),
-    ] {
+    for (base, save_is_first) in [(0x16e0, false), (0x17e0, true)] {
         let (scope, chapter, _, _, session) = two_chapter_writer(&store, base).await;
         let head = session_chapter_head(&admin, &session).await;
-        let [save, newer] = [(base + 9, 1), (base + 11, 2)].map(|(key, local_intent_sequence)| {
-            let suffix = format!("{key:04x}");
-            let (store, scope, session, chapter, head) =
-                (&store, &scope, &session, &chapter, &head);
-            async move {
-                let edit = NamedEdit {
-                    editor_session_id: session,
-                    chapter_id: chapter,
-                    expected_revision_id: head,
-                    suffix: &suffix,
-                    local_intent_sequence,
-                    text: "x",
-                    proposal_target: None,
-                };
-                named_edit_command(store, scope, edit).await
-            }
-        });
-        let save = save.await;
-        if stale {
-            store.apply_author_edit(&newer.await).await.unwrap();
-        }
+        let save = save_call(&store, &scope, base + 9, (&session, &chapter, &head), 1).await;
         let rename = rename_call(&store, &scope, base + 10, &chapter).await;
-        // A boxed future keeps the stack of the test small.
-        let rename = Box::pin(async {
+        let rename = async {
             let renamed = rename_store.update_chapter(&rename.envelope, &rename.input);
             matches!(
                 renamed.await.unwrap().outcome,
                 TransitionOutcome::Applied(_)
             )
-        });
-        let save = Box::pin(async {
-            match save_store.apply_author_edit(&save).await.unwrap().effect {
-                AuthorEditSettlementEffect::AuthoritativeApplied { .. } => !stale,
-                AuthorEditSettlementEffect::Conflicted { .. } => stale,
-                _ => false,
-            }
-        });
+        };
+        let save = async {
+            let saved = save_store.apply_author_edit(&save).await.unwrap().effect;
+            matches!(
+                saved,
+                AuthorEditSettlementEffect::AuthoritativeApplied { .. }
+            )
+        };
         // Each run claims its key.
         let runs = counting(&admin, "storyos.command_idempotency", &scope, async {
-            let settled = if save_is_first {
+            let applied = if save_is_first {
                 in_turn(&admin, &scope, [names[1], names[0]], save, rename).await
             } else {
                 in_turn(&admin, &scope, names, rename, save).await
             };
-            assert_eq!(settled, (true, true));
+            assert_eq!(applied, (true, true));
         })
         .await;
         assert_eq!(runs, 3);
     }
+}
+
+/// A save that expects an earlier Revision reads the Blocks of the Head after its first group. When
+/// its read of the counters fails, it runs again and gives its conflict.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_with_a_stale_revision_that_waited_for_a_command_gives_its_conflict() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_rejection", "storyos_one_save"];
+    let [reject_store, save_store] = names.map(named);
+    // A Rejection does not change the row of the Project, so the save fails at the counters.
+    let reject = reject_proposal_operations_call(&store, &admin, /*base*/ 0x2100).await;
+    let scope = &reject.envelope.project_scope;
+    let session = reject.input.editor_session_id.as_ref();
+    let chapter = current_chapter(&admin, scope).await;
+    let head = session_chapter_head(&admin, session).await;
+    let place = (session, chapter.as_str(), head.as_str());
+    let stale = save_call(&store, scope, /*key*/ 0x210a, place, 1).await;
+    let newer = save_call(&store, scope, /*key*/ 0x210b, place, 2).await;
+    store.apply_author_edit(&newer).await.unwrap();
+
+    let (rejected, saved) = in_turn(
+        &admin,
+        scope,
+        names,
+        reject_store.reject_proposal_operations(&reject.envelope, &reject.input),
+        save_store.apply_author_edit(&stale),
+    )
+    .await;
+
+    assert!(matches!(
+        rejected.unwrap().outcome,
+        TransitionOutcome::Applied(_)
+    ));
+    let saved = saved.unwrap().effect;
+    let conflicted = matches!(saved, AuthorEditSettlementEffect::Conflicted { .. });
+    assert!(conflicted, "{saved:?}");
 }
 
 /// A Rejection that waited for a rename applies, with the number after the one of the rename.
@@ -170,11 +210,7 @@ async fn a_rejection_that_waited_for_a_command_applies_with_the_next_number() {
     let [rename_store, reject_store] = names.map(named);
     let reject = reject_proposal_operations_call(&store, &admin, /*base*/ 0x2200).await;
     let scope = &reject.envelope.project_scope;
-    let project_id = scope.project_id.as_ref();
-    let current = "SELECT current_chapter_id::text FROM storyos.projects
-                    WHERE project_id = $1::text::uuid";
-    let chapter = admin.query_one(current, &[&project_id]).await.unwrap();
-    let chapter: String = chapter.get(/*idx*/ 0);
+    let chapter = current_chapter(&admin, scope).await;
     let rename = rename_call(&store, scope, /*key*/ 0x220a, &chapter).await;
 
     let (renamed, rejected) = in_turn(
