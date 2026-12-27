@@ -463,7 +463,7 @@ export function arrivalServer() {
       && (name === `GET ${P}/chapters/${id}` || name === openProposals(id)))) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
-    const listed = Object.keys(texts).find((id) => name === openProposals(id));
+    const listed = server.routes.has(name) ? undefined : Object.keys(texts).find((id) => name === openProposals(id));
     if (listed !== undefined && server.refuse.has(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }

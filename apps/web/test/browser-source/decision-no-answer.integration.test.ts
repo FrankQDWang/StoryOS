@@ -3,9 +3,11 @@ import { userEvent } from "vitest/browser";
 
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
 import { SLOW_SAVE_MS } from "../../src/save-state-line.tsx";
-import { CHAPTER_B, P } from "./chapter-arrival-harness.ts";
-import { type Control, FIRST_PART, ONE, PROPOSAL_READ, READY, RECOVERY, ROUTES, THIRD, type Workspace, answer, cards, click, count,
+import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, openProposals } from "./chapter-arrival-harness.ts";
+import { CONDITION, type Control, FIRST_PART, type Inspect, ONE, OTHER_PART, PROPOSAL_READ, READY, RECOVERY, ROUTES, THIRD, TWO, type Workspace, answer, cards, click, count,
   decide, element, keyOf, lostAnswer, open, page, reroute, sends, sentences, takesInput, useDecisionPage } from "./decision-page.ts";
+import { frames } from "./frames.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2712: the page keeps no record of a decision. Each state of a card from the press to the result, for each decision
@@ -40,7 +42,10 @@ function shortLimits() {
   }) as typeof window.setTimeout);
   return started;
 }
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  SHORT.set(DECISION_SEND_LIMIT_MS, 400);
+});
 /** The keys of the requests of the decision. `loses` tells which ones get no answer, from 1, and `received` if the Server has them. */
 function lose(workspace: Workspace, control: Control, loses: (request: number) => boolean, received: boolean) {
   const keys: string[] = [];
@@ -131,23 +136,106 @@ it.each(CONTROLS)("ends %s when its answer starts and does not end", async (cont
   await expect.poll(() => shows(workspace), AFTER_LIMITS).toEqual(result(control));
 });
 
-const REFUSED = { accept: "上次接受请求已被拒绝，候选文字仍保留。", reject: "此次拒绝未生效，请检查当前候选文字。",
-  withdraw: "撤回未生效，请检查当前候选文字。" };
-it.each(CONTROLS.flatMap((control) => (["command_not_applied", "acceptance_session_ineligible"] as const)
-  .map((code) => [control, code] as const)))(
-  "gives the candidate of %s back with its sentence after the refusal %s, and the next press has a new key", async (control, code) => {
+const LIST = openProposals(CHAPTER);
+/** Each request of the decision, of its Proposal, and of the list fails with `answer`. The result ends that. */
+function outage(workspace: Workspace, control: Control, answer: () => Response, received: boolean) {
+  const { routes } = workspace.server;
+  const [names, keys] = [[LIST, PROPOSAL_READ, ROUTES[control]], [] as string[]];
+  const before = new Map(names.map((name) => [name, routes.get(name)]));
+  for (const name of names) {
+    routes.set(name, async (init) => {
+      if (name === ROUTES[control]) keys.push(keyOf(init));
+      if (name === ROUTES[control] && received) await before.get(name)!(init);
+      return answer();
+    });
+  }
+  return { keys, end: () => { for (const [name, route] of before) if (route === undefined) routes.delete(name); else routes.set(name, route); } };
+}
+const badGateway = () => new Response("Bad gateway", { status: 502 });
+const AFTER_WAIT = { timeout: 12_000 };
+
+it.each(CONTROLS.flatMap((control) => [[control, "the network drops", lostAnswer], [control, "the Server gives 502", badGateway]] as const))(
+  "keeps the candidate of %s with its buttons and its sentence while %s, and reads the list again by itself",
+  async (control, _name, answer) => {
+    const workspace = await start(control);
+    const { keys, end } = outage(workspace, control, answer, false);
+    const waits = notApplied(control, "本次请求未能执行。");
+    const ready = () => ({ ...shows(workspace), button: element(`[data-proposal-${control}]:not(:disabled)`) !== null });
+    for (const sent of [2, 4]) {
+      await click(`[data-proposal-${control}]`);
+      await expect.poll(() => keys.length).toBe(sent);
+      await expect.poll(ready).toEqual({ ...waits, button: true });
+      await frames(5);
+      expect(ready()).toEqual({ ...waits, button: true });
+    }
+    end();
+    const lists = sends(workspace, LIST);
+    await expect.poll(() => sends(workspace, LIST), AFTER_WAIT).toBeGreaterThan(lists);
+    await expect.poll(ready).toEqual({ ...waits, button: true });
+    await click(`[data-proposal-${control}]`);
+    await expect.poll(() => shows(workspace)).toEqual(result(control));
+    expect([keys.length, new Set(keys).size]).toEqual([4, 1]);
+  });
+
+it.each(CONTROLS.flatMap((control) => [[control, "no input"], [control, "a letter"]] as const))(
+  "shows the result of %s that the Server applied when the network comes back, with no press, after %s", async (control, typed) => {
+    const workspace = await start(control, (server) => { server.sessionBases = true; });
+    const { keys, end } = outage(workspace, control, lostAnswer, true);
+    workspace.server.refuse.add(AUTHOR_EDITS);
+    await click(`[data-proposal-${control}]`);
+    await expect.poll(() => shows(workspace)).toEqual(notApplied(control, "本次请求未能执行。"));
+    // The paragraph of the card takes no input, and a letter in another one stays.
+    await applyTrustedInput({ operation: "click_block_end", block: 0 });
+    await userEvent.keyboard("y");
+    if (typed === "a letter") {
+      await applyTrustedInput({ operation: "click_block_end", block: 2 });
+      await userEvent.keyboard("z");
+    }
+    const third = typed === "a letter" ? "Thirdz" : "Third";
+    await expect.poll(() => workspace.shown().body).toBe(`Base\nSecond\n${third}`);
+    workspace.server.refuse.delete(AUTHOR_EDITS);
+    end();
+    await expect.poll(() => shows(workspace), AFTER_WAIT).toEqual(result(control, third));
+    expect(keys.length).toBe(2);
+    await takesInput(workspace, 0);
+  });
+
+it.each(CONTROLS)("gives the candidate of %s back after an answer that is not of the Server, and the next press ends it", async (control) => {
+  const workspace = await start(control);
+  let sent = 0;
+  reroute(workspace.server, ROUTES[control], (before, init) => (sent += 1) === 1 ? jsonResponse({}) : before(init));
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => shows(workspace)).toEqual(notApplied(control, "本次请求未能执行。"));
+  await takesInput(workspace);
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => shows(workspace)).toEqual(result(control, "Thirdw"));
+});
+
+const NOT_APPLIED = [422, "command_not_applied"] as const;
+const BINDING = [409, "idempotency_binding_conflict"] as const;
+it.each<[Control, number, string, string]>([
+  ["accept", ...NOT_APPLIED, "上次接受请求已被拒绝，候选文字仍保留。"],
+  ["accept", 409, "acceptance_session_ineligible", "上次接受因编辑会话失效而被拒绝，候选文字仍保留。请重新点击接受。"],
+  ["reject", ...NOT_APPLIED, "此次拒绝未生效，请检查当前候选文字。"], ["reject", ...BINDING, "此次拒绝未生效，请检查当前候选文字。"],
+  ["withdraw", ...NOT_APPLIED, "撤回未生效，请检查当前候选文字。"], ["withdraw", ...BINDING, "撤回未生效，请检查当前候选文字。"],
+])("gives the candidate of %s back with its sentence after the refusal %i %s, and the next press has a new key",
+  async (control, status, code, sentence) => {
     const workspace = await start(control);
     const keys: string[] = [];
+    // The Proposal has the refusal of the Editor Session of its latest Acceptance.
+    reroute(workspace.server, PROPOSAL_READ, async (before, init) => {
+      const read = await (await before(init)).json() as { proposal: Inspect };
+      return jsonResponse(code !== "acceptance_session_ineligible" || keys.length === 0 ? read : { ...read, proposal: { ...read.proposal,
+        latest_acceptance_refusal: { kind: "present", reason: "stale_writer" } } });
+    });
     reroute(workspace.server, ROUTES[control], (before, init) => {
       keys.push(keyOf(init));
-      return keys.at(-1) !== keys[0] ? before(init)
-        : jsonResponse({ schema_id: "storyos.problem.v1", code, message: "No." }, code === "command_not_applied" ? 422 : 409);
+      return keys.length > 1 ? before(init) : jsonResponse({ schema_id: "storyos.problem.v1", code, message: "No." }, status);
     });
     await click(`[data-proposal-${control}]`);
-    await expect.poll(() => shows(workspace)).toEqual(notApplied(control, REFUSED[control]));
-    await takesInput(workspace);
+    await expect.poll(() => shows(workspace)).toEqual(notApplied(control, sentence));
     await click(`[data-proposal-${control}]`);
-    await expect.poll(() => shows(workspace)).toEqual(result(control, "Thirdw"));
+    await expect.poll(() => shows(workspace)).toEqual(result(control));
     expect([keys.length, new Set(keys).size]).toEqual([2, 2]);
   });
 
@@ -173,19 +261,59 @@ it.each(CONTROLS)("shows 保存中 while %s waits a long time for its answer", a
   await answer(workspace, control);
   await expect.poll(line).toBe("");
   await expect.poll(() => shows(workspace)).toEqual(result(control));
-  SHORT.set(DECISION_SEND_LIMIT_MS, 400);
 });
 
-it("shows no sentence of a 撤回 in the Chapter where the author went before its end", async () => {
+it.each(["no result", "a refusal"])("changes nothing of the Chapter where the author went before a 撤回 ends with %s", async (end) => {
   const workspace = await start("withdraw");
-  const keys = lose(workspace, "withdraw", () => true, false);
-  workspace.server.holdAnswer(PROPOSAL_READ);
+  const { server } = workspace;
+  let go = () => {};
+  const held = new Promise<void>((resolve) => { go = resolve; });
+  let sent = 0;
+  reroute(server, ROUTES.withdraw, async () => {
+    sent += 1;
+    await held;
+    return end === "a refusal" ? jsonResponse({ schema_id: "storyos.problem.v1", code: "command_not_applied", message: "No." }, 422) : lostAnswer();
+  });
   await click("[data-proposal-withdraw]");
-  await expect.poll(() => keys.length).toBe(2);
+  await expect.poll(() => sent).toBe(1);
   await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
-  workspace.server.release(PROPOSAL_READ);
-  await expect.poll(() => keys.length).toBe(3);
-  await takesInput(workspace, 0);
-  expect([workspace.shown().title, sentences(), count(workspace.server.requests, ROUTES.withdraw)]).toEqual(["Chapter B", [], 3]);
+  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])
+    .toEqual(["Chapter B", false, true]);
+  const editor = document.querySelector(".ProseMirror");
+  server.hold(AUTHOR_EDITS);
+  await applyTrustedInput({ operation: "click_block_end", block: 0 });
+  await userEvent.keyboard("w");
+  const { body } = workspace.shown();
+  expect(body).toMatch(/w$/);
+  const projects = count(server.requests, `GET ${P}`);
+  go();
+  await expect.poll(() => sent).toBe(end === "a refusal" ? 1 : 3);
+  await expect.poll(() => server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await frames(20);
+  expect([document.querySelector(".ProseMirror") === editor, workspace.shown().body, sentences(), count(server.requests, `GET ${P}`)])
+    .toEqual([true, body, [], projects]);
+  server.release(AUTHOR_EDITS);
+  await expect.poll(workspace.saveState).toBe("saved");
+  await userEvent.click(workspace.button(CHAPTER));
+  await expect.poll(() => shows(workspace)).toEqual(notApplied("withdraw", undefined));
+});
+
+it("sends a 撤回 of the whole Proposal with its key from another card of it", async () => {
+  const workspace = await open({ ...TWO, bundle_policy: "none", ...RECOVERY });
+  const keys = lose(workspace, "withdraw", (request) => request <= 3, false);
+  for (const card of [FIRST_PART, OTHER_PART]) {
+    await click(`[data-proposal-operation-id="${card.operation_id}"] [data-proposal-withdraw]`);
+    await expect.poll(() => keys.length).toBe(card === FIRST_PART ? 3 : 4);
+  }
+  await expect.poll(cards).toEqual([]);
+  expect(new Set(keys).size).toBe(1);
+});
+
+it("shows 已复制候选文字。 for a card with no other sentence", async () => {
+  const workspace = await open({ ...ONE, source_condition: { kind: "proposal_conflict", proposal_conflict_ref: CONDITION },
+    condition_refs: [CONDITION] });
+  vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await click("[data-proposal-copy]");
+  await expect.poll(sentences).toEqual(["已复制候选文字。"]);
+  expect(workspace.server.unexpected).toEqual([]);
 });

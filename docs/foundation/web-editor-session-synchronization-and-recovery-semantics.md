@@ -319,9 +319,10 @@ change point, and then reads each Proposal with `getProposal`. Thus each tab and
 each browser of the author shows the same open Proposals. A locator that the
 current AgentRun or a navigation gives stays in memory and only causes an
 earlier read of the list. The Web Client keeps no Proposal locator in browser
-storage. When the list read fails or the list is `truncated`, the client does
-not know all Proposal heads, and the Proposal decision controls stay
-unavailable.
+storage. When the first list read fails or the list is `truncated`, the client
+does not know all Proposal heads, and the Proposal decision controls stay
+unavailable. A later list read that fails keeps the last list and the last reads
+of the Chapter with their controls, because the Server checks each decision.
 
 Text input does not wait for the list read. Only the Proposal decision
 controls wait for a complete list.

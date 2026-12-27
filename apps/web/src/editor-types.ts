@@ -109,27 +109,6 @@ interface EditorInOtherTabState { kind: "editor-in-other-tab" }
 
 export type EditorState = EditorReadyState | EditorReadOnlyState | EditorInOtherTabState;
 
-export interface TransportCapsule extends Record<string, unknown> {
-  exact_transport_retry_capsule_id: string;
-  journal_submission_group_id: string;
-  project_scope: ProjectScope;
-  client_session_binding_ref: string;
-  client_session_generation: string;
-  request_identity: {
-    api_major: number;
-    method: string;
-    route_template: string;
-    command_schema: string;
-    command_kind: string;
-  };
-  exact_request_body_ref: string;
-  canonical_command_digest: DigestValue;
-  digest_profile: string;
-  exact_client_controlled_headers: Record<string, string>;
-  committed_before_send_at: string;
-  disposition: { kind: "available" };
-}
-
 export interface ProjectActivityEvent {
   envelope_version: 1;
   activity_profile: string;

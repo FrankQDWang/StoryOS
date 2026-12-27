@@ -527,8 +527,8 @@ it("reads a Proposal again when it comes back into the read set after the list d
   await until(() => display.suggestion(located!).text === false && display.unavailable(located!) === null);
   await settled(server);
   const dropped = server.count(read);
-  // A failed list makes the locator a needed read again, and that read fails.
-  server.completeness = "failed";
+  // A truncated list makes the locator a needed read again, and that read fails.
+  server.completeness = "truncated";
   server.next(read, { status: 503 });
 
   await display.refresh();
@@ -538,7 +538,7 @@ it("reads a Proposal again when it comes back into the read set after the list d
   await advance(999);
   const early = server.count(read);
   await advance(1);
-  // The failed list gives no head, so the suggestion shows with no controls.
+  // The truncated list gives no head of it, so the suggestion shows with no controls.
   await until(() => display.suggestion(located!).text);
   await settled(server);
   await advance(30_000);
@@ -567,7 +567,7 @@ it("starts a read with no head after a failed list, so that its 404 stops when t
   await settled(server);
   await advance(30_000);
   expect({ requests: server.requests.slice(from), unexpected: server.unexpected }).toEqual({
-    requests: [server.list, ...[first, second, third].map((item) => server.read(item!))], unexpected: [] });
+    requests: [server.list, server.read(first!)], unexpected: [] });
 });
 
 it("reads again at a report of another Proposal the Proposal whose read had no answer", async () => {

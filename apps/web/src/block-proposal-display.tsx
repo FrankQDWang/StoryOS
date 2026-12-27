@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 
 import { getProposal } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  AcceptProposalResponse, BlockProposalInspect, ProjectScope, RejectProposalOperationsResponse,
+  AcceptProposalResponse, BlockProposalInspect, ProjectScope,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ArrivalSink } from "./arrival-input.ts";
 import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-editor.tsx";
@@ -34,8 +34,9 @@ import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement
 import { currentRead, ProposalReadCache, readProposal, type ProposalLocator, type ProposalRead }
   from "./proposal-read-cache.ts";
 import { readOpenProposalList, type OpenProposalList } from "./open-proposal-list.ts";
+import { retryWaits } from "./run-watch.ts";
 import { RemoveSymbol } from "./ui-symbols.tsx";
-import { cardAtClick, endedInRead, ofDecision, otherCards, samePart, undoneCard, unrejectedCard, useReadAfterFailure, withKeptCards }
+import { endedInRead, ofDecision, otherCards, samePart, undoneCard, unrejectedCard, useReadAfterFailure, withKeptCards }
   from "./waiting-cards.ts";
 
 /** The sentences of an Acceptance that the Server did not apply because the text or its check changed. */
@@ -67,7 +68,7 @@ export type SuggestionReadPart = "list" | "proposals";
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  onAccepted: onReopen, onDecisionEnd, sentenceStore, shownWork, decisionCall, onDecisionPhase, decisionCalls = NO_CALLS, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving,
+  onAccepted: onReopen, pageLeft, checkText, onDecisionEnd, sentenceStore, shownWork, decisionCall, onDecisionPhase, decisionCalls = NO_CALLS, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving,
   requestRecord, histories, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -93,6 +94,10 @@ export function BlockProposalDisplay({
    */
   onAccepted: (settled: boolean, accepted?: AcceptProposalResponse, removed?: readonly string[], limit?: AbortSignal)
     => Promise<void>;
+  /** True when the page shows another Chapter: the end of a decision then changes nothing of the page. */
+  pageLeft?: (() => boolean) | undefined;
+  /** Reads the Chapter, and opens the Project again when the Server has a later text. */
+  checkText?: (() => Promise<void>) | undefined;
   /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0105). */
   onDecisionEnd?: (() => void) | undefined;
   sentenceStore?: DecisionSentenceStore | undefined;
@@ -199,7 +204,7 @@ export function BlockProposalDisplay({
   };
   /** Keeps the sentence of a decision that did not apply for the next editor part, when the page opens again. */
   const keepSentence = (proposalId: string, sentence: string) => {
-    if (sentenceStore !== undefined) sentenceStore.current = { proposalId, sentence };
+    if (sentenceStore !== undefined && pageLeft?.() !== true) sentenceStore.current = { proposalId, sentence };
   };
   /** The sentence of a decision that did not apply, here and in the next editor part. */
   const notApplied = (proposalId: string, click: number, sentence: string) => {
@@ -219,6 +224,8 @@ export function BlockProposalDisplay({
   const proposalReadStarts = useRef(0);
   const listReadStarts = useRef(0);
   const [shownReadStart, setShownReadStart] = useState(0);
+  // The last run of the Proposal reads that ended. `shownReadStart` leaves out a run that kept an earlier read.
+  const [endedReadStart, setEndedReadStart] = useState(0);
   const [shownListStart, setShownListStart] = useState(0);
   // The Chapter of the last complete open list.
   const [listChapter, setListChapter] = useState<string>();
@@ -286,9 +293,10 @@ export function BlockProposalDisplay({
   useEffect(() => { if (histories !== undefined) histories.openCards = undefined; }, []);
   const shownCards = useRef<readonly BlockProposalProjection[]>([]);
   /** Opens the Project again after a decision. The next part shows the other cards from its start. */
-  const onAccepted: typeof onReopen = (...options) => {
+  const onAccepted: typeof onReopen = async (...options) => {
+    if (pageLeft?.() === true) return;
     if (histories !== undefined) histories.openCards = { chapterId, cards: shownCards.current };
-    return onReopen(...options);
+    await onReopen(...options);
   };
   /**
    * A read-only tab (ADR 0166), a decision or an Author Undo that runs, a press of ⌘Z that waits, or a held Block: then
@@ -520,7 +528,20 @@ export function BlockProposalDisplay({
   const onSuggestionReadsRef = useRef(onSuggestionReads);
   onSuggestionReadsRef.current = onSuggestionReads;
   const [suggestionList, setSuggestionList] = useState<{ heads: readonly string[] | undefined; refreshKey: number;
-    start: number }>();
+    start: number; failure?: { again: boolean } | undefined }>();
+  // A failed list tells nothing new, so the last list and the last reads stay. After no answer the page reads again by
+  // itself, with the waits of the Proposal reads (ADR 0112).
+  const listFailed = suggestionList?.failure !== undefined;
+  const listFailedNow = useRef(false);
+  const listRead = useRef<Promise<void>>(undefined);
+  const listWaits = useRef<ReturnType<typeof retryWaits>>(undefined);
+  useEffect(() => {
+    if (!listFailed) listWaits.current = undefined;
+    if (suggestionList?.failure?.again !== true) return undefined;
+    listWaits.current ??= retryWaits();
+    const timer = setTimeout(() => { setSettlementRefresh((value) => value + 1); }, listWaits.current.next());
+    return () => { clearTimeout(timer); };
+  }, [suggestionList]);
   useEffect(() => {
     let active = true;
     const record = startSuggestionReadRef.current?.();
@@ -528,13 +549,15 @@ export function BlockProposalDisplay({
     const listStart = listReadStarts.current;
     const listKey = refreshKey;
     const listChapterId = chapterId;
-    void readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
+    listRead.current = readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
       if (!active) return;
+      listFailedNow.current = next.kind === "failed";
       onSuggestionReadsRef.current?.("list", next.kind === "failed");
-      setOpenList((current) => canonical(current) === canonical(next) ? current : next);
+      setOpenList((current) => next.kind === "failed" && current.kind === "listed" || canonical(current) === canonical(next)
+        ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
       setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey,
-        start: listStart });
+        start: listStart, failure: next.kind === "failed" ? next : undefined });
       if (next.kind === "listed" && next.complete) {
         setShownListStart(listStart);
         setListChapter(listChapterId);
@@ -557,7 +580,7 @@ export function BlockProposalDisplay({
   const [readAgainCount, setReadAgainCount] = useState(0);
   // The reads of decisions (#2541). A run of the reads that started before the last one changes nothing.
   const decisionReads = useRef(0);
-  const listHeads = openList.kind === "listed" ? openList.heads.join("|") : "";
+  const listHeads = openList.kind === "listed" && !listFailed ? openList.heads.join("|") : "";
   useEffect(() => {
     let active = true;
     const identity = [scope.owner_user_id, scope.project_id, chapterId, editorProps.baseUrl, editorProps.fetchImpl];
@@ -575,18 +598,27 @@ export function BlockProposalDisplay({
     // The read of an outcome takes no read in flight, which can have started before the outcome.
     void cache.readsFor({ full: [settlementRefresh, settlements], restart: outcomeCount, refreshKey,
       reportedAt: reportedAt ?? new Map<string, number>(), locators: effectiveLocators,
-      heads: openList.kind === "reading" ? undefined : openList.kind === "listed" ? openList.heads : [],
-    }).then((result) => {
+      heads: openList.kind === "reading" ? undefined : openList.kind === "listed" && !listFailed ? openList.heads : [],
+    }).then(async (result) => {
       // Navigation can reorder the same locators. If the result does not change, no new Acceptance check is necessary.
       const unordered = (items: readonly ProposalRead[]) => canonical([...items].sort((left, right) =>
         left.locator.proposalId.localeCompare(right.locator.proposalId)));
       if (!active || decisionRead !== decisionReads.current) return;
       onSuggestionReadsRef.current?.("proposals", result.some((read) => read.proposal === undefined));
+      // A read with no answer keeps the last one only while the list fails too.
+      const lost = ({ failure }: ProposalRead) => failure === "again";
+      if (result.some(lost)) {
+        await listRead.current;
+        if (!active || decisionRead !== decisionReads.current) return;
+      }
+      const keeps = listFailedNow.current && result.some(lost);
       // A read can come before the answer of a save that it has. The card keeps its Revision and the letters after that
       // save until the save settles, and then the page reads the Proposal again.
       const saves = editorProps.writing?.snapshot().projection.unsettled_proposals;
       setReads((current) => {
         const next = result.map((read) => {
+          const last = current.find(({ locator }) => locator.proposalId === read.locator.proposalId);
+          if (keeps && lost(read) && last !== undefined) return last;
           const known = saves?.[read.locator.proposalId];
           return known === undefined || read.proposal === undefined || known.has(read.proposal.revision_id) ? read
             : current.find(({ proposal }) => proposal?.proposal_id === read.locator.proposalId
@@ -594,7 +626,8 @@ export function BlockProposalDisplay({
         });
         return unordered(current) === unordered(next) ? current : next;
       });
-      setShownReadStart(readStart);
+      setEndedReadStart(readStart);
+      if (!keeps) setShownReadStart(readStart);
       setOutcome((current) => current.hidden !== undefined && outcomeCount >= current.count
         ? { ...current, hidden: undefined } : current);
     });
@@ -603,14 +636,14 @@ export function BlockProposalDisplay({
     settlementRefresh, settlements, listHeads, readAgainCount, outcome.count,
     editorProps.baseUrl, editorProps.fetchImpl]);
   /** The last list read and the last Proposal reads ended, also when one failed. */
-  const readsEnded = () => suggestionList?.start === listReadStarts.current && shownReadStart === proposalReadStarts.current;
+  const readsEnded = () => suggestionList?.start === listReadStarts.current && endedReadStart === proposalReadStarts.current;
   // An Author Undo waits here until the page has its candidates. Each entry has the last list read before that Undo.
   const readWaits = useRef<{ list: number; end: () => void }[]>([]);
   /** A read of the candidates runs, or the list has a Proposal whose read starts now. */
   const candidatesRead = () => !readsEnded() || openList.kind === "listed"
     && openList.locators.some((item) => !reads.some(({ locator }) => locator.proposalId === item.proposalId));
   /** The page has each open candidate of the Chapter. */
-  const candidatesRest = () => readsEnded() && openList.kind === "listed" && openList.locators.every((item) =>
+  const candidatesRest = () => readsEnded() && !listFailed && openList.kind === "listed" && openList.locators.every((item) =>
     reads.some(({ proposal }) => proposal?.proposal_id === item.proposalId));
   useEffect(() => {
     if (!readsEnded()) return;
@@ -619,11 +652,23 @@ export function BlockProposalDisplay({
       end();
       return false;
     });
-    if (readWaits.current.length > 0 || runs || pressWaits || !candidatesRest()) return;
+    if (readWaits.current.length > 0 || runs || pressWaits || unknownText !== undefined || !candidatesRest()) return;
     if (keptCards.length > 0) setKeptCards([]);
     if (histories !== undefined) histories.openCards = undefined;
   });
   useEffect(() => () => { for (const { end } of readWaits.current) end(); }, []);
+
+  // After a decision with no answer and no read, the Server can have a later text. The next good list starts one check of
+  // it, and the card stays until its end, so no input goes into an earlier text. The number is the last list before that.
+  const [unknownText, setUnknownText] = useState<number | "checks">();
+  const checkTextRef = useRef(checkText);
+  checkTextRef.current = checkText;
+  useEffect(() => {
+    if (typeof unknownText !== "number" || listFailed || (suggestionList?.start ?? 0) <= unknownText) return;
+    setUnknownText("checks");
+    void Promise.resolve(checkTextRef.current?.()).catch(() => {})
+      .then(() => { setUnknownText((now) => now === "checks" ? undefined : now); });
+  }, [suggestionList]);
 
   const blockCounts = new Map<string, number>();
   for (const block of editorProps.blocks) {
@@ -757,7 +802,7 @@ export function BlockProposalDisplay({
     || editorProps.writing?.undoInProgress() === true;
   const undoRuns = undoAtServer || pressWaits;
   const runs = accepting !== undefined || shownHeld.length > 0 || undoAtServer;
-  const ended = (card: BlockProposalProjection) => endedInRead(card,
+  const ended = (card: BlockProposalProjection) => unknownText === undefined && endedInRead(card,
     reads.find(({ proposal }) => proposal?.proposal_id === card.proposalId)?.proposal);
   const shown = withKeptCards({ cards: projections, kept: keptCards, undone: writing?.undone?.cards ?? [], openCandidates,
     runs, pressWaits,
@@ -782,7 +827,7 @@ export function BlockProposalDisplay({
   }, [givenBack]);
   // A later failed read does not bring an ended card back.
   useEffect(() => { if (keptCards.some(ended)) setKeptCards((current) => current.filter((card) => !ended(card))); });
-  useReadAfterFailure(openList.kind === "failed" || reads.some(({ proposal }) => proposal === undefined),
+  useReadAfterFailure(listFailed || reads.some(({ proposal }) => proposal === undefined),
     () => { if (readsEnded()) setSettlementRefresh((value) => value + 1); });
 
   /** True when a covered Operation or its candidate text is not the one that the author saw at the press (#2541). */
@@ -853,12 +898,13 @@ export function BlockProposalDisplay({
    */
   const decisionFailed = async (kind: DecisionKind, proposalId: string, click: number, failed: DecisionFailure) => {
     const { failure } = failed;
-    const sentence = failure === "closed" ? undefined : failure === "no_answer" ? NOT_SENT_SENTENCE
+    const sentence = failure === "closed" || failure === "session" ? undefined : failure === "no_answer" ? NOT_SENT_SENTENCE
       : failure === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
         : failure === "later_revision" ? NOT_ACCEPTED_SENTENCES.conflicted : REFUSED_SENTENCES[kind];
     if (sentence !== undefined) notApplied(proposalId, click, sentence);
     setSettlementRefresh((value) => value + 1);
-    if (failure !== "no_answer" || failed.answers) await openAgain().catch(() => {});
+    if (failure === "no_answer" && !failed.answers) setUnknownText(listReadStarts.current);
+    else await openAgain().catch(() => {});
   };
 
   /**
@@ -893,17 +939,16 @@ export function BlockProposalDisplay({
     if (kind !== "accept") takeAway({ proposalId, revisionIds, operationIds: kind === "withdraw" ? "*" : operationIds });
     const comesBack = () => { if (kind === "accept") endHeld(token, proposalId); else endTakeAway(proposalId, false); };
     void (async () => {
-      const decided = await decisionProposal(target, shown, control).catch(() => NOT_SENT_SENTENCE);
-      // The display ended before the decision had its Proposal, so nothing goes, and nothing of the page changes (#2188).
-      if (decided === undefined) {
-        endCall();
-        return;
-      }
       let applied = false;
-      if (typeof decided === "string") {
-        comesBack();
-        refuseClick(proposalId, click, decided);
-      } else {
+      try {
+        const decided = await decisionProposal(target, shown, control).catch(() => NOT_SENT_SENTENCE);
+        // The display ended before the decision had its Proposal, so nothing goes (#2188).
+        if (decided === undefined) return;
+        if (typeof decided === "string") {
+          comesBack();
+          refuseClick(proposalId, click, decided);
+          return;
+        }
         if (kind === "withdraw") callPhase(proposalId, "released");
         const end = await sendDecision(kind, { ...decided, operationIds }, { baseUrl: editorProps.baseUrl,
           projectId: scope.project_id, fetchImpl: editorProps.fetchImpl, cryptoImpl: editorProps.cryptoImpl,
@@ -911,14 +956,19 @@ export function BlockProposalDisplay({
         callPhase(proposalId, "answered");
         if ("answer" in end) {
           applied = await show(end.answer, { click, token, proposal: decided.proposal, atClick });
-        } else {
-          comesBack();
-          await decisionFailed(kind, proposalId, click, end);
+          return;
         }
+        comesBack();
+        await decisionFailed(kind, proposalId, click, end);
+      } catch {
+        // The answer is not one of the Server, for example the page of a proxy.
+        comesBack();
+        await decisionFailed(kind, proposalId, click, { failure: "no_answer", answers: false });
+      } finally {
+        // With no result of a decision, a press of ⌘Z that waits for it has nothing to take back.
+        if (!applied) endPresses();
+        finishDecision(applied);
       }
-      // With no result of a decision, a press of ⌘Z that waits for it has nothing to take back.
-      if (!applied) endPresses();
-      finishDecision(applied);
     })();
   };
 

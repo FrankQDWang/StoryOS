@@ -46,11 +46,11 @@ export function ProposalDecisionStatus({ proposalId, proposal, reload, sessionOp
   const settled = proposal !== undefined && proposal.operations.every((operation) => operation.resolution !== "pending");
   const message = reload ?? (away ? accepted ? "已接受，正文已更新。" : undefined
     : settled ? undefined
-      : proposal === undefined ? refusedClick ?? (copied ? COPIED_SENTENCE : undefined)
+      : (proposal === undefined ? refusedClick
         // The size refusal of this Acceptance shows before an earlier recovery state (ADR 0136).
         : [(acceptanceRefusal?.reason === "chapter_too_large" ? refusal : undefined)
           ?? recoveryStatus(proposal, readOnly || sessionOpen, clicked) ?? refusal, refusedClick]
-          .filter((part) => part !== undefined).join("") || undefined);
+          .filter((part) => part !== undefined).join("") || undefined) ?? (copied ? COPIED_SENTENCE : undefined));
   if (message === undefined) return null;
   return (
     <p data-proposal-decision={proposalId} role="status">

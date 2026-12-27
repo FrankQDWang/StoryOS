@@ -438,7 +438,7 @@ it("keeps the hold of a candidate of an open Proposal of another Chapter at the 
   });
 
 // B(1): the Proposal comes only from the list. The list fails after the admission, while the read of the Proposal
-// waits, so the reads answer without the Proposal. Only a later complete list without it ends the hold.
+// waits. Only a later complete list without it ends the hold.
 it("keeps the hold of a candidate that a 重新生成 hides after a failed list, until a complete list without it",
   async () => {
     await withHeldReference(false, async ({ fake, record, run, kept, click, rerender, answers }) => {
@@ -448,7 +448,7 @@ it("keeps the hold of a candidate that a 重新生成 hides after a failed list,
       fake.failList(true);
       const before = answers().length;
       await record.set(ADMITTED(run));
-      await expect.poll(() => answers().slice(before)).toEqual(["list failed", "proposals read"]);
+      await expect.poll(() => answers().slice(before)).toEqual(["list failed"]);
       expect(kept()).toEqual(["proposal_candidate_text"]);
       fake.releaseProposalRead();
       fake.failList(false);

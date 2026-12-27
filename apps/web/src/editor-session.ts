@@ -445,7 +445,6 @@ async function finishEditorWorkspace({ texts, database, read }: { texts: Unsaved
   }
   const { session, ...place } = opened;
   const partition = partitionFrom(session, scope, profile);
-  // The decisions compare the row of the partition.
   const transaction = database.transaction("partitions", "readwrite");
   const partitions = transaction.objectStore("partitions");
   const existing = await requestResult(partitions.get(partition.journal_partition_id));

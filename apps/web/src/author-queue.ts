@@ -2,7 +2,7 @@ import { tryCommand } from "./command-tries.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
 import { type AuthorAct, kindOf, type Tree } from "./tree-acts.ts";
-import { type TreeEffect, type TreeRequest, type TreeResponse } from "./tree-command.ts";
+import { type TreeRequest, type TreeResponse } from "./tree-command.ts";
 
 /** A request that the page sent, with its idempotency key. */
 export interface SentRequest { key: string; request: TreeRequest }

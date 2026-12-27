@@ -29,9 +29,10 @@ export type ProposalDecision = { readonly proposal: BlockProposalInspect; readon
 
 /**
  * Why a decision has no answer that settles it. `no_answer`: no request got one. `answers` is then true when the read of
- * the Proposal came, so the Server answers again. `closed`: that read shows that no part waits for a decision.
+ * the Proposal came, so the Server answers again. `closed`: that read shows that no part waits for a decision. `session`:
+ * the Editor Session cannot accept, and the Proposal has that refusal.
  */
-export type DecisionFailure = { readonly failure: "refused" | "later_revision" | "historical" | "closed" }
+export type DecisionFailure = { readonly failure: "refused" | "session" | "later_revision" | "historical" | "closed" }
   | { readonly failure: "no_answer"; readonly answers: boolean };
 
 type Call = Pick<OwnedCommand<never, never>, "baseUrl" | "projectId" | "fetchImpl" | "cryptoImpl" | "flights" | "identity"
@@ -78,7 +79,9 @@ export async function sendDecision<Kind extends DecisionKind>(kind: Kind, decisi
   : Promise<{ answer: DecisionAnswers[Kind] } | DecisionFailure> {
   const { proposal, headRevisionId } = decision;
   const operationIds = [...decision.operationIds].sort();
-  const identity = JSON.stringify([kind, proposal.revision_id, operationIds, headRevisionId, page.editorSessionId]);
+  // A Withdrawal is of the whole Proposal, so each card of it sends the same decision.
+  const whole = kind === "withdraw";
+  const identity = JSON.stringify([kind, proposal.revision_id, whole ? "*" : operationIds, headRevisionId, page.editorSessionId]);
   let read: BlockProposalInspect | undefined;
   const end = await tryCommand((limitMs) => SENDS[kind]({ ...decision, operationIds }, { ...page, flights, identity,
     fetchImpl: limitedFetch(fetchImpl, limitMs, () => {}), endsCommand: () => true }), async () => {
@@ -89,12 +92,16 @@ export async function sendDecision<Kind extends DecisionKind>(kind: Kind, decisi
   if ("answer" in end) return end;
   if (end.lost) {
     const now = read;
-    const waits = now === undefined || now.closure === "open" && now.operations.some((item) =>
-      operationIds.includes(item.operation_id) && item.resolution === "pending");
-    return waits ? { failure: "no_answer", answers: now !== undefined } : { failure: "closed" };
+    const waits = now === undefined || now.closure === "open" && (whole || now.operations.some((item) =>
+      operationIds.includes(item.operation_id) && item.resolution === "pending"));
+    if (waits) return { failure: "no_answer", answers: now !== undefined };
+    flights.delete(identity);
+    return { failure: "closed" };
   }
   flights.delete(identity);
+  const code = commandRefusalCode(end.error);
   return { failure: historicalAcknowledgementUnavailable(end.error) ? "historical"
-    // The Chapter has a later Revision than an Acceptance expects. A Rejection has a stored conflict then.
-    : kind === "accept" && commandRefusalCode(end.error) === "idempotency_binding_conflict" ? "later_revision" : "refused" };
+    : code === "acceptance_session_ineligible" ? "session"
+      // The Chapter has a later Revision than an Acceptance expects. A Rejection has a stored conflict then.
+      : kind === "accept" && code === "idempotency_binding_conflict" ? "later_revision" : "refused" };
 }
