@@ -2076,7 +2076,7 @@
       "schemas": {
         "request": "storyos.command.undo-latest-author-action.request.v1",
         "request_source": "protocol",
-        "response": "storyos.command.undo-latest-author-action.response.v1",
+        "response": "storyos.command.undo-latest-author-action.response.v2",
         "response_source": "protocol",
         "semantic_source": "core"
       },

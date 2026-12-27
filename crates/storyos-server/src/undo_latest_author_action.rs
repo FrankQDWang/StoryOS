@@ -248,6 +248,8 @@ fn undo_response(
         },
         project: controlled_project(settlement.response),
         effect,
+        editor_session_state: (settlement.editor_session)
+            .map(|session| super::editor_session::session_state(*session)),
     }))
 }
 

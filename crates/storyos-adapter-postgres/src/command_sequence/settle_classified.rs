@@ -7,7 +7,9 @@ use storyos_core::TransitionOutcome;
 
 use super::admission::insert_admission;
 use super::records::{ReceiptRecord, insert_activity_payload, insert_receipt, write_counters};
+use super::revision_write::session_problem;
 use super::*;
+use crate::editor_session::session_after_command;
 use crate::statement_cache::Client;
 
 /// Writes the Domain Receipt, the counters, the profile or zero-authority records, and the fence of
@@ -99,6 +101,15 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
             false => Ok(None),
         }
     };
+    // The box keeps the future of each command small on the stack.
+    let session_after_the_writes = Box::pin(async {
+        match command.answer_session() {
+            Some(session) => session_after_command(client, &envelope.project_scope, session)
+                .await
+                .map_err(session_problem),
+            None => Ok(None),
+        }
+    });
     let mut taken = counters;
     let applied_or_zero = match classified {
         TransitionOutcome::Applied(applied) => Ok(applied),
@@ -106,90 +117,99 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         TransitionOutcome::Conflicted(reason) => Err(TransitionOutcome::Conflicted(reason)),
         TransitionOutcome::Refused(reason) => Err(TransitionOutcome::Refused(reason)),
     };
-    let (receipt_created_at, outcome, zero_authority_effect, response) = match applied_or_zero {
-        Ok((
-            applied,
-            plan,
-            AppliedReceipt {
-                variant,
-                payload,
-                refs,
-            },
-        )) => {
-            let sequences = plan.allocate_records(&mut taken);
-            let revision_ids = C::Profile::revision_ids(&sequences);
-            let mut receipt = ReceiptRecord {
-                payload,
-                refs,
-                ..receipt
-            };
-            if !revision_ids.is_empty() {
-                receipt.heads.resulting.clone_from(&revision_ids);
-            }
-            receipt.revision_ids = revision_ids;
-            let commit_ids = C::Profile::commit_ids(&sequences);
-            let applied_rows = async {
-                let CommandWrite {
-                    rows,
-                    profile,
-                    after_authority,
-                } = command
-                    .apply(client, envelope, project, &sequences, plan, applied)
-                    .await?;
-                let input = PersistInput::from_facts(&PersistFacts {
-                    project,
-                    activity_kind: C::SPEC.activity_kind,
+    let (receipt_created_at, outcome, zero_authority_effect, session, response) =
+        match applied_or_zero {
+            Ok((
+                applied,
+                plan,
+                AppliedReceipt {
                     variant,
-                });
-                let (written, applied) = tokio::join!(
+                    payload,
+                    refs,
+                },
+            )) => {
+                let sequences = plan.allocate_records(&mut taken);
+                let revision_ids = C::Profile::revision_ids(&sequences);
+                let mut receipt = ReceiptRecord {
+                    payload,
+                    refs,
+                    ..receipt
+                };
+                if !revision_ids.is_empty() {
+                    receipt.heads.resulting.clone_from(&revision_ids);
+                }
+                receipt.revision_ids = revision_ids;
+                let commit_ids = C::Profile::commit_ids(&sequences);
+                let applied_rows = async {
+                    let CommandWrite {
+                        rows,
+                        profile,
+                        after_authority,
+                    } = command
+                        .apply(client, envelope, project, &sequences, plan, applied)
+                        .await?;
+                    let input = PersistInput::from_facts(&PersistFacts {
+                        project,
+                        activity_kind: C::SPEC.activity_kind,
+                        variant,
+                    });
+                    let (written, applied) = tokio::join!(
+                        biased;
+                        async {
+                            match rows {
+                                Some(rows) => rows(command, client, envelope).await,
+                                None => Ok(()),
+                            }
+                        },
+                        C::Profile::persist(client, envelope, input, sequences, profile),
+                    );
+                    written?;
+                    let applied = applied?;
+                    if let Some(after_authority) = after_authority {
+                        after_authority(command, client, envelope, &applied).await?;
+                    }
+                    Ok::<_, C::Error>(applied)
+                };
+                let (receipt_created_at, counted, applied, session, response) = tokio::join!(
                     biased;
+                    write_receipt(&receipt, &commit_ids),
+                    write_counters(client, &envelope.project_scope, counters, taken),
+                    applied_rows,
+                    session_after_the_writes,
+                    settle_key_in_the_group,
+                );
+                let receipt_created_at = receipt_created_at?;
+                counted?;
+                let outcome = TransitionOutcome::Applied(applied?);
+                (receipt_created_at, outcome, None, session?, response?)
+            }
+            Err(outcome) => {
+                let (receipt_created_at, rows, activity, session, response) = tokio::join!(
+                    biased;
+                    write_receipt(&receipt, &[]),
                     async {
-                        match rows {
-                            Some(rows) => rows(command, client, envelope).await,
+                        match zero_rows {
+                            Some(rows) => rows(client, envelope).await,
                             None => Ok(()),
                         }
                     },
-                    C::Profile::persist(client, envelope, input, sequences, profile),
+                    write_zero_activity::<C>(client, envelope, &receipt, zero_activity, counters),
+                    session_after_the_writes,
+                    settle_key_in_the_group,
                 );
-                written?;
-                let applied = applied?;
-                if let Some(after_authority) = after_authority {
-                    after_authority(command, client, envelope, &applied).await?;
-                }
-                Ok::<_, C::Error>(applied)
-            };
-            let (receipt_created_at, counted, applied, response) = tokio::join!(
-                biased;
-                write_receipt(&receipt, &commit_ids),
-                write_counters(client, &envelope.project_scope, counters, taken),
-                applied_rows,
-                settle_key_in_the_group,
-            );
-            let receipt_created_at = receipt_created_at?;
-            counted?;
-            let outcome = TransitionOutcome::Applied(applied?);
-            (receipt_created_at, outcome, None, response?)
-        }
-        Err(outcome) => {
-            let (receipt_created_at, rows, activity, response) = tokio::join!(
-                biased;
-                write_receipt(&receipt, &[]),
-                async {
-                    match zero_rows {
-                        Some(rows) => rows(client, envelope).await,
-                        None => Ok(()),
-                    }
-                },
-                write_zero_activity::<C>(client, envelope, &receipt, zero_activity, counters),
-                settle_key_in_the_group,
-            );
-            let receipt_created_at = receipt_created_at?;
-            rows?;
-            activity?;
-            let outcome = outcome.map_applied(|never: Infallible| match never {});
-            (receipt_created_at, outcome, zero_effect, response?)
-        }
-    };
+                let receipt_created_at = receipt_created_at?;
+                rows?;
+                activity?;
+                let outcome = outcome.map_applied(|never: Infallible| match never {});
+                (
+                    receipt_created_at,
+                    outcome,
+                    zero_effect,
+                    session?,
+                    response?,
+                )
+            }
+        };
     let response = match response {
         Some(response) => response,
         None => settle_key().await?,
@@ -200,6 +220,7 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         outcome,
         response,
         zero_authority_effect,
+        editor_session: session.map(Box::new),
     })
 }
 

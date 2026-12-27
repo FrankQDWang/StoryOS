@@ -14,13 +14,9 @@ import type {
   UndoLatestAuthorActionResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
-import type { EditorReadyState, EditorWorkspace, PendingEditProjection } from "./editor-types.ts";
+import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
-
-const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
-const positiveU64 = (value: unknown): value is string =>
-  typeof value === "string" && U64.test(value) && BigInt(value) > 0n
-    && BigInt(value) <= 18446744073709551615n;
+import { sessionWithState } from "./text-save.ts";
 
 /** The Undo changed nothing at the Server. With `earlierBase`, the base of the page can be an earlier one. */
 export type UndoUnchanged = { unchanged: true; earlierBase: boolean };
@@ -43,17 +39,12 @@ export const leavesChapter = (answer: UndoLatestAuthorActionResponse, chapterId:
 export const givesNoCard = (answer: UndoLatestAuthorActionResponse): boolean =>
   answer.effect.kind === "compensated" && answer.effect.authoritative_commit_id == null && answer.proposal_revision_id == null;
 
-/** The Chapter of the latest open action when it is another one than the Chapter of the page (ADR 0152). */
-export function laterChapter(session: GetEditorSessionResponse): string | undefined {
-  const chapterId = session.author_undo_frontier_chapter_id;
-  return chapterId == null || chapterId === session.base_snapshot.chapter_id ? undefined : chapterId;
-}
-
 export interface AuthorUndo {
   workspace: EditorReadyState;
-  /** The Editor Session and the save state that the editor shows when the Undo starts. */
+  /** The Editor Session that the editor shows when the Undo starts. */
   session: GetEditorSessionResponse;
-  saveState: PendingEditProjection["save_state"];
+  /** The latest open action that the page knows. The Server takes no other one back, so a wrong number changes nothing. */
+  frontier: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -62,88 +53,52 @@ export interface AuthorUndo {
   /** True after the close of the editor part. An Undo with no result then ends. */
   isGone?: () => boolean;
   pauses: RetryPauses;
-  /** The only Author Undo Frontier that this Undo can take back. */
-  after?: string | null | undefined;
-  /** The Author Undo Frontier that the read gave, also when input abandoned the Undo. */
-  onFrontier?: (frontier: string | null | undefined) => void;
-  /** True for a latest action that no Author Undo takes back here: for example an undo or a redo of the page (ADR 0150). */
-  keeps?: (frontier: string) => boolean;
   /** The command of the Undo goes out now. */
   onSend?: () => void;
-  /** Gets each read of the Editor Session: the one before the command, and the one `after` an effect in the Chapter. */
-  onSession: (session: GetEditorSessionResponse, end?: "after") => void;
-  /** The Server answered the Undo. The read of the Editor Session after the answer did not start. */
+  /** Gets the Editor Session after the answer. The texts take its base only after an effect in the Chapter. */
+  onSession: (session: GetEditorSessionResponse) => void;
+  /** The Server answered the Undo. */
   onAnswer?: (answer: UndoLatestAuthorActionResponse) => void;
 }
 
 export async function undoOwnedLatestAuthorAction(options: AuthorUndo):
-  Promise<UndoLatestAuthorActionResponse | UndoUnchanged | undefined> {
-  // An editor that needs attention keeps its state.
-  if (options.saveState === "needs_attention") return undefined;
-  if (options.saveState !== "saved") return UNCHANGED;
+  Promise<UndoLatestAuthorActionResponse | UndoUnchanged> {
   const base = options.session.base_snapshot;
-  const canonical = await getEditorSession({
-    baseUrl: options.baseUrl,
-    projectId: options.workspace.partition.project_scope.project_id,
-    editorSessionId: options.workspace.partition.editor_session_id,
-    fetchImpl: options.fetchImpl,
-  }).catch(() => undefined);
-  if (canonical === undefined) return UNCHANGED;
-  if (canonical.project_scope.owner_user_id
-      !== options.workspace.partition.project_scope.owner_user_id
-    || canonical.project_scope.project_id
-      !== options.workspace.partition.project_scope.project_id
-    || canonical.editor_session.editor_session_id
-      !== options.workspace.partition.editor_session_id) {
-    throw new Error("Author Undo requires the current Editor Session");
-  }
-  options.onFrontier?.(canonical.author_undo_frontier_sequence);
-  if (canonical.base_snapshot.chapter_id !== base.chapter_id
-    || canonical.base_snapshot.authoritative_head_revision_id !== base.authoritative_head_revision_id
-    || options.after !== undefined && options.after !== (canonical.author_undo_frontier_sequence ?? null)) {
-    return { unchanged: true, earlierBase: true };
-  }
-  if (!options.isCurrent()) throw new Error("Undo view changed");
-  options.onSession(canonical);
-  const frontier = canonical.author_undo_frontier_sequence;
-  const expectedHead = canonical.base_snapshot.authoritative_head_revision_id;
-  if (!positiveU64(frontier) || options.keeps?.(frontier) === true) return undefined;
   let settled: UndoLatestAuthorActionResponse;
   try {
-    settled = await sendUndo(options, frontier, expectedHead);
+    settled = await sendUndo(options, options.frontier, base.authoritative_head_revision_id);
   } catch (error) {
     if (historicalAcknowledgementUnavailable(error) || !refusedByStoryOS(error)) throw error;
     return UNCHANGED;
   }
   options.pauses.restart();
   options.onAnswer?.(settled);
-  if (settled.effect.kind === "conflicted") return { unchanged: true, earlierBase: true };
+  const { effect, editor_session_state: state } = settled;
   // The reopen at another Chapter installs its own base, so the page keeps the base of its Chapter until then.
-  if (options.isCurrent() && (settled.effect.kind === "reversal_required"
-    || settled.effect.kind === "compensated" && !leavesChapter(settled, base.chapter_id))) {
-    await refreshSessionAfterCompensation(options);
-  }
-  return settled;
+  const applied = effect.kind === "reversal_required" || effect.kind === "compensated" && !leavesChapter(settled, base.chapter_id);
+  const session = state == null ? undefined : sessionWithState(options.session, state);
+  if (applied && options.isCurrent()) options.onSession(session ?? await readSession(options));
+  // The text of the page stays, and the next press knows the latest open action.
+  else if (session !== undefined) options.onSession({ ...session, base_snapshot: base });
+  return effect.kind === "conflicted" ? { unchanged: true, earlierBase: true } : settled;
 }
 
-async function refreshSessionAfterCompensation(options: AuthorUndo): Promise<void> {
-  const read = () => getEditorSession({
-    baseUrl: options.baseUrl,
-    projectId: options.workspace.partition.project_scope.project_id,
-    editorSessionId: options.workspace.partition.editor_session_id,
-    fetchImpl: options.fetchImpl,
-  });
-  let canonical: GetEditorSessionResponse | undefined;
-  while (canonical === undefined) {
-    try {
-      canonical = await read();
-    } catch (error) {
+/** The Editor Session after an Undo whose first answer is lost: the stored answer has no state (ADR 0106). */
+async function readSession(options: AuthorUndo): Promise<GetEditorSessionResponse> {
+  for (;;) {
+    const read = await getEditorSession({
+      baseUrl: options.baseUrl,
+      projectId: options.workspace.partition.project_scope.project_id,
+      editorSessionId: options.workspace.partition.editor_session_id,
+      fetchImpl: options.fetchImpl,
+    }).catch(async (error: unknown) => {
       if (!isNoAnswer(error) || !options.isCurrent()) throw error;
       await options.pauses.wait();
-    }
+      return undefined;
+    });
     if (!options.isCurrent()) throw new Error("Undo view changed");
+    if (read !== undefined) return read;
   }
-  options.onSession(canonical, "after");
 }
 
 /** An earlier request of the Undo is lost, and the Server refuses each later one, so no answer tells what the Undo did. */

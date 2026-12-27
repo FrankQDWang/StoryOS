@@ -362,6 +362,10 @@ export function arrivalServer() {
         materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
           value_hex_lowercase: await sha256(base.text.body) } } };
   };
+  /** The first answer to an Undo, or to a save of a candidate, has the state of its Editor Session (ADR 0106). */
+  const withState = async (response: Response, id: string | undefined): Promise<Response> => jsonResponse({
+    ...await response.json() as object,
+    ...id === undefined ? {} : { editor_session_state: bases.has(id) ? await stateOf(id) : await session() } });
   /** The Chapters of the tree in this order. */
   const order = (entries: readonly (readonly [string, Text])[]) => {
     for (const id of Object.keys(texts)) Reflect.deleteProperty(texts, id);
@@ -978,12 +982,17 @@ export function arrivalServer() {
       if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
     }
     const undone = undoKey === undefined ? undefined : undoReplies.get(undoKey);
-    const response = undone?.clone() ?? await answer(name, init);
+    let response = undone?.clone() ?? await answer(name, init);
     // A refusal is no Receipt, and a route of a test gives its own answers.
-    if (undoKey !== undefined && response.ok === true && !server.routes.has(name)) undoReplies.set(undoKey, response.clone());
+    if (undoKey !== undefined && undone === undefined && response.ok === true && !server.routes.has(name)) {
+      undoReplies.set(undoKey, response.clone());
+      response = await withState(response, server.undoInputs.at(-1)!.editor_session_id as string | undefined);
+    }
     if (name === AUTHOR_EDITS && server.saveAnswer === undefined && response.ok === true) {
       const { editor_session_state: _state, ...stored } = await response.clone().json() as Record<string, unknown>;
       committed.set(requestHeaders(init).get("idempotency-key") ?? "", stored);
+      const { editor_session_id: id } = JSON.parse(String(init?.body)) as { editor_session_id: string };
+      if ((stored.effect as { kind?: string } | undefined)?.kind === "proposal_revised") response = await withState(response, id);
     }
     if (undoKey !== undefined && server.lostUndo > 0) {
       server.lostUndo -= 1;

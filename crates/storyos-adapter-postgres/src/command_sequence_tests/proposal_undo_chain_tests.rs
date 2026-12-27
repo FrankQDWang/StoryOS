@@ -14,7 +14,7 @@ use crate::shared_tests::command_sequence_secondary_operation::{
 use crate::shared_tests::command_sequence_support::{
     run_without_foreign_keys, stores, with_new_request_ids,
 };
-use crate::shared_tests::command_sequence_undo::{latest_forward, undo};
+use crate::shared_tests::command_sequence_undo::{latest_forward, stored_undo, undo};
 
 /// Undo E2 and then Undo E1 restore the candidate before E1. An exact retry of the second Undo
 /// replays its first settlement.
@@ -67,7 +67,7 @@ async fn author_undo_reverses_two_candidate_edits_and_replays_the_second_undo() 
         (
             (second, Some(first)),
             (first, Some(prior)),
-            &undo_first,
+            &stored_undo(&undo_first),
             before
         )
     );

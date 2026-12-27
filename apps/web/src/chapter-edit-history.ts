@@ -95,6 +95,11 @@ export class ServerActs {
     return this.#acts.some((act) => act.action > action && act.chapterId !== undefined && act.chapterId !== chapterId);
   }
 
+  /** The latest act of the list, with its Chapter. A command of the tree has none. */
+  get latestOpen(): { readonly action: bigint; readonly chapterId: string | undefined } | undefined {
+    return [...this.#acts].sort((left, right) => left.action < right.action ? 1 : -1)[0];
+  }
+
   /** `taken` has the acts of the presses that the page shows and did not send. */
   latest(chapterId: string | undefined, taken?: ReadonlySet<bigint>): bigint | undefined {
     return this.#acts.reduce<bigint | undefined>((latest, { action, chapterId: of }) =>

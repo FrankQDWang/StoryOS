@@ -41,7 +41,7 @@ const RELEASE_PROFILE_MODULE_PATH: &str =
 const RELEASE_PROFILE_DECLARATION_PATH: &str =
     "generated/typescript/storyos-public-release-1/release-profile.d.mts";
 const REVIEWED_CONTRACT_GRAPH_SHA256: &str =
-    "sha256:7463b0cb88564031b0c3a67490776d41f58f9ebf45dc3ba597a4cf8d4d327053";
+    "sha256:969c49cdb1a51389130211af6363d8dc8ac6d62cbc42724442915081000b642a";
 
 type GeneratedFile = (&'static str, Vec<u8>);
 

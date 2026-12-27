@@ -3,8 +3,8 @@
 use storyos_core::TransitionOutcome;
 
 use crate::{
-    AuthorCommandAdmissionIds, AuthoritativeAppliedIds, EditorClientBinding, ManuscriptBlock,
-    Project, ProjectCommandBinding, ProjectScope,
+    AuthorCommandAdmissionIds, AuthoritativeAppliedIds, EditorClientBinding, EditorSession,
+    ManuscriptBlock, Project, ProjectCommandBinding, ProjectScope,
 };
 
 /// The admitted request facts that every project command carries into its Core Transition.
@@ -83,6 +83,9 @@ pub struct ProjectCommandSettlement<A, N, C, R, P = Project, Z = ()> {
     pub response: P,
     /// Present only for a zero-authority outcome that wrote effect rows.
     pub zero_authority_effect: Option<Z>,
+    /// The Editor Session after the command, for a command that answers with it (ADR 0106). A
+    /// replay has none.
+    pub editor_session: Option<Box<EditorSession>>,
 }
 
 /// The first admission of a command that the admit step commits (ADR 0076).

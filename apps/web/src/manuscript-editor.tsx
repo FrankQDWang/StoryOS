@@ -621,7 +621,7 @@ export function ManuscriptEditor({
     const { waiting } = current;
     waiting.runs = press;
     const ends = () => { if (waiting.runs === press) waiting.runs = undefined; };
-    void current.undo(() => onUndoTreeRef.current?.(), free, show, press.after).then((outcome) => {
+    void current.undo(() => onUndoTreeRef.current?.(), free, show).then((outcome) => {
       ends();
       if (outcome !== "passed" && outcome !== "goes_on") {
         press.work?.("gone");

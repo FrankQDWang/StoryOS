@@ -2,13 +2,10 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
-import { createRetryPauses } from "../../src/retry-pauses.ts";
-import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, openWorkspace, refusedSave,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
-import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2562: an Author Undo that changed nothing at the Server shows a sentence, and the editor takes input. After an
@@ -168,17 +165,6 @@ it("shows no sentence for an Undo that waits for a save that needs attention", a
   await expect.poll(() => page(workspace), { timeout: 10_000 })
     .toEqual({ body: "Base", editable: false, alert: undefined, save: "needs_attention", footer: "需要处理" });
   expect([workspace.failure(), sent(workspace, UNDO)]).toEqual(["Author Edit requires attention", 0]);
-});
-// The page can render the state of the save after the end of the Undo, so the Undo itself reads that state.
-it("gives no result for an Undo after a save that needs attention, and sends nothing", async () => {
-  const { workspace, close } = await openJournalAppendTestWorkspace();
-  try {
-    const fetchImpl: typeof fetch = async () => { throw new Error("unexpected request"); };
-    expect(await undoOwnedLatestAuthorAction({ workspace, session: workspace.session, saveState: "needs_attention", onSession: () => {}, baseUrl: location.origin, fetchImpl,
-      cryptoImpl: crypto, isCurrent: () => true, pauses: createRetryPauses() })).toBeUndefined();
-  } finally {
-    await close();
-  }
 });
 it("shows no sentence when the editor stopped before the answer of an Undo that changed nothing", async () => {
   const workspace = await withLetter((server) => { server.hold(ACTIVITY); server.hold(UNDO); answers(conflicted("frontier_mismatch"))(server); });

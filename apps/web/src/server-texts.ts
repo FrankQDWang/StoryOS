@@ -78,7 +78,8 @@ export function createServerTexts() {
     /** The Server has `text` in the Revision `revision`, and no save of the page made it. */
     readCandidate(owner: string, revision: string, text: string): void { candidates.set(owner, { revisions: revisionsFrom(revision), text }); },
     /** The save of `text` made the Revision `to`, which all the candidates of its Proposal have. */
-    revised({ candidate, after }: UnsavedCandidateText, to: string): void {
+    revised({ candidate, after, chapter_id: chapter }: UnsavedCandidateText, to: string, read?: GetEditorSessionResponse): void {
+      if (read !== undefined && chapter === session?.base_snapshot.chapter_id) install(read);
       const from = candidate.revision_id;
       successors.set(from, to);
       for (const [owner, item] of candidates) {
