@@ -63,19 +63,6 @@ predecessor, and the upgrade edge accepts only recorded files that are a prefix
 of the embedded files. A semantic version or invented predecessor name never
 creates compatibility.
 
-### 0.1 Named `getApplyAuthorEditOutcome` outcome relation
-
-The persistence catalog records one named outcome relation for
-`getApplyAuthorEditOutcome`. It covers exactly `project-canonical`,
-`operational-receipts-actions`, `operational-admission-editor`, and
-`operational-project-activity`. A `Committed` projection uses the existing
-Receipt-first exact replay and validates applied-only Activity. The closed
-public result is `Committed | Rejected`.
-
-This relation writes nothing ([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)). The public Query remains the protocol owner's
-settlement observation. Storage adds no public route, DTO, Problem, Event, or
-TypeScript operation.
-
 The tracked bootstrap creates the runtime role without a password or other
 credential material. A deployment secret sets the runtime credential only
 after the atomic bootstrap commits and before runtime traffic starts. The local

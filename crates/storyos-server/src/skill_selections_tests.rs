@@ -18,7 +18,7 @@ fn resolved(selections: Option<&[SkillPackageReference]>) -> Result<Vec<String>,
                 .map(|reference| reference.name)
                 .collect()
         })
-        .map_err(|error| (error.0.as_u16(), error.1.1.code.clone()))
+        .map_err(|error| (error.0.as_u16(), error.1.code.clone()))
 }
 
 #[test]

@@ -211,7 +211,7 @@ fn export_and_volume_capabilities_name_their_exact_operations_and_actions() {
 }
 
 #[test]
-fn author_edit_keeps_its_one_ingress_and_its_independent_outcome_query() {
+fn author_edit_keeps_its_one_ingress() {
     let catalog = catalog();
     let edit = operation(&catalog, "applyAuthorEdit");
     assert_eq!(
@@ -236,39 +236,4 @@ fn author_edit_keeps_its_one_ingress_and_its_independent_outcome_query() {
             .get("settlement_query_operation_id")
             .is_none()
     );
-
-    let outcome = operation(&catalog, "getApplyAuthorEditOutcome");
-    assert_eq!(
-        (&outcome["kind"], &outcome["method"], &outcome["path"]),
-        (
-            &json!("query"),
-            &json!("GET"),
-            &json!(
-                "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}"
-            ),
-        )
-    );
-    assert_eq!(
-        outcome["query_proof"],
-        json!({
-            "identity": "apply_author_edit_idempotency_key",
-            "cache_control": "no-store",
-        })
-    );
-    assert_eq!(outcome["editor"], json!({"session": "required"}));
-    let settlement = &outcome["settlement"];
-    assert_eq!(settlement["mode"], "read");
-    assert_eq!(settlement["acknowledgements"], json!([]));
-    assert!(settlement["settlement_query"].is_null() && settlement["operation_ref"].is_null());
-    let notes = text(&outcome["notes"]);
-    for boundary in [
-        "Rejected tells that the key is closed",
-        "A key with no effect gives 404",
-        "writes nothing",
-    ] {
-        assert!(
-            notes.contains(boundary),
-            "getApplyAuthorEditOutcome notes omit {boundary}"
-        );
-    }
 }

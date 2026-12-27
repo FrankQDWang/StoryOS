@@ -1,5 +1,4 @@
 use axum::body::to_bytes;
-use axum::http::HeaderValue;
 use storyos_application::ApplyAuthorEditOutcome as ApplicationOutcome;
 
 use super::author_edit::{AuthorEditResponseIdentity, author_edit_error, author_edit_response};
@@ -8,66 +7,6 @@ use super::request_checks::{
     canonical_digest, valid_command_digest, valid_uuid_v7, validate_json_content_type,
 };
 use super::*;
-
-pub(super) async fn get_apply_author_edit_outcome(
-    State(state): State<Arc<ServerState>>,
-    Path((project_id, idempotency_key)): Path<(String, String)>,
-    headers: HeaderMap,
-) -> Result<
-    (
-        HeaderMap,
-        Json<contracts::GetApplyAuthorEditOutcomeResponse>,
-    ),
-    ApiError,
-> {
-    match resolve_outcome_response(&state, &headers, &project_id, &idempotency_key).await {
-        Ok(response) => {
-            let mut response_headers = HeaderMap::new();
-            response_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-            Ok((response_headers, Json(response)))
-        }
-        Err(error) => Err(error.with_no_store()),
-    }
-}
-
-pub(super) async fn apply_author_edit_outcome_method_not_allowed() -> ApiError {
-    problem(
-        StatusCode::METHOD_NOT_ALLOWED,
-        "method_not_allowed",
-        "The request method is not allowed.",
-    )
-    .with_no_store()
-}
-
-async fn resolve_outcome_response(
-    state: &ServerState,
-    headers: &HeaderMap,
-    project_id: &str,
-    idempotency_key: &str,
-) -> Result<contracts::GetApplyAuthorEditOutcomeResponse, ApiError> {
-    let scope = authenticate_scope(
-        state,
-        headers,
-        project_id,
-        RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
-    )?;
-    if !valid_uuid_v7(idempotency_key) {
-        return Err(invalid_request());
-    }
-    let client_binding = client_binding(state, headers)?;
-    let outcome = project_reader(state)
-        .await?
-        .author_edit_outcome(&scope, &client_binding, idempotency_key)
-        .await
-        .map_err(author_edit_error)?
-        .ok_or_else(resource_unavailable)?;
-    Ok(contracts::GetApplyAuthorEditOutcomeResponse {
-        schema_id: contracts::GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE_SCHEMA_ID.to_owned(),
-        correlation_id: Uuid::now_v7().to_string(),
-        project_scope: contract_scope(&scope),
-        outcome: contract_outcome(&scope, outcome)?,
-    })
-}
 
 /// Closes the idempotency key of one Author Edit, and gives its outcome after the close (ADR 0163).
 pub(super) async fn close_author_edit_key(

@@ -773,7 +773,7 @@ fn kept_request() -> KeptRequest {
 }
 
 fn problem_of(refusal: ApiError) -> (StatusCode, String) {
-    (refusal.0, refusal.1.1.0.code)
+    (refusal.0, refusal.1.0.code)
 }
 
 /// The admission of the first event and each later read of a watch admit the kept request again.

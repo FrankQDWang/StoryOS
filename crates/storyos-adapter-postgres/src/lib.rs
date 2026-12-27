@@ -278,8 +278,8 @@ use std::time::Duration;
 pub use connection_pool::MaxConnections;
 use connection_pool::{ConnectionPool, PooledClient};
 use storyos_application::{
-    Chapter, ChapterId, CommandTransactionError, OpenedProject, Project, ProjectCommandBinding,
-    ProjectId, ProjectReadError, ProjectReader, ProjectScope, RevisionId,
+    Chapter, ChapterId, CommandTransactionError, OpenedProject, Project, ProjectId,
+    ProjectReadError, ProjectReader, ProjectScope, RevisionId,
 };
 
 pub use create_agent_run::{

@@ -71,12 +71,6 @@ const CAPABILITIES: &[Capability] = &[
         operation_actions: &[("applyAuthorEdit", &["direct_author_edit"])],
     },
     Capability {
-        id: "acknowledgement_loss_outcome_query",
-        journey: "Read one exact Apply Author Edit outcome after a missing acknowledgement",
-        required_operations: &["getApplyAuthorEditOutcome"],
-        operation_actions: &[],
-    },
-    Capability {
         id: "single_match_replace",
         journey: "Single current visible-match replacement",
         required_operations: &["applyAuthorEdit"],

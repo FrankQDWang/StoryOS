@@ -47,7 +47,6 @@ export const RELEASE_1_OPERATIONS = Object.freeze({
   getStatistics: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/manuscript/statistics", requestSchema: "storyos.query.statistics.request.v1" }),
   getProposal: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/proposals/{proposal_id}", requestSchema: "storyos.query.proposal.request.v1" }),
   listChapterOpenProposals: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}/open-proposals", requestSchema: "storyos.query.chapter-open-proposals.request.v1" }),
-  getApplyAuthorEditOutcome: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}", requestSchema: "storyos.query.apply-author-edit-outcome.request.v1" }),
   closeAuthorEditKey: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}/close", requestSchema: "storyos.command.close-author-edit-key.request.v1" }),
   getSnapshot: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/snapshots/{snapshot_id}", requestSchema: "storyos.query.snapshot.request.v1" }),
   activityStream: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/activity", requestSchema: "storyos.stream.activity-stream.request.v1" }),
@@ -675,12 +674,6 @@ export async function listChapterOpenProposals({ projectId, chapterId, ...option
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("listChapterOpenProposals requires projectId");
   if (typeof chapterId !== "string" || chapterId.length === 0) throw new TypeError("listChapterOpenProposals requires chapterId");
   return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/chapters/${encodeURIComponent(chapterId)}/open-proposals` });
-}
-
-export async function getApplyAuthorEditOutcome({ projectId, idempotencyKey, ...options } = {}) {
-  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("getApplyAuthorEditOutcome requires projectId");
-  if (typeof idempotencyKey !== "string" || idempotencyKey.length === 0) throw new TypeError("getApplyAuthorEditOutcome requires idempotencyKey");
-  return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/manuscript/author-edit-outcomes/${encodeURIComponent(idempotencyKey)}` });
 }
 
 export async function closeAuthorEditKey({ projectId, idempotencyKey, request, ...options } = {}) {

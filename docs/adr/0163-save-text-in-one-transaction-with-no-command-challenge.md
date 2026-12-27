@@ -7,11 +7,11 @@ A save was three transactions and 19 round trips to the database: the Server iss
 1. **Another site cannot send a save.** Three checks give this, and they apply to each state-changing request: the exact Origin (a request with no Origin, or with another one, gets `403`), the `HttpOnly` and `SameSite=Strict` cookie, and the JSON content type.
 2. **The row of the key decides.** A save inserts the row of its idempotency key in its own transaction. A second request with the key waits for the end of that transaction, and then it gives the same Receipt. One key has one command digest.
 3. **The close writes `closed` on the row of a key with no effect.** A save that runs ends first, and the close then gives its Receipt. No save of a closed key applies. The public contract names this result `key_closed`, and a save with a closed key gets `422 command_not_applied`.
-4. **The outcome Query writes nothing.** It gives the Receipt, or the closed key, or `404` for a key with no effect. A failure of the store gives `503`.
+4. **No read gives the outcome of a key.** After no answer, the page sends the same save again, or it closes the key. A failure of the store gives `503`.
 5. **The `COMMIT` goes alone**, after the Server has examined each answer and each row count of the writes. This is the third round trip.
 6. **The Server runs a save one more time** after a serialization failure (`40001`), a unique violation (`23505`), or a deadlock (`40P01`), and a second one gives `503`. The snapshot of a save starts before it waits for a lock, so a save that waited for another command of the Project fails its first run.
-7. **A save has no rate limit.** The Server ignores the `X-StoryOS-Anti-Forgery` header of a save, a close, and an outcome Query, because a page that is open during the upgrade can send it.
-8. **A save that does not fit its Editor Session ends.** Its `409` keeps no row of the key, so the outcome is `404`. The page closes the key and stops the editor, and the next load sends the text as a new save.
+7. **A save has no rate limit.** The Server ignores the `X-StoryOS-Anti-Forgery` header of a save and a close, because a page that is open during the upgrade can send it.
+8. **A save that does not fit its Editor Session ends.** Its `409` keeps no row of the key. The page stops the editor. After the `409` of a first send, no key is left to close. After the `409` of a repeat, the page closes the key, because the first copy can have a result ([ADR 0160](0160-send-a-save-in-one-request.md), rule 8). The next load sends the text as a new save.
 9. **The statements go in groups.** A save that names earlier actions has the same three round trips. Two saves have a fourth one. A save of a candidate reads two facts after the first group: the membership of the Block in the base Authoritative Revision with the reservation of another Proposal, and the pending Operation. A save whose expected Revision is not the Head reads the Blocks of the Head.
 
 The upgrade closes each key of a save whose Admission had no Receipt, and each key whose Challenge expired with no use, so its save cannot apply later. The text is in the Local Edit Journal of the page.
@@ -20,9 +20,8 @@ The upgrade closes each key of a save whose Admission had no Receipt, and each k
 
 - **The end after 5 minutes.** A copy of a save that arrives late applies at any time, when its expected Revision is still the Head and no close came first. This Limit is accepted: the text is the text of the author, on the Revision that the author saw.
 - **One layer against a forged request.** The three checks of rule 1 are the only ones.
-- **The Client Session of the key.** Any Client Session of the User repeats a save, closes its key, and reads its outcome.
+- **The Client Session of the key.** Any Client Session of the User repeats a save and closes its key.
 - **Two checks of a repeat.** A repeat no longer compares `completed_intent_record_id` and `local_intent_sequence` with the stored Admission. Both are in the command digest, which it compares.
-- **The span of the outcome Query.** The Query runs no command, so it writes no command span.
 
 ## Considered options
 
