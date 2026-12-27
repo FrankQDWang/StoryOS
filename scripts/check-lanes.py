@@ -39,10 +39,8 @@ POSTGRES_SHARDS = 4
 # 2026-11-20, a journey wait did not succeed in time when three or four browser lanes ran at the same time. In 3 of 6
 # runs of `make check` on 2026-11-19, four browser processes did not connect within the Vitest timeout.
 BROWSER_LANE_LIMIT = 2
-# The files that are not separate took 816 s in one lane on 2026-12-23, so they go into shards (issue 2574).
+# The files took 816 s in one lane on 2026-12-23, so they go into shards (issue 2574).
 BROWSER_SOURCE_SHARDS = 3
-# This file takes approximately 257 s, so it gets a lane of its own.
-SEPARATE_BROWSER_SOURCE_FILES = ("test/browser-source/journal-working-set.integration.test.ts",)
 # Google Chrome can fail to start when two instances start at the same time, so the starts of a run have
 # this gap: in a test on 2026-11-19, 1 of 20 starts at the same time failed, and 0 of 40 with a gap.
 BROWSER_START_GAP_SECONDS = 8
@@ -228,22 +226,14 @@ def test_files(web, directory):
 
 
 def browser_source_lanes(root, files=None):
-    """A lane for each separate file; the other files, in the order of their names, go to the shards in turn. With
-    `files`, only these files run, in as many shards as browser lanes run at the same time."""
-    listed = test_files(root / "apps/web", "test/browser-source")
-    missing = [file for file in SEPARATE_BROWSER_SOURCE_FILES if file not in listed]
-    if missing:
-        raise ValueError(f"browser-source: a separate file does not exist: {', '.join(missing)}")
+    """The files, in the order of their names, go to the shards in turn. With `files`, only these files run, in as many
+    shards as browser lanes run at the same time."""
     count = BROWSER_SOURCE_SHARDS if files is None else BROWSER_LANE_LIMIT
-    files = listed if files is None else sorted(files)
-    separate = [file for file in SEPARATE_BROWSER_SOURCE_FILES if file in files]
-    others = [file for file in files if file not in separate]
+    files = test_files(root / "apps/web", "test/browser-source") if files is None else sorted(files)
     # With no file, Vitest runs each file of the project, so an empty shard gets no lane.
-    shards = [shard for index in range(count) if (shard := others[index::count])]
-    names = [f"browser-{Path(file).name.removesuffix('.test.ts').removesuffix('.integration')}" for file in separate]
-    names += [f"browser-source-{index + 1}" for index in range(len(shards))]
-    return [vitest_lane(root, name, "browser-source", group)
-            for name, group in zip(names, [*([file] for file in separate), *shards])]
+    shards = [shard for index in range(count) if (shard := files[index::count])]
+    return [vitest_lane(root, f"browser-source-{index + 1}", "browser-source", shard)
+            for index, shard in enumerate(shards)]
 
 
 def journey_files(root):

@@ -95,9 +95,6 @@ class SecondRunTests(unittest.TestCase):
 
     def test_a_changed_area_gets_only_the_lanes_that_it_needs(self):
         module, root = runner_module(), Path(tempfile.mkdtemp(prefix="storyos-area-lanes-"))
-        separate = root / "apps/web" / module.SEPARATE_BROWSER_SOURCE_FILES[0]
-        separate.parent.mkdir(parents=True)
-        separate.touch()
         browser, http, journey = (f"apps/web/test/{name}/a.test.ts"
                                   for name in ("browser-source", "node-postgresql", "browser-exact-dist"))
         contract = "apps/web/test/node-contract"
