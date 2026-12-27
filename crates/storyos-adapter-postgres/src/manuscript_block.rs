@@ -230,33 +230,21 @@ pub(crate) async fn copy_revision_members(
             .await
 }
 
-/// Gives the earlier Revision `from_revision_id` with no members its one Block, and copies it.
-pub(crate) async fn upgrade_and_copy_revision_members(
+/// Gives an earlier Revision with no members its one Block, in one group.
+pub(crate) async fn give_one_block(
     client: &impl GenericClient,
     owner_user_id: &str,
     project_id: &str,
     chapter_id: &str,
-    from_revision_id: &str,
-    to_revision_id: &str,
-) -> Result<u64, tokio_postgres::Error> {
-    insert_paragraph_block(
-        client,
-        owner_user_id,
-        project_id,
-        chapter_id,
-        from_revision_id,
-        &Uuid::now_v7().to_string(),
-    )
-    .await?;
-    copy_revision_members(
-        client,
-        owner_user_id,
-        project_id,
-        chapter_id,
-        from_revision_id,
-        to_revision_id,
-    )
-    .await
+    revision_id: &str,
+) -> Result<(), tokio_postgres::Error> {
+    let block_id = Uuid::now_v7().to_string();
+    let (block, member) = tokio::join!(
+        biased;
+        insert_paragraph(client, owner_user_id, project_id, chapter_id, &block_id),
+        insert_only_member(client, owner_user_id, project_id, chapter_id, revision_id, &block_id),
+    );
+    block.and(member).map(drop)
 }
 
 #[cfg(test)]

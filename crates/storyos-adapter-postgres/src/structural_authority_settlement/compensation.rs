@@ -11,13 +11,13 @@ pub(crate) use frontier::{ObservedStructureFrontier, ObservedStructureIdentity};
 
 use super::{
     StructureAffectedIdentity, StructureCommitBinding, StructureTransitionSequences, TreeObject,
-    persist_structure_commit, rebind_sessions, rename_object, sessions_on_chapter,
+    persist_structure_commit, rebind_sessions, rename_object,
 };
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{
     ActionDisposition, CommitCounters, insert_author_action, one_row, unavailable,
 };
-use crate::sibling_storage_order::{SiblingOrder, write_sibling_order};
+use crate::sibling_storage_order::write_sibling_order;
 use crate::undo_compensation::{
     CompensationAdapter, CompensationReplay, StructureCommand, UndoRequest,
 };
@@ -58,51 +58,57 @@ impl CompensationAdapter for StructureCompensation {
         sequences: StructureTransitionSequences,
         source_sequence: u64,
     ) -> Result<UndoRecords, ProjectCommandError> {
-        restore_prior_tree(client, command, frontier).await?;
-        restore_updated_sibling(client, command, frontier).await?;
-        persist_structure_removal(client, command, frontier).await?;
-        persist_structure_commit(
-            client,
-            &command.project_scope,
-            &sequences,
-            &command.ids.author_command_admission_id,
-            &command.ids.receipt_id,
-            compensation_commit_binding(frontier),
-        )
-        .await?;
-        insert_author_action(
-            client,
-            &command.project_scope,
-            sequences.author_action_sequence,
-            &ActionDisposition::Compensation { source_sequence },
-            Some(&sequences.authoritative_commit_id),
-            &command.ids.receipt_id,
-        )
-        .await?;
-        crate::snapshot::persist_canonical_snapshot(
-            client,
-            &command.project_scope,
-            &sequences.snapshot_id,
-            sequences.project_activity_position,
-        )
-        .await
-        .map_err(unavailable)?;
-        if let ObservedStructureIdentity::Chapter {
-            chapter_id,
-            prior_current_chapter_id: Some(opens),
-        } = &frontier.identity
-        {
-            let scope = &command.project_scope;
-            let sessions = sessions_on_chapter(client, scope, chapter_id).await?;
-            rebind_sessions(
+        let scope = &command.project_scope;
+        let disposition = ActionDisposition::Compensation { source_sequence };
+        // The rows of the tree go before the commit, because its mark of the passage index reads them.
+        let (tree, sibling, removal, commit, action, snapshot, sessions) = tokio::join!(
+            biased;
+            restore_prior_tree(client, command, frontier),
+            restore_updated_sibling(client, command, frontier),
+            persist_structure_removal(client, command, frontier),
+            persist_structure_commit(
                 client,
                 scope,
-                &sessions,
-                opens,
+                &sequences,
+                &command.ids.author_command_admission_id,
+                &command.ids.receipt_id,
+                compensation_commit_binding(frontier),
+            ),
+            insert_author_action(
+                client,
+                scope,
+                sequences.author_action_sequence,
+                &disposition,
+                Some(&sequences.authoritative_commit_id),
+                &command.ids.receipt_id,
+            ),
+            crate::snapshot::persist_canonical_snapshot(
+                client,
+                scope,
+                &sequences.snapshot_id,
                 sequences.project_activity_position,
-            )
-            .await?;
-        }
+            ),
+            async {
+                match &frontier.identity {
+                    ObservedStructureIdentity::Chapter {
+                        prior_current_chapter_id: Some(opens),
+                        editor_session_ids,
+                        ..
+                    } => {
+                        let position = sequences.project_activity_position;
+                        rebind_sessions(client, scope, editor_session_ids, opens, position).await
+                    }
+                    _ => Ok(()),
+                }
+            },
+        );
+        tree?;
+        sibling?;
+        removal?;
+        commit?;
+        action?;
+        snapshot.map_err(unavailable)?;
+        sessions?;
         Ok(UndoRecords::Structure {
             authoritative_commit_id: sequences.authoritative_commit_id,
             snapshot_id: sequences.snapshot_id,
@@ -155,6 +161,7 @@ async fn restore_prior_tree(
         ObservedStructureIdentity::Chapter {
             chapter_id,
             prior_current_chapter_id,
+            ..
         } => Some((
             Some(chapter_id.as_str()),
             prior_current_chapter_id.as_deref(),
@@ -183,14 +190,8 @@ async fn restore_prior_tree(
                 &opens,
             ],
         )
-        .await
-        .map_err(unavailable)?;
-    if updated != 1 {
-        return Err(ProjectCommandError::Unavailable(Box::new(
-            std::io::Error::other("tree revision changed under FOR UPDATE"),
-        )));
-    }
-    Ok(())
+        .await;
+    one_row(updated, "tree revision changed under FOR UPDATE")
 }
 
 async fn persist_structure_removal(
@@ -251,22 +252,11 @@ async fn persist_structure_removal(
                 )
                 .await
         }
-        ObservedStructureIdentity::Chapter { chapter_id, .. } => {
-            let volume_id = client
-                .query_one(
-                    "SELECT parent_volume_id::text
-                       FROM storyos.manuscript_objects
-                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                        AND manuscript_object_id = $3::text::uuid AND object_kind = 'chapter'",
-                    &[
-                        &command.project_scope.owner_user_id.as_ref(),
-                        &command.project_scope.project_id.as_ref(),
-                        &chapter_id,
-                    ],
-                )
-                .await
-                .map_err(unavailable)?
-                .get::<_, String>(0);
+        ObservedStructureIdentity::Chapter {
+            chapter_id,
+            volume_id,
+            ..
+        } => {
             client
                 .execute(
                     "INSERT INTO storyos.chapter_removal_decisions
@@ -295,75 +285,34 @@ async fn persist_structure_removal(
 
 /// Restores the prior title and the prior place of an updated Volume or Chapter.
 async fn restore_updated_sibling(
-    client: &crate::statement_cache::Client,
+    client: &Client,
     command: &UndoRequest,
     frontier: &ObservedStructureFrontier,
 ) -> Result<(), ProjectCommandError> {
-    let (kind, object_id, prior_title, prior_order) = match &frontier.identity {
-        ObservedStructureIdentity::VolumeUpdate {
-            volume_id,
-            prior_title,
-            prior_order,
-        } => (TreeObject::Volume, volume_id, prior_title, *prior_order),
-        ObservedStructureIdentity::ChapterUpdate {
-            chapter_id,
-            prior_title,
-            prior_order,
-        } => (TreeObject::Chapter, chapter_id, prior_title, *prior_order),
+    let (kind, object_id, prior) = match &frontier.identity {
+        ObservedStructureIdentity::VolumeUpdate { volume_id, prior } => {
+            (TreeObject::Volume, volume_id, prior)
+        }
+        ObservedStructureIdentity::ChapterUpdate { chapter_id, prior } => {
+            (TreeObject::Chapter, chapter_id, prior)
+        }
         ObservedStructureIdentity::Volume { .. }
         | ObservedStructureIdentity::VolumeDelete { .. }
         | ObservedStructureIdentity::Chapter { .. }
         | ObservedStructureIdentity::ChapterDelete { .. } => return Ok(()),
     };
     let scope = &command.project_scope;
-    // A Volume has no parent, so its siblings are the Volumes of the Project.
-    let siblings = client
-        .query(
-            "SELECT sibling.manuscript_object_id::text, sibling.tree_order
-               FROM storyos.manuscript_objects AS updated
-               JOIN storyos.manuscript_objects AS sibling
-                 ON (sibling.owner_user_id, sibling.project_id, sibling.object_kind) =
-                    (updated.owner_user_id, updated.project_id, updated.object_kind)
-                AND sibling.parent_volume_id IS NOT DISTINCT FROM updated.parent_volume_id
-              WHERE updated.owner_user_id = $1::text::uuid AND updated.project_id = $2::text::uuid
-                AND updated.manuscript_object_id = $3::text::uuid
-                AND NOT EXISTS (
-                  SELECT 1 FROM storyos.volume_removal_decisions AS removal
-                   WHERE (removal.owner_user_id, removal.project_id, removal.volume_id) =
-                         (sibling.owner_user_id, sibling.project_id, sibling.manuscript_object_id)
-                )
-                AND NOT EXISTS (
-                  SELECT 1 FROM storyos.chapter_removal_decisions AS removal
-                   WHERE (removal.owner_user_id, removal.project_id, removal.chapter_id) =
-                         (sibling.owner_user_id, sibling.project_id, sibling.manuscript_object_id)
-                )
-              ORDER BY sibling.tree_order
-              FOR UPDATE OF sibling",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                object_id,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    let (ids, keys): (Vec<String>, Vec<i64>) = siblings
-        .iter()
-        .map(|row| (row.get::<_, String>(0), row.get::<_, i64>(1)))
-        .unzip();
-    let Some(index) = ids.iter().position(|id| id == object_id) else {
-        return Err(unavailable("the updated Volume or Chapter is not live"));
-    };
-    rename_object(client, scope, kind, object_id, prior_title).await?;
-    let current_order = index as u64 + 1;
-    if current_order == prior_order {
-        return Ok(());
-    }
-    if !(1..=ids.len() as u64).contains(&prior_order) {
-        return Err(unavailable("the prior place is outside the live siblings"));
-    }
-    let order = SiblingOrder { ids, keys }.moved(current_order, prior_order);
-    write_sibling_order(client, scope, &order).await
+    let (renamed, ordered) = tokio::join!(
+        biased;
+        rename_object(client, scope, kind, object_id, &prior.title),
+        async {
+            match prior.moved_back(object_id)? {
+                Some(order) => write_sibling_order(client, scope, &order).await,
+                None => Ok(()),
+            }
+        },
+    );
+    renamed.and(ordered)
 }
 
 fn compensation_commit_binding(frontier: &ObservedStructureFrontier) -> StructureCommitBinding<'_> {
