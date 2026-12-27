@@ -166,7 +166,7 @@ async fn persist_create_project(
             insert_first_chapter(client, &command.project_scope, titles)
                 .await
                 .map_err(|error| match error {
-                    ProjectCommandError::Unavailable(source) => {
+                    storyos_application::ProjectCommandError::Unavailable(source) => {
                         CreateProjectError::Unavailable(source)
                     }
                     other => CreateProjectError::Unavailable(Box::new(other)),

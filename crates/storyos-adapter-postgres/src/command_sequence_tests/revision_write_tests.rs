@@ -29,7 +29,7 @@ use crate::shared_tests::failing_write::{
 };
 use crate::shared_tests::message_counting_proxy::{SentMessages, message_counting_proxy};
 use crate::statement_cache::Client;
-use crate::statement_cache::waits::counted;
+use crate::statement_cache::waits::counted_groups;
 
 /// A writer whose store sends its messages through a counting proxy.
 struct Writer {
@@ -179,7 +179,7 @@ impl Writer {
     /// The round trips and the waits of `work` alone.
     async fn trips(&self, work: impl Future<Output = ()>) -> (usize, usize) {
         *self.messages.lock().unwrap() = SentMessages::default();
-        let ((), waits) = counted(work).await;
+        let ((), waits) = counted_groups(work).await;
         let sent = std::mem::take(&mut *self.messages.lock().unwrap());
         assert_eq!(
             sent.parsed,
