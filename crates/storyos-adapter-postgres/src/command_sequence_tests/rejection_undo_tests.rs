@@ -5,15 +5,17 @@ use storyos_application::{UndoLatestAuthorActionSettlement, UndoRecords};
 use storyos_core::{TransitionOutcome, UndoLatestAuthorActionUnavailable};
 use uuid::Uuid;
 
-use super::proposal_acceptance_undo_chain::{accept, derivable_proposal, undo_source};
+use super::proposal_acceptance_undo_chain::{
+    accept, chapter_head, derivable_proposal, undo_source,
+};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::seed_run;
 use crate::shared_tests::command_sequence_proposal_undo_chain::{
     compensated, edit, on, reject, undo_call, undo_latest, withdraw,
 };
 use crate::shared_tests::command_sequence_secondary_operation::{
-    PRIMARY_TEXT, SECONDARY_TEXT, TwoOperationProposal, chapter_blocks, operation_candidates,
-    proposal_head_revision, two_operation_proposal,
+    PRIMARY_TEXT, SECONDARY_TEXT, TwoOperationProposal, chapter_blocks, edit_block,
+    operation_candidates, proposal_head_revision, two_operation_proposal,
 };
 use crate::shared_tests::command_sequence_support::{
     run_without_foreign_keys, stores, with_new_request_ids,
@@ -215,6 +217,17 @@ async fn author_undo_of_a_letter_below_a_rejection_keeps_a_later_text_of_the_age
                        FROM storyos.proposal_revisions
                       WHERE revision_id = (SELECT current_revision_id FROM storyos.proposal_heads
                                             WHERE proposal_id = '{proposal}');
+                     INSERT INTO storyos.validation_receipts
+                       (owner_user_id, project_id, validation_receipt_id, proposal_id,
+                        proposal_revision_id, result, base_authoritative_revision_id,
+                        manuscript_block_id, candidate_text, reservation_state)
+                     SELECT owner_user_id, project_id, gen_random_uuid(), proposal_id, '{agent}',
+                            result, base_authoritative_revision_id, manuscript_block_id,
+                            'Agent text', reservation_state
+                       FROM storyos.validation_receipts
+                      WHERE proposal_revision_id = (
+                        SELECT current_revision_id FROM storyos.proposal_heads
+                         WHERE proposal_id = '{proposal}');
                      UPDATE storyos.proposal_heads SET current_revision_id = '{agent}'
                       WHERE proposal_id = '{proposal}';
                      UPDATE storyos.proposal_operations SET candidate_text = 'Agent text'
@@ -435,6 +448,75 @@ async fn an_acceptance_applies_after_the_undo_of_a_withdrawal() {
         assert_eq!(revision_copy(&admin, &opened).await, before);
         accept(&store, &admin, &mut proposal, &[0, 1], base + 13).await;
     }
+}
+
+/// A withdrawal and a text after it go back one after the other: first the text, and then the card
+/// with its candidates.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_takes_a_text_and_the_withdrawal_before_it_back() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut proposal = two_operation_proposal(&store, &admin, /*base*/ 0x1a70).await;
+    let head = proposal_head_revision(&admin, &proposal.proposal_id).await;
+    let candidates = revision_copy(&admin, &head).await;
+    let text = head_text(&admin, &proposal.chapter_id).await;
+    let withdrawn = withdraw(&store, &admin, &proposal, /*suffix*/ 0x1a79).await;
+    edit_block(
+        &store,
+        &proposal,
+        /*block*/ 0,
+        /*suffix*/ 0x1a7a,
+        3,
+        Vec::new(),
+    )
+    .await;
+    proposal.chapter_revision_id = chapter_head(&admin, &proposal.chapter_id).await;
+    let edited = latest_forward(&admin, &proposal.scope).await;
+    assert_ne!(head_text(&admin, &proposal.chapter_id).await, text);
+
+    let first = undo_source(&store, &admin, &mut proposal, /*suffix*/ 0x1a7b).await;
+    let withdrawn_head = proposal_head_revision(&admin, &proposal.proposal_id).await;
+    let after_first = (
+        first,
+        head_text(&admin, &proposal.chapter_id).await,
+        withdrawn_head,
+    );
+    let second = undo_source(&store, &admin, &mut proposal, /*suffix*/ 0x1a7c).await;
+    let opened = proposal_head_revision(&admin, &proposal.proposal_id).await;
+
+    assert_eq!(after_first, (edited, text.clone(), head));
+    assert_eq!(
+        (
+            second,
+            head_text(&admin, &proposal.chapter_id).await,
+            revision_copy(&admin, &opened).await,
+            operation_states(&admin, &proposal).await,
+        ),
+        (
+            withdrawn,
+            text,
+            candidates,
+            [PENDING, PENDING].map(str::to_owned)
+        ),
+    );
+}
+
+/// The stored text of the Head of a Chapter.
+async fn head_text(admin: &Client, chapter_id: &str) -> String {
+    admin
+        .query_one(
+            "SELECT convert_from(payload.canonical_bytes, 'UTF8')
+               FROM storyos.authoritative_heads AS head
+               JOIN storyos.authoritative_revisions AS revision
+                 ON revision.revision_id = head.current_revision_id
+               JOIN storyos.authoritative_payloads AS payload USING (payload_id)
+              WHERE head.manuscript_object_id = $1::text::uuid",
+            &[&chapter_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0)
 }
 
 /// The admission of a later version closes no Reversal Proposal (ADR 0139), so its card comes back.

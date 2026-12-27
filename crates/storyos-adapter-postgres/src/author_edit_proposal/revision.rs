@@ -6,18 +6,24 @@ use storyos_core::{OpenBlockProposal, open_block_proposal};
 use uuid::Uuid;
 
 use super::ProposalEditContext;
-use crate::command_sequence::unavailable;
+use crate::command_sequence::{one_row, unavailable};
 
-/// Appends `revision_id` with `candidate_text` for the Operation of `context` and gives it a new
-/// Validation Receipt on its own base. The Revision records that Operation and its
-/// candidate before the edit. The two reads go together, and then the writes.
-pub(crate) async fn append_proposal_revision_as(
+/// The facts of the edited Operation that an appended Revision needs.
+#[derive(Clone)]
+pub(crate) struct EditedOperation {
+    pub(super) block_in_base: bool,
+    /// Another Proposal has an open Operation on the Block.
+    pub(super) reserved: bool,
+    /// The identity and the candidate of the Operation, when it is pending.
+    pub(super) pending: Option<(String, String)>,
+}
+
+/// Reads the facts of the edited Operation of `context` in one group.
+pub(crate) async fn read_edited_operation(
     client: &Client,
     scope: &ProjectScope,
     context: &ProposalEditContext,
-    candidate_text: &str,
-    revision_id: String,
-) -> Result<String, ProjectCommandError> {
+) -> Result<EditedOperation, ProjectCommandError> {
     let owner = scope.owner_user_id.as_ref();
     let project = scope.project_id.as_ref();
     let facts = async {
@@ -50,7 +56,7 @@ pub(crate) async fn append_proposal_revision_as(
             )
             .await
     };
-    let edited = async {
+    let pending = async {
         client
             .query_opt(
                 "SELECT operation_id::text, candidate_text
@@ -71,15 +77,35 @@ pub(crate) async fn append_proposal_revision_as(
             )
             .await
     };
-    let (facts, edited) = tokio::join!(biased; facts, edited);
-    let facts = facts.map_err(unavailable)?;
+    let (facts, pending) = tokio::join!(biased; facts, pending);
+    let (facts, pending) = (facts.map_err(unavailable)?, pending.map_err(unavailable)?);
+    Ok(EditedOperation {
+        block_in_base: facts.get(/*idx*/ 0),
+        reserved: facts.get(/*idx*/ 1),
+        pending: pending.map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1))),
+    })
+}
+
+/// Appends `revision_id` with `candidate_text` for the Operation of `context` and gives it a new
+/// Validation Receipt on its own base. The Revision records that Operation and its
+/// candidate before the edit. The writes go in one group.
+pub(crate) async fn append_proposal_revision(
+    client: &Client,
+    scope: &ProjectScope,
+    context: &ProposalEditContext,
+    edited: EditedOperation,
+    candidate_text: &str,
+    revision_id: &str,
+) -> Result<(), ProjectCommandError> {
+    let owner = scope.owner_user_id.as_ref();
+    let project = scope.project_id.as_ref();
     let classification = open_block_proposal(&OpenBlockProposal {
         scope_matches: true,
-        target_block_present: facts.get(/*idx*/ 0),
+        target_block_present: edited.block_in_base,
         expected_base_revision_id: context.base_authoritative_revision_id.clone(),
         // A Chapter Head that moved after the base does not make a candidate edit conflicted.
         current_base_revision_id: Some(context.base_authoritative_revision_id.clone()),
-        conflicting_reservation: facts.get(/*idx*/ 1),
+        conflicting_reservation: edited.reserved,
     });
     let (validation, receipt_result) = match classification {
         storyos_core::OpenBlockProposalResult::Applied => ("valid", "valid"),
@@ -88,16 +114,10 @@ pub(crate) async fn append_proposal_revision_as(
             return Err(ProjectCommandError::BindingConflict);
         }
     };
-    let edited = edited.map_err(unavailable)?.map(|row| {
-        (
-            row.get::<_, String>(/*idx*/ 0),
-            row.get::<_, String>(/*idx*/ 1),
-        )
-    });
-    if context.operation_id.is_some() && edited.is_none() {
+    if context.operation_id.is_some() && edited.pending.is_none() {
         return Err(ProjectCommandError::BindingConflict);
     }
-    let (edited_operation_id, prior_operation_candidate_text) = edited.unzip();
+    let (edited_operation_id, prior_operation_candidate_text) = edited.pending.unzip();
     let validation_receipt_id = Uuid::now_v7().to_string();
     // A Compensation keeps the closure of the head and its Run (ADR 0139).
     let revision_row = async {
@@ -212,16 +232,16 @@ pub(crate) async fn append_proposal_revision_as(
         receipt_row,
         operation_row,
     );
-    revision_row.map_err(unavailable)?;
+    one_row(revision_row, "the Proposal Revision has no row")?;
     if head_updates.map_err(unavailable)? != 1 {
         return Err(ProjectCommandError::BindingConflict);
     }
-    receipt_row.map_err(unavailable)?;
+    one_row(receipt_row, "the Validation Receipt has no row")?;
     if operation_row
         .map_err(unavailable)?
         .is_some_and(|updated| updated != 1)
     {
         return Err(ProjectCommandError::BindingConflict);
     }
-    Ok(revision_id)
+    Ok(())
 }

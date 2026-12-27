@@ -2,7 +2,9 @@
 
 use storyos_application::ProjectCommandError;
 
-use super::{AcceptanceFacts, LoadedAcceptance, database_error, evidence_usable};
+use super::{
+    AcceptanceFacts, LoadedAcceptance, database_error, evidence_usable, reservation_blocked,
+};
 use crate::undo_compensation::UndoRequest;
 
 pub(super) async fn enrich(
@@ -90,9 +92,9 @@ pub(super) async fn enrich(
             &[
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),
-                &loaded.sequence.to_string(),
-                &loaded.prior_revision_id,
-                &loaded.current_head_revision_id,
+                &loaded.revision.sequence.to_string(),
+                &loaded.revision.prior_revision_id,
+                &loaded.revision.current_head_revision_id,
             ],
         )
         .await
@@ -118,6 +120,7 @@ pub(super) async fn enrich(
         }
         _ => None,
     };
+    let block_ids: Vec<String> = row.get(/*idx*/ 7);
     let facts = AcceptanceFacts {
         acceptance_receipt_id: row.get(/*idx*/ 0),
         proposal_id,
@@ -127,9 +130,20 @@ pub(super) async fn enrich(
         reopening_head_revision_id,
         source_run_replaced: row.get(/*idx*/ 12),
         selected_operation_ids: row.get(/*idx*/ 6),
-        block_ids: row.get(/*idx*/ 7),
+        reservation_blocked: reservation_blocked(client, command, &block_ids).await?,
+        block_ids,
         removed_block_ids: row.get(/*idx*/ 8),
     };
+    loaded.prior_blocks = crate::manuscript_block::load_revision_blocks(
+        client,
+        command.project_scope.owner_user_id.as_ref(),
+        command.project_scope.project_id.as_ref(),
+        &loaded.revision.chapter_id,
+        &loaded.revision.prior_revision_id,
+        loaded.revision.prior_payload.as_deref().unwrap_or_default(),
+    )
+    .await
+    .map_err(database_error)?;
     let current_envelope = row.get::<_, Option<String>>(/*idx*/ 9);
     let current_payload = row.get::<_, Option<String>>(/*idx*/ 10);
     let prior_envelope = row.get::<_, Option<String>>(/*idx*/ 11);
@@ -213,7 +227,10 @@ async fn prior_members_mismatch(
     loaded: &LoadedAcceptance,
     removed_block_ids: &[String],
 ) -> Result<bool, ProjectCommandError> {
-    if removed_block_ids.is_empty() || !loaded.prior_payload_present {
+    let Some(prior_payload) = &loaded.revision.prior_payload else {
+        return Ok(false);
+    };
+    if removed_block_ids.is_empty() {
         return Ok(false);
     }
     let members: Vec<String> = client
@@ -225,8 +242,8 @@ async fn prior_members_mismatch(
             &[
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),
-                &loaded.chapter_id,
-                &loaded.prior_revision_id,
+                &loaded.revision.chapter_id,
+                &loaded.revision.prior_revision_id,
             ],
         )
         .await
@@ -235,8 +252,5 @@ async fn prior_members_mismatch(
         .map(|row| row.get(/*idx*/ 0))
         .collect();
     // The Revision reader gives no Block when the members and the payload disagree.
-    Ok(
-        crate::manuscript_block::blocks_from_stored_payload(&loaded.prior_payload, &members)
-            .is_empty(),
-    )
+    Ok(crate::manuscript_block::blocks_from_stored_payload(prior_payload, &members).is_empty())
 }

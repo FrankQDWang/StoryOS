@@ -21,7 +21,6 @@ use crate::sibling_storage_order::{SiblingOrder, write_sibling_order};
 use crate::undo_compensation::{
     CompensationAdapter, CompensationReplay, StructureCommand, UndoRequest,
 };
-use crate::undo_latest_author_action::undo_database_error;
 
 /// Restores the prior manuscript tree and identities of one Volume or Chapter change.
 pub(crate) struct StructureCompensation;
@@ -185,7 +184,7 @@ async fn restore_prior_tree(
             ],
         )
         .await
-        .map_err(undo_database_error)?;
+        .map_err(unavailable)?;
     if updated != 1 {
         return Err(ProjectCommandError::Unavailable(Box::new(
             std::io::Error::other("tree revision changed under FOR UPDATE"),
@@ -266,7 +265,7 @@ async fn persist_structure_removal(
                     ],
                 )
                 .await
-                .map_err(undo_database_error)?
+                .map_err(unavailable)?
                 .get::<_, String>(0);
             client
                 .execute(
@@ -347,7 +346,7 @@ async fn restore_updated_sibling(
             ],
         )
         .await
-        .map_err(undo_database_error)?;
+        .map_err(unavailable)?;
     let (ids, keys): (Vec<String>, Vec<i64>) = siblings
         .iter()
         .map(|row| (row.get::<_, String>(0), row.get::<_, i64>(1)))

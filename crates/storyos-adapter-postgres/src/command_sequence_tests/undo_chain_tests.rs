@@ -4,7 +4,7 @@
 use crate::statement_cache::Client;
 use storyos_application::{
     AcceptProposalInput, EditorSessionId, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
-    UndoLatestAuthorActionSettlement, UndoRecords,
+    UndoLatestAuthorActionSettlement, UndoRecords, open_project,
 };
 use storyos_core::{AcceptanceTargetResolution, TransitionOutcome};
 
@@ -22,6 +22,7 @@ use crate::shared_tests::command_sequence_proposal_decision::{
 use crate::shared_tests::command_sequence_secondary_operation::{
     PRIMARY_TEXT, chapter_blocks, earlier_base_proposal, proposal_head,
 };
+use crate::shared_tests::command_sequence_structure::set_current_chapter_call;
 use crate::shared_tests::command_sequence_support::{issued, stores, two_chapter_writer};
 use crate::shared_tests::command_sequence_undo::{
     edit_in_chapter_of, issued_undo, latest_forward, resulting_revision, session_chapter_head, undo,
@@ -393,5 +394,47 @@ async fn author_undo_of_an_earlier_base_acceptance_restores_the_head_that_it_rep
             acceptance,
             head,
         )
+    );
+}
+
+/// The creation of a Chapter and a text in it go back one after the other. The second Undo opens the
+/// earlier Chapter in the Editor Session again, with its text.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn author_undo_takes_a_text_and_the_creation_of_its_chapter_back() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = set_current_chapter_call(&store, /*base*/ 0x1a90).await;
+    let scope = &call.envelope.project_scope;
+    let session = call.input.editor_session_id.as_ref();
+    let earlier = (
+        call.input.expected_current_chapter_id.clone(),
+        chapter_content(&admin, session).await,
+    );
+    let opened = store.set_current_chapter(&call.envelope, &call.input).await;
+    assert!(opened.is_ok(), "{opened:?}");
+    let new_chapter = chapter_content(&admin, session).await;
+    let created = latest_forward(&admin, scope).await;
+    let edited = edit(&store, &admin, scope, session, 0x1a9a, "x").await;
+
+    let first = compensated(undo_latest(&store, &admin, scope, session, 0x1a9b).await);
+    let after_first = (first, chapter_content(&admin, session).await);
+    let second = compensated(undo_latest(&store, &admin, scope, session, 0x1a9c).await);
+    let project = open_project(&store, scope).await.unwrap().unwrap().project;
+
+    assert_eq!(after_first, ((edited, Some(created)), new_chapter));
+    assert_eq!(second.0, created);
+    assert_eq!(
+        project
+            .current_chapter_id
+            .map(|chapter| chapter.as_ref().to_owned()),
+        Some(earlier.0.clone())
+    );
+    assert_eq!(
+        (
+            session_chapter(&admin, session).await,
+            chapter_content(&admin, session).await
+        ),
+        earlier
     );
 }

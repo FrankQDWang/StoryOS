@@ -32,6 +32,7 @@ pub(crate) fn decision_classification<C: ProjectCommand<Profile = ActionOnly>>(
             resulting: head,
         },
         zero_receipt: ZeroReceipt::Reason,
+        zero_rows: None,
     }
 }
 

@@ -10,7 +10,7 @@ pub(crate) use compensation::{
     ObservedProposalFrontier, ProposalEditCompensation, append_head_copy,
     decode_proposal_compensation, proposal_receipt_payload, settle_proposal_compensation,
 };
-pub(crate) use revision::append_proposal_revision_as;
+pub(crate) use revision::{append_proposal_revision, read_edited_operation};
 
 #[derive(Clone, Debug)]
 pub(crate) struct ProposalEditContext {

@@ -236,7 +236,7 @@ async fn a_save_takes_three_round_trips_on_a_warm_connection() {
         .await;
     }
 
-    assert_eq!(observed, [(34, 3), (35, 3), (34, 3), (33, 10)]);
+    assert_eq!(observed, [(34, 3), (35, 3), (34, 3), (33, 7)]);
 }
 
 /// A statement that fails: a write of a table, a read of a column, or a read of a column after the

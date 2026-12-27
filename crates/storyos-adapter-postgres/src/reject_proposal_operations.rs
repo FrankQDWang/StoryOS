@@ -17,8 +17,8 @@ use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault, StateAxis};
 use crate::command_sequence::{
     ActionOnly, ActionSequence, AppliedVariant, Classification, CommandResponse, CommandSpec,
-    CommandWrite, LockedProject, ProjectCommand, ReplayEffect, ZeroAuthority, ZeroAuthorityRows,
-    ZeroOutcome, one_row, settle_project_command, unavailable,
+    CommandWrite, LockedProject, ProjectCommand, ReplayEffect, ZeroRowsWrite, one_row,
+    settle_project_command, unavailable,
 };
 use crate::proposal_decision::{decision_classification, decode_decision};
 use crate::undo_compensation::ForwardCommand;
@@ -308,12 +308,28 @@ impl ProjectCommand for RejectProposalOperationsInput {
             expected_target_matches_head: row.get::<_, Option<String>>(/*idx*/ 5).as_deref()
                 == Some(self.expected_authoritative_revision_id.as_str()),
         });
-        Ok(decision_classification(
-            outcome.map_applied(|()| ((), rejected)),
-            &self.editor_session_id,
-            row.get(/*idx*/ 4),
-            &self.expected_authoritative_revision_id,
-        ))
+        // A conflicted or refused rejection writes its rejection record.
+        let zero_rows: Option<ZeroRowsWrite> = match outcome.receipt_result() {
+            ReceiptResult::AuthoritativeApplied => None,
+            result => {
+                let input = self.clone();
+                Some(Box::new(move |client, envelope| {
+                    Box::pin(async move {
+                        let record = RejectionRecord::Zero(result);
+                        insert_rejection_record(client, envelope, &input, record).await
+                    })
+                }))
+            }
+        };
+        Ok(Classification {
+            zero_rows,
+            ..decision_classification(
+                outcome.map_applied(|()| ((), rejected)),
+                &self.editor_session_id,
+                row.get(/*idx*/ 4),
+                &self.expected_authoritative_revision_id,
+            )
+        })
     }
 
     async fn apply(
@@ -371,40 +387,5 @@ impl ProjectCommand for RejectProposalOperationsInput {
                 resolution_event_id: record.text("resolution_event_id")?,
             })
         })
-    }
-
-    fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
-        Some(self)
-    }
-}
-
-/// A conflicted or refused rejection writes its rejection record.
-impl ZeroAuthority<RejectProposalOperationsInput> for RejectProposalOperationsInput {
-    fn zero_authority_rows(&self, outcome: &ZeroOutcome<'_, Self>) -> ZeroAuthorityRows {
-        match outcome {
-            ZeroOutcome::NoEffect(reason) => match **reason {},
-            ZeroOutcome::Conflicted(_) | ZeroOutcome::Refused(_) => ZeroAuthorityRows::Effect,
-        }
-    }
-
-    async fn write_zero_authority_effect(
-        &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
-        outcome: &ZeroOutcome<'_, Self>,
-    ) -> Result<(), ProjectCommandError> {
-        let result = match outcome {
-            ZeroOutcome::NoEffect(reason) => match **reason {},
-            ZeroOutcome::Conflicted(_) => ReceiptResult::Conflicted,
-            ZeroOutcome::Refused(_) => ReceiptResult::Refused,
-        };
-        insert_rejection_record(client, envelope, self, RejectionRecord::Zero(result)).await
-    }
-
-    fn decode_zero_authority_effect(
-        &self,
-        _replay: &CommandReplay,
-    ) -> Result<Option<()>, ReplayFault> {
-        Ok(Some(()))
     }
 }

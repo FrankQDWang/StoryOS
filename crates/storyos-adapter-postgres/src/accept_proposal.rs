@@ -20,9 +20,9 @@ use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActionDisposition, Admission, AppliedVariant, AuthoritativeRevision, Classification,
-    CommandResponse, CommandSpec, CommandWrite, EditorAdmission, LockedProject, ProfileSequences,
-    ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase, RevisionMembers,
-    RevisionWrite, ZeroAuthority, ZeroAuthorityRows, ZeroOutcome, ZeroReceipt, one_row,
+    Classified, CommandResponse, CommandSpec, CommandWrite, EditorAdmission, LockedProject,
+    ProfileSequences, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase,
+    RevisionMembers, RevisionWrite, ZeroAuthority, ZeroReceipt, ZeroRowsWrite, one_row,
     settle_project_command, unavailable,
 };
 use crate::undo_compensation::ForwardCommand;
@@ -31,8 +31,7 @@ mod compensation;
 #[path = "accept_proposal_facts.rs"]
 mod facts;
 pub(crate) use compensation::{
-    AcceptanceCompensation, LoadedAcceptance, persist_reversal, record_unavailable,
-    reservation_blocked, reversal_blocks,
+    AcceptanceCompensation, LoadedAcceptance, persist_reversal, unavailable_rows,
 };
 use facts::{AcceptanceReads, read_acceptance};
 
@@ -193,6 +192,7 @@ impl ProjectCommand for AcceptProposal {
             TransitionOutcome::Conflicted(reason) => TransitionOutcome::Conflicted(reason),
             TransitionOutcome::Refused(reason) => TransitionOutcome::Refused(reason),
         };
+        let zero_rows = zero_rows(input, &outcome)?;
         let head = vec![input.expected_authoritative_revision_id.clone()];
         Ok(Classification {
             outcome,
@@ -214,6 +214,7 @@ impl ProjectCommand for AcceptProposal {
                 refs: ReceiptRefs::default(),
                 effect: Vec::new(),
             },
+            zero_rows,
         })
     }
 
@@ -240,13 +241,13 @@ impl ProjectCommand for AcceptProposal {
                 Some(blocks) => RevisionMembers::Blocks(blocks),
                 None => RevisionMembers::CopyFrom {
                     revision_id: input.expected_authoritative_revision_id.clone(),
-                    count: Some(plan.member_count),
+                    count: plan.member_count,
                 },
             },
             disposition: ActionDisposition::Forward,
             editor_session_id: input.editor_session_id.as_ref().to_owned(),
             session_base: RevisionBase::WhenOnPrior,
-            capture_due_at: Some(plan.capture_due_at),
+            capture_due_at: plan.capture_due_at,
             reports_session: true,
         };
         Ok(CommandWrite::with_rows(
@@ -292,54 +293,46 @@ impl ProjectCommand for AcceptProposal {
 }
 
 impl ZeroAuthority<Self> for AcceptProposal {
-    fn zero_authority_rows(&self, _outcome: &ZeroOutcome<'_, Self>) -> ZeroAuthorityRows {
-        ZeroAuthorityRows::Effect
-    }
-
-    /// Writes the Acceptance Receipt of a zero-authority outcome, and the condition of an invalid
-    /// Acceptance. `apply` writes the applied Acceptance Receipt, because only the plan holds its
-    /// target resolution.
-    async fn write_zero_authority_effect(
-        &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
-        outcome: &ZeroOutcome<'_, Self>,
-    ) -> Result<Vec<String>, ProjectCommandError> {
-        let invalid = match outcome {
-            ZeroOutcome::NoEffect(_) => true,
-            ZeroOutcome::Refused(_) => false,
-            // Since ADR 0064 no Acceptance gives a conflict. Only earlier Receipts record one.
-            ZeroOutcome::Conflicted(_) => {
-                return Err(unavailable("only an invalid Acceptance writes a condition"));
-            }
-        };
-        let (receipt, condition) = tokio::join!(
-            biased;
-            insert_acceptance_receipt(
-                client,
-                envelope,
-                &self.input,
-                outcome.receipt_result_kind(),
-                /*resolution*/ None,
-            ),
-            async {
-                match invalid {
-                    true => insert_invalid_condition(client, envelope, &self.input).await,
-                    false => Ok(()),
-                }
-            },
-        );
-        receipt?;
-        condition?;
-        Ok(Vec::new())
-    }
-
     fn decode_zero_authority_effect(
         &self,
         replay: &CommandReplay,
     ) -> Result<Option<Vec<String>>, ReplayFault> {
         Ok(Some(replay.condition_refs.clone()))
     }
+}
+
+/// The Acceptance Receipt of a zero-authority outcome, and the condition of an invalid Acceptance.
+/// `apply` writes the Receipt of an applied one, because only the plan holds its target resolution.
+fn zero_rows(
+    input: &AcceptProposalInput,
+    outcome: &Classified<AcceptProposal>,
+) -> Result<Option<ZeroRowsWrite>, ProjectCommandError> {
+    let invalid = match outcome {
+        TransitionOutcome::Applied(_) => return Ok(None),
+        TransitionOutcome::NoEffect(_) => true,
+        TransitionOutcome::Refused(_) => false,
+        // Since ADR 0064 no Acceptance gives a conflict. Only earlier Receipts record one.
+        TransitionOutcome::Conflicted(_) => {
+            return Err(unavailable("only an invalid Acceptance writes a condition"));
+        }
+    };
+    let (input, result) = (input.clone(), outcome.receipt_result_kind());
+    Ok(Some(Box::new(move |client, envelope| {
+        Box::pin(async move {
+            let input = &input;
+            let (receipt, condition) = tokio::join!(
+                biased;
+                insert_acceptance_receipt(client, envelope, input, result, /*resolution*/ None),
+                async {
+                    match invalid {
+                        true => insert_invalid_condition(client, envelope, input).await,
+                        false => Ok(()),
+                    }
+                },
+            );
+            receipt.and(condition)
+        })
+    })))
 }
 
 /// Inserts the Acceptance Receipt of one outcome. An applied one has the resolution of its target.

@@ -8,7 +8,7 @@ use storyos_application::{
     UpdateChapterInput, UpdateProjectInput, create_editor_session,
 };
 use storyos_contracts::CommandKind;
-use storyos_core::{CreateChapterPlacement, TransitionOutcome};
+use storyos_core::{CreateChapterPlacement, TransitionOutcome, UndoLatestAuthorActionConflict};
 
 use crate::PostgresProjectReader;
 use crate::create_agent_run_tests::{named_store, wait_for_row_lock_of};
@@ -27,7 +27,9 @@ use crate::shared_tests::command_sequence_structure::{
 use crate::shared_tests::command_sequence_support::{
     CommandCall, applied, issued, settlement_rows, stores, two_chapter_writer,
 };
-use crate::shared_tests::command_sequence_undo::session_chapter_head;
+use crate::shared_tests::command_sequence_undo::{
+    Case, latest_forward, session_chapter_head, undo_call,
+};
 use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
 use crate::shared_tests::failing_write::{with_sequence, with_trigger};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
@@ -355,6 +357,41 @@ async fn an_acceptance_that_waited_for_a_save_applies() {
         matches!(accepted, TransitionOutcome::Applied(_)),
         "{accepted:?}"
     );
+}
+
+/// An Undo that waited for a save runs again, and then reads the action of the save. The author named
+/// another action, so the Undo is a conflict and takes back no text.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_undo_that_waited_for_a_save_reads_the_action_of_the_save() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_save", "storyos_one_undo"];
+    let [save_store, undo_store] = names.map(named);
+    let undo = undo_call(&store, &admin, Case::ApplyAuthorEdit, /*base*/ 0x1ab0).await;
+    let scope = &undo.envelope.project_scope;
+    let editor = undo.input.input.editor.as_ref().unwrap();
+    let session = editor.editor_session_id.as_ref();
+    let chapter = current_chapter(&admin, scope).await;
+    let head = session_chapter_head(&admin, session).await;
+    let place = (session, chapter.as_str(), head.as_str());
+    let save = save_call(&store, scope, /*key*/ 0x1abb, place, 2).await;
+    let named_action = undo.input.input.expected_author_undo_frontier_sequence;
+
+    let save = Box::pin(save_store.apply_author_edit(&save));
+    let undone = undo_store.undo_latest_author_action(&undo.envelope, &undo.input.input);
+    let (saved, undone) = in_turn(&admin, scope, names, save, Box::pin(undone)).await;
+
+    assert!(saved.is_ok(), "{saved:?}");
+    let undone = undone.unwrap();
+    assert!(
+        matches!(
+            undone.outcome,
+            TransitionOutcome::Conflicted(UndoLatestAuthorActionConflict::FrontierMismatch)
+        ),
+        "{undone:?}"
+    );
+    assert_eq!(latest_forward(&admin, scope).await, named_action + 1);
 }
 
 /// An Acceptance that waited for a save of its own Chapter runs again. Its expected Revision is then

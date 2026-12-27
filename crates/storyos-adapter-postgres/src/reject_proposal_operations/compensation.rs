@@ -7,17 +7,15 @@ use storyos_core::{
 };
 use uuid::Uuid;
 
-use crate::accept_proposal::reservation_blocked;
 use crate::author_edit_proposal::{
     append_head_copy, decode_proposal_compensation, proposal_receipt_payload,
     settle_proposal_compensation,
 };
 use crate::command_replay::ReplayFault;
-use crate::command_sequence::CommitCounters;
+use crate::command_sequence::{CommitCounters, unavailable};
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, CompensationReplay, UndoRequest,
 };
-use crate::undo_latest_author_action::undo_database_error;
 
 /// Opens the rejected Operations again on a new Proposal Revision that copies the head. When they
 /// cannot open again, the Compensation writes only its Author Action.
@@ -53,7 +51,14 @@ impl CompensationAdapter for RejectionCompensation {
                 concat!(
                     "SELECT proposal.chapter_id::text, proposal.proposal_id::text,
                             head.current_revision_id::text, rejected.operation_ids,
-                            rejected.block_ids, rejection.proposal_revision_id::text,
+                            EXISTS (
+                              SELECT 1 FROM storyos.proposal_operations AS reservation
+                               WHERE reservation.owner_user_id = rejection.owner_user_id
+                                 AND reservation.project_id = rejection.project_id
+                                 AND reservation.manuscript_block_id = ANY(rejected.block_ids)
+                                 AND reservation.reservation_state = 'unresolved'
+                            ),
+                            rejection.proposal_revision_id::text,
                             revision.closure = 'open', proposal.kind = 'reversal',
                             EXISTS (SELECT 1 FROM ",
                     crate::agent_run_path::turn_versions!(
@@ -80,7 +85,7 @@ impl CompensationAdapter for RejectionCompensation {
                              head.current_revision_id)
                  CROSS JOIN LATERAL (
                          SELECT array_agg(operation.operation_id::text) AS operation_ids,
-                                array_agg(operation.manuscript_block_id::text) AS block_ids
+                                array_agg(operation.manuscript_block_id) AS block_ids
                            FROM storyos.proposal_operation_resolutions AS resolution
                            JOIN storyos.proposal_operations AS operation
                              ON (operation.owner_user_id, operation.project_id,
@@ -105,16 +110,15 @@ impl CompensationAdapter for RejectionCompensation {
                 ],
             )
             .await
-            .map_err(undo_database_error)?
+            .map_err(unavailable)?
         else {
             return Ok(None);
         };
-        let block_ids: Vec<String> = row.get(/*idx*/ 4);
         let link = undo_rejection_link(UndoRejectionLinkFacts {
             head_open: row.get(/*idx*/ 6),
             reversal: row.get(/*idx*/ 7),
             source_run_replaced: row.get(/*idx*/ 8),
-            reservation_blocked: reservation_blocked(client, command, &block_ids).await?,
+            reservation_blocked: row.get(/*idx*/ 4),
         });
         Ok(Some(ObservedRejection {
             sequence,
@@ -160,19 +164,29 @@ impl CompensationAdapter for RejectionCompensation {
         mut sequences: CompensationAction,
         source_sequence: u64,
     ) -> Result<UndoRecords, ProjectCommandError> {
-        match &evidence.reopening_revision_id {
-            Some(revision_id) => reopen(client, command, evidence, revision_id).await?,
+        let reopening = evidence.reopening_revision_id.as_deref();
+        if reopening.is_none() {
             // The empty payload keeps no Activity position, so an exact retry gives 0.
-            None => sequences.project_activity_position = 0,
+            sequences.project_activity_position = 0;
         }
-        settle_proposal_compensation(
-            client,
-            command,
-            sequences,
-            source_sequence,
-            evidence.reopening_revision_id.clone(),
-        )
-        .await
+        let (reopened, records) = tokio::join!(
+            biased;
+            async {
+                match reopening {
+                    Some(revision_id) => reopen(client, command, evidence, revision_id).await,
+                    None => Ok(()),
+                }
+            },
+            settle_proposal_compensation(
+                client,
+                command,
+                sequences,
+                source_sequence,
+                reopening.map(str::to_owned),
+            ),
+        );
+        reopened?;
+        records
     }
 
     fn decode(replay: &CompensationReplay) -> Result<UndoRecords, ReplayFault> {
@@ -195,27 +209,27 @@ async fn reopen(
     let owner = command.project_scope.owner_user_id.as_ref();
     let project = command.project_scope.project_id.as_ref();
     let (proposal_id, head) = (&evidence.proposal_id, &evidence.current_revision_id);
-    append_head_copy(
-        client,
-        command,
-        proposal_id,
-        head,
-        revision_id,
-        &evidence.rejected_revision_id,
-    )
-    .await?;
-    let opened = client
-        .execute(
+    let (copied, opened) = tokio::join!(
+        biased;
+        append_head_copy(
+            client,
+            command,
+            proposal_id,
+            head,
+            revision_id,
+            &evidence.rejected_revision_id,
+        ),
+        async { client.execute(
             "UPDATE storyos.proposal_operations
                 SET resolution = 'pending', reservation_state = 'unresolved'
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND proposal_id = $3::text::uuid AND operation_id = ANY($4::text[]::uuid[])
                 AND resolution = 'rejected'",
             &[&owner, &project, proposal_id, &evidence.operation_ids],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    if opened != evidence.operation_ids.len() as u64 {
+        ).await },
+    );
+    copied?;
+    if opened.map_err(unavailable)? != evidence.operation_ids.len() as u64 {
         return Err(ProjectCommandError::BindingConflict);
     }
     Ok(())

@@ -14,6 +14,7 @@ use crate::author_edit::{
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{
     AuthoritativeRevision, CommitCounters, RevisionSequences, SettlementProfile, SingleRecordSet,
+    ZeroRowsWrite,
 };
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, CompensationReplay, UndoRequest,
@@ -22,8 +23,7 @@ use crate::undo_compensation::{
 mod acceptance_evidence;
 mod proposal_placement;
 use acceptance_evidence::enrich;
-pub(crate) use proposal_placement::reservation_blocked;
-use proposal_placement::{LinkMode, evidence_usable, place_proposal};
+use proposal_placement::{LinkMode, evidence_usable, place_proposal, reservation_blocked};
 
 /// Compensates one applied Acceptance and links its Proposal again.
 pub(crate) struct AcceptanceCompensation;
@@ -39,33 +39,22 @@ impl CompensationAdapter for AcceptanceCompensation {
         (): (),
         sequence: u64,
     ) -> Result<Option<LoadedAcceptance>, ProjectCommandError> {
-        let Some(row) = load_revision_evidence(client, command, sequence).await? else {
+        let Some(revision) = load_revision_evidence(client, command, sequence).await? else {
             return Ok(None);
         };
-        let (Some(chapter_id), Some(resulting_revision_id), Some(prior_revision_id)): (
-            Option<String>,
-            Option<String>,
-            Option<String>,
-        ) = (row.get(/*idx*/ 0), row.get(/*idx*/ 1), row.get(/*idx*/ 2)) else {
-            return Ok(None);
-        };
-        let Some(current_head_revision_id) = row.get(/*idx*/ 4) else {
-            return Ok(None);
-        };
-        let prior_payload: Option<String> = row.get(/*idx*/ 3);
-        let split_added_blocks =
-            split_added_blocks(client, command, &resulting_revision_id, &prior_revision_id).await?;
+        let split_added_blocks = split_added_blocks(
+            client,
+            command,
+            &revision.resulting_revision_id,
+            &revision.prior_revision_id,
+        )
+        .await?;
         let loaded = LoadedAcceptance {
-            sequence,
-            chapter_id,
-            resulting_revision_id,
-            prior_revision_id,
-            prior_payload_present: prior_payload.is_some(),
-            prior_payload: prior_payload.unwrap_or_default(),
-            current_head_revision_id,
+            revision,
             prior_evidence_usable: false,
             split_added_blocks,
             prior_members_mismatch: false,
+            prior_blocks: Vec::new(),
             facts: None,
         };
         enrich(client, command, loaded).await.map(Some)
@@ -73,7 +62,7 @@ impl CompensationAdapter for AcceptanceCompensation {
 
     fn frontier_kind(evidence: &LoadedAcceptance) -> AuthorUndoFrontierKind {
         AuthorUndoFrontierKind::ReversibleAcceptance {
-            resulting_revision_id: evidence.resulting_revision_id.clone(),
+            resulting_revision_id: evidence.revision.resulting_revision_id.clone(),
             prior_evidence_usable: evidence.prior_evidence_usable,
             split_added_blocks: evidence.split_added_blocks,
             removed_blocks: (evidence.facts.as_ref())
@@ -97,16 +86,14 @@ impl CompensationAdapter for AcceptanceCompensation {
         sequences: RevisionSequences,
         source_sequence: u64,
     ) -> Result<UndoRecords, ProjectCommandError> {
-        let prose = ObservedProseFrontier {
-            sequence: evidence.sequence,
-            chapter_id: evidence.chapter_id.clone(),
-            resulting_revision_id: evidence.resulting_revision_id.clone(),
-            prior_revision_id: evidence.prior_revision_id.clone(),
-            prior_payload: evidence.prior_payload.clone(),
-            current_head_revision_id: evidence.current_head_revision_id.clone(),
-        };
-        let mut records =
-            compensate_revision(client, command, &prose, sequences, source_sequence).await?;
+        let mut records = compensate_revision(
+            client,
+            command,
+            &evidence.revision,
+            sequences,
+            source_sequence,
+        )
+        .await?;
         let UndoRecords::Revision {
             authoritative_commit_id,
             revision_id,
@@ -183,20 +170,16 @@ async fn split_added_blocks(
 }
 
 pub(crate) struct LoadedAcceptance {
-    pub sequence: u64,
-    pub chapter_id: String,
-    pub resulting_revision_id: String,
-    pub prior_revision_id: String,
-    pub prior_payload: String,
-    pub current_head_revision_id: String,
-    pub prior_evidence_usable: bool,
+    /// The Chapter Revision of the Acceptance.
+    pub(crate) revision: ObservedProseFrontier,
+    prior_evidence_usable: bool,
     /// The resulting Revision has a Block that the prior Revision does not have: the split of the
     /// accepted candidate added it (ADR 0106).
     split_added_blocks: bool,
     /// The Acceptance removed a Block, and the ordered member Blocks of the prior Revision are not
     /// the ordered Blocks of its payload (ADR 0116).
     prior_members_mismatch: bool,
-    prior_payload_present: bool,
+    prior_blocks: Vec<ManuscriptBlock>,
     facts: Option<AcceptanceFacts>,
 }
 
@@ -214,6 +197,8 @@ struct AcceptanceFacts {
     block_ids: Vec<String>,
     /// The Blocks of the selected removal Operations (ADR 0116).
     removed_block_ids: Vec<String>,
+    /// An open Operation has one of the Blocks, or the Acceptance has no Block.
+    reservation_blocked: bool,
 }
 
 async fn link_after_compensation(
@@ -230,7 +215,7 @@ async fn link_after_compensation(
     let link = storyos_core::undo_acceptance_link(storyos_core::UndoAcceptanceLinkFacts {
         source_run_replaced: facts.source_run_replaced,
         head_current: facts.reopening_head_revision_id.is_some(),
-        reservation_blocked: reservation_blocked(client, command, &facts.block_ids).await?,
+        reservation_blocked: facts.reservation_blocked,
     });
     let linked = match link.map(|link| match link {
         storyos_core::UndoAcceptanceLink::Reopen => LinkMode::Reopen,
@@ -242,9 +227,9 @@ async fn link_after_compensation(
     insert_child(
         client,
         command,
-        facts,
+        &facts.acceptance_receipt_id,
         ChildReceipt {
-            source_sequence: loaded.sequence,
+            source_sequence: loaded.revision.sequence,
             outcome: "compensated",
             commit_id: Some(authoritative_commit_id),
             proposal_id: linked.as_ref().map(|(proposal_id, _)| proposal_id.as_str()),
@@ -260,37 +245,17 @@ async fn link_after_compensation(
     })
 }
 
-/// The prior Revision Blocks of a Reversal Proposal, or `None` when the Undo Acceptance can only
-/// report the source unavailable.
-pub(crate) async fn reversal_blocks(
-    client: &Client,
-    command: &UndoRequest,
-    loaded: &LoadedAcceptance,
-) -> Result<Option<Vec<ManuscriptBlock>>, ProjectCommandError> {
-    let Some(facts) = loaded.facts.as_ref() else {
-        return Ok(None);
-    };
-    if reservation_blocked(client, command, &facts.block_ids).await? {
-        return Ok(None);
+impl LoadedAcceptance {
+    /// Whether a Reversal Proposal can open. If not, the Undo Acceptance can only report the source
+    /// unavailable.
+    pub(crate) fn permits_reversal(&self) -> bool {
+        self.facts.as_ref().is_some_and(|facts| {
+            !facts.reservation_blocked
+                && facts.block_ids.iter().all(|block_id| {
+                    (self.prior_blocks.iter()).any(|block| &block.manuscript_block_id == block_id)
+                })
+        })
     }
-    let blocks = crate::manuscript_block::load_revision_blocks(
-        client,
-        command.project_scope.owner_user_id.as_ref(),
-        command.project_scope.project_id.as_ref(),
-        &loaded.chapter_id,
-        &loaded.prior_revision_id,
-        &loaded.prior_payload,
-    )
-    .await
-    .map_err(database_error)?;
-    if facts.block_ids.iter().any(|block_id| {
-        blocks
-            .iter()
-            .all(|block| &block.manuscript_block_id != block_id)
-    }) {
-        return Ok(None);
-    }
-    Ok(Some(blocks))
 }
 
 /// Places the Reversal Proposal and records the Forward Author Action of an Undo Acceptance
@@ -299,7 +264,6 @@ pub(crate) async fn persist_reversal(
     client: &Client,
     command: &UndoRequest,
     loaded: &LoadedAcceptance,
-    blocks: &[ManuscriptBlock],
     sequences: CompensationAction,
     source_sequence: u64,
 ) -> Result<UndoRecords, ProjectCommandError> {
@@ -311,8 +275,10 @@ pub(crate) async fn persist_reversal(
         client,
         command,
         facts,
-        &loaded.current_head_revision_id,
-        LinkMode::Reversal { blocks },
+        &loaded.revision.current_head_revision_id,
+        LinkMode::Reversal {
+            blocks: &loaded.prior_blocks,
+        },
     )
     .await?;
     client
@@ -334,7 +300,7 @@ pub(crate) async fn persist_reversal(
     insert_child(
         client,
         command,
-        facts,
+        &facts.acceptance_receipt_id,
         ChildReceipt {
             source_sequence,
             outcome: "reversal_required",
@@ -352,30 +318,28 @@ pub(crate) async fn persist_reversal(
     })
 }
 
-/// Records the child Receipt of an unavailable Undo Acceptance.
-pub(crate) async fn record_unavailable(
-    client: &Client,
-    command: &UndoRequest,
+/// The write of the child Receipt of an unavailable Undo Acceptance. An Acceptance with no evidence
+/// has none.
+pub(crate) fn unavailable_rows(
     loaded: &LoadedAcceptance,
-) -> Result<(), ProjectCommandError> {
-    let Some(facts) = loaded.facts.as_ref() else {
-        return Ok(());
-    };
-    insert_child(
-        client,
-        command,
-        facts,
-        ChildReceipt {
-            source_sequence: loaded.sequence,
-            outcome: "unavailable",
-            commit_id: None,
-            proposal_id: None,
-            proposal_revision_id: None,
-            reason: Some("source_unavailable"),
-            activity_position: 0,
-        },
-    )
-    .await
+    request: UndoRequest,
+) -> Option<ZeroRowsWrite> {
+    let source_sequence = loaded.revision.sequence;
+    let acceptance_receipt_id = loaded.facts.as_ref()?.acceptance_receipt_id.clone();
+    Some(Box::new(move |client, _envelope| {
+        Box::pin(async move {
+            let child = ChildReceipt {
+                source_sequence,
+                outcome: "unavailable",
+                commit_id: None,
+                proposal_id: None,
+                proposal_revision_id: None,
+                reason: Some("source_unavailable"),
+                activity_position: 0,
+            };
+            insert_child(client, &request, &acceptance_receipt_id, child).await
+        })
+    }))
 }
 
 struct ChildReceipt<'a> {
@@ -391,7 +355,7 @@ struct ChildReceipt<'a> {
 async fn insert_child(
     client: &crate::statement_cache::Client,
     command: &UndoRequest,
-    facts: &AcceptanceFacts,
+    acceptance_receipt_id: &str,
     child: ChildReceipt<'_>,
 ) -> Result<(), ProjectCommandError> {
     client
@@ -409,7 +373,7 @@ async fn insert_child(
                 &command.project_scope.project_id.as_ref(),
                 &Uuid::now_v7().to_string(),
                 &command.ids.receipt_id,
-                &facts.acceptance_receipt_id,
+                &acceptance_receipt_id,
                 &child.source_sequence.to_string(),
                 &child.outcome,
                 &child.commit_id,
