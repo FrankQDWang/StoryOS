@@ -28,6 +28,8 @@ use crate::storage_ledger::write_proof;
 
 const ADMIN_URL: &str = "STORYOS_TEST_UPGRADE_ADMIN_URL";
 const OWNER: &str = "018f0000-0000-7001-8000-000000000001";
+/// The first file after the release that the personal instance runs (f5ab85da).
+const FIRST_NEW_FILE: &str = "/0022_drop_tables_that_nothing_reads.sql";
 /// A new file that fails at its second statement.
 const FAILING_FILE: &str =
     "CREATE TABLE storyos.upgrade_probe (probe_id integer);\nSELECT 1 / 0;\n";
@@ -43,7 +45,11 @@ async fn an_active_database_of_an_earlier_package_takes_the_upgrade_edge() {
         || std::env::var(ADMIN_URL).unwrap(),
         PostgresContainer::admin_url,
     );
-    let earlier_files = &EMBEDDED_SOURCES[..EMBEDDED_SOURCES.len() - 1];
+    let first_new = EMBEDDED_SOURCES
+        .iter()
+        .position(|source| source.path.ends_with(FIRST_NEW_FILE))
+        .unwrap();
+    let earlier_files = &EMBEDDED_SOURCES[..first_new];
     let earlier = package_identity(earlier_files, ROUTE_CATALOG_JSON);
     assert_eq!(
         activate_sources(&admin_url, &earlier, earlier_files)
@@ -53,9 +59,10 @@ async fn an_active_database_of_an_earlier_package_takes_the_upgrade_edge() {
     );
     let admin = connect(&admin_url).await;
     let (project_id, chapter_id) = write_as_earlier_package(&admin, &admin_url, &earlier).await;
-    let undo_rows = undo_rows(&admin).await;
-    // One applied Undo and one conflicted Undo, each with its Admission and its Receipt.
-    assert_eq!(undo_rows.len(), 4);
+    let kept_rows = kept_rows(&admin).await;
+    // One applied Undo and one conflicted Undo, each with its Admission and its Receipt, and one refusal.
+    assert_eq!(kept_rows.len(), 5);
+    let shape = admission_shape(&admin).await;
 
     refusals_keep_the_proof_and_the_ledger(&admin, &admin_url, earlier_files).await;
     a_failing_new_file_keeps_the_earlier_state(&admin, &admin_url, &earlier, earlier_files).await;
@@ -66,7 +73,7 @@ async fn an_active_database_of_an_earlier_package_takes_the_upgrade_edge() {
             .await
             .unwrap(),
         StorageActivation::Upgraded {
-            from_files: full - 1,
+            from_files: first_new,
             to_files: full
         }
     );
@@ -84,7 +91,8 @@ async fn an_active_database_of_an_earlier_package_takes_the_upgrade_edge() {
         .map(|row| (row.get(0), row.get(1)))
         .unwrap();
     assert_eq!(titles, ("Empty Novel".to_owned(), "Chapter A".to_owned()));
-    assert_eq!(self::undo_rows(&admin).await, undo_rows);
+    assert_eq!(self::kept_rows(&admin).await, kept_rows);
+    the_command_challenge_is_gone(&admin, &shape).await;
     let runtime = connect(&runtime_url(&admin_url)).await;
     runtime.simple_query("SELECT 1").await.unwrap();
     let (_, later_files) = EMBEDDED_SOURCES.split_at(earlier_files.len());
@@ -379,9 +387,64 @@ async fn a_failing_new_file_keeps_the_earlier_state(
     assert_eq!(probe, None);
 }
 
-/// Writes the rows with the store of this package, so the database has its proof for that time. A
-/// schema before `0023` requires a Command Challenge. It does not for that time, and then each
-/// Admission of the Project gets one.
+/// The shape of an Admission keeps each clause but the clauses of the Command Challenge, and nothing else of
+/// the schema names a Command Challenge.
+async fn the_command_challenge_is_gone(admin: &Client, shape: &str) {
+    let expected = ["IS NOT NULL", "IS NULL"]
+        .iter()
+        .fold(shape.to_owned(), |shape, null| {
+            let clause =
+                format!(" AND (challenge_consumed_at {null}) AND (challenge_expires_at {null})");
+            assert!(shape.contains(&clause), "{null}");
+            shape.replace(&clause, "")
+        });
+    assert_eq!(admission_shape(admin).await, expected);
+    let refused = admin
+        .execute(
+            "UPDATE storyos.author_command_admissions SET action_class = 'direct_editor_action'
+              WHERE command_kind = 'createProject'",
+            &[],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Some(&SqlState::CHECK_VIOLATION));
+    let names: Vec<String> = admin
+        .query(
+            "SELECT relname::text FROM pg_class
+              WHERE relnamespace = 'storyos'::regnamespace AND relname ~ 'challenge'
+             UNION ALL
+             SELECT proname::text FROM pg_proc
+              WHERE pronamespace = 'storyos'::regnamespace AND prosrc ~ 'challenge'
+             UNION ALL
+             SELECT attname::text FROM pg_attribute
+              WHERE attrelid = 'storyos.author_command_admissions'::regclass
+                AND attname ~ 'challenge'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    assert_eq!(names, Vec::<String>::new());
+}
+
+/// The check that gives each command kind its columns.
+async fn admission_shape(admin: &Client) -> String {
+    admin
+        .query_one(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint
+              WHERE conname = 'author_command_admissions_command_shape'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0)
+}
+
+/// Writes the rows with the store of this package, so the database has its proof for that time. The
+/// earlier schema requires a Command Challenge. It does not for that time, and then each command of the
+/// Project gets the rows of one, and the Project gets one refusal.
 async fn write_as_earlier_package(
     admin: &Client,
     admin_url: &str,
@@ -390,29 +453,16 @@ async fn write_as_earlier_package(
     const SHAPE: &str = "CONSTRAINT author_command_admissions_command_shape";
     const TRIGGER: &str = "TRIGGER author_command_admissions_create_project_challenge";
     let admissions = "ALTER TABLE storyos.author_command_admissions";
-    let shape: String = admin
-        .query_one(
-            "SELECT pg_get_constraintdef(oid) FROM pg_constraint
-              WHERE conname = 'author_command_admissions_command_shape'",
-            &[],
-        )
-        .await
-        .unwrap()
-        .get(/*idx*/ 0);
-    let [relax, restore] = if shape.contains("challenge_consumed_at IS NOT NULL") {
-        [
-            format!("{admissions} DROP {SHAPE}; {admissions} DISABLE {TRIGGER}"),
-            format!(
-                "UPDATE storyos.author_command_admissions
-                    SET challenge_consumed_at = issued_at,
-                        challenge_expires_at = issued_at + interval '5 minutes'
-                  WHERE command_kind <> 'createProject';
-                 {admissions} ADD {SHAPE} {shape}; {admissions} ENABLE {TRIGGER}"
-            ),
-        ]
-    } else {
-        ["SELECT 1", "SELECT 1"].map(str::to_owned)
-    };
+    let shape = admission_shape(admin).await;
+    let relax = format!("{admissions} DROP {SHAPE}; {admissions} DISABLE {TRIGGER}");
+    let restore = format!(
+        "UPDATE storyos.author_command_admissions
+            SET challenge_consumed_at = issued_at,
+                challenge_expires_at = issued_at + interval '5 minutes'
+          WHERE command_kind <> 'createProject';
+         {admissions} ADD {SHAPE} {shape}; {admissions} ENABLE {TRIGGER};
+         {CHALLENGE_ROWS}"
+    );
     write_proof(admin, &packaged_identity()).await.unwrap();
     admin.batch_execute(&relax).await.unwrap();
     let written = write_project_with_chapter(admin, admin_url).await;
@@ -420,6 +470,45 @@ async fn write_as_earlier_package(
     write_proof(admin, earlier).await.unwrap();
     written
 }
+
+/// The Command Challenge of each Admission, and one refusal with the unused Command Challenge that it binds.
+const CHALLENGE_ROWS: &str = "
+    INSERT INTO storyos.create_project_challenges
+    SELECT owner_user_id, idempotency_key, project_id, client_session_binding_ref,
+           client_session_generation, client_contract_revision, security_policy_revision, 'limit', method,
+           route_template, command_schema, command_kind, canonical_command_digest,
+           author_command_admission_id::text, issued_at, issued_at + interval '5 minutes', issued_at
+      FROM storyos.author_command_admissions WHERE command_kind = 'createProject';
+    INSERT INTO storyos.project_command_challenge_rate_guards
+    SELECT DISTINCT owner_user_id, project_id, client_session_generation,
+           'storyos.project-command-challenge-rate.fixed-window.v1'
+      FROM storyos.author_command_admissions;
+    INSERT INTO storyos.project_command_challenge_rate_windows
+    SELECT owner_user_id, project_id, client_session_generation, policy_revision, '2026-12-01Z', 10
+      FROM storyos.project_command_challenge_rate_guards;
+    INSERT INTO storyos.command_idempotency
+      (owner_user_id, project_id, command_kind, idempotency_key, canonical_command_digest)
+    SELECT owner_user_id, project_id, 'acceptProposal', gen_random_uuid(), 'digest' FROM storyos.projects;
+    INSERT INTO storyos.project_command_challenges
+    SELECT owner_user_id, project_id, command_kind, idempotency_key, 'binding', client_session_generation,
+           'client', 'policy', 'limit', policy_revision, window_started_at, 'POST', 'route', 'schema',
+           key.canonical_command_digest, idempotency_key::text, now(), now() + interval '5 minutes', NULL
+      FROM storyos.command_idempotency AS key
+      JOIN storyos.project_command_challenge_rate_windows USING (owner_user_id, project_id)
+     WHERE command_kind <> 'createProject';
+    UPDATE storyos.project_command_challenges AS challenge
+       SET consumed_at = challenge_consumed_at, expires_at = challenge_expires_at
+      FROM storyos.author_command_admissions AS admission
+     WHERE admission.idempotency_key = challenge.idempotency_key;
+    INSERT INTO storyos.acceptance_refusals
+      (owner_user_id, project_id, proposal_id, refusal_id, idempotency_key, correlation_id, boundary, reason,
+       client_contract_revision, security_policy_revision, limit_profile_revision,
+       challenge_rate_policy_revision)
+    SELECT owner_user_id, project_id, gen_random_uuid(), gen_random_uuid(), idempotency_key,
+           gen_random_uuid(), 'challenge', 'invalid_challenge', 'storyos.web-client.release-1.v3',
+           'storyos.web-security-policy.release-1.v1', 'storyos.foundation.absolute.v1',
+           challenge_rate_policy_revision
+      FROM storyos.project_command_challenges WHERE command_kind = 'acceptProposal'";
 
 /// Sets the password of the runtime role and writes one Project with one Chapter through the store.
 async fn write_project_with_chapter(admin: &Client, admin_url: &str) -> (String, String) {
@@ -445,15 +534,19 @@ async fn write_project_with_chapter(admin: &Client, admin_url: &str) -> (String,
     (scope.project_id.as_ref().to_owned(), chapter_id)
 }
 
-/// Each Admission and each Receipt of an Author Undo.
-async fn undo_rows(admin: &Client) -> Vec<String> {
+/// Each Admission of an Author Undo with no Command Challenge, each of its Receipts, and each refusal of an
+/// Acceptance.
+async fn kept_rows(admin: &Client) -> Vec<String> {
     admin
         .query(
-            "SELECT to_jsonb(admission)::text FROM storyos.author_command_admissions AS admission
+            "SELECT (to_jsonb(admission) - '{challenge_consumed_at,challenge_expires_at}'::text[])::text
+               FROM storyos.author_command_admissions AS admission
               WHERE command_kind = 'undoLatestAuthorAction'
              UNION ALL
              SELECT to_jsonb(receipt)::text FROM storyos.domain_receipts AS receipt
               WHERE command_kind = 'undoLatestAuthorAction'
+             UNION ALL
+             SELECT to_jsonb(refusal)::text FROM storyos.acceptance_refusals AS refusal
              ORDER BY 1",
             &[],
         )

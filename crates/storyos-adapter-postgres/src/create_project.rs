@@ -192,15 +192,14 @@ async fn persist_create_project(
                 editor_session_id, client_session_binding_ref,
                 client_session_generation, client_contract_revision, security_policy_revision,
                 action_class, method, route_template, command_schema, command_kind,
-                canonical_command_digest, idempotency_key, challenge_consumed_at,
-                challenge_expires_at, correlation_id, chapter_object_id,
+                canonical_command_digest, idempotency_key, correlation_id, chapter_object_id,
                 expected_authoritative_revision_id, expected_proposal_head_revision_ids,
                 target_refs, observed_ownership_partition, editor_contract_revision,
                 undo_group_id, completed_intent_record_id, local_intent_sequence, command_payload)
              VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
                      NULL, $5, $6::text::numeric, $7, $8,
                      'explicit_project_command', $9, $10, $11, 'createProject',
-                     $12, $13::text::uuid, NULL, NULL, $14::text::uuid, NULL, NULL,
+                     $12, $13::text::uuid, $14::text::uuid, NULL, NULL,
                      '{}'::uuid[], '{}'::text[], NULL, $7, NULL, NULL, NULL,
                      convert_from($15::bytea, 'UTF8')::jsonb)",
             &[

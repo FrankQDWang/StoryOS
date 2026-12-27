@@ -35,17 +35,15 @@ pub(super) async fn insert_admission(
                 editor_session_id, client_session_binding_ref,
                 client_session_generation, client_contract_revision, security_policy_revision,
                 action_class, method, route_template, command_schema, command_kind,
-                canonical_command_digest, idempotency_key, challenge_consumed_at,
-                challenge_expires_at, correlation_id, chapter_object_id,
+                canonical_command_digest, idempotency_key, correlation_id, chapter_object_id,
                 expected_authoritative_revision_id, expected_proposal_head_revision_ids,
                 target_refs, observed_ownership_partition, editor_contract_revision,
                 undo_group_id, completed_intent_record_id, local_intent_sequence, command_payload)
              SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
                     NULL, $5, $6::text::numeric, $7, $8,
                     $17::text, $9, $10, $11, $16::text,
-                    $12, $13::text::uuid, NULL, NULL,
-                    $14::text::uuid, NULL, NULL, '{}'::uuid[], '{}'::text[], NULL, $7,
-                    NULL, NULL, NULL, convert_from($15::bytea, 'UTF8')::jsonb",
+                    $12, $13::text::uuid, $14::text::uuid, NULL, NULL,
+                    '{}'::uuid[], '{}'::text[], NULL, $7, NULL, NULL, NULL, convert_from($15::bytea, 'UTF8')::jsonb",
                     &[
                         &owner_user_id,
                         &project_id,
@@ -81,8 +79,7 @@ pub(super) async fn insert_admission(
                 editor_session_id, client_session_binding_ref,
                 client_session_generation, client_contract_revision, security_policy_revision,
                 action_class, method, route_template, command_schema, command_kind,
-                canonical_command_digest, idempotency_key, challenge_consumed_at,
-                challenge_expires_at, correlation_id, chapter_object_id,
+                canonical_command_digest, idempotency_key, correlation_id, chapter_object_id,
                 expected_authoritative_revision_id, expected_proposal_head_revision_ids,
                 target_refs, observed_ownership_partition, editor_contract_revision,
                 undo_group_id, completed_intent_record_id, local_intent_sequence, command_payload)
@@ -91,8 +88,8 @@ pub(super) async fn insert_admission(
                     session.client_session_binding_ref, $6::text::numeric,
                     session.client_contract_revision, session.security_policy_revision,
                     'explicit_editor_command', $7, $8, $9, $19::text,
-                    $10, $11::text::uuid, NULL, NULL,
-                    $12::text::uuid, $13::text::uuid, $14::text::uuid, '{}'::uuid[], $20::text[],
+                    $10, $11::text::uuid, $12::text::uuid,
+                    $13::text::uuid, $14::text::uuid, '{}'::uuid[], $20::text[],
                     NULL, session.client_contract_revision, NULL, NULL, NULL,
                     convert_from($15::bytea, 'UTF8')::jsonb
                FROM storyos.editor_sessions AS session
