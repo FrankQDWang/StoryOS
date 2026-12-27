@@ -728,7 +728,7 @@ Infrastructure uncertainty is never fabricated as a domain result.
 Queries use resource-specific GET or bounded POST-search routes. A POST Query
 is safe by contract, creates no domain effect, and never shares an idempotency
 namespace with Commands. The complete Query, Snapshot, operation-status, and
-Project Activity inventory is the same [Release 1 route catalog](../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json);
+Event inventory is the same [Release 1 route catalog](../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json);
 there is no second query list here or in the AI-independent release contract.
 The catalog includes `getSnapshot`, `getExportOperation`, and
 `getHumanReadableManuscriptExport`—the explicit
@@ -1041,7 +1041,7 @@ durable `event_id` remains inside `data`; SSE `id` is not the Event identity.
 The client reconnects with the standard `Last-Event-ID` header. StoryOS does
 not place a cursor or session token in the URL.
 
-The generated `project-activity.mjs` is the complete Release 1 list of the
+The route catalog's `events` array is the complete Release 1 list of the
 Event kinds and of their Event schemas. When an owning result
 does publish the generic `storyos.event.domain-receipt-settled.v1` projection,
 that Event carries the already-owned typed Receipt reference and disposition
@@ -2101,8 +2101,8 @@ derives that release identity. A mismatch returns `upgrade_required` before a
 domain attempt, cursor advancement, or external effect.
 
 The Release 1 identity is the catalogued
-`storyos.compatibility.release-identity.v1` schema. Its Rust type names the
-required component fields and digests.
+`storyos.compatibility.release-identity.v1` schema. The Rust type
+`Release1CompatibilityIdentity` names the required component fields and digests.
 The protected Web Client, Server, Worker, contract graph, generated client,
 OpenAPI, JSON Schema catalog, and golden corpus all participate in one hard-cut
 identity; a matching semantic version alone is insufficient.
@@ -2371,9 +2371,11 @@ independent truth.
 
 The Rust operation registry generates the
 [Release 1 route catalog](../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json).
-The catalog lists only the served operations: the name, the method, the path,
-and the response schema of each one. The catalog is an output and not an
-editable source: the drift check fails when the file differs from the registry.
+The catalog lists only the served operations and the Events that the code can
+persist: the name, the method, the path, and the response schema of each
+operation, and the Event schemas of each Event kind. The catalog is an output
+and not an editable source: the drift check fails when the file differs from
+the registry.
 
 The generator emits, from the same contract graph:
 
@@ -2433,7 +2435,7 @@ The eventual repository verification command must fail when:
 
 - the generated Release 1 route catalog differs from the operation registry,
   or a registry test of `storyos-contracts` finds a duplicate operation,
-  method/path, schema, or fixture;
+  method/path, schema (also of an Event), or fixture;
 - a registered operation's route, operation ID, request/response schema,
   golden fixture, or generated OpenAPI/JSON-Schema/TypeScript coverage is not
   one-to-one and explicit;

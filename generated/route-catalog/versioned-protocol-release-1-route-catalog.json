@@ -1,5 +1,141 @@
 {
   "catalog_id": "storyos.public.route-catalog.release-1.v1",
+  "events": [
+    {
+      "event_kind": "authoritative_author_edit_applied",
+      "schema_ids": [
+        "storyos.event.authoritative-author-edit-applied.v1"
+      ]
+    },
+    {
+      "event_kind": "writer_takeover_applied",
+      "schema_ids": [
+        "storyos.event.writer-takeover-applied.v1"
+      ]
+    },
+    {
+      "event_kind": "writer_takeover_compare_failed",
+      "schema_ids": [
+        "storyos.event.writer-takeover-compare-failed.v1"
+      ]
+    },
+    {
+      "event_kind": "project_created",
+      "schema_ids": [
+        "storyos.event.project-created.v1"
+      ]
+    },
+    {
+      "event_kind": "project_updated",
+      "schema_ids": [
+        "storyos.event.project-updated.v1"
+      ]
+    },
+    {
+      "event_kind": "project_assistance_updated",
+      "schema_ids": [
+        "storyos.event.project-assistance-updated.v1"
+      ]
+    },
+    {
+      "event_kind": "project_instruction_updated",
+      "schema_ids": [
+        "storyos.event.project-instruction-updated.v1"
+      ]
+    },
+    {
+      "event_kind": "memory_entry_deleted",
+      "schema_ids": [
+        "storyos.event.memory-entry-deleted.v1"
+      ]
+    },
+    {
+      "event_kind": "memory_entry_changed",
+      "schema_ids": [
+        "storyos.event.memory-entry-changed.v1"
+      ]
+    },
+    {
+      "event_kind": "volume_created",
+      "schema_ids": [
+        "storyos.event.volume-created.v1",
+        "storyos.event.volume-created.v2"
+      ]
+    },
+    {
+      "event_kind": "volume_updated",
+      "schema_ids": [
+        "storyos.event.volume-updated.v1"
+      ]
+    },
+    {
+      "event_kind": "chapter_created",
+      "schema_ids": [
+        "storyos.event.chapter-created.v1",
+        "storyos.event.chapter-created.v2"
+      ]
+    },
+    {
+      "event_kind": "chapter_updated",
+      "schema_ids": [
+        "storyos.event.chapter-updated.v1"
+      ]
+    },
+    {
+      "event_kind": "current_chapter_set",
+      "schema_ids": [
+        "storyos.event.current-chapter-set.v1"
+      ]
+    },
+    {
+      "event_kind": "chapter_deleted",
+      "schema_ids": [
+        "storyos.event.chapter-deleted.v1"
+      ]
+    },
+    {
+      "event_kind": "volume_deleted",
+      "schema_ids": [
+        "storyos.event.volume-deleted.v1"
+      ]
+    },
+    {
+      "event_kind": "human_readable_manuscript_export_settled",
+      "schema_ids": [
+        "storyos.event.human-readable-manuscript-export-settled.v1"
+      ]
+    },
+    {
+      "event_kind": "project_export_settled",
+      "schema_ids": [
+        "storyos.event.project-export-settled.v1"
+      ]
+    },
+    {
+      "event_kind": "agent_run_created",
+      "schema_ids": [
+        "storyos.event.agent-run-created.v1"
+      ]
+    },
+    {
+      "event_kind": "agent_run_steering_retained",
+      "schema_ids": [
+        "storyos.event.agent-run-steering-retained.v1"
+      ]
+    },
+    {
+      "event_kind": "agent_run_paused",
+      "schema_ids": [
+        "storyos.event.agent-run-paused.v1"
+      ]
+    },
+    {
+      "event_kind": "agent_run_cancelled",
+      "schema_ids": [
+        "storyos.event.agent-run-cancelled.v1"
+      ]
+    }
+  ],
   "operations": [
     {
       "method": "GET",

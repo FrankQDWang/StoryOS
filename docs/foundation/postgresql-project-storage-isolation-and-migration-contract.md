@@ -1439,10 +1439,9 @@ covers at least:
     have disjoint physical table ownership; typed Receipt kinds, Author Action,
     Admission, Application Wire Record, Project Activity, Snapshot/cursor,
     replay, and disposable projection rows are not silently merged;
-22. every Release 1 route with a persistence-bearing owner is mechanically
-    covered by a catalog family, every settlement query is the exact named GET
-    operation, every success/no-effect Activity Event is catalogued, every
-    public Event has an Activity owner, and wire-history coverage is explicit;
+22. the generated route catalog has each served operation and each public Event
+    kind with its schemas, and the database holds each command kind and Event
+    kind that the code can persist;
 23. every disposable projection names canonical dependencies, a generation,
     source watermark, invalidation set, rebuild rule, and recovery visibility
     gate; deletion and rebuild cannot expose a partial generation;

@@ -65,5 +65,5 @@ The one Rust list in `storyos-contracts` of the public operations that the Story
 _Avoid_: Hand-kept route list, planned operation, second copy of a route fact
 
 **Route Catalog**:
-The generated JSON list of the served operations: the name, the method, the path, and the response schema of each one. The generator writes it from the Operation Registry. It lists no planned operation.
-_Avoid_: Reviewed catalog, hand-kept catalog, protocol plan
+The generated JSON list of the served operations and of the Events that the code can persist: the name, the method, the path, and the response schema of each operation, and the Event schemas of each Event kind. It lists no planned operation. It lists no Event without a producer, except a historical Event that stored Activity still replays.
+_Avoid_: Reviewed catalog, hand-kept catalog, protocol plan, Event wish list

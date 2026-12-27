@@ -369,3 +369,7 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
 pub(super) fn registered_operations() -> impl Iterator<Item = &'static RegisteredOperation> {
     OPERATION_TABLE.iter().map(|row| &row.operation)
 }
+
+#[cfg(test)]
+#[path = "release1_operation_table_tests.rs"]
+mod tests;
