@@ -3,8 +3,8 @@
 use crate::statement_cache::Client;
 use storyos_application::ProjectCommandError;
 
+use crate::command_sequence::unavailable;
 use crate::undo_compensation::{StructureCommand, UndoRequest};
-use crate::undo_latest_author_action::undo_database_error;
 
 pub(crate) struct ObservedStructureFrontier {
     pub sequence: u64,
@@ -81,7 +81,7 @@ pub(super) async fn load_structure_frontier(
             ],
         )
         .await
-        .map_err(undo_database_error)?
+        .map_err(unavailable)?
     else {
         return Ok(None);
     };

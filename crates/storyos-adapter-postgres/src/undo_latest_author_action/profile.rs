@@ -2,13 +2,11 @@
 //! compensation adapter of the Forward command kind writes (ADR 0076).
 
 use crate::statement_cache::Client;
-use storyos_application::{
-    ManuscriptBlock, ProjectCommandEnvelope, ProjectCommandError, ProjectScope, UndoApplied,
-};
+use storyos_application::{ProjectCommandEnvelope, ProjectCommandError, UndoApplied};
 use storyos_core::UndoLatestAuthorActionApplied;
 
 use super::replay::{UndoReplay, frontier_as_of_receipt};
-use crate::accept_proposal::{AcceptanceCompensation, LoadedAcceptance, reversal_blocks};
+use crate::accept_proposal::{AcceptanceCompensation, LoadedAcceptance};
 use crate::author_edit::{ObservedProseFrontier, ProseCompensation};
 use crate::author_edit_proposal::{ObservedProposalFrontier, ProposalEditCompensation};
 use crate::command_replay::{CommandReplay, ReplayFault};
@@ -32,22 +30,18 @@ use crate::withdraw_proposal::{AuthorWithdrawalCompensation, ObservedAuthorWithd
 pub(crate) struct UndoPlan {
     family: UndoFamily,
     source_sequence: u64,
-    receipt_payload: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The compensation family of one applied Author Undo and its Forward evidence.
 enum UndoFamily {
     Prose(ObservedProseFrontier),
-    Acceptance(LoadedAcceptance),
+    Acceptance(Box<LoadedAcceptance>),
     Structure(ObservedStructureFrontier),
     ProposalEdit(ObservedProposalFrontier),
     AuthorWithdrawal(ObservedAuthorWithdrawal),
     Rejection(ObservedRejection),
     /// The Forward Author Action of an Undo Acceptance that requires a Reversal Proposal.
-    Reversal {
-        loaded: LoadedAcceptance,
-        blocks: Vec<ManuscriptBlock>,
-    },
+    Reversal(Box<LoadedAcceptance>),
 }
 
 /// The scope sequences of one Author Undo.
@@ -66,9 +60,7 @@ pub(crate) struct UndoWrite<E> {
 
 impl UndoPlan {
     /// The plan of an applied Core outcome. `None` makes a required Reversal unavailable.
-    pub(super) async fn new(
-        client: &Client,
-        request: &UndoRequest,
+    pub(super) fn new(
         applied: UndoLatestAuthorActionApplied,
         observed: Option<ObservedFrontier>,
     ) -> Result<Option<Self>, ProjectCommandError> {
@@ -76,9 +68,9 @@ impl UndoPlan {
             (
                 UndoLatestAuthorActionApplied::ReversalRequired { source_sequence },
                 Some(ObservedFrontier::Acceptance(loaded)),
-            ) => match reversal_blocks(client, request, &loaded).await? {
-                Some(blocks) => (source_sequence, UndoFamily::Reversal { loaded, blocks }),
-                None => return Ok(None),
+            ) => match loaded.permits_reversal() {
+                true => (source_sequence, UndoFamily::Reversal(loaded)),
+                false => return Ok(None),
             },
             (UndoLatestAuthorActionApplied::ReversalRequired { .. }, _)
             | (UndoLatestAuthorActionApplied::Compensated { .. }, None) => {
@@ -88,19 +80,15 @@ impl UndoPlan {
                 (source_sequence, UndoFamily::from_frontier(observed)?)
             }
         };
-        let receipt_payload = family
-            .receipt_payload(client, &request.project_scope)
-            .await?;
         Ok(Some(Self {
             family,
             source_sequence,
-            receipt_payload,
         }))
     }
 
     pub(super) fn variant(&self) -> AppliedVariant {
         match &self.family {
-            UndoFamily::Reversal { .. } => {
+            UndoFamily::Reversal(_) => {
                 AppliedVariant::Forward(ForwardCommand::UndoReversalRequired)
             }
             UndoFamily::Prose(_)
@@ -120,8 +108,8 @@ impl UndoPlan {
         };
         let prior = match &self.family {
             UndoFamily::Prose(frontier) => frontier.current_head_revision_id.clone(),
-            UndoFamily::Acceptance(loaded) | UndoFamily::Reversal { loaded, .. } => {
-                loaded.current_head_revision_id.clone()
+            UndoFamily::Acceptance(loaded) | UndoFamily::Reversal(loaded) => {
+                loaded.revision.current_head_revision_id.clone()
             }
             UndoFamily::Structure(_)
             | UndoFamily::ProposalEdit(_)
@@ -135,8 +123,27 @@ impl UndoPlan {
         }
     }
 
-    pub(super) fn receipt_payload(&self) -> serde_json::Map<String, serde_json::Value> {
-        self.receipt_payload.clone()
+    /// The Receipt payload of the family. Only the Undo of a Proposal change holds the current
+    /// Project Activity position.
+    pub(super) fn receipt_payload(
+        &self,
+        project_activity_position: u64,
+    ) -> serde_json::Map<String, serde_json::Value> {
+        match &self.family {
+            UndoFamily::ProposalEdit(evidence) => {
+                ProposalEditCompensation::receipt_payload(evidence, project_activity_position)
+            }
+            UndoFamily::AuthorWithdrawal(evidence) => {
+                AuthorWithdrawalCompensation::receipt_payload(evidence, project_activity_position)
+            }
+            UndoFamily::Rejection(evidence) => {
+                RejectionCompensation::receipt_payload(evidence, project_activity_position)
+            }
+            UndoFamily::Prose(_)
+            | UndoFamily::Acceptance(_)
+            | UndoFamily::Structure(_)
+            | UndoFamily::Reversal(_) => serde_json::Map::new(),
+        }
     }
 }
 
@@ -150,32 +157,6 @@ impl UndoFamily {
             ObservedFrontier::AuthorWithdrawal(withdrawal) => Self::AuthorWithdrawal(withdrawal),
             ObservedFrontier::Rejection(rejection) => Self::Rejection(rejection),
             ObservedFrontier::Barrier { .. } => return Err(ProjectCommandError::BindingConflict),
-        })
-    }
-
-    /// The Receipt payload of the family. Only the Undo of a Proposal change holds the current
-    /// Project Activity position.
-    async fn receipt_payload(
-        &self,
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<serde_json::Map<String, serde_json::Value>, ProjectCommandError> {
-        Ok(match self {
-            Self::ProposalEdit(evidence) => ProposalEditCompensation::receipt_payload(
-                evidence,
-                current_activity_position(client, scope).await?,
-            ),
-            Self::AuthorWithdrawal(evidence) => AuthorWithdrawalCompensation::receipt_payload(
-                evidence,
-                current_activity_position(client, scope).await?,
-            ),
-            Self::Rejection(evidence) => RejectionCompensation::receipt_payload(
-                evidence,
-                current_activity_position(client, scope).await?,
-            ),
-            Self::Prose(_) | Self::Acceptance(_) | Self::Structure(_) | Self::Reversal { .. } => {
-                serde_json::Map::new()
-            }
         })
     }
 }
@@ -193,9 +174,7 @@ impl SelectsRecords<UndoCompensation> for UndoPlan {
             UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_)
             | UndoFamily::Rejection(_)
-            | UndoFamily::Reversal { .. } => {
-                UndoSequences::Action(CompensationAction::new(counters))
-            }
+            | UndoFamily::Reversal(_) => UndoSequences::Action(CompensationAction::new(counters)),
         }
     }
 }
@@ -243,43 +222,52 @@ impl SettlementProfile for UndoCompensation {
             UndoSequences::Action(sequences) => sequences.author_action_sequence,
         };
         let request = &request;
-        let mismatch = || unavailable("the Undo sequences do not match the compensation family");
-        let records = match (&plan.family, sequences) {
-            (UndoFamily::Prose(evidence), UndoSequences::Revision(sequences)) => {
-                ProseCompensation::compensate(client, request, evidence, sequences, source).await?
+        // The box keeps the future of the command small on the stack.
+        let records = Box::pin(async {
+            match (&plan.family, sequences) {
+                (UndoFamily::Prose(evidence), UndoSequences::Revision(sequences)) => {
+                    ProseCompensation::compensate(client, request, evidence, sequences, source)
+                        .await
+                }
+                (UndoFamily::Acceptance(evidence), UndoSequences::Revision(sequences)) => {
+                    AcceptanceCompensation::compensate(client, request, evidence, sequences, source)
+                        .await
+                }
+                (UndoFamily::Structure(evidence), UndoSequences::Structure(sequences)) => {
+                    StructureCompensation::compensate(client, request, evidence, sequences, source)
+                        .await
+                }
+                (UndoFamily::ProposalEdit(evidence), UndoSequences::Action(sequences)) => {
+                    ProposalEditCompensation::compensate(
+                        client, request, evidence, sequences, source,
+                    )
+                    .await
+                }
+                (UndoFamily::AuthorWithdrawal(evidence), UndoSequences::Action(sequences)) => {
+                    AuthorWithdrawalCompensation::compensate(
+                        client, request, evidence, sequences, source,
+                    )
+                    .await
+                }
+                (UndoFamily::Rejection(evidence), UndoSequences::Action(sequences)) => {
+                    RejectionCompensation::compensate(client, request, evidence, sequences, source)
+                        .await
+                }
+                (UndoFamily::Reversal(loaded), UndoSequences::Action(sequences)) => {
+                    crate::accept_proposal::persist_reversal(
+                        client, request, loaded, sequences, source,
+                    )
+                    .await
+                }
+                (_, _) => Err(unavailable(
+                    "the Undo sequences do not match the compensation family",
+                )),
             }
-            (UndoFamily::Acceptance(evidence), UndoSequences::Revision(sequences)) => {
-                AcceptanceCompensation::compensate(client, request, evidence, sequences, source)
-                    .await?
-            }
-            (UndoFamily::Structure(evidence), UndoSequences::Structure(sequences)) => {
-                StructureCompensation::compensate(client, request, evidence, sequences, source)
-                    .await?
-            }
-            (UndoFamily::ProposalEdit(evidence), UndoSequences::Action(sequences)) => {
-                ProposalEditCompensation::compensate(client, request, evidence, sequences, source)
-                    .await?
-            }
-            (UndoFamily::AuthorWithdrawal(evidence), UndoSequences::Action(sequences)) => {
-                AuthorWithdrawalCompensation::compensate(
-                    client, request, evidence, sequences, source,
-                )
-                .await?
-            }
-            (UndoFamily::Rejection(evidence), UndoSequences::Action(sequences)) => {
-                RejectionCompensation::compensate(client, request, evidence, sequences, source)
-                    .await?
-            }
-            (UndoFamily::Reversal { loaded, blocks }, UndoSequences::Action(sequences)) => {
-                crate::accept_proposal::persist_reversal(
-                    client, request, loaded, blocks, sequences, source,
-                )
-                .await?
-            }
-            (_, _) => return Err(mismatch()),
-        };
-        let author_undo_frontier_sequence = match &plan.family {
-            UndoFamily::Reversal { .. } => None,
+        });
+        let records = records.await?;
+        // The read comes after the writes, so it gives the action that is open then.
+        let frontier = match &plan.family {
+            UndoFamily::Reversal(_) => None,
             UndoFamily::Prose(_)
             | UndoFamily::Acceptance(_)
             | UndoFamily::Structure(_)
@@ -289,9 +277,9 @@ impl SettlementProfile for UndoCompensation {
                 latest_open_author_action(client, &envelope.project_scope)
                     .await
                     .map_err(unavailable)?
-                    .map(|frontier| frontier.sequence)
             }
         };
+        let author_undo_frontier_sequence = frontier.map(|frontier| frontier.sequence);
         Ok(UndoApplied {
             effect,
             source_sequence: source,
@@ -370,22 +358,4 @@ impl SettlementProfile for UndoCompensation {
             records,
         })
     }
-}
-
-/// The current Project Activity position of `scope`.
-async fn current_activity_position(
-    client: &Client,
-    scope: &ProjectScope,
-) -> Result<u64, ProjectCommandError> {
-    client
-        .query_one(
-            "SELECT project_activity_position::text FROM storyos.scope_counters
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await
-        .map_err(unavailable)?
-        .get::<_, String>(/*idx*/ 0)
-        .parse()
-        .map_err(unavailable)
 }

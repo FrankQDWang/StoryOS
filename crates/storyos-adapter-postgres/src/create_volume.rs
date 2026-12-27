@@ -14,8 +14,9 @@ use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     AppliedReceipt, AppliedVariant, Classification, CommandResponse, CommandSpec, CommandWrite,
-    CurrentChapterChange, LockedProject, ProjectCommand, ReceiptRefs, ReplayEffect, SessionBase,
-    Structural, StructureIdentity, StructureWrite, one_row, settle_project_command, unavailable,
+    CommitCounters, CurrentChapterChange, LockedProject, ProjectCommand, ReceiptRefs, ReplayEffect,
+    SessionBase, Structural, StructureIdentity, StructureWrite, one_row, settle_project_command,
+    unavailable,
 };
 use crate::structural_authority_settlement::StructureTransitionSequences;
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
@@ -102,6 +103,7 @@ impl ProjectCommand for CreateVolumeInput {
         &self,
         _applied: &CreateVolumeApplied,
         order: &NewVolumeOrder,
+        _counters: &CommitCounters,
     ) -> AppliedReceipt {
         AppliedReceipt {
             variant: Self::SPEC.applied[0],

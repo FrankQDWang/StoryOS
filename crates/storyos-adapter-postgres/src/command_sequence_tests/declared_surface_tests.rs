@@ -11,8 +11,8 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::surface::Effect;
 use crate::command_sequence::{
     ActivityOnly, AppliedVariant, Classification, CommandResponse, CommandSpec, CommandWrite,
-    LockedProject, ProfileSequences, ProjectCommand, ReplayEffect, ZeroAuthority,
-    ZeroAuthorityRows, ZeroOutcome, settle_project_command, unavailable,
+    LockedProject, ProfileSequences, ProjectCommand, ReceiptRefs, ReplayEffect, ZeroAuthority,
+    ZeroReceipt, settle_project_command, unavailable,
 };
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -64,7 +64,12 @@ impl ProjectCommand for DeclaredRename {
             outcome: classified.outcome,
             admission: classified.admission,
             heads: classified.heads,
-            zero_receipt: classified.zero_receipt,
+            zero_receipt: ZeroReceipt::Observed {
+                fields: serde_json::Map::new(),
+                refs: ReceiptRefs::default(),
+                effect: (),
+            },
+            zero_rows: None,
         })
     }
 
@@ -98,22 +103,6 @@ impl ProjectCommand for DeclaredRename {
 }
 
 impl ZeroAuthority<Self> for DeclaredRename {
-    fn zero_authority_rows(&self, outcome: &ZeroOutcome<'_, Self>) -> ZeroAuthorityRows {
-        match outcome {
-            ZeroOutcome::NoEffect(_) => ZeroAuthorityRows::Effect,
-            ZeroOutcome::Conflicted(_) | ZeroOutcome::Refused(_) => ZeroAuthorityRows::None,
-        }
-    }
-
-    async fn write_zero_authority_effect(
-        &self,
-        _client: &Client,
-        _envelope: &ProjectCommandEnvelope,
-        _outcome: &ZeroOutcome<'_, Self>,
-    ) -> Result<(), ProjectCommandError> {
-        Ok(())
-    }
-
     fn decode_zero_authority_effect(
         &self,
         _replay: &CommandReplay,

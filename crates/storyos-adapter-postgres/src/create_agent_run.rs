@@ -325,6 +325,7 @@ impl ProjectCommand for CreateAgentRunInput {
             admission: Admission::Project(ProjectActionClass::AgentRunStart),
             heads: ReceiptHeads::default(),
             zero_receipt: ZeroReceipt::Reason,
+            zero_rows: None,
         })
     }
 

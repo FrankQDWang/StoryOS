@@ -3,8 +3,6 @@
 //! The results of a group are examined in the order of its statements, so the error is the one of the
 //! statement that failed, not the `25P02` of a statement after it.
 
-use std::time::SystemTime;
-
 use storyos_application::{
     AuthorCommandAdmissionIds, EditorSessionError, ProjectCommandError, ProjectScope,
     RevisionApplied,
@@ -15,7 +13,7 @@ use super::authoritative_revision::{
     RevisionBase, RevisionMembers, RevisionSequences, RevisionWrite,
 };
 use super::{insert_author_action, one_row, unavailable};
-use crate::chapter_capture_schedule::{chapter_due_at, write_due};
+use crate::chapter_capture_schedule::write_due;
 use crate::editor_session::{SessionReads, session_reads};
 use crate::manuscript_block::{
     blocks_from_stored_payload, copy_revision_members, display_body_from_stored,
@@ -57,29 +55,12 @@ pub(crate) async fn write_revision<E>(
     let (effect, write) = write.split_effect();
     // The box keeps the future of each command small on the stack.
     let (memberless, authority) = Box::pin(async {
-        let head = write_head(client, scope, ids, &sequences, &write);
-        match write.capture_due_at {
-            Some(due_at) => {
-                let (head, authority) = tokio::join!(
-                    biased;
-                    head,
-                    write_authority(client, scope, ids, &sequences, &write, due_at),
-                );
-                Ok::<_, ProjectCommandError>((head?, authority?))
-            }
-            None => {
-                let (head, due_at) = tokio::join!(
-                    biased;
-                    head,
-                    chapter_due_at(client, scope, &write.chapter_id),
-                );
-                let memberless = head?;
-                let due_at = due_at.map_err(unavailable)?;
-                let authority =
-                    write_authority(client, scope, ids, &sequences, &write, due_at).await?;
-                Ok((memberless, authority))
-            }
-        }
+        let (head, authority) = tokio::join!(
+            biased;
+            write_head(client, scope, ids, &sequences, &write),
+            write_authority(client, scope, ids, &sequences, &write),
+        );
+        Ok::<_, ProjectCommandError>((head?, authority?))
     })
     .await?;
     let WrittenAuthority {
@@ -237,9 +218,7 @@ async fn write_head<'a>(
     one_row(revision_row, "the Revision has no row")?;
     let member_rows = member_rows.map_err(unavailable)?;
     let members_have_rows = match &write.members {
-        RevisionMembers::CopyFrom { count, .. } => {
-            count.is_none_or(|count| member_rows == count as u64)
-        }
+        RevisionMembers::CopyFrom { count, .. } => member_rows == *count as u64,
         RevisionMembers::Blocks(blocks) => !blocks.is_empty() && member_rows == blocks.len() as u64,
     };
     if !members_have_rows {
@@ -302,7 +281,6 @@ async fn write_authority(
     ids: &AuthorCommandAdmissionIds,
     sequences: &RevisionSequences,
     write: &RevisionWrite<()>,
-    due_at: SystemTime,
 ) -> Result<WrittenAuthority, ProjectCommandError> {
     let owner_user_id = scope.owner_user_id.as_ref();
     let project_id = scope.project_id.as_ref();
@@ -425,7 +403,7 @@ async fn write_authority(
         session,
     ) = tokio::join!(
         biased;
-        write_due(client, scope, &write.chapter_id, due_at),
+        write_due(client, scope, &write.chapter_id, write.capture_due_at),
         commit_row,
         insert_author_action(
             client,

@@ -25,45 +25,39 @@ pub(super) async fn evidence_usable(
     current_payload: Option<String>,
 ) -> Result<bool, ProjectCommandError> {
     // A stored empty Chapter payload is usable prior evidence.
-    if !loaded.prior_payload_present || facts.block_ids.is_empty() {
+    let Some(prior_payload) = &loaded.revision.prior_payload else {
+        return Ok(false);
+    };
+    if facts.block_ids.is_empty() {
         return Ok(false);
     }
     let Some(current_payload) = current_payload else {
         return Ok(false);
     };
-    if !digest_agrees(&loaded.prior_payload, prior_envelope.as_deref()) {
+    if !digest_agrees(prior_payload, prior_envelope.as_deref()) {
         return Ok(false);
     }
-    if loaded.current_head_revision_id == loaded.resulting_revision_id {
+    if loaded.revision.current_head_revision_id == loaded.revision.resulting_revision_id {
         let digest = sha256_hex(current_payload.as_bytes());
         return Ok(current_envelope.as_deref() == Some(digest.as_str()));
     }
     if !digest_agrees(&current_payload, current_envelope.as_deref()) {
         return Ok(false);
     }
-    let prior_blocks = crate::manuscript_block::load_revision_blocks(
-        client,
-        command.project_scope.owner_user_id.as_ref(),
-        command.project_scope.project_id.as_ref(),
-        &loaded.chapter_id,
-        &loaded.prior_revision_id,
-        &loaded.prior_payload,
-    )
-    .await
-    .map_err(database_error)?;
     let current_blocks = crate::manuscript_block::load_revision_blocks(
         client,
         command.project_scope.owner_user_id.as_ref(),
         command.project_scope.project_id.as_ref(),
-        &loaded.chapter_id,
-        &loaded.current_head_revision_id,
+        &loaded.revision.chapter_id,
+        &loaded.revision.current_head_revision_id,
         &current_payload,
     )
     .await
     .map_err(database_error)?;
     // A Block that the Acceptance removed is not on a Head that restores it (ADR 0116).
     Ok(facts.block_ids.iter().all(|block_id| {
-        prior_blocks
+        loaded
+            .prior_blocks
             .iter()
             .any(|block| &block.manuscript_block_id == block_id)
             && (facts.removed_block_ids.contains(block_id)
@@ -73,7 +67,7 @@ pub(super) async fn evidence_usable(
     }))
 }
 
-pub(crate) async fn reservation_blocked(
+pub(super) async fn reservation_blocked(
     client: &crate::statement_cache::Client,
     command: &UndoRequest,
     block_ids: &[String],

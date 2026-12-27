@@ -27,6 +27,7 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         admission,
         heads,
         zero_receipt,
+        zero_rows,
     } = classification;
     let (mut zero_fields, zero_refs, observed_effect) = match zero_receipt {
         ZeroReceipt::Reason => (serde_json::Map::new(), ReceiptRefs::default(), None),
@@ -37,7 +38,7 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         } => (fields, refs, Some(effect)),
     };
     let classified = classified.map_applied(|(applied, plan)| {
-        let receipt = command.applied_receipt(&applied, &plan);
+        let receipt = command.applied_receipt(&applied, &plan, &counters);
         (applied, plan, receipt)
     });
     let receipt = ReceiptRecord {
@@ -165,13 +166,20 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
             (receipt_created_at, outcome, None, response?)
         }
         Err(outcome) => {
-            let (receipt_created_at, effect, response) = tokio::join!(
+            let (receipt_created_at, rows, effect, response) = tokio::join!(
                 biased;
                 write_receipt(&receipt, &[]),
-                write_zero_authority(client, envelope, command, project, &outcome, counters),
+                async {
+                    match zero_rows {
+                        Some(rows) => rows(client, envelope).await,
+                        None => Ok(()),
+                    }
+                },
+                write_zero_activity(client, envelope, command, project, &outcome, counters),
                 settle_key_in_the_group,
             );
             let receipt_created_at = receipt_created_at?;
+            rows?;
             let effect = effect?.or(observed_effect);
             let outcome = outcome.map_applied(|never| match never {});
             (receipt_created_at, outcome, effect, response?)
@@ -190,8 +198,8 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
     })
 }
 
-/// Writes the rows of a zero-authority outcome, and gives the effect of the written rows.
-async fn write_zero_authority<C: ProjectCommand>(
+/// Writes the rows of a zero-authority outcome that has an Activity record, and gives their effect.
+async fn write_zero_activity<C: ProjectCommand>(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
     command: &C,
@@ -208,30 +216,24 @@ async fn write_zero_authority<C: ProjectCommand>(
     let Some(zero) = command.zero_authority() else {
         return Ok(None);
     };
-    match zero.zero_authority_rows(&zero_outcome) {
-        ZeroAuthorityRows::None => Ok(None),
-        ZeroAuthorityRows::Effect => zero
-            .write_zero_authority_effect(client, envelope, &zero_outcome)
-            .await
-            .map(Some),
-        ZeroAuthorityRows::EffectWithActivity => {
-            let mut taken = counters;
-            let activity = ActivityOnly::allocate(&mut taken);
-            write_counters(client, &envelope.project_scope, counters, taken).await?;
-            let write = zero
-                .write_zero_authority_activity(client, envelope, project, &activity)
-                .await?;
-            insert_activity_payload(
-                client,
-                envelope,
-                outcome.receipt_result_kind(),
-                C::SPEC.activity_kind,
-                activity.project_activity_position,
-                &activity.project_activity_event_id,
-                write.activity,
-            )
-            .await?;
-            Ok(Some(write.effect))
-        }
+    if !zero.writes_activity(&zero_outcome) {
+        return Ok(None);
     }
+    let mut taken = counters;
+    let activity = ActivityOnly::allocate(&mut taken);
+    write_counters(client, &envelope.project_scope, counters, taken).await?;
+    let write = zero
+        .write_zero_authority_activity(client, envelope, project, &activity)
+        .await?;
+    insert_activity_payload(
+        client,
+        envelope,
+        outcome.receipt_result_kind(),
+        C::SPEC.activity_kind,
+        activity.project_activity_position,
+        &activity.project_activity_event_id,
+        write.activity,
+    )
+    .await?;
+    Ok(Some(write.effect))
 }

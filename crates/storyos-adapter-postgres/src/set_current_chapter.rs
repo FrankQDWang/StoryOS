@@ -143,6 +143,7 @@ impl ProjectCommand for SetCurrentChapterInput {
                 resulting: vec![resulting_head],
             },
             zero_receipt: ZeroReceipt::Reason,
+            zero_rows: None,
         })
     }
 

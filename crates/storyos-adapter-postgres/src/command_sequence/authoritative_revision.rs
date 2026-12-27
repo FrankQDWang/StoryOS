@@ -61,8 +61,8 @@ pub(crate) enum RevisionMembers {
     /// The members of this earlier Revision of the Chapter.
     CopyFrom {
         revision_id: String,
-        /// The count of the members, when the command read them.
-        count: Option<usize>,
+        /// The count of the members. An earlier Revision can have none.
+        count: usize,
     },
     /// These Blocks of a versioned edit.
     Blocks(Vec<ManuscriptBlock>),
@@ -82,9 +82,8 @@ pub(crate) struct RevisionWrite<E> {
     /// The Editor Session whose base Snapshot moves to the new Revision.
     pub(crate) editor_session_id: String,
     pub(crate) session_base: RevisionBase,
-    /// The due time of the capture of the Chapter, when the command read its facts. With `None`,
-    /// the profile reads them.
-    pub(crate) capture_due_at: Option<SystemTime>,
+    /// The due time of the capture of the Chapter.
+    pub(crate) capture_due_at: SystemTime,
     /// The response of the command has the Editor Session state after a base move (ADR 0106). The
     /// response of Author Undo has no state, so Undo reads no Editor Session.
     pub(crate) reports_session: bool,

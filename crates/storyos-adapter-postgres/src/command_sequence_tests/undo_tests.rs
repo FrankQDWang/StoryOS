@@ -139,11 +139,11 @@ async fn every_failing_undo_step_rolls_back_every_row_and_keeps_the_challenge_un
         ReceiptResult::AuthoritativeApplied,
         ["apply", "after authority"],
     );
-    // A refused Author Undo reloads its frontier in the zero-authority write step. A conflicted
-    // one writes only its Receipt, so only its classify step can fail. The first settlement
-    // after that failure is real, and the next one replays it.
+    // The Undo of an unavailable Acceptance writes its child Receipt after its Receipt. A conflict
+    // and a refusal at a Barrier write only the Receipt, so only their classify step can fail. The
+    // first settlement after that failure is real, and the next one replays it.
     let refused = rolled_back(ReceiptResult::Refused, ["zero-authority write"; 2]);
-    let conflicted = |result| {
+    let receipt_alone = |result| {
         (
             vec![
                 (Some("classify"), [0; 5]),
@@ -155,9 +155,9 @@ async fn every_failing_undo_step_rolls_back_every_row_and_keeps_the_challenge_un
     };
     let mut expected = vec![applied; APPLIED.len()];
     expected.extend([
-        conflicted(ReceiptResult::Conflicted),
-        refused.clone(),
-        conflicted(ReceiptResult::Conflicted),
+        receipt_alone(ReceiptResult::Conflicted),
+        receipt_alone(ReceiptResult::Refused),
+        receipt_alone(ReceiptResult::Conflicted),
         refused,
     ]);
     assert_eq!(observed, expected);
