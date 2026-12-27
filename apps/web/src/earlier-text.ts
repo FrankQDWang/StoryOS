@@ -13,7 +13,7 @@ const applied = ({ settlement }: JournalSubmissionGroup): boolean => settlement?
     && (settlement.effect.kind === "proposal_revised" || settlement.effect.kind === "no_effect");
 
 /**
- * Moves the unsaved text of the store of an earlier page into 本地恢复内容 (ADR 0167). `session` is the stored name of the
+ * Moves the unsaved text of the store of an earlier page into 本地恢复内容 (#2689). `session` is the stored name of the
  * Editor Session, and its text moves. With `null`, the browser has no name, and the text of each partition that no page
  * moved or left moves. The empty name moves nothing. It is true when a text moved: the page then opens a new Editor
  * Session. The rows of a partition that the page cannot read stay as they are.
