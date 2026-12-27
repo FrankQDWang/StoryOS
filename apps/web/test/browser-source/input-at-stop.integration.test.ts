@@ -12,7 +12,11 @@ useDecisionPage();
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 type Server = Workspace["server"];
 const STOPS = {
-  "the Server gives an answer that the page does not know": [AUTHOR_EDITS, (server: Server) => { server.editRefusal = "a_reason_of_a_later_release"; }],
+  "the Server gives an answer to another save": [AUTHOR_EDITS, (server: Server) => { server.changeAnswer = async (answer) => {
+    const changed = await answer.json() as { receipt: { idempotency_key: string } };
+    changed.receipt.idempotency_key = "another-key";
+    return Response.json(changed);
+  }; }],
   "the Server refuses the save before it looks at the text": [AUTHOR_EDITS, (server: Server) => { server.saveAnswer = refusedSave; }],
 } as const;
 const NAMES = Object.keys(STOPS) as (keyof typeof STOPS)[];
@@ -63,7 +67,8 @@ it("keeps each letter from before the stop in the recovery list when the Server 
   // The open starts after the letters are in the Journal.
   await expect.poll(() => workspace.server.isHeld(`GET ${P}`), WRITES).toBe(true);
   // The page shows no 需要处理 while it opens again.
-  expect([asksToStay(), workspace.saveState()]).toEqual([false, "saving"]);
+  await expect.poll(asksToStay).toBe(false);
+  expect(workspace.saveState()).toBe("saving");
   workspace.server.release(`GET ${P}`);
   await expect.poll(() => [workspace.shown().body, workspace.shown().editable, workspace.saveState(), kept()], WRITES)
     .toEqual(["Base", true, "saved", [body]]);
@@ -109,18 +114,17 @@ it.each(NAMES)("ends its check at the return to the tab after %s", async (name) 
 it("ends its check at the return to the tab after the Journal took no write", async () => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   focusManuscriptEnd(workspace.editor(), window);
-  const add = IDBObjectStore.prototype.add;
-  IDBObjectStore.prototype.add = () => { throw new DOMException("The disk is full", "QuotaExceededError"); };
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = () => { throw new DOMException("The disk is full", "QuotaExceededError"); };
   try {
     type("1");
     type("2");
-    await expect.poll(() => [workspace.footer(), manuscriptIsEditable(workspace.editor())]).toEqual(["需要处理", false]);
+    await expect.poll(() => [workspace.footer(), asksToStay()]).toEqual(["需要处理", true]);
   } finally {
-    IDBObjectStore.prototype.add = add;
+    IDBObjectStore.prototype.put = put;
   }
-  expect([await endsAtReturn(), workspace.shown().body, asksToStay()]).toEqual([{ looks: true, ends: true }, "Base12", false]);
-  // The letters are in the list, so the browser has nothing to ask.
-  expect(kept()).toEqual(["Base12"]);
+  expect(await endsAtReturn()).toEqual({ looks: true, ends: true });
+  await expect.poll(() => [workspace.shown().body, workspace.saveState(), asksToStay(), kept()]).toEqual(["Base12", "saved", false, []]);
 });
 
 const kept = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent);

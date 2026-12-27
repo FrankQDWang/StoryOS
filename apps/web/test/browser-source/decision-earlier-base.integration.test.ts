@@ -224,20 +224,18 @@ it.each(CONTROLS)("ends %s that the Server refuses with no effect, and the page 
   expect([keys.length, new Set(keys).size]).toEqual([2, 2]);
 });
 
-it.each([false, true])("keeps the text beside an open Withdrawal, and the retry saves it: applied %s", async (received) => {
-  const { workspace, find } = await lost("withdraw", received);
+// At the earlier base each save has a conflict. So the page opens at the text of the Server, and the card shows its state.
+it.each([false, true])("saves the text beside an open Withdrawal on the later text, with no retry: applied %s", async (received) => {
+  const { workspace } = await lost("withdraw", received);
   elsewhere(workspace);
   await workspace.reload();
   await expect.poll(() => waits(workspace, "withdraw")).toEqual(waiting("withdraw"));
-  await applyTrustedInput({ operation: "click_block_end", block: 1 });
-  await userEvent.keyboard("w");
-  await expect.poll(workspace.saveState, { timeout: 5_000 }).toBe("needs_attention");
-  await workspace.reload();
-  await expect.poll(() => [workspace.shown().body, buttons(RETRY.withdraw, "status line").length])
-    .toEqual(["Base\nSecondw\nThird", 1]);
-  find();
-  await retry("withdraw");
+  await type(1);
   const text = "Base\nSecondw\nThird elsewhere";
   await expect.poll(() => [workspace.server.texts[CHAPTER]!.body, workspace.shown().body, page(workspace)],
     { timeout: 5_000 }).toEqual([text, text, READY]);
+  const from = workspace.server.requests.length;
+  await pause(1_000);
+  expect([cards(), workspace.server.requests.slice(from).filter((name) => name === PROJECT_READ)])
+    .toEqual([received ? [] : [FIRST_PART.operation_id], []]);
 });

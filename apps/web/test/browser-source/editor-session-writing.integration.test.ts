@@ -3,15 +3,16 @@ import "../support/short-poll.ts";
 
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { createChapterHistories, type ChapterHistory } from "../../src/chapter-edit-history.ts";
-import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import { pageWriting } from "./page-writing.ts";
 import type { DecidedChange } from "../../src/undone-decision.ts";
 import type { CandidateSelectionEdit } from "../../src/editor-types.ts";
 import { captureManuscriptChange } from "../../src/manuscript-doc.ts";
 import {
-  FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, openJournalAppendTestWorkspace,
+  FIRST_APPEND_EDIT, openJournalAppendTestWorkspace,
 } from "./local-edit-journal-append-fixture.ts";
 import { BLOCK, CHAPTER, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, requestHeaders }
   from "./scenario.ts";
+import { revisedResponse } from "./revised-response.ts";
 
 const PROPOSAL = "018f0000-0000-7001-8000-000000000c01";
 const OPERATION = "018f0000-0000-7001-8000-000000000c02";
@@ -28,19 +29,6 @@ function candidateEdit(revision: string, priorText: string, text: string, operat
     target: { proposal_id: PROPOSAL, operation_id: operation, revision_id: revision, manuscript_block_id: BLOCK },
     expectedProposalHeads: [revision], priorText, from: priorText.length, to: priorText.length, text,
     resultingBody: `${priorText}${text}` };
-}
-
-async function revisedResponse(request: Record<string, unknown>, init: RequestInit | undefined, revision: string,
-  sequence: string) {
-  const applied = createAppliedAuthorEditResponse({ request, commandDigest: await digestApplyAuthorEdit(request as never),
-    idempotencyKey: requestHeaders(init).get("idempotency-key")!, commandId: `018f0000-0000-7001-8000-0000000003${sequence}1`,
-    authorCommandAdmissionId: `018f0000-0000-7001-8000-0000000003${sequence}2`,
-    receiptId: `018f0000-0000-7001-8000-0000000003${sequence}3` });
-  const head = request.expected_authoritative_revision_id as string;
-  return { ...applied, effect: { kind: "proposal_revised", proposal_revision_id: revision, author_action_sequence: sequence },
-    receipt: { ...applied.receipt, result: "proposal_revised", prior_heads: [head], resulting_heads: [head],
-      proposal_revision_ids: [revision], authoritative_revision_ids: [], authoritative_commit_ids: [],
-      author_action_sequence: sequence } };
 }
 
 type Respond = (request: Record<string, unknown>, init: RequestInit | undefined) => Promise<unknown>;
@@ -69,17 +57,15 @@ async function openWriting(options: { history?: ChapterHistory } = {}) {
   };
   const timers: Array<{ callback: () => void; timeout: number; done: boolean }> = [];
   const failures: unknown[] = [];
-  let clock = Date.parse("2026-08-15T08:00:00.000Z");
-  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin, fetchImpl,
+  const writing = pageWriting({ workspace: test.workspace, baseUrl: location.origin, fetchImpl,
     history: options.history,
-    onFailure: (error) => { failures.push(error); }, now: () => clock,
+    onFailure: (error) => { failures.push(error); },
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, done: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].done = true; } });
   const bodies: string[] = [];
   writing.subscribe(() => { bodies.push(writing.snapshot().projection.body); });
   return {
     workspace: test.workspace, writing, sent, failures, bodies,
-    tick(milliseconds: number) { clock += milliseconds; },
     /** Runs every open timer with this timeout. */
     fire(timeout: number) {
       for (const timer of timers.filter((item) => !item.done && item.timeout === timeout)) {
@@ -115,7 +101,6 @@ it("sends the Proposal heads of a rebound candidate edit in sorted order", async
     await session.waitTimer(250);
     session.fire(250);
     await session.sentCount(1);
-    session.tick(10);
     // The input during the request follows the group in the Journal.
     session.writing.capture(edit(" More", "Candidate!"), "typing");
     await session.reply((request, init) => revisedResponse(request, init, second, "1"));
@@ -137,12 +122,14 @@ it("sends the Proposal heads of a rebound candidate edit in sorted order", async
   }
 });
 
-it("journals a candidate paste after typing against the Revision that the typing settles", async () => {
+it("sends a candidate paste after typing against the Revision that the typing settles", async () => {
   const session = await openWriting();
   try {
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
-    session.tick(10);
-    // The paste is a hard boundary, so it submits the typing first.
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(1);
+    // The paste comes during the save of the typing, so it is in the next one.
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", " pasted"), "paste");
     await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
     await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
@@ -165,7 +152,9 @@ it("counts each settled save of a candidate, which moves no authoritative revisi
         shown.push([projection.save_state, projection.authoritative_revision_id, settlements]);
       });
       session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
-      session.tick(10);
+      await session.waitTimer(250);
+      session.fire(250);
+      await session.sentCount(1);
       session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", " pasted"), "paste");
       await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
       await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
@@ -180,11 +169,12 @@ it("counts each settled save of a candidate, which moves no authoritative revisi
     }
   });
 
-it("accepts typing in a candidate right after a paste in it, before the Journal append completes", async () => {
+it("accepts typing in a candidate right after a paste in it", async () => {
   const session = await openWriting();
   try {
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", " pasted"), "paste");
     expect(session.writing.canAcceptInput(CANDIDATE)).toBe(true);
+    await session.sentCount(1);
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate pasted", "!"), "typing");
     await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
     await session.waitTimer(250);
@@ -200,16 +190,15 @@ it("accepts typing in a candidate right after a paste in it, before the Journal 
   }
 });
 
-it("does not install a Journal read that started before newer input", async () => {
+it("tells that the text from before a wait is at the Server also when a later letter waits", async () => {
   const session = await openWriting();
   try {
-    const read = session.writing.refresh();
-    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
-    await read;
-    await session.writing.whenIdle();
-    const shown = session.bodies.slice(session.bodies.indexOf("Base!"));
-    expect({ shown: [...new Set(shown)], journal: session.writing.snapshot().projection.body, failures: session.failures })
-      .toEqual({ shown: ["Base!"], journal: "Base!", failures: [] });
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
+    const flushed = session.writing.flush();
+    await session.sentCount(1);
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", "?"), "typing");
+    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+    expect([await flushed, session.writing.snapshot().chapterSaved]).toEqual([true, false]);
   } finally {
     await session.close();
   }
@@ -220,7 +209,7 @@ it("shows the first line of a captured edit at once", async () => {
   try {
     const base = [{ manuscript_block_id: BLOCK, block_kind: "paragraph" as const, text: "Base" }];
     const flush = [{ ...base[0]!, first_line: "flush" as const }];
-    session.writing.capture(captureManuscriptChange(base, flush)!, "set_first_line", flush);
+    session.writing.capture(captureManuscriptChange(base, flush)!, "set_first_line");
     const shown = session.writing.snapshot().projection;
     // A first-line edit is a hard boundary, so its save starts at once.
     await session.sentCount(1);
@@ -230,37 +219,10 @@ it("shows the first line of a captured edit at once", async () => {
   }
 });
 
-it("runs a journaled command after the browser stored the captured input, without a submission", async () => {
-  const session = await openWriting();
-  try {
-    session.writing.setComposing(true);
-    expect(await session.writing.runAfterQuiesce("journaled", async () => "ran"))
-      .toEqual({ kind: "refused", reason: "incomplete_semantic_intent" });
-    session.writing.setComposing(false);
-    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
-    const quiet = await session.writing.runAfterQuiesce("journaled", async (projection) => projection);
-    expect({ quiet, sent: session.sent.length, onlyOnPage: session.writing.hasInputOnlyOnPage() })
-      .toEqual({ quiet: { kind: "ran", result: expect.objectContaining({ body: "Base!", save_state: "saving" }) },
-        sent: 0, onlyOnPage: false });
-  } finally {
-    await session.close();
-  }
-});
-
-/** A letter and a paste that wait: no submission starts in a composition. */
-async function openWithPaste() {
-  const session = await openWriting();
-  session.writing.setComposing(true);
-  session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
-  session.writing.capture(SECOND_APPEND_EDIT, "paste", [{ manuscript_block_id: BLOCK, text: "Base!?" }]);
-  await session.writing.whenIdle();
-  session.writing.setComposing(false);
-  return session;
-}
-
 it("sends the input that waits at a settled step, and refuses the step when the save gets no answer (#2591)", async () => {
-  const session = await openWithPaste();
-  const quiet = session.writing.runAfterQuiesce("settled", async () => "ran");
+  const session = await openWriting();
+  session.writing.capture(FIRST_APPEND_EDIT, "typing");
+  const quiet = session.writing.runAfterQuiesce(async () => "ran");
   // No idle timer fires.
   await session.sentCount(1);
   session.writing.close();
@@ -269,12 +231,13 @@ it("sends the input that waits at a settled step, and refuses the step when the 
   await session.close();
 });
 
-it.each(["fails", "closes"])("ends a settled step when the editor %s with input that waits (#2591)", async (then) => {
-  const session = await openWithPaste();
-  if (then === "fails") session.writing.fail(new Error("The Journal took no write"));
-  else session.writing.close();
-  expect(await session.writing.runAfterQuiesce("settled", async () => "ran"))
-    .toEqual({ kind: "refused", reason: "journal_unavailable" });
+it("refuses a settled step after a failure of the editor with input that waits, and saves the input (#2591)", async () => {
+  const session = await openWriting();
+  session.writing.capture(FIRST_APPEND_EDIT, "typing");
+  session.writing.fail(new Error("The Activity read failed"));
+  const quiet = session.writing.runAfterQuiesce(async () => "ran");
+  await session.reply(async () => { throw new TypeError("Failed to fetch"); });
+  expect(await quiet).toEqual({ kind: "refused", reason: "journal_unavailable" });
   await session.close();
 });
 
@@ -292,13 +255,12 @@ it("ends input for a catch-up only after an open IME composition ends, and keeps
       const open = [...order];
       // The editor captures the confirmed text right after the end of the composition.
       session.writing.setComposing(false);
-      session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
+      session.writing.capture(FIRST_APPEND_EDIT, "typing");
       order.push("captured");
       await composed;
-      await session.writing.whenIdle();
-      expect({ open, order, sent: session.sent.length, body: session.writing.snapshot().projection.body,
-        onlyOnPage: session.writing.hasInputOnlyOnPage() })
-        .toEqual({ open: [], order: ["captured", "composed"], sent: 0, body: "Base!", onlyOnPage: false });
+      expect({ open, order, body: session.writing.snapshot().projection.body })
+        .toEqual({ open: [], order: ["captured", "composed"], body: "Base!" });
+      await expect.poll(() => session.workspace.texts.snapshot().onlyOnPage).toBe(false);
     } finally {
       await session.close();
     }
@@ -309,7 +271,7 @@ it("runs a settled command only after the captured input settles", async () => {
   try {
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
     const order: string[] = [];
-    const quiet = session.writing.runAfterQuiesce("settled", async (projection) => {
+    const quiet = session.writing.runAfterQuiesce(async (projection) => {
       order.push("command");
       return projection.save_state;
     });
@@ -326,25 +288,10 @@ it("runs a settled command only after the captured input settles", async () => {
 it("refuses a settled command while the outcome of the input is unknown", async () => {
   const session = await openWriting();
   try {
-    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
-    const quiet = session.writing.runAfterQuiesce("settled", async () => "ran");
+    session.writing.capture(FIRST_APPEND_EDIT, "typing");
+    const quiet = session.writing.runAfterQuiesce(async () => "ran");
     await session.reply(async () => { throw new TypeError("Failed to fetch"); });
     expect(await quiet).toEqual({ kind: "refused", reason: "unsettled_input" });
-  } finally {
-    await session.close();
-  }
-});
-
-it("refuses a journaled command when input arrives while it waits for the queue", async () => {
-  const session = await openWriting();
-  try {
-    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
-    let ran = false;
-    const quiet = session.writing.runAfterQuiesce("journaled", async () => { ran = true; });
-    session.writing.capture(SECOND_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!?" }]);
-    expect({ quiet: await quiet, ran }).toEqual({ quiet: { kind: "refused", reason: "incomplete_semantic_intent" }, ran: false });
-    // The Journal append of the later input completes before the test closes the Journal.
-    await session.writing.whenIdle();
   } finally {
     await session.close();
   }
@@ -363,11 +310,9 @@ it("records the Revision pair of a candidate group that another candidate run fo
     session.fire(250);
     await session.sentCount(1);
     // A run of the candidate and then a run of another candidate follow the group in flight.
-    session.tick(10);
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", "?"), "typing");
-    session.tick(10);
     session.writing.capture(candidateEdit(OTHER_REVISION, "Other", "!", OTHER_OPERATION), "typing");
-    await expect.poll(() => session.writing.hasUnjournaledInput()).toBe(false);
+    await expect.poll(() => session.workspace.texts.snapshot().onlyOnPage).toBe(false);
     await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
     await session.sentCount(2);
     await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
@@ -377,7 +322,6 @@ it("records the Revision pair of a candidate group that another candidate run fo
     await session.reply((request, init) => revisedResponse(request, init, "018f0000-0000-7001-8000-000000000c08", "3"));
     await session.writing.whenIdle();
     // The editor shows the first Revision of the candidate. The controller binds it to the latest Revision.
-    session.tick(10);
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!?", "."), "typing");
     await session.waitTimer(250);
     session.fire(250);
@@ -392,7 +336,7 @@ it("records the Revision pair of a candidate group that another candidate run fo
 it("reports no failure of a request that ends after the controller closes", async () => {
   const session = await openWriting();
   try {
-    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
+    session.writing.capture(FIRST_APPEND_EDIT, "typing");
     await session.waitTimer(250);
     session.fire(250);
     await session.sentCount(1);

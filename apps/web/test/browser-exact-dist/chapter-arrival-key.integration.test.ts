@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { updateAuthorEditSubmissionHold, updateClientSessionCookie } from "../support/browser-command-client.ts";
@@ -53,8 +53,8 @@ it("stores a key typed in an Arriving Chapter after the switch found no Arrival 
   const chapterB = chapterButton(root(), "Chapter B")?.getAttribute("data-chapter-id") ?? "";
   expect([projectId, chapterB].every((value) => value.length > 0)).toBe(true);
 
-  // The open of an Editor Session records it in the session storage after its Session read.
-  const recorded = vi.spyOn(win.Storage.prototype, "setItem");
+  const sessionReads = () => win.performance.getEntriesByType("resource").filter(({ name }) => name.includes("/editor-sessions")).length;
+  const before = sessionReads();
   // The Set Current Chapter command waits, so the Arriving Chapter stays on the screen.
   await updateAuthorEditSubmissionHold({ action: "hold_set_current_chapter" });
   await selectTreeChapter(root(), chapterB, { arrival: "in-progress" });
@@ -68,12 +68,10 @@ it("stores a key typed in an Arriving Chapter after the switch found no Arrival 
   // An IME composition with no text holds the end of the switch (ADR 0105).
   arriving.dispatchEvent(new win.CompositionEvent("compositionstart", { bubbles: true }));
   await updateAuthorEditSubmissionHold({ action: "release" });
-  await expect.poll(() => recorded.mock.calls.some(([key]) => key.startsWith("active_session:")), { timeout: 15_000 })
-    .toBe(true);
-  const [, owner = "", project = ""] = recorded.mock.calls.map(([key]) => key)
-    .find((key) => key.startsWith("active_session:"))?.split(":") ?? [];
-  recorded.mockRestore();
-  await journalTransactionsEnded(win, `storyos-local-edit-journal:${owner}:${project}`);
+  // The open of the Chapter reads the Editor Session, and then it only reads the Journal.
+  await expect.poll(sessionReads, { timeout: 15_000 }).toBeGreaterThan(before);
+  const journal = (await win.indexedDB.databases()).find(({ name }) => name?.endsWith(projectId))?.name ?? "";
+  await journalTransactionsEnded(win, journal);
 
   arriving.dispatchEvent(new win.CompositionEvent("compositionend", { bubbles: true, data: "" }));
   // The switch decides in the microtasks after the end of the composition, and the key comes after its check.

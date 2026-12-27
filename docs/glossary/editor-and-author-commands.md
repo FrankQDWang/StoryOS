@@ -48,11 +48,11 @@ One browser editing session for an exact User and Project Scope, identified by `
 _Avoid_: Browser tab as authority, Project identity, server transaction
 
 **Local Edit Journal**:
-The Project Scope-bound IndexedDB record of ordered, unsettled author editor intents for one Editor Session. It preserves reload and crash continuity while remaining a non-authoritative input to Author Command Admission and Core settlement. Input during the request of a group enters it at once, as records that follow the unsettled group (ADR 0065). A Journal of a version before 5 does not open, and it stays unchanged ([ADR 0099](../adr/0099-remove-the-compatibility-with-earlier-local-edit-journal-versions.md)). A version 5 Journal upgrades to version 6 and keeps the text of the author ([ADR 0107](../adr/0107-let-each-tab-of-a-project-write-and-remove-the-project-writer-lock.md)).
+The IndexedDB database of one Project in the browser. It has the text that the Server does not have yet, as one row for each save with the whole text before and after it ([ADR 0167](../adr/0167-store-the-unsaved-text-as-the-whole-text.md)), the rows of 本地恢复内容, and the records of the decisions. It keeps the text at a reload and a crash, and it is no Authoritative State. A Journal of a version before 5 does not open, and it stays unchanged ([ADR 0099](../adr/0099-remove-the-compatibility-with-earlier-local-edit-journal-versions.md)).
 _Avoid_: Autosaved Authoritative State, server event log, ProseMirror history as truth
 
 **Pending Edit Projection**:
-The immediate author-facing editor view composed from one durable Server Snapshot plus the active Local Edit Journal. It exposes saving, saved, and needs-attention states without becoming an authoritative manuscript or Proposal Head.
+The immediate author-facing editor view composed from one durable Server Snapshot plus the unsaved text of the Local Edit Journal. It exposes saving, saved, and needs-attention states without becoming an authoritative manuscript or Proposal Head.
 _Avoid_: Optimistic authority, hidden pending state, network acknowledgement as domain truth
 
 **Arriving Chapter**:

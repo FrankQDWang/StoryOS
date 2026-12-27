@@ -13,7 +13,7 @@ const JOINED_OPERATION = "018f0000-0000-7001-8000-000000000b09";
 function grownProposal(workspace: Awaited<ReturnType<typeof openBlocksWorkspace>>["workspace"]): Proposal {
   const [first] = proposalFixture.proposal.operations;
   return { ...proposalFixture.proposal, chapter_id: workspace.session.base_snapshot.chapter_id, manuscript_block_id: BLOCK,
-    base_authoritative_revision_id: workspace.openedProjection.authoritative_revision_id, bundle_policy: "atomic",
+    base_authoritative_revision_id: workspace.session.base_snapshot.authoritative_head_revision_id, bundle_policy: "atomic",
     operations: [{ ...first!, manuscript_block_id: BLOCK },
       { ...first!, operation_id: JOINED_OPERATION, manuscript_block_id: SECOND_BLOCK, candidate_text: "Second, joined." }] };
 }

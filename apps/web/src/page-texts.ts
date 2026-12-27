@@ -68,9 +68,9 @@ export async function takePageTexts({ scope, openDatabase, mintId, onChange }: {
       onChange();
       return end;
     },
-    /** True after the last write. False, and nothing ends, when no place takes it. */
-    async close(): Promise<boolean> {
-      while (writes.waits) if (!await writes.write()) return false;
+    /** True after the last write. False, and nothing ends, when no place takes it. A deleted Project gets no write. */
+    async close(deleted: boolean): Promise<boolean> {
+      while (!deleted && writes.waits) if (!await writes.write()) return false;
       closed = true;
       writes.close();
       return true;

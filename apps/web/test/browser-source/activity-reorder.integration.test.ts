@@ -107,7 +107,7 @@ it("converges duplicate and reordered Activity frames to one durable ingest", as
     const again = await open();
     requireEditorReady(again);
     trackDatabase(again.database, openDatabases);
-    expect(again.openedProjection).toMatchObject({ body: "Base", save_state: "saved", unsettled_intent_count: 0, authoritative_revision_id: REVISION });
+    expect([again.texts.snapshot().saveState, again.session.base_snapshot.materialized_revision]).toMatchObject(["saved", { revision_id: REVISION, body: "Base" }]);
     again.database.close();
 
     await deleteJournal(scenario.journalName);

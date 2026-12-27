@@ -7,6 +7,7 @@ import { primitiveBlocks } from "./earlier-base-catch-up.ts";
 import type { CandidateSelectionEdit } from "./editor-types.ts";
 import { givesBlocks, namedBlockIds, paragraphsEqual, type CapturedManuscriptEdit } from "./manuscript-doc.ts";
 import { changesNothing, inCandidate, inChapter, isSent, takePageTexts } from "./page-texts.ts";
+import { refusesRequest } from "./refused-command.ts";
 import { createSaveLane, type LaneStep } from "./save-lane.ts";
 import { createServerTexts } from "./server-texts.ts";
 import { marksEnd, marksGo, ownerOf } from "./text-marks.ts";
@@ -24,20 +25,22 @@ type Stop = "refused" | "closed" | "stale" | "held" | ReadonlySet<string>;
 export type UnsavedTexts = Awaited<ReturnType<typeof createTextOwner>>;
 
 /** One owner of the unsaved texts of one Project. `openUnsavedTexts` gives the one of the page. */
-export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, openDatabase, reads, ...timers }: UnsavedTextsOptions) {
+export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, openDatabase, hasUnread, reads, ...timers }: UnsavedTextsOptions) {
   const { setTimeoutImpl = (callback, timeout) => globalThis.setTimeout(callback, timeout),
     clearTimeoutImpl = (timer) => { globalThis.clearTimeout(timer); } } = timers;
   const readImpl = limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {});
   const mintId = () => uuidV7(cryptoImpl);
   const stops = new Map<string, Stop>();
   const server = createServerTexts();
-  const listeners = new Set<() => void>();
   let view: TextsView | undefined;
   let over = false;
+  // What each call of `flush` that waits looks at.
+  const checks = new Set<() => void>();
   const publish = () => {
     if (over) return;
+    for (const check of [...checks]) check();
     view = undefined;
-    for (const listener of [...listeners]) listener();
+    part?.onChange?.();
   };
   const texts = await takePageTexts({ scope, openDatabase, mintId, onChange: publish });
   const { place, writes, inputsOf } = texts;
@@ -48,6 +51,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   let asked = false;
   // The texts up to `through` go. A later one waits for a pause of the input.
   let through = texts.last;
+  // The texts up to this one are from before the load. A text keeps its sequence when it goes on a new base.
+  const loaded = texts.last;
   let idle: ReturnType<typeof setTimeoutImpl> | undefined;
   // The keys with a request on its way, or with the write before it.
   const flights = new Set<string>();
@@ -102,6 +107,12 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         publish();
         return "next";
       case "not_taken": {
+        if (text.sequence <= loaded && refusesRequest(end.error)) {
+          // Each load would end here again, and the Chapter would take no letter.
+          stops.set(text.key, "refused");
+          publish();
+          return "next";
+        }
         const { sent: _sent, ...unsent } = text;
         void change({ put: [unsent as UnsavedText] });
         return halts(text);
@@ -185,7 +196,13 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     }
     const text = ofChapter().find((item) => !waitsForRead(item) && (chapterId !== undefined || !isStopped(item)));
     if (text === undefined || flights.has(text.key)) return "rest";
-    if (isStopped(text)) return opensAgain();
+    if (isStopped(text)) {
+      // The page opened on a later Revision while the request was on its way, so it has the text of the Server already.
+      const head = server.session?.base_snapshot.authoritative_head_revision_id;
+      if (stops.get(text.key) !== "stale" || head === undefined || head === text.sent?.expected_authoritative_revision_id) return opensAgain();
+      placeTexts();
+      return "next";
+    }
     if (isSent(text) && stops.has(text.key)) return findBlocks(text);
     if (isSent(text)) return send(text, false);
     const { session } = server;
@@ -226,7 +243,9 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         const read = await reads.candidate(target, readImpl);
         if (texts.isOver || server.candidate(owner) !== undefined) return "next";
         if (read !== undefined) server.readCandidate(owner, read.revision, read.text);
-        void change(onCandidate(ofCandidate(owner), place, read));
+        // A save of another candidate can end during the read, and the read then has the Revisions from before it.
+        void change(onCandidate(ofCandidate(owner), place, read && { ...read, revision: server.latest(read.revision),
+          heads: read.heads.map(server.latest).sort() }));
         saves.wake();
         return "next";
       } catch (error) {
@@ -303,17 +322,14 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
   };
   return {
     /** The store has a text that this page cannot read. */
-    unread: texts.unread,
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
+    unread: texts.unread || hasUnread?.() === true,
     snapshot(): TextsView {
       if (view !== undefined) return view;
       const own = ofChapter();
       return view = { blocks: own.filter(inChapter).at(-1)?.after ?? server.blocks, candidates: server.candidatesWith(own),
-        saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : own.length > 0 || server.isBehind || writes.waits ? "saving" : "saved",
-        texts: own, session: server.session, onlyOnPage: writes.waits, lost: writes.lost, ends, listWrites: writes.listWrites };
+        chapterSaved: own.length === 0 && !server.isBehind,
+        saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : texts.all.length > 0 || server.isBehind || writes.waits ? "saving" : "saved",
+        texts: own, session: server.session, halted, onlyOnPage: writes.onlyOnPage, lost: writes.lost, ends, listWrites: writes.listWrites };
     },
 
     /**
@@ -390,8 +406,18 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       await candidates.rests();
       through = Math.max(through, last);
       saves.now();
-      await saves.rests();
-      return !server.isBehind && !ofChapter().some(({ sequence }) => sequence <= last);
+      const isDone = () => !server.isBehind && !ofChapter().some(({ sequence }) => sequence <= last);
+      // The sends go on while the author writes, so their rest is not the end of this wait.
+      return new Promise((resolve) => {
+        const end = () => {
+          checks.delete(check);
+          resolve(isDone());
+        };
+        const check = () => { if (isDone()) end(); };
+        checks.add(check);
+        check();
+        void saves.rests().then(end);
+      });
     },
     /** True when the last state is in the store, or in the list when another page has the edit. */
     written: () => writes.write(),
@@ -419,10 +445,11 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
     /**
      * The page loses the edit, or shows no Project. The last state goes to the store, and nothing after that. False when no
      * place takes it, for example on a full disk: the owner goes on then, because the page is the one place of the letters.
+     * The texts of a deleted Project go with it.
      */
-    close(): Promise<boolean> {
+    close(deleted = false): Promise<boolean> {
       return closing ??= (async () => {
-        if (!await texts.close()) {
+        if (!await texts.close(deleted)) {
           closing = undefined;
           saves.wake();
           return false;
@@ -432,7 +459,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         clearIdle();
         globalThis.removeEventListener("online", tryNow);
         for (const lane of lanes) lane.close();
-        listeners.clear();
+        part = undefined;
         return true;
       })();
     },

@@ -1,4 +1,4 @@
-import type { ChallengeAdmissionTimers } from "./challenge-admission-wait.ts";
+import type { PageTimers } from "./page-timers.ts";
 import { createRetryPauses } from "./retry-pauses.ts";
 
 /** What a step gives: another step can follow, the Server gave no answer, or there is nothing to do now. */
@@ -16,7 +16,7 @@ export interface SaveLane {
   close(): void;
 }
 
-export function createSaveLane(step: () => Promise<LaneStep>, timers: ChallengeAdmissionTimers): SaveLane {
+export function createSaveLane(step: () => Promise<LaneStep>, timers: PageTimers): SaveLane {
   const pauses = createRetryPauses(timers);
   let runs = false;
   let waits = false;

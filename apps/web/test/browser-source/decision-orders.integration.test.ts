@@ -26,8 +26,7 @@ async function remove(kind: "chapter" | "volume") {
 }
 
 // Row 1, and a decision that waits for its answer after a change of the editor part.
-/** The author clicks `control` in Chapter A during the switch of a search result, and Chapter B shows. */
-async function decidesInTheSwitch(control: Control) {
+it.each(["reject", "accept", "withdraw"] as const)("row 1: a card has no button of %s during the switch of a search result", async (control) => {
   const workspace = await open(control === "withdraw" ? { ...ONE, ...RECOVERY } : ONE);
   await click("[data-search-toggle]");
   await userEvent.keyboard("Beta");
@@ -35,36 +34,12 @@ async function decidesInTheSwitch(control: Control) {
   // A result of an earlier part of the word takes no click.
   await click('[data-search-query="Beta"] [data-search-match]');
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await decide(workspace, control);
+  await expect.poll(() => element(`[data-proposal-${control}]`)).toBeNull();
   workspace.server.release(READ_B);
   await expect.poll(() => workspace.shown().title).toBe("Chapter B");
-  return workspace;
-}
-it.each(["reject", "accept", "withdraw"] as const)(
-  "row 1: Chapter B takes input after the answer of %s that the author clicked in the switch", async (control) => {
-    const workspace = await decidesInTheSwitch(control);
-    // The Server did not answer, so the author has nothing to send again.
-    if (control !== "withdraw") await expect.poll(workspace.saveState).toBe("needs_attention");
-    expect(retries()).toBe(0);
-    await answer(workspace, control);
-    await takesInput(workspace, 0);
-    expect([workspace.shown().title, sends(workspace, ROUTES[control])]).toEqual(["Chapter B", 1]);
-  });
-it.each((["reject", "accept"] as const).flatMap((control) => ["a switch", "a removal"].map((act) => [control, act] as const)))(
-  "says in Chapter B that the operation runs while %s of Chapter A waits: %s", async (control, act) => {
-    const workspace = await decidesInTheSwitch(control);
-    await expect.poll(workspace.saveState).toBe("needs_attention");
-    await click("[data-search-close]");
-    if (act === "a switch") await userEvent.click(workspace.button(CHAPTER_C));
-    else await remove("chapter");
-    await expect.poll(() => alert(workspace)).toBe(`无法${act === "a switch" ? "切换" : "删除"}章节：${WAITS}`);
-    expect(retries()).toBe(0);
-    await answer(workspace, control);
-    await takesInput(workspace, 0);
-    // The decision ended, so the switch goes.
-    await userEvent.click(workspace.button(CHAPTER_C));
-    await expect.poll(workspace.ready).toEqual({ title: "Chapter C", body: "Gamma", editable: true, alert: undefined });
-  });
+  await takesInput(workspace, 0);
+  expect(sends(workspace, ROUTES[control])).toBe(0);
+});
 it.each(["", ", also after input"])("takes the candidate away in a new part of Chapter A at the answer of its 撤回%s", async (input) => {
   const workspace = await open({ ...ONE, ...RECOVERY });
   await decide(workspace, "withdraw");

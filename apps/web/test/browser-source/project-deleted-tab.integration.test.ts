@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import type { CancelAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { keepEffort } from "../../src/reasoning-effort-choice.ts";
 import { saveRunControl } from "../../src/run-control-intent.ts";
-import { ACTIVITY, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { ACTIVITY, AUTHOR_EDITS, openWorkspace, refusedSave, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { OWNER, PROJECT, deleteJournal } from "./scenario.ts";
 
 // #2225: an open tab of a Project that is deleted elsewhere shows 此项目已删除 with a link to the home page, closes its
@@ -44,6 +44,23 @@ it("shows 此项目已删除 when the tab that deletes the Project tells the oth
   await expect.poll(shown).toEqual(DELETED);
 });
 
+it("makes no new Journal when the Project is deleted while a letter waits for its save", async () => {
+  const { shown, journal, server, typeAtEnd } = await openTab();
+  server.refuse.add(AUTHOR_EDITS);
+  await typeAtEnd("!");
+  await expect.poll(() => server.requests.includes(AUTHOR_EDITS)).toBe(true);
+  const otherTab = new BroadcastChannel("storyos-project-deleted");
+  otherTab.postMessage({ owner_user_id: OWNER, project_id: PROJECT });
+  otherTab.close();
+  await deleteJournal(journal);
+  await expect.poll(shown).toEqual(DELETED);
+  toFront();
+  globalThis.dispatchEvent(new Event("online"));
+  // Longer than the first two pauses of a save with no answer.
+  await new Promise((resolve) => { setTimeout(resolve, 900); });
+  expect((await indexedDB.databases()).map(({ name }) => name)).not.toContain(journal);
+});
+
 it("stores no copy of the deleted Project for an answer that comes after the delete", async () => {
   const { shown } = await openTab();
   const otherTab = new BroadcastChannel("storyos-project-deleted");
@@ -69,7 +86,7 @@ it("shows 此项目已删除 at the return to the front when the list does not n
 it("shows 此项目已删除 at the return to the front also while an unsent edit waits for its outcome", async () => {
   // The Chapter check of the return does not run while an edit is unsettled, and the list check still runs.
   const { shown, server, typeAtEnd, saveState } = await openTab((fake) => {
-    Object.assign(fake, { sessionBases: true, acceptEdits: true, reconfirmEdits: true });
+    Object.assign(fake, { sessionBases: true, acceptEdits: true, saveAnswer: refusedSave });
   });
   await typeAtEnd("!");
   await expect.poll(saveState, { timeout: 10_000 }).toBe("needs_attention");

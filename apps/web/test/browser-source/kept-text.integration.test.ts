@@ -117,7 +117,8 @@ const WAYS = {
     await reloads()(workspace, goes);
   } },
   "接受 of another candidate": { act: async ({ server }, goes) => {
-    // The decision waits for the text.
+    // The decision waits for the text. With no network it waits for one try only, so the network is back before the click.
+    if (server.refuse.has(AUTHOR_EDITS)) goes();
     await click("[data-proposal-accept]");
     goes();
     await expect.poll(() => server.answered.includes(ROUTES.accept)).toBe(true);
@@ -144,9 +145,9 @@ it.each((Object.keys(PLACES) as Place[]).flatMap((place) => (Object.keys(STATES)
     await expect.poll(asksToStay).toBe(false);
     await act(workspace, () => { goes(workspace); }, place);
 
-    // The text of a Session that does not open again goes to the list, also beside a letter that the Server has.
-    const closed = way === "a closed Editor Session";
-    const saved = !closed ? typed : state === "that the Server has, with no answer" ? "a" : "";
+    // The new Editor Session has the text. The key of a save with no result closes, and the text of a candidate then goes to the list.
+    const closed = way === "a closed Editor Session" && place === "a candidate" && state === "with no network";
+    const saved = closed ? "" : typed;
     const end = { first: way === "接受 of another candidate" ? "First new." : "Base",
       rows: closed ? [PLACES[place].row("ab")] : [] };
     await has(workspace, place, saved, end);
@@ -244,10 +245,11 @@ it.each([...Object.keys(INPUTS), "删除段落 of a heading that is the first pa
   await expect.poll(() => [server.texts[CHAPTER]!.blocks!.map((block) => [block.text, block.first_line]), workspace.saveState()],
     { timeout: 10_000 }).toEqual([after, "saved"]);
   expect(paragraphs().map((paragraph) => [paragraph.textContent, paragraph.localName])).toEqual(lines.map((line) => [line, "p"]));
-  // No save writes a paragraph again that the author did not change.
+  // No save writes a paragraph again that the author did not change. An input that ends in a join changed both paragraphs.
   const written = server.editRequests.flatMap((request) => (request.author_edit_units as { normalized_primitives: { text?: string }[] }[]))
     .flatMap((unit) => unit.normalized_primitives).map((primitive) => primitive.text ?? "");
-  expect(written.filter((text) => /Base|econd|hird/.test(text))).toEqual([]);
+  const joins = ["Enter over the start of the next paragraph, and a letter", "a deletion over two paragraphs"].includes(input);
+  expect(written.filter((text) => (joins ? /Base|econd/ : /Base|econd|hird/).test(text))).toEqual([]);
 });
 
 it("keeps letters in a candidate and then in the Chapter one time, when both wait, also after a reload", async () => {
@@ -356,13 +358,14 @@ it("keeps the text that a second tab saved, when the store takes the last letter
     for (const spy of spies) spy.mockRestore();
     second.close();
   }
-  // The author comes back to the first tab. The letter is only on its page, which asks before it closes.
+  // The author comes back to the first tab. The second tab has the store, so the text of the page goes to the list.
   comesBack();
   await expect.poll(() => document.querySelector("[data-read-only-line]")).toBeNull();
-  expect([workspace.shown().body, asksToStay()]).toEqual(["Base\nSecondaz\nThird", true]);
+  // The browser asks only until the row is in the store.
+  await expect.poll(() => [workspace.shown().body, asksToStay()]).toEqual(["Base\nSecondaz\nThird", false]);
   workspace.stopIdle(false);
   await workspace.reload(true);
-  await has(workspace, "the Chapter", "a more");
+  await has(workspace, "the Chapter", "a more", { rows: [PLACES["the Chapter"].row("az")] });
 });
 
 it.each(Object.keys(PLACES) as Place[])("puts the text in %s of two conflicts into two rows", async (place) => {
@@ -392,8 +395,7 @@ it.each(Object.keys(PLACES) as Place[])("keeps text in %s one time when the disk
     for (const spy of spies) spy.mockRestore();
   }
   comesBack();
-  await expect.poll(asksToStay).toBe(false);
-  const rows = [place === "the Chapter" ? ["正文修改 · 未能保存", "Seconda"] : PLACES[place].row("a")];
+  await has(workspace, place, "a");
   await workspace.reload(true);
-  await has(workspace, place, "", { rows });
+  await has(workspace, place, "a");
 });

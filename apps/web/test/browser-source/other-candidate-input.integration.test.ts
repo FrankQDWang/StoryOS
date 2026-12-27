@@ -40,13 +40,6 @@ const isHeld = ({ server }: Workspace, name = AUTHOR_EDITS) => expect.poll(() =>
 /** The page gets to the texts `expected`, with each of them saved. */
 const saves = (workspace: Workspace, expected: string[], timing = {}) => expect.poll(() => [texts(), workspace.saveState(),
   workspace.shown().editable, workspace.failure()], timing).toEqual([expected, "saved", true, ""]);
-/** The Server does not give the result of the save back, and the author keeps the text. */
-async function keeps({ server }: Workspace) {
-  await expect.poll(() => document.querySelector("[data-local-recovery-continue]")).not.toBeNull();
-  server.reconfirmEdits = false;
-  await userEvent.click(document.querySelector("[data-local-recovery-continue]")!);
-}
-
 it.each([["another part", 1, OTHER_PART], ["another Proposal", 2, THIRD_PART]] as const)(
   "shows and saves the letters in %s from the time of the save of the first candidate", async (_name, part, { operation_id: other }) => {
     const workspace = await open();
@@ -90,7 +83,7 @@ it("keeps the letters in the second part over a reload when the save of the firs
   await saves(workspace, ["First new.a", "Second new.bc", "Third new."]);
 });
 
-it("puts the letters of each candidate into its own row when the Server refuses the save of the first one", async () => {
+it("puts the letters of one candidate into the list when the Server refuses its save, and saves the ones of the others", async () => {
   const workspace = await open({ sessionBases: true });
   const { server } = workspace;
   server.editRefusal = "invalid_selection";
@@ -102,48 +95,28 @@ it("puts the letters of each candidate into its own row when the Server refuses 
   server.editRefusal = undefined;
   server.release(AUTHOR_EDITS);
   const rows = () => [...document.querySelectorAll("[data-local-recovery-text]")].map((row) => row.textContent).sort();
-  await expect.poll(rows).toEqual(["First new.a", "Second new.b", "Third new.c"]);
-  await saves(workspace, ["First new.", "Second new.", "Third new."]);
+  await expect.poll(rows).toEqual(["First new.a"]);
+  await saves(workspace, ["First new.", "Second new.b", "Third new.c"]);
 });
 
-/** The author kept the text `First new.k`, and then saved the letter `a`. */
-async function savedBesideKeptText(workspace: Workspace) {
-  await keptBefore(workspace);
-  await saves(workspace, ["First new.", "Second new.", "Third new."]);
+async function savedLetter(workspace: Workspace) {
   await typeIn(0, "a");
   await saves(workspace, ["First new.a", "Second new.", "Third new."]);
   await workspace.reload();
   await saves(workspace, ["First new.a", "Second new.", "Third new."]);
 }
-async function keptBefore(workspace: Workspace) {
-  workspace.server.reconfirmEdits = true;
-  await typeIn(0, "k");
-  await keeps(workspace);
-}
-// What came before the letter `n` in the first candidate, with the texts of the page after it. The Journal still has an
-// earlier record of that candidate, and its text is not always the text before the letter.
+// What came before the letter `n` in the first candidate, with the texts of the page after it.
 const EARLIER: Record<string, readonly [(workspace: Workspace) => Promise<void>, string, string]> = {
-  "the author kept an earlier letter": [keptBefore, "First new.", "Second new."],
   "another tab changed the candidate": [async (workspace) => {
-    await savedBesideKeptText(workspace);
+    await savedLetter(workspace);
     await workspace.server.editCandidateElsewhere(FIRST_PART.operation_id, "X");
     await workspace.reload();
   }, "XFirst new.a", "Second new."],
   "⌘Z after a load took a saved letter back": [async (workspace) => {
-    await savedBesideKeptText(workspace);
+    await savedLetter(workspace);
     document.querySelector<HTMLElement>("[data-manuscript-editor]")!.focus();
     await userEvent.keyboard("{Meta>}z{/Meta}");
   }, "First new.", "Second new."],
-  "the author kept letters from before and after a letter in another part": [async (workspace) => {
-    const { server } = workspace;
-    server.holdAnswer(AUTHOR_EDITS);
-    await typeIn(0, "a");
-    await isHeld(workspace);
-    for (const [part, letter] of [[0, "b"], [1, "c"], [0, "d"]] as const) await typeIn(part, letter);
-    server.reconfirmEdits = true;
-    server.release(AUTHOR_EDITS);
-    await keeps(workspace);
-  }, "First new.a", "Second new."],
   "a load came between the save of another part and that of an earlier letter": [async (workspace) => {
     const { server } = workspace;
     server.hold(AUTHOR_EDITS);
@@ -180,10 +153,11 @@ it.each(Object.keys(EARLIER))("takes and saves a letter in a candidate during a 
   await saves(workspace, all);
 });
 
-// The Server applied the save of the first candidate, and the page does not know it. The card of each part of that Proposal
-// has the new Revision, so it shows the text of the Server with no `b`.
+// The Server applied the save of the first candidate, and the page does not know it. The card of that part has the new
+// Revision, so it shows the text of the Server with no `b`, and it takes no letter. The text of another part did not change,
+// so its `b` shows, and it takes the next letter.
 it.each([["the same part", 0], ["another part", 1]] as const)(
-  "takes no letter in %s after a load until the result of the save of the first candidate arrives", async (_name, part) => {
+  "loses no letter that shows in %s after a load before the result of the save of the first candidate", async (_name, part) => {
     const workspace = await open();
     const { server } = workspace;
     server.holdAnswer(AUTHOR_EDITS);
@@ -193,14 +167,15 @@ it.each([["the same part", 0], ["another part", 1]] as const)(
     await expect.poll(asksToStay).toBe(false);
     server.hidesOutcomes = true;
     await workspace.reload();
-    const all = ["First new.a", "Second new.", "Third new."];
+    const all = ["First new.a", part === 0 ? "Second new." : "Second new.b", "Third new."];
     await expect.poll(texts).toEqual(all);
     await typeIn(part, "c");
+    if (part === 1) all[part] += "c";
     await typeIn(2, "n");
     all[2] += "n";
     expect([texts(), workspace.shown().editable]).toEqual([all, true]);
     server.hidesOutcomes = false;
-    all[part] += "b";
+    if (part === 0) all[part] += "b";
     // Two steps, each with the typing pause before it: the result of the first save, and then the save of `b`.
     await saves(workspace, all, { timeout: 10_000 });
     await typeIn(part, "d");
@@ -209,23 +184,6 @@ it.each([["the same part", 0], ["another part", 1]] as const)(
     await workspace.reload();
     await saves(workspace, all);
   });
-
-it("takes no letter in a candidate after a load at a save that needs a reconfirmation", async () => {
-  const workspace = await open();
-  const { server } = workspace;
-  server.reconfirmEdits = true;
-  await workspace.typeAtEnd("x");
-  await expect.poll(workspace.footer).toBe("需要处理");
-  server.reconfirmEdits = false;
-  await workspace.reload();
-  const page = () => [texts(), workspace.footer(), workspace.shown().editable, workspace.failure()];
-  const stopped = [["First new.", "Second new.", "Third new.x"], "需要处理", true, ""];
-  await expect.poll(page).toEqual(stopped);
-  await typeIn(0, "a");
-  await typeIn(2, "n");
-  await expect.poll(asksToStay).toBe(false);
-  expect([page(), server.requests.filter((name) => name === AUTHOR_EDITS).length]).toEqual([stopped, 1]);
-});
 
 // The end of a save reads the Proposal again. This read is slow, so it comes with the next save in it, before the answer of
 // that save. The author types all the time, also in one candidate only.

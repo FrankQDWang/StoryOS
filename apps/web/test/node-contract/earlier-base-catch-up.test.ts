@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { blocksOnCurrent, candidateConflicts, changedRuns, keepCandidateText, namedBlockIds, stepsOnCurrent }
-  from "../../src/earlier-base-catch-up.ts";
+import { blocksOnCurrent, changedRuns, keepCandidateText } from "../../src/earlier-base-catch-up.ts";
 import { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, CHAPTER_STORED_MAX_BYTES, authorEditUnitOf, catchUpLimit, chapterBound }
   from "../../src/author-edit-limit.ts";
-import type { JournalSubmissionGroup } from "../../src/editor-types.ts";
-import type { LocalRecoveryMaterial } from "../../src/local-recovery-record.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
+import { unitsBetween } from "../../src/text-difference.ts";
 
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const [A, B, C, ADDED, MINTED, EMPTY] = [id("e01"), id("e02"), id("e03"), id("e04"), id("e05"), id("e06")];
@@ -17,21 +15,12 @@ const block = (blockId: string, text: string, kind: "paragraph" | "heading" = "p
   ({ manuscript_block_id: blockId, text, block_kind: kind });
 const mint = () => MINTED;
 
-/** The blocks after the last step of `stepsOnCurrent`, and the kind of each step. */
-function applySteps(current: ManuscriptParagraph[], result: ManuscriptParagraph[]) {
-  const steps = stepsOnCurrent(current, result);
-  assert.ok(steps !== undefined);
-  return { kinds: steps.map((edit) => edit.kind), blocks: steps.at(-1)?.resultingBlocks };
-}
-
 test("a block that only the other tab changed keeps its text, and a block of the tab replaces its current text", () => {
   const base = [block(A, "雨夜。"), block(B, "渡口。")];
   const result = blocksOnCurrent({ base, shown: [block(A, "雨夜。"), block(B, "渡口无人。")] },
     [block(A, "雨夜，风起。"), block(B, "渡口。")], mint);
 
   assert.deepEqual(result, [block(A, "雨夜，风起。"), block(B, "渡口无人。")]);
-  assert.deepEqual(applySteps([block(A, "雨夜，风起。"), block(B, "渡口。")], result),
-    { kinds: ["replace_block_selection"], blocks: result });
 });
 
 test("the later edit of the same block wins", () => {
@@ -45,8 +34,6 @@ test("a changed block that the current Chapter does not have stays as a paragrap
     shown: [block(A, "雨夜。"), block(B, "渡口无人。", "heading"), block(C, "天亮了。")] }, current, mint);
 
   assert.deepEqual(result, [block(A, "雨夜。"), block(MINTED, "渡口无人。"), block(C, "天亮了。")]);
-  assert.deepEqual(applySteps(current, result),
-    { kinds: ["split_block", "replace_block_selection"], blocks: result });
 });
 
 test("a block that the tab added keeps its Block ID, its kind, and its place, also when it is empty", () => {
@@ -57,7 +44,6 @@ test("a block that the tab added keeps its Block ID, its kind, and its place, al
 
   assert.deepEqual(result,
     [block(A, "雨夜，风起。"), block(ADDED, "船来了。", "heading"), block(EMPTY, ""), block(B, "渡口。")]);
-  assert.deepEqual(applySteps(current, result).blocks, result);
 });
 
 test("a block that the tab emptied and the other tab deleted does not go in", () => {
@@ -70,9 +56,6 @@ test("a block that the tab deleted leaves only when the other tab did not change
   const unchanged = [block(A, "雨夜，风起。"), block(B, "渡口。")];
 
   assert.deepEqual(blocksOnCurrent(text, unchanged, mint), [block(A, "雨夜，风起。")]);
-  assert.deepEqual(applySteps(unchanged, [block(A, "雨夜，风起。")]), {
-    kinds: ["replace_block_selection", "join_blocks"],
-    blocks: [block(A, "雨夜，风起。")] });
   assert.deepEqual(blocksOnCurrent(text, [block(A, "雨夜。"), block(B, "渡口无人。")], mint),
     [block(A, "雨夜。"), block(B, "渡口无人。")]);
 });
@@ -83,7 +66,6 @@ test("a block that the tab moved keeps its move and the text of the other tab", 
     shown: [block(B, "渡口。"), block(A, "雨夜。"), block(C, "天亮了。")] }, current, mint);
 
   assert.deepEqual(result, [block(B, "渡口，风起。"), block(A, "雨夜。"), block(C, "天亮了。")]);
-  assert.deepEqual(applySteps(current, result), { kinds: ["move_block"], blocks: result });
 });
 
 test("a missing block at the start goes in before the first block, and each block keeps its Block ID", () => {
@@ -92,8 +74,6 @@ test("a missing block at the start goes in before the first block, and each bloc
     shown: [block(A, "雨夜，船来了。"), block(B, "渡口。", "heading")] }, current, mint);
 
   assert.deepEqual(result, [block(MINTED, "雨夜，船来了。"), block(B, "渡口。", "heading")]);
-  assert.deepEqual(applySteps(current, result),
-    { kinds: ["split_block", "move_block", "replace_block_selection"], blocks: result });
 });
 
 test("a join of the tab applies when the other tab moved the joined block to the start", () => {
@@ -102,8 +82,6 @@ test("a join of the tab applies when the other tab moved the joined block to the
     shown: [block(A, "雨夜。渡口。"), block(C, "天亮了。")] }, current, mint);
 
   assert.deepEqual(result, [block(A, "雨夜。渡口。"), block(C, "天亮了。")]);
-  assert.deepEqual(applySteps(current, result), { kinds: ["move_block", "replace_block_selection", "move_block",
-    "replace_block_selection", "join_blocks"], blocks: result });
 });
 
 test("a block that the other tab deleted replaces the only current block when the tab joined into it", () => {
@@ -112,8 +90,6 @@ test("a block that the other tab deleted replaces the only current block when th
     shown: [block(B, "渡口。雨夜。")] }, current, mint);
 
   assert.deepEqual(result, [block(MINTED, "渡口。雨夜。")]);
-  assert.deepEqual(applySteps(current, result), { kinds: ["split_block", "move_block", "replace_block_selection",
-    "replace_block_selection", "join_blocks"], blocks: result });
 });
 
 // The tab joined the empty block into the first block, and the other tab joined the first block into the empty block.
@@ -123,7 +99,6 @@ test("the result keeps the text of the tab when the two tabs joined the blocks i
     mint);
 
   assert.deepEqual(result, [block(MINTED, "雨夜。")]);
-  assert.deepEqual(applySteps(current, result).blocks, result);
 });
 
 test("a paste of many paragraphs is one replacement", () => {
@@ -133,7 +108,6 @@ test("a paste of many paragraphs is one replacement", () => {
     shown: [block(A, "雨夜。船来了。"), ...pasted, block(B, "渡口。")] }, current, mint);
 
   assert.deepEqual(result, [block(A, "雨夜。船来了。"), ...pasted, block(B, "渡口，风起。")]);
-  assert.deepEqual(applySteps(current, result), { kinds: ["contiguous_replacement"], blocks: result });
 });
 
 test("a paste of many paragraphs is one replacement also when the other tab deleted the block of the paste", () => {
@@ -143,13 +117,11 @@ test("a paste of many paragraphs is one replacement also when the other tab dele
     shown: [block(A, "雨夜。船来了。"), ...pasted, block(B, "渡口。")] }, current, mint);
 
   assert.deepEqual(result, [block(MINTED, "雨夜。船来了。"), ...pasted, block(B, "渡口。")]);
-  assert.deepEqual(applySteps(current, result),
-    { kinds: ["split_block", "move_block", "contiguous_replacement"], blocks: result });
 });
 
 /** The steps of a catch-up that its one measure takes (ADR 0136), or `undefined`. */
 function measured(current: ManuscriptParagraph[], result: ManuscriptParagraph[]) {
-  const steps = stepsOnCurrent(current, result);
+  const steps = unitsBetween(current, result);
   return steps === undefined || catchUpLimit(0, current, steps) !== undefined ? undefined : steps;
 }
 
@@ -188,7 +160,7 @@ test("steps whose request or whose Chapter is above the size limit give no steps
 test("steps whose Chapter the store holds and whose request is above the size limit give no steps", () => {
   const current = [block(A, "雨夜。")];
   const result = [current[0]!, ...Array.from({ length: 1999 }, (_, index) => block(many(index), "字".repeat(130)))];
-  const steps = stepsOnCurrent(current, result)!;
+  const steps = unitsBetween(current, result)!;
   assert.deepEqual({ stored: chapterBound(result) <= CHAPTER_STORED_MAX_BYTES,
     request: new TextEncoder().encode(JSON.stringify(steps.map(authorEditUnitOf))).byteLength
       > AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, limit: catchUpLimit(0, current, steps) },
@@ -200,33 +172,19 @@ test("steps whose Chapter the store holds and whose request is above the size li
 test("a step whose Chapter is above the size limit gives no steps, also when the result is below it", () => {
   const current = [block(A, "a".repeat(100_000)), block(B, "b".repeat(900_000))];
   const result = [block(A, "c".repeat(900_000)), block(B, "d".repeat(100_000))];
-  const steps = stepsOnCurrent(current, result)!;
+  const steps = unitsBetween(current, result)!;
   assert.deepEqual({ kinds: steps.map((step) => step.kind), result: chapterBound(result) <= CHAPTER_STORED_MAX_BYTES,
     between: chapterBound(steps[0]!.resultingBlocks) > CHAPTER_STORED_MAX_BYTES, limit: catchUpLimit(0, current,
     steps) }, { kinds: ["replace_block_selection", "replace_block_selection"], result: true, between: true,
     limit: "chapter" });
 });
 
-// ADR 0135: the text that goes again when an open candidate stopped a group.
-type Primitive = JournalSubmissionGroup["frozen_request_body"]["author_edit_units"][number]["normalized_primitives"][number];
-const letterIn = (blockId: string): Primitive =>
-  ({ kind: "replace_block_selection", manuscript_block_id: blockId, from: 0, to: 0, text: "无" });
-const unit = (primitive: Primitive) => ({ normalized_primitives: [primitive], selection_snapshot: {
-  coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 0, to: 0 } });
-const REVISION = id("e10");
-const CHAPTER = id("e20");
-const group = (sequence: number, primitives: Primitive[], reason: string, body: object = {}, extra: object = {}) => ({
-  journal_submission_group_id: `group-${sequence}`, covered_sequence_range: { first: sequence, last: sequence },
-  ordered_coverage: [{ local_intent_sequence: sequence }], frozen_request_body: { chapter_id: CHAPTER,
-    proposal_target: null, author_edit_units: primitives.map(unit), ...body },
-  settlement: { kind: "zero_authority_receipt_settled", effect: { kind: "conflicted", reason,
-    current_authoritative_revision_id: REVISION } }, ...extra }) as JournalSubmissionGroup;
-
+// ADR 0135: the text that goes again when an open candidate stopped a save.
 /** The text after the catch-up of a tab that shows `shown` when the Server refused an edit of `refused`. */
 function recovered(base: ManuscriptParagraph[], shown: ManuscriptParagraph[], refused: string[]) {
   const { text, runs } = keepCandidateText({ base, shown }, new Set(refused));
   return { runs: runs.map((run) => [run.manuscript_block_id, run.text]),
-    server: applySteps(base, blocksOnCurrent(text, base, mint)).blocks ?? base };
+    server: blocksOnCurrent(text, base, mint) };
 }
 
 test("a letter in the paragraph with the candidate keeps its Server text and its row, and a later letter in another "
@@ -266,24 +224,8 @@ test("a new, removed, moved, or retyped Block sends nothing again, and each run 
 test("a join of an empty paragraph with the candidate before 240 paragraphs sends nothing again", () => {
   const base = [block(EMPTY, ""), ...Array.from({ length: 240 }, (_, index) => block(many(index), `${index}。`))];
   const { text, runs } = keepCandidateText({ base, shown: [block(EMPTY, "0。"), ...base.slice(2)] }, new Set([EMPTY]));
-  assert.deepEqual({ runs, steps: stepsOnCurrent(base, blocksOnCurrent(text, base, mint)) },
-    { runs: [{ manuscript_block_id: EMPTY, text: "0。" }], steps: [] });
-});
-
-test("only an open Chapter edit group of the Chapter that an open candidate stopped starts the recovery, and a "
-  + "collected one names no Block", () => {
-  const refused = group(1, [letterIn(A)], "proposal_head_present");
-  const groups = [refused, group(2, [letterIn(B)], "ownership_changed"), group(3, [letterIn(B)], "target_mismatch"),
-    group(4, [letterIn(B)], "proposal_head_present", { proposal_target: { proposal_id: id("e11") } }),
-    group(5, [letterIn(B)], "proposal_head_present", { chapter_id: id("e21") }),
-    group(6, [letterIn(B)], "proposal_head_present"), group(7, [letterIn(C)], "proposal_head_present")];
-  // The author retained the group 6 for manual re-entry, and the removal of the Chapter closes each group.
-  const snapshot = { groups, localRecovery: [{ group: groups[5]!, records: [{ local_intent_sequence: 6 }] } as LocalRecoveryMaterial] };
-  const open = (removed: Record<string, number>) => candidateConflicts({ ...snapshot, removedChapters: removed }, CHAPTER)
-    .map((item) => item.journal_submission_group_id);
-  assert.deepEqual({ open: open({}), removed: open({ [CHAPTER]: 7 }), named: namedBlockIds([refused, groups[6]!]),
-    collected: namedBlockIds([{ ...refused, payload_collection: { kind: "collected", collection_fence_id: id("e12") } }]),
-  }, { open: ["group-1", "group-7"], removed: [], named: new Set([A, C]), collected: undefined });
+  assert.deepEqual({ runs, server: blocksOnCurrent(text, base, mint) },
+    { runs: [{ manuscript_block_id: EMPTY, text: "0。" }], server: base });
 });
 
 test("a run has the adjacent paragraphs with other text, and a run with no text is no run", () => {

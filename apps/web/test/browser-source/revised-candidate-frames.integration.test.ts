@@ -38,7 +38,7 @@ it.each([
     const [first] = proposalFixture.proposal.operations;
     return { ...proposalFixture.proposal, chapter_id: test.workspace.session.base_snapshot.chapter_id,
       manuscript_block_id: BLOCK, candidate_text: texts[0]!, revision_id: `018f0000-0000-7001-8000-0000002534b${revision}`,
-      base_authoritative_revision_id: test.workspace.openedProjection.authoritative_revision_id,
+      base_authoritative_revision_id: test.workspace.session.base_snapshot.authoritative_head_revision_id,
       operations: [{ ...first!, manuscript_block_id: BLOCK, candidate_text: texts[0]! },
         { ...first!, operation_id: SECOND_OPERATION, manuscript_block_id: SECOND_BLOCK, candidate_text: texts[1]! }] };
   };

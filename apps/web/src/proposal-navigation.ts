@@ -55,6 +55,8 @@ export function navigateProposal(options: {
   onOpened: (state: ControlledProjectState, focus?: ProposalFocus, notice?: string) => void;
   onLocator: (locator: ProposalLocator) => void;
   onFailure: (message: string) => void;
+  /** The navigation ended, also when a later choice of the author made it stale. */
+  onEnded?: (() => void) | undefined;
 }): void {
   const { navigation, destination, state, baseUrl, fetchImpl, cryptoImpl } = options;
   const sequence = ++navigation.sequence;
@@ -62,13 +64,14 @@ export function navigateProposal(options: {
   const latest = () => navigation.sequence === sequence;
   navigation.queue = navigation.queue.then(async () => {
     if (!latest()) return;
+    // The command can move the base, so no text goes from its send to the end of the navigation.
+    let goes: (() => void) | undefined;
     try {
-      // An earlier navigation moved the base of this editor and settled its input, and its reopen wrote a new base to
-      // the Local Edit Journal, so only the incomplete-input check applies (#1911).
+      // An earlier navigation moved the base of this editor and settled its input, so only the incomplete-input check applies (#1911).
       const moved = options.writing !== undefined && navigation.movedBy === options.writing;
       const quiet = moved
         ? options.writing!.hasIncompleteInput() ? { kind: "refused", reason: undefined } as const : { kind: "ran" } as const
-        : await options.writing?.runAfterQuiesce("settled", async () => { options.writing!.abandonUndo("command"); });
+        : await options.writing?.runAfterQuiesce(async () => { options.writing!.abandonUndo("command"); });
       if (!options.goesOn() || !latest()) return;
       if (quiet?.kind === "refused" && (quiet.reason === "decision_runs" || quiet.reason === "decision_unconfirmed")) {
         throw new Error(chapterSwitchRecoveryMessage(quiet.reason));
@@ -99,6 +102,7 @@ export function navigateProposal(options: {
       if (current.kind !== "project-ready" || current.editor.kind !== "editor-ready"
         || current.project.project.open.kind !== "current_chapter") throw new Error("无法打开写作会话。");
       options.onCommandSent();
+      goes = state.editor.texts.pause();
       let unknown = false;
       let switched: SetCurrentChapterResponse | undefined;
       try {
@@ -144,7 +148,8 @@ export function navigateProposal(options: {
     } catch (error) {
       if (latest()) options.onFailure(error instanceof Error ? error.message : "无法打开候选位置。");
     } finally {
+      goes?.();
       if (navigation.running === sequence) navigation.running = undefined;
     }
-  });
+  }).finally(options.onEnded);
 }

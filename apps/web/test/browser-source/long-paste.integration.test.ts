@@ -142,7 +142,7 @@ it.each([{ inFlight: false }, { inFlight: true }])("puts the letters after a let
       unit.normalized_primitives.map((primitive) => primitive.text ?? primitive.kind).join("+")) }));
   expect({ paragraphs: page(workspace).paragraphs, steps: steps.map((step) => step.units),
     groups: new Set(steps.map((step) => step.group)).size }).toEqual({ paragraphs: ["Baabcd三"],
-    steps: [["join_blocks+a"], ["b", "c", "d"]], groups: 2 });
+    steps: [["join_blocks+a"], ["bcd"]], groups: 2 });
 });
 
 // #2389: two pastes, each below the size limit of one Author Edit, make a Chapter of about 1.2 MB. The second one
@@ -210,13 +210,12 @@ it("puts the text of a save that the Server refuses with chapter_too_large into 
   expect(workspace.server.editRequests.length).toBe(1);
 });
 
-// The page of the earlier release does not know the reason. It ends in a failure of the editor, not in a save that does not end.
-it("ends a save that the Server refuses with a reason of a later release", async () => {
-  const failure = "Author Edit acknowledgement does not converge";
+// The page of the earlier release does not know the reason. The end is the one of each other refusal.
+it("puts a text into the list when the Server refuses it with a reason of a later release", async () => {
   const workspace = await openWorkspace((server) => { server.editRefusal = "a_reason_of_a_later_release"; });
   await putAtEnd(workspace, "paste", "x");
-  await expect.poll(() => page(workspace), LARGE).toEqual({ line: "需要处理", failure, alert: undefined,
-    editable: false, paragraphs: ["Basex"] });
+  await expect.poll(() => [...document.querySelectorAll("[data-local-recovery-text]")].map((row) => row.textContent), LARGE).toEqual(["Basex"]);
+  await expect.poll(() => page(workspace), LARGE).toEqual({ line: "", failure: "", alert: undefined, editable: true, paragraphs: ["Base"] });
   expect(workspace.server.editRequests.length).toBe(1);
 });
 

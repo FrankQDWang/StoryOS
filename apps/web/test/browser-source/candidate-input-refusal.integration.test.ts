@@ -8,7 +8,7 @@ import { page, userEvent } from "vitest/browser";
 import type { ApplyAuthorEditRequest, FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
-import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import { pageWriting } from "./page-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import type { EditLimit } from "../../src/author-edit-limit.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
@@ -20,7 +20,8 @@ import { BLOCK_IDS, blocks, candidateOf, loadWorkspaceStyles, showEditor, unmoun
   from "./manuscript-editor-harness.ts";
 import { candidateFor, openBlocksWorkspace, proposalTransport, renderTab, SECOND_BLOCK, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
-import { PROJECT } from "./scenario.ts";
+import { revisedResponse } from "./revised-response.ts";
+import { PROJECT, jsonResponse } from "./scenario.ts";
 
 // #2358 (ADR 0125): a paragraph with an open candidate takes no input, and its card gives the reason.
 
@@ -32,6 +33,8 @@ const SENTENCE = "请先接受或拒绝。";
 const INPUT = "请先完成当前输入。";
 const P = `/api/v1/projects/${PROJECT}`;
 const AUTHOR_EDIT = `POST ${P}/manuscript/author-edits`;
+/** The requests that get no answer. */
+const HELD = new Set([AUTHOR_EDIT]);
 
 /** The Proposal of the workspace on the Block `blockId`: a change, or a removal of the Block (ADR 0116). */
 function proposalOf(workspace: EditorReadyState, kind: "change" | "removal", blockId: string): Proposal {
@@ -41,7 +44,7 @@ function proposalOf(workspace: EditorReadyState, kind: "change" | "removal", blo
       ...kind === "removal" ? { operation_kind: "removal", candidate_text: "", explanation: "重复。" } : {} })) } as Proposal;
 }
 
-type Writing = ReturnType<typeof createEditorSessionWritingController>;
+type Writing = ReturnType<typeof pageWriting>;
 type Tab = { host: HTMLElement; editor: HTMLElement; routes: string[]; edits: ApplyAuthorEditRequest[];
   writing: () => Writing; failures: unknown[]; workspace: EditorReadyState; limits: (EditLimit | undefined)[] };
 
@@ -54,14 +57,16 @@ type Tab = { host: HTMLElement; editor: HTMLElement; routes: string[]; edits: Ap
 async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Promise<void>, target: 0 | 1 = 0,
   texts?: string[], proposalKind = "block_edit", firstLines: readonly (FirstLine | undefined)[] = []) {
   const test = await openBlocksWorkspace(2, texts, firstLines);
-  const proposal = { ...proposalOf(test.workspace, kind, test.workspace.openedProjection.blocks[target]!
+  const proposal = { ...proposalOf(test.workspace, kind, test.workspace.session.base_snapshot.materialized_revision.blocks[target]!
     .manuscript_block_id), kind: proposalKind };
   const routes: string[] = [];
   const edits: ApplyAuthorEditRequest[] = [];
+  const unknown: string[] = [];
   const transport = proposalTransport(test.workspace, proposal, { proposals: [proposal], completeness: "complete" },
     async (input, init) => {
       const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
       routes.push(route);
+      if (!HELD.has(route)) unknown.push(route);
       if (route === AUTHOR_EDIT && typeof init?.body === "string") edits.push(JSON.parse(init.body));
       return new Promise<Response>(() => {});
     });
@@ -80,6 +85,7 @@ async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Pr
         .toEqual(["true", "eligible"]);
       await check({ host: tab.host, editor, routes, edits, writing: () => writing!, failures: tab.failures,
         workspace: test.workspace, limits });
+      expect(unknown).toEqual([]);
     } finally {
       await tab.unmount(); await test.close();
     }
@@ -373,9 +379,13 @@ function Probe({ run }: { run: () => void }) {
 it("keeps a letter in a candidate that comes between a render and its passive effects, and the next letter follows it", async () => {
   const test = await openBlocksWorkspace();
   const failures: unknown[] = [];
-  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
-    fetchImpl: () => new Promise(() => {}), onFailure: (error) => { failures.push(error); } });
-  const base = test.workspace.openedProjection.blocks;
+  const later = "018f0000-0000-7001-8000-000000262811";
+  let saves = 0;
+  const writing = pageWriting({ workspace: test.workspace, baseUrl: location.origin,
+    fetchImpl: async (_input, init) => (saves += 1) > 1 ? new Promise(() => {})
+      : jsonResponse(await revisedResponse(JSON.parse(String(init?.body)), init, later, "1")),
+    onFailure: (error) => { failures.push(error); } });
+  const base = test.workspace.session.base_snapshot.materialized_revision.blocks;
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const card = candidateOf(base[0]!.manuscript_block_id, "新的甲。");
@@ -390,14 +400,15 @@ it("keeps a letter in a candidate that comes between a render and its passive ef
       let end = 0;
       view().state.doc.forEach((node, position) => { if (node.type.name === "blockProposal") end = position + node.nodeSize - 1; });
       view().dispatch(view().state.tr.setSelection(TextSelection.create(view().state.doc, end)));
-      // The save of an earlier letter settled, so the card has a later Revision.
-      const later = "018f0000-0000-7001-8000-000000262811";
-      await act(async () => { root.render(show("新的甲。", later, () => { view().dispatch(view().state.tr.insertText("一")); })); });
-      expect(text()).toBe("新的甲。一");
-      await act(async () => { root.render(show("新的甲。一", later, () => {})); });
+      view().dispatch(view().state.tr.insertText("零"));
+      await expect.poll(() => writing.snapshot().settlements).toBe(1);
+      // The save of this letter settled, so the card has a later Revision.
+      await act(async () => { root.render(show("新的甲。零", later, () => { view().dispatch(view().state.tr.insertText("一")); })); });
+      expect(text()).toBe("新的甲。零一");
+      await act(async () => { root.render(show("新的甲。零一", later, () => {})); });
       view().dispatch(view().state.tr.insertText("二"));
     });
-    expect([text(), failures]).toEqual(["新的甲。一二", []]);
+    expect([text(), failures]).toEqual(["新的甲。零一二", []]);
   } finally {
     root.unmount();
     host.remove();

@@ -1,3 +1,4 @@
+import type { Editor } from "@tiptap/core";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -6,10 +7,10 @@ import { applyImeComposition, applyTrustedInput } from "../support/browser-comma
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, asksToStay, openWorkspace, refusedSave } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
+import { FIRST_PART, ONE, SECOND, THIRD, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { failWrite } from "./failed-write.ts";
 import { frames } from "./frames.ts";
-import { CHAPTER, createBrowserScenario, requestResult } from "./scenario.ts";
+import { BLOCK, CHAPTER, createBrowserScenario, jsonResponse, requestResult } from "./scenario.ts";
 
 // Work that the Server does not take goes to the recovery list with its line, and the page goes on at the text of the
 // Server. No page stays at 需要处理 with text that is in no list (ADR 0158).
@@ -149,7 +150,7 @@ it.each(["no load", "a load"])("saves the text of the Chapter after a letter in 
 
 it.each([
   ["puts into the list", "set Chapter B current", "Beta", undefined, [[CANDIDATE, "First new.a"]]],
-  ["puts into the list", "saved the Chapter", `${BASE}~`, "First new.", [[CANDIDATE, "First new.a"]]],
+  ["saves", "saved the Chapter", `${BASE}~`, "First new.a", []],
   ["puts into the list", "saved the Chapter and set Chapter B current", "Beta", undefined, [[CANDIDATE, "First new.a"]]],
 ] as const)("%s a letter in a candidate that did not go when another tab %s", async (_does, act, body, card, rows) => {
   const workspace = await open();
@@ -198,7 +199,10 @@ it.each(["no load", "a load"].flatMap((load) => ["no save", "a save", "another C
         .toEqual([`${BASE}a`, "saved", `${BASE}a`, []]);
       return;
     }
-    if (act === "another Chapter") await goesOn(workspace, "Beta", undefined, [[TEXT, `${BASE}a`]]);
+    if (act === "another Chapter") {
+      await goesOn(workspace, "Beta", undefined, []);
+      expect(server.texts[CHAPTER]!.body).toBe(`${BASE}a`);
+    }
     else await goesOn(workspace, `${BASE}a`, "First new.", []);
   });
 
@@ -219,17 +223,83 @@ it.each(["is refused", "finds a closed key"])("puts a letter in a candidate into
   await typeInCandidate("a");
   await expect.poll(() => server.editKeys.size).toBe(1);
   if (end === "is refused") server.saveAnswer = refusedSave;
-  else {
-    // The read of the outcome tells the close too (ADR 0160).
-    server.closes.push({ key: server.saveKeys[0]!, digest: undefined });
-    server.outcomes = "rejected";
-  }
+  else server.closes.push({ key: server.saveKeys[0]!, digest: undefined });
   server.refuse.delete(AUTHOR_EDITS);
   const rows: [string, string][] = [[CANDIDATE, "First new.a"]];
   await expect.poll(kept).toEqual(rows);
   server.saveAnswer = undefined;
   await goesOn(workspace, BASE, "First new.", rows);
   expect(server.saveKeys.at(-1)).not.toBe(server.saveKeys[0]);
+});
+
+// No input of the author makes such a change today: the editor cannot name the change that a composition made.
+it("keeps the text of a composition that the page cannot save on the page", async () => {
+  const workspace = await openWorkspace((server) => {
+    const blocks = [BLOCK, SECOND, THIRD].map((id, at) => ({ manuscript_block_id: id, text: BASE.split("\n")[at]! }));
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: BASE };
+  });
+  const { editor } = workspace.editor() as HTMLElement & { editor: Editor };
+  focusManuscriptEnd(workspace.editor(), window);
+  await applyImeComposition({ text: "zhong", replacementStart: 4, replacementEnd: 4, selectionStart: 5, selectionEnd: 5 });
+  await expect.poll(() => workspace.shown().body).toBe("Basezhong\nSecond\nThird");
+  // The last Block goes before the one above it, and no edit is a move with other text.
+  const { doc } = editor.state;
+  const last = doc.lastChild!;
+  const at = doc.content.size - last.nodeSize;
+  editor.view.dispatch(editor.state.tr.delete(at, doc.content.size).insert(at - doc.child(1).nodeSize, last));
+  await applyTrustedInput({ operation: "insert_text", text: "中" });
+  await expect.poll(workspace.footer).toBe("需要处理");
+  expect([workspace.shown().body, workspace.shown().editable]).toEqual(["Base中\nThird\nSecond", false]);
+});
+
+it("asks before the page goes while a composition is open", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  focusManuscriptEnd(workspace.editor(), window);
+  const before = asksToStay();
+  await applyImeComposition({ text: "zhong", replacementStart: 4, replacementEnd: 4, selectionStart: 5, selectionEnd: 5 });
+  await expect.poll(() => workspace.shown().body).toBe("Basezhong");
+  const during = asksToStay();
+  await applyTrustedInput({ operation: "insert_text", text: "中" });
+  await expect.poll(() => workspace.server.texts[CHAPTER]!.body).toBe("Base中");
+  await expect.poll(asksToStay).toBe(false);
+  expect([before, during]).toEqual([false, true]);
+});
+
+it("keeps the letters on the page when the disk is full and the Project opens again with no editor", async () => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.hold(AUTHOR_EDITS);
+  await typeInText("a");
+  await isHeld(workspace, AUTHOR_EDITS);
+  const spies = (["add", "put"] as const).map((name) => vi.spyOn(IDBObjectStore.prototype, name)
+    .mockImplementation(() => { throw new DOMException("The disk is full.", "QuotaExceededError"); }));
+  try {
+    await userEvent.keyboard("b");
+    server.editElsewhere(CHAPTER);
+    server.release(AUTHOR_EDITS);
+    // The new Editor Session needs a row in the store, so the open has no editor.
+    await expect.poll(() => [workspace.shown().editable, workspace.saveState()]).toEqual([false, "needs_attention"]);
+    await pause();
+    expect([workspace.shown().body, asksToStay()]).toEqual([`${BASE}ab`, true]);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+  document.dispatchEvent(new Event("visibilitychange"));
+  await goesOn(workspace, `${BASE}ab`, "First new.", []);
+});
+
+/** The answers of the read of the stored Editor Session that name no Session, and if the next load opens it again. */
+const READS = { "a page of a proxy": [() => new Response("<h1>Not Found</h1>", { status: 404 }), true],
+  "no base": [() => jsonResponse({ schema_id: "storyos.query.editor-session.response.v2" }), false] } as const;
+it.each(Object.entries(READS))("opens the Project after a read of the Editor Session with %s", async (_name, [answer, stays]) => {
+  const workspace = await open();
+  const session = workspace.workspace().partition.editor_session_id;
+  workspace.server.sessionAnswer = answer;
+  await workspace.reload(true);
+  workspace.server.sessionAnswer = undefined;
+  if (stays) await workspace.reload(true);
+  await expect.poll(() => [workspace.shown().editable, workspace.saveState()]).toEqual([true, "saved"]);
+  expect(workspace.workspace().partition.editor_session_id === session).toBe(stays);
 });
 
 it("copies the complete text of a row of the list", async () => {
@@ -370,8 +440,8 @@ it.each([...WINDOWS, LOAD].flatMap((end) => OWNERS.map((owner) => [owner, end] a
     if (end === LOAD) await workspace.reload(true);
     else await endOpen(workspace, end);
     await goesOn(workspace, BASE, "First new.", [owner === "a candidate" ? [CANDIDATE, "First new.abcd"] : [TEXT, `${BASE}abcd`]]);
-    // The refused save, and the save of the next letter.
-    expect(server.requests.filter((name) => name === AUTHOR_EDITS).length).toBe(2);
+    // The refused save, its repeat at a load, and the save of the next letter.
+    expect(server.requests.filter((name) => name === AUTHOR_EDITS).length).toBe(end === WINDOWS[0] ? 2 : 3);
   });
 
 /** Gives the refusal, and the end of the open after it. */
@@ -494,12 +564,11 @@ it.each((Object.keys(SESSIONS) as (keyof typeof SESSIONS)[]).flatMap((session) =
     // The page of a failed read of the Chapter has no save state.
     await workspace.reload(true).catch(() => {});
     const editable = () => document.querySelector("[data-manuscript-editor]") !== null && workspace.shown().editable;
-    // Only the tree tells of a delete, and this Chapter is there, so its text goes on with no tree.
-    if (step !== "the read of the tree" || deleted) expect(editable()).toBe(false);
-    // The rows of a deleted Chapter are right before the read of the next Chapter. Else the load changes nothing.
-    if (deleted ? !/of the Chapter|creation/.test(step) : step !== "the read of the tree") {
-      expect([kept(), await stored()]).toEqual([[], before]);
-    }
+    // The text of another Chapter goes to the list after the open, so its steps do not stop the open. The text stays in the store.
+    const opens = /tree|rows/.test(step);
+    if (step === "the write of the rows") await expect.poll(workspace.saveState).toBe("needs_attention");
+    expect([editable(), kept()]).toEqual([opens, []]);
+    if (!opens) expect(await stored()).toEqual(before);
     server.refuse.clear();
     workspace.stopIdle(false);
     await workspace.reload(true);

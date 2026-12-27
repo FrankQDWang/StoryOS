@@ -3,7 +3,7 @@ import type {
   ProjectScope,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { readOpenProposalList } from "./open-proposal-list.ts";
-import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
+import type { PageTimers, TimerHandle } from "./page-timers.ts";
 import { openSelectedChapter } from "./chapter-navigation.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 
@@ -79,7 +79,7 @@ export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: 
   scope: ProjectScope;
   baseUrl: string;
   fetchImpl: typeof fetch;
-  timers?: ChallengeAdmissionTimers | undefined;
+  timers?: PageTimers | undefined;
 }): ChapterCopies {
   const {
     setTimeoutImpl = (callback, timeout) => globalThis.setTimeout(callback, timeout),

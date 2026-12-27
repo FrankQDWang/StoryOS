@@ -90,7 +90,7 @@ it.each([
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   try {
     await act(async () => {
-      root.render(createElement(ManuscriptEditor, { blocks: workspace.openedProjection.blocks, editable: true, writing }));
+      root.render(createElement(ManuscriptEditor, { blocks: workspace.session.base_snapshot.materialized_revision.blocks, editable: true, writing }));
     });
     const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
     expect(surface.querySelector("p")!.textContent).toBe(BODY);

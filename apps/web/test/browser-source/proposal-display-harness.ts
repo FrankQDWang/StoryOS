@@ -7,10 +7,9 @@ import type { AcceptProposalResponse, FirstLine }
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
 import { editorParagraphs } from "../../src/chapter-copies.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
-import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
-import { openEditorWorkspace } from "../../src/editor-session.ts";
+import { openPageWorkspace, pageWriting } from "./page-writing.ts";
 import { BLOCK, SESSION, createBrowserScenario, deleteJournal, jsonResponse, requireEditorReady, withOpenProposalList,
   type OpenProposalListAnswer } from "./scenario.ts";
 
@@ -31,9 +30,9 @@ export function decisionControlsShown(shown: Element | null | undefined): boolea
 }
 
 export function candidateFor(workspace: EditorReadyState): Proposal {
-  const blockId = workspace.openedProjection.blocks[0]!.manuscript_block_id;
+  const blockId = workspace.session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id;
   return { ...proposalFixture.proposal, chapter_id: workspace.session.base_snapshot.chapter_id,
-    manuscript_block_id: blockId, base_authoritative_revision_id: workspace.openedProjection.authoritative_revision_id,
+    manuscript_block_id: blockId, base_authoritative_revision_id: workspace.session.base_snapshot.authoritative_head_revision_id,
     operations: proposalFixture.proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: blockId })) };
 }
 
@@ -43,11 +42,11 @@ export function candidateFor(workspace: EditorReadyState): Proposal {
 // `props` are more props of the display, or a function that gives them from the writing controller of the tab.
 export async function renderTab(workspace: EditorReadyState, locators: ProposalLocator[], fetchImpl: typeof fetch,
   onAccepted: (settled: boolean, accepted?: AcceptProposalResponse) => Promise<void> = async () => {},
-  props: object | ((writing: ReturnType<typeof createEditorSessionWritingController>) => object) = {}) {
+  props: object | ((writing: ReturnType<typeof pageWriting>) => object) = {}) {
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   const failures: unknown[] = [];
-  const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
+  const writing = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { failures.push(error); } });
   const more = typeof props === "function" ? props(writing) : props;
   type Installed = { revisionId: string; blocks: ManuscriptParagraph[] };
@@ -159,7 +158,7 @@ export async function openBlocksWorkspace(count: 2 | 3 = 2, texts: readonly stri
     throw new Error(`Unexpected request ${path}`);
   };
   await deleteJournal(scenario.journalName);
-  const workspace = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+  const workspace = await openPageWorkspace({ baseUrl: location.origin, project: scenario.project,
     chapter: scenario.chapter, profile: scenario.profile, fetchImpl });
   requireEditorReady(workspace);
   return { workspace, async close() { workspace.database.close(); await deleteJournal(scenario.journalName); } };

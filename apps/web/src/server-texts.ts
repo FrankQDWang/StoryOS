@@ -21,6 +21,12 @@ export function createServerTexts() {
   };
   const candidates = new Map<string, CandidateText>();
   const successors = new Map<string, string>();
+  /** `head` and the Revisions that the saves of the page made from it. */
+  const revisionsFrom = (head: string): string[] => {
+    const revisions = [head];
+    for (let next = successors.get(head); next !== undefined; next = successors.get(next)) revisions.push(next);
+    return revisions;
+  };
 
   /**
    * Takes a read of a Session. An earlier read of the Chapter that the page has changes nothing. When the page changes to
@@ -70,7 +76,7 @@ export function createServerTexts() {
 
     candidate: (owner: string): CandidateText | undefined => candidates.get(owner),
     /** The Server has `text` in the Revision `revision`, and no save of the page made it. */
-    readCandidate(owner: string, revision: string, text: string): void { candidates.set(owner, { revisions: [revision], text }); },
+    readCandidate(owner: string, revision: string, text: string): void { candidates.set(owner, { revisions: revisionsFrom(revision), text }); },
     /** The save of `text` made the Revision `to`, which all the candidates of its Proposal have. */
     revised({ candidate, after }: UnsavedCandidateText, to: string): void {
       const from = candidate.revision_id;
@@ -81,11 +87,7 @@ export function createServerTexts() {
       candidates.set(ownerOf(candidate), { revisions: candidates.get(ownerOf(candidate))?.revisions ?? [from, to], text: after });
     },
     /** The latest Revision that the saves of the page made from `head`. An editor can have an earlier one for a moment. */
-    latest(head: string): string {
-      let revision = head;
-      for (let next = successors.get(head); next !== undefined; next = successors.get(revision)) revision = next;
-      return revision;
-    },
+    latest: (head: string): string => revisionsFrom(head).at(-1)!,
     /** The candidates with the unsaved `texts` on them. */
     candidatesWith(texts: readonly UnsavedText[]): ReadonlyMap<string, CandidateText> {
       const shown = new Map(candidates);

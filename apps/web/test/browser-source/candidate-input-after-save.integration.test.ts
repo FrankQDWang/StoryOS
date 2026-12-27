@@ -10,7 +10,7 @@ import { digestApplyAuthorEdit, type FirstLine }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
-import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
+import type { PageTimers } from "../../src/page-timers.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
@@ -134,7 +134,7 @@ async function fakeServer(firstLine?: FirstLine) {
 function manualTimers() {
   const due = new Map<number, () => void>();
   let next = 0;
-  const timers: ChallengeAdmissionTimers = {
+  const timers: PageTimers = {
     setTimeoutImpl: (callback) => { next += 1; due.set(next, callback); return next; },
     clearTimeoutImpl: (timer) => { due.delete(timer as number); },
   };

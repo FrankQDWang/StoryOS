@@ -7,7 +7,7 @@ import { applyImeComposition, applyTrustedInput } from "../support/browser-comma
 import "../support/short-poll.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_C, RETURN_C, SESSION_READ, SWITCH, UNDO, openWorkspace,
-  seedRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+  refusedSave, seedRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Issue 2555: the Undo key with the focus outside the manuscript. The browser never changes the manuscript by its own
@@ -401,14 +401,14 @@ const OPEN_STEPS: { step: string; name: string; enter: Place; prepare?: (server:
     await expect.poll(() => [server.isHeld(SWITCH), shown().title]).toEqual([true, "Chapter B"]);
     focused().blur();
   } },
-  // The editor of the earlier Chapter stays editable during the switch of a search result.
+  // The editor of the earlier Chapter takes no letter during the switch of a search result (#2689).
   { step: "the switch of a search result runs", name: SWITCH, title: "Chapter B", enter: async ({ server, shown }) => {
     await click("[data-search-toggle]");
     await userEvent.keyboard("Beta");
     server.hold(SWITCH);
     await click('[data-search-query="Beta"] [data-search-match]');
     await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
-    expect(shown()).toMatchObject({ title: "Chapter A", editable: true });
+    expect(shown()).toMatchObject({ title: "Chapter A", editable: false });
     focused().blur();
   } },
   { step: "the page opens the Chapter of a result", name: READ_C, title: "Chapter C",
@@ -416,7 +416,7 @@ const OPEN_STEPS: { step: string; name: string; enter: Place; prepare?: (server:
     server.hold(READ_C);
     await click("[data-proposal-return]");
     await expect.poll(() => server.isHeld(READ_C)).toBe(true);
-    expect(shown()).toMatchObject({ title: "Chapter A", editable: true });
+    expect(shown()).toMatchObject({ title: "Chapter A", editable: false });
   } },
   { step: "a rename of a Chapter is in flight", name: RENAME_B, title: "Chapter A", enter: async ({ server }) => {
     server.hold(RENAME_B);
@@ -539,7 +539,7 @@ const keyOf = (init: KeyboardEventInit) =>
 const failureOf = () => element("[data-editor-failure]")?.getAttribute("data-editor-failure");
 it("starts no Author Undo in 需要处理", async () => {
   const workspace = await typed();
-  workspace.server.editRefusal = "a_reason_of_a_later_release";
+  workspace.server.saveAnswer = refusedSave;
   await userEvent.keyboard("w");
   await expect.poll(workspace.saveState).toBe("needs_attention");
   await pageBody(workspace);

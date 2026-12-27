@@ -11,9 +11,9 @@ import { commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
 import { unitsBetween } from "./text-difference.ts";
 import type { UnsavedText } from "./text-record.ts";
 
-export const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
+const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
 /** The Apply Author Edit response forms that the Web reads. Only v3 can have the Editor Session state (ADR 0106). */
-export const APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS: readonly string[] = [
+const APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS: readonly string[] = [
   "storyos.command.apply-author-edit.response.v2",
   "storyos.command.apply-author-edit.response.v3",
 ];

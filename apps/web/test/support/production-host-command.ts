@@ -359,8 +359,10 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
     assert.equal(await manuscriptBody(writer), "");
     assert.deepEqual(await writer.locator("[data-local-recovery-text]").allTextContents(),
       held === "clock" ? ["The first block.\nThe second block. Unsent on page one."] : []);
-    // The new Editor Session of the Current Chapter is the one command: no page sets a Chapter current at a load.
-    assert.deepEqual(commands, [`POST /api/v1/projects/${projectId}/editor-sessions`]);
+    // No page sets a Chapter current at a load. A save with no response goes again first, and then the Current Chapter
+    // gets its new Editor Session.
+    assert.deepEqual(commands, [...held === "clock" ? [] : [`POST /api/v1/projects/${projectId}/manuscript/author-edits`],
+      `POST /api/v1/projects/${projectId}/editor-sessions`]);
     const afterLoad = `${held === "clock" ? "Later: " : ""}The first block.\nThe second block.${
       held === "clock" ? "" : " Unsent on page one."}`;
     await writer.locator("button[data-chapter-id]", { hasText: "Chapter A" }).click();

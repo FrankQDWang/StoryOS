@@ -323,7 +323,8 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       .getAttribute("data-proposal-revision-id"), secondProposal.revision_id);
     assert.equal(await page.locator(`[data-proposal-id="${secondProposalId}"]`)
       .getAttribute("data-proposal-source-run-id"), secondRunId);
-    let candidatePosts = 0;
+    const candidateKeys = new Set<string | undefined>();
+    let candidateAnswers = false;
     let candidateRequest: ApplyAuthorEditRequest | undefined;
     let noteCandidatePosted = (): void => {};
     const candidatePosted = new Promise<void>((resolve) => { noteCandidatePosted = resolve; });
@@ -340,19 +341,18 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
         await route.continue();
         return;
       }
-      candidatePosts += 1;
+      candidateKeys.add(route.request().headers()["idempotency-key"]);
       candidateRequest ??= route.request().postDataJSON() as ApplyAuthorEditRequest;
       const response = await route.fetch();
       assert.equal(response.status(), 200);
       noteCandidatePosted();
       await heldCandidateResponse;
-      await route.abort("failed");
+      if (candidateAnswers) await route.fulfill({ response });
+      else await route.abort("failed");
       noteCandidateResponseDone();
     });
-    // Before the reload, the outcome stays unknown. The input during the request follows the group in the Journal,
-    // so the reload keeps it and sends it after the group settles.
-    const outcomeRoute = (url: URL) => url.pathname.includes("/manuscript/author-edit-outcomes/");
-    await page.route(outcomeRoute, () => new Promise<void>(() => {}));
+    // Before the reload, no response comes back. The input during the request is the next save, so the reload keeps it and
+    // sends it after the first one has its result.
     const revisedText = `${firstProposal.candidate_text} Keep this line.`;
     const candidateText = page.locator(`[data-proposal-id="${firstProposalId}"] .block-proposal-text`);
     // The wait is for the last draw of the candidate, which can put its text in a new node (issue 2534).
@@ -386,10 +386,10 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       releaseCandidateResponse();
     }
     await candidateResponseDone;
-    await page.unroute(outcomeRoute);
+    candidateAnswers = true;
     await page.reload();
     await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
-    assert.equal(candidatePosts, 2, "candidate recovery must reuse the frozen command and send the follower once");
+    assert.equal(candidateKeys.size, 2, "the recovery of the candidate must send the same command again, and the next save one time");
     assert.deepEqual(candidateRequest?.proposal_target, {
       proposal_id: firstProposalId,
       operation_id: firstProposal.operations.find((operation) =>

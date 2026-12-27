@@ -1,63 +1,22 @@
-import type { EditorWorkspace, JournalSnapshot, JournalSubmissionGroup } from "./editor-types.ts";
-import { readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
-import { closedByRemoval, earlierJournalKey, hasCurrentSubmissionShape, MAX_WORKING_JOURNAL_ITEMS, openProposalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, removedChapterKey, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial, type OpenProposalText, type RemovedChapterText } from "./local-recovery-record.ts";
-export type { EarlierJournalText, LocalRecoveryMaterial, OpenProposalText, RemovedChapterText } from "./local-recovery-record.ts";
+import type { ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { requestResult as result } from "./indexed-db-request.ts";
+import { earlierJournalKey, hasCurrentSubmissionShape, openProposalKey, recoveryKey, recoveryPrefix, removedChapterKey, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial, type OpenProposalText, type RemovedChapterText } from "./local-recovery-record.ts";
 
-type RecoveryItem = LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText | OpenProposalText;
+export type RecoveryItem = LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText | OpenProposalText;
 const itemKey = (item: RecoveryItem) => item.disposition === "retained_from_earlier_journal" ? earlierJournalKey(item)
   : item.disposition === "retained_from_removed_chapter" ? removedChapterKey(item)
     : item.disposition === "retained_from_open_proposal" ? openProposalKey(item) : recoveryKey(item);
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
-/** Keep a terminal local source, and the input after it, for manual re-entry without changing its settlement. */
-export async function retainLocalRecovery(workspace: EditorWorkspace, groupId: string): Promise<void> {
-  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-  const group = snapshot.groups.find((item) => item.journal_submission_group_id === groupId);
-  if (!group || group.settlement.kind !== "outcome_query_requires_reconfirmation"
-    || snapshot.groups.some((item) => item.settlement.kind === "unsettled")
-    || snapshot.records.some((record) => !snapshot.covered.has(record.local_intent_sequence)
-      && (record.follows_submission_group === undefined
-        || record.local_intent_sequence < group.covered_sequence_range.first))) {
-    throw new Error("Only a closed Author Edit can be kept for manual re-entry");
-  }
-  if (snapshot.localRecovery?.some((item) => item.group.journal_submission_group_id === groupId)) return;
-  const material: LocalRecoveryMaterial = { ...recoveryMaterial(snapshot, group), disposition: "retained_for_manual_reentry" };
-  const transaction = workspace.database.transaction(["metadata", "partitions", "submission_groups", "intents"], "readwrite", { durability: "strict" });
-  const completed = new Promise<void>((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error ?? new Error("Local recovery changed"));
-    transaction.onerror = () => reject(transaction.error);
-  });
-  const [currentGroups, currentRecords, dispositions, partition, base] = await Promise.all([
-    result(transaction.objectStore("submission_groups").index("working_partition").getAll(workspace.partition.journal_partition_id, MAX_WORKING_JOURNAL_ITEMS + 1)),
-    result(transaction.objectStore("intents").index("working_partition").getAll(workspace.partition.journal_partition_id, MAX_WORKING_JOURNAL_ITEMS + 1)),
-    readRecoveryDispositions(transaction, workspace),
-    result(transaction.objectStore("partitions").get(workspace.partition.journal_partition_id)),
-    result(transaction.objectStore("metadata").get(`active_base:${workspace.partition.journal_partition_id}`)),
-  ]);
-  const groups = (currentGroups as JournalSubmissionGroup[]).sort((a, b) => a.covered_sequence_range.first - b.covered_sequence_range.first);
-  const intents = (currentRecords as JournalSnapshot["records"]).sort((a, b) => a.local_intent_sequence - b.local_intent_sequence);
-  if (!equal(partition, workspace.partition) || !equal((base as { value?: unknown } | undefined)?.value, snapshot.activeBase)
-    || !equal(groups, snapshot.groups) || !equal(intents, snapshot.records) || !equal(dispositions, snapshot.localRecovery ?? [])) {
-    transaction.abort();
-    return completed;
-  }
-  transaction.objectStore("metadata").put({ key: recoveryKey(material), value: material });
-  await completed;
-}
+/** The store of a Project. */
+export interface StoredRecovery { readonly database: IDBDatabase; readonly project_scope: ProjectScope }
 
-/** The Local Edit Journal of a Project with no open Editor Session. */
-export type StoredRecovery = Pick<EditorWorkspace, "database"> & { project_scope: JournalSubmissionGroup["project_scope"] };
-
-/** Read retained local material across this Project's Editor Sessions, and the material of the open one. */
-export async function readLocalRecovery(workspace: EditorWorkspace | StoredRecovery, after?: RecoveryItem): Promise<RecoveryItem[]> {
-  const own = "partition" in workspace;
-  const projectScope = own ? workspace.partition.project_scope : workspace.project_scope;
-  const snapshot = own ? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace)) : undefined;
+/** Reads one page of the rows of 本地恢复内容, of each Editor Session of the Project. */
+export async function readLocalRecovery({ database, project_scope: projectScope }: StoredRecovery, after?: RecoveryItem): Promise<RecoveryItem[]> {
   const retained: RecoveryItem[] = [];
   for (let cursor = after; retained.length < RECOVERY_PAGE_SIZE;) {
     const limit = RECOVERY_PAGE_SIZE - retained.length;
-    const rows = await result(workspace.database.transaction("metadata").objectStore("metadata").getAll(
+    const rows = await result(database.transaction("metadata").objectStore("metadata").getAll(
       IDBKeyRange.bound(cursor ? itemKey(cursor) : recoveryPrefix, recoveryPrefix + "\uffff", cursor !== undefined), limit,
     )) as { value: RecoveryItem }[];
     const page = rows.map((row) => row.value);
@@ -80,11 +39,5 @@ export async function readLocalRecovery(workspace: EditorWorkspace | StoredRecov
     if (page.length < limit) break;
     cursor = page.at(-1);
   }
-  if (after !== undefined || snapshot === undefined) return retained;
-  // The text of a group of a removed Chapter is in the row of that Chapter.
-  const pending = snapshot.groups.filter((group) => group.settlement.kind === "outcome_query_requires_reconfirmation"
-    && !closedByRemoval(snapshot, group.frozen_request_body.chapter_id, group.covered_sequence_range.last)
-    && !snapshot.localRecovery?.some((item) => item.group.journal_submission_group_id === group.journal_submission_group_id))
-    .map((group) => recoveryMaterial(snapshot, group));
-  return [...pending, ...retained];
+  return retained;
 }

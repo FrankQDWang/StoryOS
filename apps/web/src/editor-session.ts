@@ -1,61 +1,30 @@
 import {
   createEditorSession,
   getEditorSession,
-  getManuscriptTree,
   RELEASE_1_OPERATIONS,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   AcceptProposalResponse,
   GetChapterResponse,
   GetEditorSessionResponse,
-  GetManuscriptTreeResponse,
   GetProjectResponse,
   ProjectScope,
   Release1ProtocolProfile,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type {
-  EditorState,
-  EditorWorkspace,
-  JournalPartition,
-  JournalSubmissionGroup,
-  ProjectReadyState,
-  ShownText,
-} from "./editor-types.ts";
-import { queryLostOutcome } from "./author-edit-submission.ts";
+import type { EditorState, EditorWorkspace, JournalPartition, ProjectReadyState } from "./editor-types.ts";
+import { moveEarlierTexts } from "./earlier-text.ts";
 import { sessionWithState } from "./text-save.ts";
+import type { UnsavedTexts } from "./text-owner.ts";
+import { createTextReads } from "./text-reads.ts";
+import { closeUnsavedTexts, openUnsavedTexts } from "./unsaved-texts.ts";
 import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
-import {
-  appendAuthorEdit,
-  journalHasOpenWork,
-  openCandidateTexts,
-  readJournalSnapshot,
-  rebuildPendingProjection,
-  validateJournalSnapshot,
-} from "./local-edit-journal.ts";
-import { stoppedFetch } from "./decision-request-limit.ts";
-import { blocksOnCurrent, candidateConflicts, hasStoppedSave, keepCandidateText, namedBlockIds, notApplied, stepsOnCurrent,
-  type EarlierBaseText } from "./earlier-base-catch-up.ts";
-import { catchUpLimit } from "./author-edit-limit.ts";
-import { flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
-import { closeRemovedChapterWork } from "./removed-chapter-work.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-import { chapterOfSession, clientRevisions, endRepeats, partitionHasOpenDecision, partitionRevisions, retainEarlierPartitions,
-  retainSession, writeKeptTexts } from "./journal-partitions.ts";
-import { closedByRemoval, retainedRecoverySequences, unsavedText,
-  type EarlierJournalText, type OpenProposalText } from "./local-recovery-record.ts";
-import { groupNeverSent } from "./protected-transport-capsule.ts";
-import { freezeUnsentVersion5Groups, retainPartitionTexts, retainVersion5PartitionText, upgradeVersion5Journal, version5Session }
-  from "./journal-version-5-upgrade.ts";
+import { endRepeats, openDecisionsOf, partitionRevisions, type OpenDecision } from "./journal-partitions.ts";
 import { announceProjectDeleted, isProjectDeleted } from "./project-deleted.ts";
 import { editsProject } from "./project-edit-lock.ts";
 
-export {
-  freezeOneIntentSubmission,
-  submitOnePendingAuthorEdit,
-} from "./author-edit-submission.ts";
-export { appendAuthorEdit, rebuildPendingProjection } from "./local-edit-journal.ts";
-
+// No code reads or writes the last three. They stay, because a change of them needs a new version of the store.
 const JOURNAL_OBJECT_STORES = Object.freeze([
   "metadata",
   "partitions",
@@ -69,11 +38,9 @@ const JOURNAL_OBJECT_STORES = Object.freeze([
   "outcome_query_observations",
 ]);
 const WORKING_STORES = ["intents", "payload_chains", "submission_groups"] as const;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
-// The longest wait of a load for the outcome Queries of its groups (#1972). A Query with no answer in this time stops,
-// and its group stays unknown, so the open goes on with no command of the Session.
-const LOAD_OUTCOME_WAIT_MS = 3_000;
+// The longest wait of a load for the saves of before it (#1972). The open then goes on, and so do the saves.
+const LOAD_SAVE_WAIT_MS = 3_000;
 const boundedU64 = (value: unknown): value is string => typeof value === "string" && U64.test(value)
   && BigInt(value) <= 18446744073709551615n;
 
@@ -84,14 +51,12 @@ export const journalDatabaseName = (scope: ProjectScope) =>
 /** The `localStorage` key of the name of the Editor Session of one Project in this browser (ADR 0166). */
 export const activeSessionKey = (scope: ProjectScope) => `active_session:${scope.owner_user_id}:${scope.project_id}`;
 
-// The Editor Session that an editor of this page has open. An open of another one is a load, which asks for lost results.
-let openHere: string | undefined;
-
-/** This page has no editor now: another tab edits the Project. */
-export const leaveEditorSession = (): void => { openHere = undefined; };
-
-/** The next open of the Project makes a new Editor Session. The text of the earlier one is in the recovery list. */
-const forgetSession = (scope: ProjectScope) => { globalThis.localStorage?.setItem(activeSessionKey(scope), ""); };
+const storedName = (scope: ProjectScope) => globalThis.localStorage?.getItem(activeSessionKey(scope)) ?? null;
+/** An editor part shows this Editor Session. The next load opens it again. */
+export function nameEditorSession({ partition: { project_scope: scope, editor_session_id: id } }: EditorWorkspace): void {
+  if (!editsProject(scope.project_id) || isProjectDeleted(scope.project_id)) return;
+  globalThis.localStorage?.setItem(activeSessionKey(scope), id);
+}
 
 /** Creates the working-set index of each store of a new Journal. */
 function createJournalWorkingIndexes(transaction: IDBTransaction) {
@@ -101,16 +66,14 @@ function createJournalWorkingIndexes(transaction: IDBTransaction) {
 export async function openJournalDatabase(
   indexedDBImpl: IDBFactory | undefined,
   scope: ProjectScope,
-  cryptoImpl: Crypto,
-  maxJsonStringUtf8Bytes: number,
 ): Promise<IDBDatabase> {
   if (!indexedDBImpl) throw new Error("IndexedDB is unavailable");
+  // An open makes the store when it is not there.
+  if (isProjectDeleted(scope.project_id)) throw new Error("The Project is deleted");
   const request = indexedDBImpl.open(journalDatabaseName(scope), JOURNAL_DATABASE_VERSION);
   request.onupgradeneeded = (event) => {
-    // A version 5 Journal has the writer fields of before ADR 0107. The upgrade removes them from each row, also from
-    // the partition row, and keeps the frozen requests.
+    // A version 5 store has the same object stores. Its rows stay as they are, and `moveEarlierTexts` reads its texts.
     if (event.oldVersion === 5) {
-      upgradeVersion5Journal(request.transaction!);
       request.transaction!.objectStore("metadata").put({ key: "schema", version: JOURNAL_DATABASE_VERSION });
       return;
     }
@@ -174,13 +137,6 @@ export async function openJournalDatabase(
   if (schema?.version !== JOURNAL_DATABASE_VERSION) {
     database.close();
     throw new Error("Local Edit Journal schema is incompatible");
-  }
-  try {
-    await freezeUnsentVersion5Groups(database, cryptoImpl);
-    await retainVersion5PartitionText(database, cryptoImpl, maxJsonStringUtf8Bytes);
-  } catch (error) {
-    database.close();
-    throw error;
   }
   // Only a Project delete removes a Journal (ADR 0120). The tab closes its connection, so that the delete does not wait
   // for the tab, and it shows that the Project is deleted.
@@ -313,7 +269,6 @@ async function validateSession(
   }
   return session;
 }
-
 type EditorWorkspaceOptions = {
   baseUrl: string;
   project: GetProjectResponse;
@@ -321,182 +276,90 @@ type EditorWorkspaceOptions = {
   fetchImpl?: typeof fetch;
   indexedDBImpl?: IDBFactory;
   cryptoImpl?: Crypto;
-  /** The text that the page of the reopen shows of its Chapter. */
-  shown?: ShownText | undefined;
-  /** The tree read of the same open. */
-  tree?: Promise<GetManuscriptTreeResponse> | undefined;
 };
 
 /**
  * The Editor Session of an open. The read of a stored Session needs only the Scope of the Project. `finish` creates a
- * Session when the tab has none, and validates the Session against the Chapter and `project`, by default the Project of
- * the start.
+ * Session when the browser has none that the Chapter can use, and validates it against the Chapter and `project`, by default
+ * the Project of the start.
  */
 export interface EditorWorkspaceOpening {
-  finish(chapter: GetChapterResponse, project?: GetProjectResponse, shown?: ShownText): Promise<OpenedEditorWorkspace>;
+  finish(chapter: GetChapterResponse, project?: GetProjectResponse): Promise<OpenedEditorWorkspace>;
   /** Closes the Journal when the open stops before `finish`. The promise ends after the Session read ended. */
   abandon(): Promise<void>;
 }
 
 export interface OpenedEditorWorkspace {
   editor: EditorState;
-  /** The Chapter of the editor: the Chapter read, or the later base of a new Editor Session. */
+  /** The Chapter of the editor: the Chapter read, or the later base of the Editor Session. */
   chapter: GetChapterResponse;
   /** The Chapter is at the base of a decision with no known result, and the Server has a later Revision (#2562). */
   atDecision?: true;
 }
 
-type EditorSessionStart =
-  | { kind: "started"; database: IDBDatabase; active: string | null | undefined; sessionValue: unknown }
-  | { kind: "failed"; database: IDBDatabase | undefined; error: unknown; active?: string | undefined };
+/**
+ * The owner of the unsaved text of the Project (#2689). At its first open, the text of a page of before goes into
+ * 本地恢复内容, and then the next editor gets a new Editor Session.
+ */
+export function openProjectTexts({ baseUrl, project: { project_scope: scope }, fetchImpl = globalThis.fetch,
+  indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto }: Omit<EditorWorkspaceOptions, "profile">): Promise<UnsavedTexts> {
+  let hasUnread = false;
+  return openUnsavedTexts({ baseUrl, scope, fetchImpl, cryptoImpl, reads: createTextReads(baseUrl, scope.project_id),
+    hasUnread: () => hasUnread, openDatabase: async () => {
+      const database = await openJournalDatabase(indexedDBImpl, scope);
+      try {
+        const { moved, unread } = await moveEarlierTexts(database, storedName(scope));
+        if (moved) globalThis.localStorage?.setItem(activeSessionKey(scope), "");
+        hasUnread ||= unread;
+      } catch (error) {
+        database.close();
+        throw error;
+      }
+      return database;
+    } });
+}
 
-/** Opens the Journal and reads the stored Editor Session at once, so that the read is in flight with the Chapter read. */
+/**
+ * Opens the texts and reads the stored Editor Session at once, so that the read is in flight with the Chapter read. At a load
+ * it comes after the saves of before the load, because it then has their base (#1972). It writes no text.
+ */
 export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWorkspaceOpening {
   const {
     baseUrl, project, profile, fetchImpl = globalThis.fetch,
     indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto,
   } = options;
   const scope = project.project_scope;
-  const currentChapterId = project.project.open.kind === "current_chapter" ? project.project.open.current_chapter_id
-    : undefined;
-  const max = profile.max_json_string_utf8_bytes;
-  // One read of the tree for each open. Only the Server tells that a Chapter is deleted (#2606).
-  let tree: Promise<GetManuscriptTreeResponse> | undefined;
-  const readTree = () => tree ??= getManuscriptTree({ baseUrl, projectId: scope.project_id, fetchImpl });
-  /**
-   * Closes the work of the stored Session in its Chapter `chapterId` when the Chapter is deleted (#2606). The Session
-   * cannot save there also when the Chapter came back, because the delete moved the base of the Session. A save or a
-   * decision with no known result stays open. Then its text goes to local recovery, and `leaves` tells the tab to leave
-   * the Session. `session` is the read of the Session to go on with: with no open work, no group keeps the Journal base,
-   * so it is `served`, the read of the Server, or the later read of a close that found a saved group.
-   */
-  const leavesDeletedChapter = async (database: IDBDatabase, value: unknown, { chapterId, moved, served }: {
-    chapterId: unknown; moved: boolean; served: unknown;
-  }) => {
-    const stored = await storedWorkspace(database, value, scope, profile, cryptoImpl);
-    const works = async () => await journalHasOpenWork(stored) || await hasStoredDecision(stored);
-    const read = stored.session;
-    const done = () => ({ leaves: false, session: stored.session === read ? served : stored.session });
-    if (!await works()) return done();
-    const currentTree = () => options.tree ?? readTree();
-    await closeRemovedChapterWork(stored, { own: { shown: options.shown, left: moved ? chapterId : undefined },
-      readTree: currentTree, closeKeys: closeKeysOf(stored, { baseUrl, fetchImpl, cryptoImpl }) });
-    if (!await works()) return done();
-    if (!moved && (await currentTree()).volumes.some((volume) =>
-      volume.chapters.some((chapter) => chapter.chapter_id === chapterId))) {
-      return { leaves: false, session: stored.session === read ? value : stored.session };
-    }
-    await retainPartitionTexts(database, [stored.partition.journal_partition_id], cryptoImpl, max);
-    return { leaves: true, session: undefined };
-  };
-  const started = (async (): Promise<EditorSessionStart> => {
-    let database: IDBDatabase | undefined;
-    let active: string | undefined;
-    try {
-      const name = globalThis.localStorage?.getItem(activeSessionKey(scope)) ?? undefined;
-      database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl, max);
-      active = name ?? await version5Session(database);
-      if (name === undefined) await retainEarlierPartitions(database, cryptoImpl, max, active);
-      active ||= undefined;
-      const loaded = active !== openHere;
-      const chapterId = active && await chapterOfSession(database, scope, active, clientRevisions(profile));
-      // A stored Session read changes nothing on the Server, so it runs with the Chapter read.
-      let sessionValue: unknown = active
-        ? await getEditorSession({ baseUrl, projectId: scope.project_id,
-          editorSessionId: active, fetchImpl })
-        : undefined;
-      let served = sessionValue;
-      const moved = chapterId !== (served as GetEditorSessionResponse | undefined)?.base_snapshot?.chapter_id;
-      // At a load, the open asks the outcome of each group that went out with no known result before the Chapter
-      // choice and before each command of the Session (#1972). A failed Query keeps the group unknown.
-      if (active && loaded) {
-        const stored = await storedWorkspace(database, sessionValue, scope, profile, cryptoImpl).catch(() => undefined);
-        const read = stored?.session;
-        await settleLostGroups(stored, { baseUrl, fetchImpl, cryptoImpl }).catch(() => undefined);
-        // A settlement of an applied group reads the Editor Session again. That read is later than the read above,
-        // which can come before the Server applied the group.
-        if (stored !== undefined && stored.session !== read) sessionValue = served = stored.session;
-        // A group that stays unknown keeps the Journal base. The group can have moved the Server base, and that later
-        // base drops the records of the group, so the page shows them as saved and does not settle them.
-        else if (stored !== undefined && await lostGroupResult(stored).catch(() => undefined) === "unknown") {
-          sessionValue = stored.session;
-        }
-      }
-      const elsewhere = chapterId !== undefined && (moved || chapterId !== currentChapterId);
-      if (active && elsewhere) {
-        const left = await leavesDeletedChapter(database, sessionValue, { chapterId, moved, served });
-        if (left.leaves) active = undefined;
-        sessionValue = left.session;
-      }
-      // The collection never takes a saved group with no installed base, so its partition gets no more input (ADR 0160).
-      // Only the Queries above make such a group.
-      const last = active && (loaded || elsewhere) ? await storedWorkspace(database, sessionValue, scope, profile, cryptoImpl, true)
-        .catch(() => undefined) : undefined;
-      if (last?.groups.some(({ settlement }) => settlement.kind === "applied_receipt_settled"
-        && settlement.installed_base_snapshot === undefined) === true) {
-        await retainPartitionTexts(database, [last!.partition.journal_partition_id], cryptoImpl, max);
-        active = undefined;
-        sessionValue = undefined;
-      }
-      return { kind: "started", database, active, sessionValue };
-    } catch (error) {
-      return { kind: "failed", database, error, active };
-    }
+  const started = (async () => {
+    const texts = await openProjectTexts(options);
+    if (texts.snapshot().session === undefined) await texts.sentEnds(LOAD_SAVE_WAIT_MS);
+    const name = storedName(scope);
+    const read = !name ? undefined : await getEditorSession({ baseUrl, projectId: scope.project_id, editorSessionId: name, fetchImpl })
+      // A failed request changes nothing of the stored Session, and the next load tries again.
+      .catch((error: unknown) => { if (!endRepeats(error)) throw error; });
+    return { texts, read: read ?? undefined,
+      database: await openJournalDatabase(indexedDBImpl, scope) };
   })();
+  // `finish` tells a failure.
+  started.catch(() => {});
   return {
-    finish: async (chapter, read = project, shown) => {
-      const opened = await finishEditorWorkspace(started, { baseUrl, project: read, chapter, profile, fetchImpl,
-        cryptoImpl, shown, readTree });
-      const { active } = await started;
-      // A failed request or write changes nothing of the stored Session, and the next load tries again.
-      if (!active || opened.editor.kind !== "editor-read-only-recovery" || !endRepeats(opened.editor.error)) return opened;
-      // The stored Session never opens. Its text goes to local recovery, and the tab opens a new Session.
+    finish: async (chapter, now = project) => {
+      let database: IDBDatabase | undefined;
       try {
-        const database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl, max);
-        try {
-          if (!await retainSession(database, active, cryptoImpl, max)) return opened;
-        } finally {
-          database.close();
-        }
-      } catch {
+        const start = await started;
+        database = start.database;
+        const opened = await finishEditorWorkspace(start, { baseUrl, project: now, chapter, profile, fetchImpl, cryptoImpl });
+        if (opened.editor.kind !== "editor-in-other-tab") return opened;
+        // Another tab took the edit during the open (ADR 0166). That tab has the texts and makes the Session.
+        await closeUnsavedTexts();
+        database.close();
         return opened;
+      } catch (error) {
+        database?.close();
+        return { editor: { kind: "editor-read-only-recovery", code: "local_journal_unavailable", error }, chapter };
       }
-      forgetSession(scope);
-      return startEditorWorkspace(options).finish(chapter, read, shown);
     },
-    abandon: () => started.then((start) => { start.database?.close(); }),
+    abandon: () => started.then(({ database }) => { database.close(); }, () => {}),
   };
-}
-
-/**
- * Puts the text of each Editor Session of a Project with no Chapter into local recovery: no open shows it in an editor.
- * `editor` and `shown` are of the page of a reopen. When a Chapter comes back, a new Session opens it.
- */
-export async function keepTextsWithNoChapter({ baseUrl, fetchImpl, project, profile, indexedDBImpl, cryptoImpl, tree,
-  editor, shown }: {
-  baseUrl: string; fetchImpl: typeof fetch; project: GetProjectResponse; profile: Release1ProtocolProfile;
-  indexedDBImpl: IDBFactory; cryptoImpl: Crypto;
-  tree: GetManuscriptTreeResponse; editor?: EditorState | undefined; shown?: ShownText | undefined;
-}): Promise<void> {
-  const scope = project.project_scope;
-  const max = profile.max_json_string_utf8_bytes;
-  const database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl, max);
-  const own = globalThis.localStorage?.getItem(activeSessionKey(scope));
-  try {
-    const live = editor?.kind === "editor-ready" ? editor : undefined;
-    const workspace = live ? { ...live, database }
-      : own ? await storedLostWork(database, own, scope, profile, { baseUrl, fetchImpl, cryptoImpl }).catch(() => undefined)
-        : undefined;
-    if (workspace !== undefined) {
-      await closeRemovedChapterWork(workspace, { readTree: async () => tree, own: { shown },
-        closeKeys: closeKeysOf(workspace, { baseUrl, fetchImpl, cryptoImpl }) }).catch(() => false);
-    }
-    if (own === null || own === undefined) await retainEarlierPartitions(database, cryptoImpl, max);
-    else if (own !== "" && !await retainSession(database, own, cryptoImpl, max)) return;
-    forgetSession(scope);
-  } finally {
-    database.close();
-  }
 }
 
 /** Opens the editor on `chapter`, the Current Chapter of the Server. */
@@ -508,10 +371,9 @@ export async function openEditorWorkspace(options: EditorWorkspaceOptions & {
 
 /**
  * The open of the Project after an applied Acceptance whose response has the Editor Session state of the editor of
- * `state`, with no read of the Editor Session (ADR 0106). The open writes the new base as the active base of the Journal of the
- * editor and keeps that Journal. It gives `undefined` when the response does not fit the editor: another Project, another
- * Current Chapter, another Editor Session, the Snapshot identity of the earlier base, a base that is not on the Revision of the
- * response, or a Journal whose active base is not the base of the editor. The page then opens the Project again, as after a response with no state.
+ * `state`, with no read of the Editor Session (ADR 0106). It gives `undefined` when the response does not fit the editor:
+ * another Project, another Current Chapter, another Editor Session, the Snapshot identity of the earlier base, or a base that
+ * is not on the Revision of the response. The page then opens the Project again, as after a response with no state.
  * The response has the Project title and no Project revision, so the open takes no Project field from it: the owner of
  * the Project fields of the page takes a rename of another tab from the read after its Activity event.
  */
@@ -521,403 +383,97 @@ export async function acceptedProjectState(state: ProjectReadyState, accepted: A
   const served = accepted.editor_session_state ?? undefined;
   const { effect } = accepted;
   const open = accepted.project.open;
-  if (editor.kind !== "editor-ready" || served === undefined || effect.kind !== "applied"
+  const current = editor.kind === "editor-ready" ? editor.texts.snapshot().session : undefined;
+  if (editor.kind !== "editor-ready" || current === undefined || served === undefined || effect.kind !== "applied"
     || accepted.project.project_id !== state.project.project.project_id
     || open.kind !== "current_chapter" || open.current_chapter_id !== state.chapter.chapter.chapter_id
-    || JSON.stringify(served.editor_session) !== JSON.stringify(editor.session.editor_session)
+    || JSON.stringify(served.editor_session) !== JSON.stringify(current.editor_session)
     // A new base has a new Snapshot identity.
-    || served.base_snapshot.snapshot_id === editor.session.base_snapshot.snapshot_id) {
+    || served.base_snapshot.snapshot_id === current.base_snapshot.snapshot_id) {
     return undefined;
   }
   const chapter: GetChapterResponse = { ...state.chapter, project_activity_position: effect.project_activity_position,
     chapter: { ...state.chapter.chapter, current_revision: effect.authoritative_revision } };
   try {
     // The open has the checks of a read of the Editor Session: among them, the base is the Revision of the response.
-    const session = await validateSession(sessionWithState(editor.session, served), state.project.project_scope,
+    const session = await validateSession(sessionWithState(current, served), state.project.project_scope,
       chapter, profile, editor.cryptoImpl);
-    const workspace: EditorWorkspace = { database: editor.database, partition: editor.partition, session,
-      cryptoImpl: editor.cryptoImpl, maxJsonStringUtf8Bytes: editor.maxJsonStringUtf8Bytes,
-      ...(editor.listedChapters === undefined ? {} : { listedChapters: editor.listedChapters }) };
-    // The Acceptance starts only with saved input, and the editor takes no input while it runs. The write compares
-    // the active base of the Journal in its transaction, so a later base of the Journal stays.
-    const transaction = workspace.database.transaction("metadata", "readwrite");
-    const key = `active_base:${workspace.partition.journal_partition_id}`;
-    const stored = await requestResult(transaction.objectStore("metadata").get(key)) as
-      { value?: { snapshot_id?: unknown } } | undefined;
-    if (stored?.value?.snapshot_id !== editor.session.base_snapshot.snapshot_id) {
-      transaction.abort();
-      return undefined;
-    }
-    transaction.objectStore("metadata").put({ key, value: session.base_snapshot });
-    await transactionResult(transaction);
     const { reads: _earlierReads, ...rest } = state;
-    return { ...rest, chapter,
-      editor: { kind: "editor-ready", ...workspace, openedProjection: await rebuildPendingProjection(workspace) } };
+    return { ...rest, chapter, editor: { ...editor, session, openDecision: await stopsInput(editor) } };
   } catch {
     return undefined;
   }
 }
 
-/** Tells if the stored Editor Session has a base that is not the text of the Chapter read. */
-function baseIsNotChapter(value: unknown, chapter: GetChapterResponse): boolean {
-  const base = (value as { base_snapshot?: { chapter_id?: unknown; materialized_revision?: { revision_id?: unknown } } }
-    | undefined)?.base_snapshot;
-  return base?.chapter_id !== chapter.chapter.chapter_id
-    || base?.materialized_revision?.revision_id !== chapter.chapter.current_revision.revision_id;
-}
+/** The place of the base of `value` among the activities of the Project. */
+const positionOf = (value: GetEditorSessionResponse) => BigInt(value.base_snapshot.project_activity_position);
 
-/**
- * The Chapter read with the base of a new Editor Session of the same Chapter, when that base is later than the read.
- * A second browser can save between the Chapter read and the creation.
- */
-function chapterAtLaterBase(chapter: GetChapterResponse, value: unknown): GetChapterResponse {
-  const base = (value as Partial<GetEditorSessionResponse> | undefined)?.base_snapshot;
-  if (base?.chapter_id !== chapter.chapter.chapter_id || base.materialized_revision === undefined
-    || !boundedU64(base.project_activity_position) || !boundedU64(chapter.project_activity_position)
-    || BigInt(base.project_activity_position) <= BigInt(chapter.project_activity_position)) return chapter;
-  return { ...chapter, project_activity_position: base.project_activity_position,
-    chapter: { ...chapter.chapter, current_revision: base.materialized_revision } };
-}
+/** The Chapter read `chapter` at the base of the Editor Session `value` of the same Chapter. */
+const chapterAtBase = (chapter: GetChapterResponse, { base_snapshot: base }: GetEditorSessionResponse): GetChapterResponse =>
+  ({ ...chapter, project_activity_position: base.project_activity_position,
+    chapter: { ...chapter.chapter, current_revision: base.materialized_revision } });
 
-/** The Chapter at the Server base of the Editor Session `value`, when that base is an earlier Revision of `chapter`. */
-function chapterAtSessionBase(chapter: GetChapterResponse, value: unknown): GetChapterResponse {
-  const base = (value as Partial<GetEditorSessionResponse> | undefined)?.base_snapshot;
-  if (base?.chapter_id !== chapter.chapter.chapter_id || base.materialized_revision === undefined
-    || !boundedU64(base.project_activity_position) || !boundedU64(chapter.project_activity_position)
-    || BigInt(base.project_activity_position) >= BigInt(chapter.project_activity_position)) return chapter;
-  return { ...chapter, project_activity_position: base.project_activity_position,
-    chapter: { ...chapter.chapter, current_revision: base.materialized_revision } };
-}
+/** True when the store has a decision with no known result, also a Withdrawal: only its retry settles it (#2562). */
+export const hasStoredDecision = async (workspace: Pick<EditorWorkspace, "database" | "partition">, withdrawals = true): Promise<boolean> =>
+  (await openDecisionsOf(workspace.database, workspace.partition.journal_partition_id, withdrawals)).length > 0;
 
-/** The workspace of the stored Editor Session. A deletion moves its Server base (ADR 0107), so it has the Journal base. */
-async function storedWorkspace(database: IDBDatabase, value: unknown, scope: ProjectScope,
-  profile: Release1ProtocolProfile, cryptoImpl: Crypto): Promise<EditorWorkspace>;
-async function storedWorkspace(database: IDBDatabase, value: unknown, scope: ProjectScope,
-  profile: Release1ProtocolProfile, cryptoImpl: Crypto, withGroups: true):
-  Promise<EditorWorkspace & { groups: JournalSubmissionGroup[] }>;
-/**
- * `withGroups` also reads the submission groups of the partition, in the same transaction, for the check of an open
- * candidate (ADR 0135). That check then reads the whole Journal only for a partition with such a group.
- */
-async function storedWorkspace(database: IDBDatabase, value: unknown, scope: ProjectScope,
-  profile: Release1ProtocolProfile, cryptoImpl: Crypto, withGroups = false):
-  Promise<EditorWorkspace & { groups?: JournalSubmissionGroup[] }> {
-  const served = value as GetEditorSessionResponse;
-  const partition = partitionFrom(served, scope, profile);
-  const transaction = database.transaction(withGroups ? ["metadata", "submission_groups"] : "metadata", "readonly");
-  const [storedValue, groups] = await Promise.all([requestResult(transaction.objectStore("metadata")
-    .get(`active_base:${partition.journal_partition_id}`)), withGroups
-    ? requestResult(transaction.objectStore("submission_groups").index("working_partition")
-      .getAll(partition.journal_partition_id)) as Promise<JournalSubmissionGroup[]>
-    : undefined]);
-  const stored = (storedValue as { value?: GetEditorSessionResponse["base_snapshot"] } | undefined)?.value;
-  // The Journal then has the earlier base, which the check of its rows uses. Another earlier base is corrupt, and the
-  // check counts it as open work.
-  const moved = stored !== undefined && boundedU64(stored.project_activity_position)
-    && boundedU64(served.base_snapshot.project_activity_position)
-    && BigInt(stored.project_activity_position) < BigInt(served.base_snapshot.project_activity_position);
-  const session = moved ? { ...served, base_snapshot: stored } : served;
-  return { database, partition, session, cryptoImpl, maxJsonStringUtf8Bytes: profile.max_json_string_utf8_bytes,
-    ...groups === undefined ? {} : { groups } };
-}
+/** The editor of the open tells an Acceptance or a Rejection with no known result. A Withdrawal does not stop its input. */
+const stopsInput = (workspace: Pick<EditorWorkspace, "database" | "partition">) => hasStoredDecision(workspace, false);
 
-/** The open work of a stored Editor Session that an open leaves. */
-interface LeavingText extends EarlierBaseText {
-  readonly kept: readonly (OpenProposalText | EarlierJournalText)[];
-  /** The rows in place of `kept` when no text of the Chapter goes again: one row has the whole text of the Chapter. */
-  readonly whole: LeavingText["kept"];
-}
-
-/**
- * The open work of the stored Editor Session, for an open that leaves that Session: the text that a catch-up can put on the
- * current Chapter (ADR 0107), and in `kept` each text that the client does not send again. That is text of the Chapter that
- * the Server refused, input in a candidate (ADR 0158), and the runs that an open candidate stopped (ADR 0135). It is
- * `undefined` when the work waits: a save that went out with no known result or with a reconfirmation, and a decision. A
- * group that never went to the Server, or that has no Admission, did not apply, so its text can catch up (#1964). `shown` is
- * the text that a live tab shows, with the input that is only in memory. Each part of the text goes to one place: into the text that goes again, or into one row.
- */
-async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
-  shown: ShownText | undefined): Promise<LeavingText | undefined> {
-  const { partition, session: { base_snapshot: base } } = workspace;
-  if (base.chapter_id !== chapterId || await hasStoredDecision(workspace)) return undefined;
-  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-  const conflicts = candidateConflicts(snapshot, base.chapter_id);
-  // The work that the author retained for manual re-entry, or that the removal of its Chapter closed, is not open.
-  const retained = retainedRecoverySequences(snapshot);
-  const closed = (group: JournalSubmissionGroup) => group.ordered_coverage.every(({ local_intent_sequence: sequence }) =>
-    retained.has(sequence) || closedByRemoval(snapshot, group.frozen_request_body.chapter_id, sequence));
-  let refused = false;
-  for (const group of snapshot.groups) {
-    const { settlement, frozen_request_body: request } = group;
-    if (closed(group) || await groupNeverSent(workspace, group)) continue;
-    if (settlement.kind === "unsettled" || settlement.kind === "outcome_query_requires_reconfirmation") return undefined;
-    if (!notApplied(group)) continue;
-    const stale = settlement.kind === "zero_authority_receipt_settled" && settlement.effect.kind === "conflicted"
-      && settlement.effect.reason === "stale_authoritative_head";
-    if (request.proposal_target != null || stale || conflicts.includes(group)) continue;
-    // The pending text is of the Chapter of the Session.
-    if (request.chapter_id !== chapterId) return undefined;
-    if (settlement.kind === "zero_authority_receipt_settled") refused = true;
-  }
-  const candidates = openCandidateTexts(workspace, snapshot, shown?.candidates);
-  const blocks = base.materialized_revision.blocks;
-  const text = { base: blocks, shown: shown?.blocks ?? (await rebuildPendingProjection(workspace, snapshot)).blocks };
-  const whole = [...candidates, ...paragraphsEqual(text.shown, blocks) ? []
-    : [unsavedText(partition, flattenChapterBody(text.shown))]];
-  const leaving = { ...text, whole, kept: candidates };
-  if (!refused && conflicts.length === 0) return leaving;
-  const named = refused ? undefined : namedBlockIds(conflicts);
-  if (named === undefined) return withWholeRow(leaving);
-  const { text: rest, runs } = keepCandidateText(text, named);
-  return { ...leaving, ...rest, kept: [...candidates, ...runs.map((run): OpenProposalText => ({ format_version: 1,
-    disposition: "retained_from_open_proposal", project_scope: partition.project_scope,
-    journal_partition_id: partition.journal_partition_id,
-    journal_submission_group_id: conflicts[0]!.journal_submission_group_id, ...run }))] };
-}
-
-/** `text` with no text of the Chapter that goes again (ADR 0158). */
-const withWholeRow = (text: LeavingText): LeavingText => ({ ...text, shown: text.base, kept: text.whole });
-
-/** Sends the outcome Query of each Author Edit group of the stored Editor Session that went out with no known result. */
-async function settleLostGroups(workspace: EditorWorkspace | undefined, options: OutcomeOptions): Promise<void> {
-  if (workspace === undefined) return;
-  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-  await queryLostGroups(workspace, snapshot.groups, options);
-}
-
-type OutcomeOptions = { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto; close?: true };
-
-/** Queries each unsettled group of `groups`. All requests stop after `LOAD_OUTCOME_WAIT_MS`. A failure leaves its group as it is. */
-async function queryLostGroups(workspace: EditorWorkspace, groups: readonly JournalSubmissionGroup[],
-  options: OutcomeOptions): Promise<void> {
-  const wait = new AbortController();
-  const timer = setTimeout(() => wait.abort(new Error("The outcome Query of the load did not answer")), LOAD_OUTCOME_WAIT_MS);
-  const fetchImpl = stoppedFetch(options.fetchImpl, wait.signal);
-  for (const group of groups) {
-    if (group.settlement.kind !== "unsettled") continue;
-    await queryLostOutcome({ ...options, workspace, group, fetchImpl }).catch(() => undefined);
-  }
-  clearTimeout(timer);
-}
-
-/** Closes the keys of the groups that went out, before their text goes to a row of their deleted Chapter (ADR 0160). */
-const closeKeysOf = (workspace: EditorWorkspace, options: OutcomeOptions) => (groups: JournalSubmissionGroup[]) =>
-  queryLostGroups(workspace, groups, { ...options, close: true });
-
-/** The stored Editor Session `id` when its Journal has a group with no result. */
-async function storedLostWork(database: IDBDatabase, id: string, scope: ProjectScope, profile: Release1ProtocolProfile, {
-  baseUrl, fetchImpl, cryptoImpl }: OutcomeOptions): Promise<EditorWorkspace | undefined> {
-  const transaction = database.transaction(["partitions", "submission_groups"], "readonly");
-  // A Session has one partition for each set of client revisions that wrote with it.
-  const partitions = (await requestResult(transaction.objectStore("partitions").getAll()) as JournalPartition[])
-    .filter((row) => row.editor_session_id === id);
-  const groups = await Promise.all(partitions.map((row) => requestResult(transaction.objectStore("submission_groups")
-    .index("working_partition").getAll(row.journal_partition_id)) as Promise<JournalSubmissionGroup[]>));
-  if (!groups.flat().some((group) => group.settlement.kind === "unsettled")) return undefined;
-  const value = await getEditorSession({ baseUrl, projectId: scope.project_id, editorSessionId: id, fetchImpl });
-  return storedWorkspace(database, value, scope, profile, cryptoImpl);
-}
-
-/**
- * The result of the Author Edit groups of the stored Editor Session that keeps its Chapter: "unknown" for a group that
- * went out with no known result, "not_applied" for a group with a reconfirmation, else `undefined`.
- */
-async function lostGroupResult(workspace: EditorWorkspace): Promise<"unknown" | "not_applied" | undefined> {
-  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-  let result: "not_applied" | undefined;
-  for (const group of snapshot.groups) {
-    const kind = group.settlement.kind;
-    if (kind === "unsettled" && !await groupNeverSent(workspace, group)) return "unknown";
-    if (kind === "outcome_query_requires_reconfirmation") result = "not_applied";
-  }
-  return result;
-}
-
-/**
- * True when the Journal of the Editor Session has a decision with no known result, also a Withdrawal: only its retry
- * settles it (#2562).
- */
-export const hasStoredDecision = (workspace: EditorWorkspace): Promise<boolean> =>
-  partitionHasOpenDecision(workspace.database, workspace.partition.journal_partition_id);
-
-async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
-  baseUrl, project, chapter, profile, fetchImpl, cryptoImpl, shown, readTree,
-}: {
-  baseUrl: string;
-  project: GetProjectResponse;
-  chapter: GetChapterResponse;
-  profile: Release1ProtocolProfile;
-  fetchImpl: typeof fetch;
-  cryptoImpl: Crypto;
-  shown?: ShownText | undefined;
-  readTree: () => Promise<GetManuscriptTreeResponse>;
-}): Promise<OpenedEditorWorkspace> {
+async function finishEditorWorkspace({ texts, database, read }: { texts: UnsavedTexts; database: IDBDatabase;
+  read: GetEditorSessionResponse | undefined }, { project, chapter, ...options }: SessionCreationOptions & { chapter: GetChapterResponse })
+  : Promise<OpenedEditorWorkspace> {
+  const { profile, cryptoImpl } = options;
   const scope = project.project_scope;
-  let start = await started;
-  // The text of the stored Session that the new Editor Session puts on the current Chapter (ADR 0107).
-  let text: LeavingText | undefined;
-  // The text that the copy to the new Editor Session does not send (ADR 0135, ADR 0158).
-  let kept: LeavingText["kept"] = [];
-  // The partition of the stored Session whose text goes to local recovery with no text of the page.
-  let unread: string[] = [];
-  // `text` or `kept` has the text of `shown`.
-  let usesShown = false;
-  let atDecision = false;
-  const mintId = () => uuidV7(cryptoImpl);
-  // A decision with a lost answer or a second browser can give the Chapter a later Revision than the base of the stored
-  // Session (ADR 0107, ADR 0166). When its Journal partition has no open work, the load opens a new Editor Session. When
-  // its open work is Author Edit text that has an Author Edit form on the Chapter, the new Editor Session gets that text.
-  // When the Server base moved to another Snapshot of the same Chapter and the records still bind the earlier base
-  // (#1953), the check uses the base of the Journal if the text of those records can catch up. Else a command of this
-  // Session moved its base, as a Chapter switch or an Author Edit with a lost response does, and the check uses the
-  // Server base (ADR 0105).
-  const stored = start.kind === "started" && start.active
-    ? await storedWorkspace(start.database, start.sessionValue, scope, profile, cryptoImpl, true)
-      .catch(() => undefined)
-    : undefined;
-  const server = start.kind === "started" ? (start.sessionValue as GetEditorSessionResponse | null)?.base_snapshot
-    : undefined;
-  const journal = stored?.session.base_snapshot;
-  const journalBound = stored !== undefined && journal!.snapshot_id !== server?.snapshot_id
-    && journal!.chapter_id === server?.chapter_id && await journalHasOpenWork(stored).catch(() => false)
-    && await earlierBaseText(stored, journal!.chapter_id, shown).catch(() => undefined) !== undefined;
-  // A save that the Server did not take starts it also at the same Revision (ADR 0135, ADR 0158).
-  if (start.kind === "started" && start.active
-    && (baseIsNotChapter(journalBound ? stored!.session : start.sessionValue, chapter)
-      || stored?.groups.some(notApplied) === true && await readJournalSnapshot(stored).then((snapshot) =>
-        hasStoppedSave(snapshot, journal!.chapter_id), () => false))) {
-    if (journalBound) start = { ...start, sessionValue: stored!.session };
-    try {
-      if (stored === undefined) throw new Error("The Journal of the stored Editor Session is not readable");
-      // A kept row alone does not keep the Session: the list shows it with each Session.
-      if (!await journalHasOpenWork(stored) && !await hasStoredDecision(stored)) {
-        start = { ...start, active: null };
-      } else {
-        text = await earlierBaseText(stored, chapter.chapter.chapter_id, shown);
-        if (text !== undefined) {
-          start = { ...start, active: null };
-          usesShown = true;
-          kept = text.kept;
-        } else if (stored.session.base_snapshot.chapter_id === chapter.chapter.chapter_id
-          && ((atDecision = await hasStoredDecision(stored)) || await lostGroupResult(stored) !== undefined)) {
-          // A second browser wrote a later Revision of the Chapter of a group with no known result or with a reconfirmation. The tab
-          // opens the Chapter at the base of its Session and shows the text of the group there, as a tab that stayed
-          // open does (ADR 0107). The group stays in its recovery, and no command moves the base (#1972). A decision
-          // with no known result opens the Chapter there too, and its retry shows (#2562).
-          chapter = chapterAtSessionBase(chapter, start.sessionValue);
-        } else if (stored.session.base_snapshot.chapter_id !== chapter.chapter.chapter_id) {
-          // A second browser set another Chapter current. The page opens that Chapter in a new Editor Session, and the
-          // text that this Session did not save goes to local recovery (ADR 0166).
-          const own = await earlierBaseText(stored, stored.session.base_snapshot.chapter_id, shown);
-          if (own === undefined) unread = [stored.partition.journal_partition_id];
-          start = { ...start, active: null };
-          usesShown = own !== undefined;
-          kept = own?.whole ?? [];
-        }
-      }
-    } catch {
-      // An unreadable Journal keeps the stored Session, so its recovery runs.
-      text = undefined;
-    }
-  }
-  // Another tab can take the edit during the open (ADR 0166). That tab owns the name and makes the Session.
-  const taken = (database: IDBDatabase): OpenedEditorWorkspace => {
-    database.close();
-    return { editor: { kind: "editor-in-other-tab" }, chapter };
+  const valid = (session: unknown, at: GetChapterResponse) => validateSession(session, scope, at, profile, cryptoImpl);
+  // An answer before its check can have no part.
+  const hasPlace = (value: GetEditorSessionResponse) => boundedU64(value.base_snapshot?.project_activity_position);
+  const laterBase = (value: GetEditorSessionResponse) => value.base_snapshot?.chapter_id === chapter.chapter.chapter_id
+    && hasPlace(value) && positionOf(value) > BigInt(chapter.project_activity_position);
+  /** The stored Session at the Chapter that it can show, or `undefined` when the Chapter needs a new one (ADR 0107, ADR 0166). */
+  const reuse = async () => {
+    // A save of this page can end between the two reads of the open.
+    const live = texts.snapshot().session;
+    const own = read !== undefined && live?.editor_session.editor_session_id === read.editor_session?.editor_session_id
+      && hasPlace(read) && positionOf(live!) > positionOf(read) ? live : read;
+    if (own?.base_snapshot?.chapter_id !== chapter.chapter.chapter_id) return undefined;
+    const decisions = async (withdrawals: boolean) => own.editor_session === undefined ? []
+      : openDecisionsOf(database, partitionFrom(own, scope, profile).journal_partition_id, withdrawals);
+    const isHere = ({ chapter_id: id = own.base_snapshot.chapter_id }: OpenDecision) => id === own.base_snapshot.chapter_id;
+    // A decision of another Chapter has no card here for its retry: another tab deleted its Chapter, and the Server moved
+    // the Session (#2606), or the author left the Chapter. In a new Session, the card in its Chapter takes a new decision.
+    if (!(await decisions(true)).every(isHere)) return undefined;
+    const same = own.base_snapshot.materialized_revision?.revision_id === chapter.chapter.current_revision.revision_id;
+    // An open decision keeps its base until its retry: the Chapter shows there (#2562). A Withdrawal does not when text
+    // waits: at the earlier base each save has a conflict and opens the page again.
+    const atDecision = !same && !laterBase(own)
+      && (await decisions(texts.snapshot().texts.length === 0)).some(isHere);
+    if (!same && !laterBase(own) && !atDecision) return undefined;
+    const at = same && !laterBase(own) ? chapter : chapterAtBase(chapter, own);
+    return { session: await valid(own, at), chapter: at, ...atDecision ? { atDecision } : {} };
   };
-  if (start.kind === "started" && !start.active) {
-    if (!editsProject(scope.project_id)) return taken(start.database);
-    try {
-      start = { ...start, sessionValue: await createSession({ baseUrl, project, profile, fetchImpl, cryptoImpl }) };
-      // A save of a second browser between the Chapter read and the creation gives the new Editor Session a later base.
-      chapter = chapterAtLaterBase(chapter, start.sessionValue);
-    } catch (error) {
-      start = { kind: "failed", database: start.database, error };
-    }
+  // A Session that fails its check fails it at each load.
+  let opened = await reuse().catch((error: unknown) => { if (!endRepeats(error)) throw error; });
+  const taken = (): OpenedEditorWorkspace => ({ editor: { kind: "editor-in-other-tab" }, chapter });
+  if (opened === undefined) {
+    if (!editsProject(scope.project_id)) return taken();
+    const created = await createSession({ ...options, project });
+    // A save of a second browser between the Chapter read and the creation gives the new Editor Session a later base.
+    const at = laterBase(created) ? chapterAtBase(chapter, created) : chapter;
+    opened = { session: await valid(created, at), chapter: at };
   }
-  if (start.kind === "failed") {
-    start.database?.close();
-    // The Journal did not open, for example a Journal of an earlier version (ADR 0099), or the Session request failed.
-    return { editor: { kind: "editor-read-only-recovery", code: "local_journal_unavailable", error: start.error },
-      chapter };
+  const { session, ...place } = opened;
+  const partition = partitionFrom(session, scope, profile);
+  // The decisions compare the row of the partition.
+  const transaction = database.transaction("partitions", "readwrite");
+  const partitions = transaction.objectStore("partitions");
+  const existing = await requestResult(partitions.get(partition.journal_partition_id));
+  if (existing === undefined) partitions.add(partition);
+  await transactionResult(transaction);
+  if (existing !== undefined && JSON.stringify(existing) !== JSON.stringify(partition)) {
+    throw new Error("Local Edit Journal partition is corrupt");
   }
-  const { database, sessionValue } = start;
-  try {
-    const sessionKey = activeSessionKey(scope);
-    const session = await validateSession(sessionValue, scope, chapter, profile, cryptoImpl);
-    const partition = partitionFrom(session, scope, profile);
-    const workspace: EditorWorkspace = { database, partition, session, cryptoImpl,
-      maxJsonStringUtf8Bytes: profile.max_json_string_utf8_bytes };
-    const sessionId = session.editor_session.editor_session_id;
-    // The new Session replaces the stored Session and gets its text.
-    const replaced = stored !== undefined && stored.partition.editor_session_id !== sessionId;
-    const transaction = database.transaction(["metadata", "partitions"], "readwrite");
-    const partitions = transaction.objectStore("partitions");
-    const metadata = transaction.objectStore("metadata");
-    const activeBaseKey = `active_base:${partition.journal_partition_id}`;
-    const [existingPartition, activeBase] = await Promise.all([
-      requestResult(partitions.get(partition.journal_partition_id)),
-      requestResult(metadata.get(activeBaseKey)),
-    ]);
-    if (existingPartition && JSON.stringify(existingPartition) !== JSON.stringify(partition)) {
-      transaction.abort();
-      throw new Error("Local Edit Journal partition is corrupt");
-    }
-    const storedBase = (activeBase as { value?: GetEditorSessionResponse["base_snapshot"] } | undefined)
-      ?.value;
-    const storedMatchesSession = activeBase !== undefined
-      && JSON.stringify(storedBase) === JSON.stringify(session.base_snapshot);
-    // The Session may install a later authorized base in this Journal partition. An admitted current-Chapter
-    // transition changes the snapshot identity and advances project_activity_position.
-    const successorAuthorizedBase = storedBase !== undefined
-      && UUID.test(storedBase.snapshot_id)
-      && UUID.test(storedBase.chapter_id)
-      && boundedU64(storedBase.project_activity_position)
-      && storedBase.snapshot_id !== session.base_snapshot.snapshot_id
-      && BigInt(storedBase.project_activity_position)
-        < BigInt(session.base_snapshot.project_activity_position);
-    if (activeBase && !storedMatchesSession && !successorAuthorizedBase) {
-      transaction.abort();
-      throw new Error("Local Edit Journal active base is corrupt");
-    }
-    if (!existingPartition) partitions.add(partition);
-    if (!activeBase) {
-      metadata.add({ key: activeBaseKey, value: session.base_snapshot });
-    } else if (!storedMatchesSession) {
-      metadata.put({ key: activeBaseKey, value: session.base_snapshot });
-    }
-    await transactionResult(transaction);
-    // The tab changes to the new Session only after its Journal has the text, so a stop keeps the stored Session.
-    const current = session.base_snapshot.materialized_revision.blocks;
-    // The one measure of the catch-up (ADR 0136): its steps go as one Author Edit, and the Chapter after each step passes
-    // the limit of the store. A Session of a Chapter names no head of an open Proposal.
-    const steps = text === undefined ? [] : stepsOnCurrent(current, blocksOnCurrent(text, current, mintId));
-    const fits = steps !== undefined && catchUpLimit(0, current, steps) === undefined;
-    const catchUp = fits ? steps : [];
-    if (!fits) kept = text!.whole;
-    const undoGroupId = uuidV7(cryptoImpl);
-    const createdAt = new Date().toISOString();
-    for (const edit of catchUp) {
-      await appendAuthorEdit(workspace, { ...edit, inputOrigin: "selection_replacement", undoGroupId, createdAt },
-        cryptoImpl);
-    }
-    if (replaced) {
-      await writeKeptTexts(database, kept);
-      await retainPartitionTexts(database, unread, cryptoImpl, profile.max_json_string_utf8_bytes);
-      if (usesShown) shown?.onPlaced?.();
-    }
-    // The name comes after the text, so a stop before it opens the earlier Session again, which still has the text.
-    if (!editsProject(scope.project_id)) return taken(database);
-    if (!isProjectDeleted(scope.project_id)) globalThis.localStorage?.setItem(sessionKey, sessionId);
-    openHere = sessionId;
-    const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
-    // Without the tree, the work of a removed Chapter stays open until the next open.
-    const closed = await closeRemovedChapterWork(workspace, { read: snapshot, readTree }).catch(() => false);
-    const pending = await rebuildPendingProjection(workspace, closed ? undefined : snapshot);
-    return { editor: { kind: "editor-ready", ...workspace, openedProjection: pending }, chapter,
-      ...(atDecision ? { atDecision } : {}) };
-  } catch (error) {
-    database.close();
-    return { editor: { kind: "editor-read-only-recovery", code: "local_journal_unavailable", error }, chapter };
-  }
+  const openDecision = await stopsInput({ database, partition });
+  if (!editsProject(scope.project_id)) return taken();
+  return { ...place, editor: { kind: "editor-ready", database, partition, session, cryptoImpl, texts, openDecision } };
 }

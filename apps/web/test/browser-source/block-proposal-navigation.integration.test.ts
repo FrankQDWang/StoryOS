@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
-import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import { pageWriting } from "./page-writing.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { jsonResponse } from "./scenario.ts";
 
@@ -28,11 +28,11 @@ it("keeps the editor editable when a Proposal navigation only reorders the known
     return jsonResponse({ ...proposalFixture, project_scope: scope,
       proposal: { ...proposalFixture.proposal, proposal_id: proposalId } });
   };
-  const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
+  const writing = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { throw error; } });
   const props = { scope, chapterId: workspace.session.base_snapshot.chapter_id,
-    authoritativeRevisionId: workspace.openedProjection.authoritative_revision_id, refreshKey: 0, safeToProject: true,
-    onAccepted: async () => {}, blocks: workspace.openedProjection.blocks, editable: true, persistWorkspace: workspace, writing,
+    authoritativeRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id, refreshKey: 0, safeToProject: true,
+    onAccepted: async () => {}, blocks: workspace.session.base_snapshot.materialized_revision.blocks, editable: true, persistWorkspace: workspace, writing,
     baseUrl: location.origin, fetchImpl, cryptoImpl: crypto,
     onFailure: (error: unknown) => { throw error; } };
   const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
@@ -109,10 +109,10 @@ it("reads a Proposal no more when its read failed, its locator lost its Run, and
       return answer(jsonResponse({ ...proposalFixture, project_scope: scope,
         proposal: { ...proposalFixture.proposal, proposal_id: proposalId } }));
     };
-    const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
+    const writing = pageWriting({ workspace, baseUrl: location.origin, fetchImpl,
       onFailure: (error) => { throw error; } });
-    const props = { scope, chapterId, authoritativeRevisionId: workspace.openedProjection.authoritative_revision_id,
-      refreshKey: 0, safeToProject: true, onAccepted: async () => {}, blocks: workspace.openedProjection.blocks,
+    const props = { scope, chapterId, authoritativeRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id,
+      refreshKey: 0, safeToProject: true, onAccepted: async () => {}, blocks: workspace.session.base_snapshot.materialized_revision.blocks,
       editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto,
       onFailure: (error: unknown) => { throw error; } };
     const show = (locators: ProposalLocator[]) => act(async () => {

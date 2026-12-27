@@ -3,7 +3,7 @@ import type { Node } from "@tiptap/pm/model";
 import type { AuthorEditPrimitive, FirstLine, ManuscriptBlock }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
-import type { InputOrigin, ReplaceSelectionEdit } from "./editor-types.ts";
+import type { InputOrigin } from "./editor-types.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -199,7 +199,7 @@ export function paragraphsEqual(
 export function contiguousUtf16Replace(
   before: string,
   after: string,
-): ReplaceSelectionEdit | undefined {
+): { readonly from: number; readonly to: number; readonly text: string; readonly resultingBody: string } | undefined {
   let from = 0;
   const shared = Math.min(before.length, after.length);
   while (from < shared && before.charCodeAt(from) === after.charCodeAt(from)) from += 1;

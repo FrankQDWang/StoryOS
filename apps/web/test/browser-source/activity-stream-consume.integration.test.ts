@@ -5,13 +5,11 @@ import type {
   GetSnapshotResponse,
   SnapshotDescriptor,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { appendAuthorEdit, openEditorWorkspace } from "../../src/editor-session.ts";
-import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
+import { openEditorWorkspace } from "../../src/editor-session.ts";
 import { consumeOwnedProjectActivity } from "../../src/project-activity-sync.ts";
 import { readProjectActivityIngest } from "../../src/project-activity-ingest.ts";
 import {
   EDITOR_SNAPSHOT,
-  BLOCK,
   OWNER,
   PROJECT,
   REVISION,
@@ -90,15 +88,6 @@ async function openReadyWorkspace(fetchImpl: typeof fetch) {
     fetchImpl,
   });
   requireEditorReady(workspace);
-  await appendAuthorEdit(workspace, {
-    from: 4,
-    to: 4,
-    text: "!?",
-    resultingBody: "Base!?",
-    inputOrigin: "paste",
-    undoGroupId: "018f0000-0000-7001-8000-000000000040",
-    createdAt: "2026-08-15T08:00:00.000Z",
-  });
   return { scenario, workspace };
 }
 
@@ -193,7 +182,6 @@ it("resumes a retained cursor and resynchronizes from an authorized Snapshot aft
       events: [],
       tab: firstTab,
     });
-    const retainedJournal = await readJournalSnapshot(workspace);
     expired = true;
     foreignTree = true;
     const beforeForeign = await readProjectActivityIngest(workspace);
@@ -218,7 +206,6 @@ it("resumes a retained cursor and resynchronizes from an authorized Snapshot aft
     });
     expect(await readProjectActivityIngest(workspace)).toEqual(resynced.kind === "resynchronized"
       ? resynced.ingest : undefined);
-    expect(await readJournalSnapshot(workspace)).toEqual(retainedJournal);
     expect(activity).toEqual([
       { snapshotId: EDITOR_SNAPSHOT, lastEventId: null },
       { snapshotId: EDITOR_SNAPSHOT, lastEventId: "cursor-gen1-a" },
@@ -391,21 +378,6 @@ it("ingests assistance, Run, and Memory Activity without disabling manual writin
     })).rejects.toThrow("Project Activity Event is invalid");
     expect(cursors).toEqual([null, "cursor-1", "cursor-2", "cursor-3", "cursor-3"]);
     expect(await readProjectActivityIngest(workspace)).toEqual(stored);
-    const before = await readJournalSnapshot(workspace);
-    const projected = await appendAuthorEdit(workspace, {
-      from: 4, to: 4, text: "!", resultingBody: "Base!",
-      inputOrigin: "paste", undoGroupId: "018f0000-0000-7001-8000-000000000040",
-      createdAt: "2026-08-20T04:00:02.000Z",
-    });
-    expect(projected.body).toBe("Base!");
-    const after = await readJournalSnapshot(workspace);
-    expect(after.records).toHaveLength(before.records.length + 1);
-    expect(after.records.at(-1)?.author_edit_unit).toEqual({
-      normalized_primitives: [{
-        kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 4, to: 4, text: "!",
-      }],
-      selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 4, to: 4 },
-    });
     workspace.database.close();
   } finally {
     closeTrackedDatabases(openDatabases);
