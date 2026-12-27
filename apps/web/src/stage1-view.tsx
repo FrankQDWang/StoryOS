@@ -590,6 +590,17 @@ function ProjectEditorView({
     navigationCommandRef.current = value;
     setNavigationCommandState(value);
   };
+  // From the choice of another Chapter to the end of its open, this editor takes no letter: the pause of the texts would
+  // hold it, and it would go into 本地恢复内容. A failure gives the input back. The latest choice owns the state.
+  const leavesRef = useRef<symbol>(undefined);
+  const [leaving, setLeaving] = useState(false);
+  const leaveChapter = (): (() => void) => {
+    // An open composition refuses the choice, and it goes on.
+    if (writing === undefined || writing.hasIncompleteInput()) return () => {};
+    const own = leavesRef.current = Symbol();
+    setLeaving(true);
+    return () => { if (leavesRef.current === own) setLeaving(false); };
+  };
   // The end of the command of a Proposal navigation in flight. A command of a contents selection waits for that end.
   const navigationEndRef = useRef<Promise<void> | undefined>(undefined);
   const navigationEndedRef = useRef<() => void>(() => {});
@@ -1061,6 +1072,8 @@ function ProjectEditorView({
       && (writing.snapshot().undone !== undefined || !writing.undoInProgress());
     newestRef.current = arrives ? chapterId : undefined;
     if (arrives) setArrival(chapterId);
+    // The Arriving Chapter covers this editor.
+    const stays = arrives ? undefined : leaveChapter();
     if (leaves === undefined) endUndoSentence();
     // The Chapter that the switch goes to: the newest selection.
     const goal = () => newestRef.current ?? placeChapterRef.current ?? chapterId;
@@ -1302,6 +1315,7 @@ function ProjectEditorView({
             : chapterSwitchRecoveryMessage("unavailable"),
         );
       } finally {
+        stays?.();
         void endStructure(handedOff);
         // A switch that reached the editor starts this part again. Each other end shows the earlier Chapter again.
         if (generation === switchGenerationRef.current) {
@@ -1514,7 +1528,7 @@ function ProjectEditorView({
         return;
       }
       refuseHandOver();
-      navigateProposal({ state, destination,
+      navigateProposal({ state, destination, onEnded: destination.chapterId === currentChapterId ? undefined : leaveChapter(),
         navigation: proposalNavigation, writing, baseUrl, fetchImpl, cryptoImpl,
         goesOn: () => undoOpensRef.current === undefined,
         onCommandSent: () => {
@@ -1739,7 +1753,7 @@ function ProjectEditorView({
               || saveState === "saved",
             tree: shownTree,
           }}
-          editable={!readOnly && !navigationCommand && !resultUnknown && !catchingUp}
+          editable={!readOnly && !navigationCommand && !resultUnknown && !catchingUp && !leaving}
           // The display of each shown Chapter records the fact "no open suggestion", also of a read-only view (#1934).
           startSuggestionRead={() => copies.suggestionRead(selectedChapter.chapter.chapter_id)}
           persistWorkspace={

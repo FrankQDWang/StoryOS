@@ -33,6 +33,8 @@ const SENTENCE = "请先接受或拒绝。";
 const INPUT = "请先完成当前输入。";
 const P = `/api/v1/projects/${PROJECT}`;
 const AUTHOR_EDIT = `POST ${P}/manuscript/author-edits`;
+/** The requests that get no answer. */
+const HELD = new Set([AUTHOR_EDIT]);
 
 /** The Proposal of the workspace on the Block `blockId`: a change, or a removal of the Block (ADR 0116). */
 function proposalOf(workspace: EditorReadyState, kind: "change" | "removal", blockId: string): Proposal {
@@ -59,10 +61,12 @@ async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Pr
     .manuscript_block_id), kind: proposalKind };
   const routes: string[] = [];
   const edits: ApplyAuthorEditRequest[] = [];
+  const unknown: string[] = [];
   const transport = proposalTransport(test.workspace, proposal, { proposals: [proposal], completeness: "complete" },
     async (input, init) => {
       const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
       routes.push(route);
+      if (!HELD.has(route)) unknown.push(route);
       if (route === AUTHOR_EDIT && typeof init?.body === "string") edits.push(JSON.parse(init.body));
       return new Promise<Response>(() => {});
     });
@@ -81,6 +85,7 @@ async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Pr
         .toEqual(["true", "eligible"]);
       await check({ host: tab.host, editor, routes, edits, writing: () => writing!, failures: tab.failures,
         workspace: test.workspace, limits });
+      expect(unknown).toEqual([]);
     } finally {
       await tab.unmount(); await test.close();
     }

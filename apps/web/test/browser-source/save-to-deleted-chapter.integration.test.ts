@@ -366,10 +366,10 @@ async function deletes(server: Server) {
 }
 
 /** Ends the command. During the reads of the open after it, the earlier editor takes no input that the list would not have. */
-async function ends(workspace: Workspace, route = DELETE_C) {
+async function ends(workspace: Workspace) {
   const { server } = workspace;
   server.hold(`GET ${P}`);
-  server.release(route);
+  server.release(DELETE_C);
   await expect.poll(() => server.isHeld(`GET ${P}`)).toBe(true);
   expect(workspace.shown().editable).toBe(false);
   server.release(`GET ${P}`);
@@ -423,39 +423,41 @@ async function opensNew(server: Server) {
   await makesNew();
   await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
 }
-// The switch moves the Session, so it cannot save the letter in the earlier Chapter.
-it("keeps a letter that comes during the open of a new Chapter", async () => {
+// The switch moves the Session, so no letter of the earlier Chapter could be saved.
+it("takes no letter during the open of a new Chapter", async () => {
   const workspace = await openTab(CHAPTER);
+  await workspace.typeAtEnd("!");
   workspace.server.hold(SWITCH);
   await opensNew(workspace.server);
-  await workspace.typeAtEnd("!");
-  await ends(workspace, SWITCH);
-  await goesOn(workspace, "New", "", ["Base!"]);
+  expect([workspace.server.texts[CHAPTER]!.body, workspace.shown().editable]).toEqual(["Base!", false]);
+  workspace.server.release(SWITCH);
+  await goesOn(workspace, "New", "", []);
 });
 
-// The answer "deleted" comes during a command of the tree, and applies at its end. The open of a new Chapter keeps the
-// earlier editor until its end.
-it.each([["a delete of another Chapter", "conflicts"], ["a delete of another Chapter", "has no answer"],
-  ["the open of a new Chapter", "applies"], ["the open of a new Chapter", "conflicts"], ["the open of a new Chapter", "has no answer"]])(
-  "keeps the text in the list when %s %s", async (command, result) => {
-    const workspace = await openTab(CHAPTER);
-    const { server } = workspace;
-    const opens = command === "the open of a new Chapter";
-    const route = opens ? SWITCH : DELETE_C;
-    if (opens) {
-      server[result === "applies" ? "holdAnswer" : "hold"](SWITCH);
-      await opensNew(server);
-    }
-    // The Server refuses a command on an earlier tree with a conflict.
-    server.deleteAsAction(CHAPTER);
-    if (!opens) await deletes(server);
-    await workspace.typeAtEnd("!");
-    await expect.poll(asksToStay).toBe(false);
-    // The open of a Chapter can move the base, so the save waits for its end.
-    if (!opens) await expect.poll(() => server.editRequests.length).toBe(1);
-    for (let task = 0; task < 20; task += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });
-    expect(server.editRequests.length).toBe(opens ? 0 : 1);
-    if (result === "has no answer") server.refuse.add(route);
-    await ends(workspace, route);
-    await (opens && result === "applies" ? goesOn(workspace, "New", "", ["Base!"]) : goesOn(workspace, "Chapter B", "Beta", ["Base!"]));
-  });
+it("takes a letter again after a conflict of the open of a new Chapter, and puts it into the list when its Chapter was deleted", async () => {
+  const workspace = await openTab(CHAPTER);
+  const { server } = workspace;
+  server.hold(SWITCH);
+  await opensNew(server);
+  // The Server refuses a command on an earlier tree with a conflict.
+  server.deleteAsAction(CHAPTER);
+  server.release(SWITCH);
+  await expect.poll(() => workspace.shown()).toMatchObject({ title: "Chapter A", editable: true });
+  await workspace.typeAtEnd("!");
+  await goesOn(workspace, "Chapter B", "Beta", ["Base!"]);
+});
+
+// The answer "deleted" comes during a command of the tree, and applies at its end.
+it.each(["conflicts", "has no answer"])("keeps the text in the list when a delete of another Chapter %s", async (result) => {
+  const workspace = await openTab(CHAPTER);
+  const { server } = workspace;
+  // The Server refuses a command on an earlier tree with a conflict.
+  server.deleteAsAction(CHAPTER);
+  await deletes(server);
+  await workspace.typeAtEnd("!");
+  await expect.poll(asksToStay).toBe(false);
+  await expect.poll(() => server.editRequests.length).toBe(1);
+  if (result === "has no answer") server.refuse.add(DELETE_C);
+  await ends(workspace);
+  await goesOn(workspace, "Chapter B", "Beta", ["Base!"]);
+});

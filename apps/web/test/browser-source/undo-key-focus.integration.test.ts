@@ -401,14 +401,14 @@ const OPEN_STEPS: { step: string; name: string; enter: Place; prepare?: (server:
     await expect.poll(() => [server.isHeld(SWITCH), shown().title]).toEqual([true, "Chapter B"]);
     focused().blur();
   } },
-  // The editor of the earlier Chapter stays editable during the switch of a search result.
+  // The editor of the earlier Chapter takes no letter during the switch of a search result (#2689).
   { step: "the switch of a search result runs", name: SWITCH, title: "Chapter B", enter: async ({ server, shown }) => {
     await click("[data-search-toggle]");
     await userEvent.keyboard("Beta");
     server.hold(SWITCH);
     await click('[data-search-query="Beta"] [data-search-match]');
     await expect.poll(() => server.isHeld(SWITCH)).toBe(true);
-    expect(shown()).toMatchObject({ title: "Chapter A", editable: true });
+    expect(shown()).toMatchObject({ title: "Chapter A", editable: false });
     focused().blur();
   } },
   { step: "the page opens the Chapter of a result", name: READ_C, title: "Chapter C",
@@ -416,7 +416,7 @@ const OPEN_STEPS: { step: string; name: string; enter: Place; prepare?: (server:
     server.hold(READ_C);
     await click("[data-proposal-return]");
     await expect.poll(() => server.isHeld(READ_C)).toBe(true);
-    expect(shown()).toMatchObject({ title: "Chapter A", editable: true });
+    expect(shown()).toMatchObject({ title: "Chapter A", editable: false });
   } },
   { step: "a rename of a Chapter is in flight", name: RENAME_B, title: "Chapter A", enter: async ({ server }) => {
     server.hold(RENAME_B);
