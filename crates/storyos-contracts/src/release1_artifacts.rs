@@ -26,8 +26,6 @@ use crate::release1_route_catalog::ROUTE_CATALOG_PATH;
 use crate::release1_wire::{json_bytes, schema_value};
 const FIXTURE_DIGEST_PLACEHOLDER: &str = "sha256:self-normalized";
 const GENERATED_DIRECTORY: &str = "generated";
-/// The PostgreSQL adapter writes this directory, so the check does not own its files.
-const PERSISTENCE_CATALOG_DIRECTORY: &str = "generated/persistence-catalog";
 const OPENAPI_PATH: &str = "generated/openapi/storyos-public-release-1.yaml";
 const TYPESCRIPT_CLIENT_PATH: &str = "generated/typescript/storyos-public-release-1/client.mjs";
 const PROJECT_ACTIVITY_MODULE_PATH: &str =
@@ -153,20 +151,17 @@ pub fn check_release1_artifacts(repo_root: &Path) -> io::Result<()> {
         }
         emitted.insert(path);
     }
-    let stray = files_under(
-        &repo_root.join(GENERATED_DIRECTORY),
-        &repo_root.join(PERSISTENCE_CATALOG_DIRECTORY),
-    )?
-    .into_iter()
-    .find(|path| !emitted.contains(path));
+    let stray = files_under(&repo_root.join(GENERATED_DIRECTORY))?
+        .into_iter()
+        .find(|path| !emitted.contains(path));
     match stray {
         Some(path) => Err(stray_artifact(&path)),
         None => Ok(()),
     }
 }
 
-/// The files under a directory, in path order, without the files under the excluded directory.
-fn files_under(directory: &Path, excluded: &Path) -> io::Result<Vec<PathBuf>> {
+/// The files under a directory, in path order.
+fn files_under(directory: &Path) -> io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     let mut directories = vec![directory.to_path_buf()];
     while let Some(directory) = directories.pop() {
@@ -178,9 +173,7 @@ fn files_under(directory: &Path, excluded: &Path) -> io::Result<Vec<PathBuf>> {
                 .file_type()
                 .map_err(|source| path_error(&path, source))?;
             if file_type.is_dir() {
-                if path != excluded {
-                    directories.push(path);
-                }
+                directories.push(path);
             } else {
                 files.push(path);
             }

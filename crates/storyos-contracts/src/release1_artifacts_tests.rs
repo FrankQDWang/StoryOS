@@ -275,9 +275,6 @@ fn author_edit_response_v3_keeps_activity_only_on_the_applied_variant() {
 fn check_reports_a_generated_file_that_the_generator_does_not_emit() {
     let root = std::env::temp_dir().join(format!("storyos-contracts-stray-{}", std::process::id()));
     super::write_release1_artifacts(&root).expect("artifacts must write");
-    let catalog = root.join("generated/persistence-catalog");
-    std::fs::create_dir_all(&catalog).expect("catalog directory must write");
-    std::fs::write(catalog.join("release-1-schema.json"), b"{}").expect("catalog must write");
     assert!(check_release1_artifacts(&root).is_ok());
 
     let stray = root.join("generated/json-schema/storyos-public-release-1/stray.schema.json");

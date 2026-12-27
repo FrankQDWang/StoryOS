@@ -56,9 +56,3 @@ generate-contracts:
 verify-personal-instance:
 	test -f target/storyos-linux-x86_64-$$(git rev-parse --short=12 HEAD).tar.gz || $(MAKE) release-package-linux
 	sh scripts/verify-personal-instance.sh
-
-.PHONY: generate-persistence-catalog
-# Rewrites generated/persistence-catalog/ from a new database that the committed migrations activate (ADR 0079).
-# The goal packages the release first, so commit the migration change before you run it.
-generate-persistence-catalog: release-package
-	scripts/dev-postgres.sh with env STORYOS_UPDATE_GENERATED=1 cargo test --locked -p storyos-adapter-postgres --all-features --lib -- --ignored --exact persistence_catalog_tests::the_committed_persistence_catalog_matches_the_activated_schema
