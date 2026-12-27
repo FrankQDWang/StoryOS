@@ -69,7 +69,6 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
     type Applied = C::Applied;
     type Settlement = C::Settlement;
     type Reads = C::Reads;
-    const IN_ONE_GROUP: bool = C::IN_ONE_GROUP;
 
     async fn read(
         &self,
@@ -106,9 +105,8 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
         self.command.applied_receipt(applied, plan, counters)
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
         sequences: &ProfileSequences<Self>,
@@ -121,44 +119,17 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
             after_authority,
         } = self
             .command
-            .apply(client, envelope, project, sequences, plan, applied)
-            .await?;
-        match self.at {
-            FailurePoint::Apply => {
-                if let Some(rows) = rows {
-                    rows(&self.command, client, envelope).await?;
-                }
-                Err(unavailable(Injected("apply")))
-            }
-            FailurePoint::Classify
-            | FailurePoint::AfterAuthority
-            | FailurePoint::ContendedClassify => {
-                let mut write = CommandWrite::after_authority(
-                    profile,
-                    move |failing: &Self, client, envelope, applied| {
-                        // The applied value need not be `Sync`, so only the inner future holds it.
-                        let written = after_authority
-                            .map(|write| write(&failing.command, client, envelope, applied));
-                        let at = failing.at;
-                        Box::pin(async move {
-                            if let Some(written) = written {
-                                written.await?;
-                            }
-                            match at {
-                                FailurePoint::AfterAuthority => {
-                                    Err(unavailable(Injected("after authority")))
-                                }
-                                FailurePoint::Classify
-                                | FailurePoint::Apply
-                                | FailurePoint::ContendedClassify => Ok(()),
-                            }
-                        })
-                    },
-                );
-                write.rows = rows.map(inner_rows);
-                Ok(write)
-            }
-        }
+            .apply(envelope, project, sequences, plan, applied)?;
+        let at = self.at;
+        Ok(CommandWrite {
+            rows: Some(then_fail(rows, matches!(at, FailurePoint::Apply), "apply")),
+            profile,
+            after_authority: Some(then_fail(
+                after_authority,
+                matches!(at, FailurePoint::AfterAuthority),
+                "after authority",
+            )),
+        })
     }
 
     fn check_replay_binding(&self, replay: &CommandReplay) -> Result<(), ReplayFault> {
@@ -177,9 +148,24 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
     }
 }
 
-/// The rows of the wrapped command.
-fn inner_rows<'c, C: ProjectCommand + 'c>(rows: RowsWrite<'c, C>) -> RowsWrite<'c, Failing<C>> {
-    Box::new(move |failing, client, envelope| rows(&failing.command, client, envelope))
+/// The rows of the wrapped command, and then the injected failure of `step` when `fails`.
+fn then_fail<'c, C: ProjectCommand + 'c>(
+    rows: Option<RowsWrite<'c, C>>,
+    fails: bool,
+    step: &'static str,
+) -> RowsWrite<'c, Failing<C>> {
+    Box::new(move |failing, client, envelope| {
+        let written = rows.map(|rows| rows(&failing.command, client, envelope));
+        Box::pin(async move {
+            if let Some(written) = written {
+                written.await?;
+            }
+            match fails {
+                true => Err(unavailable(Injected(step))),
+                false => Ok(()),
+            }
+        })
+    })
 }
 
 /// The zero-authority rows of the wrapped command, and then the injected failure.

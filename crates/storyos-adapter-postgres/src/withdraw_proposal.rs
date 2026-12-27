@@ -10,8 +10,8 @@ use uuid::Uuid;
 use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault, StateAxis};
 use crate::command_sequence::{
-    ActionOnly, AppliedVariant, Classification, CommandResponse, CommandSpec, CommandWrite,
-    LockedProject, ProfileSequences, ProjectCommand, ReplayEffect, settle_project_command,
+    ActionOnly, ActionSequence, AppliedVariant, Classification, CommandResponse, CommandSpec,
+    CommandWrite, LockedProject, ProjectCommand, ReplayEffect, one_row, settle_project_command,
     unavailable,
 };
 use crate::proposal_decision::{decision_classification, decode_decision};
@@ -62,21 +62,15 @@ impl ProjectCommand for WithdrawProposalInput {
     /// The identity of the new Proposal Withdrawal record.
     type Applied = String;
     type Settlement = WithdrawProposalSettlement;
-    type Reads = ();
+    type Reads = tokio_postgres::Row;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
-    async fn classify(
+    async fn read(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        _project: &LockedProject,
-        (): (),
-    ) -> Result<Classification<Self>, ProjectCommandError> {
+    ) -> Result<Self::Reads, Self::Error> {
         let scope = &envelope.project_scope;
-        let row = client
+        client
             .query_opt(
                 "SELECT head.current_revision_id::text, revision.generation, revision.validation,
                         revision.closure, proposal.chapter_id::text,
@@ -110,7 +104,16 @@ impl ProjectCommand for WithdrawProposalInput {
             )
             .await
             .map_err(unavailable)?
-            .ok_or(ProjectCommandError::MissingProject)?;
+            .ok_or(ProjectCommandError::MissingProject)
+    }
+
+    async fn classify(
+        &self,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
+        _project: &LockedProject,
+        row: tokio_postgres::Row,
+    ) -> Result<Classification<Self>, ProjectCommandError> {
         let chapter_object_id = row
             .get::<_, Option<String>>(/*idx*/ 4)
             .ok_or(ProjectCommandError::MissingProject)?;
@@ -136,78 +139,79 @@ impl ProjectCommand for WithdrawProposalInput {
         ))
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-        _sequence: &ProfileSequences<Self>,
+        ActionSequence(sequence): &ActionSequence,
         open: OpenRevision,
         withdrawal_event_id: String,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let scope = &envelope.project_scope;
-        let updated = client
-            .execute(
-                "UPDATE storyos.proposal_revisions
-                    SET closure = 'withdrawn'
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND proposal_id = $3::text::uuid AND revision_id = $4::text::uuid
-                    AND closure = 'open'",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &self.proposal_id,
-                    &self.proposal_revision_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        if updated != 1 {
-            return Err(ProjectCommandError::BindingConflict);
-        }
         let withdrawn = ProposalWithdrawn {
             preserved_generation: open.generation,
             preserved_validation: open.validation,
             withdrawal_event_id,
         };
-        Ok(CommandWrite::after_authority(
-            withdrawn,
-            |command: &Self, client, envelope, applied| {
-                Box::pin(async move {
-                    let scope = &envelope.project_scope;
-                    let note = match &command.withdrawal_note {
-                        WithdrawalNote::Omitted => None,
-                        WithdrawalNote::Present { text } => Some(text.as_str()),
-                    };
+        let (sequence, recorded) = (sequence.to_string(), withdrawn.clone());
+        let mut write = CommandWrite::new(withdrawn);
+        write.after_authority = Some(Box::new(move |command: &Self, client, envelope| {
+            Box::pin(async move {
+                let scope = &envelope.project_scope;
+                let note = match &command.withdrawal_note {
+                    WithdrawalNote::Omitted => None,
+                    WithdrawalNote::Present { text } => Some(text.as_str()),
+                };
+                let closed = async {
                     client
                         .execute(
-                            "INSERT INTO storyos.proposal_withdrawals
-                           (owner_user_id, project_id, withdrawal_event_id, proposal_id,
-                            proposal_revision_id, withdrawal_reason, author_note,
-                            withdrawal_receipt_id, author_action_sequence, preserved_generation,
-                            preserved_validation)
-                         VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                                 $5::text::uuid, 'author_withdrew', $6, $7::text::uuid,
-                                 $8::text::numeric, $9, $10)",
+                            "UPDATE storyos.proposal_revisions
+                                SET closure = 'withdrawn'
+                              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                                AND proposal_id = $3::text::uuid AND revision_id = $4::text::uuid
+                                AND closure = 'open'",
                             &[
                                 &scope.owner_user_id.as_ref(),
                                 &scope.project_id.as_ref(),
-                                &applied.effect.withdrawal_event_id,
+                                &command.proposal_id,
+                                &command.proposal_revision_id,
+                            ],
+                        )
+                        .await
+                };
+                let inserted = async {
+                    client
+                        .execute(
+                            "INSERT INTO storyos.proposal_withdrawals
+                               (owner_user_id, project_id, withdrawal_event_id, proposal_id,
+                                proposal_revision_id, withdrawal_reason, author_note,
+                                withdrawal_receipt_id, author_action_sequence, preserved_generation,
+                                preserved_validation)
+                             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
+                                     $5::text::uuid, 'author_withdrew', $6, $7::text::uuid,
+                                     $8::text::numeric, $9, $10)",
+                            &[
+                                &scope.owner_user_id.as_ref(),
+                                &scope.project_id.as_ref(),
+                                &recorded.withdrawal_event_id,
                                 &command.proposal_id,
                                 &command.proposal_revision_id,
                                 &note,
                                 &envelope.ids.receipt_id,
-                                &applied.author_action_sequence.to_string(),
-                                &applied.effect.preserved_generation,
-                                &applied.effect.preserved_validation,
+                                &sequence,
+                                &recorded.preserved_generation,
+                                &recorded.preserved_validation,
                             ],
                         )
                         .await
-                        .map_err(unavailable)?;
-                    Ok(())
-                })
-            },
-        ))
+                };
+                let (closed, inserted) = tokio::join!(biased; closed, inserted);
+                if closed.map_err(unavailable)? != 1 {
+                    return Err(ProjectCommandError::BindingConflict);
+                }
+                one_row(inserted, "the Proposal Withdrawal has no row")
+            })
+        }));
+        Ok(write)
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<ProposalWithdrawn, ReplayFault> {

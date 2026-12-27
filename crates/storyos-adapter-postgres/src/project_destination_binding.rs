@@ -53,6 +53,7 @@ pub(crate) enum BoundRegistration<'a> {
 
 /// The compatibility Decision of a new use binding.
 pub(crate) struct BindingDecision<'a> {
+    pub(crate) identity: &'a str,
     pub(crate) decision_kind: &'a str,
     pub(crate) runtime_qualification: Option<&'a str>,
     pub(crate) qualification_authorization: Option<&'a str>,
@@ -77,14 +78,14 @@ pub(crate) struct BindingRecord<'a> {
 
 /// Writes a new Processing Destination Identity with its evidence, a Project Destination Grant,
 /// a `ProjectExternalUseBindingRevision`, and, when `record` has one, the compatibility Decision.
-/// Returns the identity of the Decision. Earlier binding records stay unchanged.
+/// Earlier binding records stay unchanged.
 pub(crate) async fn insert_binding(
     client: &Client,
     scope: &ProjectScope,
     record: &BindingRecord<'_>,
-) -> Result<Option<String>, tokio_postgres::Error> {
-    let [identity, grant, binding, decision] = [(); 4].map(|()| Uuid::now_v7().to_string());
-    let decision = record.decision.as_ref().map(|_| decision);
+) -> Result<(), tokio_postgres::Error> {
+    let [identity, grant, binding] = [(); 3].map(|()| Uuid::now_v7().to_string());
+    let decision = record.decision.as_ref().map(|made| made.identity);
     let (model, tool, embedding) = match record.registration {
         BoundRegistration::Model(revision) => (Some(revision), None, None),
         BoundRegistration::Tool(revision) => (None, Some(revision), None),
@@ -162,18 +163,18 @@ pub(crate) async fn insert_binding(
             ],
         )
         .await?;
-    Ok(decision)
+    Ok(())
 }
 
 /// Writes the Model Registration of `destination` and a new use binding with its compatibility
-/// Decision, and returns the Decision.
+/// Decision `decision`.
 pub(crate) async fn insert_destination_binding(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
     destination: &DeploymentDestination,
-) -> Result<String, tokio_postgres::Error> {
+    decision: &str,
+) -> Result<(), tokio_postgres::Error> {
     let registration = destination.registration();
-    crate::model_registration::insert_model_registration(client, registration).await?;
     let shape = binding_shape(destination.kind());
     let record = BindingRecord {
         destination_kind: destination.kind().as_str(),
@@ -189,13 +190,18 @@ pub(crate) async fn insert_destination_binding(
         credential_reference: destination.credential_reference(),
         budget_bounds: destination.budget_bounds().as_str(),
         decision: Some(BindingDecision {
+            identity: decision,
             decision_kind: shape.decision_kind,
             runtime_qualification: Some(destination.runtime_qualification().as_str()),
             qualification_authorization: destination.qualification_authorization(),
         }),
     };
-    let decision = insert_binding(client, &envelope.project_scope, &record).await?;
-    Ok(decision.expect("a binding with a Decision returns it"))
+    let (registered, bound) = tokio::join!(
+        biased;
+        crate::model_registration::insert_model_registration(client, registration),
+        insert_binding(client, &envelope.project_scope, &record),
+    );
+    registered.and(bound)
 }
 
 /// Whether the binding of the current assistance (`read_assistance_row`) has the records that

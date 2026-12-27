@@ -58,7 +58,6 @@ impl ProjectCommand for UpdateChapterInput {
     type Plan = LiveSiblings;
     type Settlement = UpdateChapterSettlement;
     type Reads = Vec<Row>;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -146,9 +145,8 @@ impl ProjectCommand for UpdateChapterInput {
         ))
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &StructureTransitionSequences,

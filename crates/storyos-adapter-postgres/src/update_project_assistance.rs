@@ -10,6 +10,7 @@ use storyos_core::{
     UpdateProjectAssistance as CoreUpdateProjectAssistance, UpdateProjectAssistanceApplied,
     update_project_assistance,
 };
+use uuid::Uuid;
 
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
@@ -17,6 +18,7 @@ use crate::command_sequence::{
     CommandResponse, CommandSpec, CommandWrite, LockedProject, ProjectCommand, ReplayEffect,
     settle_project_command, unavailable,
 };
+use crate::project_destination_binding::insert_destination_binding;
 use crate::{PostgresProjectReader, read_error};
 
 impl PostgresProjectReader {
@@ -45,22 +47,25 @@ impl ProjectCommand for UpdateProjectAssistanceInput {
     type Applied = UpdateProjectAssistanceApplied;
     type Plan = ();
     type Settlement = UpdateProjectAssistanceSettlement;
-    type Reads = ();
+    type Reads = Option<ProjectAssistanceRecord>;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
+    async fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> Result<Self::Reads, Self::Error> {
+        read_assistance_record(client, &envelope.project_scope)
+            .await
+            .map_err(unavailable)
     }
 
     async fn classify(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-        (): (),
+        current: Self::Reads,
     ) -> Result<Classification<Self>, ProjectCommandError> {
-        let current = read_assistance_record(client, &envelope.project_scope)
-            .await
-            .map_err(unavailable)?;
         if current.is_none() && self.destination.is_none() {
             // A deployment without a model destination has no assistance resource to set.
             return Err(ProjectCommandError::MissingProject);
@@ -81,57 +86,63 @@ impl ProjectCommand for UpdateProjectAssistanceInput {
         ))
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,
         _plan: (),
         applied: UpdateProjectAssistanceApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let (availability, revision) = match applied {
+        // A first binding has a new compatibility Decision.
+        let (availability, revision, binding) = match applied {
             UpdateProjectAssistanceApplied::Initialized {
                 availability,
                 revision,
             } => {
-                let destination = self
-                    .destination
-                    .as_ref()
-                    .ok_or(ProjectCommandError::MissingProject)?;
-                let decision = crate::project_destination_binding::insert_destination_binding(
-                    client,
-                    envelope,
-                    destination,
+                let destination =
+                    (self.destination.clone()).ok_or(ProjectCommandError::MissingProject)?;
+                (
+                    availability,
+                    revision,
+                    Some((destination, Uuid::now_v7().to_string())),
                 )
-                .await
-                .map_err(unavailable)?;
-                insert_policy_revision(client, envelope, availability, revision, Some(&decision))
-                    .await?;
-                (availability, revision)
             }
             UpdateProjectAssistanceApplied::Changed {
                 availability,
                 revision,
-            } => {
-                insert_policy_revision(
-                    client,
-                    envelope,
-                    availability,
-                    revision,
-                    /*decision*/ None,
-                )
-                .await?;
-                (availability, revision)
-            }
+            } => (availability, revision, None),
         };
-        Ok(CommandWrite::new(ActivityWrite {
+        let write = ActivityWrite {
             effect: applied,
             activity: serde_json::json!({
                 "availability": availability_text(availability),
                 "revision": revision.to_string(),
             }),
-        }))
+        };
+        Ok(CommandWrite::with_rows(
+            write,
+            move |_: &Self, client, envelope| {
+                Box::pin(async move {
+                    let decision = binding.as_ref().map(|(_, decision)| decision.as_str());
+                    let (bound, set) = tokio::join!(
+                        biased;
+                        async {
+                            match &binding {
+                                Some((destination, decision)) => {
+                                    insert_destination_binding(client, envelope, destination, decision)
+                                        .await
+                                }
+                                None => Ok(()),
+                            }
+                        },
+                        insert_policy_revision(client, envelope, availability, revision, decision),
+                    );
+                    bound.map_err(unavailable)?;
+                    set
+                })
+            },
+        ))
     }
 
     fn decode(

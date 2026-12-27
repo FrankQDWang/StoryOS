@@ -97,7 +97,6 @@ impl ProjectCommand for CancelAgentRunInput {
     type Plan = CancelReads;
     type Settlement = CancelAgentRunSettlement;
     type Reads = CancelReads;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -141,9 +140,8 @@ impl ProjectCommand for CancelAgentRunInput {
     /// Run: no automatic successor, the fence of each ToolCall that did not end, and the due time of
     /// the empty row of its Conversation. Only an in-flight Model Attempt sets the wakeup, so a new
     /// Worker claim sends its one Abort (ADR 0039, ADR 0103).
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,

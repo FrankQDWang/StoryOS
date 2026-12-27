@@ -49,12 +49,12 @@ pub(crate) async fn execute(
             let source = VersionSource {
                 origin: "author_request",
                 cause: json!({ "kind": "author_request" }),
-                source_references: json!([{
+                source_references: Some(json!([{
                     "kind": "conversation",
                     "conversation_id": conversation_id,
                     "run_id": claim.run_id,
                     "tool_call_id": row.tool_call_id,
-                }]),
+                }])),
             };
             let written = (revision, &version, row.tool_call_id.as_str());
             write_memory_version(client, scope, written, &source)

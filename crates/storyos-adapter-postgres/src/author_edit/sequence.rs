@@ -141,7 +141,6 @@ impl ProjectCommand for AuthorEdit<'_> {
         AuthorEditZeroEffect,
     >;
     type Reads = AuthorEditReads;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -319,9 +318,8 @@ impl ProjectCommand for AuthorEdit<'_> {
         }
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ProfileSequences<Self>,

@@ -220,7 +220,8 @@ async fn bind_deployment_destination(
 ) -> Result<ProjectAssistanceRecord, ProjectCommandError> {
     let destination = (command.destination.as_ref())
         .ok_or_else(|| unavailable("a start with no destination is refused"))?;
-    let decision = insert_destination_binding(client, envelope, destination)
+    let decision = uuid::Uuid::now_v7().to_string();
+    insert_destination_binding(client, envelope, destination, &decision)
         .await
         .map_err(unavailable)?;
     insert_policy_revision(

@@ -49,23 +49,39 @@ pub(crate) async fn entry_facts(
     scope: &ProjectScope,
 ) -> Result<EntryFacts, tokio_postgres::Error> {
     let keys = [scope.owner_user_id.as_ref(), scope.project_id.as_ref()];
-    let entries = client
-        .query(
-            &format!(
-                "WITH latest AS (SELECT DISTINCT ON (memory_entry_id) *
-                                   FROM storyos.memory_entry_versions
-                                  WHERE (owner_user_id, project_id) =
-                                        ($1::text::uuid, $2::text::uuid)
-                                  ORDER BY memory_entry_id, memory_revision DESC),
-                      changed AS ({CHANGES})
-                 SELECT changed.memory_entry_id::text, changed.entry_number::text, latest.state,
-                        latest.entry_type, changed.origin = 'author_request', changed.title,
-                        changed.version::text, changed.text
-                   FROM latest JOIN changed USING (memory_entry_id)"
-            ),
-            &[&keys[0], &keys[1]],
-        )
-        .await?;
+    let entries = async {
+        client
+            .query(
+                &format!(
+                    "WITH latest AS (SELECT DISTINCT ON (memory_entry_id) *
+                                       FROM storyos.memory_entry_versions
+                                      WHERE (owner_user_id, project_id) =
+                                            ($1::text::uuid, $2::text::uuid)
+                                      ORDER BY memory_entry_id, memory_revision DESC),
+                          changed AS ({CHANGES})
+                     SELECT changed.memory_entry_id::text, changed.entry_number::text, latest.state,
+                            latest.entry_type, changed.origin = 'author_request', changed.title,
+                            changed.version::text, changed.text
+                       FROM latest JOIN changed USING (memory_entry_id)"
+                ),
+                &[&keys[0], &keys[1]],
+            )
+            .await
+    };
+    let passes = async {
+        client
+            .query(
+                "SELECT memory_entry_id::text, entry_version::text, author_entry_id::text,
+                        author_version::text, outcome
+                   FROM storyos.intent_passes
+                  WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid)
+                  ORDER BY started_at, pass_id",
+                &[&keys[0], &keys[1]],
+            )
+            .await
+    };
+    let (entries, passes) = tokio::join!(biased; entries, passes);
+    let (entries, passes) = (entries?, passes?);
     let entries = (entries.iter())
         .map(|row| IntentPassEntryFacts {
             memory_entry_id: row.get(0),
@@ -78,16 +94,6 @@ pub(crate) async fn entry_facts(
             text: row.get(7),
         })
         .collect::<Vec<_>>();
-    let passes = client
-        .query(
-            "SELECT memory_entry_id::text, entry_version::text, author_entry_id::text,
-                    author_version::text, outcome
-               FROM storyos.intent_passes
-              WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid)
-              ORDER BY started_at, pass_id",
-            &[&keys[0], &keys[1]],
-        )
-        .await?;
     let passes = (passes.iter())
         .map(|row| IntentPassRecord {
             read: IntentPassRead {

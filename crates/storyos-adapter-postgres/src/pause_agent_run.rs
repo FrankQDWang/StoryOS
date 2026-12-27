@@ -44,7 +44,6 @@ impl ProjectCommand for PauseAgentRunInput {
     type Plan = u64;
     type Settlement = PauseAgentRunSettlement;
     type Reads = LockedAgentRun;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -71,9 +70,8 @@ impl ProjectCommand for PauseAgentRunInput {
         })
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,

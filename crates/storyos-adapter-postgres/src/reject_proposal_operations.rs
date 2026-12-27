@@ -210,7 +210,6 @@ impl ProjectCommand for RejectProposalOperationsInput {
     type Plan = RejectedRevision;
     type Settlement = RejectProposalOperationsSettlement;
     type Reads = RejectionReads;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -335,9 +334,8 @@ impl ProjectCommand for RejectProposalOperationsInput {
         })
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         ActionSequence(author_action_sequence): &ActionSequence,
