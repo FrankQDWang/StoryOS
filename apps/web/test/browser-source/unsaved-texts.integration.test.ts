@@ -144,6 +144,23 @@ it("puts the text of an editor that does not have the text of the page into the 
   expect([server.text(), await list()]).toEqual(["Basea", ["Othera"]]);
 });
 
+it("says that all is saved, and tells the list to read, only after the store has the row", async () => {
+  await openProject();
+  // A read that goes on holds each write of the store.
+  const database = await openDatabase(nameOf(server));
+  const metadata = database.transaction("metadata", "readwrite").objectStore("metadata");
+  let holds = true;
+  const read = () => { if (holds) metadata.get("none").onsuccess = read; };
+  read();
+  texts.join(captureManuscriptChange([paragraph("Other")], [paragraph("Othera")])!);
+  await pause(50);
+  const { saveState, listWrites } = texts.snapshot();
+  holds = false;
+  await saved();
+  expect([saveState, listWrites, texts.snapshot().listWrites, await list()]).toEqual(["saving", 0, 1, ["Othera"]]);
+  database.close();
+});
+
 it("puts a letter on the next Revision of a candidate that the editor does not have yet", async () => {
   server.candidates.set(OPERATION, { target: candidateTarget(id("0f1")), text: "x" });
   await openProject();

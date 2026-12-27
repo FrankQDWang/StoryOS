@@ -24,6 +24,8 @@ export interface TextWrites {
   readonly failed: boolean;
   /** Another page has the edit. */
   readonly lost: boolean;
+  /** Counts the writes that put a row into 本地恢复内容. */
+  readonly listWrites: number;
   close(): void;
 }
 
@@ -42,18 +44,19 @@ export function createTextWrites({ database: opened, openDatabase, page, texts, 
   let database: IDBDatabase | undefined = opened;
   let pending: TextChange = {};
   let writing: Promise<boolean> | undefined;
-  let [failed, lost] = [false, false];
+  let [failed, lost, listWrites] = [false, false, 0];
   const stored = new Map(texts.map(({ sequence, after }) => [sequence, after]));
   const writeOnce = async (change: TextChange): Promise<void> => {
     database ??= await openDatabase();
-    if (lost) return writeKeptTexts(database, change.list ?? []);
-    if (!await changeTexts(database, page, change)) {
+    if (lost) await writeKeptTexts(database, change.list ?? []);
+    else if (!await changeTexts(database, page, change)) {
       lost = true;
       pending = { list: [...change.list ?? [], ...pending.list ?? [], ...whenLost(({ sequence, after }) => stored.get(sequence) === after)] };
       return;
     }
     for (const { sequence } of change.remove ?? []) stored.delete(sequence);
     for (const { sequence, after } of change.put ?? []) stored.set(sequence, after);
+    if ((change.list?.length ?? 0) > 0) listWrites += 1;
   };
   const writeAll = async (): Promise<boolean> => {
     do {
@@ -84,6 +87,7 @@ export function createTextWrites({ database: opened, openDatabase, page, texts, 
     get waits() { return writing !== undefined || hasChange(pending); },
     get failed() { return failed; },
     get lost() { return lost; },
+    get listWrites() { return listWrites; },
     close() { database?.close(); },
   };
 }

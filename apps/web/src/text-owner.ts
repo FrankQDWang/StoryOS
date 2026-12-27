@@ -312,8 +312,8 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
       if (view !== undefined) return view;
       const own = ofChapter();
       return view = { blocks: own.filter(inChapter).at(-1)?.after ?? server.blocks, candidates: server.candidatesWith(own),
-        saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : own.length > 0 || server.isBehind ? "saving" : "saved",
-        texts: own, session: server.session, onlyOnPage: writes.waits, lost: writes.lost, ends, listWrites: texts.listWrites };
+        saveState: halted || unreadable || writes.lost || writes.failed ? "needs_attention" : own.length > 0 || server.isBehind || writes.waits ? "saving" : "saved",
+        texts: own, session: server.session, onlyOnPage: writes.waits, lost: writes.lost, ends, listWrites: writes.listWrites };
     },
 
     /**
