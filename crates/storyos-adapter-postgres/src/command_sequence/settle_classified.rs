@@ -29,13 +29,18 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         zero_receipt,
         zero_rows,
     } = classification;
-    let (mut zero_fields, zero_refs, observed_effect) = match zero_receipt {
+    let mut zero_activity = None;
+    let (mut zero_fields, zero_refs, zero_effect) = match zero_receipt {
         ZeroReceipt::Reason => (serde_json::Map::new(), ReceiptRefs::default(), None),
         ZeroReceipt::Observed {
             fields,
             refs,
             effect,
         } => (fields, refs, Some(effect)),
+        ZeroReceipt::Activity { effect, activity } => {
+            zero_activity = Some(activity);
+            (serde_json::Map::new(), ReceiptRefs::default(), Some(effect))
+        }
     };
     let classified = classified.map_applied(|(applied, plan)| {
         let receipt = command.applied_receipt(&applied, &plan, &counters);
@@ -166,7 +171,7 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
             (receipt_created_at, outcome, None, response?)
         }
         Err(outcome) => {
-            let (receipt_created_at, rows, effect, response) = tokio::join!(
+            let (receipt_created_at, rows, activity, response) = tokio::join!(
                 biased;
                 write_receipt(&receipt, &[]),
                 async {
@@ -175,14 +180,14 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
                         None => Ok(()),
                     }
                 },
-                write_zero_activity(client, envelope, command, project, &outcome, counters),
+                write_zero_activity::<C>(client, envelope, &receipt, zero_activity, counters),
                 settle_key_in_the_group,
             );
             let receipt_created_at = receipt_created_at?;
             rows?;
-            let effect = effect?.or(observed_effect);
-            let outcome = outcome.map_applied(|never| match never {});
-            (receipt_created_at, outcome, effect, response?)
+            activity?;
+            let outcome = outcome.map_applied(|never: Infallible| match never {});
+            (receipt_created_at, outcome, zero_effect, response?)
         }
     };
     let response = match response {
@@ -198,42 +203,32 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
     })
 }
 
-/// Writes the rows of a zero-authority outcome that has an Activity record, and gives their effect.
+/// Writes the Activity record of a zero-authority outcome that has one.
 async fn write_zero_activity<C: ProjectCommand>(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
-    command: &C,
-    project: &LockedProject,
-    outcome: &TransitionOutcome<Infallible, NoEffect<C>, Conflict<C>, Refusal<C>>,
+    receipt: &ReceiptRecord,
+    activity: Option<serde_json::Value>,
     counters: CommitCounters,
-) -> Result<Option<ZeroEffect<C>>, ProjectCommandError> {
-    let zero_outcome = match outcome {
-        TransitionOutcome::Applied(never) => match *never {},
-        TransitionOutcome::NoEffect(reason) => ZeroOutcome::NoEffect(reason),
-        TransitionOutcome::Conflicted(reason) => ZeroOutcome::Conflicted(reason),
-        TransitionOutcome::Refused(reason) => ZeroOutcome::Refused(reason),
+) -> Result<(), ProjectCommandError> {
+    let Some(activity) = activity else {
+        return Ok(());
     };
-    let Some(zero) = command.zero_authority() else {
-        return Ok(None);
-    };
-    if !zero.writes_activity(&zero_outcome) {
-        return Ok(None);
-    }
     let mut taken = counters;
-    let activity = ActivityOnly::allocate(&mut taken);
-    write_counters(client, &envelope.project_scope, counters, taken).await?;
-    let write = zero
-        .write_zero_authority_activity(client, envelope, project, &activity)
-        .await?;
-    insert_activity_payload(
-        client,
-        envelope,
-        outcome.receipt_result_kind(),
-        C::SPEC.activity_kind,
-        activity.project_activity_position,
-        &activity.project_activity_event_id,
-        write.activity,
-    )
-    .await?;
-    Ok(Some(write.effect))
+    let sequences = ActivityOnly::allocate(&mut taken);
+    let (counted, inserted) = tokio::join!(
+        biased;
+        write_counters(client, &envelope.project_scope, counters, taken),
+        insert_activity_payload(
+            client,
+            envelope,
+            receipt.result,
+            C::SPEC.activity_kind,
+            sequences.project_activity_position,
+            &sequences.project_activity_event_id,
+            activity,
+        ),
+    );
+    counted?;
+    inserted
 }

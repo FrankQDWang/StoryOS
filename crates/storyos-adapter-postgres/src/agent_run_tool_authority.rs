@@ -4,7 +4,7 @@
 //! Credential Reference and grant, the evidence endpoint, and the revision lifecycle.
 
 use serde_json::{Value, json};
-use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
+use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, ProjectScope};
 use storyos_core::{
     ContractDifference, GrantScope, ToolCallPlan, ToolCallState, ToolCompatibilityDecision,
     ToolDispatchFacts, ToolDispatchRefusal, ToolRegistrationLifecycle,
@@ -116,6 +116,39 @@ pub(crate) async fn locked(
         .await
         .map_err(complete_unavailable)?;
     row.as_ref().map(ToolCallRow::decode).transpose()
+}
+
+/// The unresolved ToolCalls of the Run `run_id` and of its Subruns, locked, in the order of each Run,
+/// each with its Run.
+pub(crate) async fn unresolved_with_subruns(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    run_id: &str,
+) -> Result<Vec<(String, ToolCallRow)>, CompleteAgentRunError> {
+    let rows = client
+        .query(
+            &format!(
+                "SELECT {ROW_COLUMNS}, run_id::text FROM storyos.tool_calls
+                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                    AND run_id = ANY($3::text::uuid || ARRAY(
+                      SELECT subrun_run_id FROM storyos.subrun_requests
+                       WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                         AND parent_run_id = $3::text::uuid))
+                    AND state IN ('pending', 'dispatched')
+                  ORDER BY run_id, decision_position, call_position
+                  FOR UPDATE"
+            ),
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &run_id,
+            ],
+        )
+        .await
+        .map_err(complete_unavailable)?;
+    rows.iter()
+        .map(|row| Ok((row.get(/*idx*/ 8), ToolCallRow::decode(row)?)))
+        .collect()
 }
 
 /// The current authority of the Registration of one ToolCall.
@@ -290,50 +323,52 @@ pub(crate) async fn resolve(
         .map(|result| i32::try_from(result.bytes))
         .transpose()
         .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    client
-        .execute(
-            "UPDATE storyos.tool_calls
+    let update = async {
+        client
+            .execute(
+                "UPDATE storyos.tool_calls
                 SET state = $4, refusal = $5, attempt = $6::text::jsonb,
                     effect_outcome = $7::text::jsonb, result_text = $8, result_digest = $9,
                     result_bytes = $10
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND tool_call_id = $3::text::uuid",
-            &[
-                &claim.project_scope.owner_user_id.as_ref(),
-                &claim.project_scope.project_id.as_ref(),
-                &row.tool_call_id,
-                &resolution.state.as_str(),
-                &resolution.refusal,
-                &resolution.attempt.map(Value::to_string),
-                &resolution.outcome.as_ref().map(Value::to_string),
-                &resolution.result.map(|result| result.text.as_str()),
-                &resolution.result.map(|result| result.digest.as_str()),
-                &bytes,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?;
-    if let Some(result) = resolution.result {
-        crate::open_blocks::record_shown(client, claim, &row.tool_call_id, &result.shown_chapters)
-            .await?;
-    }
-    append_event(
-        client,
-        claim,
-        "tool_call_settled",
-        &json!({
-            "tool_call_id": row.tool_call_id,
-            "call_id": row.call_id,
-            "tool_registration_revision": row.registration_revision,
-            "tool_spec_revision": row.spec_revision,
-            "destination_attempt_id": row.destination_attempt_id,
-            "state": resolution.state.as_str(),
-            "refusal": resolution.refusal,
-            "outcome": resolution.outcome,
-            "result_bytes": bytes,
-        }),
-    )
-    .await
+                &[
+                    &claim.project_scope.owner_user_id.as_ref(),
+                    &claim.project_scope.project_id.as_ref(),
+                    &row.tool_call_id,
+                    &resolution.state.as_str(),
+                    &resolution.refusal,
+                    &resolution.attempt.map(Value::to_string),
+                    &resolution.outcome.as_ref().map(Value::to_string),
+                    &resolution.result.map(|result| result.text.as_str()),
+                    &resolution.result.map(|result| result.digest.as_str()),
+                    &bytes,
+                ],
+            )
+            .await
+    };
+    let event = json!({
+        "tool_call_id": row.tool_call_id,
+        "call_id": row.call_id,
+        "tool_registration_revision": row.registration_revision,
+        "tool_spec_revision": row.spec_revision,
+        "destination_attempt_id": row.destination_attempt_id,
+        "state": resolution.state.as_str(),
+        "refusal": resolution.refusal,
+        "outcome": resolution.outcome,
+        "result_bytes": bytes,
+    });
+    let shown = resolution
+        .result
+        .map_or(&[][..], |result| &result.shown_chapters);
+    let (updated, recorded, appended) = tokio::join!(
+        biased;
+        update,
+        crate::open_blocks::record_shown(client, claim, &row.tool_call_id, shown),
+        append_event(client, claim, "tool_call_settled", &event),
+    );
+    updated.map_err(complete_unavailable)?;
+    recorded.and(appended)
 }
 
 /// Writes a refusal before the dispatch claim: no Destination Attempt and no Disclosure Event.

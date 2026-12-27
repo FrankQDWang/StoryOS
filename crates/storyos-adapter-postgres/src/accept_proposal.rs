@@ -22,8 +22,8 @@ use crate::command_sequence::{
     ActionDisposition, Admission, AppliedVariant, AuthoritativeRevision, Classification,
     Classified, CommandResponse, CommandSpec, CommandWrite, EditorAdmission, LockedProject,
     ProfileSequences, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase,
-    RevisionMembers, RevisionWrite, ZeroAuthority, ZeroReceipt, ZeroRowsWrite, one_row,
-    settle_project_command, unavailable,
+    RevisionMembers, RevisionWrite, ZeroReceipt, ZeroRowsWrite, one_row, settle_project_command,
+    unavailable,
 };
 use crate::undo_compensation::ForwardCommand;
 
@@ -287,12 +287,6 @@ impl ProjectCommand for AcceptProposal {
             })
     }
 
-    fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
-        Some(self)
-    }
-}
-
-impl ZeroAuthority<Self> for AcceptProposal {
     fn decode_zero_authority_effect(
         &self,
         replay: &CommandReplay,

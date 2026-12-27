@@ -14,9 +14,14 @@ use crate::shared_tests::command_sequence_agent_run::{
     run_input, seed_run,
 };
 use crate::shared_tests::command_sequence_damaged_evidence::{ReplayError, damaged_replay};
+use crate::shared_tests::command_sequence_steer_agent_run::{
+    STEER_AGENT_RUN, chapter_reference, steering,
+};
 use crate::shared_tests::command_sequence_support::{
     Route, SequenceError, issued, seed_project, stores,
 };
+use crate::shared_tests::test_leads::block_suffix;
+use crate::statement_cache::waits::counted_groups;
 
 /// The rows of a refusal before Admission, and then the Run and the Admission after the same
 /// call settles against a waiting AgentRun.
@@ -163,4 +168,90 @@ async fn a_create_agent_run_refusal_writes_no_row_and_a_missing_run_is_damaged()
     let selecting_key = &selecting.envelope.command_binding.idempotency_key;
     assert_eq!(request_rows(&admin, selecting_key).await, [0, 0, 0]);
     assert_eq!(missing_run, ReplayError::Unavailable);
+}
+
+/// The round trips of a message during a Run and of a pause on a warm connection (#2700).
+/// `subrun_control_tests.rs` has those of a cancellation, with a real parent.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_control_of_a_run_has_a_fixed_number_of_round_trips() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    // The first pass prepares each statement on the connection.
+    for base in [0x29c0_u16, 0x29d0] {
+        observed.clear();
+        let scope = seed_project(&store, &format!("{base:04x}")).await;
+        let runs = [(); 2].map(|()| Uuid::now_v7().to_string());
+        for (run_id, status) in runs.iter().zip(["waiting", "paused"]) {
+            seed_run(&admin, &scope, run_id, status).await;
+        }
+        let plain = steering(&admin, &runs[0], /*characters*/ 4).await;
+        let mut selected = steering(&admin, &runs[1], /*characters*/ 4).await;
+        selected.selection_references = Some(vec![chapter_reference(0)]);
+        for (offset, name, input) in [
+            (1, "message", plain),
+            (2, "message with a selection", selected),
+        ] {
+            let call = issued(
+                &store,
+                &scope,
+                block_suffix(base, offset),
+                &STEER_AGENT_RUN,
+                input,
+            )
+            .await;
+            let (settled, waits) =
+                counted_groups(store.steer_agent_run(&call.envelope, &call.input)).await;
+            settled.unwrap();
+            observed.push((name, waits));
+        }
+        let input = PauseAgentRunInput {
+            run_id: runs[0].clone(),
+        };
+        let call = issued(
+            &store,
+            &scope,
+            block_suffix(base, /*offset*/ 3),
+            &PAUSE_AGENT_RUN,
+            input,
+        )
+        .await;
+        let (settled, waits) =
+            counted_groups(store.pause_agent_run(&call.envelope, &call.input)).await;
+        settled.unwrap();
+        observed.push(("pause", waits));
+        let states: Vec<(String, i64)> = admin
+            .query(
+                "SELECT status, fence_token FROM storyos.agent_runs
+                  WHERE run_id = ANY($1::text[]::uuid[]) ORDER BY run_id",
+                &[&runs.as_slice()],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
+            .collect();
+        let state = |status: &str, fence| (status.to_owned(), fence);
+        assert_eq!(states, [state("paused", 1), state("queued", 0)]);
+        // Later files drain all queued work.
+        for run_id in &runs {
+            store_cancelled(&admin, run_id).await;
+        }
+    }
+
+    assert_eq!(
+        observed,
+        [
+            ("message", 3),
+            ("message with a selection", 3),
+            ("pause", 3)
+        ]
+    );
+}
+
+async fn store_cancelled(admin: &Client, run_id: &str) {
+    let cancel = "UPDATE storyos.agent_runs SET status = 'cancelled', wakeup_pending = false
+                   WHERE run_id = $1::text::uuid";
+    admin.execute(cancel, &[&run_id]).await.unwrap();
 }

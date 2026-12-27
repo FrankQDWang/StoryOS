@@ -26,7 +26,7 @@ use crate::command_sequence::{
     ActionDisposition, Admission, AppliedReceipt, AppliedVariant, Classification, CommandResponse,
     CommandSpec, CommandWrite, CommitCounters, DirectEditorAdmission, LockedProject,
     ProfileSequences, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase,
-    RevisionMembers, RevisionWrite, ZeroAuthority, ZeroReceipt,
+    RevisionMembers, RevisionWrite, ZeroReceipt,
 };
 use crate::undo_compensation::{AuthorEditVariant, ForwardCommand};
 
@@ -410,12 +410,6 @@ impl ProjectCommand for AuthorEdit<'_> {
         replayed_effect(replay)
     }
 
-    fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
-        Some(self)
-    }
-}
-
-impl<'a> ZeroAuthority<AuthorEdit<'a>> for AuthorEdit<'a> {
     fn decode_zero_authority_effect(
         &self,
         replay: &CommandReplay,

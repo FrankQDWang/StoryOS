@@ -19,8 +19,8 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     Admission, AppliedReceipt, AppliedVariant, Classification, CommandResponse, CommandSpec,
     CommandWrite, CommitCounters, EditorAdmission, LockedProject, ProfileSequences,
-    ProjectActionClass, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, ZeroAuthority,
-    ZeroReceipt, settle_project_command, unavailable,
+    ProjectActionClass, ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, ZeroReceipt,
+    settle_project_command, unavailable,
 };
 use crate::open_author_action::{OpenAuthorAction, read_open_author_action};
 use crate::undo_compensation::{ForwardCommand, UndoRequest};
@@ -244,12 +244,6 @@ impl ProjectCommand for UndoLatestAuthorAction {
         Ok(())
     }
 
-    fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
-        Some(self)
-    }
-}
-
-impl ZeroAuthority<UndoLatestAuthorAction> for UndoLatestAuthorAction {
     fn decode_zero_authority_effect(
         &self,
         replay: &CommandReplay,

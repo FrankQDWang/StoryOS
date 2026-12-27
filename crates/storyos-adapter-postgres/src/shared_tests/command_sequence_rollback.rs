@@ -4,9 +4,9 @@ use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::tests::{Effect, RowsWrite};
 use crate::command_sequence::{
-    ActivitySequences, AppliedReceipt, Classification, CommandSpec, CommandWrite, CommitCounters,
-    LockedProject, ProfileSequences, ProjectCommand, ZeroAuthority, ZeroAuthorityWrite, ZeroEffect,
-    ZeroOutcome, ZeroRowsWrite, settle_project_command, unavailable,
+    AppliedReceipt, Classification, CommandSpec, CommandWrite, CommitCounters, LockedProject,
+    ProfileSequences, ProjectCommand, ZeroEffect, ZeroRowsWrite, settle_project_command,
+    unavailable,
 };
 use crate::shared_tests::command_sequence_support::{CommandCall, SequenceError, settlement_rows};
 use crate::statement_cache::Client;
@@ -169,39 +169,11 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
         self.command.decode(replay)
     }
 
-    fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
-        Some(self)
-    }
-}
-
-impl<C: ProjectCommand> ZeroAuthority<Self> for Failing<C> {
-    fn writes_activity(&self, outcome: &ZeroOutcome<'_, Self>) -> bool {
-        self.command
-            .zero_authority()
-            .is_some_and(|zero| zero.writes_activity(&inner_outcome(outcome)))
-    }
-
-    async fn write_zero_authority_activity(
-        &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
-        project: &LockedProject,
-        activity: &ActivitySequences,
-    ) -> Result<ZeroAuthorityWrite<ZeroEffect<Self>>, ProjectCommandError> {
-        if let Some(zero) = self.command.zero_authority() {
-            zero.write_zero_authority_activity(client, envelope, project, activity)
-                .await?;
-        }
-        Err(unavailable(Injected("zero-authority write")))
-    }
-
     fn decode_zero_authority_effect(
         &self,
         replay: &CommandReplay,
     ) -> Result<Option<ZeroEffect<Self>>, ReplayFault> {
-        self.command
-            .zero_authority()
-            .map_or(Ok(None), |zero| zero.decode_zero_authority_effect(replay))
+        self.command.decode_zero_authority_effect(replay)
     }
 }
 
@@ -231,17 +203,6 @@ async fn serialization_failure(client: &Client) -> ProjectCommandError {
     {
         Err(error) => unavailable(error),
         Ok(()) => panic!("the injected statement must fail"),
-    }
-}
-
-/// The zero-authority outcome of the wrapped command.
-pub(crate) fn inner_outcome<'a, C: ProjectCommand>(
-    outcome: &ZeroOutcome<'a, Failing<C>>,
-) -> ZeroOutcome<'a, C> {
-    match outcome {
-        ZeroOutcome::NoEffect(reason) => ZeroOutcome::NoEffect(*reason),
-        ZeroOutcome::Conflicted(reason) => ZeroOutcome::Conflicted(*reason),
-        ZeroOutcome::Refused(reason) => ZeroOutcome::Refused(*reason),
     }
 }
 

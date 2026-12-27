@@ -3,9 +3,9 @@
 use std::future::Future;
 
 use storyos_application::{
-    AcceptProposalInput, ApplyAuthorEditCommand, AuthorEditSettlementEffect, ChapterId,
-    CreateChapterInput, DeleteChapterInput, EditorSessionId, ProjectCommandError, ProjectScope,
-    UpdateChapterInput, UpdateProjectInput, create_editor_session,
+    AcceptProposalInput, ApplyAuthorEditCommand, AuthorEditSettlementEffect, CancelAgentRunInput,
+    ChapterId, CreateChapterInput, DeleteChapterInput, EditorSessionId, ProjectCommandError,
+    ProjectScope, UpdateChapterInput, UpdateProjectInput, create_editor_session,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{
@@ -20,6 +20,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{
     ACCEPT_PROPOSAL, accept_proposal, acceptable_proposal,
 };
+use crate::shared_tests::command_sequence_agent_run::{CANCEL_AGENT_RUN, seed_run};
 use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_proposal_undo_chain::{
@@ -33,7 +34,7 @@ use crate::shared_tests::command_sequence_structure::{
     CREATE_CHAPTER, DELETE_CHAPTER, UPDATE_CHAPTER, update_chapter_call,
 };
 use crate::shared_tests::command_sequence_support::{
-    CommandCall, applied, issued, settlement_rows, stores, two_chapter_writer,
+    CommandCall, applied, issued, seed_project, settlement_rows, stores, two_chapter_writer,
 };
 use crate::shared_tests::command_sequence_undo::{
     Case, latest_forward, session_chapter_head, undo_call,
@@ -599,6 +600,56 @@ async fn two_requests_with_one_key_open_one_editor_session() {
         create_editor_session(&waiting, &repeat),
     );
     assert_eq!((keys, opened.unwrap()), (2, repeated.unwrap()));
+}
+
+/// The Worker holds the Run and inserts a Proposal, whose foreign key takes a key share of the
+/// Project, while a cancellation holds the Project and waits for the Run. The database stops the
+/// cancellation after its `deadlock_timeout` of 1 second. The Worker goes on, and the cancellation
+/// runs again and applies one time.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_cancellation_in_a_deadlock_with_the_worker_applies_one_time() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (_, worker) = stores().await;
+    let scope = seed_project(&store, "22f0").await;
+    let run_id = uuid::Uuid::now_v7().to_string();
+    seed_run(&admin, &scope, &run_id, "waiting").await;
+    let input = CancelAgentRunInput {
+        run_id: run_id.clone(),
+    };
+    let call = issued(&store, &scope, 0x22f9, &CANCEL_AGENT_RUN, input).await;
+    let name = "storyos_one_cancellation";
+    let cancelling = named(name);
+    // The long limit of the Worker makes the cancellation the victim.
+    let lock_run = format!(
+        "SET deadlock_timeout = '1min'; BEGIN;
+         SELECT 1 FROM storyos.agent_runs WHERE run_id = '{run_id}' FOR UPDATE"
+    );
+    worker.batch_execute(&lock_run).await.unwrap();
+    let pid = worker.query_one("SELECT pg_backend_pid()", &[]).await;
+    let pid = pid.unwrap().get(/*idx*/ 0);
+    let insert = format!(
+        "SELECT 1 FROM storyos.projects WHERE project_id = '{}' FOR KEY SHARE; COMMIT",
+        scope.project_id.as_ref()
+    );
+    let (cancelled, inserted) = tokio::join!(
+        cancelling.cancel_agent_run(&call.envelope, &call.input),
+        async {
+            wait_for_row_lock_of(&admin, name, pid, "storyos.agent_runs").await;
+            worker.batch_execute(&insert).await
+        },
+    );
+
+    let applied = matches!(cancelled.unwrap().outcome, TransitionOutcome::Applied(_));
+    let [receipts, ..] = settlement_rows(&admin, &call.envelope.ids.receipt_id).await;
+    let run = "SELECT status, fence_token FROM storyos.agent_runs WHERE run_id = $1::text::uuid";
+    let run = admin.query_one(run, &[&run_id]).await.unwrap();
+    let run: (String, i64) = (run.get(/*idx*/ 0), run.get(/*idx*/ 1));
+    assert_eq!(
+        (applied, inserted.is_ok(), receipts, run),
+        (true, true, 1, ("cancelled".to_owned(), 1))
+    );
 }
 
 /// PostgreSQL refuses the `COMMIT` of a rename one time. The rename runs again and applies one time.

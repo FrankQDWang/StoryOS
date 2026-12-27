@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::{request_rows, seed_run};
 use crate::shared_tests::command_sequence_steer_agent_run::{
-    STEER_AGENT_RUN, steer_agent_run, steering,
+    STEER_AGENT_RUN, chapter_reference, steer_agent_run, steering,
 };
 use crate::shared_tests::command_sequence_support::{issued, seed_project, stores};
 
@@ -82,20 +82,6 @@ async fn a_steering_refusal_before_admission_writes_no_row_and_keeps_the_key_unu
             input_position: 4,
         })
     );
-}
-
-/// One Chapter text reference in the first block of a fixed Chapter.
-fn chapter_reference(start: u32) -> storyos_core::SelectionReference {
-    let point = |offset| storyos_core::TextPoint {
-        manuscript_block_id: "018f0000-0000-7001-8000-00000000c9b1".to_owned(),
-        offset,
-    };
-    storyos_core::SelectionReference::ChapterText {
-        chapter_id: "018f0000-0000-7001-8000-00000000c9c1".to_owned(),
-        base_authoritative_revision_id: "018f0000-0000-7001-8000-00000000c9d1".to_owned(),
-        start: point(start),
-        end: point(start + 1),
-    }
 }
 
 #[tokio::test]

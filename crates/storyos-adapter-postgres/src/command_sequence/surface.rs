@@ -10,8 +10,8 @@ use storyos_core::TransitionOutcome;
 
 use super::{
     Admission, AppliedVariant, CommandError, CommandResponse, CommitCounters, LockedProject,
-    NoZeroAuthority, ProjectActionClass, ReceiptHeads, ReceiptRefs, ReplayEffect, SelectsRecords,
-    SettlementProfile, SettlementShape, ZeroAuthority, ZeroReceipt,
+    ProjectActionClass, ReceiptHeads, ReceiptRefs, ReplayEffect, SelectsRecords, SettlementProfile,
+    SettlementShape,
 };
 use crate::command_replay::{CommandReplay, ReplayFault};
 
@@ -52,8 +52,26 @@ pub(crate) struct Classification<C: ProjectCommand + ?Sized> {
     pub(crate) admission: Admission,
     pub(crate) heads: ReceiptHeads,
     pub(crate) zero_receipt: ZeroReceipt<ZeroEffect<C>>,
-    /// The rows that a zero-authority outcome writes after its Receipt, with no Activity record.
+    /// The rows that a zero-authority outcome writes after its Receipt.
     pub(crate) zero_rows: Option<ZeroRowsWrite>,
+}
+
+/// The Domain Receipt payload and references of a zero-authority outcome.
+pub(crate) enum ZeroReceipt<Z> {
+    /// The payload `{"reason": code}` and no references.
+    Reason,
+    /// The payload fields that the command observed, which the sequence completes with `reason`.
+    Observed {
+        fields: serde_json::Map<String, serde_json::Value>,
+        refs: ReceiptRefs,
+        effect: Z,
+    },
+    /// The payload `{"reason": code}`, and one Activity record at a position that the sequence
+    /// allocates. `activity` is its complete payload, with its `kind`.
+    Activity {
+        effect: Z,
+        activity: serde_json::Value,
+    },
 }
 
 impl<C: ProjectCommand + ?Sized> Classification<C> {
@@ -191,8 +209,8 @@ pub(crate) trait ProjectCommand: Sync {
     /// The command settles in three round trips: its reads go with the claim of its key, its writes
     /// go in one group, and the `COMMIT` goes alone. `apply` then sends no statement, and no write
     /// waits for the answer of another one: a `CommandResponse::Project` is the last statement of the
-    /// group, and it reads the Project after the writes before it. An Author Undo has a fourth trip,
-    /// for the evidence that `classify` reads. A save of a candidate has a second group of reads
+    /// group, and it reads the Project after the writes before it. `classify` is a fourth trip for an
+    /// Author Undo, which reads its evidence. A save of a candidate has a second group of reads
     /// (ADR 0163), and its response is no Project.
     const IN_ONE_GROUP: bool = false;
 
@@ -257,10 +275,12 @@ pub(crate) trait ProjectCommand: Sync {
     /// Decodes the applied effect from the stored acknowledgement evidence.
     fn decode(&self, replay: &CommandReplay) -> Result<Effect<Self>, ReplayFault>;
 
-    /// The zero-authority side of a command that returns an effect or writes an Activity record there.
-    /// The default has none.
-    fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
-        None::<&NoZeroAuthority>
+    /// Decodes the effect of a zero-authority outcome from the stored evidence. The default has none.
+    fn decode_zero_authority_effect(
+        &self,
+        _replay: &CommandReplay,
+    ) -> Result<Option<ZeroEffect<Self>>, ReplayFault> {
+        Ok(None)
     }
 }
 
