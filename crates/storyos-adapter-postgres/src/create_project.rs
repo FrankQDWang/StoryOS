@@ -165,7 +165,7 @@ async fn persist_create_project(
         Some(titles) => Some(
             insert_first_chapter(client, &command.project_scope, titles)
                 .await
-                .map_err(create_project_database_error)?,
+                .map_err(create_project_command_error)?,
         ),
         None => None,
     };
@@ -309,7 +309,7 @@ async fn persist_create_project(
         activity_position,
     )
     .await
-    .map_err(create_project_database_error)?;
+    .map_err(CreateProjectError::Unavailable)?;
     let command_settled = client
         .execute(
             "UPDATE storyos.command_idempotency
@@ -444,6 +444,12 @@ async fn read_create_project_settlement(
 }
 
 fn create_project_challenge_error(error: ProjectCommandChallengeError) -> CreateProjectError {
+    CreateProjectError::Unavailable(Box::new(error))
+}
+
+fn create_project_command_error(
+    error: storyos_application::ProjectCommandError,
+) -> CreateProjectError {
     CreateProjectError::Unavailable(Box::new(error))
 }
 

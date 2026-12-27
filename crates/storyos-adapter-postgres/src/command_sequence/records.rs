@@ -123,7 +123,7 @@ pub(super) async fn insert_activity_payload(
     event_id: &str,
     payload: serde_json::Value,
 ) -> Result<(), ProjectCommandError> {
-    client
+    let inserted = client
         .execute(
             "INSERT INTO storyos.project_activity_event_payloads
                (owner_user_id, project_id, project_activity_position,
@@ -142,9 +142,8 @@ pub(super) async fn insert_activity_payload(
                 &payload.to_string(),
             ],
         )
-        .await
-        .map_err(unavailable)?;
-    Ok(())
+        .await;
+    one_row(inserted, "the Activity record has no row")
 }
 
 /// The last used numbers of the scope: Author Action, Authoritative Commit, and Project Activity.

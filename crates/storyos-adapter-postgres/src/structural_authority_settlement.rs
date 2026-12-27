@@ -2,7 +2,7 @@ use crate::statement_cache::Client;
 use storyos_application::{ProjectCommandError, ProjectScope};
 use uuid::Uuid;
 
-use crate::command_sequence::{CommitCounters, unavailable};
+use crate::command_sequence::{CommitCounters, one_row, unavailable};
 
 mod compensation;
 pub(crate) use compensation::{ObservedStructureFrontier, StructureCompensation};
@@ -56,6 +56,45 @@ impl StructureTransitionSequences {
     }
 }
 
+/// The kind of a tree row that a command renames.
+#[derive(Clone, Copy)]
+pub(crate) enum TreeObject {
+    Volume,
+    Chapter,
+}
+
+/// Gives the Volume or the Chapter `object_id` the title `title`.
+pub(crate) async fn rename_object(
+    client: &Client,
+    scope: &ProjectScope,
+    kind: TreeObject,
+    object_id: &str,
+    title: &str,
+) -> Result<(), ProjectCommandError> {
+    let (kind, changed) = match kind {
+        TreeObject::Volume => ("volume", "Volume row changed under FOR UPDATE"),
+        TreeObject::Chapter => ("chapter", "Chapter row changed under FOR UPDATE"),
+    };
+    let renamed = client
+        .execute(
+            "UPDATE storyos.manuscript_objects
+                SET title = $3
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND manuscript_object_id = $4::text::uuid AND object_kind = $5",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &title,
+                &object_id,
+                &kind,
+            ],
+        )
+        .await;
+    one_row(renamed, changed)
+}
+
+/// Marks the changed Chapters for the passage index, and inserts the Authoritative Commit. The rows of
+/// the tree go before this group, because the mark reads them.
 pub(crate) async fn persist_structure_commit(
     client: &Client,
     scope: &ProjectScope,
@@ -63,137 +102,98 @@ pub(crate) async fn persist_structure_commit(
     admission_id: &str,
     receipt_id: &str,
     binding: StructureCommitBinding<'_>,
-) -> Result<(), tokio_postgres::Error> {
-    // A Structure Transition changes the Chapter or the Chapters of the Volume (ADR 0095).
-    let changed = match &binding.identity {
-        StructureAffectedIdentity::Volume { volume_id } => *volume_id,
-        StructureAffectedIdentity::Chapter { chapter_id }
-        | StructureAffectedIdentity::ChapterInitialRevision { chapter_id, .. } => *chapter_id,
-    };
-    crate::passage_index_work::mark_passage_index_work(
-        client,
-        scope,
-        crate::passage_index_work::MarkedChapters::Changed(&[changed]),
-    )
-    .await?;
-    match &binding.identity {
-        StructureAffectedIdentity::Volume { .. } | StructureAffectedIdentity::Chapter { .. } => {
-            persist_empty_pair_structure_commit(
-                client,
-                scope,
-                sequences,
-                admission_id,
-                receipt_id,
-                &binding,
-            )
-            .await?;
-        }
+) -> Result<(), ProjectCommandError> {
+    // Only the first Revision of a Chapter gives the Commit a Revision pair.
+    let (volume_id, chapter_id, object_id, revision_id) = match binding.identity {
+        StructureAffectedIdentity::Volume { volume_id } => (Some(volume_id), None, None, None),
+        StructureAffectedIdentity::Chapter { chapter_id } => (None, Some(chapter_id), None, None),
         StructureAffectedIdentity::ChapterInitialRevision {
             chapter_id,
             resulting_revision_id,
-        } => {
-            client
-                .execute(
-                    "INSERT INTO storyos.authoritative_commits
-                       (owner_user_id, project_id, authoritative_commit_id,
-                        authoritative_commit_sequence, author_command_admission_id, receipt_id,
-                        receipt_result_kind, prior_manuscript_tree_revision,
-                        resulting_manuscript_tree_revision, affected_chapter_id,
-                        manuscript_object_id, resulting_revision_id)
-                     VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::numeric,
-                             $5::text::uuid, $6::text::uuid, 'authoritative_applied',
-                             $7::text::numeric, $8::text::numeric, $9::text::uuid,
-                             $9::text::uuid, $10::text::uuid)",
-                    &[
-                        &scope.owner_user_id.as_ref(),
-                        &scope.project_id.as_ref(),
-                        &sequences.authoritative_commit_id,
-                        &sequences.authoritative_commit_sequence.to_string(),
-                        &admission_id,
-                        &receipt_id,
-                        &binding.prior_manuscript_tree_revision.to_string(),
-                        &binding.resulting_manuscript_tree_revision.to_string(),
-                        &chapter_id,
-                        &resulting_revision_id,
-                    ],
-                )
-                .await?;
-        }
-    }
-    Ok(())
-}
-
-async fn persist_empty_pair_structure_commit(
-    client: &Client,
-    scope: &ProjectScope,
-    sequences: &StructureTransitionSequences,
-    admission_id: &str,
-    receipt_id: &str,
-    binding: &StructureCommitBinding<'_>,
-) -> Result<(), tokio_postgres::Error> {
-    let (affected_volume_id, affected_chapter_id) = match binding.identity {
-        StructureAffectedIdentity::Volume { volume_id } => (Some(volume_id), None),
-        StructureAffectedIdentity::Chapter { chapter_id } => (None, Some(chapter_id)),
-        StructureAffectedIdentity::ChapterInitialRevision { .. } => {
-            unreachable!("initial Chapter Revision uses the genesis Commit insert")
-        }
+        } => (
+            None,
+            Some(chapter_id),
+            Some(chapter_id),
+            Some(resulting_revision_id),
+        ),
     };
-    client
-        .execute(
-            "INSERT INTO storyos.authoritative_commits
-               (owner_user_id, project_id, authoritative_commit_id,
-                authoritative_commit_sequence, author_command_admission_id, receipt_id,
-                receipt_result_kind, prior_manuscript_tree_revision,
-                resulting_manuscript_tree_revision, affected_volume_id, affected_chapter_id)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::numeric,
-                     $5::text::uuid, $6::text::uuid, 'authoritative_applied',
-                     $7::text::numeric, $8::text::numeric, $9::text::uuid, $10::text::uuid)",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &sequences.authoritative_commit_id,
-                &sequences.authoritative_commit_sequence.to_string(),
-                &admission_id,
-                &receipt_id,
-                &binding.prior_manuscript_tree_revision.to_string(),
-                &binding.resulting_manuscript_tree_revision.to_string(),
-                &affected_volume_id,
-                &affected_chapter_id,
-            ],
-        )
-        .await?;
-    Ok(())
+    // A Structure Transition changes the Chapter or the Chapters of the Volume (ADR 0095).
+    let changed: Vec<&str> = volume_id.or(chapter_id).into_iter().collect();
+    let commit = async {
+        client
+            .execute(
+                "INSERT INTO storyos.authoritative_commits
+                   (owner_user_id, project_id, authoritative_commit_id,
+                    authoritative_commit_sequence, author_command_admission_id, receipt_id,
+                    receipt_result_kind, prior_manuscript_tree_revision,
+                    resulting_manuscript_tree_revision, affected_volume_id, affected_chapter_id,
+                    manuscript_object_id, resulting_revision_id)
+                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::numeric,
+                         $5::text::uuid, $6::text::uuid, 'authoritative_applied',
+                         $7::text::numeric, $8::text::numeric, $9::text::uuid, $10::text::uuid,
+                         $11::text::uuid, $12::text::uuid)",
+                &[
+                    &scope.owner_user_id.as_ref(),
+                    &scope.project_id.as_ref(),
+                    &sequences.authoritative_commit_id,
+                    &sequences.authoritative_commit_sequence.to_string(),
+                    &admission_id,
+                    &receipt_id,
+                    &binding.prior_manuscript_tree_revision.to_string(),
+                    &binding.resulting_manuscript_tree_revision.to_string(),
+                    &volume_id,
+                    &chapter_id,
+                    &object_id,
+                    &revision_id,
+                ],
+            )
+            .await
+    };
+    let (marked, inserted) = tokio::join!(
+        biased;
+        crate::passage_index_work::mark_passage_index_work(
+            client,
+            scope,
+            crate::passage_index_work::MarkedChapters::Changed(&changed),
+        ),
+        commit,
+    );
+    marked.map_err(unavailable)?;
+    one_row(inserted, "the Authoritative Commit has no row")
 }
 
-/// Moves the base Snapshot of the Editor Session `editor_session_id` to the Snapshot `snapshot_id`
-/// of the Chapter Revision `revision_id`, and gives the number of moved bases.
-pub(crate) async fn update_session_base(
+/// Moves the base Snapshot of each Editor Session of `editor_session_ids` to its Snapshot of
+/// `snapshot_ids` and to the Head of the Chapter `chapter_id`. Gives the number of moved bases.
+pub(crate) async fn update_session_bases(
     client: &Client,
     scope: &ProjectScope,
-    editor_session_id: &str,
+    editor_session_ids: &[&str],
+    snapshot_ids: &[&str],
     chapter_id: &str,
-    revision_id: &str,
-    snapshot_id: &str,
     project_activity_position: u64,
 ) -> Result<u64, ProjectCommandError> {
     client
         .execute(
-            "UPDATE storyos.editor_session_base_snapshots AS snapshot
-                SET snapshot_id = $4::text::uuid,
-                    chapter_object_id = $5::text::uuid,
-                    authoritative_revision_id = $6::text::uuid,
-                    project_activity_position = $7::text::numeric,
+            "UPDATE storyos.editor_session_base_snapshots AS base
+                SET snapshot_id = moved.snapshot_id::uuid,
+                    chapter_object_id = head.manuscript_object_id,
+                    authoritative_revision_id = head.current_revision_id,
+                    project_activity_position = $6::text::numeric,
                     created_at = clock_timestamp()
-              WHERE snapshot.owner_user_id = $1::text::uuid
-                AND snapshot.project_id = $2::text::uuid
-                AND snapshot.editor_session_id = $3::text::uuid",
+               FROM unnest($3::text[], $4::text[]) AS moved(editor_session_id, snapshot_id),
+                    storyos.authoritative_heads AS head
+              WHERE base.owner_user_id = $1::text::uuid
+                AND base.project_id = $2::text::uuid
+                AND base.editor_session_id = moved.editor_session_id::uuid
+                AND head.owner_user_id = $1::text::uuid
+                AND head.project_id = $2::text::uuid
+                AND head.manuscript_object_id = $5::text::uuid",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
-                &editor_session_id,
-                &snapshot_id,
+                &editor_session_ids,
+                &snapshot_ids,
                 &chapter_id,
-                &revision_id,
                 &project_activity_position.to_string(),
             ],
         )
@@ -201,34 +201,12 @@ pub(crate) async fn update_session_base(
         .map_err(unavailable)
 }
 
-/// Moves the base Snapshot of each Editor Session on the Chapter `removed_chapter_id` to the
-/// current Head of `chapter_id`. Each base gets a new canonical Snapshot of its own at
-/// `project_activity_position`, because the Snapshot ID is the key of a base row and a browser with
-/// no stored Activity cursor starts the Activity stream from its base Snapshot.
-pub(crate) async fn rebind_sessions_on_removed_chapter(
+/// The Editor Sessions with their base Snapshot on the Chapter `chapter_id`.
+pub(crate) async fn sessions_on_chapter(
     client: &Client,
     scope: &ProjectScope,
-    removed_chapter_id: &str,
     chapter_id: &str,
-    project_activity_position: u64,
-) -> Result<(), ProjectCommandError> {
-    let revision_id = client
-        .query_opt(
-            "SELECT head.current_revision_id::text
-               FROM storyos.authoritative_heads AS head
-              WHERE head.owner_user_id = $1::text::uuid
-                AND head.project_id = $2::text::uuid
-                AND head.manuscript_object_id = $3::text::uuid",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &chapter_id,
-            ],
-        )
-        .await
-        .map_err(unavailable)?
-        .map(|row| row.get::<_, String>(/*idx*/ 0))
-        .ok_or_else(|| unavailable("the Current Chapter has no authoritative head"))?;
+) -> Result<Vec<String>, ProjectCommandError> {
     let sessions = client
         .query(
             "SELECT editor_session_id::text FROM storyos.editor_session_base_snapshots
@@ -238,32 +216,54 @@ pub(crate) async fn rebind_sessions_on_removed_chapter(
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
-                &removed_chapter_id,
+                &chapter_id,
             ],
         )
         .await
         .map_err(unavailable)?;
-    for session in sessions {
-        let editor_session_id: String = session.get(/*idx*/ 0);
-        let snapshot_id = Uuid::now_v7().to_string();
-        crate::snapshot::persist_canonical_snapshot(
+    Ok(sessions.iter().map(|row| row.get(/*idx*/ 0)).collect())
+}
+
+/// Moves the base Snapshot of each Editor Session of `editor_session_ids` to the Head of
+/// `chapter_id`, after the canonical Snapshot of the command. Each base gets a new canonical Snapshot
+/// of its own at `project_activity_position`, because the Snapshot ID is the key of a base row and a
+/// browser with no stored Activity cursor starts the Activity stream from its base Snapshot.
+pub(crate) async fn rebind_sessions(
+    client: &Client,
+    scope: &ProjectScope,
+    editor_session_ids: &[String],
+    chapter_id: &str,
+    project_activity_position: u64,
+) -> Result<(), ProjectCommandError> {
+    if editor_session_ids.is_empty() {
+        return Ok(());
+    }
+    let sessions: Vec<&str> = editor_session_ids.iter().map(String::as_str).collect();
+    let made: Vec<String> = sessions
+        .iter()
+        .map(|_| Uuid::now_v7().to_string())
+        .collect();
+    let snapshots: Vec<&str> = made.iter().map(String::as_str).collect();
+    let (made, moved) = tokio::join!(
+        biased;
+        crate::snapshot::insert_canonical_snapshots(
             client,
             scope,
-            &snapshot_id,
+            &snapshots,
             project_activity_position,
-        )
-        .await
-        .map_err(unavailable)?;
-        update_session_base(
+        ),
+        update_session_bases(
             client,
             scope,
-            &editor_session_id,
+            &sessions,
+            &snapshots,
             chapter_id,
-            &revision_id,
-            &snapshot_id,
             project_activity_position,
-        )
-        .await?;
+        ),
+    );
+    made.map_err(unavailable)?;
+    if moved? != sessions.len() as u64 {
+        return Err(unavailable("the base of an Editor Session did not move"));
     }
     Ok(())
 }

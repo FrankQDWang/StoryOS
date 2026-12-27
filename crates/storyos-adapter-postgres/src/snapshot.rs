@@ -12,11 +12,10 @@ pub(crate) async fn persist_canonical_snapshot(
     scope: &ProjectScope,
     snapshot_id: &str,
     project_activity_position: u64,
-) -> Result<(), tokio_postgres::Error> {
-    let position = project_activity_position.to_string();
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let project: [&(dyn ToSql + Sync); 2] =
         [&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()];
-    let snapshot: [&(dyn ToSql + Sync); 4] = [project[0], project[1], &snapshot_id, &position];
+    let snapshots = [snapshot_id];
     // The statements go together. The first error in their order is the error of the one that failed.
     let (generation, floor, inserted) = tokio::join!(
         biased;
@@ -34,24 +33,45 @@ pub(crate) async fn persist_canonical_snapshot(
              ON CONFLICT DO NOTHING",
             &project,
         ),
-        client.query_one(
-            "INSERT INTO storyos.project_snapshots
-               (owner_user_id, project_id, snapshot_id, replay_generation,
-                project_activity_position, snapshot_kind, redaction_profile, schema_profile)
-             SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, generation.replay_generation,
-                    $4::text::numeric, 'canonical', 'storyos.author.v1', 'storyos.public.release.1'
-               FROM storyos.replay_generations AS generation
-              WHERE generation.owner_user_id = $1::text::uuid
-                AND generation.project_id = $2::text::uuid
-              ORDER BY generation.replay_generation DESC
-              LIMIT 1
-             RETURNING snapshot_id",
-            &snapshot,
-        ),
+        insert_canonical_snapshots(client, scope, &snapshots, project_activity_position),
     );
     generation?;
     floor?;
-    inserted.map(|_| ())
+    inserted
+}
+
+/// Inserts canonical Snapshots of the latest Replay Generation of the Project. A Project with no
+/// Replay Generation is an error of the database, because the column has no empty value.
+pub(crate) async fn insert_canonical_snapshots(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    snapshot_ids: &[&str],
+    project_activity_position: u64,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let inserted = client
+        .execute(
+            "INSERT INTO storyos.project_snapshots
+               (owner_user_id, project_id, snapshot_id, replay_generation,
+                project_activity_position, snapshot_kind, redaction_profile, schema_profile)
+             SELECT $1::text::uuid, $2::text::uuid, made.snapshot_id::uuid,
+                    (SELECT max(generation.replay_generation)
+                       FROM storyos.replay_generations AS generation
+                      WHERE generation.owner_user_id = $1::text::uuid
+                        AND generation.project_id = $2::text::uuid),
+                    $4::text::numeric, 'canonical', 'storyos.author.v1', 'storyos.public.release.1'
+               FROM unnest($3::text[]) AS made(snapshot_id)",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &snapshot_ids,
+                &project_activity_position.to_string(),
+            ],
+        )
+        .await?;
+    if inserted != snapshot_ids.len() as u64 {
+        return Err("a canonical Snapshot has no row".into());
+    }
+    Ok(())
 }
 
 pub(crate) async fn load_latest_canonical_snapshot(

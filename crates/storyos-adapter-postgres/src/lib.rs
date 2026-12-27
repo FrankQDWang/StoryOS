@@ -97,8 +97,8 @@ mod update_chapter_rank_batch_tests;
 mod update_volume_rank_batch_tests;
 
 #[cfg(test)]
-#[path = "update_volume_storage_order_tests.rs"]
-mod update_volume_storage_order_tests;
+#[path = "sibling_storage_order_tests.rs"]
+mod sibling_storage_order_tests;
 
 #[cfg(test)]
 #[path = "numeric_tree_order_tests.rs"]
@@ -245,6 +245,7 @@ mod readable_export_work;
 mod reject_proposal_operations;
 mod selection_references;
 mod set_current_chapter;
+mod sibling_storage_order;
 mod skill_package_snapshot;
 mod snapshot;
 mod statement_cache;
@@ -268,7 +269,6 @@ mod update_project_assistance;
 mod update_project_instruction;
 mod update_volume;
 mod validation_history;
-mod volume_storage_order;
 mod withdraw_proposal;
 
 use std::sync::Arc;

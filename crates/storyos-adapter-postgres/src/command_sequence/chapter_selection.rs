@@ -22,8 +22,6 @@ pub(crate) struct ChapterSelectionWrite<E> {
     pub(crate) editor_session_id: String,
     pub(crate) prior_chapter_id: String,
     pub(crate) chapter_id: String,
-    /// The current Authoritative Revision of the selected Chapter.
-    pub(crate) chapter_revision_id: String,
 }
 
 /// The Current Chapter update, Activity record, Forward Author Action, canonical Snapshot, and
@@ -80,7 +78,6 @@ impl SettlementProfile for ChapterSelection {
                 session_base: SessionBaseRebind::Session {
                     editor_session_id: &write.editor_session_id,
                     chapter_id: &write.chapter_id,
-                    revision_id: &write.chapter_revision_id,
                 },
             },
         )

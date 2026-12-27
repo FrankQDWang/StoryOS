@@ -3,24 +3,29 @@
 use std::future::Future;
 
 use storyos_application::{
-    ApplyAuthorEditCommand, AuthorEditSettlementEffect, ChapterId, ProjectScope,
-    UpdateChapterInput, UpdateProjectInput, create_editor_session,
+    ApplyAuthorEditCommand, AuthorEditSettlementEffect, ChapterId, CreateChapterInput,
+    DeleteChapterInput, ProjectScope, UpdateChapterInput, UpdateProjectInput,
+    create_editor_session,
 };
-use storyos_core::TransitionOutcome;
+use storyos_contracts::CommandKind;
+use storyos_core::{CreateChapterPlacement, TransitionOutcome};
 
 use crate::PostgresProjectReader;
 use crate::create_agent_run_tests::{named_store, wait_for_row_lock_of};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
-use crate::shared_tests::command_sequence_structure::{UPDATE_CHAPTER, update_chapter_call};
+use crate::shared_tests::command_sequence_structure::{
+    CREATE_CHAPTER, DELETE_CHAPTER, UPDATE_CHAPTER, update_chapter_call,
+};
 use crate::shared_tests::command_sequence_support::{
-    CommandCall, issued, settlement_rows, stores, two_chapter_writer,
+    CommandCall, applied, issued, settlement_rows, stores, two_chapter_writer,
 };
 use crate::shared_tests::command_sequence_undo::session_chapter_head;
 use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
 use crate::shared_tests::failing_write::{with_sequence, with_trigger};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
+use crate::shared_tests::update_structure::tree;
 use crate::statement_cache::Client;
 
 fn named(name: &str) -> PostgresProjectReader {
@@ -161,6 +166,81 @@ async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
         .await;
         assert_eq!(runs, 3);
     }
+}
+
+/// A create, a move, and a delete that waited for a save run again and apply to the present tree.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_tree_command_that_waited_for_a_save_applies() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_save", "storyos_one_tree_command"];
+    let [save_store, tree_store] = names.map(named);
+    let mut titles = Vec::new();
+    for (base, kind) in [
+        (0x1330, CommandKind::CreateChapter),
+        (0x1350, CommandKind::UpdateChapter),
+        (0x1370, CommandKind::DeleteChapter),
+    ] {
+        let (scope, chapter, _, _, session) = two_chapter_writer(&store, base).await;
+        let head = session_chapter_head(&admin, &session).await;
+        let save = save_call(&store, &scope, base + 9, (&session, &chapter, &head), 1).await;
+        let volume = &tree(&store, &scope).await.volumes[0];
+        let key = base + 10;
+        // A boxed future keeps the stack of the test small.
+        let command = Box::pin(async {
+            match kind {
+                CommandKind::CreateChapter => {
+                    let input = CreateChapterInput {
+                        volume_id: volume.volume_id.as_ref().to_owned(),
+                        title: "New".to_owned(),
+                        placement: CreateChapterPlacement::After {
+                            chapter_id: chapter.clone(),
+                        },
+                        expected_tree_revision: 4,
+                    };
+                    let call = issued(&store, &scope, key, &CREATE_CHAPTER, input).await;
+                    let created = tree_store.create_chapter(&call.envelope, &call.input);
+                    applied(&created.await.unwrap());
+                }
+                CommandKind::UpdateChapter => {
+                    let input = UpdateChapterInput {
+                        chapter_id: ChapterId::new(&chapter),
+                        title: "Moved".to_owned(),
+                        order: 2,
+                        expected_tree_revision: 4,
+                    };
+                    let call = issued(&store, &scope, key, &UPDATE_CHAPTER, input).await;
+                    let moved = tree_store.update_chapter(&call.envelope, &call.input);
+                    applied(&moved.await.unwrap());
+                }
+                _ => {
+                    let input = DeleteChapterInput {
+                        chapter_id: ChapterId::new(&chapter),
+                        expected_tree_revision: 4,
+                    };
+                    let call = issued(&store, &scope, key, &DELETE_CHAPTER, input).await;
+                    let deleted = tree_store.delete_chapter(&call.envelope, &call.input);
+                    applied(&deleted.await.unwrap());
+                }
+            }
+        });
+        let save = Box::pin(save_store.apply_author_edit(&save));
+        // Each run claims its key.
+        let runs = counting(&admin, "storyos.command_idempotency", &scope, async {
+            let (saved, ()) = in_turn(&admin, &scope, names, save, command).await;
+            assert!(saved.is_ok(), "{saved:?}");
+        })
+        .await;
+        let chapters = tree(&store, &scope).await.volumes.remove(0).chapters;
+        let shown: Vec<_> = chapters
+            .iter()
+            .map(|chapter| chapter.title.as_str())
+            .collect();
+        titles.push((runs, shown.join(", ")));
+    }
+    let expected = ["Chapter A, New, Chapter B", "Chapter B, Moved", "Chapter B"];
+    assert_eq!(titles, expected.map(|titles| (3, titles.to_owned())));
 }
 
 /// A save that expects an earlier Revision reads the Blocks of the Head after its first group. When

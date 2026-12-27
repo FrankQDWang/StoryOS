@@ -10,11 +10,14 @@ use frontier::load_structure_frontier;
 pub(crate) use frontier::{ObservedStructureFrontier, ObservedStructureIdentity};
 
 use super::{
-    StructureAffectedIdentity, StructureCommitBinding, StructureTransitionSequences,
-    persist_structure_commit, rebind_sessions_on_removed_chapter,
+    StructureAffectedIdentity, StructureCommitBinding, StructureTransitionSequences, TreeObject,
+    persist_structure_commit, rebind_sessions, rename_object, sessions_on_chapter,
 };
 use crate::command_replay::ReplayFault;
-use crate::command_sequence::{ActionDisposition, CommitCounters, insert_author_action};
+use crate::command_sequence::{
+    ActionDisposition, CommitCounters, insert_author_action, one_row, unavailable,
+};
+use crate::sibling_storage_order::{SiblingOrder, write_sibling_order};
 use crate::undo_compensation::{
     CompensationAdapter, CompensationReplay, StructureCommand, UndoRequest,
 };
@@ -57,8 +60,7 @@ impl CompensationAdapter for StructureCompensation {
         source_sequence: u64,
     ) -> Result<UndoRecords, ProjectCommandError> {
         restore_prior_tree(client, command, frontier).await?;
-        restore_volume_update_sibling_order(client, command, frontier).await?;
-        restore_chapter_update_sibling_order(client, command, frontier).await?;
+        restore_updated_sibling(client, command, frontier).await?;
         persist_structure_removal(client, command, frontier).await?;
         persist_structure_commit(
             client,
@@ -68,8 +70,7 @@ impl CompensationAdapter for StructureCompensation {
             &command.ids.receipt_id,
             compensation_commit_binding(frontier),
         )
-        .await
-        .map_err(undo_database_error)?;
+        .await?;
         insert_author_action(
             client,
             &command.project_scope,
@@ -86,16 +87,18 @@ impl CompensationAdapter for StructureCompensation {
             sequences.project_activity_position,
         )
         .await
-        .map_err(undo_database_error)?;
+        .map_err(unavailable)?;
         if let ObservedStructureIdentity::Chapter {
             chapter_id,
             prior_current_chapter_id: Some(opens),
         } = &frontier.identity
         {
-            rebind_sessions_on_removed_chapter(
+            let scope = &command.project_scope;
+            let sessions = sessions_on_chapter(client, scope, chapter_id).await?;
+            rebind_sessions(
                 client,
-                &command.project_scope,
-                chapter_id,
+                scope,
+                &sessions,
                 opens,
                 sequences.project_activity_position,
             )
@@ -197,11 +200,11 @@ async fn persist_structure_removal(
     frontier: &ObservedStructureFrontier,
 ) -> Result<(), ProjectCommandError> {
     let decision_id = Uuid::now_v7().to_string();
-    match &frontier.identity {
+    let changed = match &frontier.identity {
         // Update Volume or Update Chapter Compensation restores title and Canonical Sibling Order.
         // It must not write a removal decision.
         ObservedStructureIdentity::VolumeUpdate { .. }
-        | ObservedStructureIdentity::ChapterUpdate { .. } => {}
+        | ObservedStructureIdentity::ChapterUpdate { .. } => return Ok(()),
         ObservedStructureIdentity::ChapterDelete { chapter_id, .. } => {
             client
                 .execute(
@@ -215,7 +218,6 @@ async fn persist_structure_removal(
                     ],
                 )
                 .await
-                .map_err(undo_database_error)?;
         }
         ObservedStructureIdentity::VolumeDelete { volume_id } => {
             client
@@ -230,7 +232,6 @@ async fn persist_structure_removal(
                     ],
                 )
                 .await
-                .map_err(undo_database_error)?;
         }
         ObservedStructureIdentity::Volume { volume_id } => {
             client
@@ -250,7 +251,6 @@ async fn persist_structure_removal(
                     ],
                 )
                 .await
-                .map_err(undo_database_error)?;
         }
         ObservedStructureIdentity::Chapter { chapter_id, .. } => {
             let volume_id = client
@@ -286,218 +286,85 @@ async fn persist_structure_removal(
                     ],
                 )
                 .await
-                .map_err(undo_database_error)?;
         }
-    }
-    Ok(())
+    };
+    one_row(
+        changed,
+        "the removal decision of the tree row did not change",
+    )
 }
 
-async fn restore_volume_update_sibling_order(
+/// Restores the prior title and the prior place of an updated Volume or Chapter.
+async fn restore_updated_sibling(
     client: &crate::statement_cache::Client,
     command: &UndoRequest,
     frontier: &ObservedStructureFrontier,
 ) -> Result<(), ProjectCommandError> {
-    let ObservedStructureIdentity::VolumeUpdate {
-        volume_id,
-        prior_title,
-        prior_order,
-    } = &frontier.identity
-    else {
-        return Ok(());
+    let (kind, object_id, prior_title, prior_order) = match &frontier.identity {
+        ObservedStructureIdentity::VolumeUpdate {
+            volume_id,
+            prior_title,
+            prior_order,
+        } => (TreeObject::Volume, volume_id, prior_title, *prior_order),
+        ObservedStructureIdentity::ChapterUpdate {
+            chapter_id,
+            prior_title,
+            prior_order,
+        } => (TreeObject::Chapter, chapter_id, prior_title, *prior_order),
+        ObservedStructureIdentity::Volume { .. }
+        | ObservedStructureIdentity::VolumeDelete { .. }
+        | ObservedStructureIdentity::Chapter { .. }
+        | ObservedStructureIdentity::ChapterDelete { .. } => return Ok(()),
     };
-    let volumes = client
+    let scope = &command.project_scope;
+    // A Volume has no parent, so its siblings are the Volumes of the Project.
+    let siblings = client
         .query(
-            "SELECT manuscript_object_id::text
-               FROM storyos.manuscript_objects AS volume
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND object_kind = 'volume'
+            "SELECT sibling.manuscript_object_id::text, sibling.tree_order
+               FROM storyos.manuscript_objects AS updated
+               JOIN storyos.manuscript_objects AS sibling
+                 ON (sibling.owner_user_id, sibling.project_id, sibling.object_kind) =
+                    (updated.owner_user_id, updated.project_id, updated.object_kind)
+                AND sibling.parent_volume_id IS NOT DISTINCT FROM updated.parent_volume_id
+              WHERE updated.owner_user_id = $1::text::uuid AND updated.project_id = $2::text::uuid
+                AND updated.manuscript_object_id = $3::text::uuid
                 AND NOT EXISTS (
                   SELECT 1 FROM storyos.volume_removal_decisions AS removal
-                   WHERE removal.owner_user_id = volume.owner_user_id
-                     AND removal.project_id = volume.project_id
-                     AND removal.volume_id = volume.manuscript_object_id
+                   WHERE (removal.owner_user_id, removal.project_id, removal.volume_id) =
+                         (sibling.owner_user_id, sibling.project_id, sibling.manuscript_object_id)
                 )
-              ORDER BY tree_order
-              FOR UPDATE",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    let ordered_ids = volumes
-        .iter()
-        .map(|volume| volume.get::<_, String>(0))
-        .collect::<Vec<_>>();
-    let Some(current_index) = ordered_ids.iter().position(|id| id == volume_id) else {
-        return Err(ProjectCommandError::Unavailable(Box::new(
-            std::io::Error::other("updated Volume missing under FOR UPDATE"),
-        )));
-    };
-    let current_order = current_index as u64 + 1;
-    let updated = client
-        .execute(
-            "UPDATE storyos.manuscript_objects
-                SET title = $3
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND manuscript_object_id = $4::text::uuid AND object_kind = 'volume'",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                prior_title,
-                volume_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    if updated != 1 {
-        return Err(ProjectCommandError::Unavailable(Box::new(
-            std::io::Error::other("Volume row changed under FOR UPDATE"),
-        )));
-    }
-    if current_order == *prior_order {
-        return Ok(());
-    }
-    if *prior_order < 1 || *prior_order as usize > ordered_ids.len() {
-        return Err(ProjectCommandError::Unavailable(Box::new(
-            std::io::Error::other("prior Canonical Sibling Order is outside the live Volume set"),
-        )));
-    }
-    let mut ids = ordered_ids;
-    let moved = ids.remove(current_index);
-    ids.insert((*prior_order - 1) as usize, moved);
-    crate::volume_storage_order::persist_volume_storage_order(client, &command.project_scope, &ids)
-        .await
-        .map_err(ProjectCommandError::Unavailable)?;
-    Ok(())
-}
-
-async fn restore_chapter_update_sibling_order(
-    client: &crate::statement_cache::Client,
-    command: &UndoRequest,
-    frontier: &ObservedStructureFrontier,
-) -> Result<(), ProjectCommandError> {
-    let ObservedStructureIdentity::ChapterUpdate {
-        chapter_id,
-        prior_title,
-        prior_order,
-    } = &frontier.identity
-    else {
-        return Ok(());
-    };
-    let parent_volume_id = client
-        .query_one(
-            "SELECT parent_volume_id::text
-               FROM storyos.manuscript_objects
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND manuscript_object_id = $3::text::uuid AND object_kind = 'chapter'",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &chapter_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?
-        .get::<_, String>(0);
-    let chapters = client
-        .query(
-            "SELECT manuscript_object_id::text
-               FROM storyos.manuscript_objects AS chapter
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND object_kind = 'chapter'
-                AND parent_volume_id = $3::text::uuid
                 AND NOT EXISTS (
                   SELECT 1 FROM storyos.chapter_removal_decisions AS removal
-                   WHERE removal.owner_user_id = chapter.owner_user_id
-                     AND removal.project_id = chapter.project_id
-                     AND removal.chapter_id = chapter.manuscript_object_id
+                   WHERE (removal.owner_user_id, removal.project_id, removal.chapter_id) =
+                         (sibling.owner_user_id, sibling.project_id, sibling.manuscript_object_id)
                 )
-              ORDER BY tree_order
-              FOR UPDATE",
+              ORDER BY sibling.tree_order
+              FOR UPDATE OF sibling",
             &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &parent_volume_id,
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                object_id,
             ],
         )
         .await
         .map_err(undo_database_error)?;
-    let ordered_ids = chapters
+    let (ids, keys): (Vec<String>, Vec<i64>) = siblings
         .iter()
-        .map(|chapter| chapter.get::<_, String>(0))
-        .collect::<Vec<_>>();
-    let Some(current_index) = ordered_ids.iter().position(|id| id == chapter_id) else {
-        return Err(ProjectCommandError::Unavailable(Box::new(
-            std::io::Error::other("updated Chapter missing under FOR UPDATE"),
-        )));
+        .map(|row| (row.get::<_, String>(0), row.get::<_, i64>(1)))
+        .unzip();
+    let Some(index) = ids.iter().position(|id| id == object_id) else {
+        return Err(unavailable("the updated Volume or Chapter is not live"));
     };
-    let current_order = current_index as u64 + 1;
-    let updated = client
-        .execute(
-            "UPDATE storyos.manuscript_objects
-                SET title = $3
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND manuscript_object_id = $4::text::uuid AND object_kind = 'chapter'",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                prior_title,
-                chapter_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    if updated != 1 {
-        return Err(ProjectCommandError::Unavailable(Box::new(
-            std::io::Error::other("Chapter row changed under FOR UPDATE"),
-        )));
-    }
-    if current_order == *prior_order {
+    rename_object(client, scope, kind, object_id, prior_title).await?;
+    let current_order = index as u64 + 1;
+    if current_order == prior_order {
         return Ok(());
     }
-    if *prior_order < 1 || *prior_order as usize > ordered_ids.len() {
-        return Err(ProjectCommandError::Unavailable(Box::new(
-            std::io::Error::other("prior Canonical Sibling Order is outside the live Chapter set"),
-        )));
+    if !(1..=ids.len() as u64).contains(&prior_order) {
+        return Err(unavailable("the prior place is outside the live siblings"));
     }
-    let mut ids = ordered_ids;
-    let moved = ids.remove(current_index);
-    ids.insert((*prior_order - 1) as usize, moved);
-    client
-        .execute(
-            "UPDATE storyos.manuscript_objects
-                SET tree_order = tree_order + 1000000
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND object_kind = 'chapter' AND parent_volume_id = $3::text::uuid",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &parent_volume_id,
-            ],
-        )
-        .await
-        .map_err(undo_database_error)?;
-    for (index, live_chapter_id) in ids.iter().enumerate() {
-        let tree_order = (index + 1).to_string();
-        client
-            .execute(
-                "UPDATE storyos.manuscript_objects
-                    SET tree_order = $3::text::bigint
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND manuscript_object_id = $4::text::uuid AND object_kind = 'chapter'",
-                &[
-                    &command.project_scope.owner_user_id.as_ref(),
-                    &command.project_scope.project_id.as_ref(),
-                    &tree_order,
-                    live_chapter_id,
-                ],
-            )
-            .await
-            .map_err(undo_database_error)?;
-    }
-    Ok(())
+    let order = SiblingOrder { ids, keys }.moved(current_order, prior_order);
+    write_sibling_order(client, scope, &order).await
 }
 
 fn compensation_commit_binding(frontier: &ObservedStructureFrontier) -> StructureCommitBinding<'_> {

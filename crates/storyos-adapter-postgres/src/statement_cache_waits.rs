@@ -12,6 +12,10 @@ use std::future::Future;
 struct Count {
     waits: Cell<usize>,
     unanswered: Cell<usize>,
+    /// The task read an answer of the present wait.
+    answered: Cell<bool>,
+    /// The requests that the task sent after such an answer, with another request unanswered.
+    late: Cell<usize>,
 }
 
 tokio::task_local! {
@@ -28,12 +32,34 @@ pub(crate) async fn counted<T>(future: impl Future<Output = T>) -> (T, usize) {
         .await
 }
 
+/// As [`counted`], for a command that sends its statements in groups: each request of a group goes
+/// before the first answer of the group. A later request is a wait that the count does not show, so
+/// it fails the test.
+pub(crate) async fn counted_groups<T>(future: impl Future<Output = T>) -> (T, usize) {
+    COUNT
+        .scope(Count::default(), async {
+            let result = future.await;
+            COUNT.with(|count| {
+                assert_eq!(
+                    count.late.get(),
+                    0,
+                    "a request waited for an answer of its group"
+                );
+                (result, count.waits.get())
+            })
+        })
+        .await
+}
+
 /// Counts one request that the task sends. The request has its answer when the result drops.
 pub(crate) fn sent() -> Answer {
     let counted = COUNT
         .try_with(|count| {
             if count.unanswered.get() == 0 {
                 count.waits.set(count.waits.get() + 1);
+                count.answered.set(false);
+            } else if count.answered.get() {
+                count.late.set(count.late.get() + 1);
             }
             count.unanswered.set(count.unanswered.get() + 1);
         })
@@ -49,7 +75,10 @@ pub(crate) struct Answer {
 impl Drop for Answer {
     fn drop(&mut self) {
         if self.counted {
-            let _outside = COUNT.try_with(|count| count.unanswered.set(count.unanswered.get() - 1));
+            let _outside = COUNT.try_with(|count| {
+                count.unanswered.set(count.unanswered.get() - 1);
+                count.answered.set(true);
+            });
         }
     }
 }
