@@ -129,7 +129,7 @@ export function useEmptyProjectUndo({ projectId, opened, changes, open, waiting,
     document.addEventListener("keydown", listener);
     return () => { document.removeEventListener("keydown", listener); };
   }, []);
-  const refuses = () => runs.current;
+  const refuses = () => runs.current || changes.refuses();
   return {
     /** The sentence of the last Undo or of the last command of the tree. The next one of the two ends it. */
     sentence,

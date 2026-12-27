@@ -29,7 +29,7 @@ function question(): string | undefined {
 const NOT_FOUND = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." };
 
 const journal = (owner: string, project: string) => `storyos-local-edit-journal:${owner}:${project}`;
-const copyKeys = (project: string) => ["prose_request", "run_control", "selection_references"]
+const copyKeys = (project: string) => ["prose_request", "run_control", "selection_references", "active_session"]
   .map((name) => `${name}:${OWNER}:${project}`);
 const browserKeys = (project: string) => ["active_session", "reasoning_effort"].map((name) => `${name}:${OWNER}:${project}`);
 
@@ -42,6 +42,8 @@ async function storeCopies(owner: string, project: string) {
   });
   for (const key of copyKeys(project)) sessionStorage.setItem(key, "kept");
   for (const key of browserKeys(project)) localStorage.setItem(key, "high");
+  // The one Project that this tab edits.
+  if (project === FIRST) sessionStorage.setItem("edits_project", project);
 }
 
 /** The Projects of this browser that have a Journal, and the Projects whose storage keys have a value. */
@@ -49,7 +51,7 @@ async function copies() {
   const journals = (await indexedDB.databases()).flatMap(({ name }) => name === undefined ? [] : [name]).sort();
   const stored = [FIRST, SECOND, OLD].filter((project) =>
     copyKeys(project).some((key) => sessionStorage.getItem(key) !== null)
-    || browserKeys(project).some((key) => localStorage.getItem(key) !== null));
+    || sessionStorage.getItem("edits_project") === project || browserKeys(project).some((key) => localStorage.getItem(key) !== null));
   return { journals, stored };
 }
 

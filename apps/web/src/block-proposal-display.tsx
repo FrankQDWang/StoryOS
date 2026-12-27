@@ -27,6 +27,7 @@ import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
 import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
   settledDisplayedAcceptance, type StoredAcceptance } from "./acceptance-journal.ts";
+import { editsProject } from "./project-edit-lock.ts";
 import { ACCEPTANCE_REFUSED_SENTENCE, proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
 import { proposalCardControls, type ProposalCardFacts } from "./proposal-card-controls.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
@@ -324,8 +325,11 @@ export function BlockProposalDisplay({
     if (histories !== undefined) histories.openCards = { chapterId, cards: shownCards.current };
     return onReopen(...options);
   };
-  /** A decision or an Author Undo that runs, a press of ⌘Z that waits, or a held Block: then no other decision starts. */
-  const busy = () => acceptingRef.current || shownHeld.length > 0 || editorProps.writing?.undoInProgress() === true
+  /**
+   * A read-only tab (ADR 0166), a decision or an Author Undo that runs, a press of ⌘Z that waits, or a held Block: then
+   * no other decision starts.
+   */
+  const busy = () => !editsProject(scope.project_id) || acceptingRef.current || shownHeld.length > 0 || editorProps.writing?.undoInProgress() === true
     || editorProps.history?.waiting.undoWaits === true;
   /**
    * Shows the accepted form of the Operations at the click of an Accept or of its retry (ADR 0123), and gives the

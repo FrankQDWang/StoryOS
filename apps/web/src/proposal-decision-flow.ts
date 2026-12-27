@@ -161,7 +161,7 @@ async function retry(kind: DecisionKind, target: DecisionTarget): Promise<Decisi
       throw new Error(`${kind.word} recovery is not available`);
     }
     const input = decisionInput(flight);
-    return await decide(kind, target, { proposalRevisionId: input.proposal_revision_id,
+    return await sendDecision(kind, target, { proposalRevisionId: input.proposal_revision_id,
       operationIds: decisionMembers(flight.author_visible_decision_ref),
       validationReceiptId: input.validation_receipt_id, targetRevisionIds: input.target_revisions }, flight);
   } finally {
@@ -192,18 +192,17 @@ class UnknownDelivery extends Error {
   }
 }
 
-/** `given` is the flight of a retry. With no `given`, a decision with no flight makes one. */
-async function decide(kind: DecisionKind, target: DecisionTarget, values: DecisionValues, given?: DecisionFlight):
-  Promise<DecisionResponse> {
+async function decide(kind: DecisionKind, target: DecisionTarget, values: DecisionValues): Promise<DecisionResponse> {
   try {
-    return await sendDecision(kind, target, values, given);
+    return await sendDecision(kind, target, values);
   } finally {
     target.marks?.released?.();
   }
 }
 
+/** `given` is the flight of a retry. With no `given`, a decision with no flight makes one. */
 async function sendDecision(kind: DecisionKind, target: DecisionTarget, values: DecisionValues,
-  given: DecisionFlight | undefined): Promise<DecisionResponse> {
+  given?: DecisionFlight): Promise<DecisionResponse> {
   const { workspace } = target;
   // The author pressed the retry of a `given` flight.
   const limit = given === undefined ? DECISION_SEND_LIMIT_MS : DECISION_RETRY_LIMIT_MS;

@@ -71,7 +71,7 @@ export function ProjectInstructionSection({
       ) : (
         <form onSubmit={(event) => {
           event.preventDefault();
-          if (!saving) void save(saved);
+          if (!saving && !readOnly) void save(saved);
         }}>
           <textarea aria-labelledby="project-instruction-heading" value={text} readOnly={saving || readOnly}
             data-project-instruction="" onChange={(event) => {

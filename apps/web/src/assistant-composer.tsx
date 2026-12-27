@@ -451,7 +451,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if (stored?.kind === "guidance" && stored.resend === true) setUnsent(true);
     // The request is frozen with its references, so it needs no save.
     else if (stored !== undefined) void submitControl(stored, true);
-  }, [context?.scope.owner_user_id, context?.scope.project_id, available]);
+  }, [context?.scope.owner_user_id, context?.scope.project_id, available, readOnly]);
 
   // The action of the send button and of Enter: a guidance during a Run in progress, else a send of the message. A send
   // of the card has no Skills. Gives true when the send started.

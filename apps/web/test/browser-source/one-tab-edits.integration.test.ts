@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { askToEdit, editsProject } from "../../src/project-edit-lock.ts";
-import { AUTHOR_EDITS, CHAPTER_B, P, SEARCH, openWorkspace } from "./chapter-arrival-harness.ts";
-import { ONE, SCOPE, answer, cards, click, decide, element, open, suggest, useDecisionPage } from "./decision-page.ts";
+import { openControlledProject } from "../../src/boot.ts";
+import { askToEdit, editsProject, leaveEdit, projectEditLock } from "../../src/project-edit-lock.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SEARCH, SWITCH, openWorkspace } from "./chapter-arrival-harness.ts";
+import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, SCOPE, answer, cards, click, decide, element, keyOf, open, reroute, suggest, useDecisionPage } from "./decision-page.ts";
 import { editInOtherTab } from "./other-page-lock.ts";
 import { BLOCK, CHAPTER, PROJECT, jsonResponse } from "./scenario.ts";
 
@@ -27,6 +28,17 @@ const commands = ({ server }: Page) => server.requests.filter((name) => !name.st
 const enabled = (place: string) => [...document.querySelectorAll(["button", "input", "textarea", "[contenteditable=true]"]
   .map((control) => `${place} ${control}:not(:disabled, [readonly], [aria-disabled=true])`).join())]
   .map((control) => control.getAttribute("aria-label") ?? control.textContent);
+/** The reads of the settings card. */
+const settings = ({ routes }: Page["server"]) => {
+  const read = (name: string, body: object) => routes.set(`GET ${P}/${name}`, () => jsonResponse({
+    schema_id: `storyos.query.${name === "instruction" ? "project-instruction" : name}.response.v1`,
+    correlation_id: "018f0000-0000-7001-8000-0000000a2102", project_scope: SCOPE, ...body }));
+  read("instruction", { instruction: { instruction_revision_id: "018f0000-0000-7001-8000-0000000a2103", revision: "1",
+    text: "Old rule." } });
+  read("memory-entries", { entries: [{ memory_entry_id: "018f0000-0000-7001-8000-0000000a2101", entry_number: "1",
+    version: "1", entry_type: "other", title: "铜铃", description: "铃声。", text: "铜铃会再响。", origin: "author_request",
+    source: null, changed_at: "2026-11-17T08:30:00.000Z" }] });
+};
 /** The names of the rows of the open menu that take a click. */
 const openRows = () => [...document.querySelectorAll("[role^=menuitem]:not(:disabled)")].map((row) => row.textContent);
 
@@ -69,16 +81,7 @@ it("shows the Project in a tab that does not edit, with no command and no Editor
 
 it("shows the settings of the Project in a read-only tab with no control of an act", async () => {
   await otherTabEdits();
-  const page = await openWorkspace(({ routes }) => {
-    const read = (name: string, body: object) => routes.set(`GET ${P}/${name}`, () => jsonResponse({
-      schema_id: `storyos.query.${name === "instruction" ? "project-instruction" : name}.response.v1`,
-      correlation_id: "018f0000-0000-7001-8000-0000000a2102", project_scope: SCOPE, ...body }));
-    read("instruction", { instruction: { instruction_revision_id: "018f0000-0000-7001-8000-0000000a2103", revision: "1",
-      text: "Old rule." } });
-    read("memory-entries", { entries: [{ memory_entry_id: "018f0000-0000-7001-8000-0000000a2101", entry_number: "1",
-      version: "1", entry_type: "other", title: "铜铃", description: "铃声。", text: "铜铃会再响。", origin: "author_request",
-      source: null, changed_at: "2026-11-17T08:30:00.000Z" }] });
-  }, { editable: false });
+  const page = await openWorkspace(settings, { editable: false });
   await click("[data-project-settings-link]");
   await expect.poll(() => element<HTMLTextAreaElement>("[data-project-instruction]")?.value).toBe("Old rule.");
   // The entry of the list only shows its text.
@@ -108,7 +111,7 @@ it("gives the unsaved text to the tab that takes the edit, and sends it one time
   await otherTabEdits();
   // The first tab: the text is in the Journal, and no request goes.
   await expect.poll(line).toBe(LINE);
-  expect(page.shown()).toEqual({ title: "Chapter A", body: "Base", editable: false, alert: undefined });
+  await expect.poll(page.shown).toEqual({ title: "Chapter A", body: "Base", editable: false, alert: undefined });
   page.runIdle();
   expect(commands(page).length).toBe(before);
   // The tab that takes the edit.
@@ -140,7 +143,11 @@ it("ends a save that was in flight when another tab took the edit with one store
 });
 
 it("offers the retry of a decision that was in flight when another tab took the edit", async () => {
-  const page = await open(ONE, (server) => { server.sessionBases = true; });
+  const keys: string[] = [];
+  const page = await open(ONE, (server) => {
+    server.sessionBases = true;
+    reroute(server, ROUTES.accept, (before, init) => { keys.push(keyOf(init)); return before(init); });
+  });
   await decide(page, "accept");
   await otherTabEdits();
   await expect.poll(line).toBe(LINE);
@@ -150,7 +157,7 @@ it("offers the retry of a decision that was in flight when another tab took the 
   await click("[data-proposal-decision] button");
   await expect.poll(() => [page.shown(), cards()]).toEqual(
     [{ title: "Chapter A", body: "First new.\nSecond\nThird", editable: true, alert: undefined }, []]);
-  expect(page.server.texts[CHAPTER]!.body).toBe("First new.\nSecond\nThird");
+  expect([page.server.texts[CHAPTER]!.body, keys.length, new Set(keys).size]).toEqual(["First new.\nSecond\nThird", 2, 1]);
 });
 
 it("edits with no act of the author when the tab that edited closes", async () => {
@@ -179,9 +186,245 @@ it("shows the line in a Project with no Chapter, and edits after the click", asy
   expect(commands(page)).toEqual([]);
 });
 
-it("lets each tab edit in a browser with no Web Locks", async () => {
+it("edits and shows no line in a browser with no Web Locks", async () => {
+  leaveEdit(PROJECT);
   vi.spyOn(navigator, "locks", "get").mockReturnValue(undefined as never);
-  await askToEdit("no-locks");
-  expect(editsProject("no-locks")).toBe(true);
-  vi.restoreAllMocks();
+  try {
+    const page = await openWorkspace((server) => { server.acceptEdits = true; });
+    await page.typeAtEnd(" and more");
+    await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Base and more");
+    expect(line()).toBeUndefined();
+  } finally {
+    vi.restoreAllMocks();
+    leaveEdit(PROJECT);
+  }
+});
+
+it("lets another tab edit when the open of a Project fails, and asks in a browser that blocks the site data", async () => {
+  const other = "018f0000-0000-7001-8000-000000268501";
+  const held = async () => (await navigator.locks.query()).held?.some(({ name }) => name === projectEditLock(other));
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("No storage", "SecurityError"); });
+  try {
+    await askToEdit(other);
+    expect([await held(), editsProject(other)]).toEqual([true, true]);
+  } finally {
+    vi.restoreAllMocks();
+    leaveEdit(other);
+  }
+  await expect.poll(held).toBe(false);
+  const opened = await openControlledProject({ baseUrl: location.origin, projectId: other,
+    fetchImpl: () => Promise.reject(new TypeError("Failed to fetch")) });
+  expect(opened.kind).toBe("protocol-blocked");
+  await expect.poll(held).toBe(false);
+});
+
+const nativeClick = (selector: string) => { for (const each of document.querySelectorAll<HTMLElement>(selector)) each.click(); };
+/** An Enter in a field of the form, which a disabled button does not stop here. */
+const enter = (form: string) => { element<HTMLFormElement>(form)?.requestSubmit(); };
+const undoKey = () => userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+const treeRow = (row: string, menu = `[data-chapter-menu="${CHAPTER}"]`) => async () => { await click(menu); await click(row); };
+const settingsCard = (section: string, control: string) => async () => {
+  await click("[data-project-settings-link]");
+  await click(`[data-settings-item="${section}"]`);
+  await click(control);
+};
+const nothing = async () => {};
+// Each entry of an act of the author: what the author did before the loss, and the act after it.
+const ENTRIES: Record<string, [() => Promise<unknown>, () => unknown]> = {
+  "a letter": [() => click("[data-manuscript-editor]"), () => userEvent.keyboard("x")],
+  "a paste": [nothing, () => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "PASTE");
+    element("[data-manuscript-editor] p")!.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }],
+  "the paragraph menu": [async () => {
+    await userEvent.hover(document.querySelectorAll("[data-manuscript-editor] > p")[1]!);
+    await click("[data-paragraph-handle]");
+  }, () => { nativeClick("[data-paragraph-menu] [role^=menuitem]"); }],
+  "the card of a selection": [async () => {
+    await userEvent.tripleClick(document.querySelectorAll("[data-manuscript-editor] > p")[1]!);
+    await expect.poll(() => element("[data-selection-kind=heading]")).not.toBeNull();
+  }, () => { nativeClick("[data-selection-kind=heading], [data-selection-first-line=flush], [data-selection-card-send]"); }],
+  "接受": [nothing, () => { nativeClick("[data-proposal-accept]"); }],
+  "拒绝": [nothing, () => { nativeClick("[data-proposal-reject]"); }],
+  "撤回": [nothing, () => { nativeClick("[data-proposal-withdraw]"); }],
+  "⌘Z": [nothing, undoKey],
+  "a rename in the tree": [treeRow("[data-begin-rename-chapter]"), () => {
+    element<HTMLInputElement>("[data-rename-chapter] input")!.value = "New";
+    enter("form[data-rename-chapter]");
+  }],
+  "a delete in the tree": [treeRow('[data-menu-row="delete"]'), () => { nativeClick("[data-confirm-delete-chapter]"); }],
+  "a row of the menu at the pointer": [async () => {
+    await userEvent.click(element(`li[data-chapter-id="${CHAPTER}"]`)!, { button: "right" });
+    await expect.poll(openRows).not.toEqual([]);
+  }, () => { nativeClick("[data-chapter-move=down], [data-menu-row=delete], [data-chapter-placement=after]"); nativeClick("[data-confirm-delete-chapter]"); }],
+  "a new Volume": [async () => {
+    await click("[data-add-chapter]");
+    await click("[data-create-volume-action]");
+    await userEvent.keyboard("New");
+  }, () => { enter("form[data-create-volume]"); }],
+  "a rename of the Project": [treeRow("[data-begin-rename-project]", "[data-project-menu]"), () => {
+    element<HTMLInputElement>("[data-rename] input")!.value = "New";
+    enter("form[data-rename]");
+  }],
+  "a message": [async () => {
+    await click("[name=assistant-message]");
+    await userEvent.keyboard("Write");
+  }, () => {
+    element("[name=assistant-message]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  }],
+  "the Project Instruction": [async () => {
+    await settingsCard("instruction", "[data-project-instruction]")();
+    await userEvent.keyboard("New");
+  }, () => { enter("form:has([data-project-instruction])"); }],
+  "the first line of the Project": [settingsCard("body", "[data-first-line-choice=flush]:not([aria-pressed=true]), [data-first-line-choice=indented]"),
+    () => { nativeClick("[data-first-line-choice=flush]"); }],
+  "a change of a Memory Entry": [async () => {
+    await settingsCard("memory", "[data-memory-edit]")();
+    await userEvent.keyboard("New");
+  }, () => { enter("[data-memory-edit-form]"); }],
+  "a delete of a Memory Entry": [settingsCard("memory", "[data-memory-item]"), async () => {
+    nativeClick("[data-memory-delete]");
+    await userEvent.keyboard("{Escape}");
+  }],
+  "a click on another Chapter": [nothing, () => { nativeClick(`button[data-chapter-id="${CHAPTER_B}"]`); }],
+};
+it.each(Object.keys(ENTRIES))("sends no command after another tab took the edit: %s", async (entry) => {
+  const [before, act] = ENTRIES[entry]!;
+  const page = await open(entry === "撤回" ? { ...ONE, ...RECOVERY } : ONE, (server) => {
+    settings(server);
+    Object.assign(server, { assistance: true, undoEdits: true, deleteChapter: true });
+  });
+  await page.typeAtEnd("!");
+  await expect.poll(page.saveState).toBe("saved");
+  await before();
+  const sent = commands(page);
+  // The page of before the loss stays while the read of the Project waits.
+  page.server.hold(`GET ${P}`);
+  await otherTabEdits();
+  await expect.poll(() => page.server.isHeld(`GET ${P}`)).toBe(true);
+  expect(line()).toBe(LINE);
+  await act();
+  page.server.release(`GET ${P}`);
+  await expect.poll(() => page.server.answered.filter((name) => name === PROPOSAL_READ).length).toBeGreaterThan(1);
+  await expect.poll(() => [page.shown().title, page.shown().editable])
+    .toEqual([entry === "a click on another Chapter" ? "Chapter B" : "Chapter A", false]);
+  await undoKey();
+  expect(commands(page)).toEqual(sent);
+});
+
+it("ends a switch that waited for its Chapter, and shows that Chapter", async () => {
+  const page = await openWorkspace();
+  const sent = commands(page);
+  page.server.hold(READ_B);
+  await userEvent.click(page.button(CHAPTER_B));
+  await expect.poll(() => page.server.isHeld(READ_B)).toBe(true);
+  await otherTabEdits();
+  await expect.poll(line).toBe(LINE);
+  page.server.release(READ_B);
+  await expect.poll(page.shown).toEqual({ title: "Chapter B", body: "Beta", editable: false, alert: undefined });
+  expect(commands(page)).toEqual(sent);
+});
+
+it("exports from a read-only tab", async () => {
+  await otherTabEdits();
+  const name = `POST ${P}/manuscript/exports`;
+  const page = await openWorkspace((server) => { server.routes.set(name, () => jsonResponse({}, 503)); }, { editable: false });
+  await click("[data-export-entry]");
+  await click("[data-export-start]");
+  await expect.poll(() => commands(page).includes(name)).toBe(true);
+  expect(new Set(commands(page))).toEqual(new Set([name]));
+});
+
+it("ends a ⌘Z that waited for a delete, which ends normally", async () => {
+  const page = await openWorkspace((server) => {
+    Object.assign(server, { deleteChapter: true, undoEdits: true, acceptEdits: true });
+  });
+  const sent = commands(page);
+  const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
+  page.server.holdAnswer(remove);
+  await treeRow('[data-menu-row="delete"]', `[data-chapter-menu="${CHAPTER_C}"]`)();
+  await click("[data-confirm-delete-chapter]");
+  await expect.poll(() => page.server.isHeld(remove)).toBe(true);
+  await undoKey();
+  await otherTabEdits();
+  await expect.poll(line).toBe(LINE);
+  page.server.release(remove);
+  await expect.poll(() => [page.shown(), element("[aria-busy]")]).toEqual(
+    [{ title: "Chapter A", body: "Base", editable: false, alert: undefined }, null]);
+  expect([commands(page), page.button(CHAPTER_C)]).toEqual([[...sent, remove], null]);
+});
+
+// The later edit of a Block wins (ADR 0107).
+it("ends a catch-up that ran, and keeps its text for the tab that takes the edit", async () => {
+  const page = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true, undoEdits: true }); });
+  page.stopIdle();
+  await page.typeAtEnd(" and more");
+  page.server.editElsewhere(CHAPTER);
+  page.server.hold(`GET ${P}`);
+  await expect.poll(page.runIdle).toBe(true);
+  await expect.poll(() => page.server.isHeld(`GET ${P}`)).toBe(true);
+  const sent = commands(page);
+  await otherTabEdits();
+  await expect.poll(line).toBe(LINE);
+  page.server.release(`GET ${P}`);
+  await expect.poll(page.shown).toEqual({ title: "Chapter A", body: "Base~", editable: false, alert: undefined });
+  expect(commands(page)).toEqual(sent);
+  page.stopIdle(false);
+  await click("[data-edit-here]");
+  await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Base and more");
+});
+
+it("makes no Editor Session when another tab takes the edit during the open", async () => {
+  const page = await openWorkspace();
+  const name = `active_session:${SCOPE.owner_user_id}:${PROJECT}`;
+  localStorage.setItem(name, "");
+  const before = commands(page).length;
+  page.server.hold(`GET ${P}/chapters/${CHAPTER}`);
+  const loads = page.reload();
+  await expect.poll(() => page.server.isHeld(`GET ${P}/chapters/${CHAPTER}`)).toBe(true);
+  await otherTabEdits();
+  await expect.poll(() => editsProject(PROJECT)).toBe(false);
+  page.server.release(`GET ${P}/chapters/${CHAPTER}`);
+  await loads;
+  expect([line(), page.shown().editable, commands(page).length, localStorage.getItem(name)]).toEqual([LINE, false, before, ""]);
+});
+
+it("stays on the Chapter on the page after a click on 在这里编辑", async () => {
+  await otherTabEdits();
+  const page = await openWorkspace((server) => { server.sessionBases = true; }, { editable: false });
+  await userEvent.click(page.button(CHAPTER_B));
+  await expect.poll(() => page.shown().title).toBe("Chapter B");
+  await click("[data-edit-here]");
+  await expect.poll(page.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
+  expect(commands(page)).toEqual([`POST ${P}/editor-sessions`, SWITCH]);
+});
+
+it("takes no ⌘Z in a read-only Project with no Chapter, and reads it again at the return to the front", async () => {
+  const page = await openWorkspace((server) => {
+    for (const id of [CHAPTER, CHAPTER_B]) Reflect.deleteProperty(server.texts, id);
+    server.moveTo(CHAPTER_C);
+    Object.assign(server, { deleteChapter: true, undoEdits: true });
+  });
+  const deleted = page.server.texts[CHAPTER_C]!;
+  await treeRow('[data-menu-row="delete"]', `[data-chapter-menu="${CHAPTER_C}"]`)();
+  await click("[data-confirm-delete-chapter]");
+  await expect.poll(() => element(".no-chapter-line")).not.toBeNull();
+  await expect.poll(() => element("[aria-busy]")).toBeNull();
+  const sent = commands(page);
+  page.server.hold(`GET ${P}`);
+  await otherTabEdits();
+  await expect.poll(line).toBe(LINE);
+  await undoKey();
+  page.server.release(`GET ${P}`);
+  await undoKey();
+  page.server.texts[CHAPTER_C] = deleted;
+  page.server.moveTo(CHAPTER_C);
+  // The open of after the loss can still run at the first return to the front.
+  await expect.poll(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    return element(".no-chapter-line");
+  }).toBeNull();
+  await expect.poll(page.shown).toEqual({ title: "Chapter C", body: "Gamma", editable: false, alert: undefined });
+  expect(commands(page)).toEqual(sent);
 });

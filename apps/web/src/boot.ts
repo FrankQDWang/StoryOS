@@ -24,7 +24,7 @@ import type {
   ShownText,
 } from "./editor-types.ts";
 import { keepTextsWithNoChapter, startEditorWorkspace, type EditorWorkspaceOpening, type OpenedEditorWorkspace } from "./editor-session.ts";
-import { askToEdit, editsProject } from "./project-edit-lock.ts";
+import { askToEdit, editsProject, leaveEdit } from "./project-edit-lock.ts";
 import { countTreeRead } from "./manuscript-tree-read.ts";
 import { startProjectReads, type ProjectReads } from "./project-reads.ts";
 
@@ -140,9 +140,17 @@ export async function openControlledProject(options: ProjectOpenOptions & {
   /** `false` for an open whose state no view shows, for example the first open of a Proposal navigation. */
   viewReads?: boolean;
 }): Promise<ControlledProjectState> {
+  const asked = askToEdit(options.projectId);
+  const opened = await openAskedProject(options, asked);
+  // A page that shows no Project lets another tab edit it.
+  if (await asked && !("project" in opened)) leaveEdit(options.projectId);
+  return opened;
+}
+
+async function openAskedProject(options: Parameters<typeof openControlledProject>[0], asked: Promise<boolean>)
+  : Promise<ControlledProjectState> {
   const { baseUrl, projectId, fetchImpl = globalThis.fetch, signal, panels = false, viewReads = true } = options;
   const queryOptions = { baseUrl, fetchImpl, signal } as StoryOSQueryOptions;
-  const asked = askToEdit(projectId);
   // The protocol profile, the Project, and the list of Projects are independent reads.
   const booted = bootProtectedWebClient(queryOptions);
   const listed = settle(readSessionProject(queryOptions, projectId));

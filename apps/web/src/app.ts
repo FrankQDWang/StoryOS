@@ -3,6 +3,7 @@ import type {
   ControlledProjectState,
   ProjectBlockedState,
 } from "./editor-types.ts";
+import { pageLoadsAt } from "./project-edit-lock.ts";
 
 // The writing workspace `/projects/{project_id}`, and `/projects/{project_id}/settings`: the workspace with its settings
 // card.
@@ -35,6 +36,7 @@ export async function loadStoryOSWebState({
   if (!root) throw new TypeError("StoryOS Web cannot start because the required #app root is missing.");
   const baseUrl = documentImpl.documentElement.dataset.storyosServer ?? locationImpl.origin;
   const [, projectId, subPage] = locationImpl.pathname.match(PROJECT_PATH) ?? [];
+  pageLoadsAt(projectId);
   const invalidUrlState: ProjectBlockedState = {
     kind: "project-blocked",
     code: "project_url_invalid",

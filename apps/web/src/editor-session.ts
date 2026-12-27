@@ -49,6 +49,7 @@ import { groupNeverSent } from "./protected-transport-capsule.ts";
 import { freezeUnsentVersion5Groups, retainPartitionTexts, retainVersion5PartitionText, upgradeVersion5Journal, version5Session }
   from "./journal-version-5-upgrade.ts";
 import { announceProjectDeleted, isProjectDeleted } from "./project-deleted.ts";
+import { editsProject } from "./project-edit-lock.ts";
 
 export {
   freezeOneIntentSubmission,
@@ -608,8 +609,6 @@ interface LeavingText extends EarlierBaseText {
   readonly kept: readonly (OpenProposalText | EarlierJournalText)[];
   /** The rows in place of `kept` when no text of the Chapter goes again: one row has the whole text of the Chapter. */
   readonly whole: LeavingText["kept"];
-  /** `kept` has input in a candidate, and the Session can still save all of it at its base. */
-  readonly unsent: boolean;
 }
 
 /**
@@ -631,7 +630,6 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
   const closed = (group: JournalSubmissionGroup) => group.ordered_coverage.every(({ local_intent_sequence: sequence }) =>
     retained.has(sequence) || closedByRemoval(snapshot, group.frozen_request_body.chapter_id, sequence));
   let refused = false;
-  let unsent = shown === undefined || shown.candidates.size === 0;
   for (const group of snapshot.groups) {
     const { settlement, frozen_request_body: request } = group;
     if (closed(group) || await groupNeverSent(workspace, group)) continue;
@@ -639,18 +637,17 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
     if (!notApplied(group)) continue;
     const stale = settlement.kind === "zero_authority_receipt_settled" && settlement.effect.kind === "conflicted"
       && settlement.effect.reason === "stale_authoritative_head";
-    if (request.proposal_target != null) unsent = false;
-    else if (stale || conflicts.includes(group)) continue;
+    if (request.proposal_target != null || stale || conflicts.includes(group)) continue;
     // The pending text is of the Chapter of the Session.
-    else if (request.chapter_id !== chapterId) return undefined;
-    else if (settlement.kind === "zero_authority_receipt_settled") refused = true;
+    if (request.chapter_id !== chapterId) return undefined;
+    if (settlement.kind === "zero_authority_receipt_settled") refused = true;
   }
   const candidates = openCandidateTexts(workspace, snapshot, shown?.candidates);
   const blocks = base.materialized_revision.blocks;
   const text = { base: blocks, shown: shown?.blocks ?? (await rebuildPendingProjection(workspace, snapshot)).blocks };
   const whole = [...candidates, ...paragraphsEqual(text.shown, blocks) ? []
     : [unsavedText(partition, flattenChapterBody(text.shown))]];
-  const leaving = { ...text, whole, kept: candidates, unsent: unsent && candidates.length > 0 };
+  const leaving = { ...text, whole, kept: candidates };
   if (!refused && conflicts.length === 0) return leaving;
   const named = refused ? undefined : namedBlockIds(conflicts);
   if (named === undefined) return withWholeRow(leaving);
@@ -744,6 +741,8 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   let text: LeavingText | undefined;
   // The text that the copy to the new Editor Session does not send (ADR 0135, ADR 0158).
   let kept: LeavingText["kept"] = [];
+  // The partition of the stored Session whose text goes to local recovery with no text of the page.
+  let unread: string[] = [];
   // `text` or `kept` has the text of `shown`.
   let usesShown = false;
   let atDecision = false;
@@ -793,10 +792,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
           // A second browser set another Chapter current. The page opens that Chapter in a new Editor Session, and the
           // text that this Session did not save goes to local recovery (ADR 0166).
           const own = await earlierBaseText(stored, stored.session.base_snapshot.chapter_id, shown);
-          if (own === undefined) {
-            await retainPartitionTexts(start.database, [stored.partition.journal_partition_id], cryptoImpl,
-              profile.max_json_string_utf8_bytes);
-          }
+          if (own === undefined) unread = [stored.partition.journal_partition_id];
           start = { ...start, active: null };
           usesShown = own !== undefined;
           kept = own?.whole ?? [];
@@ -807,7 +803,13 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       text = undefined;
     }
   }
+  // Another tab can take the edit during the open (ADR 0166). That tab owns the name and makes the Session.
+  const taken = (database: IDBDatabase): OpenedEditorWorkspace => {
+    database.close();
+    return { editor: { kind: "editor-in-other-tab" }, chapter };
+  };
   if (start.kind === "started" && !start.active) {
+    if (!editsProject(scope.project_id)) return taken(start.database);
     try {
       start = { ...start, sessionValue: await createSession({ baseUrl, project, profile, fetchImpl, cryptoImpl }) };
       // A save of a second browser between the Chapter read and the creation gives the new Editor Session a later base.
@@ -884,9 +886,11 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     }
     if (replaced) {
       await writeKeptTexts(database, kept);
+      await retainPartitionTexts(database, unread, cryptoImpl, profile.max_json_string_utf8_bytes);
       if (usesShown) shown?.onPlaced?.();
     }
     // The name comes after the text, so a stop before it opens the earlier Session again, which still has the text.
+    if (!editsProject(scope.project_id)) return taken(database);
     if (!isProjectDeleted(scope.project_id)) globalThis.localStorage?.setItem(sessionKey, sessionId);
     openHere = sessionId;
     const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));

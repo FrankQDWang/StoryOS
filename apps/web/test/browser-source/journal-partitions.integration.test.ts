@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "vitest";
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import { leaveEditorSession, openEditorWorkspace } from "../../src/editor-session.ts";
+import { uuidV7 } from "../../src/client-identity.ts";
 import { appendAuthorEdit } from "../../src/local-edit-journal.ts";
 import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
 import { decide } from "./journal-decision-fixture.ts";
@@ -18,13 +19,16 @@ const P = `/api/v1/projects/${PROJECT}`;
 const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const SESSION_CREATE = `POST ${P}/editor-sessions`;
 const AUTHOR_EDIT = `POST ${P}/manuscript/author-edits`;
-const NEW_SESSION = "018f0000-0000-7001-8000-000000000101";
+/** The name of the Session that the open of this load created. */
+const NEW_SESSION = "new";
 const LATER_REVISION = "018f0000-0000-7001-8000-0000000000f3";
 const PROPOSAL = "018f0000-0000-7001-8000-0000000000f6";
 
 const databases = new Set<IDBDatabase>();
 const scenario = createBrowserScenario();
+const unexpected: string[] = [];
 afterEach(async () => {
+  expect(unexpected.splice(0)).toEqual([]);
   closeTrackedDatabases(databases);
   leaveEditorSession();
   await deleteJournal(scenario.journalName);
@@ -35,17 +39,24 @@ type Read = () => Response | Promise<Response>;
 const session: Read = () => jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
 const problem = (status: number, code: string): Read => () => jsonResponse({ code }, status);
 
-/** A fake Server that records each request. An Author Edit gets a conflict with a later head, or no answer. */
+/** A fake Server that records each request. Each creation makes a new Session. An Author Edit gets a conflict with a later head, or no answer. */
 function fakeServer({ read = session, conflicts = false } = {}) {
   const requests: string[] = [];
+  const created: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     requests.push(name);
     if (name === SESSION_READ) return read();
-    if (name === SESSION_CREATE) return jsonResponse({ ...scenario.session,
-      editor_session: { ...scenario.session.editor_session, editor_session_id: NEW_SESSION },
-      base_snapshot: { ...scenario.session.base_snapshot, snapshot_id: "018f0000-0000-7001-8000-000000000201" } });
-    if (name !== AUTHOR_EDIT) throw new Error(`unexpected request: ${name}`);
+    if (name === SESSION_CREATE) {
+      created.push(uuidV7(crypto));
+      return jsonResponse({ ...scenario.session,
+        editor_session: { ...scenario.session.editor_session, editor_session_id: created.at(-1) },
+        base_snapshot: { ...scenario.session.base_snapshot, snapshot_id: uuidV7(crypto) } });
+    }
+    if (name !== AUTHOR_EDIT) {
+      unexpected.push(name);
+      throw new Error(`unexpected request: ${name}`);
+    }
     if (!conflicts) return new Promise<Response>(() => {});
     const request = requireRequestBody(init);
     const applied = createAppliedAuthorEditResponse({ request, commandDigest: await digestApplyAuthorEdit(request as never),
@@ -55,7 +66,9 @@ function fakeServer({ read = session, conflicts = false } = {}) {
       prior_heads: [LATER_REVISION], resulting_heads: [LATER_REVISION], proposal_revision_ids: [],
       authoritative_revision_ids: [], authoritative_commit_ids: [], author_action_sequence: null } });
   };
-  return { fetchImpl, requests };
+  /** The name of a Session: `NEW_SESSION` for the last created one. */
+  const named = (id: string | null) => id !== null && id === created.at(-1) ? NEW_SESSION : id;
+  return { fetchImpl, requests, named };
 }
 
 /** Opens the editor of the Project in a browser that stores the name `active`, or no name with `null`. */
@@ -98,11 +111,11 @@ async function leaveWork(work: Work) {
 async function load(active: string | null, read?: Read) {
   const server = fakeServer(read === undefined ? {} : { read });
   const state = await open(server, active);
-  const editor = state.kind === "editor-ready" ? { session: state.session.editor_session.editor_session_id,
+  const editor = state.kind === "editor-ready" ? { session: server.named(state.session.editor_session.editor_session_id),
     body: state.openedProjection.body, recovery: (await readLocalRecovery(state)).map(({ text }) => text) } : undefined;
   closeTrackedDatabases(databases);
   leaveEditorSession();
-  return { editor, requests: server.requests, stored: localStorage.getItem(ACTIVE_KEY) };
+  return { editor, requests: server.requests, stored: server.named(localStorage.getItem(ACTIVE_KEY)) };
 }
 /** The page has a new Session with the saved text, and the list has `recovery`. */
 const fresh = (recovery: string[], requests: string[]) => ({ editor: { session: NEW_SESSION, body: "Base", recovery },

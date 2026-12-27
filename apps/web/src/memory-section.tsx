@@ -392,6 +392,7 @@ function EntryEdit({ edit, sentence, cardFocus, canSave, onChange, onCancel, onS
   onCancel: () => void;
   onSave: () => void;
 }) {
+  const readOnly = useReadOnlyTab();
   const text = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const field = text.current;
@@ -402,11 +403,11 @@ function EntryEdit({ edit, sentence, cardFocus, canSave, onChange, onCancel, onS
   return (
     <form className="memory-edit" data-memory-edit-form="" onSubmit={(event) => {
       event.preventDefault();
-      onSave();
+      if (canSave) onSave();
     }}>
-      <label>标题<input type="text" value={edit.title} data-memory-edit-title=""
+      <label>标题<input type="text" value={edit.title} readOnly={readOnly} data-memory-edit-title=""
         onChange={(event) => onChange({ ...edit, title: event.currentTarget.value })} /></label>
-      <label>内容<textarea ref={text} value={edit.text} data-memory-edit-text=""
+      <label>内容<textarea ref={text} value={edit.text} readOnly={readOnly} data-memory-edit-text=""
         {...cardFocus ? { "data-card-focus": "" } : {}}
         onChange={(event) => onChange({ ...edit, text: event.currentTarget.value })} /></label>
       {sentence === undefined ? null : <p role="alert" data-memory-edit-notice="">{sentence}</p>}

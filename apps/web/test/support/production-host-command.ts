@@ -200,25 +200,53 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
     assert.equal(await observer.locator("html[data-saw-line]").count(), 0);
     assert.equal(await manuscriptBody(observer), afterPageTwo);
 
-    // Page 1 takes the edit back, and it reads the text of page 2.
+    // Page 1 takes the edit back while a save of page 2 did not arrive. It reads that text from the Journal and saves it.
+    const count = async (result: string) => Number(await queryPostgres(`SELECT count(*)::text
+      FROM storyos.domain_receipts WHERE project_id = '${projectId}'::uuid AND command_kind = 'applyAuthorEdit'
+      AND result_kind ${result}`));
+    const before = await count("= 'authoritative_applied'");
+    const held = new Promise<() => Promise<void>>((resolve) => {
+      void observer.route("**/manuscript/author-edits", (route) => { resolve(() => route.continue()); }, { times: 1 });
+    });
+    await observer.locator(MANUSCRIPT_EDITABLE).focus();
+    await observer.keyboard.insertText("New. ");
+    const land = await held;
+    const typed = await manuscriptBody(observer);
+    assert.ok(typed.includes("New. ") && typed.replace("New. ", "") === afterPageTwo);
     await editHere(writer);
-    assert.equal(await manuscriptBody(writer), afterPageTwo);
-    await typeAndSave(writer, "end", " Page one again.");
+    await writer.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
+    assert.equal(await manuscriptBody(writer), typed);
     await observer.locator("[data-read-only-line]").waitFor();
+    // The request of page 2 arrives late, and the Server does not save the text again.
+    const landed = observer.waitForResponse((response) => response.url().endsWith("/manuscript/author-edits"));
+    await land();
+    assert.equal((await landed).status(), 200);
+    assert.equal(await count("= 'authoritative_applied'"), before + 1);
+    await typeAndSave(writer, "end", " Page one again.");
 
     // Page 1 closes, and page 2 edits with no act of the author.
     await writer.close();
     await observer.locator(MANUSCRIPT_EDITABLE).waitFor();
-    assert.equal(await manuscriptBody(observer), `${afterPageTwo} Page one again.`);
+    assert.equal(await manuscriptBody(observer), `${typed} Page one again.`);
     await typeAndSave(observer, "start", "Two: ");
     await observer.reload();
     await observer.locator(MANUSCRIPT_EDITABLE).waitFor();
-    assert.equal(await manuscriptBody(observer), `Two: ${afterPageTwo} Page one again.`);
+    assert.equal(await manuscriptBody(observer), `Two: ${typed} Page one again.`);
+
+    // Page 2 goes back to the list, and page 3 edits. The click of page 2 on the Project does not take the edit.
+    const listed = observer.locator(`button[data-open][data-project-id="${projectId}"]`);
+    await observer.goto(`${origin}/`);
+    await listed.click();
+    await observer.locator(MANUSCRIPT_EDITABLE).waitFor();
+    await Promise.all([observer.waitForEvent("load"), observer.goBack()]);
+    const third = await context.newPage();
+    assert.equal((await third.goto(projectUrl))?.status(), 200);
+    await third.locator(MANUSCRIPT_EDITABLE).waitFor();
+    await listed.click();
+    await observer.locator("[data-read-only-line]").waitFor();
+    assert.equal(await third.locator("[data-read-only-line]").count(), 0);
     // The editor can send a typed line feed and the text after it in one or two Author Edits, so the count of that
     // kind comes from the store. Each applied Author Edit, the Volume, and the Chapter is one author action.
-    const count = async (result: string) => Number(await queryPostgres(`SELECT count(*)::text
-      FROM storyos.domain_receipts WHERE project_id = '${projectId}'::uuid AND command_kind = 'applyAuthorEdit'
-      AND result_kind ${result}`));
     const [applied, conflicted] = [await count("= 'authoritative_applied'"), await count("= 'conflicted'")];
     assert.ok(applied >= 6 && conflicted === 0);
     await assertProjectReceipts([projectId], { projects: 1, receipts: { createProject: 1, createVolume: 1,

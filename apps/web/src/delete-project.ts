@@ -12,6 +12,7 @@ import { proseRequestKey } from "./assistant-request-record.ts";
 import { activeSessionKey, journalDatabaseName } from "./editor-session.ts";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
 import { announceProjectDeleted } from "./project-deleted.ts";
+import { leaveEdit } from "./project-edit-lock.ts";
 import { reasoningEffortKey } from "./reasoning-effort-choice.ts";
 import { runControlKey } from "./run-control-intent.ts";
 import { selectionReferencesKey } from "./selection-reference-draft.ts";
@@ -60,13 +61,15 @@ export async function deleteOwnedProject(options: {
 /** Removes the copies that this browser keeps of one deleted Project: its Local Edit Journal and its storage keys. */
 export function removeProjectCopies(scope: ProjectScope, indexedDBImpl = globalThis.indexedDB): void {
   try {
-    for (const key of [proseRequestKey, runControlKey, selectionReferencesKey]) {
+    // An earlier client kept the name of the Session in `sessionStorage`.
+    for (const key of [proseRequestKey, runControlKey, selectionReferencesKey, activeSessionKey]) {
       globalThis.sessionStorage?.removeItem(key(scope));
     }
     for (const key of [activeSessionKey, reasoningEffortKey]) globalThis.localStorage?.removeItem(key(scope));
   } catch {
     // A browser that blocks the site data has no copy in storage.
   }
+  leaveEdit(scope.project_id);
   indexedDBImpl?.deleteDatabase(journalDatabaseName(scope));
 }
 
