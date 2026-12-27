@@ -26,8 +26,8 @@ use crate::statement_cache::Client;
 use crate::statement_cache::waits::counted_groups;
 
 /// The result of one Undo, its waits, and "state" when the answer has the Editor Session that a read
-/// after it gives. A Project with no Chapter has no Editor Session. The Undo of an Acceptance gives the outcome of its Receipt and the Proposal that
-/// it opens.
+/// after it gives. A Project with no Chapter has no Editor Session. The Undo of an Acceptance gives
+/// the outcome of its Receipt and the Proposal that it opens.
 async fn observed(
     store: &PostgresProjectReader,
     admin: &Client,

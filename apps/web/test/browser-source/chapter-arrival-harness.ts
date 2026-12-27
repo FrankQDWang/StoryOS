@@ -191,10 +191,8 @@ export function arrivalServer() {
     /** The Blocks of Chapter A with an open candidate. */
     candidateBlocks: async (): Promise<string[]> => [],
     /** The state of the Editor Session, as the answer of an applied command has it. */
-    sessionState: async () => {
-      const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await session();
-      return state;
-    },
+    sessionState: () => stateFor(undefined),
+    stateOf: (id: string) => stateFor(id),
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostUndo: 0, undoKeys: [] as string[], undoInputs: [] as Record<string, unknown>[],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
@@ -362,10 +360,16 @@ export function arrivalServer() {
         materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
           value_hex_lowercase: await sha256(base.text.body) } } };
   };
+  /** The state of the Editor Session `id`, as an answer has it. */
+  const stateFor = async (id: string | undefined) => {
+    const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state }
+      = id !== undefined && bases.has(id) ? await stateOf(id) : await session();
+    return state;
+  };
   /** The first answer to an Undo, or to a save of a candidate, has the state of its Editor Session (ADR 0106). */
   const withState = async (response: Response, id: string | undefined): Promise<Response> => jsonResponse({
     ...await response.json() as object,
-    ...id === undefined || Object.keys(texts).length === 0 ? {} : { editor_session_state: bases.has(id) ? await stateOf(id) : await session() } });
+    ...id === undefined || Object.keys(texts).length === 0 ? {} : { editor_session_state: await stateFor(id) } });
   /** The Chapters of the tree in this order. */
   const order = (entries: readonly (readonly [string, Text])[]) => {
     for (const id of Object.keys(texts)) Reflect.deleteProperty(texts, id);
@@ -676,10 +680,8 @@ export function arrivalServer() {
       const applied = createAppliedAuthorEditResponse({ request, body, ...prior.blocks === undefined ? {} : { blocks },
         priorRevisionId: head, authoritativeRevisionId: revision, projectActivityPosition: snapshot.position, commandDigest: editDigest!,
         idempotencyKey });
-      const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state }
-        = await stateOf(request.editor_session_id);
       return jsonResponse({ ...applied, schema_id: "storyos.command.apply-author-edit.response.v3",
-        editor_session_state: moved ? state : null });
+        editor_session_state: moved ? await stateFor(request.editor_session_id) : null });
     }
     if (name === AUTHOR_EDITS && server.acceptEdits) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -990,9 +992,11 @@ export function arrivalServer() {
     }
     if (name === AUTHOR_EDITS && server.saveAnswer === undefined && response.ok === true) {
       const { editor_session_state: _state, ...stored } = await response.clone().json() as Record<string, unknown>;
-      committed.set(requestHeaders(init).get("idempotency-key") ?? "", stored);
+      const key = requestHeaders(init).get("idempotency-key") ?? "";
+      const first = !committed.has(key);
+      committed.set(key, stored);
       const { editor_session_id: id } = JSON.parse(String(init?.body)) as { editor_session_id: string };
-      if ((stored.effect as { kind?: string } | undefined)?.kind === "proposal_revised") response = await withState(response, id);
+      if (first && !server.routes.has(name) && (stored.effect as { kind?: string } | undefined)?.kind === "proposal_revised") response = await withState(response, id);
     }
     if (undoKey !== undefined && server.lostUndo > 0) {
       server.lostUndo -= 1;

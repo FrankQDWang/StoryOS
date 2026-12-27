@@ -22,6 +22,7 @@ import {
   trackDatabase,
   saveDigest,
 } from "./scenario.ts";
+import { withCandidateState } from "./revised-response.ts";
 
 export const ACTIVE_SESSION_KEY = `active_session:${OWNER}:${PROJECT}`;
 
@@ -85,10 +86,10 @@ export async function openWaitEditor(options: {
       if (target !== undefined) {
         const applied = createAppliedAuthorEditResponse({ request, commandDigest: digest, idempotencyKey: key,
           commandId: id("b2"), authorCommandAdmissionId: id("b3"), receiptId: id("b4"), priorRevisionId: head });
-        return jsonResponse({ ...applied, effect: { kind: "proposal_revised", proposal_revision_id: id("b1"),
+        return jsonResponse(withCandidateState({ ...applied, effect: { kind: "proposal_revised", proposal_revision_id: id("b1"),
           author_action_sequence: String(index) }, receipt: { ...applied.receipt, result: "proposal_revised",
           resulting_heads: [head], proposal_revision_ids: [id("b1")], authoritative_revision_ids: [],
-          authoritative_commit_ids: [], author_action_sequence: String(index) } });
+          authoritative_commit_ids: [], author_action_sequence: String(index) } }, canonicalSession, String(index)));
       }
       const before = body;
       for (const unit of units) {

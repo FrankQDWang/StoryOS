@@ -75,11 +75,12 @@ export async function undoOwnedLatestAuthorAction(options: AuthorUndo):
   options.onAnswer?.(settled);
   const { effect, editor_session_state: state } = settled;
   // The reopen at another Chapter installs its own base, so the page keeps the base of its Chapter until then.
-  const applied = effect.kind === "reversal_required" || effect.kind === "compensated" && !leavesChapter(settled, base.chapter_id);
+  const stays = effect.kind === "reversal_required" || effect.kind === "compensated" && !leavesChapter(settled, base.chapter_id);
   const session = state == null ? undefined : sessionWithState(options.session, state);
-  if (applied && options.isCurrent()) options.onSession(session ?? await readSession(options));
-  // The text of the page stays, and the next press knows the latest open action.
-  else if (session !== undefined) options.onSession({ ...session, base_snapshot: base });
+  if (stays && options.isCurrent()) options.onSession(session ?? await readSession(options));
+  // The text of the page stays, and the next press knows the latest open action. After the close of the editor part, the
+  // texts can have the Session of another Chapter.
+  else if (session !== undefined && options.isGone?.() !== true) options.onSession({ ...session, base_snapshot: base });
   return effect.kind === "conflicted" ? { unchanged: true, earlierBase: true } : settled;
 }
 

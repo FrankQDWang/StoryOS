@@ -53,13 +53,19 @@ export interface HistoryEdit {
 /** The adjacent Blocks after the Block `anchor` that one step changed. */
 export interface HistoryStep extends HistoryEdit { readonly anchor: string | undefined }
 
+interface ServerAct {
+  readonly action: bigint;
+  readonly chapterId: string | undefined;
+  readonly letter: boolean;
+  readonly leaves: string | true | undefined;
+}
+
 /**
  * The Author Actions that only Author Undo takes back, by their Author Action Sequence (ADR 0151): a command of the
  * tree, an Acceptance, a Rejection, or a Withdrawal. One list for the page, and it has an action until the Frontier is below it.
  */
 export class ServerActs {
-  #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly letter: boolean;
-    readonly leaves: string | true | undefined }[] = [];
+  #acts: ServerAct[] = [];
   #known = 0n;
   /** The act that the page shows as taken back while its Author Undo runs. It is no next act then. */
   shownBack: bigint | undefined;
@@ -96,7 +102,8 @@ export class ServerActs {
 
   /** The latest act of the list, with its Chapter. A command of the tree has none. */
   get latestOpen(): { readonly action: bigint; readonly chapterId: string | undefined } | undefined {
-    return [...this.#acts].sort((left, right) => left.action < right.action ? 1 : -1)[0];
+    return this.#acts.reduce<ServerAct | undefined>((latest, act) =>
+      latest === undefined || act.action > latest.action ? act : latest, undefined);
   }
 
   /** `taken` has the acts of the presses that the page shows and did not send. */
@@ -108,7 +115,7 @@ export class ServerActs {
   /** No Author Undo goes back past `action`, so it and each act before it leave. */
   noWayPast(action: bigint): void { this.#acts = this.#acts.filter((act) => act.action > action); }
 
-  /** The answer of an Author Undo gives the Author Undo Frontier. No other command runs with the Undo, so each later act is closed. */
+  /** The answer of an Author Undo gives the Author Undo Frontier. Each command waits for an Undo that is out, so each later act is closed. */
   frontierIs(frontier: string | null | undefined): void {
     const open = BigInt(frontier ?? 0);
     this.#acts = this.#acts.filter(({ action }) => action <= open);

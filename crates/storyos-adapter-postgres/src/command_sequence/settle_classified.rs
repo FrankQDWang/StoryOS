@@ -152,15 +152,15 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
             let receipt_created_at = receipt_created_at?;
             counted?;
             written?;
-            let applied = applied?;
-            // `after_authority` can send a statement after the response, so an error of the response
-            // that is its own comes first.
+            // The profile and `after_authority` can send a statement after the response, so an error of
+            // the response that is its own comes first.
             let response = match response {
                 Err(error) if !contention::after_earlier_failure(&error) => {
                     return Err(error.into());
                 }
                 response => response,
             };
+            let applied = applied?;
             referred?;
             let outcome = TransitionOutcome::Applied(applied);
             (receipt_created_at, outcome, None, response?)

@@ -1,12 +1,12 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../support/short-poll.ts";
-import { CHAPTER_B, SESSION_READ, UNDO } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, P, SESSION_READ, UNDO, VOLUME } from "./chapter-arrival-harness.ts";
 import { ONE, cards, click, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { CHAPTER } from "./scenario.ts";
-import { OLD, PART, UNCHANGED, accepted, body, end, noCardOnce, opens, rests, start, undo } from "./undo-decision-page.ts";
+import { OLD, PART, RENAME_B, UNCHANGED, accepted, body, end, heldUndo, noCardOnce, opens, rename, rests, start, undo } from "./undo-decision-page.ts";
 
 // Issue 2676: each ⌘Z that goes to the Server is one request, and its answer has the state of the Editor Session.
 useDecisionPage();
@@ -80,4 +80,61 @@ it("sends no second request for an act of another Chapter that the answer of the
   expect(await press(workspace)).toEqual({ requests: [UNDO], alert: UNCHANGED });
   expect(await press(workspace)).toEqual({ requests: [], alert: laterIn("Chapter B") });
   expect(act.back).toBe(false);
+});
+
+const CREATE = `POST ${P}/volumes/${VOLUME}/chapters`;
+const createD = async () => {
+  await click("[data-add-chapter]");
+  await click('[data-chapter-placement="append"]');
+  await userEvent.keyboard("Chapter D{Enter}");
+};
+const names = (workspace: Workspace) => Object.values(workspace.server.texts).map(({ title }) => title);
+const [ALL, A_ONLY] = [["Chapter A", "Chapter B", "Chapter C"], "Chapter A"];
+
+it.each([
+  { name: "a rename", command: () => rename(), sent: RENAME_B, after: [A_ONLY, "Chapter B!", "Chapter C"] },
+  { name: "a new Chapter", command: createD, sent: CREATE, after: [...ALL, "Chapter D"] },
+])("keeps $name that comes during the Undo of a card that cannot come back", async ({ command, sent, after }) => {
+  const act = { back: false };
+  const workspace = await start(ONE, (server) => {
+    server.deleteChapter = true;
+    server.act("plain", () => { act.back = true; });
+  });
+  await rejected(workspace);
+  await workspace.reload();
+  await expect.poll(() => workspace.shown().editable).toBe(true);
+  await end(0);
+  noCardOnce(workspace.server);
+  workspace.server.hold(UNDO);
+  const before = workspace.server.requests.length;
+  const asked = () => workspace.server.requests.slice(before).filter((name) => [UNDO, sent].includes(name));
+  await undo();
+  await heldUndo(workspace);
+  await command();
+  await frames(5);
+  // The command waits for the Undo that went out.
+  expect(asked()).toEqual([UNDO]);
+  workspace.server.release(UNDO);
+  await expect.poll(() => names(workspace)).toEqual(after);
+  await expect.poll(() => [workspace.shown().editable, workspace.saveState(), document.querySelector("[aria-busy]")]).toEqual([true, "saved", null]);
+  expect(asked()).toEqual([UNDO, sent]);
+  // The press does not go on after the later command.
+  expect(act.back).toBe(false);
+  // The page knows the number of the command, so the next press takes the command back with one request.
+  await undo();
+  await expect.poll(() => names(workspace)).toEqual(ALL);
+  expect([asked(), act.back]).toEqual([[UNDO, sent, UNDO], false]);
+});
+
+it("sends no Undo with no network, and the author can type on", async () => {
+  const workspace = await start(ONE, (server) => { server.act("plain"); });
+  await end(2);
+  const network = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  try {
+    expect(await press(workspace)).toEqual({ requests: [], alert: UNCHANGED });
+  } finally {
+    network.mockRestore();
+  }
+  await userEvent.keyboard("!");
+  await expect.poll(() => body(workspace)).toBe("Base\nSecond\nThird!");
 });

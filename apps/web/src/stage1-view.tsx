@@ -163,8 +163,8 @@ interface ProjectEditorHandle {
   showRecovery: (sentence: string) => void;
   /** An act of the author ends the sentence of an Author Undo, and an Undo whose command did not go out. */
   endUndo: () => void;
-  /** The wait for the answer of an Author Undo that the page already shows. `undefined` with none. */
-  undoAnswer: () => Promise<void> | undefined;
+  /** The wait for each Author Undo that went out, and for each press that the page already shows. */
+  undosEnd: () => Promise<void> | undefined;
   /** Saves the input of the writing controller of this part. False when the part shows 需要处理. */
   saved: () => Promise<boolean>;
 }
@@ -318,7 +318,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setDecisionCalls((calls) => calls.map((call) => call.end === end ? { ...call, phase } : call));
   }, []);
   // The page can send no command of the tree on the tree of after a press that waits, so the command ends that press. The
-  // command waits for a press that shows (ADR 0153).
+  // command waits for an Undo that went out, and for a press that shows (ADR 0152, rule 7).
   const commandBegins = useCallback(() => {
     histories.endRuns();
     editor.current?.endUndo();
@@ -332,7 +332,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }, [commandBegins, onDecisionPhase]);
   const steps: QueueView["steps"] = async (act, go) => {
     if (act.kind === "delete" && editor.current !== undefined) return editor.current.deleteSteps(act, go);
-    await editor.current?.undoAnswer();
+    await editor.current?.undosEnd();
     return go();
   };
   const changes = useTreeChanges(props.authorQueue, { steps, shown: shownWork, read: () => { void readTree(); },
@@ -1514,7 +1514,7 @@ function ProjectEditorView({
       endUndoSentence();
       writing?.abandonUndo("command");
     },
-    undoAnswer: () => writing?.undoAnswer(),
+    undosEnd: () => writing?.undosEnd(),
     saved: async () => {
       if (writing === undefined) return true;
       await writing.whenComposed();
