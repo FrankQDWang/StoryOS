@@ -1,5 +1,3 @@
-use std::future::Future;
-
 use crate::{
     AuthorCommandAdmissionIds, ChapterId, EditorClientBinding, ProjectId, ProjectScope, UserId,
 };
@@ -73,30 +71,22 @@ impl std::error::Error for CreateProjectError {
     }
 }
 
-/// Owns one admitted Create Project and its atomic Core settlement.
-pub trait CreateProjectStore: Sync {
-    fn create_project(
-        &self,
-        command: &CreateProjectCommand,
-    ) -> impl Future<Output = Result<CreateProjectSettlement, CreateProjectError>> + Send;
-}
-
-pub async fn create_project(
-    store: &impl CreateProjectStore,
-    command: &CreateProjectCommand,
-) -> Result<CreateProjectSettlement, CreateProjectError> {
-    let binding = &command.command_binding;
-    let first_titles = command.first_chapter.iter();
-    let mut titles = std::iter::once(&command.title)
-        .chain(first_titles.flat_map(|first| [&first.volume, &first.chapter]));
-    if binding.owner_user_id != command.project_scope.owner_user_id
-        || binding.prospective_project_id != command.project_scope.project_id
-        || binding.method != "POST"
-        || binding.route_template != "/api/v1/projects"
-        || binding.command_schema != "storyos.command.create-project.request.v1"
-        || !titles.all(|title| (1..=1024).contains(&title.len()))
-    {
-        return Err(CreateProjectError::BindingConflict);
+impl CreateProjectCommand {
+    /// Refuses a command that its binding does not describe.
+    pub fn check_binding(&self) -> Result<(), CreateProjectError> {
+        let binding = &self.command_binding;
+        let first_titles = self.first_chapter.iter();
+        let mut titles = std::iter::once(&self.title)
+            .chain(first_titles.flat_map(|first| [&first.volume, &first.chapter]));
+        if binding.owner_user_id != self.project_scope.owner_user_id
+            || binding.prospective_project_id != self.project_scope.project_id
+            || binding.method != "POST"
+            || binding.route_template != "/api/v1/projects"
+            || binding.command_schema != "storyos.command.create-project.request.v1"
+            || !titles.all(|title| (1..=1024).contains(&title.len()))
+        {
+            return Err(CreateProjectError::BindingConflict);
+        }
+        Ok(())
     }
-    store.create_project(command).await
 }

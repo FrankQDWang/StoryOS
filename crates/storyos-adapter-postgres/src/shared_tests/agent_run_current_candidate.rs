@@ -1,9 +1,7 @@
 //! The shared test support from `agent_run_current_candidate_tests.rs`.
 
 use crate::PostgresProjectReader;
-use storyos_application::{
-    AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, ProjectScope,
-};
+use storyos_application::{AgentRunDecisionInspect, AgentRunReadSelection, ProjectScope};
 
 /// The status and the public decision of the Run.
 pub(crate) async fn settled(

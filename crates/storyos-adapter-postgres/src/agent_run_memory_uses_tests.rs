@@ -5,7 +5,7 @@
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
-use storyos_application::{AgentRunReadSelection, AgentRunReadStore, ConversationSelection};
+use storyos_application::{AgentRunReadSelection, ConversationSelection};
 use storyos_contracts::AgentRunResultInspect;
 
 use crate::PostgresProjectReader;

@@ -1,11 +1,6 @@
-use std::future::Future;
-
 use storyos_core::ProjectArchiveBuildRefusal;
 
-use crate::{
-    AdmittedProjectCommand, CanonicalSnapshot, ProjectReadError, ProjectScope,
-    RefusableCommandError,
-};
+use crate::{AdmittedProjectCommand, CanonicalSnapshot, ProjectScope, RefusableCommandError};
 
 pub const PROJECT_EXPORT_ARCHIVE_PROFILE: &str = "storyos.project-export.v1";
 pub const PROJECT_EXPORT_ARCHIVE_PATH_PROFILE: &str =
@@ -70,21 +65,6 @@ pub enum GetExportOperation {
     OutcomeUnknown(Box<ExportOperationProgress>),
 }
 
-/// Reads one admitted Project Export operation under already authenticated exact Scope.
-pub trait ExportOperationReader: Sync {
-    fn read_export_operation(
-        &self,
-        scope: &ProjectScope,
-        export_id: &str,
-    ) -> impl Future<Output = Result<GetExportOperation, ProjectReadError>> + Send;
-
-    fn read_verified_export_archive(
-        &self,
-        scope: &ProjectScope,
-        export_id: &str,
-    ) -> impl Future<Output = Result<VerifiedExportArchive, ProjectReadError>> + Send;
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum VerifiedExportArchive {
     Missing,
@@ -92,20 +72,4 @@ pub enum VerifiedExportArchive {
     Unsettled,
     Ready(Vec<u8>),
     Refused(ProjectArchiveBuildRefusal),
-}
-
-pub async fn get_export_operation(
-    reader: &impl ExportOperationReader,
-    scope: &ProjectScope,
-    export_id: &str,
-) -> Result<GetExportOperation, ProjectReadError> {
-    reader.read_export_operation(scope, export_id).await
-}
-
-pub async fn get_verified_export_archive(
-    reader: &impl ExportOperationReader,
-    scope: &ProjectScope,
-    export_id: &str,
-) -> Result<VerifiedExportArchive, ProjectReadError> {
-    reader.read_verified_export_archive(scope, export_id).await
 }

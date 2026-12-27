@@ -307,7 +307,7 @@ pub use memory_entry::{
 };
 pub use memory_index::{
     MEMORY_INDEX_MAX_ENTRIES, MEMORY_INDEX_TOKEN_LIMIT, MemoryIndexEntry, assemble_memory_index,
-    memory_index_text,
+    memory_entry_order, memory_index_text,
 };
 pub use memory_prune::{MEMORY_UNUSED_AFTER_DAYS, memory_entry_unused};
 pub use memory_work_schedule::{

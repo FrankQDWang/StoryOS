@@ -4,8 +4,7 @@
 
 use storyos_application::{
     ChapterId, GetManuscriptTree, OpenChapter, ProjectScope, StructureAuthority, UndoApplied,
-    UndoLatestAuthorActionInput, UndoRecords, UserId, get_manuscript_tree, open_chapter,
-    open_project,
+    UndoLatestAuthorActionInput, UndoRecords, UserId,
 };
 use storyos_core::{DeleteChapterCurrent, ReceiptResult, TransitionOutcome};
 
@@ -93,7 +92,8 @@ async fn removal_decisions(
 }
 
 async fn current_chapter(store: &PostgresProjectReader, scope: &ProjectScope) -> Option<ChapterId> {
-    open_project(store, scope)
+    store
+        .read_project(scope)
         .await
         .unwrap()
         .expect("the Project is in exact Scope")
@@ -155,17 +155,19 @@ async fn each_delete_classifies_its_outcomes_and_writes_its_effect_rows() {
             Some(ChapterId::new(chapter.clone()))
         );
         assert_eq!(
-            get_manuscript_tree(
-                &store,
-                &ProjectScope::new(UserId::new(USER_B), scope.project_id.clone()),
-            )
-            .await
-            .unwrap(),
+            store
+                .get_manuscript_tree(&ProjectScope::new(
+                    UserId::new(USER_B),
+                    scope.project_id.clone()
+                ))
+                .await
+                .unwrap(),
             GetManuscriptTree::Missing
         );
         if kind == Sibling::Chapter {
             assert_eq!(
-                open_chapter(&store, &scope, &ChapterId::new(b.clone()))
+                store
+                    .open_chapter(&scope, &ChapterId::new(b.clone()))
                     .await
                     .unwrap(),
                 OpenChapter::Missing
@@ -224,10 +226,10 @@ async fn author_undo_of_each_delete_restores_the_prior_identity_and_place() {
         };
         assert_eq!(current, (kind == Sibling::Chapter).then_some(successor));
         let editor_session_id = open_session(&store, &scope, &suffix(5)).await;
-        let OpenChapter::Found(opened) =
-            open_chapter(&store, &scope, &ChapterId::new(kept_chapter))
-                .await
-                .unwrap()
+        let OpenChapter::Found(opened) = store
+            .open_chapter(&scope, &ChapterId::new(kept_chapter))
+            .await
+            .unwrap()
         else {
             panic!("the kept Chapter must open");
         };
@@ -236,7 +238,7 @@ async fn author_undo_of_each_delete_restores_the_prior_identity_and_place() {
             &scope,
             &editor_session_id,
             authority.author_action_sequence,
-            opened.chapter.revision_id.as_ref(),
+            opened.revision_id.as_ref(),
             &suffix(6),
         )
         .await;
@@ -271,7 +273,8 @@ async fn author_undo_of_each_delete_restores_the_prior_identity_and_place() {
         // The restored Chapter opens again.
         if kind == Sibling::Chapter {
             assert!(matches!(
-                open_chapter(&store, &scope, &ChapterId::new(removed.clone()))
+                store
+                    .open_chapter(&scope, &ChapterId::new(removed.clone()))
                     .await
                     .unwrap(),
                 OpenChapter::Found(_)

@@ -3,7 +3,7 @@ use axum::http::HeaderValue;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use storyos_application::{
-    CanonicalSnapshot, ProjectActivityEvent, SnapshotLookup, SnapshotReadError, SnapshotStore,
+    CanonicalSnapshot, ProjectActivityEvent, SnapshotLookup, SnapshotReadError,
 };
 
 use super::request_checks::{hex_bytes, secret_digest};
@@ -26,7 +26,8 @@ pub(super) async fn get_snapshot(
 ) -> Result<Json<contracts::GetSnapshotResponse>, ApiError> {
     let (scope, lookup, store) =
         authorized_snapshot_lookup(&state, &headers, &project_id, &snapshot_id).await?;
-    let snapshot = storyos_application::get_snapshot(&store, &lookup)
+    let snapshot = store
+        .read_snapshot(&lookup)
         .await
         .map_err(snapshot_read_error)?
         .ok_or_else(resource_unavailable)?;
@@ -67,7 +68,8 @@ pub(super) async fn activity_stream(
         .session_secret()
         .filter(|secret| secret.len() >= 32)
         .ok_or_else(session_secret_unavailable)?;
-    let snapshot = storyos_application::activity_stream_resume(&store, &lookup)
+    let snapshot = store
+        .activity_resume(&lookup)
         .await
         .map_err(snapshot_read_error)?;
     let after_position = match headers

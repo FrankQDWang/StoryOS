@@ -1,13 +1,14 @@
 use storyos_application::{
-    Chapter, ChapterId, ChapterQueryFacts, ChapterQueryReader, OpenChapter, ProjectReadError,
-    ProjectScope, RevisionId,
+    Chapter, ChapterId, OpenChapter, ProjectReadError, ProjectScope, RevisionId,
 };
 
 use super::{PostgresProjectReader, read_error, set_scope};
 use crate::snapshot::CanonicalSnapshotQuery;
 
-impl ChapterQueryReader for PostgresProjectReader {
-    async fn read_chapter_query(
+impl PostgresProjectReader {
+    /// One Chapter with its Head. A deleted Chapter, and a Chapter of another Project or User, is
+    /// `Missing`. Each Chapter is `SnapshotExpired` when the latest Snapshot of the Project expired.
+    pub async fn open_chapter(
         &self,
         scope: &ProjectScope,
         chapter_id: &ChapterId,
@@ -20,14 +21,10 @@ impl ChapterQueryReader for PostgresProjectReader {
         let opened = match snapshot {
             CanonicalSnapshotQuery::Missing => OpenChapter::Missing,
             CanonicalSnapshotQuery::Expired => OpenChapter::SnapshotExpired,
-            CanonicalSnapshotQuery::Available(snapshot) => {
+            CanonicalSnapshotQuery::Available(_) => {
                 match read_scoped_chapter(&transaction, scope, chapter_id).await? {
                     None => OpenChapter::Missing,
-                    Some(chapter) => OpenChapter::Found(Box::new(ChapterQueryFacts {
-                        project_scope: scope.clone(),
-                        snapshot,
-                        chapter,
-                    })),
+                    Some(chapter) => OpenChapter::Found(Box::new(chapter)),
                 }
             }
         };

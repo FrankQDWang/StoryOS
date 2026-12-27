@@ -1,6 +1,6 @@
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
-use storyos_application::{AgentRunReadSelection, AgentRunReadStore, ConversationSelection};
+use storyos_application::{AgentRunReadSelection, ConversationSelection};
 use storyos_core::{
     ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX, AgentRunStatus,
     HOST_FAKE_COMPACTION_OUTPUT,

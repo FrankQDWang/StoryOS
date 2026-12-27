@@ -2,7 +2,7 @@ use crate::statement_cache::Client;
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
     DestinationRequest, ModelProviderAdapter, ModelStreamSink, NoContractFaults, Observation,
-    PreDispatchRefusal, PreparedRequest, ProjectScope, complete_agent_run, open_project_assistance,
+    PreDispatchRefusal, PreparedRequest, ProjectScope, complete_agent_run,
 };
 use storyos_core::DeploymentDestination;
 
@@ -205,10 +205,7 @@ async fn a_grant_with_the_sixth_scope_gets_new_records_with_the_current_scope_at
         queued_run(&store, "b07", DeploymentDestination::HostFakeToolLoop).await;
     let mut earlier_records = Vec::new();
     for scope in [&scope, &other_scope] {
-        let earlier = open_project_assistance(&store, scope)
-            .await
-            .unwrap()
-            .unwrap();
+        let earlier = store.read_project_assistance(scope).await.unwrap().unwrap();
         admin
             .execute(
                 "UPDATE storyos.project_destination_grants
@@ -227,7 +224,8 @@ async fn a_grant_with_the_sixth_scope_gets_new_records_with_the_current_scope_at
     let rebound_run = Admission::default()
         .admit(&store, &scope, &chapter_id, "b02")
         .await;
-    let current = open_project_assistance(&store, &scope)
+    let current = store
+        .read_project_assistance(&scope)
         .await
         .unwrap()
         .unwrap();
@@ -244,7 +242,8 @@ async fn a_grant_with_the_sixth_scope_gets_new_records_with_the_current_scope_at
     };
     let stale = settle(&store, &admin, &FakeDestination, &scope, &pinned_run).await;
     settle(&store, &admin, &FakeDestination, &scope, &rebound_run).await;
-    let other_current = open_project_assistance(&store, &other_scope)
+    let other_current = store
+        .read_project_assistance(&other_scope)
         .await
         .unwrap()
         .unwrap();

@@ -323,7 +323,8 @@ async fn run_once_takes_two_runs_through_a_capture_and_a_pass_to_the_entries() {
         }
     }
     let due = pass_due(&admin, &scope).await;
-    let origins: Vec<_> = storyos_application::list_memory_entries(&store, &scope)
+    let origins: Vec<_> = store
+        .read_memory_entries(&scope)
         .await
         .unwrap()
         .unwrap()

@@ -2,9 +2,7 @@
 //! Timeline of the Run from its stored rows, also the step of a change (issue 2547), its start time, and no end time. Test prefix leads
 //! `1ac` and `1ad`.
 
-use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, ConversationSelection, RunTimelineItem,
-};
+use storyos_application::{AgentRunReadSelection, ConversationSelection, RunTimelineItem};
 use storyos_core::{AgentRunStatus, ToolUse, ToolUseState};
 
 use crate::recovery_visibility_proof_tests::open_isolated_proof;

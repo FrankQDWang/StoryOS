@@ -1,6 +1,4 @@
-use storyos_application::{
-    ProjectInstructionRevision, ProjectInstructionSaved, ProjectScope, open_project_instruction,
-};
+use storyos_application::{ProjectInstructionRevision, ProjectInstructionSaved, ProjectScope};
 use storyos_core::{
     CONTEXT_ITEM_TOKEN_LIMIT, TransitionOutcome, UpdateProjectInstructionConflict,
     UpdateProjectInstructionNoEffect, UpdateProjectInstructionRefusal,
@@ -51,10 +49,7 @@ async fn each_save_keeps_its_exact_text_as_one_immutable_revision() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let scope = seed_project(&store, "ee00").await;
-    assert_eq!(
-        open_project_instruction(&store, &scope).await.unwrap(),
-        None
-    );
+    assert_eq!(store.read_project_instruction(&scope).await.unwrap(), None);
     let above_limit = "字".repeat(CONTEXT_ITEM_TOKEN_LIMIT as usize + 1);
     let mut outcomes = Vec::new();
     for (suffix, text, expected_revision) in [
@@ -86,7 +81,7 @@ async fn each_save_keeps_its_exact_text_as_one_immutable_revision() {
             receipts,
             [first.revision, second.revision, emptied.revision],
             revision_rows(&admin, &scope).await,
-            open_project_instruction(&store, &scope).await.unwrap(),
+            store.read_project_instruction(&scope).await.unwrap(),
         ),
         (
             vec![
@@ -124,8 +119,8 @@ async fn a_save_writes_and_reads_only_its_own_project_scope() {
         (
             save(&store, &project_b, 0xee21, "Project A text.", 1).await,
             save(&store, &foreign, 0xee31, "", 0).await,
-            open_project_instruction(&store, &project_b).await.unwrap(),
-            open_project_instruction(&store, &foreign).await.unwrap(),
+            store.read_project_instruction(&project_b).await.unwrap(),
+            store.read_project_instruction(&foreign).await.unwrap(),
             revision_rows(&admin, &project_a).await,
             revision_rows(&admin, &project_b).await.len(),
             revision_rows(&admin, &foreign).await.len(),
@@ -210,7 +205,8 @@ async fn the_read_after_eleven_saves_gives_the_eleventh_revision() {
             .await,
         );
     }
-    let current = open_project_instruction(&store, &scope)
+    let current = store
+        .read_project_instruction(&scope)
         .await
         .unwrap()
         .unwrap();

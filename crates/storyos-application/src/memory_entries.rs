@@ -3,12 +3,8 @@
 //! Conversation Memory Settings, and it has no pages: the Host limits of S7-D1a and S7-D1a2 bound
 //! it.
 
-use std::future::Future;
-
 use storyos_contracts::MemoryEntryTypeInspect;
 use storyos_core::{MemoryEntryOrigin, MemoryEntryType};
-
-use crate::{ProjectReadError, ProjectScope};
 
 /// The first source reference of the current version of an entry. `available` is true when the
 /// Project has the record now (Memory contract, section 10).
@@ -100,30 +96,6 @@ pub struct MemoryEntryListItem {
     /// `Some` for a character entry of the background work with a current result at the current
     /// Memory revision.
     pub intent: Option<MemoryEntryIntentItem>,
-}
-
-/// Reads the current Memory Entries under an already authenticated exact Project Scope. The read
-/// writes no row.
-pub trait MemoryEntryReader: Sync {
-    /// Gives each current entry of the Project, or `None` when the Project is not visible in the
-    /// Project Scope.
-    fn read_memory_entries(
-        &self,
-        scope: &ProjectScope,
-    ) -> impl Future<Output = Result<Option<Vec<MemoryEntryListItem>>, ProjectReadError>> + Send;
-}
-
-/// The current entries of the Project in the order of the Memory Index: the order of the entry
-/// types, and then the entry number.
-pub async fn list_memory_entries(
-    reader: &impl MemoryEntryReader,
-    scope: &ProjectScope,
-) -> Result<Option<Vec<MemoryEntryListItem>>, ProjectReadError> {
-    let mut entries = reader.read_memory_entries(scope).await?;
-    if let Some(entries) = entries.as_mut() {
-        entries.sort_by_key(|entry| (entry.entry_type, entry.number));
-    }
-    Ok(entries)
 }
 
 /// The wire form of the type of a Memory Entry.

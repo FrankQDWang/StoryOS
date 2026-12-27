@@ -2,7 +2,6 @@ use super::*;
 use storyos_application::{
     AgentRunReadSelection, ConversationSelection, CreateAgentRunCommandError, CreateAgentRunInput,
     CreateAgentRunSettlement, ProjectId, ProjectScope, RefusableCommandError, UserId,
-    inspect_agent_run,
 };
 use storyos_core::CreateAgentRunRefusal;
 
@@ -165,15 +164,11 @@ async fn create_agent_run_admits_one_conversation_and_stays_scope_safe() {
         first_run.conversation_id,
         "018f0000-0000-7001-8000-000000067a12"
     );
-    let opened = inspect_agent_run(
-        &store,
-        &scope,
-        &first_run.run_id,
-        &AgentRunReadSelection::Current,
-    )
-    .await
-    .unwrap()
-    .expect("admitted run");
+    let opened = store
+        .read_agent_run(&scope, &first_run.run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .expect("admitted run");
     assert_eq!(opened.conversation_id, first_run.conversation_id);
     assert_eq!(
         opened.memory_settings_revision,
@@ -327,14 +322,14 @@ async fn create_agent_run_admits_one_conversation_and_stays_scope_safe() {
         .get::<_, i64>(0);
     assert_eq!((conversations, runs), (1, 1));
 
-    let hidden = inspect_agent_run(
-        &store,
-        &ProjectScope::new(UserId::new(USER_B), ProjectId::new(PROJECT)),
-        &first_run.run_id,
-        &AgentRunReadSelection::Current,
-    )
-    .await
-    .unwrap();
+    let hidden = store
+        .read_agent_run(
+            &ProjectScope::new(UserId::new(USER_B), ProjectId::new(PROJECT)),
+            &first_run.run_id,
+            &AgentRunReadSelection::Current,
+        )
+        .await
+        .unwrap();
     assert_eq!(hidden, None);
 }
 

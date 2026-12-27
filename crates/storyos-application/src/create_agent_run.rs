@@ -1,9 +1,8 @@
 use std::convert::Infallible;
-use std::future::Future;
 
 use storyos_core::{AgentRunStatus, CreateAgentRunRefusal};
 
-use crate::{ActivityApplied, ProjectCommandSettlement, ProjectScope, RefusableCommandError};
+use crate::{ActivityApplied, ProjectCommandSettlement, RefusableCommandError};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ConversationSelection {
@@ -447,31 +446,6 @@ impl std::error::Error for CreateAgentRunError {
     }
 }
 
-/// Reads one AgentRun in exact Project Scope.
-pub trait AgentRunReadStore: Sync {
-    fn read_agent_run(
-        &self,
-        scope: &ProjectScope,
-        run_id: &str,
-        selection: &AgentRunReadSelection,
-    ) -> impl Future<Output = Result<Option<AgentRunRecord>, CreateAgentRunError>> + Send;
-
-    fn read_subrun(
-        &self,
-        scope: &ProjectScope,
-        subrun_id: &str,
-    ) -> impl Future<Output = Result<Option<SubrunRecord>, CreateAgentRunError>> + Send;
-}
-
-pub async fn inspect_agent_run(
-    store: &impl AgentRunReadStore,
-    scope: &ProjectScope,
-    run_id: &str,
-    selection: &AgentRunReadSelection,
-) -> Result<Option<AgentRunRecord>, CreateAgentRunError> {
-    store.read_agent_run(scope, run_id, selection).await
-}
-
 /// One Subrun Request of a Run: the Subrun, the title of its call, and its state.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SubrunEntry {
@@ -491,14 +465,4 @@ pub struct SubrunRecord {
     pub step_count: u32,
     pub steps: Vec<storyos_core::SubrunStep>,
     pub answer: Option<String>,
-}
-
-/// The record of the Subrun `subrun_id` of a Run of the author of the Project, or `None` for
-/// each other identity.
-pub async fn inspect_subrun(
-    store: &impl AgentRunReadStore,
-    scope: &ProjectScope,
-    subrun_id: &str,
-) -> Result<Option<SubrunRecord>, CreateAgentRunError> {
-    store.read_subrun(scope, subrun_id).await
 }

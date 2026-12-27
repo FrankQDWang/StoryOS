@@ -1,5 +1,3 @@
-use storyos_application::list_open_proposals;
-
 use super::*;
 
 pub(super) async fn list_chapter_open_proposals(
@@ -15,7 +13,8 @@ pub(super) async fn list_chapter_open_proposals(
     )?;
     valid_uuid(&chapter_id)?;
     let reader = project_reader(&state).await?;
-    let Some(list) = list_open_proposals(&reader, &scope, &chapter_id)
+    let Some(list) = reader
+        .list_open_proposals(&scope, &chapter_id)
         .await
         .map_err(service_unavailable)?
     else {

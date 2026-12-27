@@ -58,9 +58,8 @@ pub(super) async fn create_project(
         session.owner_user_id.clone(),
         ProjectId::new(body.prospective_project_id.clone()),
     );
-    let settlement = storyos_application::create_project(
-        project_store(&state)?,
-        &CreateProjectCommand {
+    let settlement = project_store(&state)?
+        .create_project(&CreateProjectCommand {
             project_scope: scope.clone(),
             client_binding,
             command_binding,
@@ -80,10 +79,9 @@ pub(super) async fn create_project(
                 author_command_admission_id: Uuid::now_v7().to_string(),
                 receipt_id: Uuid::now_v7().to_string(),
             },
-        },
-    )
-    .await
-    .map_err(create_project_error)?;
+        })
+        .await
+        .map_err(create_project_error)?;
     create_project_response(
         &scope,
         &body.create_project_input.correlation_id,

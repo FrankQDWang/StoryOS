@@ -1,6 +1,5 @@
 //! The query `getSubrun` and the wire shapes of the reads of the Subruns of a Run (ADR 0103).
 
-use storyos_application::inspect_subrun;
 use storyos_core::{SubrunState, SubrunStep};
 
 use super::create_agent_run::agent_run_read_error;
@@ -34,7 +33,8 @@ pub(super) async fn read_subrun(
     let reader = project_reader(state).await?;
     // Each identity that is not a Subrun of a Run of the author of the Project answers as an
     // AgentRun that does not exist.
-    let Some(record) = inspect_subrun(&reader, &scope, subrun_id)
+    let Some(record) = reader
+        .read_subrun(&scope, subrun_id)
         .await
         .map_err(agent_run_read_error)?
     else {

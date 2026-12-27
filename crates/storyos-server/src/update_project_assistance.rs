@@ -1,6 +1,4 @@
-use storyos_application::{
-    ProjectAssistanceRecord, UpdateProjectAssistanceInput, open_project_assistance,
-};
+use storyos_application::{ProjectAssistanceRecord, UpdateProjectAssistanceInput};
 use storyos_core::{
     AssistanceAvailability, DestinationKind, RuntimeQualification, TransitionOutcome,
     UpdateProjectAssistanceApplied,
@@ -25,14 +23,16 @@ pub(super) async fn get_project_assistance(
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
     let reader = project_reader(&state).await?;
-    if open_project(&reader, &scope)
+    if reader
+        .read_project(&scope)
         .await
         .map_err(service_unavailable)?
         .is_none()
     {
         return Err(resource_unavailable());
     }
-    let record = open_project_assistance(&reader, &scope)
+    let record = reader
+        .read_project_assistance(&scope)
         .await
         .map_err(service_unavailable)?;
     // A Project without a binding uses the deployment destination by default (ADR 0048), and its

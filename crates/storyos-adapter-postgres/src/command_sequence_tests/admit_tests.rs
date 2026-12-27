@@ -10,7 +10,7 @@ use storyos_application::{
     ExportHumanReadableManuscriptInput, ExportProjectArchiveInput,
     PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectCommandEnvelope,
     ProjectCommandError, ReadableExportExtent, ReadableExportOperation,
-    ReadableExportSelectionChanged, ReadableExportWorkStore, RefusableCommandError, create_project,
+    ReadableExportSelectionChanged, ReadableExportWorkStore, RefusableCommandError,
 };
 use storyos_core::ProjectArchiveBuildRefusal;
 use uuid::Uuid;
@@ -690,9 +690,9 @@ async fn a_key_that_does_not_settle_leaves_no_admission() {
     let volume = store.create_volume(&volume.envelope, &volume.input);
     let volume = with_skipped_update(&admin, command_keys, &when[0], volume).await;
     let work = with_skipped_update(&admin, command_keys, &when[1], export(&store, &call)).await;
-    let first = create_project(&store, &projects[0]);
+    let first = store.create_project(&projects[0]);
     let first = with_skipped_update(&admin, command_keys, &when[2], first).await;
-    let second = create_project(&store, &projects[1]);
+    let second = store.create_project(&projects[1]);
     let second = with_skipped_update(&admin, project_keys, &when[3], second).await;
     assert!(matches!(volume, Err(ProjectCommandError::Unavailable(_))));
     assert!(matches!(

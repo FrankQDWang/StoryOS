@@ -15,7 +15,7 @@ use storyos_application::{
     NoContractFaults, NoToolDestination, OpenChapter, ProjectReadError, ProjectScope,
     QuestionSearch, ResponseReference, StreamStop, SubrunWork, ToolCallRequest, ToolDispatchClaim,
     ToolDispatchRecord, ToolDispatchStore, ToolWork, WirePayloadProjection, complete_agent_run,
-    complete_agent_run_with_destinations, complete_agent_run_with_tools, open_chapter,
+    complete_agent_run_with_destinations, complete_agent_run_with_tools,
 };
 use storyos_core::{
     EmbeddingInput, EmbeddingRefusal, EmbeddingRegistration, ModelAdapter, NativeStreamItem,
@@ -679,14 +679,15 @@ async fn a_chapter_deletion_and_its_undo_send_a_run_wake_notification() {
 
     let deleted = settle_delete_chapter(&store, &scope, &suffix(4), &a, 4).await;
     let at_deletion = probe.arrived().await;
-    let OpenChapter::Found(kept) = open_chapter(&store, &scope, &ChapterId::new(b))
+    let OpenChapter::Found(kept) = store
+        .open_chapter(&scope, &ChapterId::new(b))
         .await
         .unwrap()
     else {
         panic!("the kept Chapter opens");
     };
     let (_, authority) = applied(&deleted);
-    let revision_id = kept.chapter.revision_id.as_ref();
+    let revision_id = kept.revision_id.as_ref();
     let sequence = authority.author_action_sequence;
     let undo_suffix = suffix(6);
     let undone = undo_named(

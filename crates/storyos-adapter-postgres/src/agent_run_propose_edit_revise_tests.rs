@@ -2,9 +2,7 @@
 //! Joinable Blocks (ADR 0062, ADR 0071), with the fake of each profile.
 
 use serde_json::{Value, json};
-use storyos_application::{
-    AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, ProjectScope,
-};
+use storyos_application::{AgentRunDecisionInspect, AgentRunReadSelection, ProjectScope};
 use storyos_core::DeploymentDestination;
 
 use crate::PostgresProjectReader;

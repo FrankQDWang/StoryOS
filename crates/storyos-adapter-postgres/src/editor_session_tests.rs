@@ -1,6 +1,4 @@
-use storyos_application::{
-    EditorSessionError, EditorSessionId, EditorSessionStore, OpenEditorSession,
-};
+use storyos_application::{EditorSessionError, EditorSessionId, OpenEditorSession, ProjectId};
 use tokio_postgres::NoTls;
 
 use crate::PostgresProjectReader;
@@ -99,4 +97,40 @@ async fn an_exact_retry_separates_a_pre_capture_fence_from_a_damaged_acknowledge
         );
     }
     assert_eq!(observed, vec!["pre-capture", "damaged"]);
+}
+
+/// The store refuses each request that its command binding does not describe.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_binding_of_another_client_opens_no_editor_session() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let store = store();
+    let (scope, ..) = seed_two_chapters(&store, OWNER, "24e0", "24e1", "24e2", "24e3").await;
+    let request = open_session_request(&store, &scope, "24e4").await;
+    let faults: [fn(&mut OpenEditorSession); 5] = [
+        |request| {
+            request.command_binding.project_scope.project_id =
+                ProjectId::new("018f0000-0000-7001-8000-0000000024e5");
+        },
+        |request| {
+            request
+                .command_binding
+                .client_session_binding_digest
+                .push('0')
+        },
+        |request| request.command_binding.client_session_generation += 1,
+        |request| request.command_binding.client_contract_revision.push('0'),
+        |request| request.command_binding.security_policy_revision.push('0'),
+    ];
+    for (index, fault) in faults.into_iter().enumerate() {
+        let mut wrong = request.clone();
+        fault(&mut wrong);
+        let refused = store.create_editor_session(&wrong).await;
+        assert!(
+            matches!(refused, Err(EditorSessionError::BindingConflict)),
+            "{index}: {refused:?}"
+        );
+    }
+    let opened = store.create_editor_session(&request).await.unwrap();
+    assert_eq!(opened.editor_session_id, request.editor_session_id);
 }

@@ -5,9 +5,8 @@ use crate::statement_cache::Client;
 use serde_json::json;
 use storyos_adapter_fake_destination::{FakeDestination, START_SUBRUN_SCRIPT, SUBRUN_SCRIPT_TITLE};
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, ContractFaultObserver, ContractFaultPoint,
-    NoContractFaults, PauseAgentRunInput, ProjectScope, SubrunEntry, SubrunRecord,
-    complete_agent_run,
+    AgentRunReadSelection, ContractFaultObserver, ContractFaultPoint, NoContractFaults,
+    PauseAgentRunInput, ProjectScope, SubrunEntry, SubrunRecord, complete_agent_run,
 };
 use storyos_core::{SUBRUN_MAX_RUN_STEPS, SubrunState, SubrunStep};
 

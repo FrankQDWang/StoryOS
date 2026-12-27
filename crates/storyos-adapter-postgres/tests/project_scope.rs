@@ -1,8 +1,7 @@
 use storyos_adapter_postgres::PostgresProjectReader;
 use storyos_application::{
     Chapter, ChapterId, FirstLine, OpenChapter, OpenedProject, Project, ProjectId, ProjectListItem,
-    ProjectReadError, ProjectReader, ProjectScope, RevisionId, UserId, list_owned_projects,
-    open_chapter, open_project,
+    ProjectReadError, ProjectScope, RevisionId, UserId,
 };
 use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
 use tokio_postgres::NoTls;
@@ -19,7 +18,7 @@ const CHAPTER_B: &str = "018f0000-0000-7001-8000-000000000103";
 
 /// The Chapter `chapter_id` when it is the current Chapter of the Project of `scope`.
 async fn current_chapter(
-    reader: &impl ProjectReader,
+    reader: &PostgresProjectReader,
     scope: &ProjectScope,
     chapter_id: &ChapterId,
 ) -> Result<Option<Chapter>, ProjectReadError> {
@@ -29,7 +28,11 @@ async fn current_chapter(
     if project.project.current_chapter_id.as_ref() != Some(chapter_id) {
         return Ok(None);
     }
-    reader.read_chapter(scope, chapter_id).await
+    Ok(match reader.open_chapter(scope, chapter_id).await? {
+        OpenChapter::Found(chapter) => Some(*chapter),
+        OpenChapter::Missing => None,
+        OpenChapter::SnapshotExpired => panic!("the Snapshot of the Project is current"),
+    })
 }
 
 #[tokio::test]
@@ -55,7 +58,7 @@ async fn two_users_and_projects_are_isolated_at_application_and_rls_boundaries()
     let scope_b = ProjectScope::new(UserId::new(USER_B), ProjectId::new(PROJECT_B));
 
     assert_eq!(
-        open_project(&reader, &scope_a).await.unwrap(),
+        reader.read_project(&scope_a).await.unwrap(),
         Some(OpenedProject {
             project: Project {
                 project_id: ProjectId::new(PROJECT_A),
@@ -116,26 +119,28 @@ async fn two_users_and_projects_are_isolated_at_application_and_rls_boundaries()
             .unwrap(),
         None
     );
-    let OpenChapter::Found(stale) =
-        open_chapter(&reader, &scope_a, &ChapterId::new(STALE_CHAPTER_A))
-            .await
-            .unwrap()
+    let OpenChapter::Found(stale) = reader
+        .open_chapter(&scope_a, &ChapterId::new(STALE_CHAPTER_A))
+        .await
+        .unwrap()
     else {
         panic!("an in-scope non-current Chapter must open from its Snapshot and Head");
     };
-    assert_eq!(stale.chapter.chapter_id, ChapterId::new(STALE_CHAPTER_A));
-    assert_eq!(stale.chapter.title, "Stale Chapter A");
-    assert_eq!(stale.chapter.body, "Stale A");
-    let OpenChapter::Found(chapter_b) = open_chapter(&reader, &scope_b, &ChapterId::new(CHAPTER_B))
+    assert_eq!(stale.chapter_id, ChapterId::new(STALE_CHAPTER_A));
+    assert_eq!(stale.title, "Stale Chapter A");
+    assert_eq!(stale.body, "Stale A");
+    let OpenChapter::Found(chapter_b) = reader
+        .open_chapter(&scope_b, &ChapterId::new(CHAPTER_B))
         .await
         .unwrap()
     else {
         panic!("the owner of Project B must open the in-scope Chapter Head");
     };
-    assert_eq!(chapter_b.chapter.chapter_id, ChapterId::new(CHAPTER_B));
-    assert_eq!(chapter_b.chapter.body, "Authoritative B secret");
+    assert_eq!(chapter_b.chapter_id, ChapterId::new(CHAPTER_B));
+    assert_eq!(chapter_b.body, "Authoritative B secret");
     assert_eq!(
-        open_chapter(&reader, &scope_a, &ChapterId::new(CHAPTER_B))
+        reader
+            .open_chapter(&scope_a, &ChapterId::new(CHAPTER_B))
             .await
             .unwrap(),
         OpenChapter::Missing
@@ -320,7 +325,7 @@ async fn user_level_list_is_isolated_from_exact_project_scope_reads() {
         .await
         .unwrap();
 
-    let listed_a = list_owned_projects(&reader, &owner_a).await.unwrap();
+    let listed_a = reader.list_owned_projects(&owner_a).await.unwrap();
     assert_eq!(
         listed_a,
         vec![
@@ -341,7 +346,7 @@ async fn user_level_list_is_isolated_from_exact_project_scope_reads() {
         ]
     );
     assert_eq!(
-        list_owned_projects(&reader, &owner_b).await.unwrap(),
+        reader.list_owned_projects(&owner_b).await.unwrap(),
         vec![ProjectListItem {
             project_scope: ProjectScope::new(owner_b.clone(), ProjectId::new(PROJECT_B)),
             title: "Project B secret".to_owned(),
@@ -361,12 +366,10 @@ async fn user_level_list_is_isolated_from_exact_project_scope_reads() {
         None
     );
     assert_eq!(
-        open_project(
-            &reader,
-            &ProjectScope::new(owner_a.clone(), ProjectId::new(EMPTY_A)),
-        )
-        .await
-        .unwrap(),
+        reader
+            .read_project(&ProjectScope::new(owner_a.clone(), ProjectId::new(EMPTY_A)))
+            .await
+            .unwrap(),
         Some(OpenedProject {
             project: Project {
                 project_id: ProjectId::new(EMPTY_A),

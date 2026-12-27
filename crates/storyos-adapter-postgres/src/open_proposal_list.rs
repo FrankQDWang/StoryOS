@@ -1,18 +1,21 @@
-use storyos_application::{
-    OpenProposalListItem, OpenProposalListReader, ProjectReadError, ProjectScope,
+use storyos_application::{OpenProposalList, OpenProposalListItem, ProjectReadError, ProjectScope};
+use storyos_contracts::{
+    OPEN_PROPOSAL_LIST_MAX_ENTRIES, OpenProposalListCompleteness, OpenProposalSource,
 };
-use storyos_contracts::OpenProposalSource;
 
 use super::{PostgresProjectReader, read_error, set_scope};
 
-impl OpenProposalListReader for PostgresProjectReader {
-    async fn read_open_proposals(
+impl PostgresProjectReader {
+    /// Lists the open Proposals of one Chapter in Proposal identity order, or gives `None` when the
+    /// Chapter is not visible in the Project Scope.
+    pub async fn list_open_proposals(
         &self,
         scope: &ProjectScope,
         chapter_id: &str,
-        limit: usize,
-    ) -> Result<Option<Vec<OpenProposalListItem>>, ProjectReadError> {
-        let limit = i64::try_from(limit).map_err(ProjectReadError::unavailable)?;
+    ) -> Result<Option<OpenProposalList>, ProjectReadError> {
+        // One item more than the limit tells that the list is not complete.
+        let limit = OPEN_PROPOSAL_LIST_MAX_ENTRIES + 1;
+        let read_limit = i64::try_from(limit).map_err(ProjectReadError::unavailable)?;
         let mut client = self.connect().await?;
         let transaction = client.transaction().await.map_err(read_error)?;
         set_scope(&transaction, scope).await?;
@@ -67,13 +70,14 @@ impl OpenProposalListReader for PostgresProjectReader {
                     &scope.owner_user_id.as_ref(),
                     &scope.project_id.as_ref(),
                     &chapter_id,
-                    &limit,
+                    &read_limit,
                 ],
             )
             .await
             .map_err(read_error)?;
         transaction.commit().await.map_err(read_error)?;
-        rows.iter()
+        let mut items = rows
+            .iter()
             .map(|row| {
                 let source = match (
                     row.get::<_, Option<String>>("run_id"),
@@ -96,7 +100,16 @@ impl OpenProposalListReader for PostgresProjectReader {
                     source,
                 })
             })
-            .collect::<Result<_, _>>()
-            .map(Some)
+            .collect::<Result<Vec<_>, ProjectReadError>>()?;
+        let completeness = if items.len() == limit {
+            items.pop();
+            OpenProposalListCompleteness::Truncated
+        } else {
+            OpenProposalListCompleteness::Complete
+        };
+        Ok(Some(OpenProposalList {
+            items,
+            completeness,
+        }))
     }
 }

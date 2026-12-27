@@ -5,8 +5,8 @@ use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    AgentRunControlRefusal, AgentRunReadSelection, AgentRunReadStore, ContractFaultPoint,
-    ConversationSelection, NoContractFaults, PauseAgentRunInput, ProjectScope, complete_agent_run,
+    AgentRunControlRefusal, AgentRunReadSelection, ContractFaultPoint, ConversationSelection,
+    NoContractFaults, PauseAgentRunInput, ProjectScope, complete_agent_run,
     complete_agent_run_with_tools,
 };
 use storyos_contracts::AgentRunResultInspect;
@@ -99,17 +99,13 @@ async fn the_author_steers_at_each_run_step_position_and_the_next_run_step_reads
             .iter()
             .map(|row| (row.get(0), row.get(1), row.get(2)))
             .collect();
-        let results = storyos_application::inspect_agent_run(
-            &store,
-            &scope,
-            &run_id,
-            &AgentRunReadSelection::Current,
-        )
-        .await
-        .unwrap()
-        .unwrap()
-        .results
-        .unwrap_or_default();
+        let results = store
+            .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+            .await
+            .unwrap()
+            .unwrap()
+            .results
+            .unwrap_or_default();
         let answers: Vec<Value> = results
             .iter()
             .map(|result| match result {

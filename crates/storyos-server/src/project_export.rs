@@ -2,7 +2,6 @@ use storyos_application::{
     ArchiveExportRefusal, ExportProjectArchiveInput, GetExportOperation,
     PROJECT_ARCHIVE_ZIP_MEDIA_TYPE, PROJECT_EXPORT_ARCHIVE_PATH_PROFILE,
     PROJECT_EXPORT_ARCHIVE_PROFILE, RefusableCommandError, VerifiedExportArchive,
-    get_export_operation, get_verified_export_archive,
 };
 
 use super::command_admission::{
@@ -94,7 +93,8 @@ pub(super) async fn get_export_operation_query(
     valid_uuid(&export_id)?;
     let reader = project_reader(&state).await?;
     if wants_project_archive_zip(&headers) {
-        return match get_verified_export_archive(&reader, &scope, &export_id)
+        return match reader
+            .read_verified_export_archive(&scope, &export_id)
             .await
             .map_err(service_unavailable)?
         {
@@ -124,7 +124,8 @@ pub(super) async fn get_export_operation_query(
                 .into_response()),
         };
     }
-    match get_export_operation(&reader, &scope, &export_id)
+    match reader
+        .read_export_operation(&scope, &export_id)
         .await
         .map_err(service_unavailable)?
     {

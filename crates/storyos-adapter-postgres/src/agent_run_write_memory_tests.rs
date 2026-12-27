@@ -6,9 +6,8 @@
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, CompleteAgentRunError,
-    ContractFaultPoint, ConversationSelection, NoContractFaults, complete_agent_run,
-    complete_agent_run_with_tools,
+    AgentRunDecisionInspect, AgentRunReadSelection, CompleteAgentRunError, ContractFaultPoint,
+    ConversationSelection, NoContractFaults, complete_agent_run, complete_agent_run_with_tools,
 };
 use storyos_core::{MEMORY_TITLE_MAX_CHARS, MemoryWriteRefusal, RESEARCH_TOOL_OFFER};
 

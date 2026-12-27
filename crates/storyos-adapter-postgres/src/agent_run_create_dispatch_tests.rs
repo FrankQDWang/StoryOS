@@ -3,7 +3,7 @@ use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, CreateRequest, DestinationRequest,
     ModelProviderAdapter, ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal,
-    PreparedRequest, ProjectScope, complete_agent_run, inspect_agent_run,
+    PreparedRequest, ProjectScope, complete_agent_run,
 };
 use storyos_core::{AgentRunStatus, ToolChoice};
 
@@ -41,7 +41,8 @@ async fn rejected_run(prefix: &str, reply: String) -> (AgentRunStatus, AgentRunD
         served.await.unwrap(),
         vec!["POST /api/plan/v3/responses HTTP/1.1".to_owned()]
     );
-    let run = inspect_agent_run(&store, &scope, &run_id, &AgentRunReadSelection::Current)
+    let run = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
         .await
         .unwrap()
         .unwrap();
@@ -138,7 +139,8 @@ async fn answered_run(prefix: &str, replies: impl FnOnce(&str) -> Vec<String>) -
         &[&run_id],
     )
     .await;
-    let run = inspect_agent_run(&store, &scope, &run_id, &AgentRunReadSelection::Current)
+    let run = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
         .await
         .unwrap()
         .unwrap();

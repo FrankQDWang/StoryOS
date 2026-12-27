@@ -7,11 +7,11 @@
 use std::sync::Mutex;
 
 use storyos_application::{
-    AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, CacheUse, ClaimedAgentRun,
-    DestinationRequest, DispatchClaim, DispatchRecord, EditorSessionStore, ModelDispatchStore,
-    ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage, NextDispatchWork,
-    NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
-    ProposalReader, StreamControl, ToolDispatchStore, WirePayloadProjection, complete_agent_run,
+    AgentRunDecisionInspect, AgentRunReadSelection, CacheUse, ClaimedAgentRun, DestinationRequest,
+    DispatchClaim, DispatchRecord, ModelDispatchStore, ModelProviderAdapter, ModelResponse,
+    ModelStreamSink, ModelUsage, NextDispatchWork, NoContractFaults, Observation,
+    PreDispatchRefusal, PreparedRequest, ProjectScope, StreamControl, ToolDispatchStore,
+    WirePayloadProjection, complete_agent_run,
 };
 use storyos_contracts::{AgentRunResultInspect, ProposalSourceInspect, ProseChangeLocationOutcome};
 use storyos_core::{
@@ -126,7 +126,7 @@ async fn opened(
     reads: &[Read],
 ) -> Option<Shown> {
     let (decision_id, proposal_id, _) = reads.iter().find_map(|read| read.proposals.first())?;
-    let record = (store.read_proposal(scope, proposal_id).await)
+    let record = (store.open_proposal(scope, proposal_id).await)
         .unwrap()
         .unwrap();
     assert_eq!(

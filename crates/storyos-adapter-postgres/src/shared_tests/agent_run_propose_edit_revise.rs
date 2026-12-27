@@ -7,9 +7,7 @@ use crate::shared_tests::model_gateway::{Admission, queued_run_offering};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::shared_tests::test_leads::lead_prefix;
 use crate::statement_cache::Client;
-use storyos_application::{
-    ApplyAuthorEditCommand, AuthorEditProposalTarget, EditorSessionStore, ProjectScope,
-};
+use storyos_application::{ApplyAuthorEditCommand, AuthorEditProposalTarget, ProjectScope};
 use storyos_core::{
     AuthorEditPrimitive, AuthorEditUnit, DeploymentDestination, SelectionReference,
     SelectionSnapshot, TextPoint,

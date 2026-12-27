@@ -2,7 +2,7 @@ use storyos_core::{READABLE_EXPORT_UNAVAILABLE_MARKER, render_readable_manuscrip
 
 use super::*;
 use crate::{
-    CanonicalSnapshot, ChapterFact, ChapterId, ProjectId, UserId, VolumeFact, VolumeId,
+    CanonicalSnapshot, ChapterId, ChapterNode, VolumeId, VolumeNode,
     manuscript_search::{ManuscriptSearchBlockFact, ManuscriptSearchChapterFact},
 };
 
@@ -19,26 +19,19 @@ fn snapshot() -> CanonicalSnapshot {
     }
 }
 
-fn owned_scope() -> ProjectScope {
-    ProjectScope::new(UserId::new("user"), ProjectId::new("project"))
-}
-
-fn tree(chapters: Vec<(&str, &str)>) -> CanonicalTreeFacts {
-    CanonicalTreeFacts {
-        project_scope: owned_scope(),
+fn tree(chapters: Vec<(&str, &str)>) -> CanonicalManuscriptTree {
+    CanonicalManuscriptTree {
         snapshot: snapshot(),
         tree_revision: 2,
         author_undo_frontier_sequence: None,
-        volumes: vec![VolumeFact {
-            project_scope: owned_scope(),
+        volumes: vec![VolumeNode {
             volume_id: VolumeId::new("volume-a"),
             title: "Volume A".to_owned(),
             order: 1,
             chapters: chapters
                 .into_iter()
                 .enumerate()
-                .map(|(index, (id, title))| ChapterFact {
-                    project_scope: owned_scope(),
+                .map(|(index, (id, title))| ChapterNode {
                     chapter_id: ChapterId::new(id),
                     title: title.to_owned(),
                     order: index as u64 + 1,
@@ -50,7 +43,6 @@ fn tree(chapters: Vec<(&str, &str)>) -> CanonicalTreeFacts {
 
 fn search_chapter(id: &str, text: &str) -> ManuscriptSearchChapterFact {
     ManuscriptSearchChapterFact {
-        project_scope: owned_scope(),
         chapter_id: ChapterId::new(id),
         volume_order: 1,
         chapter_order: 1,
@@ -81,24 +73,22 @@ fn live_tree_order_joins_block_text_and_marks_unavailable_chapters() {
     );
 }
 
-fn two_volume_tree() -> CanonicalTreeFacts {
-    let volume = |id: &str, chapters: &[&str]| VolumeFact {
-        project_scope: owned_scope(),
+fn two_volume_tree() -> CanonicalManuscriptTree {
+    let volume = |id: &str, chapters: &[&str]| VolumeNode {
         volume_id: VolumeId::new(id),
         title: id.to_owned(),
         order: 1,
         chapters: chapters
             .iter()
             .enumerate()
-            .map(|(index, id)| ChapterFact {
-                project_scope: owned_scope(),
+            .map(|(index, id)| ChapterNode {
                 chapter_id: ChapterId::new(*id),
                 title: (*id).to_owned(),
                 order: index as u64 + 1,
             })
             .collect(),
     };
-    CanonicalTreeFacts {
+    CanonicalManuscriptTree {
         volumes: vec![
             volume("v1", &["c1", "c2"]),
             volume("empty", &[]),
@@ -108,7 +98,7 @@ fn two_volume_tree() -> CanonicalTreeFacts {
     }
 }
 
-fn chapter_ids(tree: &CanonicalTreeFacts) -> Vec<(String, Vec<String>)> {
+fn chapter_ids(tree: &CanonicalManuscriptTree) -> Vec<(String, Vec<String>)> {
     tree.volumes
         .iter()
         .map(|volume| {

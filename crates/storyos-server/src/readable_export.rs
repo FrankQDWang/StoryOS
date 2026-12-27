@@ -1,6 +1,6 @@
 use storyos_application::{
     CanonicalSnapshot, ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
-    ReadableExportExtent, RefusableCommandError, get_human_readable_manuscript_export,
+    ReadableExportExtent, RefusableCommandError,
 };
 
 use super::command_admission::{
@@ -109,7 +109,8 @@ pub(super) async fn get_human_readable_manuscript_export_query(
     )?;
     valid_uuid(&export_id)?;
     let reader = project_reader(&state).await?;
-    match get_human_readable_manuscript_export(&reader, &scope, &export_id)
+    match reader
+        .read_human_readable_manuscript_export(&scope, &export_id)
         .await
         .map_err(service_unavailable)?
     {

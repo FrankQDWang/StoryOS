@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use storyos_application::{
     ConversationBranchPoint, ConversationSelection, MemoryWorkOutcome, ProjectConversationReader,
     ProjectScope, RunPlace, VerifiedExportArchive, claim_next_archive_export,
-    complete_archive_export, get_verified_export_archive, read_project_conversation,
+    complete_archive_export, read_project_conversation,
 };
 use storyos_core::{ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX};
 
@@ -603,10 +603,10 @@ async fn the_export_archive_has_the_two_columns_of_each_run() {
     store.export_project_archive(&export, &input).await.unwrap();
     let claimed = claim_next_archive_export(&store).await.unwrap().unwrap();
     complete_archive_export(&store, &claimed).await.unwrap();
-    let VerifiedExportArchive::Ready(zip_bytes) =
-        get_verified_export_archive(&store, &scope, &input.export_id)
-            .await
-            .unwrap()
+    let VerifiedExportArchive::Ready(zip_bytes) = store
+        .read_verified_export_archive(&scope, &input.export_id)
+        .await
+        .unwrap()
     else {
         panic!("the export of the tree must be ready");
     };

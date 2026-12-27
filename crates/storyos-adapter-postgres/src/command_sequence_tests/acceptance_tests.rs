@@ -1,4 +1,4 @@
-use storyos_application::{ProjectCommandError, ProposalReader as _};
+use storyos_application::ProjectCommandError;
 use storyos_core::{AcceptProposalRefusal, AcceptanceTargetResolution, TransitionOutcome};
 use uuid::Uuid;
 
@@ -296,7 +296,7 @@ async fn the_validation_history_of_an_acceptance_is_that_of_its_proposal_revisio
         [present.unwrap(), project.unwrap()]
     };
     let before = damaged().await;
-    let read = store.read_proposal(&scope, &id).await;
+    let read = store.open_proposal(&scope, &id).await;
     undo_source(&store, &admin, &mut proposal, 0x23aa).await;
     let after = damaged().await;
     accept(&store, &admin, &mut proposal, &[0], 0x23ab).await;

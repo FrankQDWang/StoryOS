@@ -4,7 +4,6 @@
 
 use storyos_application::{
     ChapterId, GetManuscriptTree, OpenChapter, ProjectScope, UndoApplied, UndoRecords, UserId,
-    get_manuscript_tree, open_chapter,
 };
 use storyos_core::{ReceiptResult, TransitionOutcome};
 
@@ -113,12 +112,13 @@ async fn each_update_classifies_its_outcomes_and_writes_its_effect_rows() {
             )
         );
         assert_eq!(
-            get_manuscript_tree(
-                &store,
-                &ProjectScope::new(UserId::new(USER_B), scope.project_id.clone()),
-            )
-            .await
-            .unwrap(),
+            store
+                .get_manuscript_tree(&ProjectScope::new(
+                    UserId::new(USER_B),
+                    scope.project_id.clone()
+                ))
+                .await
+                .unwrap(),
             GetManuscriptTree::Missing
         );
 
@@ -197,10 +197,10 @@ async fn author_undo_of_each_update_restores_the_prior_title_and_live_sibling_pl
             ]
         );
         let editor_session_id = open_session(&store, &scope, &suffix(6)).await;
-        let OpenChapter::Found(opened) =
-            open_chapter(&store, &scope, &ChapterId::new(chapter.clone()))
-                .await
-                .unwrap()
+        let OpenChapter::Found(opened) = store
+            .open_chapter(&scope, &ChapterId::new(chapter.clone()))
+            .await
+            .unwrap()
         else {
             panic!("the seeded Chapter must open");
         };
@@ -209,7 +209,7 @@ async fn author_undo_of_each_update_restores_the_prior_title_and_live_sibling_pl
             &scope,
             &editor_session_id,
             authority.author_action_sequence,
-            opened.chapter.revision_id.as_ref(),
+            opened.revision_id.as_ref(),
             &suffix(7),
         )
         .await;
