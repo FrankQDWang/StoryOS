@@ -108,3 +108,6 @@ mod wait;
 
 #[path = "command_sequence_tests/kind_wait_tests.rs"]
 mod kind_wait;
+
+#[path = "command_sequence_tests/undo_wait_tests.rs"]
+mod undo_wait;

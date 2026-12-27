@@ -1,0 +1,225 @@
+//! The waits of each kind of Author Undo on a warm connection (#2673).
+
+use storyos_application::{
+    EditorSessionId, UndoEditor, UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement,
+    open_project,
+};
+
+use super::proposal_acceptance_undo_chain::{accept, derivable_proposal, undo_source};
+use crate::PostgresProjectReader;
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_proposal_undo_chain::{self, edit, on};
+use crate::shared_tests::command_sequence_secondary_operation::TwoOperationProposal;
+use crate::shared_tests::command_sequence_structure::{
+    delete_chapter_call, delete_volume_call, update_chapter_call, update_volume_call,
+};
+use crate::shared_tests::command_sequence_support::{run_without_foreign_keys, stores};
+use crate::shared_tests::command_sequence_undo::{
+    Case, issued_undo, latest_forward, session_chapter_head, undo, undo_call,
+};
+use crate::shared_tests::set_current_chapter_authority::open_session;
+use crate::shared_tests::test_leads::block_suffix;
+use crate::statement_cache::Client;
+use crate::statement_cache::waits::counted;
+
+/// The result of one Undo, and its waits. The Undo of an Acceptance gives the outcome of its Receipt
+/// and the Proposal that it opens.
+async fn observed(
+    admin: &Client,
+    name: &str,
+    (settled, waits): (UndoLatestAuthorActionSettlement, usize),
+) -> String {
+    let undone = admin
+        .query_opt(
+            "SELECT undone.outcome || CASE undone.proposal_id = acceptance.proposal_id
+                                           WHEN true THEN ' on the same Proposal'
+                                           WHEN false THEN ' on a new Proposal'
+                                           ELSE '' END
+               FROM storyos.undo_acceptance_receipts AS undone
+               JOIN storyos.acceptance_receipts AS acceptance USING (acceptance_receipt_id)
+              WHERE undone.author_undo_receipt_id = $1::text::uuid",
+            &[&settled.ids.receipt_id],
+        )
+        .await
+        .unwrap();
+    let result = match undone {
+        Some(row) => row.get(/*idx*/ 0),
+        None => settled.outcome.receipt_result().code().to_owned(),
+    };
+    format!("{name}: {result}, {waits}")
+}
+
+/// The Undo of an Acceptance of a part of a Proposal. The Undo of a later edit of the other part moved
+/// the head, so this one derives a new Proposal.
+async fn undo_of_an_accepted_part(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    base: u16,
+) -> String {
+    let mut proposal = derivable_proposal(store, admin, base).await;
+    accept(store, admin, &mut proposal, &[0], base + 9).await;
+    edit(
+        store,
+        admin,
+        &proposal,
+        on(
+            /*operation*/ 1,
+            base + 10,
+            /*local_intent_sequence*/ 3,
+        ),
+    )
+    .await;
+    undo_source(store, admin, &mut proposal, base + 11).await;
+    let undone = undo_of_the_fixture(store, admin, &proposal, base + 12).await;
+    observed(admin, "AcceptedPart", undone).await
+}
+
+/// The Undo of an Acceptance of two Blocks whose Chapter Head moved back to the prior Revision.
+async fn undo_of_two_reversed_blocks(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    base: u16,
+) -> String {
+    let mut proposal = derivable_proposal(store, admin, base).await;
+    let prior = proposal.chapter_revision_id.clone();
+    accept(store, admin, &mut proposal, &[0, 1], base + 9).await;
+    let moved_back = format!(
+        "UPDATE storyos.authoritative_heads SET current_revision_id = '{prior}'
+          WHERE current_revision_id = '{}'",
+        proposal.chapter_revision_id
+    );
+    run_without_foreign_keys(admin, &moved_back).await;
+    proposal.chapter_revision_id = prior;
+    let undone = undo_of_the_fixture(store, admin, &proposal, base + 10).await;
+    observed(admin, "ReversalOfTwoBlocks", undone).await
+}
+
+async fn undo_of_the_fixture(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    proposal: &TwoOperationProposal,
+    suffix: u16,
+) -> (UndoLatestAuthorActionSettlement, usize) {
+    let (scope, session) = (&proposal.scope, &proposal.editor_session_id);
+    let head = &proposal.chapter_revision_id;
+    let call =
+        command_sequence_proposal_undo_chain::undo_call(store, admin, scope, session, head, suffix)
+            .await;
+    let (settled, waits) = counted(undo(store, &call)).await;
+    (settled.unwrap(), waits)
+}
+
+/// Settles one tree command in a new Project, and gives the Undo of it. The Undo has an Editor
+/// Session when the Project has a Chapter.
+macro_rules! undo_of {
+    ($store:ident, $admin:ident: $name:literal $method:ident $call:ident($base:ident)) => {{
+        let call = $call(&$store, $base).await;
+        $store.$method(&call.envelope, &call.input).await.unwrap();
+        let scope = &call.envelope.project_scope;
+        let opened = open_project(&$store, scope).await.unwrap().unwrap();
+        let editor = match opened.project.current_chapter_id {
+            Some(_) => {
+                let session = format!("{:04x}", block_suffix($base, 11));
+                let session = open_session(&$store, scope, &session).await;
+                Some(UndoEditor {
+                    expected_authoritative_revision_id: session_chapter_head(&$admin, &session)
+                        .await,
+                    editor_session_id: EditorSessionId::new(session),
+                })
+            }
+            None => None,
+        };
+        let input = UndoLatestAuthorActionInput {
+            editor,
+            expected_author_undo_frontier_sequence: latest_forward(&$admin, scope).await,
+        };
+        let call = issued_undo(&$store, scope, block_suffix($base, 10), input).await;
+        let (settled, waits) = counted(undo(&$store, &call)).await;
+        observed(&$admin, $name, (settled.unwrap(), waits)).await
+    }};
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_kind_of_undo_on_a_warm_connection_has_a_fixed_number_of_waits() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut waits = Vec::new();
+    // The connection keeps a limited number of statements. So each kind runs two times in turn: the
+    // first run prepares its statements, and the second one gives the count.
+    macro_rules! second_of {
+        ($bases:expr, |$base:ident| $run:expr) => {{
+            let mut last = String::new();
+            for $base in $bases {
+                last = $run;
+            }
+            waits.push(last);
+        }};
+    }
+    for (case, bases) in [
+        (Case::ApplyAuthorEdit, [0x3c00, 0x3e70]),
+        (Case::AcceptProposal, [0x3c40, 0x3e90]),
+        (Case::AcceptanceReversal, [0x3c60, 0x3eb0]),
+        (Case::EditProposalCandidate, [0x3c70, 0x3ec0]),
+        (Case::EditSecondaryCandidate, [0x3ca0, 0x3ed0]),
+        (Case::RejectProposalOperations, [0x3cb0, 0x3ee0]),
+        (Case::WithdrawProposal, [0x3cc0, 0x3ef0]),
+        (Case::CreateChapter, [0x3cd0, 0x3f00]),
+        (Case::CreateVolume, [0x3ce0, 0x3f50]),
+        (Case::StaleFrontier, [0x3cf0, 0x3f60]),
+        (Case::Barrier, [0x3e40, 0x3f70]),
+        (Case::AcceptanceWrongHead, [0x3e50, 0x3f80]),
+        (Case::AcceptanceUnavailable, [0x3e60, 0x3f90]),
+    ] {
+        second_of!(bases, |base| {
+            let call = undo_call(&store, &admin, case, base).await;
+            let undone = store.undo_latest_author_action(&call.envelope, &call.input.input);
+            let (settled, count) = counted(undone).await;
+            let name = format!("{case:?}");
+            observed(&admin, &name, (settled.unwrap(), count)).await
+        });
+    }
+    second_of!([0x4610, 0x4630], |base| {
+        undo_of_an_accepted_part(&store, &admin, base).await
+    });
+    second_of!([0x4620, 0x4640], |base| {
+        undo_of_two_reversed_blocks(&store, &admin, base).await
+    });
+    second_of!([0x3fb0, 0x4050], |base| {
+        undo_of!(store, admin: "RenameVolume" update_volume update_volume_call(base))
+    });
+    second_of!([0x3fc0, 0x4070], |base| {
+        undo_of!(store, admin: "RenameChapter" update_chapter update_chapter_call(base))
+    });
+    second_of!([0x3fd0, 0x4100], |base| {
+        undo_of!(store, admin: "DeleteVolume" delete_volume delete_volume_call(base))
+    });
+    second_of!([0x3ff0, 0x41f0], |base| {
+        undo_of!(store, admin: "DeleteChapter" delete_chapter delete_chapter_call(base))
+    });
+
+    assert_eq!(
+        waits,
+        [
+            "ApplyAuthorEdit: authoritative_applied, 10",
+            "AcceptProposal: compensated on the same Proposal, 18",
+            "AcceptanceReversal: reversal_required on a new Proposal, 22",
+            "EditProposalCandidate: authoritative_applied, 11",
+            "EditSecondaryCandidate: authoritative_applied, 11",
+            "RejectProposalOperations: authoritative_applied, 14",
+            "WithdrawProposal: authoritative_applied, 12",
+            "CreateChapter: authoritative_applied, 16",
+            "CreateVolume: authoritative_applied, 13",
+            "StaleFrontier: conflicted, 8",
+            "Barrier: refused, 9",
+            "AcceptanceWrongHead: conflicted, 10",
+            "AcceptanceUnavailable: unavailable, 14",
+            "AcceptedPart: compensated on a new Proposal, 21",
+            "ReversalOfTwoBlocks: reversal_required on a new Proposal, 23",
+            "RenameVolume: authoritative_applied, 13",
+            "RenameChapter: authoritative_applied, 14",
+            "DeleteVolume: authoritative_applied, 12",
+            "DeleteChapter: authoritative_applied, 12",
+        ]
+    );
+}

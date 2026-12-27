@@ -79,9 +79,14 @@ test("acceptProposal applies, replays, and refuses", async () => {
   const { status, code } = await problemOf(accepted.command.send({ request: changed.request }));
   assert.deepEqual({ status, code }, { status: 409, code: "idempotency_binding_conflict" });
   await assertForeignRefused(story, "acceptProposal", acceptance(story, revised, { expectedRevisionId, editorSessionId }));
-  const wrongAdmission = await problemOf(story.send("acceptProposal",
-    acceptance(story, revised, { expectedRevisionId, editorSessionId: story.key() })));
-  assert.equal(wrongAdmission.status, 422);
+  // An Editor Session that is not there. A Proposal that is not there comes first.
+  const elsewhere = async (proposalId: string) => {
+    const command = acceptance(story, revised, { expectedRevisionId, editorSessionId: story.key() });
+    const refused = await problemOf(story.send("acceptProposal", { ...command, path: { proposalId } }));
+    return [refused.status, refused.code];
+  };
+  assert.deepEqual(await elsewhere(revised.proposal_id), [422, "challenge_invalid"]);
+  assert.deepEqual(await elsewhere(story.key()), [404, "resource_unavailable"]);
   const again = await story.send("acceptProposal", acceptance(story, revised,
     { expectedRevisionId: after.current_revision.revision_id, editorSessionId }));
   assert.deepEqual(again.response.effect, { kind: "refused", reason: "operation_not_pending" });
