@@ -130,7 +130,6 @@ enum AfterDeletion {
 /// Deletes Chapter 2, settles `steps`, and takes back each command. Each Author Undo restores the
 /// tree before its command, so Chapter 2 comes back at its place.
 async fn undo_restores_each_tree(base: u16, steps: &[AfterDeletion]) {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut offset = 0;
     let mut suffix = || {
@@ -228,24 +227,28 @@ async fn a_chapter_reorder_with_a_skipped_row_gives_its_fault() {
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn undo_chapter_reorders_then_delete_restores_the_original_tree() {
-    use AfterDeletion::MoveTheLast;
-    undo_restores_each_tree(/*base*/ 0x7070, &[MoveTheLast(1), MoveTheLast(3)]).await;
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    undo_restores_each_tree(
+        /*base*/ 0x7070,
+        &[AfterDeletion::MoveTheLast(1), AfterDeletion::MoveTheLast(3)],
+    )
+    .await;
 }
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn undo_a_chapter_create_then_delete_restores_the_original_tree() {
-    use AfterDeletion::CreateBeforeTheThird;
-    undo_restores_each_tree(/*base*/ 0x7000, &[CreateBeforeTheThird]).await;
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    undo_restores_each_tree(/*base*/ 0x7000, &[AfterDeletion::CreateBeforeTheThird]).await;
 }
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_second_chapter_create_after_a_deletion_applies() {
-    use AfterDeletion::CreateBeforeTheThird;
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     undo_restores_each_tree(
         /*base*/ 0x1190,
-        &[CreateBeforeTheThird, CreateBeforeTheThird],
+        &[AfterDeletion::CreateBeforeTheThird; 2],
     )
     .await;
 }
