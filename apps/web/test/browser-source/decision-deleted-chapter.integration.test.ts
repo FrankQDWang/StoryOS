@@ -95,6 +95,7 @@ it.each(["the same", "a later", "the changed"])("keeps the text of a late save o
   if (head === "the changed") server.removedConflict = "proposal_head_present";
   server.release(AUTHOR_EDITS);
   await expect.poll(page).toMatchObject({ title: expect.stringContaining("Beta"), cards: 0, attention: false });
-  await expect.poll(() => [...document.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent))
-    .toEqual(["First new.!"]);
+  await expect.poll(() => [...document.querySelectorAll("[data-local-recovery] article")].map((row) =>
+    [row.querySelector("p")!.textContent, row.querySelector("[data-local-recovery-text]")!.textContent]))
+    .toEqual([["候选修改 · 所在章节已被删除", "First new.!"]]);
 });
