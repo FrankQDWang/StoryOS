@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "vitest";
 
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
-import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { beginTreeAction, nothingWaits } from "../support/inline-chapter-creation.ts";
 import {
   focusManuscriptEnd,
   manuscriptBody,
@@ -16,6 +16,7 @@ import {
   destroyApplicationFrame,
   openApplicationFrame,
   openChapterEditor,
+  openProjectWithChapters,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
 
@@ -180,4 +181,42 @@ it("gives the deleted only Chapter back with its text, also after a reload", asy
     return next;
   };
   await removeAndUndo(await removeAndUndo(frame, false), true);
+});
+
+it("gives a deleted Chapter back at its place after two Chapters were created below another one", async () => {
+  const frame = await openApplicationFrame("StoryOS exact-dist undo place");
+  await openProjectWithChapters(frame, "Undo Place Novel", ["A", "B", "C", "D"]);
+  const root = appRoot(frame);
+  const shown = () => [...root.querySelectorAll("[data-chapter-title]")].map((title) => title.textContent?.trim());
+  const row = (title: string) => {
+    const item = [...root.querySelectorAll("li[data-chapter-id]")]
+      .find((chapter) => chapter.querySelector("[data-chapter-title]")?.textContent?.trim() === title)!;
+    return `li[data-chapter-id="${item.getAttribute("data-chapter-id")}"]`;
+  };
+  await expect.poll(shown).toEqual(["A", "B", "C", "D"]);
+  await beginTreeAction(frame.contentDocument, row("B"), "[data-delete-chapter]");
+  root.querySelector<HTMLButtonElement>("[data-delete-chapter]")!.click();
+  await expect.poll(() => root.querySelector("[data-confirm-delete-chapter]")).not.toBeNull();
+  root.querySelector<HTMLButtonElement>("[data-confirm-delete-chapter]")!.click();
+  await expect.poll(shown).toEqual(["A", "C", "D"]);
+  for (const [title, expected] of [["X", ["A", "C", "X", "D"]], ["Y", ["A", "C", "Y", "X", "D"]]] as const) {
+    const action = '[data-chapter-placement="after"]';
+    await beginTreeAction(frame.contentDocument, row("C"), action);
+    root.querySelector<HTMLButtonElement>(action)!.click();
+    await expect.poll(() => root.querySelector("form[data-create-chapter] input")).not.toBeNull();
+    const input = root.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
+    input.value = title;
+    input.form!.requestSubmit();
+    await expect.poll(shown).toEqual(expected);
+    await nothingWaits(root);
+    // A refused command takes its row back before the wait ends.
+    expect(shown()).toEqual(expected);
+  }
+  for (const expected of [["A", "C", "X", "D"], ["A", "C", "D"], ["A", "B", "C", "D"]]) {
+    root.querySelector<HTMLButtonElement>("[data-manuscript-more]")!.focus();
+    await applyTrustedInput({ operation: "undo_latest_author_action" });
+    await expect.poll(shown, { timeout: 15_000 }).toEqual(expected);
+    await nothingWaits(root);
+    expect(shown()).toEqual(expected);
+  }
 });
