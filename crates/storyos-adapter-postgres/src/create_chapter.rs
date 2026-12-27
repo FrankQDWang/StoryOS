@@ -3,7 +3,8 @@ use storyos_contracts::CommandKind;
 use crate::statement_cache::Client;
 use storyos_application::{
     ChapterCreated, CreateChapterInput, CreateChapterPublicOrder, CreateChapterSettlement,
-    ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
+    CreateStructureError, NewIdentityInUse, ProjectCommandEnvelope, ProjectCommandError,
+    ProjectScope, RefusableCommandError,
 };
 use storyos_core::{
     CreateChapter as CoreCreateChapter, CreateChapterApplied, CreateChapterCurrent,
@@ -21,6 +22,7 @@ use crate::command_sequence::{
     SessionBase, Structural, StructureIdentity, StructureWrite, one_row, settle_project_command,
     unavailable,
 };
+use crate::create_volume::identity_in_use;
 use crate::manuscript_block::{insert_only_member, insert_paragraph};
 use crate::sibling_storage_order::{SiblingOrder, write_sibling_order};
 use crate::structural_authority_settlement::StructureTransitionSequences;
@@ -32,7 +34,7 @@ impl PostgresProjectReader {
         &self,
         envelope: &ProjectCommandEnvelope,
         input: &CreateChapterInput,
-    ) -> Result<CreateChapterSettlement, ProjectCommandError> {
+    ) -> Result<CreateChapterSettlement, CreateStructureError> {
         settle_project_command(self, envelope, input).await
     }
 }
@@ -45,7 +47,7 @@ pub(crate) struct LiveChapters {
 }
 
 impl ProjectCommand for CreateChapterInput {
-    const SPEC: CommandSpec = CommandSpec {
+    const SPEC: CommandSpec<CreateStructureError> = CommandSpec {
         kind: CommandKind::CreateChapter,
         applied: &[AppliedVariant::Forward(ForwardCommand::Structure(
             StructureCommand::CreateChapter,
@@ -57,25 +59,26 @@ impl ProjectCommand for CreateChapterInput {
         // `applied_receipt` gives the order payload.
         receipt_payload: "{}",
     };
-    type Error = ProjectCommandError;
+    type Error = CreateStructureError;
     type Profile = Structural;
     type Applied = CreateChapterApplied;
     type Plan = LiveChapters;
     type Settlement = CreateChapterSettlement;
-    type Reads = (VolumeJoin, LiveChapters);
+    type Reads = (VolumeJoin, LiveChapters, Option<NewIdentityInUse>);
 
     async fn read(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-    ) -> Result<(VolumeJoin, LiveChapters), ProjectCommandError> {
+    ) -> Result<Self::Reads, CreateStructureError> {
+        let identity = self.identity.as_ref();
         let scope = &envelope.project_scope;
         let volume: [&(dyn ToSql + Sync); 3] = [
             &scope.owner_user_id.as_ref(),
             &scope.project_id.as_ref(),
             &self.volume_id,
         ];
-        let (volume, chapters) = tokio::join!(
+        let (volume, chapters, in_use) = tokio::join!(
             biased;
             client.query_opt(
                 "SELECT manuscript_object_id
@@ -104,6 +107,12 @@ impl ProjectCommand for CreateChapterInput {
                   ORDER BY tree_order FOR UPDATE",
                 &volume,
             ),
+            identity_in_use(
+                client,
+                scope,
+                identity.map(|new| new.chapter_id.as_str()),
+                identity.map(|new| new.first_block_id.as_str()),
+            ),
         );
         let volume_join = match volume.map_err(unavailable)? {
             Some(_) => VolumeJoin::ExactScope,
@@ -122,6 +131,7 @@ impl ProjectCommand for CreateChapterInput {
                 siblings: SiblingOrder { ids, keys },
                 next_key,
             },
+            in_use.map_err(unavailable)?,
         ))
     }
 
@@ -130,8 +140,11 @@ impl ProjectCommand for CreateChapterInput {
         _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
-        (volume_join, chapters): (VolumeJoin, LiveChapters),
-    ) -> Result<Classification<Self>, ProjectCommandError> {
+        (volume_join, chapters, in_use): Self::Reads,
+    ) -> Result<Classification<Self>, CreateStructureError> {
+        if let Some(refusal) = in_use {
+            return Err(RefusableCommandError::RefusedBeforeAdmission(refusal));
+        }
         let classified = classify_create_chapter(&CoreCreateChapter {
             volume_join,
             expected_tree_revision: self.expected_tree_revision,
@@ -173,8 +186,12 @@ impl ProjectCommand for CreateChapterInput {
         }: LiveChapters,
         applied: CreateChapterApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let chapter_id = Uuid::now_v7().to_string();
-        let revision_id = Uuid::now_v7().to_string();
+        let new_id = || Uuid::now_v7().to_string();
+        let (chapter_id, block_id) = match &self.identity {
+            Some(new) => (new.chapter_id.clone(), new.first_block_id.clone()),
+            None => (new_id(), new_id()),
+        };
+        let revision_id = new_id();
         let new_order = (self.placement != CreateChapterPlacement::Append).then(|| {
             siblings
                 .ids
@@ -182,7 +199,7 @@ impl ProjectCommand for CreateChapterInput {
             siblings.keys.push(next_key);
             siblings
         });
-        let inserted = (chapter_id.clone(), revision_id.clone());
+        let inserted = (chapter_id.clone(), revision_id.clone(), block_id);
         let (current_chapter, resulting_current) = match applied.current {
             CreateChapterCurrent::SelectCreated => (
                 CurrentChapterChange::Select(chapter_id.clone()),
@@ -220,7 +237,7 @@ impl ProjectCommand for CreateChapterInput {
                 Box::pin(async move {
                     let scope = &envelope.project_scope;
                     let volume_id = &input.volume_id;
-                    let (chapter_id, revision_id) = &inserted;
+                    let (chapter_id, revision_id, block_id) = &inserted;
                     let (inserted, ordered) = tokio::join!(
                         biased;
                         insert_chapter(
@@ -229,6 +246,7 @@ impl ProjectCommand for CreateChapterInput {
                             (volume_id, next_key),
                             chapter_id,
                             revision_id,
+                            block_id,
                             &input.title,
                         ),
                         async {
@@ -272,19 +290,19 @@ impl ProjectCommand for CreateChapterInput {
 }
 
 /// Inserts a Chapter with the storage key `tree_order` in its Volume, and its empty first Revision
-/// `revision_id`.
+/// `revision_id` with the paragraph `block_id`.
 pub(crate) async fn insert_chapter(
     client: &Client,
     scope: &ProjectScope,
     (volume_id, tree_order): (&str, i64),
     chapter_id: &str,
     revision_id: &str,
+    block_id: &str,
     title: &str,
 ) -> Result<(), ProjectCommandError> {
     let owner = scope.owner_user_id.as_ref();
     let project_id = scope.project_id.as_ref();
     let payload_id = Uuid::now_v7().to_string();
-    let block_id = Uuid::now_v7().to_string();
     let empty: &[u8] = &[];
     let chapter_row: [&(dyn ToSql + Sync); 6] = [
         &owner,
@@ -327,8 +345,8 @@ pub(crate) async fn insert_chapter(
              VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid)",
             &head_row,
         ),
-        insert_paragraph(client, owner, project_id, chapter_id, &block_id),
-        insert_only_member(client, owner, project_id, chapter_id, revision_id, &block_id),
+        insert_paragraph(client, owner, project_id, chapter_id, block_id),
+        insert_only_member(client, owner, project_id, chapter_id, revision_id, block_id),
     );
     one_row(chapter, "the new Chapter has no row")?;
     one_row(payload, "the empty payload has no row")?;

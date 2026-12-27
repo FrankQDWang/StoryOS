@@ -21,6 +21,10 @@
           "minLength": 1,
           "type": "string",
           "x-storyos-max-utf8-bytes": 1024
+        },
+        "volume_id": {
+          "format": "uuid",
+          "type": "string"
         }
       },
       "required": [

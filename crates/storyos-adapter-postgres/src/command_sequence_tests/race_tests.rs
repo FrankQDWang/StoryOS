@@ -4,8 +4,9 @@ use std::future::Future;
 
 use storyos_application::{
     AcceptProposalInput, ApplyAuthorEditCommand, AuthorEditSettlementEffect, CancelAgentRunInput,
-    ChapterId, CreateChapterInput, DeleteChapterInput, EditorSessionId, ProjectCommandError,
-    ProjectScope, UpdateChapterInput, UpdateProjectInput,
+    ChapterId, CreateChapterInput, DeleteChapterInput, EditorSessionId, NewChapterIdentity,
+    NewIdentityInUse, ProjectCommandError, ProjectScope, RefusableCommandError, UpdateChapterInput,
+    UpdateProjectInput,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{
@@ -34,7 +35,7 @@ use crate::shared_tests::command_sequence_secondary_operation::{
     two_operation_proposal,
 };
 use crate::shared_tests::command_sequence_structure::{
-    CREATE_CHAPTER, DELETE_CHAPTER, UPDATE_CHAPTER, update_chapter_call,
+    CREATE_CHAPTER, DELETE_CHAPTER, UPDATE_CHAPTER, create_chapter_call, update_chapter_call,
 };
 use crate::shared_tests::command_sequence_support::{
     CommandCall, applied, issued, seed_project, settlement_rows, stores, two_chapter_writer,
@@ -218,6 +219,7 @@ async fn a_tree_command_that_waited_for_a_save_applies() {
             match kind {
                 CommandKind::CreateChapter => {
                     let input = CreateChapterInput {
+                        identity: None,
                         volume_id: volume.volume_id.as_ref().to_owned(),
                         title: "New".to_owned(),
                         placement: CreateChapterPlacement::After {
@@ -267,6 +269,44 @@ async fn a_tree_command_that_waited_for_a_save_applies() {
     }
     let expected = ["Chapter A, New, Chapter B", "Chapter B, Moved", "Chapter B"];
     assert_eq!(titles, expected.map(|titles| (3, titles.to_owned())));
+}
+
+/// Two creates give the same ID at the same moment. The second one runs again and finds the ID.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_create_that_waited_for_a_create_with_its_id_is_refused() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_create", "storyos_other_create"];
+    let [one, other] = names.map(named);
+    let mut call = create_chapter_call(&store, /*base*/ 0x2670).await;
+    call.input.identity = Some(NewChapterIdentity {
+        chapter_id: "018f0000-0000-7001-8000-0000000c2670".to_owned(),
+        first_block_id: "018f0000-0000-7001-8000-0000000b2670".to_owned(),
+    });
+    let scope = &call.envelope.project_scope;
+    let input = call.input.clone();
+    let second = issued(&store, scope, /*key*/ 0x267a, &CREATE_CHAPTER, input).await;
+
+    let (created, refused) = in_turn(
+        &admin,
+        scope,
+        names,
+        one.create_chapter(&call.envelope, &call.input),
+        other.create_chapter(&second.envelope, &second.input),
+    )
+    .await;
+
+    applied(&created.unwrap());
+    assert!(
+        matches!(
+            refused,
+            Err(RefusableCommandError::RefusedBeforeAdmission(
+                NewIdentityInUse
+            ))
+        ),
+        "{refused:?}"
+    );
 }
 
 /// A save that expects an earlier Revision reads the Blocks of the Head after its first group. When

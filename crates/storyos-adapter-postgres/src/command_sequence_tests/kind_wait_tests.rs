@@ -74,7 +74,10 @@ async fn waits_of_each_kind(
         "create a Volume",
         create_volume,
         CREATE_VOLUME,
-        CreateVolumeInput { title: title("A") }
+        CreateVolumeInput {
+            volume_id: None,
+            title: title("A")
+        }
     )
     .volume_id;
     // This Volume is only for the later commands.
@@ -86,6 +89,7 @@ async fn waits_of_each_kind(
         create_chapter,
         CREATE_CHAPTER,
         CreateChapterInput {
+            identity: None,
             volume_id: volume.clone(),
             title: title("1"),
             placement: CreateChapterPlacement::Append,
@@ -98,6 +102,7 @@ async fn waits_of_each_kind(
         create_chapter,
         CREATE_CHAPTER,
         CreateChapterInput {
+            identity: None,
             volume_id: volume.clone(),
             title: title("2"),
             placement: CreateChapterPlacement::Append,
@@ -110,6 +115,7 @@ async fn waits_of_each_kind(
         create_chapter,
         CREATE_CHAPTER,
         CreateChapterInput {
+            identity: None,
             volume_id: volume.clone(),
             title: title("3"),
             placement: CreateChapterPlacement::After {

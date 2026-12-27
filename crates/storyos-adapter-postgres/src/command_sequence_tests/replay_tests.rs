@@ -67,6 +67,7 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
         (0x5d03, "", 2),
     ] {
         let input = CreateVolumeInput {
+            volume_id: None,
             title: title.to_owned(),
             expected_tree_revision,
         };
@@ -128,6 +129,7 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
         (0x5d34, &missing_volume, 3),
     ] {
         let input = CreateChapterInput {
+            identity: None,
             volume_id: volume_id.as_ref().to_owned(),
             title: "Chapter".to_owned(),
             placement: CreateChapterPlacement::Append,

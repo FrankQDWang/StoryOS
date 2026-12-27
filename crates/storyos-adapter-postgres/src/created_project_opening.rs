@@ -30,6 +30,7 @@ pub(crate) async fn insert_first_chapter(
         (&volume_id, /*tree_order*/ 1),
         &chapter_id,
         &revision_id,
+        &Uuid::now_v7().to_string(),
         &titles.chapter,
     )
     .await?;

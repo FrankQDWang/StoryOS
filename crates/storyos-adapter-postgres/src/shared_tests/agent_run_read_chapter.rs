@@ -232,6 +232,7 @@ pub(crate) async fn project(
         .unwrap()
         .get(/*idx*/ 0);
     let input = CreateChapterInput {
+        identity: None,
         volume_id,
         title: "Fog".to_owned(),
         placement: CreateChapterPlacement::Append,

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::release1::{ControlledProject, HttpMethod, QueryOperation};
+use crate::release1_agent_run_form::present;
 use crate::release1_author_edit::DomainReceipt;
 
 pub const CREATE_CHAPTER_REQUEST_SCHEMA_ID: &str = "storyos.command.create-chapter.request.v1";
@@ -23,7 +24,7 @@ pub(super) const CREATE_CHAPTER: QueryOperation = QueryOperation {
         (403, "Request origin refused"),
         (404, "Resource unavailable"),
         (405, "Method not allowed"),
-        (409, "Idempotency or tree revision conflict"),
+        (409, "Idempotency, identity, or tree revision conflict"),
         (412, "Session binding refused"),
         (413, "Request too large"),
         (415, "Unsupported content type"),
@@ -45,10 +46,18 @@ pub struct CreateChapterInput {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "placement"
+        deserialize_with = "present"
     )]
     #[ts(optional)]
     pub placement: Option<CreateChapterPlacement>,
+    // The Server makes the two IDs when the request does not give them.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[ts(optional)]
+    pub identity: Option<CreateChapterIdentity>,
     pub client_contract_revision: String,
     pub security_policy_revision: String,
     pub correlation_id: String,
@@ -61,10 +70,12 @@ pub enum CreateChapterPlacement {
     After { chapter_id: String },
 }
 
-fn placement<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<CreateChapterPlacement>, D::Error> {
-    CreateChapterPlacement::deserialize(deserializer).map(Some)
+/// The ID of a new Chapter and the ID of its first paragraph, each a UUIDv7.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct CreateChapterIdentity {
+    pub chapter_id: String,
+    pub first_block_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

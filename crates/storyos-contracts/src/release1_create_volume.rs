@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::release1::{ControlledProject, HttpMethod, QueryOperation};
+use crate::release1_agent_run_form::present;
 use crate::release1_author_edit::DomainReceipt;
 
 pub const CREATE_VOLUME_REQUEST_SCHEMA_ID: &str = "storyos.command.create-volume.request.v1";
@@ -23,7 +24,7 @@ pub(super) const CREATE_VOLUME: QueryOperation = QueryOperation {
         (403, "Request origin refused"),
         (404, "Resource unavailable"),
         (405, "Method not allowed"),
-        (409, "Idempotency or tree revision conflict"),
+        (409, "Idempotency, identity, or tree revision conflict"),
         (412, "Session binding refused"),
         (413, "Request too large"),
         (415, "Unsupported content type"),
@@ -42,6 +43,15 @@ pub const CREATE_VOLUME_METHOD: &str = CREATE_VOLUME.method.as_str();
 pub struct CreateVolumeInput {
     pub title: String,
     pub expected_tree_revision: String,
+    // The ID of the new Volume, a UUIDv7. The Server makes it when the request does not give it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "String")]
+    #[ts(optional)]
+    pub volume_id: Option<String>,
     pub client_contract_revision: String,
     pub security_policy_revision: String,
     pub correlation_id: String,

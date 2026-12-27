@@ -7,7 +7,9 @@ import { getChapter, getManuscriptTree, getProject,
 import { UUID_V7, appliedVolume, assertForeignRefused, createChapterInput, createProject, createStory, createVolumeInput,
   deleteVolumeInput, problemOf, serverForFile, updateChapterInput, updateVolumeInput,
 } from "../support/http-harness.ts";
-import type { TestStory } from "../support/http-harness.ts";
+import type { CommandInput, TestStory } from "../support/http-harness.ts";
+import type { CreateChapterIdentity } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { uuidV7 } from "../../src/client-identity.ts";
 
 // The Profile Probe of the Structural settlement profile.
 const server = serverForFile();
@@ -143,6 +145,54 @@ test("createChapter places a new Chapter atomically beside its exact live anchor
   const stale = await project.send("createChapter", { request: before.input.request, path: before.input.path });
   assert.deepEqual(stale.response.effect, { kind: "conflicted", reason: "stale_tree_revision" });
   assert.deepEqual(await tree(), unchanged);
+});
+
+test("a create gives back the IDs of the page, refuses a used ID or a wrong form, and needs no ID", async () => {
+  const project = await createProject(server, { title: "Page IDs Novel" });
+  const { baseUrl, projectId, fetchImpl } = project;
+  const volume = (volume_id: string | undefined, revision: string): CommandInput<"createVolume"> => {
+    const input = createVolumeInput(project, "Volume", revision);
+    if (volume_id !== undefined) input.request.create_volume_input.volume_id = volume_id;
+    return input;
+  };
+  const chapter = (volumeId: string, identity: CreateChapterIdentity, revision: string): CommandInput<"createChapter"> => {
+    const input = createChapterInput(project, volumeId, "Chapter", revision);
+    input.request.create_chapter_input.identity = identity;
+    return input;
+  };
+  const refused = async (call: Promise<unknown>) => {
+    const { status, code } = await problemOf(call);
+    return [status, code];
+  };
+  const [volumeId, chapter_id, first_block_id, other] = [uuidV7(), uuidV7(), uuidV7(), uuidV7()];
+  const identity = { chapter_id, first_block_id };
+
+  const createdVolume = await project.send("createVolume", volume(volumeId, "1"));
+  assert.equal(appliedVolume(createdVolume.response).volume_id, volumeId);
+  const createdChapter = await project.send("createChapter", chapter(volumeId, identity, "2"));
+  assert.ok(createdChapter.response.effect.kind === "authoritative_applied");
+  assert.equal(createdChapter.response.effect.chapter_id, chapter_id);
+  const { current_revision } = (await getChapter({ baseUrl, projectId, chapterId: chapter_id, fetchImpl })).chapter;
+  assert.deepEqual(current_revision.blocks.map((block) => block.manuscript_block_id), [first_block_id]);
+
+  // The digest covers the IDs, so the same key with another ID is another command.
+  const another = [409, "idempotency_binding_conflict"];
+  assert.deepEqual(await refused(createdVolume.command.send({ request: volume(other, "1").request })), another);
+  assert.deepEqual(await refused(createdChapter.command.send({
+    request: chapter(volumeId, { chapter_id: other, first_block_id }, "2").request })), another);
+  const inUse = [409, "identity_exists"];
+  assert.deepEqual(await refused(project.send("createVolume", volume(volumeId, "3"))), inUse);
+  assert.deepEqual(await refused(project.send("createChapter", chapter(volumeId, identity, "3"))), inUse);
+  const wrong = [400, "invalid_request"];
+  assert.deepEqual(await refused(project.send("createVolume", volume(other.toUpperCase(), "3"))), wrong);
+  assert.deepEqual(await refused(project.send("createChapter",
+    chapter(volumeId, { chapter_id: other, first_block_id: "no-uuid" }, "3"))), wrong);
+
+  const plain = appliedVolume((await project.send("createVolume", volume(undefined, "3"))).response);
+  assert.match(plain.volume_id, UUID_V7);
+  const plainChapter = await project.send("createChapter", createChapterInput(project, plain.volume_id, "Chapter", "4"));
+  assert.ok(plainChapter.response.effect.kind === "authoritative_applied");
+  assert.match(plainChapter.response.effect.chapter_id, UUID_V7);
 });
 
 test("a zero expected Tree Revision or a zero order is an invalid request", async () => {

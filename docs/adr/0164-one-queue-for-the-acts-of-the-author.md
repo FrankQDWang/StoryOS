@@ -17,6 +17,8 @@ Each act of the author that shows at the click ([ADR 0123](0123-show-an-action-o
 
 The kinds are the commands of the manuscript tree: the rename, the move, the delete, and the create of a Chapter or a Volume. A move names its neighbour and not a number, so an earlier act does not change its result. A create gets its id from its answer. Its row shows at the press, and `confirmed` gets the item at the landing. The queue waits for an Author Undo that shows.
 
+The page can also give the id of a new Volume, and the ids of a new Chapter and its first paragraph (#2676). Each one is a UUIDv7. When the request has none, the Server makes them, so an earlier page still works. An id that the Project already has, also of a deleted item, gives `409 identity_exists` before the Admission and writes no row. The Server does not look at another Project or User, whose rows can have the same id.
+
 ## Considered Options
 
 - One more rule for each pair of acts. Rejected: an inventory of 2026-12-26 counted 115 wait rules and 37 mechanisms, and 21 of these mechanisms hold only an order.

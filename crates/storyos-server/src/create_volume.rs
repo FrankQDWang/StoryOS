@@ -3,7 +3,7 @@ use storyos_core::TransitionOutcome;
 
 use super::command_admission::{
     BodyValidation, ProjectCommandRoute, SettledReceipt, TargetValidation, admit,
-    controlled_project, positive, structure_title,
+    controlled_project, new_identity, positive, structure_title,
 };
 use super::contract_reason::contract_reason;
 use super::*;
@@ -19,6 +19,17 @@ const CREATE_VOLUME: ProjectCommandRoute = ProjectCommandRoute {
     target_validation: TargetValidation::BeforeContentType,
 };
 
+pub(super) fn volume_input(
+    body: &contracts::CreateVolumeRequest,
+) -> Result<CreateVolumeInput, ApiError> {
+    let input = &body.create_volume_input;
+    Ok(CreateVolumeInput {
+        expected_tree_revision: positive(&input.expected_tree_revision)?,
+        title: structure_title(&input.title)?,
+        volume_id: input.volume_id.as_deref().map(new_identity).transpose()?,
+    })
+}
+
 pub(super) async fn create_volume(
     State(state): State<Arc<ServerState>>,
     Path(project_id): Path<String>,
@@ -30,20 +41,14 @@ pub(super) async fn create_volume(
         &[],
         request,
         &CREATE_VOLUME,
-        |body: &contracts::CreateVolumeRequest| {
-            let input = &body.create_volume_input;
-            Ok(CreateVolumeInput {
-                expected_tree_revision: positive(&input.expected_tree_revision)?,
-                title: structure_title(&input.title)?,
-            })
-        },
+        volume_input,
     )
     .await?;
     let settlement = admitted
         .store
         .create_volume(&admitted.envelope, &admitted.input)
         .await
-        .map_err(|error| CREATE_VOLUME.problem(error))?;
+        .map_err(|error| CREATE_VOLUME.create_problem(error))?;
     admitted.hold_first_acknowledgement().await;
     let mut authority = None;
     let result = settlement.outcome.receipt_result();
