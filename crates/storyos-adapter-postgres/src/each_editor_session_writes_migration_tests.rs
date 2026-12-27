@@ -187,7 +187,7 @@ async fn migration_0003_drops_the_writer_and_keeps_the_rows_of_the_past_and_thei
         let sql = format!("BEGIN;\n{}\nCOMMIT;", source.sql);
         admin.batch_execute(&sql).await.unwrap();
     }
-    let proposal = store.read_proposal(&scope, proposal_id).await.unwrap();
+    let proposal = store.open_proposal(&scope, proposal_id).await.unwrap();
     let operations: Vec<_> = (proposal.unwrap().operations.into_iter())
         .map(|operation| (operation.operation_id, operation.kind))
         .collect();

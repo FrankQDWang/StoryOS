@@ -16,24 +16,6 @@ impl PostgresProjectReader {
         scope: &ProjectScope,
         proposal_id: &str,
     ) -> Result<Option<BlockProposalRecord>, ProjectReadError> {
-        let mut record = self.read_proposal(scope, proposal_id).await?;
-        // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision is
-        // not its reason.
-        if let Some(record) = &mut record
-            && record.kind == "reversal"
-        {
-            for operation in &mut record.operations {
-                operation.explanation.clear();
-            }
-        }
-        Ok(record)
-    }
-
-    pub(crate) async fn read_proposal(
-        &self,
-        scope: &ProjectScope,
-        proposal_id: &str,
-    ) -> Result<Option<BlockProposalRecord>, ProjectReadError> {
         let mut client = self.connect().await?;
         let transaction = client.transaction().await.map_err(read_error)?;
         set_scope(&transaction, scope).await?;
@@ -114,12 +96,21 @@ impl PostgresProjectReader {
             }
             None => Vec::new(),
         };
-        let operations = read_operations(&transaction, scope, proposal_id, &base_blocks).await?;
+        let mut operations =
+            read_operations(&transaction, scope, proposal_id, &base_blocks).await?;
         transaction.commit().await.map_err(read_error)?;
         row.map(|row| {
+            let kind: String = row.get(1);
+            // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision
+            // is not its reason.
+            if kind == "reversal" {
+                for operation in &mut operations {
+                    operation.explanation.clear();
+                }
+            }
             Ok(BlockProposalRecord {
                 proposal_id: row.get(0),
-                kind: row.get(1),
+                kind,
                 revision_id: row.get(2),
                 generation: row.get(3),
                 validation: row.get(4),

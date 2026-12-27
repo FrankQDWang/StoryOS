@@ -505,7 +505,7 @@ async fn placement(
     proposal_id: &str,
 ) -> (Option<usize>, String, Option<String>, bool) {
     let record = store
-        .read_proposal(&fixture.scope, proposal_id)
+        .open_proposal(&fixture.scope, proposal_id)
         .await
         .unwrap()
         .unwrap();

@@ -68,7 +68,7 @@ async fn changed_texts(
     proposal: &TwoOperationProposal,
 ) -> [bool; 2] {
     let record = store
-        .read_proposal(&proposal.scope, &proposal.proposal_id)
+        .open_proposal(&proposal.scope, &proposal.proposal_id)
         .await
         .unwrap()
         .unwrap();

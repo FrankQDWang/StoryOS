@@ -83,7 +83,7 @@ pub(super) async fn read(
     proposal_id: &str,
 ) -> (String, Operations) {
     let record = store
-        .read_proposal(&fixture.scope, proposal_id)
+        .open_proposal(&fixture.scope, proposal_id)
         .await
         .unwrap()
         .unwrap();

@@ -126,7 +126,7 @@ async fn opened(
     reads: &[Read],
 ) -> Option<Shown> {
     let (decision_id, proposal_id, _) = reads.iter().find_map(|read| read.proposals.first())?;
-    let record = (store.read_proposal(scope, proposal_id).await)
+    let record = (store.open_proposal(scope, proposal_id).await)
         .unwrap()
         .unwrap();
     assert_eq!(
