@@ -366,7 +366,7 @@ export function BlockProposalDisplay({
     historyOfProposal(response.receipt.proposal_id)?.decided(response.effect.author_action_sequence);
     const { revision_id: revisionId, blocks: after } = response.effect.authoritative_revision;
     const accepted = response.receipt.selected_operation_ids;
-    const base = editorProps.persistWorkspace?.session.base_snapshot;
+    const base = editorProps.writing?.snapshot().session.base_snapshot;
     const cards = heldNow.current.find((item) => item.token === token)?.cards
       .filter((item) => accepted.includes(item.operationId)) ?? [];
     if (cards.length === accepted.length
@@ -478,8 +478,16 @@ export function BlockProposalDisplay({
     for (const proposalId of proposalIds) proposalReads.current?.discardOpen(proposalId);
     setReads((current) => current.filter(({ locator }) => !proposalIds.includes(locator.proposalId)));
   };
+  // A decision moves the base, so no text goes from the end of its flush to the end of its call.
+  const sendsGo = useRef<(() => void) | undefined>(undefined);
+  const holdSends = () => { sendsGo.current ??= editorProps.persistWorkspace?.texts.pause(); };
+  const letSendsGo = () => {
+    sendsGo.current?.();
+    sendsGo.current = undefined;
+  };
   const callPhase = (proposalId: string, phase: "released" | "answered") => {
     release.current?.();
+    if (phase === "released") letSendsGo();
     // A read in flight can have the state before the answer.
     if (phase === "answered") proposalReads.current?.discardOpen(proposalId);
     if (callEnd.current !== undefined) onDecisionPhaseRef.current?.(callEnd.current, phase);
@@ -506,6 +514,7 @@ export function BlockProposalDisplay({
   }, [decisionCalls]);
   const endCall = () => {
     release.current?.();
+    letSendsGo();
     callEnd.current?.();
     callEnd.current = undefined;
   };
@@ -891,7 +900,7 @@ export function BlockProposalDisplay({
     },
   });
   const savedBlocks = editorParagraphs(
-    editorProps.persistWorkspace?.session.base_snapshot.materialized_revision.blocks ?? []);
+    editorProps.writing?.snapshot().session.base_snapshot.materialized_revision.blocks ?? []);
   /** True when the target of each pending part of `proposal` is the saved one: a button can decide all parts (#2561). */
   const targetsSaved = (proposal: BlockProposalInspect) => pendingOperations.every((item) => {
     if (item.proposal !== proposal || item.operation === undefined) return true;
@@ -1001,11 +1010,12 @@ export function BlockProposalDisplay({
     shown: AnsweredRead, marks: DecisionMarks,
     control: "eligible" | "rejectEligible" | "withdrawEligible") => {
     await editorProps.writing?.flush();
+    holdSends();
     const now = editorProps.writing?.snapshot();
-    const saved = now?.projection.save_state === "saved" && now.projection.unsettled_intent_count === 0;
+    const saved = now?.chapterSaved === true && now.projection.unsettled_intent_count === 0;
     const headRevisionId = now?.projection.authoritative_revision_id ?? authoritativeRevisionId;
-    // The click can come before the Journal answers for the last input, so the page asks again here.
-    if (!saved && await editorProps.writing?.allowsDecision() === false) return "请先完成当前输入。";
+    // The author can type during the flush, so the page asks again here.
+    if (!saved && editorProps.writing?.stopsDecision() === true) return "请先完成当前输入。";
     // A Withdrawal takes the candidate away, so it does not need the saved text.
     if (!saved && control !== "withdrawEligible") {
       if (editorProps.writing?.chapterTextWaits()) return CHAPTER_NOT_SAVED_SENTENCE;
@@ -1241,6 +1251,7 @@ export function BlockProposalDisplay({
     if (busy() || workspace === undefined) return;
     const click = startDecision(proposalId);
     const marks = marksOf(proposalId);
+    holdSends();
     // The retry shows the accepted form at the click when the page has each Operation of the stored command (ADR 0123).
     const stored = storedAcceptances[proposalId];
     const retried = projections.filter((item) => item.proposalId === proposalId && item.retryPending === true);
@@ -1414,6 +1425,7 @@ export function BlockProposalDisplay({
     const atClick = shownCards.current;
     const click = startDecision(proposalId);
     const marks = marksOf(proposalId);
+    holdSends();
     let resolved = false;
     void (async () => {
       try {

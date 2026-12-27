@@ -127,7 +127,7 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
     /** The number of decision calls that did not end. */
     running: () => running.decisions,
     /** What a structural command, for example a switch of the Chapter, gets now. */
-    quiet: async () => (await writing.runAfterQuiesce("settled", async () => undefined)).kind,
+    quiet: async () => (await writing.runAfterQuiesce(async () => undefined)).kind,
     /** The display has an answer of the list. */
     listAnswered: () => ends.includes("list"),
     /** The decision that the click started ended, and the page has its result. */

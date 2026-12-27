@@ -1,7 +1,7 @@
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetAgentRunResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { settledRun } from "./assistant-run-outcome.ts";
-import type { TimerHandle } from "./challenge-admission-wait.ts";
+import type { TimerHandle } from "./page-timers.ts";
 
 /** The target of the page events `pagehide` and `pageshow`. */
 export type PageEvents = Pick<EventTarget, "addEventListener" | "removeEventListener">;

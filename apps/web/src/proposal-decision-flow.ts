@@ -231,6 +231,7 @@ async function sendDecision(kind: DecisionKind, target: DecisionTarget, values: 
       journal_partition_id: partition.journal_partition_id,
       project_scope: partition.project_scope,
       editor_session_id: partition.editor_session_id,
+      chapter_id: workspace.session.base_snapshot.chapter_id,
       author_visible_decision_ref: decisionReference(target.proposalId, values.proposalRevisionId,
         values.operationIds),
       frozen_request_digest: await digestDecision(command, target.cryptoImpl),

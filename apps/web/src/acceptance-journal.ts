@@ -21,6 +21,8 @@ export type AcceptanceFlight = {
   journal_partition_id: string;
   project_scope: ProjectScope;
   editor_session_id: string;
+  /** The Chapter of the decision. A record of before #2689 does not have it. */
+  chapter_id?: string;
   command_kind: "acceptProposal";
   author_visible_decision_ref: { proposal_id: string; operation_id: string; revision_id: string; operation_ids?: string[] };
   frozen_request_digest: DigestValue;
@@ -134,26 +136,6 @@ export async function readAcceptanceJournal(workspace: EditorWorkspace,
     || explicitIds.has((group.ordered_coverage as { intent_record_ref?: string }[] | undefined)?.[
       0]?.intent_record_ref));
   return validateAcceptanceJournal(workspace, transaction, { records, groups });
-}
-
-/** Reads only the decisions that still have a flight, so the lifetime history of the partition stays out of each input read. */
-export async function readUnsettledAcceptanceJournal(workspace: EditorWorkspace,
-  transaction: IDBTransaction): Promise<AcceptanceJournal> {
-  const partitionId = workspace.partition.journal_partition_id;
-  const flights = (await Promise.all(["acceptance", "rejection"].map((prefix) =>
-    readRows<DecisionFlight[]>(transaction.objectStore("metadata").getAll(IDBKeyRange.bound(
-      `${prefix}:${partitionId}:`, `${prefix}:${partitionId}:\uffff`), MAX_ACCEPTANCE_RECORDS + 1))))).flat();
-  const [records, groups] = await Promise.all([
-    Promise.all(flights.map((flight) => readRows<JournalRow | undefined>(transaction
-      .objectStore("intents").get([partitionId, flight.local_intent_sequence])))),
-    Promise.all(flights.map((flight) => readRows<JournalRow | undefined>(transaction
-      .objectStore("submission_groups").get(flight.journal_submission_group_id)))),
-  ]);
-  if ([...records, ...groups].some((row) => row === undefined)) {
-    throw new Error("Acceptance Journal is corrupt");
-  }
-  return validateAcceptanceJournal(workspace, transaction,
-    { records: records as JournalRow[], groups: groups as JournalRow[] });
 }
 
 /** Returns the row that `rows.find` returns. A key that is not a string keeps the strict scan. */

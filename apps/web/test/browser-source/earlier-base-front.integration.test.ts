@@ -12,9 +12,9 @@ import statisticsFixture
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
-import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
-import { leaveEditorSession } from "../../src/editor-session.ts";
+import type { PageTimers } from "../../src/page-timers.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { pageTexts } from "../../src/unsaved-texts.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable }
   from "../support/manuscript-surface.ts";
@@ -22,6 +22,7 @@ import {
   CHAPTER, OWNER, PROJECT, REVISION, SESSION, closeTrackedDatabases, createAppliedAuthorEditResponse,
   createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestHeaders, requireRequestBody, trackDatabase,
 } from "./scenario.ts";
+import { endPage, pageFetch } from "./page-end.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
 
@@ -36,8 +37,8 @@ const PROJECT_READ = `GET /api/v1/projects/${PROJECT}`;
 // Each return to the front also reads the Project list, for a delete in another browser (ADR 0120).
 const LIST_READ = "GET /api/v1/projects";
 const CHAPTER_B_READ = `GET /api/v1/projects/${PROJECT}/chapters/${CHAPTER_B}`;
+const PROJECT_API = `/api/v1/projects/${PROJECT}`;
 const CREATION = `POST /api/v1/projects/${PROJECT}/editor-sessions`;
-const OUTCOME = `GET /api/v1/projects/${PROJECT}/manuscript/author-edit-outcomes/`;
 const SESSION_READ = `GET /api/v1/projects/${PROJECT}/editor-sessions/${SESSION}`;
 const scenario = createBrowserScenario();
 
@@ -71,9 +72,6 @@ function gate() {
   return { opened, open: () => { open(); } };
 }
 
-/** The answer of the fake Server to an outcome Query. */
-type Outcome = "committed" | "still_unknown" | "unavailable";
-
 /**
  * A fake Server of one Project. The Chapter starts at the base Revision, and `writeInOtherTab` gives it a later
  * Revision of another tab. An Author Edit on an earlier Revision gets `stale_authoritative_head`. With `applies`, an
@@ -83,10 +81,10 @@ type Outcome = "committed" | "still_unknown" | "unavailable";
  * one a new Editor Session on the current Revision. A Chapter read waits for `gates.chapter`, a Project read for `gates.project`, an Author Edit on
  * the base for `gates.edit`, and a creation after the first for `gates.creation`, when the test gives them.
  * With `conflict`, an Author Edit on the current Revision gets that conflict. With `lostResponse`,
- * an Author Edit that applies gets no response. The outcome Query of an Author Edit that went out gets the answer of
- * `outcome`: the applied response, a result that is still unknown, or a 503; with no `outcome`, it gets
- * no response. It records each request, and the body and the idempotency key of each Author Edit. It records and throws
- * on each request that it does not serve.
+ * an Author Edit that applies gets no response. A repeat of a key gets its stored Receipt. When the key has none, the repeat
+ * gets a 503 with `unavailable`, and else no response. The close of a key gives its Receipt, or that no copy applies later.
+ * It records each request, and the body and the idempotency key of the first copy of each Author Edit. It records and
+ * throws on each request that it does not serve.
  */
 function fakeServer(applies?: Revision | Revision[]) {
   const own = applies === undefined ? [] : Array.isArray(applies) ? [...applies] : [applies];
@@ -96,9 +94,8 @@ function fakeServer(applies?: Revision | Revision[]) {
   const edits: Record<string, unknown>[] = [];
   const keys: string[] = [];
   const hooks: { readHeadAtRequest?: boolean;
-    conflict?: "ownership_changed" | "proposal_head_present"; refusal?: "target_mismatch"; lostResponse?: boolean; outcome?: Outcome } = {};
-  // The response of the applied Author Edit that did not come back, for the outcome Query.
-  let lost: unknown;
+    conflict?: "ownership_changed" | "proposal_head_present"; refusal?: "target_mismatch"; lostResponse?: boolean; unavailable?: boolean } = {};
+  const receipts = new Map<string, unknown>();
   const gates: { chapter?: Promise<void>; project?: Promise<void>; edit?: Promise<void>; creation?: Promise<void> } = {};
   // The head of the Chapter and the base of the stored Editor Session, with their activity positions.
   const world = { head: BASE, position: 0, stored: BASE, storedPosition: 0, current: CHAPTER };
@@ -190,8 +187,13 @@ function fakeServer(applies?: Revision | Revision[]) {
     }
     if (route === AUTHOR_EDIT) {
       const request = requireRequestBody(init);
+      const key = requestHeaders(init).get("idempotency-key")!;
+      if (keys.includes(key)) {
+        return hooks.unavailable === true ? jsonResponse({}, 503)
+          : receipts.has(key) ? jsonResponse(receipts.get(key)) : new Promise<Response>(() => {});
+      }
       edits.push(request);
-      keys.push(requestHeaders(init).get("idempotency-key")!);
+      keys.push(key);
       const expected = request.expected_authoritative_revision_id;
       const next = chain.has(expected as string) ? own[0] : undefined;
       if (expected === world.head.revision_id && next === undefined && hooks.conflict === undefined
@@ -212,11 +214,11 @@ function fakeServer(applies?: Revision | Revision[]) {
       await gates.edit;
       const answer = { ...createAppliedAuthorEditResponse({ request,
         commandDigest: await digestApplyAuthorEdit(request as never),
-        idempotencyKey: requestHeaders(init).get("idempotency-key")!, priorRevisionId: expected as string,
+        idempotencyKey: key, priorRevisionId: expected as string,
         ...next === undefined ? {} : { authoritativeRevisionId: next.revision_id },
         projectActivityPosition: String(position) }), schema_id: "storyos.command.apply-author-edit.response.v3" };
       if (applied && hooks.lostResponse === true) {
-        lost = { ...answer, effect: { ...answer.effect, authoritative_revision: next } };
+        receipts.set(key, { ...answer, effect: { ...answer.effect, authoritative_revision: next } });
         return new Promise<Response>(() => {});
       }
       if (applied) {
@@ -229,22 +231,17 @@ function fakeServer(applies?: Revision | Revision[]) {
       const effect = hooks.refusal !== undefined ? { kind: "refused", reason: hooks.refusal }
         : { kind: "conflicted", reason: hooks.conflict ?? "stale_authoritative_head",
           current_authoritative_revision_id: head };
-      return jsonResponse({ ...answer, effect, receipt: { ...answer.receipt, result: effect.kind,
+      receipts.set(key, { ...answer, effect, receipt: { ...answer.receipt, result: effect.kind,
         prior_heads: [head], resulting_heads: [head], proposal_revision_ids: [], authoritative_revision_ids: [],
         authoritative_commit_ids: [], author_action_sequence: null } });
+      return jsonResponse(receipts.get(key));
     }
-    if (keys.some((key) => route === `${OUTCOME}${key}`)) {
-      if (hooks.outcome === undefined) return new Promise<Response>(() => {});
-      if (hooks.outcome === "unavailable") return jsonResponse({}, 503);
-      const answers: Record<Exclude<Outcome, "unavailable">, unknown> = {
-        committed: { outcome_kind: "committed", response: lost },
-        still_unknown: { outcome_kind: "still_unknown", observation: { observation_kind: "admission_committed",
-          command_id: "018f0000-0000-7001-8000-000000000a71", reconciliation_required: true,
-          author_command_admission_id: "018f0000-0000-7001-8000-000000000a72" } },
-      };
-      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v2",
-        correlation_id: "018f0000-0000-7001-8000-000000000a73", project_scope: scenario.project.project_scope,
-        outcome: answers[hooks.outcome] });
+    const closed = keys.find((key) => route === `POST ${project}/manuscript/author-edit-outcomes/${key}/close`);
+    if (closed !== undefined) {
+      return jsonResponse({ schema_id: "storyos.command.close-author-edit-key.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000000a73", project_scope: scope,
+        outcome: receipts.has(closed) ? { outcome_kind: "committed", response: receipts.get(closed) }
+          : { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" } });
     }
     if (route === `POST ${project}/queries/manuscript-search`) {
       // The match `渡口` of the second Block.
@@ -272,14 +269,16 @@ function fakeServer(applies?: Revision | Revision[]) {
 
 const clock = { time: Date.now() };
 // The timers never fire, so the input stays unsent; the clock adds 1 ms at each read, so a slow machine splits no group.
-const heldTimers: ChallengeAdmissionTimers & { now: () => number } = {
-  setTimeoutImpl: () => 0, clearTimeoutImpl: () => {}, now: () => { clock.time += 1; return clock.time; } };
+const heldTimers: PageTimers & { now: () => number } = {
+  // The limit of a load for the saves of before it is a real one.
+  setTimeoutImpl: (callback, timeout) => timeout === 3_000 ? globalThis.setTimeout(callback, timeout) : 0,
+  clearTimeoutImpl: (timer) => { globalThis.clearTimeout(timer); }, now: () => { clock.time += 1; return clock.time; } };
 
 /** Timers that fire only when the test calls `fire`, so the test starts the save of the input. */
 function manualTimers() {
   const due = new Map<number, () => void>();
   let next = 0;
-  const timers: ChallengeAdmissionTimers = {
+  const timers: PageTimers = {
     setTimeoutImpl: (callback) => { next += 1; due.set(next, callback); return next; },
     clearTimeoutImpl: (timer) => { due.delete(timer as number); },
   };
@@ -303,11 +302,11 @@ function trackOpens() {
   return { databases, openSpy };
 }
 
-const load = (server: ReturnType<typeof fakeServer>) => {
+const load = (server: ReturnType<typeof fakeServer>, fetchImpl = server.fetchImpl) => {
   document.body.innerHTML = '<main id="app"></main>';
   return loadStoryOSWebState({ documentImpl: document,
     locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
-    fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
+    fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
 };
 
 const ACTIVITY_READ = `GET /api/v1/projects/${PROJECT}/activity`;
@@ -321,12 +320,14 @@ const activityRead = (server: ReturnType<typeof fakeServer>, reads: number) =>
  * so the cleanup closes each connection, and the deletion of the Journal is not blocked.
  */
 async function withView(server: ReturnType<typeof fakeServer>, act: (root: HTMLElement) => Promise<void>,
-  writingTimers: ChallengeAdmissionTimers = heldTimers, reload = false) {
+  writingTimers: PageTimers = heldTimers, reload = false) {
   if (!reload) localStorage.removeItem(ACTIVE_KEY);
   const { databases, openSpy } = trackOpens();
+  const page = pageFetch(server.fetchImpl);
   const reads = count(server, ACTIVITY_READ);
   try {
-    const loaded = await load(server);
+    pageTexts.timers = writingTimers;
+    const loaded = await load(server, page.fetchImpl);
     const view = mountStage1View(loaded.root, { ...loaded, writingTimers });
     try {
       await expect.poll(() => loaded.root.querySelector("[contenteditable='true']") !== null).toBe(true);
@@ -336,6 +337,8 @@ async function withView(server: ReturnType<typeof fakeServer>, act: (root: HTMLE
       view.unmount();
     }
   } finally {
+    page.end();
+    await endPage();
     closeTrackedDatabases(databases);
     openSpy.mockRestore();
   }
@@ -404,8 +407,9 @@ it("puts the unsent input on the later Revision when the save at the front finds
 
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜，风起。\n渡口。无人", editable: true,
       save: "saving", failure: "", stored: NEW_SESSION });
-    expect({ edits: server.requests.filter((request) => request === AUTHOR_EDIT).length,
-      unexpected: server.unexpected }).toEqual({ edits: 1, unexpected: [] });
+    // The save that found the Revision, and the same text on it.
+    await expect.poll(() => count(server, AUTHOR_EDIT)).toBe(2);
+    expect(server.unexpected).toEqual([]);
   });
 });
 
@@ -573,7 +577,7 @@ it("reads the Chapter when an IME composition that is open when the tab comes to
  * Starts a save of "无" while the front check reads the Chapter, and types "人" while the save waits for its response.
  * `settle` then gives the response of the save and the response of the Chapter read in one of the two orders.
  */
-async function saveDuringFrontRead(settle: (root: HTMLElement, open: { edit: () => void; chapter: () => void })
+async function saveDuringFrontRead(settle: (root: HTMLElement, open: { edit: () => void; chapter: () => void; catchesUp: () => boolean })
   => Promise<void>, applies?: Revision, end = { text: "雨夜，风起。\n渡口。无人", stored: NEW_SESSION }) {
   const server = fakeServer(applies);
   const [chapter, edit] = [gate(), gate()];
@@ -593,12 +597,13 @@ async function saveDuringFrontRead(settle: (root: HTMLElement, open: { edit: () 
     await type(root, "人");
     await expect.poll(() => manuscriptBody(manuscriptEditor(root, window))).toBe("雨夜。\n渡口。无人");
 
-    await settle(root, { edit: edit.open, chapter: chapter.open });
+    await settle(root, { edit: edit.open, chapter: chapter.open, catchesUp: () => count(server, PROJECT_READ) > 0 });
 
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ ...end, editable: true, save: "saving",
       failure: "" });
-    expect({ chapterReads: count(server, CHAPTER_READ), edits: count(server, AUTHOR_EDIT),
-      unexpected: server.unexpected }).toEqual({ chapterReads: 1, edits: 1, unexpected: [] });
+    // The next save has the keystroke.
+    await expect.poll(() => count(server, AUTHOR_EDIT)).toBe(2);
+    expect({ chapterReads: count(server, CHAPTER_READ), unexpected: server.unexpected }).toEqual({ chapterReads: 1, unexpected: [] });
   }, timers);
 }
 
@@ -614,10 +619,10 @@ it("reads the Chapter one time when a save during the front read finds the later
 
 it("reads the Chapter one time when the front read ends before a save during it finds the later Revision",
   async () => {
-    await saveDuringFrontRead(async (root, open) => {
+    await saveDuringFrontRead(async (_root, open) => {
       open.chapter();
-      // The catch-up starts: the editor is read-only while the save waits for its response.
-      await expect.poll(() => manuscriptIsEditable(manuscriptEditor(root, window))).toBe(false);
+      // The catch-up starts while the save waits for its response.
+      await expect.poll(open.catchesUp).toBe(true);
       open.edit();
     });
   });
@@ -625,9 +630,9 @@ it("reads the Chapter one time when the front read ends before a save during it 
 // The save applies, so the front read finds the Revision of that save, and the keystroke enters the Journal.
 it("keeps a keystroke behind a save that applies when the front read finds the Revision of that save first",
   async () => {
-    await saveDuringFrontRead(async (root, open) => {
+    await saveDuringFrontRead(async (_root, open) => {
       open.chapter();
-      await expect.poll(() => manuscriptIsEditable(manuscriptEditor(root, window))).toBe(false);
+      await expect.poll(open.catchesUp).toBe(true);
       open.edit();
     }, revision(APPLIED_REVISION, "雨夜。", "渡口。无"), { text: "雨夜。\n渡口。无人", stored: SESSION });
   });
@@ -732,7 +737,8 @@ it("opens the Chapter that another tab set current at a load when the unsent tex
       await expect.poll(() => unsettled(root)).toBe("1");
       await applyTrustedInput({ operation: "backspace" });
       await expect.poll(() => manuscriptBody(manuscriptEditor(root, window))).toBe("雨夜。\n渡口。");
-      await expect.poll(() => unsettled(root)).toBe("2");
+      // The Server has this text.
+      await expect.poll(() => unsettled(root)).toBe("0");
     });
     server.setCurrentInOtherTab(CHAPTER_B);
     server.requests.length = 0;
@@ -772,17 +778,17 @@ async function closeDuringSave(server: ReturnType<typeof fakeServer>, after?: st
       await expect.poll(() => unsettled(root)).toBe("2");
     }
   }, timers);
-  // The next load is in another page.
-  leaveEditorSession();
 }
 
 /** Loads the page with the stored Editor Session (`begin`), mounts the view, runs `act`, and closes the page. */
-async function withReload(server: ReturnType<typeof fakeServer>, timers: ChallengeAdmissionTimers,
-  act: (root: HTMLElement) => Promise<void>, begin = () => load(server)) {
+async function withReload(server: ReturnType<typeof fakeServer>, timers: PageTimers,
+  act: (root: HTMLElement) => Promise<void>, begin = (fetchImpl: typeof fetch) => load(server, fetchImpl)) {
   const { databases, openSpy } = trackOpens();
+  const page = pageFetch(server.fetchImpl);
   const reads = count(server, ACTIVITY_READ);
   try {
-    const loaded = await begin();
+    pageTexts.timers = timers;
+    const loaded = await begin(page.fetchImpl);
     const view = mountStage1View(loaded.root, { ...loaded, writingTimers: timers });
     try {
       await act(loaded.root);
@@ -791,6 +797,8 @@ async function withReload(server: ReturnType<typeof fakeServer>, timers: Challen
       view.unmount();
     }
   } finally {
+    page.end();
+    await endPage();
     closeTrackedDatabases(databases);
     openSpy.mockRestore();
   }
@@ -798,39 +806,40 @@ async function withReload(server: ReturnType<typeof fakeServer>, timers: Challen
 
 // The text is on an earlier Chapter of the Project, and no command sets that Chapter current again (ADR 0166).
 it.each([
-  ["text with no save", undefined],
-  ["a save with an unknown result", "unavailable"],
-] as const)("puts %s into the list at a load after a second browser set another Chapter current", async (_name, outcome) => {
+  ["text with no save", false],
+  ["a save with an unknown result", true],
+])("puts %s into the list at a load after a second browser set another Chapter current", async (_name, unavailable) => {
   const server = fakeServer();
-  if (outcome === undefined) await leaveTextAndSetB(server, "无人");
+  if (!unavailable) await leaveTextAndSetB(server, "无人");
   else {
     await closeDuringSave(server);
     server.setCurrentInOtherTab(CHAPTER_B);
-    server.hooks.outcome = outcome;
+    server.hooks.unavailable = true;
   }
   const before = server.requests.length;
   await withReload(server, heldTimers, async (root) => {
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual(IN_B_NOW);
     await expect.poll(() => listed(root)).toEqual(["雨夜。\n渡口。无人"]);
   });
-  expect({ commands: commandsAfter(server, before), unexpected: server.unexpected }).toEqual({ commands: [CREATION], unexpected: [] });
+  // The key of the save closes before its text goes into the list.
+  expect({ commands: commandsAfter(server, before), unexpected: server.unexpected }).toEqual({ commands: unavailable
+    ? [AUTHOR_EDIT, CREATION, `POST ${PROJECT_API}/manuscript/author-edit-outcomes/${server.keys[0]}/close`] : [CREATION], unexpected: [] });
 });
 
-// #1972: after a load, the contract permits only the protected outcome Query of a group with an unknown result before
-// each command of its Editor Session. The load sends that Query before the Chapter choice.
+// #1972: after a load, a save with an unknown result goes again with its key before each command of its Editor Session, and
+// before the read of that Session.
 const LOAD_READS = ["GET /api/v1/protocol", PROJECT_READ, "GET /api/v1/projects", `${PROJECT_READ}/manuscript/tree`,
   `${PROJECT_READ}/manuscript/statistics`, `${PROJECT_READ}/assistance`, `${PROJECT_READ}/skills`,
   `${PROJECT_READ}/editor-sessions/${SESSION}`, ACTIVITY_READ];
 
-for (const outcome of ["unavailable", undefined] as const) {
-  // While the result is not known, the Session sends no command. A Query with no answer stops after a time limit.
-  it(`shows the text of a group with an unknown result at a load with no command when the outcome Query gives `
-    + (outcome === undefined ? "no answer in time" : "an error"), async () => {
+for (const unavailable of [true, false]) {
+  // While the result is not known, the page sends no other command. The open waits 3 s at most.
+  it(`shows the text of a group with an unknown result at a load with no other command when its repeat gives `
+    + (unavailable ? "an error" : "no answer in time"), async () => {
     const server = fakeServer();
     await closeDuringSave(server);
-    if (outcome !== undefined) server.hooks.outcome = outcome;
+    server.hooks.unavailable = unavailable;
     const before = server.requests.length;
-    const query = `${OUTCOME}${server.keys[0]}`;
 
     await withReload(server, heldTimers, async (root) => {
       await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人", editable: true,
@@ -838,7 +847,8 @@ for (const outcome of ["unavailable", undefined] as const) {
     });
     const requests = server.requests.slice(before);
     expect({ requests: [...requests].sort(), unexpected: server.unexpected }).toEqual({
-      requests: [...LOAD_READS, query, CHAPTER_READ, `${CHAPTER_READ}/open-proposals`].sort(), unexpected: [] });
+      // `adopt` tries the repeat again at once.
+      requests: [...LOAD_READS, AUTHOR_EDIT, ...unavailable ? [AUTHOR_EDIT] : [], CHAPTER_READ, `${CHAPTER_READ}/open-proposals`].sort(), unexpected: [] });
   });
 }
 
@@ -846,22 +856,23 @@ for (const outcome of ["unavailable", undefined] as const) {
 const commandsAfter = (server: ReturnType<typeof fakeServer>, before: number) =>
   server.requests.slice(before).filter((request) => request.startsWith("POST ") || request.startsWith("PUT "));
 
-// #1972: a second browser also wrote a later Revision of Chapter A. The load opens A at the base of its Session, as a tab
-// that stayed open does, with no command.
-it("opens the Chapter of a group with an unknown result at the base of its Session with no command when another tab "
+// #1972: a second browser also wrote a later Revision of Chapter A. The load makes a new Editor Session on it, and the text
+// of the save shows until its repeat has an end.
+it("shows the text of a group with an unknown result on a new Editor Session when another tab "
   + "wrote a later Revision of that Chapter", async () => {
   const server = fakeServer();
   await closeDuringSave(server);
-  server.hooks.outcome = "still_unknown";
+  server.hooks.unavailable = true;
   server.writeInOtherTab();
   const before = server.requests.length;
 
   await withReload(server, heldTimers, async (root) => {
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人", editable: true,
-      save: "saving", failure: "", stored: SESSION });
+      save: "saving", failure: "", stored: NEW_SESSION });
   });
+  // `adopt` tries the repeat again at once.
   expect({ commands: commandsAfter(server, before), unexpected: server.unexpected })
-    .toEqual({ commands: [], unexpected: [] });
+    .toEqual({ commands: [AUTHOR_EDIT, CREATION, AUTHOR_EDIT], unexpected: [] });
 });
 
 /** Types "无人" in Chapter A, and the Server applies its save, but the response does not come back. The page closes. */
@@ -869,7 +880,6 @@ async function closeAfterLostResponse(server: ReturnType<typeof fakeServer>, aft
   server.hooks.lostResponse = true;
   await closeDuringSave(server, after);
   delete server.hooks.lostResponse;
-  server.hooks.outcome = "committed";
 }
 
 // #1972: the Server applied the group, so its text is on the Server. The load settles the group and then opens the
@@ -880,36 +890,31 @@ it("settles an applied group with a lost response at a load and opens the Chapte
     await closeAfterLostResponse(server);
     server.setCurrentInOtherTab(CHAPTER_B);
     const before = server.requests.length;
-    const query = `${OUTCOME}${server.keys[0]}`;
 
     await withReload(server, heldTimers, async (root) => {
       await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "乙章。", editable: true,
         save: "saved", failure: "", stored: NEW_SESSION });
     });
     const requests = server.requests.slice(before);
-    expect(requests.indexOf(query) < requests.indexOf(CREATION)).toBe(true);
+    expect(requests.indexOf(AUTHOR_EDIT) < requests.indexOf(`${PROJECT_READ}/editor-sessions/${SESSION}`)).toBe(true);
     expect({ requests: [...requests].sort(), edits: count(server, AUTHOR_EDIT),
       unexpected: server.unexpected }).toEqual({
-      // The settlement reads the Editor Session of the group again for its base.
-      requests: [...LOAD_READS, `${PROJECT_READ}/editor-sessions/${SESSION}`, query, CHAPTER_B_READ,
-        CREATION, `${CHAPTER_B_READ}/open-proposals`].sort(),
-      edits: 1, unexpected: [] });
+      requests: [...LOAD_READS, AUTHOR_EDIT, CHAPTER_B_READ, CREATION, `${CHAPTER_B_READ}/open-proposals`].sort(),
+      edits: 2, unexpected: [] });
   });
 
-// #1972: the Server applied the group, but the outcome Query of the load fails, so the result stays unknown. The Server
-// base of the Session moved to the applied Revision, and that base would drop the records of the group: the page would
-// show them as saved. The load keeps the Journal base, so the group stays in its recovery.
-it("keeps the Journal base and shows the text of an applied group with a lost response in its recovery when the "
-  + "outcome Query of the load fails", async () => {
+// #1972: the Server applied the save, but its repeat at the load gets no result, so the result stays unknown. The base of
+// the Session moved to the applied Revision. The page does not show the text as saved before the result.
+it("shows the text of an applied group with a lost response as not saved when its repeat at the load fails", async () => {
   const server = fakeServer(revision(APPLIED_REVISION, "雨夜。", "渡口。无人"));
   await closeAfterLostResponse(server);
-  server.hooks.outcome = "unavailable";
+  server.hooks.unavailable = true;
   const before = server.requests.length;
   await withReload(server, heldTimers, async (root) => {
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人", editable: true,
       save: "saving", failure: "", stored: SESSION });
   });
-  expect({ commands: commandsAfter(server, before), unexpected: server.unexpected }).toEqual({ commands: [], unexpected: [] });
+  expect({ commands: commandsAfter(server, before), unexpected: server.unexpected }).toEqual({ commands: [AUTHOR_EDIT, AUTHOR_EDIT], unexpected: [] });
 });
 
 // #1972: the same load step with no Chapter switch. Before it, the load showed the text as saved, sent no outcome
@@ -919,8 +924,6 @@ it("settles an applied group with a lost response at a load, so the next input s
     const NEXT = revision("018f0000-0000-7001-8000-000000000a74", "雨夜。", "渡口。无人。");
     const server = fakeServer([revision(APPLIED_REVISION, "雨夜。", "渡口。无人"), NEXT]);
     await closeAfterLostResponse(server);
-    const query = `${OUTCOME}${server.keys[0]}`;
-
     const { timers, fire } = manualTimers();
     await withReload(server, timers, async (root) => {
       await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人", editable: true,
@@ -930,16 +933,16 @@ it("settles an applied group with a lost response at a load, so the next input s
       fire();
       await expect.poll(() => root.querySelector("[data-save-state]")?.getAttribute("data-authoritative-revision-id"))
         .toBe(NEXT.revision_id);
-      expect(shown(root)).toEqual({ text: "雨夜。\n渡口。无人。", editable: true, save: "saved", failure: "",
+      await expect.poll(() => shown(root)).toEqual({ text: "雨夜。\n渡口。无人。", editable: true, save: "saved", failure: "",
         stored: SESSION });
     });
-    expect({ queries: server.requests.filter((request) => request.startsWith(OUTCOME)),
-      editors: server.edits.map((edit) => [edit.editor_session_id, edit.expected_authoritative_revision_id]), unexpected: server.unexpected }).toEqual({ queries: [query],
+    expect({ repeats: count(server, AUTHOR_EDIT) - server.edits.length,
+      editors: server.edits.map((edit) => [edit.editor_session_id, edit.expected_authoritative_revision_id]), unexpected: server.unexpected }).toEqual({ repeats: 1,
       editors: [[SESSION, REVISION], [SESSION, APPLIED_REVISION]], unexpected: [] });
   });
 
 // The Server applied the group, its answer was lost, and input followed in the Journal before the page closed. The next
-// load asks the outcome first, and then sends one Author Edit of only the input that followed.
+// load repeats the save first, and then sends one Author Edit of only the input that followed.
 it("settles an applied group with a lost response and sends only the input that followed it",
   async () => {
     const NEXT = revision("018f0000-0000-7001-8000-000000000a74", "雨夜。", "渡口。无人。");
@@ -950,17 +953,16 @@ it("settles an applied group with a lost response and sends only the input that 
     const { timers, fire } = manualTimers();
     await withReload(server, timers, async (root) => {
       await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人。", editable: true,
-        save: "saving", failure: "", stored: SESSION });
+        save: "saved", failure: "", stored: SESSION });
       fire();
       await expect.poll(() => root.querySelector("[data-save-state]")?.getAttribute("data-authoritative-revision-id"))
         .toBe(NEXT.revision_id);
     });
     const requests = server.requests.slice(before);
-    const query = requests.indexOf(`${OUTCOME}${server.keys[0]}`);
-    expect({ queryFirst: query >= 0 && query < requests.indexOf(AUTHOR_EDIT),
+    expect({ sends: count(server, AUTHOR_EDIT),
       editors: server.edits.map((edit) => [edit.editor_session_id, edit.expected_authoritative_revision_id]),
       creations: requests.filter((request) => request === CREATION).length, unexpected: server.unexpected }).toEqual({
-      queryFirst: true, editors: [[SESSION, REVISION], [SESSION, APPLIED_REVISION]], creations: 0, unexpected: [] });
+      sends: 3, editors: [[SESSION, REVISION], [SESSION, APPLIED_REVISION]], creations: 0, unexpected: [] });
   });
 
 // #1972 covers only a group with no known result or no Admission. A group with a known conflict keeps the Chapter that
@@ -985,7 +987,6 @@ it.each([
       await expect.poll(() => count(server, SESSION_READ)).toBe(1);
     }, timers);
     delete server.gates.project;
-    leaveEditorSession();
     server.setCurrentInOtherTab(CHAPTER_B);
     const before = server.requests.length;
 
@@ -998,6 +999,8 @@ it.each([
       unexpected: server.unexpected }).toEqual({ requests: [...creates, "GET /api/v1/protocol", PROJECT_READ, "GET /api/v1/projects",
       `${PROJECT_READ}/manuscript/tree`, `${PROJECT_READ}/manuscript/statistics`, `${PROJECT_READ}/assistance`,
       `${PROJECT_READ}/skills`, CHAPTER_B_READ, `${CHAPTER_B_READ}/open-proposals`,
+      // One repeat gives the stored Receipt, and the tree tells why the text of the other Chapter goes into the list.
+      AUTHOR_EDIT, `${PROJECT_READ}/manuscript/tree`, `${PROJECT_READ}/manuscript/statistics`,
       `${PROJECT_READ}/editor-sessions/${SESSION}`].sort(), unexpected: [] });
   });
 
@@ -1020,7 +1023,6 @@ it("opens the Chapter that another tab set current at a load, and keeps the text
     await expect.poll(() => count(server, SESSION_READ)).toBe(1);
   }, timers);
   delete server.gates.project;
-  leaveEditorSession();
   server.setCurrentInOtherTab(CHAPTER_B);
   const before = server.requests.length;
 
@@ -1030,7 +1032,7 @@ it("opens the Chapter that another tab set current at a load, and keeps the text
     await expect.poll(() => [...root.querySelectorAll("[data-local-recovery-text]")].map((row) => row.textContent))
       .toEqual(["雨夜。\n渡口。无人"]);
   });
-  expect({ edits: server.requests.slice(before).filter((request) => request === AUTHOR_EDIT).length, unexpected: server.unexpected }).toEqual({ edits: 0, unexpected: [] });
+  expect({ edits: server.requests.slice(before).filter((request) => request === AUTHOR_EDIT).length, unexpected: server.unexpected }).toEqual({ edits: 1, unexpected: [] });
 });
 
 it.each([

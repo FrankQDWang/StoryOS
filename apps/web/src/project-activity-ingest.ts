@@ -13,7 +13,6 @@ import type {
   ProjectActivityIngest,
 } from "./editor-types.ts";
 import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
-import { MAX_WORKING_JOURNAL_ITEMS } from "./local-recovery-record.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -309,21 +308,11 @@ export async function resyncProjectActivityFromSnapshot(workspace: EditorWorkspa
     snapshotId,
   );
   const partitionId = workspace.partition.journal_partition_id;
-  // Read retained journal rows in this transaction so the ingest rewrite cannot
-  // land beside a concurrent payload write. This layer does not mutate those rows.
-  const transaction = workspace.database.transaction(
-    ["metadata", "partitions", "payload_chains", "intents", "submission_groups"],
-    "readwrite",
-  );
+  const transaction = workspace.database.transaction(["metadata", "partitions"], "readwrite");
   const metadata = transaction.objectStore("metadata");
   const [schemaValue, partition] = await Promise.all([
     requestResult(metadata.get("schema")),
     requestResult(transaction.objectStore("partitions").get(partitionId)),
-    requestResult(transaction.objectStore("intents").index("working_partition").getAll(partitionId, MAX_WORKING_JOURNAL_ITEMS + 1)),
-    requestResult(transaction.objectStore("payload_chains").index("working_partition")
-      .getAll(partitionId, MAX_WORKING_JOURNAL_ITEMS + 1)),
-    requestResult(transaction.objectStore("submission_groups").index("working_partition")
-      .getAll(partitionId, MAX_WORKING_JOURNAL_ITEMS + 1)),
   ]);
   const schema = schemaValue as { version?: unknown } | undefined;
   if (schema?.version !== JOURNAL_DATABASE_VERSION

@@ -30,14 +30,15 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** The count of the Local Edit Journal records of the Project: the working set and the retained history. */
-async function journalRecordCount(realm: Window, projectId: string): Promise<number> {
+/** The count of the unsaved texts of the Project in the browser. */
+async function unsavedTextCount(realm: Window, projectId: string): Promise<number> {
   const name = (await realm.indexedDB.databases()).map((database) => database.name)
     .find((value) => value?.startsWith("storyos-local-edit-journal:") === true && value.endsWith(`:${projectId}`));
   if (name === undefined) throw new Error("the Local Edit Journal of the Project is missing");
   const database = await requestResult(realm.indexedDB.open(name));
   try {
-    return await requestResult(database.transaction("intents").objectStore("intents").count());
+    return await requestResult(database.transaction("metadata").objectStore("metadata")
+      .count(IDBKeyRange.bound("unsaved_text:", "unsaved_text:\uffff")));
   } finally {
     database.close();
   }
@@ -76,14 +77,13 @@ it("recovers Local Edit Journal text after reload without a second Author Edit",
   expect(manuscriptBody(editor)).toBe(SETTLED);
   await waitSaved(root, undefined, { timeout: 15_000 });
 
-  const recordsBefore = await journalRecordCount(applicationWindow(frame), projectId);
   editor.focus();
   focusManuscriptEnd(editor, applicationWindow(frame));
   await applyTrustedInput({ operation: "insert_text", text: " more" });
   await expect.poll(() => manuscriptBody(editor), { timeout: 10_000 }).toBe(FULL);
-  // The editor shows `saving` before the Journal append commits, so the reload waits for the record (#1773).
-  await expect.poll(() => journalRecordCount(applicationWindow(frame), projectId), { timeout: 10_000 })
-    .toBeGreaterThan(recordsBefore);
+  // The editor shows `saving` before the store has the text, so the reload waits for its row, or for the save (#1773).
+  await expect.poll(async () => await unsavedTextCount(applicationWindow(frame), projectId) > 0
+    || root.querySelector("[data-save-state]")?.getAttribute("data-save-state") === "saved", { timeout: 10_000 }).toBe(true);
 
   root = await reloadProject(frame, projectId);
   editor = manuscriptEditor(root, applicationWindow(frame));

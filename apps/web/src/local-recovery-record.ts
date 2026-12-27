@@ -1,25 +1,23 @@
-import type { EditorWorkspace, JournalIntentRecord, JournalSnapshot, JournalSubmissionGroup, ValidatedJournalSnapshot } from "./editor-types.ts";
+import { requestResult } from "./indexed-db-request.ts";
+import type { EditorWorkspace, JournalIntentRecord, JournalPayloadChain, JournalSubmissionGroup } from "./editor-types.ts";
+import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 
 /** The most rows of one kind that a page reads for one partition. */
-export const MAX_WORKING_JOURNAL_ITEMS = 2400;
+const MAX_WORKING_JOURNAL_ITEMS = 2400;
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-export const recoveryRequest = (request: IDBRequest): Promise<unknown> => new Promise((resolve, reject) => {
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
-});
 
 /**
- * A group that the author can keep, and the input that came before the editor stopped at it (`records`, #2566). The text
- * is the one after the last of these records with the target of the group.
+ * A row of an earlier page: a save that the author kept, and the input that came before the editor stopped at it
+ * (`records`, #2566). The text is the one after the last of these records with the target of the group.
  */
 export interface LocalRecoveryMaterial {
-  disposition: "awaiting_author_choice" | "retained_for_manual_reentry";
+  disposition: "retained_for_manual_reentry";
   format_version: 1;
   group: JournalSubmissionGroup;
-  records: JournalSnapshot["records"];
-  chains: JournalSnapshot["payloadChains"];
+  records: JournalIntentRecord[];
+  chains: JournalPayloadChain[];
   text: string;
-  blocks: ValidatedJournalSnapshot["blocksBySequence"] extends Map<number, infer T> ? T : never;
+  blocks: ManuscriptParagraph[];
   /** The last text of each other target of the records: another candidate, or the Chapter. */
   others?: EarlierJournalText[];
 }
@@ -92,7 +90,7 @@ export const recoveryPrefix = "local_retained_recovery:";
 export const partitionMarkKey = (partitionId: string) => `partition_closed:${partitionId}`;
 export const recoveryKey = (material: LocalRecoveryMaterial) => recoveryPrefix + material.group.journal_partition_id + ":" + material.group.journal_submission_group_id;
 /** The keys of the rows of the memory of one editor part. No load removes or replaces them. */
-export const memoryPrefix = (partitionId: string, editorPartId: string) => `${recoveryPrefix}memory:${partitionId}:${editorPartId}:`;
+const memoryPrefix = (partitionId: string, editorPartId: string) => `${recoveryPrefix}memory:${partitionId}:${editorPartId}:`;
 export const earlierJournalKey = (text: EarlierJournalText) => (text.memory
   ? memoryPrefix(text.journal_partition_id, text.memory.editor_part_id) + (text.memory.manuscript_block_id ?? "")
   : recoveryPrefix + text.journal_partition_id + ":earlier_journal")
@@ -121,7 +119,7 @@ export async function readRemovedChapters(transaction: IDBTransaction, workspace
   chapterIds: string[]): Promise<Record<string, number>> {
   const prefix = removedChapterPrefix(workspace.partition.journal_partition_id);
   const chapters = [...new Set(chapterIds)].sort();
-  const rowsOfChapters = await Promise.all(chapters.map((chapterId) => recoveryRequest(transaction.objectStore("metadata")
+  const rowsOfChapters = await Promise.all(chapters.map((chapterId) => requestResult(transaction.objectStore("metadata")
     .getAll(IDBKeyRange.bound(prefix + chapterId, prefix + chapterId + "\uffff"), MAX_WORKING_JOURNAL_ITEMS + 1),
   ) as Promise<{ value: Partial<RemovedChapterText> }[]>));
   if (rowsOfChapters.some((rows, index) => rows.length > MAX_WORKING_JOURNAL_ITEMS || rows.some(({ value }) =>
@@ -138,7 +136,7 @@ export async function readRemovedChapters(transaction: IDBTransaction, workspace
 }
 
 /** Tells if the closure of the removed Chapter `chapterId` closed its record `sequence`. */
-export function closedByRemoval(snapshot: Pick<JournalSnapshot, "removedChapters">, chapterId: string,
+export function closedByRemoval(snapshot: { readonly removedChapters?: Record<string, number> }, chapterId: string,
   sequence: number): boolean {
   return Object.hasOwn(snapshot.removedChapters ?? {}, chapterId) && snapshot.removedChapters![chapterId]! >= sequence;
 }
@@ -146,7 +144,7 @@ export function closedByRemoval(snapshot: Pick<JournalSnapshot, "removedChapters
 export async function readRecoveryDispositions(transaction: IDBTransaction, workspace: Pick<EditorWorkspace, "partition">): Promise<LocalRecoveryMaterial[]> {
   const prefix = recoveryPrefix + workspace.partition.journal_partition_id + ":";
   // The keys of the rows of removed Chapters come after the keys of groups and of a version 5 Journal.
-  const rows = await recoveryRequest(transaction.objectStore("metadata").getAll(
+  const rows = await requestResult(transaction.objectStore("metadata").getAll(
     IDBKeyRange.bound(prefix, removedChapterPrefix(workspace.partition.journal_partition_id), false, true),
     MAX_WORKING_JOURNAL_ITEMS + 1,
   )) as { value: LocalRecoveryMaterial }[];
@@ -156,21 +154,7 @@ export async function readRecoveryDispositions(transaction: IDBTransaction, work
     (value as { disposition?: unknown }).disposition !== "retained_from_earlier_journal");
 }
 
-export function validateRecoveryDispositions(snapshot: ValidatedJournalSnapshot): void {
-  const seen = new Set<string>();
-  for (const material of snapshot.localRecovery ?? []) {
-    const group = snapshot.groups.find((item) => item.journal_submission_group_id === material.group?.journal_submission_group_id);
-    const expected = group && recoveryMaterial(snapshot, group, material.records.at(-1)!.local_intent_sequence);
-    if (material.format_version !== 1 || !group || group.settlement.kind !== "outcome_query_requires_reconfirmation"
-      || material.disposition !== "retained_for_manual_reentry" || seen.has(group.journal_submission_group_id)
-      || !equal({ ...material, disposition: "awaiting_author_choice" }, { ...expected })) {
-      throw new Error("Local recovery record is corrupt");
-    }
-    seen.add(group.journal_submission_group_id);
-  }
-}
-
-export function retainedRecoverySequences(snapshot: Pick<JournalSnapshot, "localRecovery">): Set<number> {
+export function retainedRecoverySequences(snapshot: { readonly localRecovery?: readonly LocalRecoveryMaterial[] }): Set<number> {
   return new Set((snapshot.localRecovery ?? []).flatMap((item) => {
     // The records have those of the group.
     if (!Array.isArray(item.records)
@@ -179,40 +163,6 @@ export function retainedRecoverySequences(snapshot: Pick<JournalSnapshot, "local
     }
     return item.records.map((record) => record.local_intent_sequence);
   }));
-}
-
-const sameCandidate = (left: Target, right: Target) => left?.proposal_id === right?.proposal_id
-  && left?.operation_id === right?.operation_id;
-type Target = { proposal_id: string; operation_id: string } | null | undefined;
-
-/**
- * The material of `group`, with each record up to `through` that follows it: of a row that the author did not keep yet,
- * each record that no other group covers.
- */
-export function recoveryMaterial(snapshot: ValidatedJournalSnapshot, group: JournalSubmissionGroup, through = Infinity): LocalRecoveryMaterial {
-  const covered = new Set(snapshot.groups.flatMap((item) => item === group ? []
-    : item.ordered_coverage.map((coverage) => coverage.local_intent_sequence)));
-  const { first, last } = group.covered_sequence_range;
-  const records = snapshot.records.filter(({ local_intent_sequence: sequence, follows_submission_group: follows }) =>
-    sequence >= first && sequence <= through && !covered.has(sequence) && (sequence <= last || follows !== undefined));
-  const target = group.frozen_request_body.proposal_target;
-  const text = records.filter((record) => sameCandidate(record.proposal_target, target)).at(-1)!.local_intent_sequence;
-  const others = new Map<string, EarlierJournalText>();
-  for (const { proposal_target: other, local_intent_sequence: sequence } of records) {
-    if (sameCandidate(other, target)) continue;
-    others.set(`${other?.proposal_id}:${other?.operation_id}`, { format_version: 1,
-      disposition: "retained_from_earlier_journal", project_scope: group.project_scope,
-      journal_partition_id: group.journal_partition_id, journal_submission_group_id: group.journal_submission_group_id,
-      ...(other ? { proposal_target: { proposal_id: other.proposal_id, operation_id: other.operation_id } } : {}),
-      text: snapshot.bodyBySequence.get(sequence)! });
-  }
-  return {
-    format_version: 1, disposition: "awaiting_author_choice", group, records,
-    chains: snapshot.payloadChains.filter((chain) => records.some((record) => record.payload_chain_ref === chain.payload_chain_id)),
-    text: snapshot.bodyBySequence.get(text)!,
-    blocks: snapshot.blocksBySequence.get(text)!,
-    ...(others.size === 0 ? {} : { others: [...others.values()] }),
-  };
 }
 
 const AUTHOR_EDIT_PRIMITIVE_KINDS = new Set(["replace_selection", "replace_block_selection", "split_block",
@@ -229,7 +179,7 @@ function currentPrimitives(primitives: { kind: unknown }[] | undefined, candidat
 }
 
 /** True when an intent record has only the shapes of the current contract (ADR 0099). */
-export function hasCurrentRecordShape(record: JournalIntentRecord) {
+function hasCurrentRecordShape(record: JournalIntentRecord) {
   return record.retry_source?.kind === "fresh_editor_intent"
     && currentPrimitives(record.author_edit_unit?.normalized_primitives, record.proposal_target !== undefined);
 }

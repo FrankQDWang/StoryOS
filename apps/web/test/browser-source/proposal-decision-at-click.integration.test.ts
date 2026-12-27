@@ -813,7 +813,7 @@ it("ends the accepted form of an applied Accept when the display shows another R
     await ended(fake, "acceptances");
     expect(view.tab.host.querySelector("[data-accepted-text]")).not.toBeNull();
     installed = { authoritativeRevisionId: "018f0000-0000-7001-8000-000000229605",
-      blocks: workspace.openedProjection.blocks.map((block, index) => index === 0 ? { ...block, text: CANDIDATE }
+      blocks: workspace.session.base_snapshot.materialized_revision.blocks.map((block, index) => index === 0 ? { ...block, text: CANDIDATE }
         : block) };
     await view.tab.rerender();
     await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), texts: blockTexts(view) }))

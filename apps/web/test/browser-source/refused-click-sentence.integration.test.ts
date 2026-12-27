@@ -331,7 +331,7 @@ it.each([
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
         ...await after(workspace, transport, tab, calls, from) })
-        .toEqual({ status: NOT_SAVED, authorEdits: ["command", "outcome"], requests: [LIST(workspace)],
+        .toEqual({ status: NOT_SAVED, authorEdits: ["command"], requests: [LIST(workspace)],
           // The save waits for an answer, and the editor does not stop (#2579).
           commands: 0, calls: ["onDecisionEnd"], stored: [], unexpected: [],
           failures: 0 });

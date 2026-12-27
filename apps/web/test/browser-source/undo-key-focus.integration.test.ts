@@ -7,7 +7,7 @@ import { applyImeComposition, applyTrustedInput } from "../support/browser-comma
 import "../support/short-poll.ts";
 import { acceptanceAnswer, rejectionAnswer, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_C, RETURN_C, SESSION_READ, SWITCH, UNDO, openWorkspace,
-  seedRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+  refusedSave, seedRun, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Issue 2555: the Undo key with the focus outside the manuscript. The browser never changes the manuscript by its own
@@ -539,7 +539,7 @@ const keyOf = (init: KeyboardEventInit) =>
 const failureOf = () => element("[data-editor-failure]")?.getAttribute("data-editor-failure");
 it("starts no Author Undo in 需要处理", async () => {
   const workspace = await typed();
-  workspace.server.editRefusal = "a_reason_of_a_later_release";
+  workspace.server.saveAnswer = refusedSave;
   await userEvent.keyboard("w");
   await expect.poll(workspace.saveState).toBe("needs_attention");
   await pageBody(workspace);

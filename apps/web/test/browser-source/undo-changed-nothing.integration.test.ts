@@ -5,7 +5,7 @@ import undoFixture from "../../../../generated/golden-wire/storyos-public-releas
 import { createRetryPauses } from "../../src/retry-pauses.ts";
 import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, openWorkspace,
+import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, openWorkspace, refusedSave,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
@@ -116,7 +116,7 @@ it("takes input after an Undo that changed nothing on a new base Snapshot of the
   expect(page(workspace)).toMatchObject({ body: "Basexy", editable: true, alert: undefined });
 });
 
-// The save goes on as with no Undo: it asks for its outcome again, and later input follows it.
+// The save goes on as with no Undo: it goes again with its key, and later input follows it.
 it("takes input after an Undo that waits for a save with no known result", async () => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; server.refuse.add(AUTHOR_EDITS); });
   await caretAtEnd();
@@ -125,7 +125,7 @@ it("takes input after an Undo that waits for a save with no known result", async
   await again(workspace);
   await press();
   await expect.poll(() => page(workspace)).toMatchObject({ body: "Basex", editable: true, alert: UNCHANGED, save: "saving" });
-  const asked = () => workspace.server.requests.filter((name) => name.includes("/author-edit-outcomes/")).length;
+  const asked = () => sent(workspace, AUTHOR_EDITS);
   const before = asked();
   await userEvent.keyboard("y");
   await expect.poll(() => page(workspace)).toMatchObject({ body: "Basexy", editable: true, alert: undefined });
@@ -154,7 +154,7 @@ it.each(Object.keys(STOPS))("stops after an Undo whose result the page cannot kn
 // The sentence says "later", and an editor in 需要处理 has no later try.
 it("shows no sentence for an Undo that waits for a save that needs attention", async () => {
   const workspace = await openWorkspace((server) => {
-    Object.assign(server, { acceptEdits: true, reconfirmEdits: true });
+    Object.assign(server, { acceptEdits: true, saveAnswer: refusedSave });
     server.hold(AUTHOR_EDITS);
   });
   await caretAtEnd();
@@ -173,9 +173,8 @@ it("shows no sentence for an Undo that waits for a save that needs attention", a
 it("gives no result for an Undo after a save that needs attention, and sends nothing", async () => {
   const { workspace, close } = await openJournalAppendTestWorkspace();
   try {
-    const projection = { ...workspace.openedProjection, save_state: "needs_attention" as const };
     const fetchImpl: typeof fetch = async () => { throw new Error("unexpected request"); };
-    expect(await undoOwnedLatestAuthorAction({ workspace, projection, baseUrl: location.origin, fetchImpl,
+    expect(await undoOwnedLatestAuthorAction({ workspace, session: workspace.session, saveState: "needs_attention", onSession: () => {}, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, isCurrent: () => true, pauses: createRetryPauses() })).toBeUndefined();
   } finally {
     await close();
@@ -231,8 +230,8 @@ it("takes no input during the Undo of an old change, and shows the text of the U
   expect(sent(workspace, UNDO)).toBe(1);
 });
 
-// The Server moves the base of the Editor Session to another Chapter. It applies no edit of the removed Chapter, and
-// the outcome of that edit needs the author. The page finds the removal only then, as with no Undo.
+// The Server moves the base of the Editor Session to another Chapter. It applies no edit of the removed Chapter.
+// The page finds the removal only then, as with no Undo.
 it("shows the sentence after another tab removed the Chapter, and the next save keeps the letter for the author", async () => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; server.sessionBases = true; });
   const { server } = workspace;
@@ -246,10 +245,9 @@ it("shows the sentence after another tab removed the Chapter, and the next save 
     .toEqual({ body: "Basex", editable: true, alert: UNCHANGED, save: "saved", footer: "" });
   await expect.poll(() => server.answered.includes(`GET ${P}/chapters/${CHAPTER}`)).toBe(true);
   expect([sent(workspace, UNDO), workspace.shown().title]).toEqual([0, "Chapter A"]);
-  server.reconfirmEdits = true;
   await userEvent.keyboard("y");
-  await expect.poll(() => page(workspace), { timeout: 10_000 })
-    .toMatchObject({ body: "Basexy", editable: false, alert: undefined, save: "needs_attention" });
+  await expect.poll(() => [workspace.shown().title, page(workspace)], { timeout: 10_000 }).toEqual(["Chapter B",
+    { body: "Beta", editable: true, alert: undefined, save: "saved", footer: "" }]);
   await expect.poll(() => [...workspace.page().querySelectorAll("[data-local-recovery-text]")].map((text) => text.textContent))
     .toEqual(["Basexy"]);
 });

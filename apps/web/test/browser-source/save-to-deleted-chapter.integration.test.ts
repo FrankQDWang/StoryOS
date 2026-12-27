@@ -159,24 +159,24 @@ it.each(["a click on Chapter C", "a delete of Chapter C"])("opens the Project af
   expect(workspace.server.texts[CHAPTER_C]).toBeDefined();
 });
 
-it("keeps the text in the list with no reason when the write of the rows of a deleted Chapter fails", async () => {
+it("keeps the text in its row when the write of the row of the list fails, and the next write moves it", async () => {
   const workspace = await lateSave("the only Chapter");
   const { put } = IDBObjectStore.prototype;
-  IDBObjectStore.prototype.put = function fails(this: IDBObjectStore, value: { key?: unknown }, key?: IDBValidKey) {
+  let fails = 0;
+  IDBObjectStore.prototype.put = function fail(this: IDBObjectStore, value: { key?: unknown }, key?: IDBValidKey) {
     if (!String(value.key).includes(":removed_chapter:")) return put.call(this, value, key);
-    IDBObjectStore.prototype.put = put;
+    fails += 1;
     throw new DOMException("The disk is full", "QuotaExceededError");
   };
   try {
     workspace.server.release(AUTHOR_EDITS);
-    // Only the rows of the deleted Chapter have the reason. The rows of the stored Session put the text into the list.
-    await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: false });
-    expect(IDBObjectStore.prototype.put).toBe(put);
+    await expect.poll(() => fails).toBeGreaterThan(0);
+    await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: [], reason: false });
   } finally {
     IDBObjectStore.prototype.put = put;
   }
   await workspace.reload();
-  await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: false });
+  await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: true });
 });
 
 /** Another tab makes the Chapter "First", which is then the Current Chapter. */
@@ -223,31 +223,36 @@ const problem = (status: number, code: string) => () => jsonResponse({ schema_id
 const NO_PROOF: Record<string, NonNullable<Server["closeAnswer"]>> = { "HTTP 404": problem(404, "resource_unavailable"),
   "HTTP 409": problem(409, "idempotency_binding_conflict"), "HTTP 503": problem(503, "author_edit_store_unavailable"),
   "no answer": () => { throw new TypeError("Failed to fetch"); }, "no answer in time": () => new Promise(() => {}) };
-it.each(Object.keys(NO_PROOF))("puts the text of a lost save into the list one time when the close of its key gives %s", async (answer) => {
+it.each(Object.keys(NO_PROOF))("shows no row and no 已保存 for the text of a deleted Chapter until its key closes, after %s", async (answer) => {
   const workspace = await openTab(CHAPTER);
   const { server } = workspace;
   server.refuse.add(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");
   await expect.poll(() => saveTries(server)).toBeGreaterThan(1);
   server.closeAnswer = NO_PROOF[answer];
-  server.refuse.delete(AUTHOR_EDITS);
   server.deleteAsAction(CHAPTER);
   await workspace.reload(true);
+  const closes = () => server.requests.filter((name) => name.endsWith("/close")).length;
+  await expect.poll(() => [page(workspace), workspace.shown().body, workspace.saveState(), closes() > 0]).toMatchObject(
+    [{ ...NEXT, kept: [] }, "Beta", "saving", true]);
+  // The next close goes after 60 seconds.
+  if (answer === "no answer in time") return;
+  server.closeAnswer = undefined;
+  server.refuse.delete(AUTHOR_EDITS);
+  await expect.poll(() => [page(workspace), workspace.saveState()], { timeout: 10_000 })
+    .toEqual([{ ...NEXT, kept: ["Base!"], reason: true }, "saved"]);
   await goesOn(workspace, "Chapter B", "Beta", ["Base!"]);
-  // The page closed the key one time, and no later load sends the save.
-  expect(server.requests.filter((name) => name.endsWith("/close")))
-    .toEqual([`POST ${P}/manuscript/author-edit-outcomes/${server.saveKeys[0]}/close`]);
-  expect(document.querySelector("[data-local-recovery] article p")!.textContent).toBe("正文修改 · 未能保存");
   expect(server.editRequests.map((request) => request.chapter_id)).toEqual([CHAPTER_B]);
-  expect(server.saveKeys.at(-1)).not.toBe(server.saveKeys[0]);
 });
 
 // The delete moved the base of the Editor Session, so no base of it has the text of the save.
-// A letter that comes after the save and is not saved has one row, with the text of the Chapter to that letter.
+// A letter that comes after the save and is not saved has one row, with the text of the Chapter to that letter. When the
+// Chapter came back, the repeat of the save gives its Receipt, and the letter goes to the Server.
 it.each([["one of three", "Chapter B", "Beta", ""], ["one of three, and it came back", "Chapter A", "Base!", ""],
   ["one of three after a later letter", "Chapter B", "Beta", "x"],
-  ["one of three after a later letter, and it came back", "Chapter A", "Base!", "x"]])(
-  "settles a save that the close found, with no row for its text, after a delete of %s", async (name, title, body, later) => {
+  ["one of three after a later letter, and it came back", "Chapter A", "Base!x", "x"]])(
+  "settles a save that the Server did, with no row for its text, after a delete of %s", async (name, title, body, later) => {
+    const back = name.includes("came back");
     const workspace = await openTab(CHAPTER);
     const { server } = workspace;
     Object.assign(server, { lostEdits: 1, hidesOutcomes: true });
@@ -256,14 +261,19 @@ it.each([["one of three", "Chapter B", "Beta", ""], ["one of three, and it came 
     if (later !== "") await workspace.typeAtEnd(later);
     await expect.poll(() => [workspace.shown().body, asksToStay()]).toEqual([`Base!${later}`, false]);
     server.deleteAsAction(CHAPTER);
-    if (name.includes("came back")) server.undoElsewhere();
+    if (back) server.undoElsewhere();
     await workspace.reload(true);
-    await goesOn(workspace, title, body, later === "" ? [] : ["Base!x"]);
-    expect(server.closes.length).toBe(1);
+    if (back) {
+      await expect.poll(() => [page(workspace), workspace.shown().body, workspace.saveState()])
+        .toMatchObject([{ title, editable: true, kept: [] }, body, "saving"]);
+      server.hidesOutcomes = false;
+    }
+    await goesOn(workspace, title, body, later === "" || back ? [] : ["Base!x"]);
+    expect(server.closes.length).toBe(back ? 0 : 1);
   });
 
 // The delete of Chapter B moves the base back to Chapter A, at a later position than the save.
-it.each(["", "x"])("leaves the Editor Session of a save when its base left the Chapter and came back, with later text %j", async (later) => {
+it.each(["", "x"])("keeps the Editor Session of a save when its base left the Chapter and came back, with later text %j", async (later) => {
   const workspace = await openTab(CHAPTER);
   const { server } = workspace;
   Object.assign(server, { lostEdits: 1, hidesOutcomes: true });
@@ -276,8 +286,8 @@ it.each(["", "x"])("leaves the Editor Session of a save when its base left the C
   server.deleteElsewhere(CHAPTER_B);
   server.hidesOutcomes = false;
   await workspace.reload(true);
-  await goesOn(workspace, "Chapter A", "Base!", later === "" ? [] : ["Base!x"]);
-  expect([server.requests.filter((request) => request === `POST ${P}/editor-sessions`).length, server.closes]).toEqual([2, []]);
+  await goesOn(workspace, "Chapter A", `Base!${later}`, []);
+  expect([server.requests.filter((request) => request === `POST ${P}/editor-sessions`).length, server.closes]).toEqual([1, []]);
 });
 
 // The work of the stored Session at a load, and the Chapters of the Project at that load. The Server keeps the base of a
@@ -307,21 +317,16 @@ it.each([false, true].flatMap((real) => PROJECTS.flatMap((shows) => WORKS.map((w
     const kept = next ? "Base!" : "Gamma!";
     if (shows === "no Chapter") {
       await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: [kept] });
-      // The text goes to the list after the close of its key, and not at the next load.
-      expect(server.closes.length).toBe(work === WORKS[1] || work === WORKS[2] ? 1 : 0);
       makeFirst(server);
       await workspace.reload(real);
     }
+    // The repeat of the save has a result, also when the Chapter came back.
+    const saves = work === WORKS[1] && shows.startsWith("the Chapter that came back")
+      || work === WORKS[0] && ["the Chapter that came back", "the Chapter that came back, one of three"].includes(shows);
     const [title, body] = shows === "no Chapter" || shows === "a new first Chapter" ? ["First", ""]
-      : shows.endsWith("one of three") ? ["Chapter A", "Base"] : next ? ["Chapter B", "Beta"]
-      : ["Chapter C", work === WORKS[0] || work === WORKS[1] ? "Gamma!" : "Gamma"];
-    // No editor can send the save again, so the tab first closes its key.
-    if (work === WORKS[1] && shows !== "the Chapter that came back") await expect.poll(() => server.closes.length).toBe(1);
-    // The page asks for the result of the save again.
-    if (body === "Gamma!" && work === WORKS[1]) {
-      await expect.poll(() => [page(workspace), workspace.shown().body, workspace.saveState()]).toMatchObject(
-        [{ title, editable: true, attention: false, kept: [] }, body, "saving"]);
-    } else await goesOn(workspace, title!, body!, body === "Gamma!" ? [] : [kept]);
+      : shows.endsWith("one of three") ? ["Chapter A", saves ? "Base!" : "Base"] : next ? ["Chapter B", "Beta"]
+      : ["Chapter C", saves ? "Gamma!" : "Gamma"];
+    await goesOn(workspace, title!, body!, saves ? [] : [kept]);
   });
 
 it("opens the next Chapter when another tab deletes the Chapter between two reads of the open", async () => {
@@ -336,7 +341,8 @@ it("opens the next Chapter when another tab deletes the Chapter between two read
   server.deleteAsAction(CHAPTER);
   server.release(`GET ${P}/chapters/${CHAPTER}`);
   await load;
-  await goesOn(workspace, "Chapter B", "Beta", ["Base!"]);
+  // The repeat saved the text before the delete, and 撤销 of the delete gives it back.
+  await goesOn(workspace, "Chapter B", "Beta", []);
 });
 
 it("keeps the text when the read of the tree fails at the first open after the delete", async () => {
@@ -444,8 +450,11 @@ it.each([["a delete of another Chapter", "conflicts"], ["a delete of another Cha
     server.deleteAsAction(CHAPTER);
     if (!opens) await deletes(server);
     await workspace.typeAtEnd("!");
-    await expect.poll(() => server.editRequests.length).toBe(1);
+    await expect.poll(asksToStay).toBe(false);
+    // The open of a Chapter can move the base, so the save waits for its end.
+    if (!opens) await expect.poll(() => server.editRequests.length).toBe(1);
     for (let task = 0; task < 20; task += 1) await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(server.editRequests.length).toBe(opens ? 0 : 1);
     if (result === "has no answer") server.refuse.add(route);
     await ends(workspace, route);
     await (opens && result === "applies" ? goesOn(workspace, "New", "", ["Base!"]) : goesOn(workspace, "Chapter B", "Beta", ["Base!"]));

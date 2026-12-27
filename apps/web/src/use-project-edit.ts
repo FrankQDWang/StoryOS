@@ -3,8 +3,9 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } fro
 import type { ControlledProjectState } from "./editor-types.ts";
 import type { HeldPresses } from "./held-presses.ts";
 import { editsProject, onProjectEdit, waitToEdit } from "./project-edit-lock.ts";
+import { closeUnsavedTexts } from "./unsaved-texts.ts";
 
-/** What the view of the open Project does when the lock changes. A view with no Chapter gives nothing. */
+/** What the view of the open Project does when the lock changes. A view with no Chapter gives no `ends`. */
 export interface ProjectEditView {
   /** Ends the work of the view. False when the page is the one place of an input of the author, so the view stays. */
   ends?: (() => Promise<boolean>) | undefined;
@@ -36,7 +37,7 @@ export function useProjectEdit({ current, presses, open, show }: {
   const follow = useEffectEvent(async (id: string) => {
     if (opens.current) return;
     opens.current = true;
-    const ended = await view.ends?.();
+    const ended = await (view.ends ?? closeUnsavedTexts)();
     // The Undo of a press that waited is an act of before the loss, and this tab sends it no more.
     presses.end("told");
     if (ended !== false) {

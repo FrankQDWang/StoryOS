@@ -8,6 +8,7 @@ import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, UNDO, openProposals } from "./chapt
 import { ONE, ROUTES, THIRD, THIRD_PART, TWO, click, suggestOther, useDecisionPage } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
+import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES } from "../../src/undo-sentences.ts";
 import { NEW, OLD, READY, RENAME_B, RESTS, SECOND_CARD, TWO_PARTS, UNCHANGED, answers, body, buttons, count, decided, eachFrame, end,
   frameOfUndo, fromRun, heldUndo, letter, nextUndo, noCardOnce, opens, page, pressed, redo, rename, seen, serverText, start, undo, type Decision }
   from "./undo-decision-page.ts";
@@ -104,19 +105,15 @@ it.each<[string, string, string, readonly string[]]>([["a decision", "", OLD, SE
   expect([count(workspace, UNDO), seen(workspace)]).toEqual([1, [text, open]]);
 });
 
-it.each(["has no answer", "waits after a rate limit"])("shows the second press while the first Undo %s", async (state) => {
+it("shows the second press while the first Undo has no answer", async () => {
   const workspace = await decided(["reject", "reject"]);
-  const limited = state !== "has no answer";
-  if (limited) workspace.server.limited = true;
-  else workspace.server.refuse.add(UNDO);
+  workspace.server.refuse.add(UNDO);
   await undo();
-  if (limited) await expect.poll(() => workspace.waits.length).toBe(1);
   await expect.poll(() => count(workspace, UNDO)).toBeGreaterThan(0);
   expect(await frameOfUndo(() => seen(workspace))).toEqual([OLD, TWO_PARTS]);
   expect(new Set(workspace.server.undoKeys).size).toBe(1);
   workspace.server.refuse.clear();
-  if (limited) workspace.waits[0]!();
-  else dispatchEvent(new Event("online"));
+  dispatchEvent(new Event("online"));
   await expect.poll(() => page(workspace)).toEqual(RESTS(OLD, TWO_PARTS));
   expect(new Set(workspace.server.undoKeys).size).toBe(2);
 });
@@ -224,13 +221,14 @@ it("opens the later text of another tab with the text of the Server, and not wit
   expect(seen(workspace)).toEqual([OLD, TWO_PARTS]);
   workspace.server.editElsewhere(CHAPTER);
   workspace.server.release(AUTHOR_EDITS);
-  // The page took the letter back. The first 接受 stays, and the sentence tells it. The save of this fake needs the author then.
+  // The page took the letter back. The first 接受 stays, and the sentence tells it. The Server then has the text of the other tab with no letter.
+  // The last press ends with one of two sentences: it started before the page knew the text of the other tab, or after it.
   await expect.poll(() => [...seen(workspace), workspace.saveState(), workspace.shown().alert])
-    .toEqual([`${NEW}~`, SECOND_CARD, "needs_attention", UNCHANGED]);
-  expect(count(workspace, UNDO)).toBe(1);
+    .toEqual([`${NEW}~`, SECOND_CARD, "saved", expect.toBeOneOf([UNCHANGED, AUTHOR_UNDO_UNAVAILABLE_MESSAGES.barrier])]);
+  expect([count(workspace, UNDO), serverText(workspace)]).toEqual([1, `${NEW}~`]);
 });
 
-it("ends a switch that waits for the presses when a save of one of them is late", async () => {
+it("ends the presses that a switch waits for when a save of one of them is late, and then switches", async () => {
   const workspace = await decided(["accept", "accept"], "p", undefined, 0);
   await pressed(workspace, 3);
   // The reads after the first Undo do not end before the save, so the third press shows and is not sent.
@@ -244,9 +242,8 @@ it("ends a switch that waits for the presses when a save of one of them is late"
   await expect.poll(() => answers(workspace, [AUTHOR_EDITS]).length).toBe(2);
   await frames(5);
   workspace.server.release(list);
-  await expect.poll(() => ["arriving" in workspace.ready(), workspace.shown().editable]).toEqual([false, true]);
-  expect([workspace.ready().title, ...seen(workspace), workspace.saveState(), workspace.shown().alert, serverText(workspace)])
-    .toEqual(["Chapter A", `${NEW}~`, SECOND_CARD, "needs_attention", "无法切换章节：请先完成当前输入。", "First new.p\nSecond\nThird~"]);
+  await expect.poll(() => [workspace.ready().title, workspace.shown().editable, workspace.saveState(), workspace.shown().alert, serverText(workspace)])
+    .toEqual(["Chapter B", true, "saved", "无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。", `${NEW}~`]);
 });
 
 it("exports after the last press", async () => {

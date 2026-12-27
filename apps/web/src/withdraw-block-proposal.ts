@@ -19,6 +19,8 @@ type WithdrawRecord = {
   proposal_id: string;
   revision_id: string;
   journal_partition_id: string;
+  /** The Chapter of the decision. A record of before #2689 does not have it. */
+  chapter_id?: string;
   idempotency_key: string;
   request: WithdrawProposalRequest;
   digest: DigestValue;
@@ -148,6 +150,7 @@ export async function withdrawDisplayedBlockProposal(options: WithdrawTarget): P
     proposal_id: options.proposalId,
     revision_id: options.proposalRevisionId,
     journal_partition_id: workspace.partition.journal_partition_id,
+    chapter_id: workspace.session.base_snapshot.chapter_id,
     idempotency_key: uuidV7(options.cryptoImpl),
     request,
     digest,

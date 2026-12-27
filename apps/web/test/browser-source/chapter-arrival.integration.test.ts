@@ -11,7 +11,7 @@ import {
 } from "./scenario.ts";
 import {
   CHAPTER_B, CHAPTER_C, CHAPTER_D, P, READ_B, READ_C, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
-  openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace,
+  openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace, refusedSave,
   RUN, RETURN_C, seedRun,
   refusedActivity,
 } from "./chapter-arrival-harness.ts";
@@ -23,26 +23,13 @@ useArrivalWorkspace();
 // The real pointer stays where the test file before this one clicked, and on a Chapter it starts a stay timer.
 beforeAll(async () => { await userEvent.hover(document.documentElement, { position: { x: 0, y: 0 } }); });
 
-/** The read of the outcome of the Author Edit that the network refused. */
-const outcomeRead = (server: { editKeys: Set<string> }) =>
-  `GET ${P}/manuscript/author-edit-outcomes/${[...server.editKeys].join()}`;
-
-/**
- * Types "!" at the end of the editor, and waits until the network refused its Author Edit and the Journal has the
- * failed read of its outcome. The quiet step of a switch reads the outcome again, after that read.
- */
+/** Types "!" at the end of the editor, and waits until the network refused its Author Edit. The quiet step of a switch sends it again. */
 async function saveRefused(workspace: Workspace) {
   workspace.server.refuse.add(AUTHOR_EDITS);
   workspace.stopIdle();
   await workspace.typeAtEnd("!");
   await expect.poll(workspace.runIdle).toBe(true);
-  await expect.poll(async () => {
-    const journal = await journalRecords(workspace.journal) as Record<string, { reconciliation?: { kind: string };
-      outcome?: { kind: string } }[]>;
-    return { read: workspace.server.requests.filter((name) => name === outcomeRead(workspace.server)).length,
-      groups: journal.submission_groups!.map((group) => group.reconciliation?.kind),
-      reads: journal.outcome_query_attempts!.map((attempt) => attempt.outcome?.kind) };
-  }).toEqual({ read: 1, groups: ["outcome_query_unresolved"], reads: ["query_unavailable"] });
+  await expect.poll(() => workspace.server.requests.filter((name) => name === AUTHOR_EDITS).length).toBe(1);
 }
 
 /** Each title that the editor part showed, in order. The observer sees each change of the page. */
@@ -231,9 +218,9 @@ it("replaces the shown text and the copy when the Chapter read of the switch giv
 });
 
 it.each([
-  // The quiet step reads the outcome of the Author Edit that the network refused.
+  // The quiet step sends the Author Edit again that the network refused.
   { end: "the quiet step refuses", refuse: AUTHOR_EDITS, body: "Base!", alert: "无法切换章节：请先完成当前输入。",
-    steps: ["outcome"] },
+    steps: [AUTHOR_EDITS] },
   // The command of today sends its request again one time after the refusal.
   { end: "the command is refused", refuse: SWITCH, body: "Base", alert: "无法打开这一章。",
     steps: [READ_B, SWITCH, SWITCH] },
@@ -253,8 +240,7 @@ it.each([
   watch.stop();
   // The display of the earlier Chapter stayed, so it reads its open suggestions no second time.
   expect({ titles: watch.titles, steps: workspace.server.requests.slice(before) }).toEqual({
-    titles: ["Chapter B", "Chapter A"], steps: steps.map((step) => step !== "outcome" ? step
-      : outcomeRead(workspace.server)) });
+    titles: ["Chapter B", "Chapter A"], steps });
 });
 
 it("keeps the earlier editor during an IME composition, and the quiet step refuses as today", async () => {
@@ -547,12 +533,6 @@ async function journalRecords(name: string) {
   }
 }
 
-/** The records of the Journal without the Editor Session base, which the open of an editor writes. */
-function withoutBase(records: Record<string, unknown[]>) {
-  return { ...records, metadata: records.metadata!.filter((record) =>
-    !String((record as { key: string }).key).startsWith("active_base:")) };
-}
-
 const SWITCH_STEPS = [READ_B, SWITCH];
 // The reopen reads the Chapter, the Project, the list, and the Editor Session at the same time. Then the panels of the
 // new editor part read with no order between them.
@@ -569,8 +549,8 @@ const UNSAVED_HEADING = "这段文字没有保存";
 const UNSAVED_SENTENCE = "切换章节时输入的文字没有保存到这一章。请复制这段文字，再粘贴到需要的位置。";
 
 it.each([
-  // The quiet step reads the outcome of the Author Edit that the network refused, and the test types while it waits.
-  { end: "the quiet step refuses", hold: "outcome", steps: ["outcome"], panels: [],
+  // The quiet step sends the Author Edit again that the network refused, and the test types while it waits.
+  { end: "the quiet step refuses", hold: AUTHOR_EDITS, steps: [AUTHOR_EDITS], panels: [],
     shown: { title: "Chapter A", body: "Base!", editable: true, alert: "无法切换章节：请先完成当前输入。" } },
   { end: "the switch is refused", effect: { kind: "refused", reason: "invalid_chapter_join" }, hold: READ_B,
     steps: SWITCH_STEPS, panels: [],
@@ -586,23 +566,21 @@ it.each([
     server.effect = effect;
   });
   await workspace.copy(CHAPTER_B);
-  if (hold === "outcome") await saveRefused(workspace);
+  if (hold === AUTHOR_EDITS) await saveRefused(workspace);
   if (refuse !== undefined) workspace.server.refuse.add(refuse);
-  const held = hold !== "outcome" ? hold
-    : outcomeRead(workspace.server);
-  workspace.server.hold(held);
+  workspace.server.hold(hold);
   const before = workspace.server.requests.length;
 
   workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(held)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(hold)).toBe(true);
   await workspace.typeAtEnd("?");
   const typed = { ...workspace.shown(), save: workspace.saveState() };
-  workspace.server.release(held);
+  workspace.server.release(hold);
 
   await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice() })).toEqual({ ...shown, notice: {
     role: "status", chapter: CHAPTER_B, heading: UNSAVED_HEADING, sentence: UNSAVED_SENTENCE, text: "Beta?",
     underTitle: true } });
-  await expectRequests(workspace.server, before, steps.map((step) => step !== "outcome" ? step : held), panels);
+  await expectRequests(workspace.server, before, steps, panels);
   expect(typed).toEqual({ title: "Chapter B", body: "Beta?", editable: true, alert: undefined, save: "saving" });
 });
 
@@ -875,7 +853,9 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), send: send(),
     reference: reference() })).toEqual({ ...READY, body: "Beta!", save: "saved", send: true, reference: "BUTTON" });
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    ...SAVE_B);
+    // The letter, the step that takes it back, and the next letter.
+    [AUTHOR_EDITS], { anyOrder: [...[1, 2, 3].flatMap(() => [openProposals(CHAPTER_B), ACTIVITY]), AUTHOR_EDITS, AUTHOR_EDITS,
+      `GET ${P}/manuscript/statistics`] });
   expect(waiting).toEqual({ ...READY, body: "Beta!", arriving: "true", send: false, reference: undefined });
   });
 
@@ -900,17 +880,14 @@ it("hands the Arrival Input over only after an IME composition in the editor of 
   await expect.poll(() => workspace.server.answered.slice(answered)).toEqual([openProposals(CHAPTER_B)]);
   // The list has no suggestion, and the hand-over waits for the end of the composition.
   const waiting = { ...workspace.ready(), save: workspace.saveState() };
-  // The end of a composition starts a new group, so the typed key and the composition are two Author Edits.
+  // The typed key and the composition go in one Author Edit.
   workspace.server.acceptEdits = true;
   await applyTrustedInput({ operation: "insert_text", text: "中" });
 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
     .toEqual({ ...READY, body: "Beta?中", save: "saved", notice: undefined });
-  // The reads after the first save come with no order to the second save. The state line changes to "saved" one time,
-  // so the statistics read one time.
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    [AUTHOR_EDITS], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, AUTHOR_EDITS,
-      openProposals(CHAPTER_B), ACTIVITY, `GET ${P}/manuscript/statistics`] });
+    ...SAVE_B);
   expect(waiting).toEqual({ ...READY, body: "Beta?zhong", arriving: "true", save: "saving" });
 });
 
@@ -962,15 +939,11 @@ it.each([
 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text }))
     .toEqual(end);
-  // The read of the Proposal fails, and the tests are not about it. The typed key and the composition are two Author
-  // Edits, and the reads after the first save come with no order to the second save. After the list of the report,
-  // the editor does not read a Proposal that only a locator names (#2105).
+  // The read of the Proposal fails, and the tests are not about it. After the list of the report, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
     { anyOrder: [openProposals(CHAPTER_B), proposal] },
-    ...(saved ? [[AUTHOR_EDITS], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY,
-      AUTHOR_EDITS, openProposals(CHAPTER_B), ACTIVITY,
-      `GET ${P}/manuscript/statistics`] }] : []));
+    ...(saved ? SAVE_B : []));
   // The report of a Proposal ends the fact "no open suggestion" of each copy.
   expect(waiting).toEqual({ ...READY, body: "Beta?中", arriving: "false", save: "saving", notice: undefined });
 });
@@ -1221,9 +1194,7 @@ it.each([
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
     .toEqual({ ...READY, body: "Beta?中", alert, save: "saved", notice: undefined });
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY, ...proposal], [AUTHOR_EDITS],
-    { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, AUTHOR_EDITS,
-      openProposals(CHAPTER_B), ACTIVITY, `GET ${P}/manuscript/statistics`] });
+    [...PANEL_READS, ACTIVITY, ...proposal], ...SAVE_B);
   expect(refused).toEqual({ ...READY, body: "Beta?zhong", arriving: "true", alert, save: "saving", notice: undefined });
 });
 
@@ -1243,15 +1214,12 @@ async function waitingHandOver(workspace: Workspace, during = () => {}) {
 }
 
 it.each([
-  { during: "the switch is in flight", switching: true, compose: false, key: "!", saves: SAVE_B },
-  { during: "the hand-over waits", switching: false, compose: false, key: "!", saves: SAVE_B },
-  // The key "中" ends the composition. The typed key and the composition are two Author Edits, and the reads after the
-  // first save come with no order to the second save.
-  { during: "an IME composition of the hand-over is open", switching: false, compose: true, key: "中", saves: [
-    [AUTHOR_EDITS], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, AUTHOR_EDITS,
-      openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] }] },
+  { during: "the switch is in flight", switching: true, compose: false, key: "!" },
+  { during: "the hand-over waits", switching: false, compose: false, key: "!" },
+  // The key "中" ends the composition.
+  { during: "an IME composition of the hand-over is open", switching: false, compose: true, key: "中" },
 ])("runs a selection of Chapter C after the hand-over ended when $during, so the Arrival Input is saved first",
-  async ({ switching, compose, key, saves }) => {
+  async ({ switching, compose, key }) => {
     const workspace = await openWorkspace();
     await workspace.copy(CHAPTER_B);
     await workspace.copy(CHAPTER_C);
@@ -1276,7 +1244,7 @@ it.each([
     await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
       .toEqual({ ...ARRIVING_C, arriving: undefined, save: "saved", notice: undefined });
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-      ...saves, [READ_C, SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
+      ...SAVE_B, [READ_C, SWITCH, ...reopenSteps(CHAPTER_C)], { anyOrder: panelReads(CHAPTER_C) });
     expect({ waiting, stored: [workspace.server.texts[CHAPTER_B]!.body, workspace.server.texts[CHAPTER_C]!.body],
       switches: workspace.server.switches }).toEqual({
       waiting: { ...READY, body: `Beta?${key}`, arriving: "true", save: "saving", notice: undefined },
@@ -1658,8 +1626,6 @@ for (const order of ["before", "after"] as const) {
     const workspace = await openWorkspace();
     await workspace.copy(CHAPTER_B);
     workspace.stopIdle();
-    // The open of an Editor Session records its name in the browser as its last step before the projection.
-    const recorded = vi.spyOn(Storage.prototype, "setItem");
     const answered = workspace.server.answered.length;
     workspace.button(CHAPTER_B).click();
     await expect.poll(workspace.ready).toEqual({ ...READY, arriving: "true" });
@@ -1667,9 +1633,7 @@ for (const order of ["before", "after"] as const) {
     focusManuscriptEnd(arriving, window);
     arriving.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
     // The reopen opened the Editor Session of Chapter B and read its Journal. The switch waits for the composition.
-    await expect.poll(() => workspace.server.answered.slice(answered).includes(SESSION_READ)
-      && recorded.mock.calls.some(([key]) => key === `active_session:${OWNER}:${PROJECT}`)).toBe(true);
-    recorded.mockRestore();
+    await expect.poll(() => workspace.server.answered.slice(answered).includes(SESSION_READ)).toBe(true);
     await journalTransactionsEnded(workspace.journal);
 
     arriving.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
@@ -1788,7 +1752,7 @@ it("accepts 240 operations of Arrival Input, refuses the next one, writes none t
     workspace.server.hold(READ_B);
     workspace.server.hold(openProposals(CHAPTER_B));
     workspace.server.acceptEdits = true;
-    const journal = withoutBase(await journalRecords(workspace.journal));
+    const journal = await journalRecords(workspace.journal);
     const before = workspace.server.requests.length;
 
     workspace.button(CHAPTER_B).click();
@@ -1800,11 +1764,9 @@ it("accepts 240 operations of Arrival Input, refuses the next one, writes none t
     // The editor of the Chapter is ready, and the hand-over waits for the read of its open suggestions.
     await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
     const waiting = { body: manuscriptBody(workspace.editor()),
-      journal: withoutBase(await journalRecords(workspace.journal)) };
+      journal: await journalRecords(workspace.journal) };
     workspace.server.release(openProposals(CHAPTER_B));
-    // The 240 operations fill the group, so the writing controller submits it with no idle timer. The 240 writes to
-    // the Local Edit Journal take some seconds.
-    await expect.poll(workspace.saveState, { timeout: 15_000 }).toBe("saved");
+    await expect.poll(() => { workspace.runIdle(); return workspace.saveState(); }, { timeout: 15_000 }).toBe("saved");
     await applyTrustedInput({ operation: "insert_text", text: "y" });
     await expect.poll(workspace.runIdle).toBe(true);
 
@@ -2070,24 +2032,21 @@ it("asks before the tab unloads while Arrival Input exists, and does not ask wit
     .toEqual({ opened: false, arriving: false, typed: true, handOver: true, saved: false });
 });
 
-// The hold of the `intents` store stops each Journal append before its end.
-it("asks before the tab unloads while the Journal append of a captured input did not end, and not after it", async () => {
+// The hold of the store stops the write of the text before its end.
+it("asks before the tab unloads while the write of a captured input did not end, and not after it", async () => {
   const workspace = await openWorkspace();
   workspace.stopIdle();
   const opened = leavePrompt();
-  const hold = await holdJournalStore(workspace.journal, "intents");
+  const hold = await holdJournalStore(workspace.journal, "metadata");
   let appending: boolean;
-  let heldRecords: number | undefined;
   try {
     await workspace.typeAtEnd("?");
     appending = leavePrompt();
-    heldRecords = hold.count();
   } finally {
     await hold.release();
   }
-  await expect.poll(async () => (await journalRecords(workspace.journal)).intents?.length).toBe(1);
   await expect.poll(leavePrompt).toBe(false);
-  expect({ opened, appending, heldRecords }).toEqual({ opened: false, appending: true, heldRecords: 0 });
+  expect({ opened, appending }).toEqual({ opened: false, appending: true });
 });
 
 it.each([
@@ -2957,25 +2916,21 @@ it.each([
   });
 
 it("ends the wait of a send whose save ends in a problem, and sends only a new send after the recovery", async () => {
-  const { workspace, message, send } = await sendDuringSave((server) => { server.reconfirmEdits = true; });
+  const { workspace, message, send } = await sendDuringSave((server) => { server.saveAnswer = refusedSave; });
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(workspace.saveState).toBe("needs_attention");
   await expect.poll(() => ({ message: message.value, send: send(), footer: workspace.footer() }))
     .toEqual({ message: "Help.", send: false, footer: "需要处理" });
-  // The author keeps the recovery content and goes on with the current text. The editor opens again, and the assistant
-  // stays, so a wait that the problem did not end would send now.
-  workspace.server.reconfirmEdits = false;
-  await expect.poll(() => workspace.root.querySelector("[data-local-recovery-continue]")).not.toBeNull();
-  workspace.root.querySelector<HTMLButtonElement>("[data-local-recovery-continue]")!.click();
-  await expect.poll(() => ({ save: workspace.saveState(), send: send() }))
-    .toEqual({ save: "saved", send: true });
-  const recovered = { runs: runStarts(workspace.server).length, message: message.value };
-  message.focus();
+  // At a load the save goes again. The message did not go, and a new send goes.
+  Object.assign(workspace.server, { saveAnswer: undefined, acceptEdits: true });
+  await workspace.reload();
+  await expect.poll(workspace.saveState).toBe("saved");
+  expect(runStarts(workspace.server)).toEqual([]);
+  typeMessage(workspace.page(), "Help.");
+  await expect.poll(() => authorCanSend(workspace.page())).toBe(true);
+  workspace.page().querySelector<HTMLElement>('textarea[name="assistant-message"]')!.focus();
   await userEvent.keyboard("{Enter}");
-  await expect.poll(() => runStarts(workspace.server).length).toBe(1);
-  expect({ recovered, message: runStarts(workspace.server)[0]!.message }).toEqual({
-    recovered: { runs: 0, message: "Help." },
-    message: "Help." });
+  await expect.poll(() => runStarts(workspace.server).map((run) => run.message)).toEqual(["Help."]);
 });
 
 it("hides the send button during the automatic save while an arrival also blocks a send", async () => {

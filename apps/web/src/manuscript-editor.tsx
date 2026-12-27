@@ -223,7 +223,7 @@ export function ManuscriptEditor({
         manuscript_block_id: proposal.blockId },
       expectedProposalHeads: proposal.expectedHeads,
       priorText, from, to, text, resultingBody,
-    }, origin, undefined, mark);
+    }, origin, mark);
   };
   const composingRef = useRef(false);
   const [cardShown, setCardShown] = useState(false);
@@ -467,7 +467,7 @@ export function ManuscriptEditor({
       const given: unknown = transaction.getMeta("storyos.origin");
       record({ candidate: false, before, after: nextBlocks }, origin !== "split_block"
         && (given === undefined || given === "composition_confirmation"));
-      inputRef.current?.capture(edit, origin, nextBlocks, mark);
+      inputRef.current?.capture(edit, origin, mark);
     },
   }, []);
 
@@ -923,7 +923,7 @@ export function ManuscriptEditor({
     // Author input after this render is newer than these blocks. The render for that input does this check again.
     if (capturedInputRef.current === inputAtRender && (renderedKey !== identityKey || (rendered !== undefined
       && !paragraphsEqual(rendered, blocks) && (readOnlyTab || textTakenRef.current !== textGiven
-        || written?.projection.save_state === "saved" && written.projection.unsettled_intent_count === 0)))) {
+        || written?.chapterSaved === true && written.projection.unsettled_intent_count === 0)))) {
       hydrateManuscriptBlocks(editor, blocks, rendered === undefined ? undefined : changedEnd(rendered, blocks),
         written?.undoing === true || written?.undone !== undefined);
       showCards();
@@ -1060,7 +1060,7 @@ export function ManuscriptEditor({
         return;
       }
       const mark = recordComposed({ candidate: false, before, after: nextBlocks });
-      sink.capture(edit, "composition_confirmation", nextBlocks, mark);
+      sink.capture(edit, "composition_confirmation", mark);
     };
     // The editor takes the selection of the page after the first letter in it (#2019).
     const onBeforeInput = (): void => {

@@ -111,8 +111,8 @@ it.each([[400, "invalid_request"], [404, "resource_unavailable"], [422, "invalid
     await savesOnce(workspace, 2);
   });
 
-// ADR 0163: this refusal keeps no row of the key, so the outcome stays 404. The close ends the save.
-it.each(["first", "later"])("closes the key after HTTP 409 idempotency_binding_conflict for the %s send, and the editor stops", async (send) => {
+// ADR 0163: this refusal keeps no row of the key. The first send changed nothing. After a later one the close ends the key.
+it.each(["first", "later"])("stops the editor after HTTP 409 idempotency_binding_conflict for the %s send, and closes the key of a later one", async (send) => {
   const workspace = await open();
   const { server } = workspace;
   if (send === "later") await losesFirst(workspace);
@@ -120,19 +120,20 @@ it.each(["first", "later"])("closes the key after HTTP 409 idempotency_binding_c
   server.refuse.delete(AUTHOR_EDITS);
   if (send === "first") await type(workspace, "a");
   await expect.poll(() => page(workspace), { timeout: 5_000 }).toEqual(["Basea", false, "needs_attention"]);
-  expect([server.closes.map(({ key }) => key), new Set(server.saveKeys).size]).toEqual([server.saveKeys.slice(0, 1), 1]);
+  const closed = send === "first" ? [] : server.saveKeys.slice(0, 1);
+  expect([server.closes.map(({ key }) => key), new Set(server.saveKeys).size]).toEqual([closed, closed.length + 1]);
   server.saveAnswer = undefined;
   await workspace.reload(true);
-  await savesOnce(workspace, 2);
+  await savesOnce(workspace, closed.length + 1);
 });
 
 // The Server gives this answer for a closed key.
 it("puts the text in a new save after HTTP 422 challenge_invalid", async () => {
   const workspace = await open();
   const { server } = workspace;
-  server.outcomes = "rejected";
+  await losesFirst(workspace);
   server.saveAnswer = () => { server.saveAnswer = undefined; return problem(422, "challenge_invalid")(); };
-  await type(workspace, "a");
+  server.refuse.delete(AUTHOR_EDITS);
   await savesOnce(workspace, 2);
 });
 // The page trusts only an answer for this save. The Server did it, so the next load finds it.

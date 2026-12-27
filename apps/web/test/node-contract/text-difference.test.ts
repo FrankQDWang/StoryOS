@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { authorEditUnitOf } from "../../src/author-edit-limit.ts";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
-import { namedBlockIds } from "../../src/earlier-base-catch-up.ts";
+import { primitiveBlocks } from "../../src/earlier-base-catch-up.ts";
 import { captureManuscriptChange, paragraphsEqual, type CapturedManuscriptEdit, type ManuscriptParagraph }
   from "../../src/manuscript-doc.ts";
 import { unitsBetween } from "../../src/text-difference.ts";
@@ -59,7 +59,7 @@ function input(blocks: readonly ManuscriptParagraph[], next: (below: number) => 
 
 const requestUnits = (edits: readonly CapturedManuscriptEdit[]) => edits.map(authorEditUnitOf);
 const blocksNamed = (edits: readonly CapturedManuscriptEdit[]) =>
-  namedBlockIds([{ frozen_request_body: { author_edit_units: requestUnits(edits) } } as never])!;
+  new Set(requestUnits(edits).flatMap((unit) => unit.normalized_primitives.flatMap(primitiveBlocks)));
 /** The text that the request of `edits` gives on `before`. */
 function resultOf(before: readonly ManuscriptParagraph[], edits: readonly CapturedManuscriptEdit[] | undefined): ManuscriptParagraph[] {
   const blocks = before.map((block) => ({ ...block, block_kind: kindOf(block) }));

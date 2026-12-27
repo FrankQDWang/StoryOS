@@ -20,7 +20,7 @@ import { openControlledProject, reopenControlledProject } from "../../src/boot.t
 import { acceptedProjectState } from "../../src/editor-session.ts";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
-import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
+import type { PageTimers } from "../../src/page-timers.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/author-edit-limit.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -581,9 +581,6 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
 }
 
 const openDatabases = new Set<IDBDatabase>();
-// The end of each transaction that the page started on the Journal, in order.
-const journalTransactions: Promise<void>[] = [];
-let journalTransactionStarted = () => {};
 // A test can end while its page still opens the Project. That page then gets no answer and keeps no connection, because
 // a connection stops the delete of the Journal in each later test.
 let runningTest: object | undefined;
@@ -601,15 +598,6 @@ beforeEach(() => {
       const database = request.result;
       if (own !== runningTest) { database.close(); return; }
       trackDatabase(database, openDatabases);
-      const transaction = database.transaction.bind(database);
-      database.transaction = (...args: Parameters<IDBDatabase["transaction"]>) => {
-        const started = transaction(...args);
-        journalTransactions.push(new Promise((resolve) => {
-          for (const end of ["complete", "abort"]) started.addEventListener(end, () => { resolve(); });
-        }));
-        journalTransactionStarted();
-        return started;
-      };
       const close = database.close.bind(database);
       database.close = () => { closedDatabases.add(database); close(); };
     });
@@ -623,23 +611,14 @@ afterEach(async () => {
   history.replaceState(null, "", location.pathname);
   closeTrackedDatabases(openDatabases);
   closedDatabases.clear();
-  journalTransactions.length = 0;
   document.body.replaceChildren();
   sessionStorage.clear();
   await deleteJournal(createBrowserScenario().journalName);
 });
 
-/** Resolves when the page started `count` Journal transactions from the transaction `from`, and each of them ended. */
-async function journalTransactionsEnded(from: number, count: number) {
-  while (journalTransactions.length < from + count) {
-    await new Promise<void>((resolve) => { journalTransactionStarted = resolve; });
-  }
-  await Promise.all(journalTransactions.slice(from, from + count));
-}
-
 /** Opens the workspace at the address with the query `search`, for example the Conversation of the address. */
 async function openWorkspace(server: ReturnType<typeof fakeServer>, search = "",
-  writingTimers?: ChallengeAdmissionTimers) {
+  writingTimers?: PageTimers) {
   await deleteJournal(server.scenario.journalName);
   history.replaceState(null, "", `${location.pathname}${search}`);
   document.body.innerHTML = '<main id="app"></main>';
@@ -728,9 +707,8 @@ it("creates no Editor Session when the Chapter read of a new tab fails, and the 
   const open = () => openControlledProject({ baseUrl: location.origin, projectId: PROJECT,
     fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
   const failed = await open();
-  // The failed open closes its Journal as its last step, so no work of it is left after that.
-  await expect.poll(() => openDatabases.size === 1 && [...openDatabases].every((database) =>
-    closedDatabases.has(database))).toBe(true);
+  // The failed open closes its Journal as its last step, so no work of it is left after that. The page keeps one for its text.
+  await expect.poll(() => [...openDatabases].filter((database) => !closedDatabases.has(database)).length).toBe(1);
   const created = server.count(SESSION_CREATE);
   const retry = server.log.started.length;
   unavailable.length = 0;
@@ -1923,14 +1901,6 @@ it("shows an applied acceptance whose response has the Editor Session state with
   expect({ steps: requests.slice(0, 1), view: requests.slice(1).sort(), unexpected: server.log.unexpected,
     shown: shown() }).toEqual({ steps: [ACCEPTANCE], view: [...VIEW_READS].sort(), unexpected: [],
     shown: { revision: ACCEPTED_REVISION, editable: "true" } });
-  // With the earlier base back in the Journal, the response again gives a state that keeps the listed Chapters.
-  const metadata = opened.editor.database.transaction("metadata", "readwrite");
-  metadata.objectStore("metadata").put({ key: `active_base:${opened.editor.partition.journal_partition_id}`, value: opened.editor.session.base_snapshot });
-  await new Promise((resolve) => { metadata.oncomplete = resolve; });
-  const listed = new Set([CHAPTER, CHAPTER_B]);
-  const installed = await acceptedProjectState({ ...opened, editor: { ...opened.editor, listedChapters: listed } },
-    response!);
-  expect(installed?.editor.kind === "editor-ready" && installed.editor.listedChapters).toBe(listed);
 });
 
 // #1958 step 1: each request from the click on Accept to the first accepted key, for an Acceptance that the response
@@ -1943,7 +1913,7 @@ it.each([["no other open Proposal", false], ["two other open Proposals of the Ch
       commands: [SESSION_CREATE, ACCEPTANCE], proposals: true, acceptance: "applied", responseState: true,
       other: others, another: others, ownParagraphs: others });
     // The idle timer of the Author Edit waits, so the typed key stays in the Journal.
-    const timers: ChallengeAdmissionTimers = {
+    const timers: PageTimers = {
       setTimeoutImpl: (callback, timeout) => timeout === AUTHOR_EDIT_BATCH_IDLE_MS ? -1
         : globalThis.setTimeout(callback, timeout),
       clearTimeoutImpl: (timer) => { if (timer !== -1) globalThis.clearTimeout(timer); },
@@ -1974,12 +1944,12 @@ it.each([["no other open Proposal", false], ["two other open Proposals of the Ch
     // The last paragraph has no Proposal. The cards of the other Proposals stay after their own paragraphs (#2604).
     const last = () => [...editor()?.querySelectorAll(":scope > p") ?? []].at(-1)?.textContent;
     await expect.poll(() => last()?.endsWith("雨")).toBe(true);
-    // The key is accepted when the Journal has its record.
+    // The key is accepted when the store has its text.
     const typed = async () => {
       const journal = await requestResult(indexedDB.open(server.scenario.journalName)) as IDBDatabase;
       try {
-        const rows = await requestResult(journal.transaction("intents").objectStore("intents").getAll());
-        return (rows as { input_origin?: string }[]).filter((row) => row.input_origin === "typing").length;
+        return await requestResult(journal.transaction("metadata").objectStore("metadata")
+          .count(IDBKeyRange.bound("unsaved_text:", "unsaved_text:\uffff")));
       } finally { journal.close(); }
     };
     await expect.poll(typed).toBe(1);
@@ -2096,33 +2066,6 @@ it.each([["another Editor Session", "other_session"], ["the earlier base of the 
       .toEqual({ open: [LIST, PROJECT_READ].sort(), unexpected: [] });
   });
 
-it("opens the Project again after an applied acceptance whose response has the state, when the Journal has another "
-  + "base", async () => {
-  const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ],
-    commands: [SESSION_CREATE, ACCEPTANCE], proposals: true, acceptance: "applied", responseState: true });
-  const workspace = await openWorkspace(server);
-  const accept = () => workspace.root.querySelector<HTMLButtonElement>(
-    `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
-  await expect.poll(() => accept()?.disabled).toBe(false);
-  const before = server.log.started.length;
-  server.hold([ACCEPTANCE]);
-
-  accept()!.click();
-  await expect.poll(() => server.held()).toBe(1);
-  // While the Acceptance runs, the active base of the Journal changes to a base that the editor did not check.
-  const database = await requestResult(indexedDB.open(server.scenario.journalName));
-  const metadata = database.transaction("metadata", "readwrite").objectStore("metadata");
-  const [stored] = (await requestResult(metadata.getAll()) as { key: string; value: { snapshot_id: string } }[])
-    .filter(({ key }) => key.startsWith("active_base:"));
-  await requestResult(metadata.put({ ...stored!, value: { ...stored!.value, snapshot_id: LATER_SESSION } }));
-  database.close();
-  server.release();
-
-  await expect.poll(server.inFlight).toEqual([]);
-  await expect.poll(() => openReads(server.log.started.slice(before)).sort()).toEqual([LIST, PROJECT_READ].sort());
-  expect(server.log.unexpected).toEqual([]);
-});
-
 it("opens the Project one time after an applied acceptance whose response was lost", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ], commands: [SESSION_CREATE, ACCEPTANCE],
     proposals: true, acceptance: "applied", lost: [ACCEPTANCE] });
@@ -2190,7 +2133,7 @@ it.each([
   assistant: "available", proposalResult: event === "a new Proposal of a Run" });
   // The stay timer of the pointer waits until the test runs it. Each other timer is a real timer.
   const stays: { callback: () => void; cleared: boolean; fired?: boolean }[] = [];
-  const timers: ChallengeAdmissionTimers = {
+  const timers: PageTimers = {
     setTimeoutImpl: (callback, timeout) => timeout === POINTER_STAY_MS
       ? -stays.push({ callback, cleared: false }) : globalThis.setTimeout(callback, timeout),
     clearTimeoutImpl: (timer) => {
@@ -2419,40 +2362,33 @@ const canonicalCards = (root: HTMLElement) => screenState(root).cards.map((card)
 it.each([
   // After the Acceptance, the other Proposal of the same block has a changed base.
   { decision: "acceptance", command: ACCEPTANCE, button: "accept", revision: ACCEPTED_REVISION,
-    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 10, transactions: 27,
+    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 10,
     card: `${OTHER.proposal_id}:${OTHER.candidate_text}${CHANGED_BASE}接受拒绝` },
   { decision: "rejection", command: REJECTION, button: "reject", revision: REVISION,
-    // The Journal check of a rejection has 16 or 24 transactions, by the order of the list read and the Proposal reads,
-    // so the row has no count and polls the screen (#2139).
-    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], requests: 4, transactions: undefined,
+    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], requests: 4,
     card: `${OTHER.proposal_id}:${OTHER.candidate_text}接受拒绝` },
 ])("shows the same screen after the $decision with no read that repeats a read of the action", async ({ command,
-  button, revision, reads, requests, transactions, card }) => {
+  button, revision, reads, requests, card }) => {
   const server = fakeServer({ reads, commands: [SESSION_CREATE, command], proposals: true, acceptance: "applied",
     other: true, statistics: true });
   const workspace = await openWorkspace(server);
-  // The open has 13 requests and 23 Journal transactions, with the read of the partitions of closed tabs (#2261). A
-  // transaction of the open after the mark `from` would come into the count of the action (#2139).
   await server.requestsEnded(13);
-  await journalTransactionsEnded(0, 23);
   const control = () => workspace.root.querySelector<HTMLButtonElement>(
     `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-${button}]`);
   await expect.poll(() => control()?.disabled).toBe(false);
   await expect.poll(() => screenState(workspace.root).statistics).toBe("ready");
-  const from = { requests: server.log.started.length, transactions: journalTransactions.length };
+  const from = server.log.started.length;
 
   control()!.click();
 
   // The card of the other Proposal shows its status and its buttons only after its read and the Journal check that
   // follows it. Under load, each of the two can come later than a poll (#2139).
-  await server.requestsEnded(from.requests + requests);
-  if (transactions !== undefined) await journalTransactionsEnded(from.transactions, transactions);
+  await server.requestsEnded(from + requests);
   const expected = { title: "Chapter A", save: "saved", revision, cards: [card], chapters: ["Chapter A", "Chapter B"],
     statistics: "ready", count: CHAPTER_COUNTS[CHAPTER] };
   await expect.poll(() => screenState(workspace.root)).toEqual(expected);
-  expect({ open: from, screen: screenState(workspace.root), requests: server.log.started.length - from.requests,
-    transactions: transactions && journalTransactions.length - from.transactions, unexpected: server.log.unexpected })
-    .toEqual({ open: { requests: 13, transactions: 23 }, screen: expected, requests, transactions, unexpected: [] });
+  expect({ open: from, screen: screenState(workspace.root), requests: server.log.started.length - from,
+    unexpected: server.log.unexpected }).toEqual({ open: 13, screen: expected, requests, unexpected: [] });
 });
 
 /** The number of tree reads and statistics reads from the request `from`. */
@@ -2579,7 +2515,7 @@ it("navigates at a second location click after the first navigation switched the
     proposalResult: true, locationB: true });
     // The idle timer of the Author Edit waits, so typed input stays in the Journal until a flush. Each other timer is a
     // real timer.
-    const timers: ChallengeAdmissionTimers = {
+    const timers: PageTimers = {
       setTimeoutImpl: (callback, timeout) => timeout === AUTHOR_EDIT_BATCH_IDLE_MS ? -1
         : globalThis.setTimeout(callback, timeout),
       clearTimeoutImpl: (timer) => { if (timer !== -1) globalThis.clearTimeout(timer); },
@@ -2640,59 +2576,6 @@ it("navigates at a second location click after the first navigation switched the
     await expect.poll(() => ({ alert: alert(), switches: server.count(SWITCH), authorEdits: server.count(AUTHOR_EDITS),
       inFlight: server.inFlight() })).toEqual({ alert: "请先完成当前输入。", switches: 5, authorEdits: 1, inFlight: [] });
     expect(server.log.unexpected).toEqual([]);
-  });
-
-// #2190: a click whose flush does not save the typed text shows `请先保存候选文字。` on the status line of the Proposal
-// (block-proposal-display.tsx:792-796, :1034-1038). The display then opens the Project again (the Project read and the list
-// read, and the protocol read) with the same editor, and the sentence stays.
-it.each([
-  { decision: "Accept", button: "button[data-proposal-accept]" },
-  { decision: "Reject", button: "button[data-proposal-reject]" },
-])("$decision: a click whose Author Edit gets a 503 shows the sentence of the unsaved text, also after the reopen",
-  async ({ button }) => {
-    const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ],
-      commands: [SESSION_CREATE, AUTHOR_EDITS], unavailable: [AUTHOR_EDITS], proposals: true });
-    // The idle timer of the Author Edit waits, so typed input stays in the Journal until the flush of the click.
-    const timers: ChallengeAdmissionTimers = {
-      setTimeoutImpl: (callback, timeout) => timeout === AUTHOR_EDIT_BATCH_IDLE_MS ? -1
-        : globalThis.setTimeout(callback, timeout),
-      clearTimeoutImpl: (timer) => { if (timer !== -1) globalThis.clearTimeout(timer); },
-    };
-    const workspace = await openWorkspace(server, "", timers);
-    const control = () => workspace.root.querySelector<HTMLButtonElement>(
-      `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] ${button}`);
-    const status = () => workspace.root.querySelector(`[data-proposal-decision="${PROPOSAL.proposal_id}"]`)
-      ?.textContent ?? null;
-    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]");
-    await expect.poll(() => control()?.disabled).toBe(false);
-    await expect.poll(server.inFlight).toEqual([]);
-    const before = editor();
-    focusManuscriptEnd(before!, window);
-    await applyTrustedInput({ operation: "insert_text", text: "x" });
-    await applyTrustedInput({ operation: "backspace" });
-    const from = server.log.started.length;
-    // The fake holds the reads of the open, so the status line before the open shows.
-    server.holdAfter(AUTHOR_EDITS, [PROTOCOL, PROJECT_READ, LIST]);
-
-    await userEvent.click(control()!);
-    await expect.poll(server.inFlight).toEqual([LIST, PROJECT_READ, PROTOCOL].sort());
-    // The sentence shows a render after the flush, and the reads of the open can start before it (issue 2313).
-    let during: string | null;
-    try {
-      await expect.poll(status).toBe("请先保存候选文字。");
-      during = status();
-    } finally {
-      server.release();
-    }
-    // The requests from the click to the end of the open: the Author Edit and its outcome read, the open, and the reads
-    // of the editor part. No decision command goes out.
-    const requests = () => server.log.started.slice(from)
-      .map((name) => name.startsWith(authorEditOutcomeRead("")) ? authorEditOutcomeRead("key") : name).sort();
-    await settledRequests(server, requests, [AUTHOR_EDITS, authorEditOutcomeRead("key"), PROTOCOL, PROJECT_READ, LIST,
-      openProposalsRead(CHAPTER), PROPOSAL_READ, TREE, STATISTICS, chapterRead(CHAPTER), SESSION_READ,
-      openProposalsRead(CHAPTER), ACTIVITY_READ].sort());
-    expect({ during, after: status(), sameEditor: editor() === before, unexpected: server.log.unexpected })
-      .toEqual({ during: "请先保存候选文字。", after: "请先保存候选文字。", sameEditor: true, unexpected: [] });
   });
 
 // #2296: an applied Acceptance shows the accepted text at the click and keeps it until the install of the new state

@@ -6,10 +6,9 @@ import {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import { isNoAnswer } from "./no-answer.ts";
-import { nothingApplied, commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
+import { nothingApplied, refusedByStoryOS } from "./refused-command.ts";
 import type { RetryPauses } from "./retry-pauses.ts";
 import type {
-  EditorBaseSnapshot,
   GetEditorSessionResponse,
   UndoLatestAuthorActionRequest,
   UndoLatestAuthorActionResponse,
@@ -26,29 +25,6 @@ const positiveU64 = (value: unknown): value is string =>
 /** The Undo changed nothing at the Server. With `earlierBase`, the base of the page can be an earlier one. */
 export type UndoUnchanged = { unchanged: true; earlierBase: boolean };
 const UNCHANGED: UndoUnchanged = { unchanged: true, earlierBase: false };
-
-export async function installAuthoritativeBaseSnapshot(
-  workspace: EditorWorkspace,
-  base: EditorBaseSnapshot,
-): Promise<void> {
-  const partitionId = workspace.partition.journal_partition_id;
-  const transaction = workspace.database.transaction(["metadata"], "readwrite", {
-    durability: "strict",
-  });
-  transaction.objectStore("metadata").put({
-    key: `active_base:${partitionId}`,
-    value: base,
-  });
-  await new Promise<void>((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(
-      transaction.error ?? new Error("IndexedDB transaction aborted"),
-    );
-    transaction.onerror = () => reject(
-      transaction.error ?? new Error("IndexedDB transaction failed"),
-    );
-  });
-}
 
 /**
  * True when the Undo of a command of the tree leaves the Current Chapter of the Project another one than `chapterId`, or
@@ -75,8 +51,9 @@ export function laterChapter(session: GetEditorSessionResponse): string | undefi
 
 export interface AuthorUndo {
   workspace: EditorReadyState;
-  /** The projection that the editor shows when the Undo starts. */
-  projection: PendingEditProjection;
+  /** The Editor Session and the save state that the editor shows when the Undo starts. */
+  session: GetEditorSessionResponse;
+  saveState: PendingEditProjection["save_state"];
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -85,8 +62,6 @@ export interface AuthorUndo {
   /** True after the close of the editor part. An Undo with no result then ends. */
   isGone?: () => boolean;
   pauses: RetryPauses;
-  /** The Server refused the only request of the Undo with a rate limit, so the Undo waits and is not sent now. */
-  onRateLimit?: () => void;
   /** The only Author Undo Frontier that this Undo can take back. */
   after?: string | null | undefined;
   /** The Author Undo Frontier that the read gave, also when input abandoned the Undo. */
@@ -95,6 +70,8 @@ export interface AuthorUndo {
   keeps?: (frontier: string) => boolean;
   /** The command of the Undo goes out now. */
   onSend?: () => void;
+  /** Gets each read of the Editor Session: the one before the command, and the one `after` an effect in the Chapter. */
+  onSession: (session: GetEditorSessionResponse, end?: "after") => void;
   /** The Server answered the Undo. The read of the Editor Session after the answer did not start. */
   onAnswer?: (answer: UndoLatestAuthorActionResponse) => void;
 }
@@ -102,9 +79,9 @@ export interface AuthorUndo {
 export async function undoOwnedLatestAuthorAction(options: AuthorUndo):
   Promise<UndoLatestAuthorActionResponse | UndoUnchanged | undefined> {
   // An editor that needs attention keeps its state.
-  if (options.projection.save_state === "needs_attention") return undefined;
-  if (options.projection.save_state !== "saved") return UNCHANGED;
-  const base = options.workspace.session.base_snapshot;
+  if (options.saveState === "needs_attention") return undefined;
+  if (options.saveState !== "saved") return UNCHANGED;
+  const base = options.session.base_snapshot;
   const canonical = await getEditorSession({
     baseUrl: options.baseUrl,
     projectId: options.workspace.partition.project_scope.project_id,
@@ -127,8 +104,7 @@ export async function undoOwnedLatestAuthorAction(options: AuthorUndo):
     return { unchanged: true, earlierBase: true };
   }
   if (!options.isCurrent()) throw new Error("Undo view changed");
-  // The base of the Local Edit Journal stays, because each append compares the two.
-  options.workspace.session = { ...canonical, base_snapshot: base };
+  options.onSession(canonical);
   const frontier = canonical.author_undo_frontier_sequence;
   const expectedHead = canonical.base_snapshot.authoritative_head_revision_id;
   if (!positiveU64(frontier) || options.keeps?.(frontier) === true) return undefined;
@@ -167,9 +143,7 @@ async function refreshSessionAfterCompensation(options: AuthorUndo): Promise<voi
     }
     if (!options.isCurrent()) throw new Error("Undo view changed");
   }
-  await installAuthoritativeBaseSnapshot(options.workspace, canonical.base_snapshot);
-  if (!options.isCurrent()) throw new Error("Undo view changed");
-  options.workspace.session = canonical;
+  options.onSession(canonical, "after");
 }
 
 /** An earlier request of the Undo is lost, and the Server refuses each later one, so no answer tells what the Undo did. */
@@ -197,19 +171,11 @@ async function sendUndo(options: AuthorUndo, frontier: string, expectedHead: str
     } catch (error) {
       if (historicalAcknowledgementUnavailable(error) || nothingApplied(error)
         || !(error instanceof StoryOSProtocolError) && !isNoAnswer(error)) throw error;
-      if (!refusedByStoryOS(error)) {
-        lost = true;
-        await options.pauses.wait();
-        continue;
-      }
-      if (commandRefusalCode(error) !== "challenge_rate_limited") {
+      if (refusedByStoryOS(error)) {
         throw lost ? new UnknownUndoError("The result of the Author Undo is not known", { cause: error }) : error;
       }
-      if (!lost) {
-        if (!options.isCurrent()) throw error;
-        options.onRateLimit?.();
-      }
-      await options.pauses.wait((error as StoryOSProtocolError).retryAfterSeconds ?? 1);
+      lost = true;
+      await options.pauses.wait();
     }
   }
 }

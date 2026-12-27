@@ -1,10 +1,8 @@
 /** The editor of the wait tests: a fake Server that can hold a request, and give a save no answer. */
 import type { GetEditorSessionResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
-import { openEditorWorkspace } from "../../src/editor-session.ts";
-import type { ReplaceSelectionEdit } from "../../src/editor-types.ts";
+import { openPageWorkspace, pageWriting } from "./page-writing.ts";
 import type { CandidateSelectionEdit } from "../../src/editor-types.ts";
-import { FIRST_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
+import { changedBlock } from "./local-edit-journal-append-fixture.ts";
 import {
   BLOCK,
   OWNER,
@@ -25,7 +23,6 @@ import {
 } from "./scenario.ts";
 
 export const ACTIVE_SESSION_KEY = `active_session:${OWNER}:${PROJECT}`;
-export const T0 = Date.parse(FIRST_APPEND_EDIT.createdAt!);
 
 type Timer = { callback: () => void; timeout: number; cleared: boolean };
 
@@ -40,9 +37,7 @@ export function candidateTyped(priorText: string, text: string): CandidateSelect
   priorText, from: priorText.length, to: priorText.length, text, resultingBody: `${priorText}${text}` };
 }
 
-export function typed(body: string, text: string): ReplaceSelectionEdit {
-  return { from: body.length, to: body.length, text, resultingBody: `${body}${text}`, inputOrigin: "typing" };
-}
+export const typed = (body: string, text: string) => changedBlock(body, `${body}${text}`);
 
 async function sha256Hex(body: string) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)));
@@ -54,9 +49,6 @@ async function sha256Hex(body: string) {
  * A candidate Author Edit gives a new Proposal Revision and keeps the head.
  */
 export async function openWaitEditor(options: {
-  times: number[];
-  /** The time of each input, in place of `times`. */
-  now?: () => number;
   /** While it gives true, no save reaches the Server. */
   noAnswer?: () => boolean;
   authorEditGate?: Promise<void>;
@@ -139,7 +131,7 @@ export async function openWaitEditor(options: {
   const openDatabases = new Set<IDBDatabase>();
   await deleteJournal(scenario.journalName);
   const open = async () => {
-    const workspace = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+    const workspace = await openPageWorkspace({ baseUrl: location.origin, project: scenario.project,
       chapter: scenario.chapter, profile: scenario.profile, fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
     requireEditorReady(workspace);
     trackDatabase(workspace.database, openDatabases);
@@ -148,10 +140,8 @@ export async function openWaitEditor(options: {
   const workspace = await open();
   const timers: Timer[] = [];
   const failures: unknown[] = [];
-  const times = [...options.times];
-  const controller = (target: typeof workspace) => createEditorSessionWritingController({ workspace: target,
+  const controller = (target: typeof workspace) => pageWriting({ workspace: target,
     baseUrl: location.origin, fetchImpl, onFailure: (error) => { failures.push(error); },
-    now: options.now ?? (() => times.length > 1 ? times.shift()! : times[0]!),
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; } });
   const writing = controller(workspace);
