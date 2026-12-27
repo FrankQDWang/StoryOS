@@ -48,21 +48,17 @@ impl ProjectCommand for SetCurrentChapterInput {
     type Applied = String;
     type Plan = ();
     type Settlement = SetCurrentChapterSettlement;
-    type Reads = ();
+    /// Whether the Chapter is live, its head, and whether the expected Revision is one of it.
+    type Reads = tokio_postgres::Row;
+    const IN_ONE_GROUP: bool = true;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
-    async fn classify(
+    async fn read(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        project: &LockedProject,
-        (): (),
-    ) -> Result<Classification<Self>, ProjectCommandError> {
+    ) -> Result<tokio_postgres::Row, ProjectCommandError> {
         let scope = &envelope.project_scope;
-        let row = client
+        client
             .query_one(
                 "SELECT chapter.manuscript_object_id IS NOT NULL,
                         head.current_revision_id::text,
@@ -95,7 +91,16 @@ impl ProjectCommand for SetCurrentChapterInput {
                 ],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(unavailable)
+    }
+
+    async fn classify(
+        &self,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
+        project: &LockedProject,
+        row: tokio_postgres::Row,
+    ) -> Result<Classification<Self>, ProjectCommandError> {
         let chapter_join = if row.get::<_, bool>(/*idx*/ 0) {
             ChapterJoin::ExactScope
         } else {

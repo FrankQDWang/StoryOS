@@ -11,53 +11,14 @@ use storyos_core::CaptureOutcome;
 use crate::agent_run_work::complete_unavailable;
 use crate::memory_work_schedule::CONVERSATION_CAPTURE;
 
-/// How a Run of the author ended.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum AuthorRunEnd {
-    Completed,
-    /// Failed, refused, or cancelled.
-    NotCompleted,
-}
-
-/// Sets the due time of the row of the Conversation of the Run of the author `run_id` that ended
-/// with `end`, to the end of the quiet time after now (`conversation_capture_due`). A completed
-/// Run writes the row. A Run that did not complete writes only a row with an empty due time that
-/// `may_become_due` permits: a claim while the Run worked emptied it (`author_run_unsettled`),
-/// and the unread Runs before it need a capture. A background Run has no Conversation, so it
-/// writes no row.
+/// Sets the due time of the row of the Conversation of the completed Run of the author `run_id` to
+/// the end of the quiet time after now (`conversation_capture_due`). A background Run has no
+/// Conversation, so it writes no row.
 pub(crate) async fn mark_conversation_due(
     client: &Client,
     scope: &ProjectScope,
     run_id: &str,
-    end: AuthorRunEnd,
 ) -> Result<(), tokio_postgres::Error> {
-    let keys: [&(dyn tokio_postgres::types::ToSql + Sync); 4] = [
-        &scope.owner_user_id.as_ref(),
-        &scope.project_id.as_ref(),
-        &run_id,
-        &CONVERSATION_CAPTURE,
-    ];
-    if end == AuthorRunEnd::NotCompleted {
-        let empty = client
-            .query_opt(
-                "SELECT run.conversation_id::text
-                   FROM storyos.agent_runs AS run
-                   JOIN storyos.memory_work_schedules AS work
-                     ON (work.owner_user_id, work.project_id, work.work_kind, work.source_id) =
-                        (run.owner_user_id, run.project_id, $4, run.conversation_id)
-                  WHERE (run.owner_user_id, run.project_id, run.run_id) =
-                        ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                    AND run.run_kind = 'author' AND work.due_at IS NULL",
-                &keys,
-            )
-            .await?;
-        let Some(empty) = empty else {
-            return Ok(());
-        };
-        if !may_become_due(client, scope, empty.get(/*idx*/ 0)).await? {
-            return Ok(());
-        }
-    }
     let settled_at: SystemTime = client
         .query_one("SELECT clock_timestamp()", &[])
         .await?
@@ -75,48 +36,110 @@ pub(crate) async fn mark_conversation_due(
                 AND run.run_kind = 'author'
              ON CONFLICT (owner_user_id, project_id, work_kind, source_id)
              DO UPDATE SET due_at = EXCLUDED.due_at",
-            &[keys[0], keys[1], keys[2], keys[3], &due_at],
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &run_id,
+                &CONVERSATION_CAPTURE,
+                &due_at,
+            ],
         )
         .await?;
     Ok(())
 }
 
-/// Whether the row of Conversation `conversation_id` with an empty due time can become due by an
-/// event that is not the completion of a Run of the author (Core
-/// `empty_conversation_row_may_be_due`).
-async fn may_become_due(
+/// Sets the due time of the row of the Conversation of the Run of the author `run_id` that failed or
+/// was refused or cancelled, as [`mark_conversation_due`], but only when `empty_conversations` gives
+/// it: a claim while the Run worked emptied it (`author_run_unsettled`), and the unread Runs before
+/// it need a capture.
+pub(crate) async fn mark_empty_conversation_due(
     client: &Client,
     scope: &ProjectScope,
-    conversation_id: &str,
-) -> Result<bool, tokio_postgres::Error> {
-    let newest = client
-        .query_opt(
-            "SELECT capture_id::text, outcome FROM storyos.memory_captures
-              WHERE (owner_user_id, project_id, conversation_id) =
-                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-              ORDER BY started_at DESC, capture_id DESC
-              LIMIT 1",
+    run_id: &str,
+) -> Result<(), tokio_postgres::Error> {
+    match empty_conversations(client, scope, Some(run_id)).await? {
+        Some((conversations, now)) => {
+            let due_at = storyos_core::conversation_capture_due(now);
+            set_empty_due(client, scope, &conversations, due_at).await
+        }
+        None => Ok(()),
+    }
+}
+
+/// The Conversations whose empty due time can become due by an event that is not the completion of a
+/// Run of the author (Core `empty_conversation_row_may_be_due`), and the time of the read: each one
+/// of the Project, or only that of the Run of the author `run_id`. `None` when there is none.
+pub(crate) async fn empty_conversations(
+    client: &Client,
+    scope: &ProjectScope,
+    run_id: Option<&str>,
+) -> Result<Option<(Vec<String>, SystemTime)>, tokio_postgres::Error> {
+    let rows = client
+        .query(
+            "SELECT work.source_id::text, newest.outcome, newest.capture_id::text,
+                    clock_timestamp()
+               FROM storyos.memory_work_schedules AS work
+               LEFT JOIN LATERAL (
+                 SELECT capture_id, outcome FROM storyos.memory_captures AS capture
+                  WHERE (capture.owner_user_id, capture.project_id, capture.conversation_id) =
+                        (work.owner_user_id, work.project_id, work.source_id)
+                  ORDER BY started_at DESC, capture_id DESC
+                  LIMIT 1) AS newest ON true
+              WHERE (work.owner_user_id, work.project_id) = ($1::text::uuid, $2::text::uuid)
+                AND work.work_kind = $3 AND work.due_at IS NULL
+                AND ($4::text IS NULL OR work.source_id = (
+                  SELECT run.conversation_id FROM storyos.agent_runs AS run
+                   WHERE (run.owner_user_id, run.project_id, run.run_id) =
+                         ($1::text::uuid, $2::text::uuid, $4::text::uuid)
+                     AND run.run_kind = 'author'))",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
-                &conversation_id,
+                &CONVERSATION_CAPTURE,
+                &run_id,
             ],
         )
         .await?;
-    let outcome = newest
-        .as_ref()
-        .and_then(|row| row.get::<_, Option<&str>>(/*idx*/ 1))
-        .and_then(capture_outcome);
-    let later_run = match (outcome, &newest) {
-        (Some(CaptureOutcome::Failed | CaptureOutcome::StepLimit), Some(row)) => {
-            let read = capture_read(client, scope, row.get(/*idx*/ 0)).await?;
-            read.is_some_and(|(_, later_run, _)| later_run)
+    let mut empty: Option<(Vec<String>, SystemTime)> = None;
+    for row in rows {
+        let outcome = (row.get::<_, Option<&str>>(/*idx*/ 1)).and_then(capture_outcome);
+        let later_run = match outcome {
+            Some(CaptureOutcome::Failed | CaptureOutcome::StepLimit) => {
+                let read = capture_read(client, scope, row.get(/*idx*/ 2)).await?;
+                read.is_some_and(|(_, later_run, _)| later_run)
+            }
+            _ => false,
+        };
+        if storyos_core::empty_conversation_row_may_be_due(outcome, later_run) {
+            let (conversations, _) = empty.get_or_insert_with(|| (Vec::new(), row.get(/*idx*/ 3)));
+            conversations.push(row.get(/*idx*/ 0));
         }
-        _ => false,
-    };
-    Ok(storyos_core::empty_conversation_row_may_be_due(
-        outcome, later_run,
-    ))
+    }
+    Ok(empty)
+}
+
+/// Sets the empty due time of the rows of `conversations`.
+pub(crate) async fn set_empty_due(
+    client: &Client,
+    scope: &ProjectScope,
+    conversations: &[String],
+    due_at: SystemTime,
+) -> Result<(), tokio_postgres::Error> {
+    client
+        .execute(
+            "UPDATE storyos.memory_work_schedules SET due_at = $5
+              WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid)
+                AND work_kind = $3 AND source_id = ANY($4::text[]::uuid[]) AND due_at IS NULL",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &CONVERSATION_CAPTURE,
+                &conversations,
+                &due_at,
+            ],
+        )
+        .await?;
+    Ok(())
 }
 
 /// The Conversation of the capture `capture_id`, whether a completed Run of the Conversation is
@@ -207,7 +230,7 @@ pub(crate) async fn mark_due_after_capture(
 
 /// Makes due the background rows of the Project that a start refusal for the route left with no
 /// due time, in the transaction of a Run of the author that binds a new route (ADR 0097): each
-/// Conversation row with an empty due time that `may_become_due` permits, the consolidation row,
+/// Conversation row that `empty_conversations` gives, the consolidation row,
 /// the intent pass row, and each `held` Chapter row, by the rules of each kind. A claim empties a
 /// due time only at or after it, so the quiet time of an empty Conversation row has passed, and
 /// the row is due at once. The two rows of the Project are in the order of the settlement of a
@@ -216,40 +239,8 @@ pub(crate) async fn mark_due_after_rebind(
     client: &Client,
     scope: &ProjectScope,
 ) -> Result<(), tokio_postgres::Error> {
-    let empty = client
-        .query(
-            "SELECT source_id::text FROM storyos.memory_work_schedules
-              WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid)
-                AND work_kind = $3 AND due_at IS NULL",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &CONVERSATION_CAPTURE,
-            ],
-        )
-        .await?;
-    let mut due: Vec<String> = Vec::new();
-    for row in empty {
-        let conversation_id: String = row.get(/*idx*/ 0);
-        if may_become_due(client, scope, &conversation_id).await? {
-            due.push(conversation_id);
-        }
-    }
-    if !due.is_empty() {
-        client
-            .execute(
-                "UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp()
-                  WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid)
-                    AND work_kind = $3 AND source_id = ANY($4::text[]::uuid[])
-                    AND due_at IS NULL",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &CONVERSATION_CAPTURE,
-                    &due,
-                ],
-            )
-            .await?;
+    if let Some((conversations, now)) = empty_conversations(client, scope, /*run_id*/ None).await? {
+        set_empty_due(client, scope, &conversations, now).await?;
     }
     crate::memory_work_schedule::mark_consolidation_due(client, scope).await?;
     crate::intent_pass::mark_due_when_needed(client, scope).await?;

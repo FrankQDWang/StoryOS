@@ -62,3 +62,17 @@ pub(crate) async fn steer_agent_run_call(
     let input = steering(admin, &run_id, /*characters*/ 12).await;
     issued(store, &scope, base + 9, &STEER_AGENT_RUN, input).await
 }
+
+/// One Chapter text reference in the first block of a fixed Chapter.
+pub(crate) fn chapter_reference(start: u32) -> storyos_core::SelectionReference {
+    let point = |offset| storyos_core::TextPoint {
+        manuscript_block_id: "018f0000-0000-7001-8000-00000000c9b1".to_owned(),
+        offset,
+    };
+    storyos_core::SelectionReference::ChapterText {
+        chapter_id: "018f0000-0000-7001-8000-00000000c9c1".to_owned(),
+        base_authoritative_revision_id: "018f0000-0000-7001-8000-00000000c9d1".to_owned(),
+        start: point(start),
+        end: point(start + 1),
+    }
+}

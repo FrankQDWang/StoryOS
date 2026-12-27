@@ -25,7 +25,7 @@ use crate::shared_tests::failing_write::{
 };
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
-use crate::statement_cache::waits::counted;
+use crate::statement_cache::waits::counted_groups;
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -37,12 +37,12 @@ async fn a_change_of_the_current_chapter_has_a_fixed_number_of_waits() {
     for base in [0x7e40, 0x7e60] {
         let call = set_current_chapter_call(&store, base).await;
         let (settled, count) =
-            counted(store.set_current_chapter(&call.envelope, &call.input)).await;
+            counted_groups(store.set_current_chapter(&call.envelope, &call.input)).await;
         settled.unwrap();
         waits = count;
     }
 
-    assert_eq!(waits, 6);
+    assert_eq!(waits, 3);
 }
 
 /// Each write of a group goes before the answers of the group, and the `COMMIT` comes after them.

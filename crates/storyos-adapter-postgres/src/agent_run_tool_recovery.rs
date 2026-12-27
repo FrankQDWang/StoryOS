@@ -12,11 +12,10 @@ use storyos_application::{
 use storyos_core::{ToolAttemptSettlement, ToolCallState, ToolObservation};
 use uuid::Uuid;
 
-use crate::agent_run_tool_authority::{
-    Resolution, ToolCallRow, append_event, damaged, locked, refuse,
-};
+use crate::agent_run_tool_authority::{Resolution, ToolCallRow, append_event, locked, refuse};
 use crate::agent_run_tool_dispatch::settled_attempt;
 use crate::agent_run_work::complete_unavailable;
+use crate::statement_cache::together;
 
 /// What fenced a dispatched ToolCall, with the Run fence token that the fence committed with.
 #[derive(Clone, Copy)]
@@ -46,50 +45,37 @@ impl ToolCallFence {
     }
 }
 
-/// Fences each unresolved ToolCall of a Run that the author cancels, in the cancel transaction
-/// and so before any local stop. A `pending` ToolCall refuses before its claim; a `dispatched`
-/// ToolCall settles `unknown` with its fence, and nothing is sent.
+/// Fences each ToolCall of `tool_calls` whose Run is in `runs`, the Runs that the author cancels with
+/// their new fence generations, in the cancel transaction and so before any local stop. A `pending`
+/// ToolCall refuses before its claim; a `dispatched` ToolCall settles `unknown` with its fence, and
+/// nothing is sent.
 pub(crate) async fn fence_on_cancel(
     client: &crate::statement_cache::Client,
     project_scope: &ProjectScope,
-    run_id: &str,
-    fence_generation: u64,
+    runs: &[(String, u64)],
+    tool_calls: &[(String, ToolCallRow)],
 ) -> Result<(), CompleteAgentRunError> {
-    let run = ClaimedAgentRun {
-        project_scope: project_scope.clone(),
-        run_id: run_id.to_owned(),
-        // The cancel transaction holds the Run lock; no fence check follows.
-        fence_token: 0,
-    };
-    let unresolved = client
-        .query(
-            "SELECT tool_call_id::text, state FROM storyos.tool_calls
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND run_id = $3::text::uuid AND state IN ('pending', 'dispatched')
-              ORDER BY decision_position, call_position",
-            &[
-                &project_scope.owner_user_id.as_ref(),
-                &project_scope.project_id.as_ref(),
-                &run_id,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?;
-    for found in unresolved {
-        let tool_call_id: String = found.get(/*idx*/ 0);
-        let state = ToolCallState::parse(found.get(/*idx*/ 1))
-            .ok_or_else(|| damaged("The ToolCall state is damaged"))?;
-        let Some(row) = locked(client, &run, &tool_call_id, state).await? else {
-            continue;
+    let fenced = tool_calls.iter().filter_map(|(run_id, row)| {
+        let (_, fence_generation) = runs.iter().find(|(cancelled, _)| cancelled == run_id)?;
+        let fence = ToolCallFence::Cancellation {
+            fence_generation: *fence_generation,
         };
-        if state == ToolCallState::Pending {
-            refuse(client, &run, &row, ToolCallState::Refused, "run_cancelled").await?;
-        } else {
-            let fence = ToolCallFence::Cancellation { fence_generation };
-            settle_interrupted(client, &run, &row, fence).await?;
-        }
-    }
-    Ok(())
+        Some(async move {
+            let run = ClaimedAgentRun {
+                project_scope: project_scope.clone(),
+                run_id: run_id.clone(),
+                // The cancel transaction holds the Run lock; no fence check follows.
+                fence_token: 0,
+            };
+            match row.state {
+                ToolCallState::Pending => {
+                    refuse(client, &run, row, ToolCallState::Refused, "run_cancelled").await
+                }
+                _ => settle_interrupted(client, &run, row, fence).await,
+            }
+        })
+    });
+    together(fenced).await.into_iter().collect()
 }
 
 /// Settles a `dispatched` ToolCall `unknown` with its fence: the outcome of the exchange is not

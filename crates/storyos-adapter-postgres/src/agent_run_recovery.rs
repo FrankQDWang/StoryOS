@@ -2,8 +2,8 @@
 
 use storyos_application::{
     ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError, DestinationRequest, DispatchClaim,
-    Observation, ProjectAssistanceRecord, ProjectScope, ReferenceRetrieval, ReportedBinding,
-    RequestAttempt, ResponseReference,
+    Observation, ProjectAssistanceRecord, ReferenceRetrieval, ReportedBinding, RequestAttempt,
+    ResponseReference,
 };
 use storyos_core::{
     CancellationDuties, LookupUnavailable, RecoverySubjects, RetrievalBounds, RuntimeQualification,
@@ -192,7 +192,7 @@ pub(crate) async fn record_cancelled_create(
         crate::agent_run_successor::prohibit_automatic_successor(
             client,
             &claim.project_scope,
-            &claim.run_id,
+            &[&claim.run_id],
         )
         .await?;
     }
@@ -388,60 +388,6 @@ fn decode_retained_reference(payload: &serde_json::Value) -> Option<ResponseRefe
             mapping_revision: text("mapping_revision")?,
         },
     })
-}
-
-/// Whether a decision or successor Attempt of the Run is in flight: dispatched with an unknown
-/// outcome.
-pub(crate) async fn in_flight_attempt(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    run_id: &str,
-) -> Result<bool, CompleteAgentRunError> {
-    Ok(client
-        .query_one(
-            "SELECT EXISTS (
-               SELECT 1 FROM storyos.agent_runs AS run
-                 JOIN storyos.model_attempts AS attempt
-                   ON (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
-                      (run.owner_user_id, run.project_id, run.run_id)
-                  AND (attempt.attempt_role = 'successor'
-                       OR (attempt.attempt_role = 'decision'
-                           AND attempt.decision_position = run.active_decision_position))
-                WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
-                  AND run.run_id = $3::text::uuid
-                  AND attempt.decision_id IS NULL AND attempt.dispatch_state = 'uncertain')",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &run_id,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?
-        .get(0))
-}
-
-/// The cancel command sends no destination request. It leaves the cancellation duties of an
-/// in-flight decision Attempt to a new Worker claim of the cancelled Run.
-pub(crate) async fn mark_cancellation_duties(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    run_id: &str,
-) -> Result<(), CompleteAgentRunError> {
-    client
-        .execute(
-            "UPDATE storyos.agent_runs SET wakeup_pending = true
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND run_id = $3::text::uuid AND status = 'cancelled'",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &run_id,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?;
-    Ok(())
 }
 
 /// A pre-dispatch refusal of a cancellation duty ends the duties of this cancelled Run, so the
