@@ -1,5 +1,4 @@
-import type { JournalWorkingBoundary } from "./journal-working-set.ts";
-import type { ManuscriptParagraph } from "./manuscript-doc.ts";
+import type { CapturedManuscriptEdit, ManuscriptParagraph } from "./manuscript-doc.ts";
 import type { ProjectReads } from "./project-reads.ts";
 import type {
   ApplyAuthorEditRequest,
@@ -188,6 +187,17 @@ export interface JournalSubmissionGroup extends Record<string, unknown> {
   payload_collection?: { kind: "collected"; collection_fence_id: string };
   frozen_at: string;
 }
+
+/**
+ * The end of the prefix that left the working set (ADR 0036, ADR 0118). It names the last group of the prefix: a collected group
+ * with its collection fence, or a closed group that has no collection and did not apply. The retained row of a closed
+ * group is its proof.
+ */
+export type JournalWorkingBoundary = {
+  last_sequence: number;
+  completed_intent_record_id: string;
+  journal_submission_group_id: string;
+} & ({ collection_fence_id: string } | { closed_group: true });
 
 export interface JournalSnapshot {
   localRecovery?: import("./local-recovery-record.ts").LocalRecoveryMaterial[];
@@ -433,3 +443,25 @@ export type ControlledProjectState =
   | ProjectBlockedState
   | EmptyProjectReadyState
   | ProjectReadyState;
+
+export interface CandidateSelectionEdit {
+  kind: "candidate_selection";
+  target: AuthorEditProposalTarget;
+  expectedProposalHeads: string[];
+  priorText: string;
+  from: number;
+  to: number;
+  text: string;
+  resultingBody: string;
+  inputOrigin?: InputOrigin;
+  undoGroupId?: string;
+  createdAt?: string;
+}
+
+type EditInputFields = { inputOrigin?: InputOrigin; undoGroupId?: string; createdAt?: string };
+
+/** One edit of the author. An edit without `kind` replaces a selection. */
+export type JournalAuthorEdit =
+  | ReplaceSelectionEdit
+  | (CapturedManuscriptEdit & EditInputFields)
+  | CandidateSelectionEdit;

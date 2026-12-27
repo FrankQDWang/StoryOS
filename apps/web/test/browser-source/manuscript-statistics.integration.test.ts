@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import statisticsFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-statistics.json";
 import { uuidV7 } from "../../src/client-identity.ts";
-import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/author-edit-limit.ts";
 import { arrivalServer } from "./chapter-arrival-harness.ts";
 import { ManuscriptStatisticsPanel } from "../../src/manuscript-statistics.tsx";
 import { CHAPTER, PROJECT, jsonResponse } from "./scenario.ts";

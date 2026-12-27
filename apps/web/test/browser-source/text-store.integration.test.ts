@@ -59,10 +59,8 @@ it("moves a text into the list and leaves a row that a change replaces", async (
   const database = await store();
   await takeTexts(database, "page");
   await changeTexts(database, "page", { put: [text(1, "a"), text(2, "b")] });
-  const base = { journal_partition_id: "partition", value: { snapshot_id: "s" } as never };
-  await changeTexts(database, "page", { remove: [text(1, "a"), text(2, "b")], put: [text(1, "c")], list: [unsavedText(place, "a")], base });
-  expect([(await takeTexts(database, "page")).texts, await list(database), await requestResult(metadata(database).get("active_base:partition"))])
-    .toEqual([[text(1, "c")], ["a"], { key: "active_base:partition", value: { snapshot_id: "s" } }]);
+  await changeTexts(database, "page", { remove: [text(1, "a"), text(2, "b")], put: [text(1, "c")], list: [unsavedText(place, "a")] });
+  expect([(await takeTexts(database, "page")).texts, await list(database)]).toEqual([[text(1, "c")], ["a"]]);
 });
 
 it("changes nothing when the browser does not take one row of a change", async () => {

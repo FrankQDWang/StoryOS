@@ -4,10 +4,10 @@ import type { EditorWorkspace, JournalPartition, JournalSubmissionGroup } from "
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import {
-  chaptersWithOpenWork, hasCurrentSubmissionShape, openCandidateTexts,
+  chaptersWithOpenWork, openCandidateTexts,
   readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot, validatePayloadChains,
 } from "./local-edit-journal.ts";
-import { earlierJournalKey, partitionMarkKey, unsavedText, type EarlierJournalText } from "./local-recovery-record.ts";
+import { earlierJournalKey, hasCurrentSubmissionShape, partitionMarkKey, unsavedText, type EarlierJournalText } from "./local-recovery-record.ts";
 import { hasVersion5Request, positiveU64 } from "./journal-version.ts";
 
 /**

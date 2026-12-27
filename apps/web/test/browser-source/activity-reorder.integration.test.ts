@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 
 import { openEditorWorkspace } from "../../src/editor-session.ts";
-import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import {
   ingestProjectActivityFrames,
   readProjectActivityIngest,
@@ -47,7 +46,7 @@ it("converges duplicate and reordered Activity frames to one durable ingest", as
 
   await deleteJournal(scenario.journalName);
   try {
-    const workspace = await openEditorWorkspace({
+    const open = () => openEditorWorkspace({
       baseUrl: location.origin,
       project: scenario.project,
       chapter: scenario.chapter,
@@ -56,6 +55,7 @@ it("converges duplicate and reordered Activity frames to one durable ingest", as
       indexedDBImpl: indexedDB,
       cryptoImpl: crypto,
     });
+    const workspace = await open();
     requireEditorReady(workspace);
     trackDatabase(workspace.database, openDatabases);
     const eventA = await createAppliedActivityEvent({
@@ -78,12 +78,6 @@ it("converges duplicate and reordered Activity frames to one durable ingest", as
       sequence: "2",
       occurredAt: "2026-08-20T03:00:00.001Z",
     });
-    const expectedProjection = {
-      body: "Base",
-      save_state: "saved",
-      unsettled_intent_count: 0,
-      authoritative_revision_id: REVISION,
-    };
 
     const heldOnly = await ingestProjectActivityFrames(workspace, [frame("cursor-b", eventB)]);
     expect({ events: heldOnly.events, stored: await readProjectActivityIngest(workspace) }).toEqual({
@@ -108,19 +102,16 @@ it("converges duplicate and reordered Activity frames to one durable ingest", as
     ], "0");
     expect({ events: replayed.events, stored: await readProjectActivityIngest(workspace) })
       .toEqual({ events: [eventA, eventB], stored: contiguous });
-    expect(await rebuildPendingProjection(workspace)).toMatchObject(expectedProjection);
     workspace.database.close();
+    // The frames leave the text, its Revision, and the save state.
+    const again = await open();
+    requireEditorReady(again);
+    trackDatabase(again.database, openDatabases);
+    expect(again.openedProjection).toMatchObject({ body: "Base", save_state: "saved", unsettled_intent_count: 0, authoritative_revision_id: REVISION });
+    again.database.close();
 
     await deleteJournal(scenario.journalName);
-    const inOrder = await openEditorWorkspace({
-      baseUrl: location.origin,
-      project: scenario.project,
-      chapter: scenario.chapter,
-      profile: scenario.profile,
-      fetchImpl,
-      indexedDBImpl: indexedDB,
-      cryptoImpl: crypto,
-    });
+    const inOrder = await open();
     requireEditorReady(inOrder);
     trackDatabase(inOrder.database, openDatabases);
     const inOrderEvents = await ingestProjectActivityFrames(inOrder, [

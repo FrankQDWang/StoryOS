@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 
 import { activityStream } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { JOURNAL_DATABASE_VERSION } from "../../src/local-edit-journal.ts";
+import { JOURNAL_DATABASE_VERSION } from "../../src/journal-version.ts";
 import {
   applyTrustedInput,
   assertPageProjectReceipts,

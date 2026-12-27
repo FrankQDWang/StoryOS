@@ -1,8 +1,8 @@
 import type { EditorWorkspace, ValidatedJournalSnapshot, JournalSubmissionGroup,
-  JournalIntentRecord, JournalPayloadChain }
+  JournalIntentRecord, JournalPayloadChain, JournalWorkingBoundary }
   from "./editor-types.ts";
+import { MAX_WORKING_JOURNAL_ITEMS } from "./local-recovery-record.ts";
 
-export const MAX_WORKING_JOURNAL_ITEMS = 2400;
 const STORES = ["intents", "payload_chains", "submission_groups"] as const;
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const result = (request: IDBRequest): Promise<unknown> => new Promise((resolve, reject) => {
@@ -19,22 +19,6 @@ function objectValue(value: unknown): Record<string, unknown> {
 
 function metadataValue(value: unknown): unknown {
   return value === undefined ? undefined : objectValue(value).value;
-}
-
-/**
- * The end of the prefix that left the working set (ADR 0036, ADR 0118). It names the last group of the prefix: a collected group
- * with its collection fence, or a closed group that has no collection and did not apply. The retained row of a closed
- * group is its proof.
- */
-export type JournalWorkingBoundary = {
-  last_sequence: number;
-  completed_intent_record_id: string;
-  journal_submission_group_id: string;
-} & ({ collection_fence_id: string } | { closed_group: true });
-
-/** Creates the working-set index of each store of a new Journal. */
-export function createJournalWorkingIndexes(transaction: IDBTransaction) {
-  for (const name of STORES) transaction.objectStore(name).createIndex("working_partition", "working_set_partition_id");
 }
 
 export async function readJournalWorkingBoundary(

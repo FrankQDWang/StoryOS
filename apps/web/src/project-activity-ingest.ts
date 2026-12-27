@@ -12,8 +12,8 @@ import type {
   ProjectActivityEvent,
   ProjectActivityIngest,
 } from "./editor-types.ts";
-import { JOURNAL_DATABASE_VERSION } from "./local-edit-journal.ts";
-import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
+import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
+import { MAX_WORKING_JOURNAL_ITEMS } from "./local-recovery-record.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

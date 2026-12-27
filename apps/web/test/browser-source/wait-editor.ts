@@ -3,7 +3,7 @@ import type { GetEditorSessionResponse } from "../../../../generated/typescript/
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { openEditorWorkspace } from "../../src/editor-session.ts";
 import type { ReplaceSelectionEdit } from "../../src/editor-types.ts";
-import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
+import type { CandidateSelectionEdit } from "../../src/editor-types.ts";
 import { FIRST_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
 import {
   BLOCK,

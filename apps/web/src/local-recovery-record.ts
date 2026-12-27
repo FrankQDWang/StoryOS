@@ -1,5 +1,7 @@
-import type { EditorWorkspace, JournalSnapshot, JournalSubmissionGroup, ValidatedJournalSnapshot } from "./editor-types.ts";
-import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
+import type { EditorWorkspace, JournalIntentRecord, JournalSnapshot, JournalSubmissionGroup, ValidatedJournalSnapshot } from "./editor-types.ts";
+
+/** The most rows of one kind that a page reads for one partition. */
+export const MAX_WORKING_JOURNAL_ITEMS = 2400;
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 export const recoveryRequest = (request: IDBRequest): Promise<unknown> => new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
@@ -211,4 +213,39 @@ export function recoveryMaterial(snapshot: ValidatedJournalSnapshot, group: Jour
     blocks: snapshot.blocksBySequence.get(text)!,
     ...(others.size === 0 ? {} : { others: [...others.values()] }),
   };
+}
+
+const AUTHOR_EDIT_PRIMITIVE_KINDS = new Set(["replace_selection", "replace_block_selection", "split_block",
+  "join_blocks", "move_block", "retype_block", "set_first_line"]);
+const ZERO_AUTHORITY_EFFECT_KINDS = new Set(["proposal_revised", "no_effect", "conflicted", "refused"]);
+
+/**
+ * True when the primitives have only the kinds of the current contract. The Web writes `replace_selection` only for a
+ * Proposal candidate. An authoritative `replace_selection` of an earlier client has no Block identity, so it is false.
+ */
+function currentPrimitives(primitives: { kind: unknown }[] | undefined, candidate: boolean) {
+  return (primitives ?? []).every((primitive) => AUTHOR_EDIT_PRIMITIVE_KINDS.has(String(primitive.kind))
+    && (candidate || primitive.kind !== "replace_selection"));
+}
+
+/** True when an intent record has only the shapes of the current contract (ADR 0099). */
+export function hasCurrentRecordShape(record: JournalIntentRecord) {
+  return record.retry_source?.kind === "fresh_editor_intent"
+    && currentPrimitives(record.author_edit_unit?.normalized_primitives, record.proposal_target !== undefined);
+}
+
+/**
+ * True when a group and its records have only the shapes of the current contract. A stored shape of a removed path,
+ * for example a Draft retry, a structured primitive, or a Draft settlement, is false (ADR 0099). The check only
+ * refuses: no reader converts or sends an earlier shape.
+ */
+export function hasCurrentSubmissionShape(group: JournalSubmissionGroup, records: JournalIntentRecord[] = []) {
+  const request = group.frozen_request_body as JournalSubmissionGroup["frozen_request_body"] & { retry_source?: unknown };
+  const settlement = group.settlement as { kind?: unknown; effect?: { kind?: unknown } };
+  return request.retry_source === undefined
+    && (request.author_edit_units ?? []).every((unit) =>
+      currentPrimitives(unit.normalized_primitives, request.proposal_target !== undefined))
+    && (settlement.kind !== "zero_authority_receipt_settled"
+      || ZERO_AUTHORITY_EFFECT_KINDS.has(String(settlement.effect?.kind)))
+    && records.every(hasCurrentRecordShape);
 }

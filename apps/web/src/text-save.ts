@@ -3,16 +3,39 @@ import { applyAuthorEdit, closeAuthorEditKey, digestApplyAuthorEdit, getEditorSe
 import type { ApplyAuthorEditRequest, ApplyAuthorEditResponse, AuthorEditConflictReason, AuthorEditUnit,
   GetEditorSessionResponse, ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { authorEditFits, authorEditUnitOf, candidateEditLimit, candidateUnit, catchUpLimit } from "./author-edit-limit.ts";
-import { APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS } from "./author-edit-outcome-reconciliation.ts";
-import { sessionWithState } from "./author-edit-submission.ts";
 import { canonicalValue } from "./canonical-value.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
-import { EDITOR_CONTRACT_REVISION } from "./local-edit-journal.ts";
 import { contiguousUtf16Replace, flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
 import { isNoAnswer } from "./no-answer.ts";
 import { commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
 import { unitsBetween } from "./text-difference.ts";
 import type { UnsavedText } from "./text-record.ts";
+
+export const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
+/** The Apply Author Edit response forms that the Web reads. Only v3 can have the Editor Session state (ADR 0106). */
+export const APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS: readonly string[] = [
+  "storyos.command.apply-author-edit.response.v2",
+  "storyos.command.apply-author-edit.response.v3",
+];
+
+/** The Editor Session read of `session` after a command that gave `state`, in the form of a read. */
+export function sessionWithState(
+  session: GetEditorSessionResponse,
+  state: NonNullable<ApplyAuthorEditResponse["editor_session_state"]>,
+): GetEditorSessionResponse {
+  const { author_undo_frontier_sequence: _earlierFrontier,
+    author_undo_frontier_chapter_id: _earlierChapter, ...rest } = session;
+  return {
+    ...rest,
+    schema_id: "storyos.query.editor-session.response.v2",
+    editor_session: state.editor_session,
+    base_snapshot: state.base_snapshot,
+    ...(state.author_undo_frontier_sequence
+      ? { author_undo_frontier_sequence: state.author_undo_frontier_sequence } : {}),
+    ...(state.author_undo_frontier_chapter_id
+      ? { author_undo_frontier_chapter_id: state.author_undo_frontier_chapter_id } : {}),
+  };
+}
 
 /**
  * The units of the request of `text`, or `undefined` when its change has no form, or is above a limit of one Author Edit or
@@ -76,10 +99,10 @@ export function requestOf(text: UnsavedText, { editor_session: session, base_sna
  */
 export type SaveEnd =
   /**
-   * A Receipt with `authoritative_applied`. `session` is the Editor Session on the Revision of the save. With none, the page
+   * A Receipt with `authoritative_applied`. `position` is its place among the activities of the Project. `session` is the Editor Session on the Revision of the save. With none, the page
    * reads the Project again: the caller gave none, or the read of the Session after the save failed or has another base.
    */
-  | { kind: "applied"; action: string; session?: GetEditorSessionResponse }
+  | { kind: "applied"; action: string; position: bigint; session?: GetEditorSessionResponse }
   /** A Receipt with `proposal_revised`: the text of the candidate is in a new Revision of its Proposal. */
   | { kind: "revised"; action: string; revision: string }
   /** A Receipt with `no_effect`: the Server has this text. */
@@ -112,11 +135,12 @@ interface SendOptions {
   /** The Editor Session of the open editor. An open of the Project gives none, because it reads the Session after the send. */
   session?: GetEditorSessionResponse;
 }
-type SentText = UnsavedText & { sent: ApplyAuthorEditRequest };
+/** A text with its request. */
+export type SentText = UnsavedText & { sent: ApplyAuthorEditRequest };
 const same = (left: unknown, right: unknown) => canonicalValue(left) === canonicalValue(right);
 
 /** No answer of the Server, or the answer of another hop, for example a proxy with a page or a 429. */
-const unanswered = (error: unknown): boolean => isNoAnswer(error) || error instanceof DOMException
+export const unanswered = (error: unknown): boolean => isNoAnswer(error) || error instanceof DOMException
   || commandRefusalCode(error) !== undefined && !refusedByStoryOS(error);
 const noAnswer = (error: unknown): SaveEnd => {
   if (unanswered(error)) return { kind: "no_answer" };
@@ -170,7 +194,8 @@ async function endOf(text: SentText, { schema_id: schema, effect, receipt, proje
   if (effect.kind === "proposal_revised") return { kind: "revised", action: effect.author_action_sequence, revision: effect.proposal_revision_id };
   if (effect.kind === "conflicted") return { kind: "conflicted", reason: effect.reason };
   if (effect.kind !== "authoritative_applied") return { kind: effect.kind };
-  const applied = { kind: "applied" as const, action: effect.author_action_sequence };
+  const applied = { kind: "applied" as const, action: effect.author_action_sequence,
+    position: BigInt(effect.project_activity_position) };
   if (session === undefined) return applied;
   // The first answer has the state of the Editor Session. The stored answer of a key has none (ADR 0106). The Server has the
   // text, so no fault of this read changes the end.

@@ -1,4 +1,3 @@
-import { createJournalWorkingIndexes } from "./journal-working-set.ts";
 import {
   createEditorSession,
   getEditorSession,
@@ -22,10 +21,10 @@ import type {
   ProjectReadyState,
   ShownText,
 } from "./editor-types.ts";
-import { queryLostOutcome, sessionWithState } from "./author-edit-submission.ts";
+import { queryLostOutcome } from "./author-edit-submission.ts";
+import { sessionWithState } from "./text-save.ts";
+import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 import {
-  JOURNAL_DATABASE_VERSION,
-  JOURNAL_OBJECT_STORES,
   appendAuthorEdit,
   journalHasOpenWork,
   openCandidateTexts,
@@ -57,6 +56,19 @@ export {
 } from "./author-edit-submission.ts";
 export { appendAuthorEdit, rebuildPendingProjection } from "./local-edit-journal.ts";
 
+const JOURNAL_OBJECT_STORES = Object.freeze([
+  "metadata",
+  "partitions",
+  "payload_chains",
+  "intents",
+  "submission_groups",
+  "transport_capsules",
+  "transport_attempts",
+  "protocol_observations",
+  "outcome_query_attempts",
+  "outcome_query_observations",
+]);
+const WORKING_STORES = ["intents", "payload_chains", "submission_groups"] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
 // The longest wait of a load for the outcome Queries of its groups (#1972). A Query with no answer in this time stops,
@@ -80,6 +92,11 @@ export const leaveEditorSession = (): void => { openHere = undefined; };
 
 /** The next open of the Project makes a new Editor Session. The text of the earlier one is in the recovery list. */
 const forgetSession = (scope: ProjectScope) => { globalThis.localStorage?.setItem(activeSessionKey(scope), ""); };
+
+/** Creates the working-set index of each store of a new Journal. */
+function createJournalWorkingIndexes(transaction: IDBTransaction) {
+  for (const name of WORKING_STORES) transaction.objectStore(name).createIndex("working_partition", "working_set_partition_id");
+}
 
 export async function openJournalDatabase(
   indexedDBImpl: IDBFactory | undefined,
