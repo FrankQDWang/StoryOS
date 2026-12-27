@@ -47,7 +47,6 @@ pub(crate) async fn settle_in_one_transaction<C: ProjectCommand>(
             AppliedVariant::all_name_kind(C::SPEC.applied, C::SPEC.kind),
             "a Forward applied variant names the Forward command of the command kind"
         );
-        assert!(C::IN_ONE_GROUP, "its Admission goes with its Receipt");
     }
     record_ids(
         &envelope.ids.command_id,

@@ -50,7 +50,6 @@ impl ProjectCommand for SetCurrentChapterInput {
     type Settlement = SetCurrentChapterSettlement;
     /// Whether the Chapter is live, its head, and whether the expected Revision is one of it.
     type Reads = tokio_postgres::Row;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -152,9 +151,8 @@ impl ProjectCommand for SetCurrentChapterInput {
         })
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         sequences: &CurrentChapterSequences,

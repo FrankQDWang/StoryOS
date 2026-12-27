@@ -108,7 +108,7 @@ pub(crate) struct AppliedReceipt {
     pub(crate) refs: ReceiptRefs,
 }
 
-/// The writes of the effect rows of a command. The sequence sends them before the profile records.
+/// The writes of effect rows of a command.
 pub(crate) type RowsWrite<'c, C> = Box<
     dyn for<'a> FnOnce(&'a C, &'a Client, &'a ProjectCommandEnvelope) -> AuthorityWrite<'a>
         + Send
@@ -124,31 +124,18 @@ pub(crate) type ZeroRowsWrite =
 pub(crate) type AuthorityWrite<'c> =
     Pin<Box<dyn Future<Output = Result<(), ProjectCommandError>> + Send + 'c>>;
 
-/// A write of the effect rows that refer to the authority records of the profile. The sequence
-/// runs it after the profile writes those records.
-pub(crate) type AfterAuthority<'c, C> = Box<
-    dyn for<'a> FnOnce(
-            &'a C,
-            &'a Client,
-            &'a ProjectCommandEnvelope,
-            &'a ProfileApplied<C>,
-        ) -> AuthorityWrite<'a>
-        + Send
-        + 'c,
->;
-
-/// The applied writes that one command returns.
+/// The applied writes that one command returns. The sequence sends them in one group, in the order of
+/// the fields.
 pub(crate) struct CommandWrite<'c, C: ProjectCommand + ?Sized> {
-    /// The writes of a command that settles `IN_ONE_GROUP`. A command that does not writes its rows
-    /// in `apply`.
     pub(crate) rows: Option<RowsWrite<'c, C>>,
     /// The writes that the settlement profile records.
     pub(crate) profile: ProfileWrite<C>,
-    pub(crate) after_authority: Option<AfterAuthority<'c, C>>,
+    /// The rows that refer to the records of the profile.
+    pub(crate) after_authority: Option<RowsWrite<'c, C>>,
 }
 
 impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
-    /// The applied writes of a command that has no other rows, or that wrote them in `apply`.
+    /// The applied writes of a command that has no other rows.
     pub(crate) fn new(profile: ProfileWrite<C>) -> Self {
         Self {
             rows: None,
@@ -169,24 +156,6 @@ impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
             ..Self::new(profile)
         }
     }
-
-    /// The applied writes of a command that runs `write` after the profile records.
-    pub(crate) fn after_authority(
-        profile: ProfileWrite<C>,
-        write: impl for<'a> FnOnce(
-            &'a C,
-            &'a Client,
-            &'a ProjectCommandEnvelope,
-            &'a ProfileApplied<C>,
-        ) -> AuthorityWrite<'a>
-        + Send
-        + 'c,
-    ) -> Self {
-        Self {
-            after_authority: Some(Box::new(write)),
-            ..Self::new(profile)
-        }
-    }
 }
 
 /// One project command: its declared profile, its settlement type, its locked facts, its own
@@ -195,6 +164,9 @@ impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
 /// Implementations never run transaction control (ADR 0031) and never write the Admission,
 /// Receipt, settlement link, authority, or idempotency rows. `settle_project_command` writes
 /// those rows in one fixed order.
+///
+/// A command settles in three round trips: its reads go with the claim of its key, its writes go in
+/// one group, and the `COMMIT` goes alone. ADR 0165, rule 7, gives the commands that have more.
 pub(crate) trait ProjectCommand: Sync {
     const SPEC: CommandSpec<Self::Error>;
     /// The settlement error. A command that refuses before its Admission declares
@@ -208,13 +180,6 @@ pub(crate) trait ProjectCommand: Sync {
     type Settlement: SettlementShape;
     /// The facts that `read` gives to `classify`.
     type Reads: Send;
-    /// The command settles in three round trips: its reads go with the claim of its key, its writes
-    /// go in one group, and the `COMMIT` goes alone. `apply` then sends no statement, and no write
-    /// waits for the answer of another one: a `CommandResponse::Project` is the last statement of the
-    /// group, and it reads the Project after the writes before it. `classify` is a fourth trip for an
-    /// Author Undo, which reads its evidence. A save of a candidate has a second group of reads
-    /// (ADR 0163), and its response is no Project.
-    const IN_ONE_GROUP: bool = false;
 
     /// Reads the facts that need no earlier answer, under their locks, with the claim of the key.
     /// The sequence does not use the result when the key has an effect or is closed.
@@ -224,9 +189,8 @@ pub(crate) trait ProjectCommand: Sync {
         envelope: &ProjectCommandEnvelope,
     ) -> impl Future<Output = Result<Self::Reads, Self::Error>> + Send;
 
-    /// Classifies the facts through Core. A command that is not `IN_ONE_GROUP` also reads and locks
-    /// facts here, and an Author Undo reads the evidence of its action. A refusal before Admission
-    /// rolls back the transaction.
+    /// Classifies the facts through Core. An Author Undo reads the evidence of its action here. A
+    /// refusal before Admission rolls back the transaction.
     fn classify(
         &self,
         client: &Client,
@@ -256,17 +220,15 @@ pub(crate) trait ProjectCommand: Sync {
         }
     }
 
-    /// Gives the writes of an applied outcome after its profile sequences are allocated. A command
-    /// that is not `IN_ONE_GROUP` writes its effect rows here.
+    /// Gives the writes of an applied outcome after its profile sequences are allocated.
     fn apply(
         &self,
-        client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
         sequences: &ProfileSequences<Self>,
         plan: Self::Plan,
         applied: Self::Applied,
-    ) -> impl Future<Output = Result<CommandWrite<'_, Self>, ProjectCommandError>> + Send;
+    ) -> Result<CommandWrite<'_, Self>, ProjectCommandError>;
 
     /// The Editor Session whose state is in the first answer (ADR 0106), also when the command
     /// changed nothing. Its read is in the group of the writes, and after them.

@@ -17,7 +17,7 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActivityOnly, ActivitySequences, ActivityWrite, AppliedVariant, Classification,
     CommandResponse, CommandSpec, CommandWrite, LockedProject, ProjectCommand, ReplayEffect,
-    settle_project_command, unavailable,
+    one_row, settle_project_command, unavailable,
 };
 use crate::{PostgresProjectReader, read_error};
 
@@ -47,22 +47,25 @@ impl ProjectCommand for UpdateProjectInstructionInput {
     type Applied = ProjectInstructionSaved;
     type Plan = ();
     type Settlement = UpdateProjectInstructionSettlement;
-    type Reads = ();
+    type Reads = Option<ProjectInstructionRevision>;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
+    async fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> Result<Self::Reads, Self::Error> {
+        read_current_revision(client, &envelope.project_scope)
+            .await
+            .map_err(|error| unavailable(error).into())
     }
 
     async fn classify(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-        (): (),
+        current: Option<ProjectInstructionRevision>,
     ) -> Result<Classification<Self>, UpdateProjectInstructionError> {
-        let current = read_current_revision(client, &envelope.project_scope)
-            .await
-            .map_err(unavailable)?;
         let (current_revision, current_text) = current
             .map(|revision| (revision.revision, revision.text))
             .unwrap_or_default();
@@ -88,39 +91,48 @@ impl ProjectCommand for UpdateProjectInstructionInput {
         Ok(Classification::project_command(outcome))
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,
         _plan: (),
         applied: ProjectInstructionSaved,
     ) -> Result<CommandWrite<'_, Self>, storyos_application::ProjectCommandError> {
-        client
-            .execute(
-                "INSERT INTO storyos.project_instruction_revisions
-                   (owner_user_id, project_id, instruction_revision_id, revision, text, receipt_id)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::numeric, $5,
-                         $6::text::uuid)",
-                &[
-                    &envelope.project_scope.owner_user_id.as_ref(),
-                    &envelope.project_scope.project_id.as_ref(),
-                    &applied.instruction_revision_id,
-                    &applied.revision.to_string(),
-                    &self.text,
-                    &envelope.ids.receipt_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        Ok(CommandWrite::new(ActivityWrite {
+        let revision_id = applied.instruction_revision_id.clone();
+        let revision = applied.revision.to_string();
+        let write = ActivityWrite {
             activity: serde_json::json!({
-                "instruction_revision_id": applied.instruction_revision_id,
-                "revision": applied.revision.to_string(),
+                "instruction_revision_id": revision_id,
+                "revision": revision,
             }),
             effect: applied,
-        }))
+        };
+        Ok(CommandWrite::with_rows(
+            write,
+            move |input: &Self, client, envelope| {
+                Box::pin(async move {
+                    let inserted = client
+                        .execute(
+                            "INSERT INTO storyos.project_instruction_revisions
+                               (owner_user_id, project_id, instruction_revision_id, revision, text,
+                                receipt_id)
+                             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid,
+                                     $4::text::numeric, $5, $6::text::uuid)",
+                            &[
+                                &envelope.project_scope.owner_user_id.as_ref(),
+                                &envelope.project_scope.project_id.as_ref(),
+                                &revision_id,
+                                &revision,
+                                &input.text,
+                                &envelope.ids.receipt_id,
+                            ],
+                        )
+                        .await;
+                    one_row(inserted, "the Project Instruction has no row")
+                })
+            },
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<ProjectInstructionSaved, ReplayFault> {

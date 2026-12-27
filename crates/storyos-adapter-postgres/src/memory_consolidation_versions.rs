@@ -13,7 +13,9 @@ use storyos_core::{
 use uuid::Uuid;
 
 use crate::agent_run_tool_authority::damaged;
-use crate::memory_entries::{LAST_CHANGE, TIME_FORM, VersionSource, write_memory_version};
+use crate::memory_entries::{
+    LAST_CHANGE, SourceReferences, TIME_FORM, VersionSource, write_memory_version,
+};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -196,7 +198,7 @@ pub(crate) async fn write_admitted(
     let source = VersionSource {
         origin: admitted.origin.as_str(),
         cause: version_cause,
-        source_references: Value::from(unique),
+        source_references: SourceReferences::Set(Value::from(unique)),
     };
     let new_entry_id = Uuid::now_v7().to_string();
     let version = (written, &admitted.version, new_entry_id.as_str());
@@ -209,7 +211,7 @@ pub(crate) async fn write_admitted(
         let source = VersionSource {
             origin: item.entry.origin.as_str(),
             cause: cause.clone(),
-            source_references: Value::from(item.sources.clone()),
+            source_references: SourceReferences::Set(Value::from(item.sources.clone())),
         };
         write_memory_version(client, scope, (written, merged, ""), &source)
             .await

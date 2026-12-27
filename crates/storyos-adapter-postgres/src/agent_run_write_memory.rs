@@ -9,7 +9,7 @@ use storyos_core::{MemoryWrite, ToolCallState};
 
 use crate::agent_run_tool_authority::{Resolution, ToolCallRow, damaged, resolve};
 use crate::memory_entries::{
-    VersionSource, current_memory, lock_memory_head, write_memory_version,
+    SourceReferences, VersionSource, current_memory, lock_memory_head, write_memory_version,
 };
 
 /// Decides and writes the Memory change of the pending call `row`, and settles or refuses `row`.
@@ -49,12 +49,12 @@ pub(crate) async fn execute(
             let source = VersionSource {
                 origin: "author_request",
                 cause: json!({ "kind": "author_request" }),
-                source_references: json!([{
+                source_references: SourceReferences::Set(json!([{
                     "kind": "conversation",
                     "conversation_id": conversation_id,
                     "run_id": claim.run_id,
                     "tool_call_id": row.tool_call_id,
-                }]),
+                }])),
             };
             let written = (revision, &version, row.tool_call_id.as_str());
             write_memory_version(client, scope, written, &source)

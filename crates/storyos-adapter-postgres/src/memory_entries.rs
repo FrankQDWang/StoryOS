@@ -178,20 +178,15 @@ pub(crate) async fn current_memory(
 ) -> Result<(u64, u64, Vec<CurrentMemoryEntry>), Box<dyn std::error::Error + Send + Sync>> {
     let values: [&(dyn tokio_postgres::types::ToSql + Sync); 2] =
         [&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()];
-    let head = client
-        .query_opt(
+    let (head, rows) = tokio::join!(
+        biased;
+        client.query_opt(
             "SELECT memory_revision::text, next_entry_number::text
                FROM storyos.project_memory_heads
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
             &values,
-        )
-        .await?;
-    let (revision, next) = match head {
-        Some(row) => (numeric(row.get(0))?, numeric(row.get(1))?),
-        None => (0, 1),
-    };
-    let rows = client
-        .query(
+        ),
+        client.query(
             "SELECT memory_entry_id::text, entry_number::text, version::text, entry_type, title,
                     description, text, flag_reason IS NOT NULL, origin
                FROM (SELECT DISTINCT ON (memory_entry_id) *
@@ -200,8 +195,13 @@ pub(crate) async fn current_memory(
                       ORDER BY memory_entry_id, memory_revision DESC) AS latest
               WHERE state = 'current'",
             &values,
-        )
-        .await?;
+        ),
+    );
+    let (head, rows) = (head?, rows?);
+    let (revision, next) = match head {
+        Some(row) => (numeric(row.get(0))?, numeric(row.get(1))?),
+        None => (0, 1),
+    };
     let entries = rows
         .iter()
         .map(|row| {
@@ -454,11 +454,17 @@ pub(crate) async fn last_memory_reads(
         .collect()
 }
 
+/// The source references of one version: new ones, or those of the version before.
+pub(crate) enum SourceReferences {
+    Set(serde_json::Value),
+    KeepPrior,
+}
+
 /// The origin, the cause, and the source references of one version.
 pub(crate) struct VersionSource<'a> {
     pub origin: &'a str,
     pub cause: serde_json::Value,
-    pub source_references: serde_json::Value,
+    pub source_references: SourceReferences,
 }
 
 /// Writes `version` as the next Memory revision of the Project after `revision`, and moves the
@@ -494,7 +500,13 @@ pub(crate) async fn write_memory_version(
                   source_references, flag_reason, flag_source)
              SELECT $1::text::uuid, $2::text::uuid, $5::text::uuid, $6::text::numeric,
                     $7::text::numeric, head.memory_revision, $8, $9, $10, $11, $12, $13,
-                    $14::text::jsonb, $15::text::jsonb, $16, $17::text::jsonb
+                    $14::text::jsonb,
+                    COALESCE($15::text::jsonb, (
+                      SELECT prior.source_references FROM storyos.memory_entry_versions AS prior
+                       WHERE (prior.owner_user_id, prior.project_id, prior.memory_entry_id) =
+                             ($1::text::uuid, $2::text::uuid, $5::text::uuid)
+                         AND prior.version = $7::text::numeric - 1)),
+                    $16, $17::text::jsonb
                FROM head",
             &[
                 &scope.owner_user_id.as_ref(),
@@ -511,7 +523,10 @@ pub(crate) async fn write_memory_version(
                 &version.description,
                 &version.text,
                 &source.cause.to_string(),
-                &source.source_references.to_string(),
+                &match &source.source_references {
+                    SourceReferences::Set(references) => Some(references.to_string()),
+                    SourceReferences::KeepPrior => None,
+                },
                 &version.flag.as_ref().map(|flag| flag.reason.as_str()),
                 &flag_source,
             ],

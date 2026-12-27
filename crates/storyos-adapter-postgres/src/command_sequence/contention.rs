@@ -124,25 +124,29 @@ impl RefusalCode for AcceptanceRefusalReason {
     }
 }
 
+/// The SQLSTATE of a store fault.
+fn sqlstate(error: &ProjectCommandError) -> Option<&SqlState> {
+    let ProjectCommandError::Unavailable(source) = error else {
+        return None;
+    };
+    let source: &(dyn std::error::Error + 'static) = source.as_ref();
+    std::iter::successors(Some(source), |error| error.source())
+        .find_map(|error| error.downcast_ref::<tokio_postgres::Error>()?.code())
+}
+
 /// Whether a store fault comes from a serialization failure, a unique violation, or a deadlock.
 pub(crate) fn contended(error: &ProjectCommandError) -> bool {
-    let ProjectCommandError::Unavailable(source) = error else {
-        return false;
-    };
-    let mut next: Option<&(dyn std::error::Error + 'static)> = Some(source.as_ref());
-    while let Some(error) = next {
-        let code = error
-            .downcast_ref::<tokio_postgres::Error>()
-            .and_then(tokio_postgres::Error::code);
-        if let Some(
+    matches!(
+        sqlstate(error),
+        Some(
             &SqlState::T_R_SERIALIZATION_FAILURE
-            | &SqlState::UNIQUE_VIOLATION
-            | &SqlState::T_R_DEADLOCK_DETECTED,
-        ) = code
-        {
-            return true;
-        }
-        next = error.source();
-    }
-    false
+                | &SqlState::UNIQUE_VIOLATION
+                | &SqlState::T_R_DEADLOCK_DETECTED
+        )
+    )
+}
+
+/// Whether the statement of a store fault failed only because an earlier one failed (`25P02`).
+pub(super) fn after_earlier_failure(error: &ProjectCommandError) -> bool {
+    sqlstate(error) == Some(&SqlState::IN_FAILED_SQL_TRANSACTION)
 }

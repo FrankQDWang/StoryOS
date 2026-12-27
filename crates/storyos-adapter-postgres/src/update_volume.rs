@@ -58,7 +58,6 @@ impl ProjectCommand for UpdateVolumeInput {
     type Plan = LiveVolumes;
     type Settlement = UpdateVolumeSettlement;
     type Reads = Vec<Row>;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -137,9 +136,8 @@ impl ProjectCommand for UpdateVolumeInput {
         )))
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &StructureTransitionSequences,

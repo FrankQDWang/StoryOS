@@ -63,7 +63,6 @@ impl ProjectCommand for CreateChapterInput {
     type Plan = LiveChapters;
     type Settlement = CreateChapterSettlement;
     type Reads = (VolumeJoin, LiveChapters);
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -163,9 +162,8 @@ impl ProjectCommand for CreateChapterInput {
         }
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
         _sequences: &StructureTransitionSequences,

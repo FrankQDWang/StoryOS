@@ -113,13 +113,13 @@ pub(crate) async fn insert_research_binding(
         credential_reference: Some(offer.credential_reference),
         budget_bounds: "not_required",
         decision: Some(BindingDecision {
+            identity: &uuid::Uuid::now_v7().to_string(),
             decision_kind: "tool_registration_compatible",
             runtime_qualification: None,
             qualification_authorization: None,
         }),
     };
-    insert_binding(client, &envelope.project_scope, &record).await?;
-    Ok(())
+    insert_binding(client, &envelope.project_scope, &record).await
 }
 
 #[cfg(test)]

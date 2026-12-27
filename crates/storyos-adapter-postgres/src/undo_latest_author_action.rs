@@ -80,7 +80,6 @@ impl ProjectCommand for UndoLatestAuthorAction {
     type Applied = ();
     type Settlement = UndoLatestAuthorActionSettlement;
     type Reads = UndoReads;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -224,9 +223,8 @@ impl ProjectCommand for UndoLatestAuthorAction {
         }
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ProfileSequences<Self>,
