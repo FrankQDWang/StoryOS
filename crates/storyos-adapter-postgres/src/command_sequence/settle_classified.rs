@@ -108,84 +108,84 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         TransitionOutcome::Conflicted(reason) => Err(TransitionOutcome::Conflicted(reason)),
         TransitionOutcome::Refused(reason) => Err(TransitionOutcome::Refused(reason)),
     };
-    let (receipt_created_at, outcome, zero_authority_effect, (session, response)) =
-        match applied_or_zero {
-            Ok((
-                applied,
-                plan,
-                AppliedReceipt {
-                    variant,
-                    payload,
-                    refs,
-                },
-            )) => {
-                let sequences = plan.allocate_records(&mut taken);
-                let revision_ids = C::Profile::revision_ids(&sequences);
-                let mut receipt = ReceiptRecord {
-                    payload,
-                    refs,
-                    ..receipt
-                };
-                if !revision_ids.is_empty() {
-                    receipt.heads.resulting.clone_from(&revision_ids);
+    let (receipt_created_at, outcome, zero_authority_effect, answered) = match applied_or_zero {
+        Ok((
+            applied,
+            plan,
+            AppliedReceipt {
+                variant,
+                payload,
+                refs,
+            },
+        )) => {
+            let sequences = plan.allocate_records(&mut taken);
+            let revision_ids = C::Profile::revision_ids(&sequences);
+            let mut receipt = ReceiptRecord {
+                payload,
+                refs,
+                ..receipt
+            };
+            if !revision_ids.is_empty() {
+                receipt.heads.resulting.clone_from(&revision_ids);
+            }
+            receipt.revision_ids = revision_ids;
+            let commit_ids = C::Profile::commit_ids(&sequences);
+            let CommandWrite {
+                rows,
+                profile,
+                after_authority,
+            } = command.apply(envelope, project, &sequences, plan, applied)?;
+            let input = PersistInput::from_facts(&PersistFacts {
+                project,
+                activity_kind: C::SPEC.activity_kind,
+                variant,
+            });
+            let (receipt_created_at, counted, written, applied, referred, response) = tokio::join!(
+                biased;
+                write_receipt(&receipt, &commit_ids),
+                write_counters(client, &envelope.project_scope, counters, taken),
+                write_rows(client, envelope, command, rows),
+                C::Profile::persist(client, envelope, input, sequences, profile),
+                write_rows(client, envelope, command, after_authority),
+                answer,
+            );
+            let receipt_created_at = receipt_created_at?;
+            counted?;
+            written?;
+            let applied = applied?;
+            // `after_authority` can send a statement after the response, so an error of the response
+            // that is its own comes first.
+            let response = match response {
+                Err(error) if !contention::after_earlier_failure(&error) => {
+                    return Err(error.into());
                 }
-                receipt.revision_ids = revision_ids;
-                let commit_ids = C::Profile::commit_ids(&sequences);
-                let CommandWrite {
-                    rows,
-                    profile,
-                    after_authority,
-                } = command.apply(envelope, project, &sequences, plan, applied)?;
-                let input = PersistInput::from_facts(&PersistFacts {
-                    project,
-                    activity_kind: C::SPEC.activity_kind,
-                    variant,
-                });
-                let (receipt_created_at, counted, written, applied, referred, response) = tokio::join!(
-                    biased;
-                    write_receipt(&receipt, &commit_ids),
-                    write_counters(client, &envelope.project_scope, counters, taken),
-                    write_rows(client, envelope, command, rows),
-                    C::Profile::persist(client, envelope, input, sequences, profile),
-                    write_rows(client, envelope, command, after_authority),
-                    answer,
-                );
-                let receipt_created_at = receipt_created_at?;
-                counted?;
-                written?;
-                let applied = applied?;
-                // `after_authority` can send a statement after the response, so an error of the response
-                // that is its own comes first.
-                let response = match response {
-                    Err(error) if !contention::after_earlier_failure(&error) => {
-                        return Err(error.into());
+                response => response,
+            };
+            referred?;
+            let outcome = TransitionOutcome::Applied(applied);
+            (receipt_created_at, outcome, None, response?)
+        }
+        Err(outcome) => {
+            let (receipt_created_at, rows, activity, response) = tokio::join!(
+                biased;
+                write_receipt(&receipt, &[]),
+                async {
+                    match zero_rows {
+                        Some(rows) => rows(client, envelope).await,
+                        None => Ok(()),
                     }
-                    response => response,
-                };
-                referred?;
-                let outcome = TransitionOutcome::Applied(applied);
-                (receipt_created_at, outcome, None, response?)
-            }
-            Err(outcome) => {
-                let (receipt_created_at, rows, activity, response) = tokio::join!(
-                    biased;
-                    write_receipt(&receipt, &[]),
-                    async {
-                        match zero_rows {
-                            Some(rows) => rows(client, envelope).await,
-                            None => Ok(()),
-                        }
-                    },
-                    write_zero_activity::<C>(client, envelope, &receipt, zero_activity, counters),
-                    answer,
-                );
-                let receipt_created_at = receipt_created_at?;
-                rows?;
-                activity?;
-                let outcome = outcome.map_applied(|never: Infallible| match never {});
-                (receipt_created_at, outcome, zero_effect, response?)
-            }
-        };
+                },
+                write_zero_activity::<C>(client, envelope, &receipt, zero_activity, counters),
+                answer,
+            );
+            let receipt_created_at = receipt_created_at?;
+            rows?;
+            activity?;
+            let outcome = outcome.map_applied(|never: Infallible| match never {});
+            (receipt_created_at, outcome, zero_effect, response?)
+        }
+    };
+    let (session, response) = answered;
     Ok(ProjectCommandSettlement {
         ids: envelope.ids.clone(),
         receipt_created_at,
