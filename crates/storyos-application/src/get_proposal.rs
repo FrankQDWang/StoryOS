@@ -1,9 +1,6 @@
-use crate::ProjectScope;
-
 /// One inspectable current Block Proposal.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BlockProposalRecord {
-    pub project_scope: ProjectScope,
     pub proposal_id: String,
     pub kind: String,
     pub revision_id: String,
@@ -45,11 +42,8 @@ pub struct ProposalOperationRecord {
 }
 
 impl BlockProposalRecord {
-    /// The record of a read of `proposal_id` in `scope`, as the author sees it.
-    pub fn opened(mut self, scope: &ProjectScope, proposal_id: &str) -> Option<Self> {
-        if &self.project_scope != scope || self.proposal_id != proposal_id {
-            return None;
-        }
+    /// The record as the author sees it.
+    pub fn opened(mut self) -> Self {
         // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision is
         // not its reason.
         if self.kind == "reversal" {
@@ -57,6 +51,6 @@ impl BlockProposalRecord {
                 operation.explanation.clear();
             }
         }
-        Some(self)
+        self
     }
 }

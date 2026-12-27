@@ -156,8 +156,7 @@ pub use manuscript_structure::{
     VolumeCreated, VolumeDeleted,
 };
 pub use manuscript_tree::{
-    CanonicalManuscriptTree, CanonicalTreeFacts, CanonicalTreeRead, ChapterFact, ChapterNode,
-    GetManuscriptTree, VolumeFact, VolumeId, VolumeNode,
+    CanonicalManuscriptTree, ChapterNode, GetManuscriptTree, VolumeId, VolumeNode,
 };
 pub use memory_capture::{MemoryCaptureSource, MemoryCaptureStartRefusal, StartedMemoryCapture};
 pub use memory_consolidation::{StartedIntentPass, StartedMemoryConsolidation};

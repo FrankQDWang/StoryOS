@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 use storyos_core::{FirstLine, ReadableExportChapter, ReadableExportVolume, readable_chapter_body};
 
 use crate::{
-    AdmittedProjectCommand, CanonicalSnapshot, CanonicalTreeFacts, ManuscriptSearchChapterFact,
-    ProjectScope, RefusableCommandError,
+    AdmittedProjectCommand, CanonicalManuscriptTree, CanonicalSnapshot,
+    ManuscriptSearchChapterFact, ProjectScope, RefusableCommandError,
 };
 
 /// The command-specific input of one exportHumanReadableManuscript.
@@ -34,9 +34,9 @@ pub type ExportHumanReadableManuscriptError = RefusableCommandError<ReadableExpo
 
 /// The live tree with only the Chapters of `extent`, and only the Volumes that keep a Chapter.
 pub fn tree_of_readable_export_extent(
-    tree: CanonicalTreeFacts,
+    tree: CanonicalManuscriptTree,
     extent: &ReadableExportExtent,
-) -> Result<CanonicalTreeFacts, ReadableExportSelectionChanged> {
+) -> Result<CanonicalManuscriptTree, ReadableExportSelectionChanged> {
     let ids = match extent {
         ReadableExportExtent::EachChapter => return Ok(tree),
         ReadableExportExtent::SelectedChapters(ids) => ids,
@@ -61,7 +61,7 @@ pub fn tree_of_readable_export_extent(
     if kept != selected.len() {
         return Err(ReadableExportSelectionChanged);
     }
-    Ok(CanonicalTreeFacts { volumes, ..tree })
+    Ok(CanonicalManuscriptTree { volumes, ..tree })
 }
 
 /// The admitted human-readable export operation and its pinned Snapshot.
@@ -80,7 +80,7 @@ pub type ExportHumanReadableManuscriptAdmission = AdmittedProjectCommand<Readabl
 /// loadable payload is an explicit gap, never invented prose. The body of a Chapter has the
 /// first line of each paragraph, with `default` for a paragraph with no value (profile v2).
 pub fn readable_volumes_from_canonical_facts(
-    tree: &CanonicalTreeFacts,
+    tree: &CanonicalManuscriptTree,
     chapters: &[ManuscriptSearchChapterFact],
     default: FirstLine,
 ) -> Vec<ReadableExportVolume> {

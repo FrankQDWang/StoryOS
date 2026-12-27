@@ -50,7 +50,6 @@ async fn search_rebuilds_from_canonical_facts_without_a_write_and_separates_not_
     let SearchManuscript::Ready(page) = &first else {
         panic!("an empty active Project must return a ready search page");
     };
-    assert_eq!(page.project_scope, scope);
     assert_eq!(page.items, Vec::new());
     assert_eq!(page.completeness, ManuscriptSearchCompleteness::Complete);
     assert_eq!(page.lag, 0);

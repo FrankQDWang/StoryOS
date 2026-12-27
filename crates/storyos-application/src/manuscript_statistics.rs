@@ -32,7 +32,6 @@ pub struct ManuscriptTotals {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptStatisticsPage {
-    pub project_scope: ProjectScope,
     pub source_snapshot: CanonicalSnapshot,
     pub projection_kind: String,
     pub projection_generation: u64,
@@ -67,16 +66,7 @@ pub async fn get_manuscript_statistics(
     {
         ManuscriptSearchRead::Missing => Ok(GetManuscriptStatistics::Missing),
         ManuscriptSearchRead::SnapshotExpired => Ok(GetManuscriptStatistics::SnapshotExpired),
-        ManuscriptSearchRead::Ready(facts)
-            if &facts.project_scope == scope
-                && facts
-                    .chapters
-                    .iter()
-                    .all(|chapter| &chapter.project_scope == scope) =>
-        {
-            Ok(evaluate_statistics(*facts, request))
-        }
-        ManuscriptSearchRead::Ready(_) => Ok(GetManuscriptStatistics::Missing),
+        ManuscriptSearchRead::Ready(facts) => Ok(evaluate_statistics(*facts, request)),
     }
 }
 
@@ -116,7 +106,6 @@ fn evaluate_statistics(
         }
     }
     GetManuscriptStatistics::Ready(ManuscriptStatisticsPage {
-        project_scope: facts.project_scope,
         source_snapshot: facts.snapshot,
         projection_kind: MANUSCRIPT_STATISTICS_PROJECTION_KIND.to_owned(),
         projection_generation: projection_watermark,

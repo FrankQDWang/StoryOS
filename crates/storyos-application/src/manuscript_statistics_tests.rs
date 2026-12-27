@@ -43,7 +43,6 @@ fn chapter(
     text: &str,
 ) -> ManuscriptSearchChapterFact {
     ManuscriptSearchChapterFact {
-        project_scope: owned_scope(),
         chapter_id: ChapterId::new(id),
         volume_order,
         chapter_order,
@@ -61,7 +60,6 @@ fn chapter(
 
 fn ready(chapters: Vec<ManuscriptSearchChapterFact>) -> ManuscriptSearchRead {
     ManuscriptSearchRead::Ready(Box::new(ManuscriptSearchFacts {
-        project_scope: owned_scope(),
         snapshot: snapshot(),
         current_chapter_id: Some(ChapterId::new("chapter-b")),
         chapters,

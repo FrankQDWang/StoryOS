@@ -16,7 +16,7 @@ impl PostgresProjectReader {
         proposal_id: &str,
     ) -> Result<Option<BlockProposalRecord>, ProjectReadError> {
         let record = self.read_proposal(scope, proposal_id).await?;
-        Ok(record.and_then(|record| record.opened(scope, proposal_id)))
+        Ok(record.map(BlockProposalRecord::opened))
     }
 
     pub(crate) async fn read_proposal(
@@ -108,7 +108,6 @@ impl PostgresProjectReader {
         transaction.commit().await.map_err(read_error)?;
         row.map(|row| {
             Ok(BlockProposalRecord {
-                project_scope: scope.clone(),
                 proposal_id: row.get(0),
                 kind: row.get(1),
                 revision_id: row.get(2),

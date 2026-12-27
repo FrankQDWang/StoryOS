@@ -12,15 +12,6 @@ impl PostgresProjectReader {
         scope: &ProjectScope,
         chapter_id: &ChapterId,
     ) -> Result<OpenChapter, ProjectReadError> {
-        let read = self.read_chapter_query(scope, chapter_id).await?;
-        Ok(read.of(scope, chapter_id))
-    }
-
-    async fn read_chapter_query(
-        &self,
-        scope: &ProjectScope,
-        chapter_id: &ChapterId,
-    ) -> Result<OpenChapter, ProjectReadError> {
         let mut client = self.connect().await?;
         let transaction = client.transaction().await.map_err(read_error)?;
         set_scope(&transaction, scope).await?;
@@ -32,11 +23,9 @@ impl PostgresProjectReader {
             CanonicalSnapshotQuery::Available(snapshot) => {
                 match read_scoped_chapter(&transaction, scope, chapter_id).await? {
                     None => OpenChapter::Missing,
-                    Some(chapter) => OpenChapter::Found(Box::new(ChapterQueryFacts {
-                        project_scope: scope.clone(),
-                        snapshot,
-                        chapter,
-                    })),
+                    Some(chapter) => {
+                        OpenChapter::Found(Box::new(ChapterQueryFacts { snapshot, chapter }))
+                    }
                 }
             }
         };

@@ -27,7 +27,6 @@ async fn empty_canonical_tree_is_scope_safe_and_snapshot_bound() {
     let GetManuscriptTree::Found(first) = store.get_manuscript_tree(&scope).await.unwrap() else {
         panic!("empty active Project must return a Canonical Query");
     };
-    assert_eq!(first.project_scope, scope);
     assert_eq!(first.volumes, Vec::new());
 
     let GetManuscriptTree::Found(second) = store.get_manuscript_tree(&scope).await.unwrap() else {
