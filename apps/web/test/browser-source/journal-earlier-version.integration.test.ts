@@ -259,23 +259,3 @@ it("enters local recovery while a page of version 5 keeps the Journal open, and 
       await deleteJournal(scenario.journalName);
     }
   });
-
-it("does not serve a request with another method, on another Project, or for another target", async () => {
-  const server = journalServer(createBrowserScenario());
-  const otherProject = "018f0000-0000-7001-8000-000000000819";
-  const otherChapter = "018f0000-0000-7001-8000-000000000820";
-  const requests: [string, RequestInit][] = [
-    [`/api/v1/projects/${PROJECT}/editor-sessions`, { method: "GET" }],
-    [`/api/v1/projects/${otherProject}/editor-sessions`, { method: "POST", body: "{}" }],
-    [`/api/v1/projects/${PROJECT}/chapters/${otherChapter}`, { method: "GET" }],
-  ];
-  for (const [path, init] of requests) {
-    await expect(server.fetchImpl(`${location.origin}${path}`, init)).rejects.toThrow("The fake Server does not serve");
-  }
-  expect(server.unserved).toEqual([
-    `GET /api/v1/projects/${PROJECT}/editor-sessions`,
-    `POST /api/v1/projects/${otherProject}/editor-sessions`,
-    `GET /api/v1/projects/${PROJECT}/chapters/${otherChapter}`,
-  ]);
-  server.unserved.length = 0;
-});

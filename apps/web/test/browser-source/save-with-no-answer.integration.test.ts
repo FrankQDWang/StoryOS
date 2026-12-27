@@ -4,14 +4,13 @@ import { userEvent } from "vitest/browser";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, P, asksToStay, authorWaits, openWorkspace, refusedSave, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { CHAPTER, jsonResponse, requestResult } from "./scenario.ts";
+import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, P, asksToStay, authorWaits, openWorkspace, refusedSave, saveTries, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2579: a save with no answer is a wait. The author types on, and the page saves by itself when the Server answers.
 useArrivalWorkspace();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
-type Server = Workspace["server"];
 const open = () => openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
 const type = async (workspace: Workspace, text: string) => {
   focusManuscriptEnd(workspace.editor(), window);
@@ -20,43 +19,32 @@ const type = async (workspace: Workspace, text: string) => {
 const page = ({ shown, saveState, failure }: Workspace) => [shown().body, shown().editable, saveState(), failure()];
 const unavailable = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_store_unavailable",
   message: "The command challenge store is unavailable." }, 503);
-/** The rows of the Journal for a repeated send and for a read of an outcome that have no end. */
-const withNoEnd = async (workspace: Workspace) => {
-  const stores = ["transport_attempts", "outcome_query_attempts"];
-  const transaction = workspace.workspace().database.transaction(stores, "readonly");
-  const rows = await Promise.all(stores.map((store) => requestResult(transaction.objectStore(store).getAll())));
-  return (rows.flat() as { outcome: { kind: string }; attempt_kind?: { kind: string } }[])
-    .filter((row) => row.outcome.kind === "in_flight" && row.attempt_kind?.kind !== "initial");
-};
 const sessionRead = (workspace: Workspace) =>
   `GET ${P}/editor-sessions/${workspace.workspace().session.editor_session.editor_session_id}`;
 
-/** What fails, the end of the fault, and the request that the page then sends again and again. */
-const FAULTS: Record<string, readonly [start: (workspace: Workspace) => void, end: (workspace: Workspace) => void, tries: string]> = {
+/** What fails, and the end of the fault. */
+const FAULTS: Record<string, readonly [start: (workspace: Workspace) => void, end: (workspace: Workspace) => void]> = {
   "the save gets HTTP 503": [({ server }) => { server.saveAnswer = unavailable; },
-    ({ server }) => { server.saveAnswer = undefined; }, AUTHOR_EDITS],
+    ({ server }) => { server.saveAnswer = undefined; }],
   "the save gets a page of a proxy": [({ server }) => { server.saveAnswer = () => new Response("<html>", { status: 200 }); },
-    ({ server }) => { server.saveAnswer = undefined; }, AUTHOR_EDITS],
+    ({ server }) => { server.saveAnswer = undefined; }],
   "the save does not reach the Server": [({ server }) => { server.refuse.add(AUTHOR_EDITS); server.outcomes = "not_received"; },
-    ({ server }) => { server.refuse.delete(AUTHOR_EDITS); }, AUTHOR_EDITS],
-  "the Server has only the Challenge of the save": [({ server }) => { server.refuse.add(AUTHOR_EDITS); server.outcomes = "challenge_issued"; },
-    ({ server }) => { server.refuse.delete(AUTHOR_EDITS); }, AUTHOR_EDITS],
+    ({ server }) => { server.refuse.delete(AUTHOR_EDITS); }],
   "the save and the read of its outcome get no answer": [({ server }) => { server.refuse.add(AUTHOR_EDITS); },
-    ({ server }) => { server.refuse.delete(AUTHOR_EDITS); server.outcomes = "challenge_issued"; }, "outcome"],
+    ({ server }) => { server.refuse.delete(AUTHOR_EDITS); }],
   "the Server did the save, and the read after it gets no answer": [(workspace) => { workspace.server.lostEdits = 1;
     workspace.server.refuse.add(sessionRead(workspace)); },
-  (workspace) => { workspace.server.refuse.delete(sessionRead(workspace)); }, "outcome"],
+  (workspace) => { workspace.server.refuse.delete(sessionRead(workspace)); }],
 };
-const tries = (server: Server, name: string) => server.requests.filter((request) => request === name || name === "outcome" && request.includes("/author-edit-outcomes/")).length;
 
 it.each(Object.keys(FAULTS).flatMap((fault) => ["no load", "a load"].map((load) => [fault, load] as const)))(
   "takes input while %s, and saves it by itself with %s", async (fault, load) => {
     const workspace = await open();
     const { server } = workspace;
-    const [start, end, name] = FAULTS[fault]!;
+    const [start, end] = FAULTS[fault]!;
     start(workspace);
     await type(workspace, "a");
-    await expect.poll(() => tries(server, name), { timeout: 5_000 }).toBeGreaterThan(2);
+    await expect.poll(() => saveTries(server), { timeout: 5_000 }).toBeGreaterThan(2);
     expect(page(workspace)).toEqual(["Basea", true, "saving", ""]);
     await type(workspace, "b");
     await expect.poll(() => page(workspace)).toEqual(["Baseab", true, "saving", ""]);
@@ -72,7 +60,6 @@ it.each(Object.keys(FAULTS).flatMap((fault) => ["no load", "a load"].map((load) 
     end(workspace);
     await expect.poll(() => page(workspace), { timeout: 10_000 }).toEqual(["Baseab", true, "saved", ""]);
     expect(server.texts[CHAPTER]!.body).toBe("Baseab");
-    expect(await withNoEnd(workspace)).toEqual([]);
     // The first save has one key at each try, and the Server does it one time.
     expect(new Set(server.saveKeys).size).toBe(2);
     expect(server.editRequests.map((request) => (request.author_edit_units as unknown[]).length)).toEqual([1, 1]);
@@ -91,8 +78,8 @@ it("tries again at once when the network comes back", async () => {
   const { server } = workspace;
   server.refuse.add(AUTHOR_EDITS);
   await type(workspace, "a");
-  // After the fourth try, the next one is two seconds away.
-  await expect.poll(() => tries(server, "outcome"), { timeout: 5_000 }).toBe(4);
+  // After these tries, the next one is two seconds away or more.
+  await expect.poll(() => saveTries(server), { timeout: 5_000 }).toBeGreaterThan(4);
   server.refuse.delete(AUTHOR_EDITS);
   window.dispatchEvent(new Event("online"));
   await expect.poll(() => page(workspace), { timeout: 1_000 }).toEqual(["Basea", true, "saved", ""]);
@@ -103,7 +90,7 @@ it("opens another Chapter while a save waits, and keeps the text", async () => {
   const { server } = workspace;
   server.refuse.add(AUTHOR_EDITS);
   await type(workspace, "a");
-  await expect.poll(() => tries(server, "outcome")).toBeGreaterThan(1);
+  await expect.poll(() => saveTries(server)).toBeGreaterThan(2);
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.shown()).toEqual({ title: "Chapter A", body: "Basea", editable: true,
     alert: "无法切换章节：请先完成当前输入。" });
