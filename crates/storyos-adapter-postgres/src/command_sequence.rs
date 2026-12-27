@@ -64,9 +64,7 @@ pub(crate) use surface::{
     AppliedReceipt, Classification, Classified, CommandSpec, CommandWrite, Conflict, NoEffect,
     ProfileSequences, ProjectCommand, Refusal, SettledCommand, ZeroEffect, ZeroRowsWrite,
 };
-pub(crate) use zero_authority::{
-    NoZeroAuthority, ZeroAuthority, ZeroAuthorityWrite, ZeroOutcome, ZeroReceipt,
-};
+pub(crate) use zero_authority::ZeroReceipt;
 
 /// The action class and Editor Session binding that the Author Command Admission records.
 pub(crate) enum Admission {
@@ -261,10 +259,7 @@ fn replay_command<C: ProjectCommand>(
     decode_replay::<C>(
         replay,
         || command.decode(replay),
-        || {
-            let zero = command.zero_authority();
-            zero.map_or(Ok(None), |zero| zero.decode_zero_authority_effect(replay))
-        },
+        || command.decode_zero_authority_effect(replay),
     )
 }
 

@@ -46,36 +46,37 @@ impl ToolCallFence {
     }
 }
 
-/// Fences each unresolved ToolCall of a Run that the author cancels, in the cancel transaction
-/// and so before any local stop. A `pending` ToolCall refuses before its claim; a `dispatched`
-/// ToolCall settles `unknown` with its fence, and nothing is sent.
+/// Fences each unresolved ToolCall of the Runs that the author cancels, in the cancel transaction
+/// after the new fence of each Run, and so before any local stop. A `pending` ToolCall refuses before
+/// its claim; a `dispatched` ToolCall settles `unknown` with its fence, and nothing is sent.
 pub(crate) async fn fence_on_cancel(
     client: &crate::statement_cache::Client,
     project_scope: &ProjectScope,
-    run_id: &str,
-    fence_generation: u64,
+    runs: &[String],
 ) -> Result<(), CompleteAgentRunError> {
-    let run = ClaimedAgentRun {
-        project_scope: project_scope.clone(),
-        run_id: run_id.to_owned(),
-        // The cancel transaction holds the Run lock; no fence check follows.
-        fence_token: 0,
-    };
     let unresolved = client
         .query(
-            "SELECT tool_call_id::text, state FROM storyos.tool_calls
+            "SELECT call.tool_call_id::text, call.state, run.run_id::text, run.fence_token
+               FROM storyos.tool_calls AS call
+               JOIN storyos.agent_runs AS run USING (owner_user_id, project_id, run_id)
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND run_id = $3::text::uuid AND state IN ('pending', 'dispatched')
-              ORDER BY decision_position, call_position",
+                AND run_id = ANY($3::text[]::uuid[]) AND call.state IN ('pending', 'dispatched')
+              ORDER BY run_id, call.decision_position, call.call_position",
             &[
                 &project_scope.owner_user_id.as_ref(),
                 &project_scope.project_id.as_ref(),
-                &run_id,
+                &runs,
             ],
         )
         .await
         .map_err(complete_unavailable)?;
     for found in unresolved {
+        // The cancel transaction holds the Run lock; no fence check follows.
+        let run = ClaimedAgentRun {
+            project_scope: project_scope.clone(),
+            run_id: found.get(/*idx*/ 2),
+            fence_token: found.get(/*idx*/ 3),
+        };
         let tool_call_id: String = found.get(/*idx*/ 0);
         let state = ToolCallState::parse(found.get(/*idx*/ 1))
             .ok_or_else(|| damaged("The ToolCall state is damaged"))?;
@@ -85,6 +86,7 @@ pub(crate) async fn fence_on_cancel(
         if state == ToolCallState::Pending {
             refuse(client, &run, &row, ToolCallState::Refused, "run_cancelled").await?;
         } else {
+            let fence_generation = u64::try_from(run.fence_token).map_err(complete_unavailable)?;
             let fence = ToolCallFence::Cancellation { fence_generation };
             settle_interrupted(client, &run, &row, fence).await?;
         }

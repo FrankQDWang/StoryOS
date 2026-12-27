@@ -62,39 +62,51 @@ pub(crate) async fn lock_agent_run(
     })
 }
 
-/// Sets the status of a locked AgentRun, advances its fence token, and clears its lease and its
-/// wakeup. Gives the new fence generation.
-pub(crate) async fn fence_agent_run(
+/// Sets the status of the locked AgentRuns, advances the fence token of each one, and clears its
+/// lease. Gives the new fence generation of the Run `run_id`. A cancelled Run keeps a wakeup when its
+/// decision or successor Attempt is in flight, so a new Worker claim does the duties of the
+/// cancellation; the command itself sends no destination request.
+pub(crate) async fn fence_agent_runs(
     client: &Client,
     scope: &ProjectScope,
     run_id: &str,
+    subruns: &[String],
     status: FencedStatus,
 ) -> Result<u64, ProjectCommandError> {
     let status = match status {
         FencedStatus::Paused => "paused",
         FencedStatus::Cancelled => "cancelled",
     };
-    let fence_generation = client
-        .query_one(
-            "UPDATE storyos.agent_runs
-                SET status = $4::text,
+    let fenced = client
+        .query(
+            "UPDATE storyos.agent_runs AS run
+                SET status = $5::text,
                     fence_token = fence_token + 1,
                     lease_expires_at = NULL,
-                    wakeup_pending = false
+                    wakeup_pending = $5::text = 'cancelled' AND EXISTS (
+                      SELECT 1 FROM storyos.model_attempts AS attempt
+                       WHERE (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
+                             (run.owner_user_id, run.project_id, run.run_id)
+                         AND (attempt.attempt_role = 'successor'
+                              OR (attempt.attempt_role = 'decision'
+                                  AND attempt.decision_position = run.active_decision_position))
+                         AND attempt.decision_id IS NULL AND attempt.dispatch_state = 'uncertain')
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND run_id = $3::text::uuid
-          RETURNING fence_token",
+                AND run_id = ANY($3::text::uuid || $4::text[]::uuid[])
+          RETURNING run_id::text, fence_token",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &run_id,
+                &subruns,
                 &status,
             ],
         )
         .await
-        .map_err(unavailable)?
-        .get::<_, i64>(/*idx*/ 0);
-    u64::try_from(fence_generation).map_err(unavailable)
+        .map_err(unavailable)?;
+    let run = (fenced.iter()).find(|row| row.get::<_, &str>(/*idx*/ 0) == run_id);
+    let run = run.ok_or_else(|| unavailable("the locked Run has no fence"))?;
+    u64::try_from(run.get::<_, i64>(/*idx*/ 1)).map_err(unavailable)
 }
 
 #[cfg(test)]

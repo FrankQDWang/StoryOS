@@ -5,52 +5,19 @@ use storyos_application::{
     CancelAgentRunApplied, CancelAgentRunError, CancelAgentRunInput, CancelAgentRunSettlement,
     ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
 };
-use storyos_core::classify_cancel_agent_run;
+use storyos_core::{TransitionOutcome, classify_cancel_agent_run};
 
 use crate::PostgresProjectReader;
-use crate::agent_run_control::{FencedStatus, fence_agent_run, lock_agent_run};
-use crate::agent_run_recovery::{in_flight_attempt, mark_cancellation_duties};
+use crate::agent_run_control::{FencedStatus, LockedAgentRun, fence_agent_runs, lock_agent_run};
 use crate::agent_run_successor::prohibit_automatic_successor;
+use crate::agent_run_tool_recovery::fence_on_cancel;
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActivityOnly, ActivitySequences, ActivityWrite, Admission, AppliedVariant, Classification,
     CommandResponse, CommandSpec, CommandWrite, LockedProject, ProjectActionClass, ProjectCommand,
     ReceiptHeads, ReplayEffect, ZeroReceipt, settle_project_command, unavailable,
 };
-
-/// Fences the Run `run_id` as cancelled and does the steps of a cancelled Run: the wakeup for a
-/// Model Attempt in flight, no automatic successor, the fence of each ToolCall that did not end,
-/// and the due time of the empty row of its Conversation. Returns the fence generation.
-async fn cancel_run(
-    client: &Client,
-    scope: &ProjectScope,
-    run_id: &str,
-) -> Result<u64, ProjectCommandError> {
-    let in_flight = in_flight_attempt(client, scope, run_id)
-        .await
-        .map_err(unavailable)?;
-    let fence_generation = fence_agent_run(client, scope, run_id, FencedStatus::Cancelled).await?;
-    if in_flight {
-        mark_cancellation_duties(client, scope, run_id)
-            .await
-            .map_err(unavailable)?;
-    }
-    prohibit_automatic_successor(client, scope, run_id)
-        .await
-        .map_err(unavailable)?;
-    crate::agent_run_tool_recovery::fence_on_cancel(client, scope, run_id, fence_generation)
-        .await
-        .map_err(unavailable)?;
-    crate::memory_work_due::mark_conversation_due(
-        client,
-        scope,
-        run_id,
-        crate::memory_work_due::AuthorRunEnd::NotCompleted,
-    )
-    .await
-    .map_err(unavailable)?;
-    Ok(fence_generation)
-}
+use crate::memory_work_due::{AuthorRunEnd, mark_conversation_due};
 
 /// Each Subrun of the Run `run_id` that works by the rule of Core (`subrun_works`).
 async fn working_subruns(
@@ -113,24 +80,57 @@ impl ProjectCommand for CancelAgentRunInput {
     type Error = CancelAgentRunError;
     type Profile = ActivityOnly;
     type Applied = ();
-    type Plan = ();
+    /// The new fence generation of the Run.
+    type Plan = u64;
     type Settlement = CancelAgentRunSettlement;
-    type Reads = ();
+    /// The Run, and its Subruns that work.
+    type Reads = (LockedAgentRun, Vec<String>);
+    const IN_ONE_GROUP: bool = true;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
+    async fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> Result<Self::Reads, CancelAgentRunError> {
+        let scope = &envelope.project_scope;
+        let (run, subruns) = tokio::join!(
+            biased;
+            lock_agent_run(client, scope, &self.run_id),
+            working_subruns(client, scope, &self.run_id),
+        );
+        Ok((run?, subruns?))
     }
 
+    /// An applied cancellation fences the Run and each Subrun of the Run that did not end, and does
+    /// the steps of a cancelled Run: no automatic successor, the fence of each ToolCall that did not
+    /// end, and the due time of the empty row of its Conversation. Only an in-flight Model Attempt
+    /// sets the wakeup, so a new Worker claim sends its one Abort (ADR 0039, ADR 0103).
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-        (): (),
+        (run, mut runs): Self::Reads,
     ) -> Result<Classification<Self>, CancelAgentRunError> {
-        let run = lock_agent_run(client, &envelope.project_scope, &self.run_id).await?;
+        let (scope, run_id) = (&envelope.project_scope, &self.run_id);
+        let outcome = classify_cancel_agent_run(run.lifecycle);
+        let mut fence_generation = 0;
+        if let TransitionOutcome::Applied(()) = outcome {
+            runs.insert(0, run_id.clone());
+            let (fenced, successors, tool_calls, due) = tokio::join!(
+                biased;
+                fence_agent_runs(client, scope, run_id, &runs[1..], FencedStatus::Cancelled),
+                prohibit_automatic_successor(client, scope, &runs),
+                fence_on_cancel(client, scope, &runs),
+                mark_conversation_due(client, scope, run_id, AuthorRunEnd::NotCompleted),
+            );
+            fence_generation = fenced?;
+            successors.map_err(unavailable)?;
+            tool_calls.map_err(unavailable)?;
+            due.map_err(unavailable)?;
+        }
         Ok(Classification {
-            outcome: classify_cancel_agent_run(run.lifecycle).map_applied(|()| ((), ())),
+            outcome: outcome.map_applied(|()| ((), fence_generation)),
             admission: Admission::Project(ProjectActionClass::AgentRunControl),
             heads: ReceiptHeads::default(),
             zero_receipt: ZeroReceipt::Reason,
@@ -138,22 +138,15 @@ impl ProjectCommand for CancelAgentRunInput {
         })
     }
 
-    /// Fences the Run and each Subrun of the Run that did not end. Only an in-flight Model Attempt
-    /// sets the wakeup, so a new Worker claim sends its one Abort (ADR 0039, ADR 0103).
     async fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,
-        _plan: (),
+        fence_generation: u64,
         _applied: (),
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let scope = &envelope.project_scope;
-        let fence_generation = cancel_run(client, scope, &self.run_id).await?;
-        for subrun in working_subruns(client, scope, &self.run_id).await? {
-            cancel_run(client, scope, &subrun).await?;
-        }
         Ok(CommandWrite::new(ActivityWrite {
             activity: serde_json::json!({
                 "run_id": self.run_id,

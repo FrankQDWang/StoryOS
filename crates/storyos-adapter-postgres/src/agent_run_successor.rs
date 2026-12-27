@@ -240,53 +240,53 @@ pub(crate) async fn pause(
 pub(crate) async fn prohibit_automatic_successor(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
-    run_id: &str,
+    runs: &[String],
 ) -> Result<(), CompleteAgentRunError> {
-    let Some(row) = client
-        .query_opt(
-            "SELECT model_attempt_id::text, payload::text
+    let markers = client
+        .query(
+            "SELECT DISTINCT ON (run_id) model_attempt_id::text, payload::text, run_id::text
                FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid
                 AND project_id = $2::text::uuid
-                AND run_id = $3::text::uuid AND attempt_role = 'decision'
+                AND run_id = ANY($3::text[]::uuid[]) AND attempt_role = 'decision'
                 AND payload ? 'unknown_create_successor'
-              ORDER BY decision_position DESC LIMIT 1",
+              ORDER BY run_id, decision_position DESC",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
-                &run_id,
+                &runs,
             ],
         )
         .await
-        .map_err(complete_unavailable)?
-    else {
-        return Ok(());
-    };
-    let attempt_id: String = row.get(0);
-    let mut payload: serde_json::Value =
-        serde_json::from_str(&row.get::<_, String>(1)).map_err(complete_unavailable)?;
-    let Some(marker) = payload.get_mut("unknown_create_successor") else {
-        return Ok(());
-    };
-    if text(marker, "successor_model_attempt_id").is_some() {
-        return Ok(());
+        .map_err(complete_unavailable)?;
+    for row in markers {
+        let attempt_id: String = row.get(0);
+        let mut payload: serde_json::Value =
+            serde_json::from_str(&row.get::<_, String>(1)).map_err(complete_unavailable)?;
+        let Some(marker) = payload.get_mut("unknown_create_successor") else {
+            continue;
+        };
+        if text(marker, "successor_model_attempt_id").is_some() {
+            continue;
+        }
+        let consumed = flag(marker, "allowance_consumed");
+        let fenced = flag(marker, "predecessor_fenced");
+        seal(
+            marker,
+            "prohibited",
+            /*pause_reason*/ None,
+            consumed,
+            fenced,
+        );
+        marker["dispatch_prohibited"] = serde_json::json!(true);
+        let claim = ClaimedAgentRun {
+            project_scope: scope.clone(),
+            run_id: row.get(/*idx*/ 2),
+            fence_token: 0,
+        };
+        write_decision_payload(client, &claim, &attempt_id, &payload).await?;
     }
-    let consumed = flag(marker, "allowance_consumed");
-    let fenced = flag(marker, "predecessor_fenced");
-    seal(
-        marker,
-        "prohibited",
-        /*pause_reason*/ None,
-        consumed,
-        fenced,
-    );
-    marker["dispatch_prohibited"] = serde_json::json!(true);
-    let claim = ClaimedAgentRun {
-        project_scope: scope.clone(),
-        run_id: run_id.to_owned(),
-        fence_token: 0,
-    };
-    write_decision_payload(client, &claim, &attempt_id, &payload).await
+    Ok(())
 }
 
 pub(crate) async fn load_unknown_create_successor(

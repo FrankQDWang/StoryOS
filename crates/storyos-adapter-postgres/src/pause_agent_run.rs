@@ -5,10 +5,10 @@ use storyos_application::{
     PauseAgentRunApplied, PauseAgentRunError, PauseAgentRunInput, PauseAgentRunSettlement,
     ProjectCommandEnvelope, ProjectCommandError,
 };
-use storyos_core::classify_pause_agent_run;
+use storyos_core::{TransitionOutcome, classify_pause_agent_run};
 
 use crate::PostgresProjectReader;
-use crate::agent_run_control::{FencedStatus, fence_agent_run, lock_agent_run};
+use crate::agent_run_control::{FencedStatus, LockedAgentRun, fence_agent_runs, lock_agent_run};
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActivityOnly, ActivitySequences, ActivityWrite, Admission, AppliedVariant, Classification,
@@ -40,12 +40,18 @@ impl ProjectCommand for PauseAgentRunInput {
     type Error = PauseAgentRunError;
     type Profile = ActivityOnly;
     type Applied = ();
-    type Plan = ();
+    /// The new fence generation of the Run.
+    type Plan = u64;
     type Settlement = PauseAgentRunSettlement;
-    type Reads = ();
+    type Reads = LockedAgentRun;
+    const IN_ONE_GROUP: bool = true;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
+    async fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> Result<LockedAgentRun, PauseAgentRunError> {
+        lock_agent_run(client, &envelope.project_scope, &self.run_id).await
     }
 
     async fn classify(
@@ -53,11 +59,17 @@ impl ProjectCommand for PauseAgentRunInput {
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-        (): (),
+        run: LockedAgentRun,
     ) -> Result<Classification<Self>, PauseAgentRunError> {
-        let run = lock_agent_run(client, &envelope.project_scope, &self.run_id).await?;
+        let scope = &envelope.project_scope;
+        let outcome = classify_pause_agent_run(run.lifecycle);
+        let mut fence_generation = 0;
+        if let TransitionOutcome::Applied(()) = outcome {
+            let paused = FencedStatus::Paused;
+            fence_generation = fence_agent_runs(client, scope, &self.run_id, &[], paused).await?;
+        }
         Ok(Classification {
-            outcome: classify_pause_agent_run(run.lifecycle).map_applied(|()| ((), ())),
+            outcome: outcome.map_applied(|()| ((), fence_generation)),
             admission: Admission::Project(ProjectActionClass::AgentRunControl),
             heads: ReceiptHeads::default(),
             zero_receipt: ZeroReceipt::Reason,
@@ -67,20 +79,13 @@ impl ProjectCommand for PauseAgentRunInput {
 
     async fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,
-        _plan: (),
+        fence_generation: u64,
         _applied: (),
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let fence_generation = fence_agent_run(
-            client,
-            &envelope.project_scope,
-            &self.run_id,
-            FencedStatus::Paused,
-        )
-        .await?;
         Ok(CommandWrite::new(ActivityWrite {
             activity: serde_json::json!({
                 "run_id": self.run_id,

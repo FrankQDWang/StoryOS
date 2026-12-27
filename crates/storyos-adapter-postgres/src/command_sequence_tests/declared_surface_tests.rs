@@ -11,8 +11,8 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::surface::Effect;
 use crate::command_sequence::{
     ActivityOnly, AppliedVariant, Classification, CommandResponse, CommandSpec, CommandWrite,
-    LockedProject, ProfileSequences, ProjectCommand, ReceiptRefs, ReplayEffect, ZeroAuthority,
-    ZeroReceipt, settle_project_command, unavailable,
+    LockedProject, ProfileSequences, ProjectCommand, ReceiptRefs, ReplayEffect, ZeroReceipt,
+    settle_project_command, unavailable,
 };
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -97,12 +97,6 @@ impl ProjectCommand for DeclaredRename {
         ProjectCommand::decode(&self.0, replay)
     }
 
-    fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
-        Some(self)
-    }
-}
-
-impl ZeroAuthority<Self> for DeclaredRename {
     fn decode_zero_authority_effect(
         &self,
         _replay: &CommandReplay,

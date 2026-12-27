@@ -10,8 +10,8 @@ use storyos_core::TransitionOutcome;
 
 use super::{
     Admission, AppliedVariant, CommandError, CommandResponse, CommitCounters, LockedProject,
-    NoZeroAuthority, ProjectActionClass, ReceiptHeads, ReceiptRefs, ReplayEffect, SelectsRecords,
-    SettlementProfile, SettlementShape, ZeroAuthority, ZeroReceipt,
+    ProjectActionClass, ReceiptHeads, ReceiptRefs, ReplayEffect, SelectsRecords, SettlementProfile,
+    SettlementShape, ZeroReceipt,
 };
 use crate::command_replay::{CommandReplay, ReplayFault};
 
@@ -191,9 +191,9 @@ pub(crate) trait ProjectCommand: Sync {
     /// The command settles in three round trips: its reads go with the claim of its key, its writes
     /// go in one group, and the `COMMIT` goes alone. `apply` then sends no statement, and no write
     /// waits for the answer of another one: a `CommandResponse::Project` is the last statement of the
-    /// group, and it reads the Project after the writes before it. An Author Undo has a fourth trip,
-    /// for the evidence that `classify` reads. A save of a candidate has a second group of reads
-    /// (ADR 0163), and its response is no Project.
+    /// group, and it reads the Project after the writes before it. `classify` is a fourth trip for an
+    /// Author Undo, which reads its evidence, and for a pause and a cancellation, which fence the Run.
+    /// A save of a candidate has a second group of reads (ADR 0163), and its response is no Project.
     const IN_ONE_GROUP: bool = false;
 
     /// Reads the facts that need no earlier answer, under their locks, with the claim of the key.
@@ -205,8 +205,9 @@ pub(crate) trait ProjectCommand: Sync {
     ) -> impl Future<Output = Result<Self::Reads, Self::Error>> + Send;
 
     /// Classifies the facts through Core. A command that is not `IN_ONE_GROUP` also reads and locks
-    /// facts here, and an Author Undo reads the evidence of its action. A refusal before Admission
-    /// rolls back the transaction.
+    /// facts here, and an Author Undo reads the evidence of its action. A pause and a cancellation
+    /// fence the Run here, because their Activity has the new fence. A refusal before Admission rolls
+    /// back the transaction.
     fn classify(
         &self,
         client: &Client,
@@ -257,10 +258,12 @@ pub(crate) trait ProjectCommand: Sync {
     /// Decodes the applied effect from the stored acknowledgement evidence.
     fn decode(&self, replay: &CommandReplay) -> Result<Effect<Self>, ReplayFault>;
 
-    /// The zero-authority side of a command that returns an effect or writes an Activity record there.
-    /// The default has none.
-    fn zero_authority(&self) -> Option<&(impl ZeroAuthority<Self> + Sync)> {
-        None::<&NoZeroAuthority>
+    /// Decodes the effect of a zero-authority outcome from the stored evidence. The default has none.
+    fn decode_zero_authority_effect(
+        &self,
+        _replay: &CommandReplay,
+    ) -> Result<Option<ZeroEffect<Self>>, ReplayFault> {
+        Ok(None)
     }
 }
 
