@@ -7,9 +7,8 @@ import type {
   DeleteChapterRequest, DeleteChapterResponse, DeleteVolumeRequest, DeleteVolumeResponse, UpdateChapterRequest,
   UpdateChapterResponse, UpdateVolumeRequest, UpdateVolumeResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
+import { DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { type OwnedCommand, sendOwnedCommand } from "./owned-command.ts";
-import { commandRefusalCode } from "./refused-command.ts";
 
 /** One command of the tree on one tree revision. */
 export type TreeRequest = { projectId: string; expectedTreeRevision: string } & (
@@ -23,30 +22,18 @@ export type TreeResponse = CreateChapterResponse | CreateVolumeResponse | Update
   | DeleteChapterResponse | DeleteVolumeResponse;
 export type TreeEffect = Extract<TreeResponse["effect"], { kind: "authoritative_applied" }>;
 
-export type SendTries = "once" | "twice";
-
-export const refusedByServer = (error: unknown): boolean => commandRefusalCode(error) !== undefined;
-
 /**
  * Sends one entry of the queue of the page (ADR 0164). `key` is its idempotency key and its correlation, so each send of it
- * has the same digest: the Server refuses a key with another digest. After no answer, the same request
- * goes one more time, with the longer time limit, because the Server can drop the work of a stopped request. With "once",
- * it goes one time, with the longer limit.
+ * has the same digest: the Server refuses a key with another digest. `tryCommand` sends it again after no answer.
  */
 export function sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }: { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto },
-  request: TreeRequest, key: string, tries: SendTries = "twice"): Promise<TreeResponse> {
-  let limit = tries === "once" ? DECISION_RETRY_LIMIT_MS : DECISION_SEND_LIMIT_MS;
+  request: TreeRequest, key: string, limitMs = DECISION_SEND_LIMIT_MS): Promise<TreeResponse> {
   const send = <Request extends { command_schema: string }, Response>(
     command: Pick<OwnedCommand<Request, Response>, "request" | "send">): Promise<Response> => sendOwnedCommand({
-    ...command, projectId: request.projectId, baseUrl, cryptoImpl,
-    fetchImpl: (input, init) => limitedFetch(fetchImpl, limit, () => {})(input, init),
+    ...command, projectId: request.projectId, baseUrl, cryptoImpl, fetchImpl: limitedFetch(fetchImpl, limitMs, () => {}),
     flights: new Map([[key, { idempotencyKey: key, correlationId: key }]]),
     identity: key,
-    endsCommand: (error) => tries === "once" || refusedByServer(error),
-    beforeRetry: () => {
-      limit = DECISION_RETRY_LIMIT_MS;
-      return Promise.resolve();
-    },
+    endsCommand: () => true,
   });
   const revision = { expected_tree_revision: request.expectedTreeRevision };
   switch (request.kind) {

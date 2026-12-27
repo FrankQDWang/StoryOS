@@ -9,7 +9,7 @@ import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, SWITCH, UNDO, VOLUME, 
 import { acceptanceAnswer } from "./decision-answer-fixture.ts";
 import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, ROUTES, SESSION, TWO, cards, click, keyOf, lostAnswer, reroute, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
-import { CHAPTER, createBrowserScenario, jsonResponse } from "./scenario.ts";
+import { CHAPTER, jsonResponse } from "./scenario.ts";
 import { NEW, OLD, P2, PART, READY, TWO_PARTS, WAITING, accepted, body, buttons, count, eachFrame, end, frameOfUndo, fromRun,
   heldUndo, listOther, opens, proposals, redo, serverText, start, undo } from "./undo-decision-page.ts";
 
@@ -145,16 +145,15 @@ it.each([["the list", () => {}], ["a Run of this page", fromRun]] as const)(
 });
 
 it.each([["⌘Z", 1, `${OLD}p`], ["⌘Z ⌘Z", 2, OLD]] as const)(
-  "does %s of the time between the answer of 接受 and the input of the new editor part", async (_name, presses, text) => {
+  "does %s of the time between the answer of 接受 and the reads of the new editor part", async (_name, presses, text) => {
   const workspace = await start(ONE, fromRun);
   await end(2);
   await userEvent.keyboard("p");
   await expect.poll(() => [serverText(workspace), workspace.saveState()]).toEqual([`${OLD}p`, "saved"]);
   await heldAccept(workspace);
   const readsAnswer = await heldReads(workspace);
-  expect([body(workspace), workspace.shown().editable]).toEqual([`${NEW}p`, false]);
+  expect(body(workspace)).toBe(`${NEW}p`);
   for (let press = 0; press < presses; press += 1) await undo();
-  expect([body(workspace), count(workspace, UNDO)]).toEqual([`${NEW}p`, 0]);
   readsAnswer();
   await expect.poll(() => [body(workspace), serverText(workspace), buttons(), workspace.saveState()])
     .toEqual([text, text, READY, "saved"]);
@@ -211,18 +210,17 @@ it("ends the undo of a 接受 that did not go out, and the next 接受 stays", a
 });
 
 it.each([["the list", () => {}], ["a Run of this page", fromRun]] as const)(
-  "ends the undo of a 接受 with no known result, with a candidate from %s, and its retry stays", async (_name, prepare) => {
+  "ends the undo of a 接受 with no answer, with a candidate from %s, and the card takes the next 接受", async (_name, prepare) => {
   const workspace = await start(ONE, prepare);
   let lost = true;
   reroute(workspace.server, ROUTES.accept, (before, init) => lost ? lostAnswer() : before(init));
   await heldAccept(workspace, false);
   await undo();
   workspace.server.release(ROUTES.accept);
-  const retry = () => [...document.querySelectorAll("button")].find((button) => button.textContent === "重试接受");
-  await expect.poll(retry).toBeDefined();
+  await expect.poll(() => document.body.textContent).toContain("本次请求未能执行。");
   expect(document.querySelector("[data-accepted-text]")).toBeNull();
   lost = false;
-  await userEvent.click(retry()!);
+  await click("[data-proposal-accept]");
   await expect.poll(() => [body(workspace), cards(), workspace.saveState(), workspace.shown().editable])
     .toEqual([NEW, [], "saved", true]);
   expect(count(workspace, UNDO)).toBe(0);
@@ -232,24 +230,6 @@ it.each([["the list", () => {}], ["a Run of this page", fromRun]] as const)(
   await heldUndo(workspace);
   workspace.server.release(UNDO);
   await expect.poll(buttons).toEqual(READY);
-});
-
-it("does ⌘Z during 重试接受 after its result", async () => {
-  const workspace = await start();
-  let lost = true;
-  reroute(workspace.server, ROUTES.accept, (before, init) => lost ? lostAnswer() : before(init));
-  await click("[data-proposal-accept]");
-  const retry = () => [...document.querySelectorAll("button")].find((button) => button.textContent === "重试接受");
-  await expect.poll(retry).toBeDefined();
-  lost = false;
-  workspace.server.holdAnswer(ROUTES.accept);
-  await userEvent.click(retry()!);
-  await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
-  await undo();
-  expect(count(workspace, UNDO)).toBe(0);
-  workspace.server.release(ROUTES.accept);
-  await expect.poll(() => [body(workspace), serverText(workspace), buttons(), workspace.saveState(), count(workspace, UNDO)])
-    .toEqual([OLD, OLD, READY, "saved", 1]);
 });
 
 it("takes the letters after the 接受, the 接受, and the letters before it back, one at each press", async () => {
@@ -376,28 +356,6 @@ it("shows the other Chapter at a click during the wait, and the switch waits for
   workspace.server.release(UNDO);
   await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable, serverText(workspace)])
     .toEqual(["Chapter B", false, true, OLD]);
-});
-
-it("names the first Chapter for a press of ⌘Z of the wait after a click on another Chapter, and keeps a letter there", async () => {
-  const workspace = await start(ONE, fromRun);
-  await opens(workspace, "Chapter B");
-  await end(0);
-  await userEvent.keyboard("z");
-  await expect.poll(workspace.saveState).toBe("saved");
-  await opens(workspace, "Chapter A");
-  await heldAccept(workspace);
-  const readsAnswer = await heldReads(workspace);
-  await undo();
-  await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready()]).toEqual(["Chapter B", false]);
-  await expect.poll(() => workspace.shown().alert).toBe("无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。");
-  expect(body(workspace)).toBe("Betaz");
-  await userEvent.click(workspace.button(CHAPTER));
-  await expect.poll(() => [workspace.ready().title, "arriving" in workspace.ready(), workspace.shown().editable])
-    .toEqual(["Chapter A", false, true]);
-  readsAnswer();
-  await frames(5);
-  expect([body(workspace), count(workspace, UNDO)]).toEqual([NEW, 0]);
 });
 
 const titles = () => [...document.querySelectorAll("[data-chapter-title]")].map((item) => item.textContent);
@@ -620,25 +578,6 @@ it("takes two Acceptances and the letter before them back with three presses bef
   expect([count(workspace, UNDO), workspace.shown().alert]).toEqual([2, undefined]);
 });
 
-/** Holds each write and each read of the Acceptance records of the Journal until the call of the result. */
-async function holdJournal() {
-  const database = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(createBrowserScenario().journalName);
-    request.onsuccess = () => { resolve(request.result); };
-    request.onerror = () => { reject(request.error!); };
-  });
-  let holds = true;
-  await new Promise<void>((resolve) => {
-    const store = database.transaction(["intents"], "readwrite").objectStore("intents");
-    const again = () => {
-      resolve();
-      if (holds) store.count().onsuccess = again;
-    };
-    store.count().onsuccess = again;
-  });
-  return () => { holds = false; };
-}
-
 it("keeps the buttons and the height of the card when the undo of the first part gives a new Proposal", async () => {
   const workspace = await twoAccepted();
   await undo();
@@ -654,12 +593,8 @@ it("keeps the buttons and the height of the card when the undo of the first part
   workspace.server.hold(read);
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.server.isHeld(read)).toBe(true);
-  // The page has the new Proposal, and its check in the Journal waits.
-  const release = await holdJournal();
-  workspace.server.release(read);
-  await expect.poll(() => first().getAttribute("data-proposal-id")).toBe("018f0000-0000-7001-8000-000000257801");
   expect([...first().querySelectorAll("button")].map((button) => [button.textContent, button.disabled])).toEqual(WAITING);
-  release();
+  workspace.server.release(read);
   await expect.poll(() => [cards(), buttons()]).toEqual([TWO_PARTS, [...READY, ...READY]]);
   expect(shown()).toEqual([[["接受", "拒绝"], height]]);
 });

@@ -275,13 +275,13 @@ it("runs a settled command only after the captured input settles", async () => {
     const order: string[] = [];
     const quiet = session.writing.runAfterQuiesce(async (projection) => {
       order.push("command");
-      return projection.save_state;
+      return projection.unsettled_intent_count;
     });
     await session.reply(async (request, init) => {
       order.push("settlement");
       return revisedResponse(request, init, SECOND_REVISION, "1", session.shown());
     });
-    expect({ quiet: await quiet, order }).toEqual({ quiet: { kind: "ran", result: "saved" }, order: ["settlement", "command"] });
+    expect({ quiet: await quiet, order }).toEqual({ quiet: { kind: "ran", result: 0 }, order: ["settlement", "command"] });
   } finally {
     await session.close();
   }

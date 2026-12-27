@@ -1,9 +1,11 @@
 import { listChapterOpenProposals } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { proposalLocatorOf, type ProposalLocator } from "./proposal-read-cache.ts";
+import { failureOf } from "./run-watch.ts";
 
 // The Server list is the source of the open Proposals of a Chapter. A failed or truncated list leaves Proposal heads unknown.
-export type OpenProposalList = { kind: "reading" } | { kind: "failed" }
+// `again`: no answer, the status 429, or a status 5xx.
+export type OpenProposalList = { kind: "reading" } | { kind: "failed"; again: boolean }
   | {
     kind: "listed"; complete: boolean; locators: ProposalLocator[];
     /** The Proposal and its Revision of each entry, as `{proposal_id}@{revision_id}`. */
@@ -16,13 +18,13 @@ export async function readOpenProposalList(scope: ProjectScope, chapterId: strin
     const response = await listChapterOpenProposals({ baseUrl, fetchImpl, projectId: scope.project_id, chapterId });
     if (response.project_scope.owner_user_id !== scope.owner_user_id
       || response.project_scope.project_id !== scope.project_id || response.chapter_id !== chapterId) {
-      return { kind: "failed" };
+      return { kind: "failed", again: false };
     }
     return { kind: "listed", complete: response.completeness === "complete",
       locators: response.proposals.map(({ proposal_id, source }) => proposalLocatorOf(proposal_id, source)
         ?? { proposalId: proposal_id, runId: "", decisionId: "" }),
       heads: response.proposals.map(({ proposal_id, revision_id }) => `${proposal_id}@${revision_id}`) };
-  } catch {
-    return { kind: "failed" };
+  } catch (error) {
+    return { kind: "failed", again: failureOf(error).again };
   }
 }

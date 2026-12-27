@@ -8,7 +8,6 @@ import { pageWriting } from "./page-writing.ts";
 import { ProposalReadCache, proposalLocatorOf, type ProposalRead, type ProposalReadRun }
   from "../../src/proposal-read-cache.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
-import { decide, historyId } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
 import { jsonResponse } from "./scenario.ts";
@@ -217,48 +216,6 @@ const settled = async (server: Server) => {
   await act(async () => { await nextTask(); });
 };
 
-it("reads only the open Proposal at a page load with a Journal of 10 settled Rejections and 2 settled Acceptances",
-  async () => {
-  let open: Proposal | undefined;
-  const display = await openDisplay(async (workspace, server) => {
-    for (let index = 0; index < 12; index += 1) {
-      await decide(workspace, index, historyId(0, index), "settled", index < 10);
-    }
-    open = proposalAt(workspace, 1);
-    server.store([open]);
-  });
-  const { server } = display;
-
-  await expect.poll(() => display.suggestion(open!)).toEqual(READY);
-  await expect.poll(() => server.inFlight).toBe(0);
-  expect({ requests: server.after(0), unexpected: server.unexpected })
-    .toEqual({ requests: [server.list, server.read(open!)].sort(), unexpected: [] });
-});
-
-it("reads a Proposal that the list does not have for each Acceptance and Rejection that is not settled", async () => {
-  let open: Proposal | undefined;
-  let accepted: Proposal | undefined;
-  let rejected: Proposal | undefined;
-  const display = await openDisplay(async (workspace, server) => {
-    open = proposalAt(workspace, 1);
-    accepted = proposalAt(workspace, 2);
-    rejected = proposalAt(workspace, 3);
-    server.store([open]);
-    server.store([accepted, rejected], false);
-    await decide(workspace, 0, accepted.proposal_id, "unsettled");
-    await decide(workspace, 1, rejected.proposal_id, "unsettled", true);
-    await decide(workspace, 2, historyId(0, 2), "settled", true);
-  });
-  const { server } = display;
-
-  await expect.poll(() => server.count(server.read(rejected!))).toBe(1);
-  await expect.poll(() => server.inFlight).toBe(0);
-  // A decision that is not settled keeps the controls unavailable.
-  expect({ requests: server.after(0), open: display.suggestion(open!), unexpected: server.unexpected }).toEqual({
-    requests: [server.list, server.read(open!), server.read(accepted!), server.read(rejected!)].sort(),
-    open: SHOWN_WITH_NO_CONTROLS, unexpected: [] });
-});
-
 it("reads a Proposal that only a locator names before the list of its report answers, and not after it, and its failed "
   + "read stops no control of a listed Proposal", async () => {
   let open: Proposal | undefined;
@@ -304,88 +261,28 @@ it("reads a Proposal that only a locator names before the list of its report ans
     unexpected: [] });
 });
 
-it.each(["truncated", "failed"] as const)("reads the listed Proposals, the locators, and the decisions that are not "
-  + "settled, and keeps the controls unavailable, when the list is %s", async (completeness) => {
+it.each(["truncated", "failed"] as const)("reads the listed Proposals and the locators, "
+  + "and keeps the controls unavailable, when the list is %s", async (completeness) => {
   let open: Proposal | undefined;
   let located: Proposal | undefined;
-  let accepted: Proposal | undefined;
-  const display = await openDisplay(async (workspace, server) => {
+  const display = await openDisplay((workspace, server) => {
     open = proposalAt(workspace, 1);
     located = proposalAt(workspace, 4);
-    accepted = proposalAt(workspace, 2);
     server.store([open]);
-    server.store([located, accepted], false);
+    server.store([located], false);
     server.completeness = completeness;
-    await decide(workspace, 0, accepted.proposal_id, "unsettled");
-    // The Server does not have the Proposal of this settled Rejection, so a read of it is unexpected.
-    await decide(workspace, 1, historyId(0, 1), "settled", true);
     return [locatorOf(located)];
   });
   const { server } = display;
 
   await expect.poll(() => display.suggestion(located!).text).toBe(true);
-  // The Journal check starts the read of the Proposal of the Acceptance that is not settled.
-  await expect.poll(() => server.count(server.read(accepted!))).toBe(1);
   await expect.poll(() => server.inFlight).toBe(0);
   expect({ requests: server.after(0), located: display.suggestion(located!),
     open: completeness === "truncated" ? display.suggestion(open!) : null, unexpected: server.unexpected }).toEqual({
-    requests: [server.list, server.read(located!), server.read(accepted!),
+    requests: [server.list, server.read(located!),
       ...completeness === "truncated" ? [server.read(open!)] : []].sort(),
     located: SHOWN_WITH_NO_CONTROLS, open: completeness === "truncated" ? SHOWN_WITH_NO_CONTROLS : null,
     unexpected: [] });
-});
-
-it.each(["a complete list has them", "a complete list does not have them", "the list failed and locators name them"])(
-  "shows the status of a settled decision only when a complete list has its Proposal, and the status of each "
-  + "Acceptance that is not settled, when %s", async (moment) => {
-  let open: Proposal | undefined;
-  let conflicted: Proposal | undefined;
-  let problem: Proposal | undefined;
-  let refused: Proposal | undefined;
-  let unsettled: Proposal | undefined;
-  let known: Proposal | undefined;
-  const display = await openDisplay(async (workspace, server) => {
-    open = proposalAt(workspace, 1);
-    problem = proposalAt(workspace, 2);
-    refused = proposalAt(workspace, 3);
-    unsettled = proposalAt(workspace, 4);
-    known = proposalAt(workspace, 5);
-    conflicted = proposalAt(workspace, 6);
-    server.store([open]);
-    server.store([problem, refused, conflicted], moment === "a complete list has them");
-    server.store([unsettled, known], false);
-    if (moment === "the list failed and locators name them") server.completeness = "failed";
-    await decide(workspace, 0, problem.proposal_id, "problem of an earlier release");
-    await decide(workspace, 1, refused.proposal_id, "refused", true);
-    await decide(workspace, 2, unsettled.proposal_id, "unsettled");
-    await decide(workspace, 3, known.proposal_id, "known problem");
-    await decide(workspace, 4, conflicted.proposal_id, "settled");
-    // The display shows the kept sentence of a settled decision only for a read with no Proposal.
-    server.next(server.read(conflicted), { status: 404 });
-    return moment === "the list failed and locators name them"
-      ? [locatorOf(problem), locatorOf(refused), locatorOf(conflicted)] : [];
-  });
-  const { server } = display;
-  const statuses = () => [...display.host().querySelectorAll("[data-proposal-decision]")].map((item) =>
-    [item.getAttribute("data-proposal-decision"), item.textContent]);
-
-  // The status of an Acceptance that is not settled shows after the end of the Journal check of each read.
-  // The stored form `known_problem` of b277a50e shows as an Acceptance that is not settled (#2186 rule 4).
-  const unsettledShown = [[unsettled!.proposal_id, "接受结果尚未确认。请重试同一操作。重试接受"],
-    [known!.proposal_id, "接受结果尚未确认。请重试同一操作。重试接受"]];
-  // A Journal keeps the code `challenge_invalid` of an earlier release, and it shows the sentence of #2183 rule 4 as
-  // `command_not_applied` does.
-  const shown = [...moment === "a complete list has them" ? [[problem!.proposal_id, "上次接受请求已被拒绝，候选文字仍保留。"],
-    [refused!.proposal_id, "此次拒绝未生效，请检查当前候选文字。"],
-  [conflicted!.proposal_id, "正文已变化，候选文字尚未接受。"]] : [],
-  ...unsettledShown].sort();
-  await expect.poll(() => statuses().sort()).toEqual(shown);
-  await expect.poll(() => server.inFlight).toBe(0);
-  const reads = [unsettled!, known!, ...{ "a complete list has them": [open!, problem!, refused!, conflicted!],
-    "a complete list does not have them": [open!],
-    "the list failed and locators name them": [problem!, refused!, conflicted!] }[moment]!];
-  expect({ requests: server.after(0), statuses: statuses().sort(), unexpected: server.unexpected }).toEqual({
-    requests: [server.list, ...reads.map(server.read)].sort(), statuses: shown, unexpected: [] });
 });
 
 /** Opens the display with the open Proposals 1, 2, and 3, and waits until each has its controls. */
@@ -630,8 +527,8 @@ it("reads a Proposal again when it comes back into the read set after the list d
   await until(() => display.suggestion(located!).text === false && display.unavailable(located!) === null);
   await settled(server);
   const dropped = server.count(read);
-  // A failed list makes the locator a needed read again, and that read fails.
-  server.completeness = "failed";
+  // A truncated list makes the locator a needed read again, and that read fails.
+  server.completeness = "truncated";
   server.next(read, { status: 503 });
 
   await display.refresh();
@@ -641,7 +538,7 @@ it("reads a Proposal again when it comes back into the read set after the list d
   await advance(999);
   const early = server.count(read);
   await advance(1);
-  // The failed list gives no head, so the suggestion shows with no controls.
+  // The truncated list gives no head of it, so the suggestion shows with no controls.
   await until(() => display.suggestion(located!).text);
   await settled(server);
   await advance(30_000);
@@ -670,7 +567,7 @@ it("starts a read with no head after a failed list, so that its 404 stops when t
   await settled(server);
   await advance(30_000);
   expect({ requests: server.requests.slice(from), unexpected: server.unexpected }).toEqual({
-    requests: [server.list, ...[first, second, third].map((item) => server.read(item!))], unexpected: [] });
+    requests: [server.list, server.read(first!)], unexpected: [] });
 });
 
 it("reads again at a report of another Proposal the Proposal whose read had no answer", async () => {
@@ -810,42 +707,6 @@ it.each<[string, Answer]>([["the status 404", { status: 404 }], ["a Proposal of 
       failed: { sentence: UNAVAILABLE, reads: 1 }, later: 1,
       requests: [server.list, server.list, read, read].sort(), unexpected: [] });
   });
-
-it("sends no request after the editor part goes away when a locator with no Run uses an open read that then fails",
-  async () => {
-  let accepted: Proposal | undefined;
-  const display = await openDisplay(async (workspace, server) => {
-    accepted = proposalAt(workspace, 2);
-    server.store([accepted]);
-    await decide(workspace, 0, accepted.proposal_id, "unsettled");
-    server.next(server.read(accepted), { hold: true });
-  });
-  const { server } = display;
-  const read = server.read(accepted!);
-  await until(() => server.isHeld(read) && server.inFlight === 1);
-  fakeTimers();
-  // The read fails with the status 503. The status of the Acceptance that is not settled shows after the end of the
-  // Journal check. The read after the wait is held.
-  server.release(read, { status: 503 });
-  server.next(read, { hold: true });
-  const status = () => display.host().querySelector("[data-proposal-decision]")?.textContent;
-  await until(() => status() === "接受结果尚未确认。请重试同一操作。重试接受" && server.inFlight === 0);
-  await advance(1_000);
-  await until(() => server.isHeld(read) && server.inFlight === 1);
-  // Another tab applied the Acceptance: the list does not have the Proposal, and its locator has no Run now.
-  server.listed = [];
-  await display.refresh();
-  await until(() => server.count(server.list) === 2 && server.inFlight === 1);
-  await act(async () => { await nextTask(); });
-  await display.unmount();
-
-  server.release(read, { status: 503 });
-  await settled(server);
-  await advance(30_000);
-
-  expect({ requests: server.requests, unexpected: server.unexpected }).toEqual({
-    requests: [server.list, read, read, server.list], unexpected: [] });
-});
 
 it.each(["the next list does not have it while a wait runs", "the next list does not have it while its read is open",
   "the editor part goes away while a wait runs"])("sends no later read of a Proposal when %s", async (moment) => {

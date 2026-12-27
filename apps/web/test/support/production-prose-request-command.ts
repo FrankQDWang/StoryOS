@@ -520,13 +520,15 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
         const result = await response.json() as RejectProposalOperationsResponse;
         if (rejectionResult === undefined) rejectionResult = result;
         else assert.deepEqual(result, rejectionResult);
-        if (rejectionPosts <= 2) await route.abort("failed");
+        // The page finds the result of a lost answer with no press of the author (ADR 0164, rule 5).
+        if (rejectionPosts === 1) await route.abort("failed");
         else await route.fulfill({ response });
       });
     await page.locator(`[data-proposal-id="${secondProposalId}"] button[data-proposal-reject]`)
       .click();
-    await page.locator(`[data-proposal-decision="${secondProposalId}"]`)
-      .getByText("拒绝结果尚未确认。请重试同一操作。").waitFor();
+    const rejectButton = page.locator(`[data-proposal-id="${secondProposalId}"] button[data-proposal-reject]`);
+    await rejectButton.waitFor({ state: "detached" });
+    await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
     assert.equal(rejectionPosts, 2);
     assert.ok(rejectionResult !== undefined);
     assert.equal(rejectionResult.effect.kind, "resolved");
@@ -549,36 +551,30 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       .operation_resolution, "pending");
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter, before.chapter);
     await page.reload();
-    await page.locator(`[data-proposal-decision="${secondProposalId}"] button`)
-      .getByText("重试拒绝").click();
-    await page.getByRole('button', { name: '重试拒绝', exact: true }).waitFor({ state: 'hidden' });
+    await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
     assert.equal((await getProposal({ ...options, proposalId: secondProposalId })).proposal.operation_resolution, 'rejected');
-    assert.equal(rejectionPosts, 3);
-    await page.reload();
-    await page.getByRole('button', { name: '重试拒绝', exact: true }).waitFor({ state: 'hidden' });
-    assert.equal((await getProposal({ ...options, proposalId: secondProposalId })).proposal.operation_resolution, 'rejected');
-    assert.equal(await page.locator(`[data-proposal-id="${secondProposalId}"] button[data-proposal-reject]`)
-      .count(), 0);
-    assert.equal(rejectionPosts, 3);
+    assert.equal(await rejectButton.count(), 0);
+    assert.equal(rejectionPosts, 2);
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter, before.chapter);
     await page.unrouteAll({ behavior: "wait" });
     let acceptancePosts = 0;
-    let firstAcceptanceRequest: string | undefined;
-    let firstAcceptanceKey: string | undefined;
+    let acceptanceRequest: string | undefined;
+    let acceptanceKey: string | undefined;
     let appliedAcknowledgement: Record<string, unknown> | undefined;
     await page.route((url) => url.pathname.endsWith(`/proposals/${firstProposalId}/acceptances`),
       async (route) => {
         acceptancePosts += 1;
         const request = route.request();
-        const headers = await request.allHeaders();
-        if (acceptancePosts === 1) {
-          firstAcceptanceRequest = request.postData() ?? undefined;
-          firstAcceptanceKey = headers["idempotency-key"];
+        const key = (await request.allHeaders())["idempotency-key"];
+        // The first press gets no answer in its three requests. The reload then ends its key.
+        if (acceptancePosts === 1 || acceptancePosts === 4) {
+          acceptanceRequest = request.postData() ?? undefined;
+          acceptanceKey = key;
         } else {
-          assert.equal(request.postData(), firstAcceptanceRequest);
-          assert.equal(headers["idempotency-key"], firstAcceptanceKey);
+          assert.equal(request.postData(), acceptanceRequest);
+          assert.equal(key, acceptanceKey);
         }
-        if (acceptancePosts <= 2) {
+        if (acceptancePosts <= 3) {
           await route.abort("failed");
           return;
         }
@@ -587,7 +583,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
         const body = await response.json() as Record<string, unknown>;
         const acknowledgement = { ...body };
         delete acknowledgement.editor_session_state;
-        if (acceptancePosts === 3) {
+        if (acceptancePosts === 4) {
           appliedAcknowledgement = acknowledgement;
           await route.abort("failed");
           return;
@@ -595,45 +591,23 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
         // ADR 0106: an exact retry gives the acknowledgement of the first run with no Editor Session state.
         assert.equal(Object.hasOwn(body, "editor_session_state"), false);
         assert.deepEqual(acknowledgement, appliedAcknowledgement);
-        if (acceptancePosts === 4) await route.abort("failed");
-        else await route.fulfill({ response });
+        await route.fulfill({ response });
       });
-    await ready.locator("button[data-proposal-accept]").click();
-    await page.locator(`[data-proposal-decision="${firstProposalId}"]`).getByText(
-      "接受结果暂不可确认。请刷新检查，或重试同一操作。",
-    ).waitFor();
-    assert.equal(acceptancePosts, 2);
+    const acceptButton = ready.locator("button[data-proposal-accept]");
+    await acceptButton.click();
+    await page.locator(`[data-proposal-decision="${firstProposalId}"]`).getByText("本次请求未能执行。").waitFor();
+    assert.equal(acceptancePosts, 3);
     assert.equal((await getProposal({ ...options, proposalId: firstProposalId })).proposal
       .operation_resolution, "pending");
-    await page.locator(`[data-proposal-id="${firstProposalId}"][data-proposal-eligibility="ineligible"]`)
-      .getByText("重试接受").waitFor();
-    assert.equal(await page.locator(".tiptap").getAttribute("contenteditable"), "false");
-    await page.route((url) => url.pathname.endsWith(`/proposals/${firstProposalId}`),
-      async (route) => {
-        const response = await route.fetch();
-        const body = await response.json();
-        body.proposal.base_authoritative_revision_id = uuidV7();
-        await route.fulfill({ response, body: JSON.stringify(body) });
-      });
+    await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
+    await acceptButton.waitFor();
     await page.reload();
-    await page.locator('[data-unsettled-intent-count="1"]').waitFor();
-    const retry = page.locator(`[data-proposal-decision="${firstProposalId}"]`).getByRole("button", { name: "重试接受", exact: true });
-    await retry.waitFor();
-    assert.equal(await page.locator(".tiptap").getAttribute("contenteditable"), "false");
-    await page.locator(`[data-proposal-decision="${firstProposalId}"] button`).click();
-    await page.locator(`[data-proposal-decision="${firstProposalId}"]`).getByText(
-      "正文已变化；此次接受结果尚未确认。请重试同一操作。",
-    ).waitFor();
-    assert.equal(acceptancePosts, 4);
+    await acceptButton.click();
     await page.waitForFunction((expected) =>
       document.querySelector(".tiptap > p")?.textContent === expected,
     restored.candidate_text, { polling: 100 });
-    assert.equal(await page.locator(".tiptap > p").first().textContent(), restored.candidate_text);
-    await page.reload();
-    await page.locator(`[data-proposal-decision="${firstProposalId}"] button`).getByText("重试接受")
-      .waitFor();
-    await page.locator(`[data-proposal-decision="${firstProposalId}"] button`).click();
-    await page.getByRole('button', { name: '重试接受', exact: true }).waitFor({ state: 'hidden' });
+    await acceptButton.waitFor({ state: "detached" });
+    await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
     assert.equal(acceptancePosts, 5);
     const applied = (await getProposal({ ...options, proposalId: firstProposalId })).proposal;
     assert.equal(applied.operation_resolution, "applied");

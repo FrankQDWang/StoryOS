@@ -721,7 +721,7 @@ it("sends a 重新生成 that the author presses while an Accept waits after the
     await expect.poll(() => turn()?.querySelector(".assistant-result")?.textContent).toBe("No change.");
 
     expect({ during, accepts: server.requests.filter((name) => name === ACCEPTANCE).length,
-      unexpected: server.unexpected }).toEqual({ during: 0, accepts: 2, unexpected: [] });
+      unexpected: server.unexpected }).toEqual({ during: 0, accepts: 3, unexpected: [] });
     await expect.poll(() => workspace.card(OWN)).toBeUndefined();
   });
 

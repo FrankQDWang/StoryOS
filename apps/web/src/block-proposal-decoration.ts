@@ -19,14 +19,10 @@ export type BlockProposalProjection = {
   text: string;
   eligible: boolean;
   candidateEditable?: boolean;
-  retryPending?: boolean;
   rejectEligible?: boolean;
-  retryRejection?: boolean;
   earlierBase?: boolean;
   withdrawEligible?: boolean;
   copyEligible?: boolean;
-  /** What a card with 重试拒绝 shows with no such retry. */
-  beforeRetry?: CardAtClick | undefined;
   /** The Proposal is a Reversal Proposal. */
   reversal?: boolean;
   /** The buttons that show disabled until the page can take a decision (ADR 0153). */
@@ -61,8 +57,8 @@ export const CANDIDATE_WAITS_FOR_CHAPTER = "稿件还没有保存好，这次没
 
 const PROPOSAL_ATTRIBUTES = [
   "proposalId", "operationId", "revisionId", "blockId", "sourceRunId",
-  "sourceDecisionId", "eligible", "retryPending", "expectedHeads",
-  "rejectEligible", "retryRejection", "earlierBase", "withdrawEligible",
+  "sourceDecisionId", "eligible", "expectedHeads",
+  "rejectEligible", "earlierBase", "withdrawEligible",
   "copyEligible", "waits", "conditionKind", "validity", "sessionEligible",
   "candidateEditable", "focused", "pendingOperationIds", "atomicBundle", "removal", "explanation", "inputRefused",
   "firstLine",
@@ -119,9 +115,7 @@ export function capturedCandidateEdit(previous: ProseMirrorNode, next: ProseMirr
         sourceDecisionId: node.attrs.sourceDecisionId as string,
         text: current.textContent,
         eligible: node.attrs.eligible as boolean,
-        retryPending: node.attrs.retryPending as boolean,
         rejectEligible: node.attrs.rejectEligible as boolean,
-        retryRejection: node.attrs.retryRejection as boolean,
         earlierBase: node.attrs.earlierBase as boolean,
         withdrawEligible: node.attrs.withdrawEligible as boolean,
         copyEligible: node.attrs.copyEligible as boolean,
@@ -172,9 +166,7 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         sourceDecisionId: proposal.sourceDecisionId,
         eligible: proposal.eligible,
         candidateEditable: proposal.candidateEditable ?? proposal.eligible,
-        retryPending: proposal.retryPending ?? false,
         rejectEligible: proposal.rejectEligible ?? false,
-        retryRejection: proposal.retryRejection ?? false,
         earlierBase: proposal.earlierBase ?? false,
         withdrawEligible: proposal.withdrawEligible ?? false,
         copyEligible: proposal.copyEligible ?? false,
@@ -326,9 +318,7 @@ export const blockProposalDecoration = TiptapNode.create({
     const waits = node.attrs.waits as CardAtClick | null;
     const disabled = waits === null ? {} : { disabled: "" };
     const eligible = waits?.accept === true || node.attrs.eligible === true;
-    const retryPending = node.attrs.retryPending === true;
     const rejectEligible = waits?.reject === true || node.attrs.rejectEligible === true;
-    const retryRejection = node.attrs.retryRejection === true;
     const withdrawEligible = waits?.withdraw === true || node.attrs.withdrawEligible === true;
     const copyEligible = node.attrs.copyEligible === true;
     const all = node.attrs.atomicBundle === true ? { "data-proposal-all": "" } : {};
@@ -359,17 +349,17 @@ export const blockProposalDecoration = TiptapNode.create({
       "data-proposal-earlier-base": node.attrs.proposalId, contenteditable: "false" },
     removal ? "正文已变化。接受会删除这一段的当前文字。" : "正文已变化。接受会用候选文字替换目标的当前文字。"]] : []),
     ["div", { class: "proposal-actions", contenteditable: "false" },
-    ...(eligible || retryPending ? [["button", {
+    ...(eligible ? [["button", {
       type: "button",
       class: "block-proposal-accept",
       "data-proposal-accept": node.attrs.proposalId,
       ...all, ...disabled,
       contenteditable: "false",
-    }, ...retryPending ? ["重试接受"] : [decisionSymbol("accept"), "接受"]]] : []),
-    ...(rejectEligible || retryRejection ? [["button", {
+    }, decisionSymbol("accept"), "接受"]] : []),
+    ...(rejectEligible ? [["button", {
       type: "button", class: "block-proposal-reject",
       "data-proposal-reject": node.attrs.proposalId, ...all, ...disabled, contenteditable: "false",
-    }, ...retryRejection ? ["重试拒绝"] : [decisionSymbol("reject"), "拒绝"]]] : []),
+    }, decisionSymbol("reject"), "拒绝"]] : []),
     ...(withdrawEligible ? [["button", {
       type: "button", class: "block-proposal-withdraw",
       "data-proposal-withdraw": node.attrs.proposalId, ...disabled, contenteditable: "false",

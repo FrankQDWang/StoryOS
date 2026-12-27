@@ -9,7 +9,7 @@ import { applyImeComposition, applyTrustedInput, updateClipboardPermission }
 import "../support/short-poll.ts";
 import { accepted, rejected, server, withdrawn, type Planned, type Route } from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { SECOND_BLOCK, candidateFor, openBlocksWorkspace, page, renderTab, stored, withActEnvironment,
+import { SECOND_BLOCK, candidateFor, openBlocksWorkspace, page, renderTab, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
 import { jsonResponse } from "./scenario.ts";
 
@@ -227,7 +227,7 @@ async function settled(transport: Transport) {
 /** What one refused click leaves: everything but the page is as on `2e916820`. */
 async function after(workspace: EditorReadyState, transport: Transport, tab: Tab, calls: string[], from: number) {
   return { requests: transport.requests.slice(from),
-    commands: transport.commands.length, calls, stored: await stored(workspace), unexpected: transport.unexpected,
+    commands: transport.commands.length, calls, unexpected: transport.unexpected,
     failures: tab.failures.length };
 }
 
@@ -253,7 +253,7 @@ it.each([
       expect({ status: statusText(tab.host, proposal), controls: page(tab.host).controls,
         editable: page(tab.host).editable, ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: CHANGED, controls: before.controls, editable: "true",
-          requests: [LIST(workspace), READ(workspace, proposal)], commands: 0, calls: [], stored: [],
+          requests: [LIST(workspace), READ(workspace, proposal)], commands: 0, calls: [],
           unexpected: [], failures: 0 });
       expect(transport.authorEdits).toEqual([]);
     });
@@ -278,7 +278,7 @@ it("Withdrawal: a click during an IME composition shows the condition and then t
         await settled(transport);
         expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
           .toEqual({ status: `${RECOVERY}${INPUT}`, requests: [LIST(workspace), READ(workspace, proposal)],
-            commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
+            commands: 0, calls: [], unexpected: [], failures: 0 });
       });
     } finally {
       await test.close();
@@ -303,7 +303,7 @@ it.each([
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: INPUT, requests: [LIST(workspace), READ(workspace, proposal)],
-          commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
+          commands: 0, calls: [], unexpected: [], failures: 0 });
     });
   } finally {
     await test.close();
@@ -330,9 +330,9 @@ it.each([
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
         ...await after(workspace, transport, tab, calls, from) })
-        .toEqual({ status: NOT_SAVED, authorEdits: ["command"], requests: [LIST(workspace)],
+        .toEqual({ status: NOT_SAVED, authorEdits: ["command"], requests: [],
           // The save waits for an answer, and the editor does not stop (#2579).
-          commands: 0, calls: ["onDecisionEnd"], stored: [], unexpected: [],
+          commands: 0, calls: ["onDecisionEnd"], unexpected: [],
           failures: 0 });
     });
   } finally {
@@ -355,7 +355,7 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
       expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: `${RECOVERY}${COPY_FAILED}`, requests: [READ(workspace, proposal)],
           commands: 0, calls: [],
-          stored: [], unexpected: [], failures: 0 });
+          unexpected: [], failures: 0 });
     });
   } finally {
     await test.close();
@@ -408,7 +408,7 @@ it("a later Rejection click that the page does not refuse removes the sentence o
       await settled(transport);
       // The sentence of the refusal can show in a render after the last read (issue 2313).
       await expect.poll(() => ({ during, after: statusText(tab.host, proposal), commands: transport.commands.length,
-        unexpected: transport.unexpected })).toEqual({ during: null, after: REJECTION_REFUSED, commands: 1,
+        unexpected: transport.unexpected })).toEqual({ during: null, after: `${RECOVERY}${REJECTION_REFUSED}`, commands: 1,
         unexpected: [] });
     });
   } finally {
@@ -579,49 +579,6 @@ it("a new display of the Proposal shows no sentence of a refused click of an ear
   }
 });
 
-// Rule 1, pin: with a pending Acceptance, the status line shows the value of `decisionMessages` with the retry control
-// (proposal-decision-status.tsx:68), also one of the four sentences, before and during a click on the retry control,
-// as on 2e916820. A second tab of the author sent the Acceptance and got no answer: the first tab finds its stored
-// record at the read after its own refused click.
-it("a Proposal whose Acceptance has no known result shows the sentence of a refused click with the retry control "
-  + "before the retry, as on 2e916820, and the accepted form during the retry", async () => {
-  const test = await openJournalAppendTestWorkspace();
-  const { workspace } = test;
-  const proposal = candidateFor(workspace);
-  // The flow sends the command again after a send with no answer: two sends with no answer leave the stored record.
-  const transport = transportFor(workspace, proposal, [accepted("lost"), accepted("lost"), accepted({ kind: "applied" })]);
-  try {
-    await display(workspace, [proposal], transport, async (tab) => {
-      await display(workspace, [proposal], transport, async (other, calls) => {
-        await scriptClick(await controlOf(other.host, proposal, "接受"));
-        await expect.poll(() => calls).toContain("onDecisionEnd");
-      });
-      await compose(tab.host, proposal);
-      // The read after the refused click finds the pending Acceptance, and the editor becomes read-only. The retry
-      // control does not check the input (block-proposal-display.tsx:694-697).
-      await scriptClick(await controlOf(tab.host, proposal, "接受"));
-      const retryPage = (disabled: boolean) => ({ text: `${CHANGED}重试接受`,
-        buttons: [["重试接受", disabled]] });
-      const shown = () => ({ text: statusText(tab.host, proposal), buttons: [...tab.host.querySelectorAll<
-        HTMLButtonElement>(`[data-proposal-decision="${proposal.proposal_id}"] button`)]
-        .map((button) => [button.textContent, button.disabled]) });
-      await expect.poll(shown).toEqual(retryPage(false));
-      transport.control.hold = "acceptances";
-      await scriptClick(await controlOf(tab.host, proposal, "重试接受", "status"));
-      await expect.poll(() => transport.control.held.length).toBe(1);
-      const during = shown();
-      transport.control.hold = undefined;
-      transport.release();
-      await expect.poll(() => statusText(tab.host, proposal)).toBe(null);
-      // The retry of the status line shows the accepted form at the click (ADR 0123, #2296).
-      expect({ during, commands: transport.commands.length, unexpected: transport.unexpected })
-        .toEqual({ during: { text: "已接受，正文已更新。", buttons: [] }, commands: 3, unexpected: [] });
-    });
-  } finally {
-    await test.close();
-  }
-});
-
 // Rule 1 and table 3: a read with no click that moves the Proposal to another branch of the status line shows that
 // branch as on 2e916820. A second tab of the author rejects the Proposal. A new `refreshKey` of the page that reports
 // the Proposal then reads it again, and each Operation is resolved (proposal-decision-status.tsx:69-71). The read of
@@ -656,85 +613,6 @@ it("a read with no click that finds each Operation resolved shows no sentence of
       }, () => ({ get refreshKey() { return refreshKey; },
         get reportedAt() { return new Map([[proposal.proposal_id, refreshKey]]); } }));
     } finally {
-      await test.close();
-    }
-  });
-
-// Rule 3: a first Accept or Reject whose flow throws before it stores a record leaves the Proposal in the last branch
-// of the status line. The first digest of the flow fails here, and its text is not one of the four sentences.
-it.each([
-  { name: "Accept", label: "接受" },
-  { name: "Reject", label: "拒绝" },
-])("$name: an error of the flow with another text shows no sentence on the status line, as on 2e916820",
-  async ({ label }) => {
-    const test = await openJournalAppendTestWorkspace();
-    const { workspace } = test;
-    const proposal = candidateFor(workspace);
-    const transport = transportFor(workspace, proposal, []);
-    try {
-      await display(workspace, [proposal], transport, async (tab, calls) => {
-        const from = transport.requests.length;
-        const control = await controlOf(tab.host, proposal, label);
-        vi.spyOn(crypto.subtle, "digest").mockRejectedValueOnce(new Error("The digest failed"));
-        await scriptClick(control);
-        await expect.poll(() => calls).toContain("onDecisionEnd");
-        expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
-          .toEqual({ status: null, requests: [LIST(workspace), READ(workspace, proposal)], commands: 0,
-            calls: ["onAccepted false", "onDecisionEnd"], stored: [], unexpected: [], failures: 0 });
-      });
-    } finally {
-      vi.restoreAllMocks();
-      await test.close();
-    }
-  });
-
-// Rule 4: the two catches read no thrown value of their own (#2190 round 1). A first Accept or Reject whose command
-// rejects two times with a revoked `Proxy` refreshes and calls `onAccepted(false)` as on 2e916820. The value then
-// reaches the message of `decisionMessages`, whose read throws while React renders, as on 2e916820 (not in #2190): the
-// test takes that one error event.
-it.each([
-  { name: "Accept", label: "接受", plan: accepted, route: "acceptances" as const },
-  { name: "Reject", label: "拒绝", plan: rejected, route: "rejections" as const },
-])("$name: a first command that rejects with a revoked Proxy gives the calls of 2e916820 and no unhandled rejection",
-  async ({ label, plan, route }) => {
-    const test = await openJournalAppendTestWorkspace();
-    const { workspace } = test;
-    const proposal = candidateFor(workspace);
-    const transport = transportFor(workspace, proposal, [plan("revoked"), plan("revoked")]);
-    const rejections: unknown[] = [];
-    const errors: string[] = [];
-    const onRejection = (event: PromiseRejectionEvent) => { rejections.push(event.reason); };
-    const onError = (event: ErrorEvent) => {
-      errors.push(event.message);
-      event.preventDefault();
-    };
-    window.addEventListener("unhandledrejection", onRejection);
-    window.addEventListener("error", onError);
-    try {
-      await display(workspace, [proposal], transport, async (tab, calls) => {
-        const from = transport.requests.length;
-        // The command waits until the `act` of the click ends: it would throw the error of a later render (issue 2313).
-        transport.control.hold = route;
-        try {
-          await scriptClick(await controlOf(tab.host, proposal, label));
-          await expect.poll(() => transport.control.held.length).toBe(1);
-        } finally {
-          transport.control.hold = undefined;
-          transport.release();
-        }
-        await expect.poll(() => calls).toContain("onDecisionEnd");
-        await expect.poll(() => errors.length).toBe(1);
-        await settled(transport);
-        const command = `POST /api/v1/projects/${workspace.partition.project_scope.project_id}/proposals/`
-          + `${proposal.proposal_id}/${route}`;
-        expect({ ...await after(workspace, transport, tab, calls, from), rejections, errors }).toEqual({
-          requests: [command, command], commands: 2, calls: ["onAccepted false", "onDecisionEnd"],
-          stored: ["flight delivery_unknown"], unexpected: [], failures: 0, rejections: [],
-          errors: ["Uncaught TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked"] });
-      });
-    } finally {
-      window.removeEventListener("unhandledrejection", onRejection);
-      window.removeEventListener("error", onError);
       await test.close();
     }
   });
@@ -804,8 +682,7 @@ it.each([
 });
 
 // Rule 2 (round 1): a sentence that comes after an `await` shows only while its click is the last click on a control
-// of that Proposal. `decisionMessages` keeps its writes as on 2e916820: the late failure of a copy writes its sentence
-// there, so the copy sentence of S (proposal-decision-status.tsx:90-91) goes, and the status line shows the condition.
+// of that Proposal, so the late failure of an earlier copy changes nothing.
 it("a copy whose read fails after a later copy succeeded shows no sentence of the failed copy", async () => {
   await updateClipboardPermission({ action: "grant" });
   const test = await openJournalAppendTestWorkspace();
@@ -820,7 +697,9 @@ it("a copy whose read fails after a later copy succeeded shows no sentence of th
       await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
       transport.release();
-      await expect.poll(() => statusText(tab.host, proposal)).toBe(RECOVERY);
+      await expect.poll(() => transport.control.held.length).toBe(0);
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+      expect(statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
       // The read of the display and the reads of the two copies.
       expect({ requests: transport.requests.filter((name) => name === READ(workspace, proposal)).length,
         unexpected: transport.unexpected }).toEqual({ requests: 3, unexpected: [] });
@@ -831,7 +710,7 @@ it("a copy whose read fails after a later copy succeeded shows no sentence of th
 });
 
 // Rule 2 (round 1): a decision click that the page does not refuse is a later click than a copy whose read waits.
-// The late failure of the copy writes its sentence to `decisionMessages`. The refused Rejection shows the Proposal
+// The refused Rejection shows the Proposal
 // again, with the sentence of the refusal and no sentence of the copy.
 it("a copy whose read fails after a later Rejection click shows no sentence of the failed copy", async () => {
   await updateClipboardPermission({ action: "grant" });
@@ -858,7 +737,7 @@ it("a copy whose read fails after a later Rejection click shows no sentence of t
       await settled(transport);
       // The sentence of the refusal can show in a render after the last read (issue 2313).
       await expect.poll(() => ({ after: statusText(tab.host, proposal), commands: transport.commands.length,
-        unexpected: transport.unexpected })).toEqual({ after: REJECTION_REFUSED, commands: 1, unexpected: [] });
+        unexpected: transport.unexpected })).toEqual({ after: `${RECOVERY}${REJECTION_REFUSED}`, commands: 1, unexpected: [] });
     });
   } finally {
     await test.close();

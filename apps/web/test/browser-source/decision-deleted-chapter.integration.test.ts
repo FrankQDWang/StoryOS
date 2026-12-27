@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C } from "./chapter-arrival-harness.ts";
-import { ONE, RECOVERY, ROUTES, cards, click, lostAnswer, open, reroute, retries, sends, useDecisionPage, type Control }
+import { ONE, RECOVERY, ROUTES, cards, click, lostAnswer, open, reroute, sends, useDecisionPage, type Control }
   from "./decision-page.ts";
 import { CHAPTER } from "./scenario.ts";
 
@@ -40,7 +40,7 @@ async function lostDecision(control: Control, chapters: string) {
   reroute(server, ROUTES[control], lostAnswer);
   await click(`[data-proposal-${control}]`);
   await expect.poll(() => sends(workspace, ROUTES[control])).toBeGreaterThan(0);
-  await expect.poll(retries).toBeGreaterThan(0);
+  await expect.poll(() => cards().length).toBe(1);
   server.deleteAsAction(CHAPTER);
   return workspace;
 }
@@ -66,8 +66,8 @@ it.each(CONTROLS.flatMap((control) => ["Beta", "New", "none"].flatMap((shows) =>
     await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual([`${body}z`, "saved"]);
   });
 
-// The delete moved the Session from one of three Chapters, so a new Session shows the card for a new decision. The Session
-// of the only Chapter stays, and shows the retry.
+// The delete moved the Session from one of three Chapters, so a new Session shows the card. The Session
+// of the only Chapter stays, and shows it too.
 it.each(CONTROLS.flatMap((control) => ["one of three", "the only Chapter", "another is current"].flatMap((back) =>
   [[control, back, true], [control, back, false]] as const)))(
   "opens the Project after %s with no answer in a Chapter that came back: %s, a real load %s", async (control, back, real) => {
@@ -76,9 +76,9 @@ it.each(CONTROLS.flatMap((control) => ["one of three", "the only Chapter", "anot
     server.undoElsewhere();
     if (back === "another is current") server.moveTo(CHAPTER_B);
     await workspace.reload(real);
-    await expect.poll(() => [page().title?.slice(0, 4), cards().length, retries() > 0]).toEqual(
-      [back === "another is current" ? "Beta" : "Base", back === "another is current" ? 0 : 1, back === "the only Chapter"]);
-    if (back !== "the only Chapter") await expect.poll(() => [workspace.shown().editable, page().attention]).toEqual([true, false]);
+    await expect.poll(() => [page().title?.slice(0, 4), cards().length]).toEqual(
+      [back === "another is current" ? "Beta" : "Base", back === "another is current" ? 0 : 1]);
+    await expect.poll(() => [workspace.shown().editable, page().attention]).toEqual([true, false]);
   });
 
 // With a save of another tab before the delete, the Server answers with the conflict of an earlier base. With an accepted

@@ -281,7 +281,7 @@ async function openProjectWorkspace(
     const opened: OpenedEditorWorkspace = opening === undefined
       ? { chapter: chapter.value, editor: { kind: "editor-in-other-tab" } } : await opening.finish(chapter.value, project);
     return { kind: "project-ready", profile, project, revision, chapter: opened.chapter, editor: opened.editor,
-      ...(opened.atDecision ? { atDecision: true as const } : {}), ...(reads === undefined ? {} : { reads }) };
+      ...(reads === undefined ? {} : { reads }) };
   } catch (error) {
     return projectUnavailable(error);
   }

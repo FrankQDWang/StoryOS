@@ -5,7 +5,7 @@ import "../support/short-poll.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { CHAPTER_B, P, PROPOSAL, UNDO, openProposals, openWorkspace } from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
-import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SECOND, SESSION, THIRD, TWO, click, element, keyOf, lostAnswer, suggest,
+import { FIRST_PART, ONE, OTHER_PART, PROPOSAL_READ, RECOVERY, ROUTES, SECOND, SESSION, THIRD, TWO, click, count, element, keyOf, lostAnswer, suggest,
   useDecisionPage, type Inspect, type Server, type Workspace } from "./decision-page.ts";
 import { frames } from "./frames.ts";
 import { BLOCK, CHAPTER, jsonResponse } from "./scenario.ts";
@@ -212,14 +212,15 @@ it("shows the accepted card again beside the other one at ⌘Z before the reads"
   expect(element(`[data-proposal-id="${PROPOSAL}"]`)).not.toBeNull();
 });
 
-it("keeps the other card at a failed read of the list after a Rejection", async () => {
+it("keeps the other card with its buttons at a failed read of the list after a Rejection", async () => {
   const workspace = await start("another Proposal");
   workspace.server.refuse.add(LIST);
   const before = card();
   const shown = eachFrame(card);
   await click("[data-proposal-reject]");
   await expect.poll(() => element(`[data-proposal-id="${PROPOSAL}"]`)).toBeNull();
-  await expect.poll(() => buttons()).toEqual(WAITING);
+  await expect.poll(() => count(workspace.server.answered, ROUTES.reject)).toBe(1);
+  await expect.poll(() => buttons()).toEqual(READY);
   await frames(5);
   const { waits: _waits, ...same } = before;
   expect(kinds(shown()).cards).toEqual([JSON.stringify(same)]);
@@ -231,17 +232,19 @@ it("keeps the other card at a failed read of the list after a Rejection", async 
   await expect.poll(() => buttons()).toEqual(READY);
 });
 
-it("shows no button of a decision on the other card when 接受 has no result and the list read fails", async () => {
+it("keeps the cards with their buttons when 接受 has no answer and the list read fails", async () => {
   const workspace = await start("another Proposal");
   workspace.server.refuse.add(LIST);
   workspace.server.routes.set(ROUTES.accept, lostAnswer);
   await click("[data-proposal-accept]");
-  await expect.poll(() => [workspace.footer(), workspace.shown().editable]).toEqual(["需要处理", false]);
+  await expect.poll(() => element(`[data-proposal-id="${PROPOSAL}"]`)).not.toBeNull();
+  await expect.poll(() => [workspace.footer(), workspace.shown().editable, workspace.saveState()]).toEqual(["", true, "saved"]);
   await frames(5);
-  expect([element(OTHER)?.textContent, buttons()]).toEqual(["Second new.", []]);
+  expect([element(OTHER)?.textContent?.startsWith("Second new."), buttons()]).toEqual([true, READY]);
+  expect(document.body.textContent).toContain("本次请求未能执行。");
 });
 
-it("keeps the other card at a failed read of the list after a Withdrawal", async () => {
+it("keeps the other card with its buttons at a failed read of the list after a Withdrawal", async () => {
   const workspace = await start("another Proposal", RECOVERY);
   workspace.server.refuse.add(LIST);
   const before = card();
@@ -249,10 +252,10 @@ it("keeps the other card at a failed read of the list after a Withdrawal", async
   await click("[data-proposal-withdraw]");
   await expect.poll(() => element(`[data-proposal-id="${PROPOSAL}"]`)).toBeNull();
   await expect.poll(() => workspace.server.answered.filter((name) => name === ROUTES.withdraw).length).toBe(1);
-  await expect.poll(() => card().waits).toEqual([true]);
+  await expect.poll(() => card().waits).toEqual([false]);
   await frames(10);
   const { waits: _waits, ...same } = before;
-  expect([kinds(shown()).cards, card().waits]).toEqual([[JSON.stringify(same)], [true]]);
+  expect([kinds(shown()).cards, card().waits]).toEqual([[JSON.stringify(same)], [false]]);
   workspace.server.refuse.delete(LIST);
   globalThis.dispatchEvent(new Event("online"));
   await expect.poll(() => card().waits).toEqual([false]);

@@ -123,15 +123,6 @@ export function proposalTransport(workspace: EditorReadyState, proposal: Proposa
   return { fetchImpl, reads, listAnswers: () => listAnswers };
 }
 
-/** The stored decision records: each flight of the Journal and each Withdrawal record. */
-export async function stored(workspace: EditorReadyState): Promise<string[]> {
-  const rows = await requestResult(workspace.database.transaction("metadata", "readonly").objectStore("metadata")
-    .getAll()) as { key?: unknown; journal_submission_group_id?: unknown; settlement?: string; nonce?: string }[];
-  const flight = (row: (typeof rows)[number]) => typeof row.journal_submission_group_id === "string";
-  return rows.filter((row) => flight(row) || (typeof row.key === "string" && row.key.startsWith("withdraw:")))
-    .map((row) => `${flight(row) ? "flight" : "withdrawal"} ${row.settlement}${row.nonce === undefined ? "" : " nonce"}`);
-}
-
 export const SECOND_BLOCK = "018f0000-0000-7001-8000-0000000000b2";
 export const THIRD_BLOCK = "018f0000-0000-7001-8000-0000000000b3";
 

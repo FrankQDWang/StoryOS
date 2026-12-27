@@ -243,7 +243,9 @@ it("ends the presses that a switch waits for when a save of one of them is late,
   await frames(5);
   workspace.server.release(list);
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable, workspace.saveState(), workspace.shown().alert, serverText(workspace)])
-    .toEqual(["Chapter B", true, "saved", "无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。", `${NEW}~`]);
+    // The last press ends with one of two sentences: it started after the page knew the text of the other tab, or after the switch.
+    .toEqual(["Chapter B", true, "saved", expect.toBeOneOf([AUTHOR_UNDO_UNAVAILABLE_MESSAGES.barrier,
+      "无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。"]), `${NEW}~`]);
 });
 
 it("exports after the last press", async () => {
