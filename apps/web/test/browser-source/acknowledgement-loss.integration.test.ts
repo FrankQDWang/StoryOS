@@ -331,7 +331,7 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
 
   async function closeScenario(workspace: EditorReadyState): Promise<void> {
     workspace.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 
@@ -616,7 +616,7 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
     await closeScenario(workspace);
   } finally {
     closeTrackedDatabases(openDatabases);
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });

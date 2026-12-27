@@ -193,7 +193,7 @@ export async function openJournalAppendTestWorkspace(firstLine?: FirstLine) {
     reopen: open,
     async close() {
       closeTrackedDatabases(openDatabases);
-      sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+      localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
       await deleteJournal(scenario.journalName);
     },
   };

@@ -2,7 +2,6 @@ import { act } from "react";
 import { expect, it } from "vitest";
 
 import type { EditorReadyState } from "../../src/editor-types.ts";
-import { decisionLockName } from "../../src/proposal-decision-flow.ts";
 import { accepted, rejected, server, withdrawn, type Answer, type FakeOptions, type Planned }
   from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
@@ -107,7 +106,7 @@ async function withDisplay(decision: Decision, answers: Answer[], options: FakeO
 
 it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))("$name: an unmount during the flush of the "
   + "editor sends the command, whose answer settles the record, and the next load shows no retry", async (decision) => {
-  await withDisplay(decision, [decision.settled], {}, async ({ transport, workspace, proposal, click, hold, unmount,
+  await withDisplay(decision, [decision.settled], {}, async ({ transport, workspace, click, hold, unmount,
     reload }) => {
     const flush = hold();
     await click(decision.control);
@@ -116,8 +115,7 @@ it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))("$name: 
     const during = transport.commands.length;
     flush.release();
     await expect.poll(() => transport.commands.length).toBe(1);
-    // The flow holds the decision lock until it ends.
-    await navigator.locks.request(decisionLockName(workspace, proposal.proposal_id), async () => {});
+    await expect.poll(() => stored(workspace)).toEqual(decision.after.settled);
     expect({ during, commands: transport.commands.length, stored: await stored(workspace), retries: await reload() })
       .toEqual({ during: 0, commands: 1, stored: decision.after.settled, retries: [] });
   });
@@ -126,14 +124,13 @@ it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))("$name: 
 it.each(DECISIONS)("$name: an unmount while the command is open, and a command with no answer, keep the record and "
   + "end the decision", async (decision) => {
   await withDisplay(decision, Array<Answer>(decision.sends).fill("lost"), { holdDecisions: true },
-    async ({ transport, workspace, proposal, calls, click, unmount }) => {
+    async ({ transport, workspace, calls, click, unmount }) => {
       await click(decision.control);
       await expect.poll(transport.held).toBe(1);
       await unmount();
       const during = [...calls];
       transport.release();
       await expect.poll(() => calls).toContain("onDecisionEnd");
-      await navigator.locks.request(decisionLockName(workspace, proposal.proposal_id), async () => {});
       expect({ during, calls, commands: transport.commands.length, keys: transport.keys.length,
         stored: await stored(workspace) }).toEqual({ during: [], calls: decision.calls, commands: decision.sends, keys: 1,
         stored: decision.after.noAnswer });

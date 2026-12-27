@@ -60,10 +60,10 @@ export async function deleteOwnedProject(options: {
 /** Removes the copies that this browser keeps of one deleted Project: its Local Edit Journal and its storage keys. */
 export function removeProjectCopies(scope: ProjectScope, indexedDBImpl = globalThis.indexedDB): void {
   try {
-    for (const key of [activeSessionKey, proseRequestKey, runControlKey, selectionReferencesKey]) {
+    for (const key of [proseRequestKey, runControlKey, selectionReferencesKey]) {
       globalThis.sessionStorage?.removeItem(key(scope));
     }
-    globalThis.localStorage?.removeItem(reasoningEffortKey(scope));
+    for (const key of [activeSessionKey, reasoningEffortKey]) globalThis.localStorage?.removeItem(key(scope));
   } catch {
     // A browser that blocks the site data has no copy in storage.
   }

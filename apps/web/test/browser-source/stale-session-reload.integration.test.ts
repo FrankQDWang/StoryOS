@@ -46,7 +46,7 @@ const scenario = createBrowserScenario();
 
 afterEach(async () => {
   closeTrackedDatabases(databases);
-  sessionStorage.removeItem(ACTIVE_KEY);
+  localStorage.removeItem(ACTIVE_KEY);
   await deleteJournal(scenario.journalName);
 });
 
@@ -122,7 +122,7 @@ const chapterAt = (revision: Revision, position: string): GetChapterResponse => 
 
 async function openStored(server: Awaited<ReturnType<typeof fakeServer>>) {
   await deleteJournal(scenario.journalName);
-  sessionStorage.setItem(ACTIVE_KEY, SESSION);
+  localStorage.setItem(ACTIVE_KEY, SESSION);
   const first = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
     chapter: chapterAt(server.revisions.base, "0"), profile: scenario.profile, fetchImpl: server.fetchImpl });
   requireEditorReady(first);
@@ -179,7 +179,7 @@ async function leaves(server: Awaited<ReturnType<typeof fakeServer>>, texts: str
   const records = await journalRows("intents");
   const state = await load(server);
   requireEditorReady(state);
-  expect({ stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests, text: state.openedProjection.body,
+  expect({ stored: localStorage.getItem(ACTIVE_KEY), requests: server.requests, text: state.openedProjection.body,
     save: state.openedProjection.save_state, kept: (await readLocalRecovery(state)).map((item) => item.text) })
     .toEqual({ stored: NEW_SESSION, requests: [SESSION_READ, CREATION], text: server.revisions.later.body, save: "saved", kept: texts });
   state.database.close();
@@ -203,7 +203,7 @@ it.each([
 
   requireEditorReady(state);
   expect({ session: state.session.editor_session.editor_session_id,
-    revision: state.session.base_snapshot.authoritative_head_revision_id, stored: sessionStorage.getItem(ACTIVE_KEY),
+    revision: state.session.base_snapshot.authoritative_head_revision_id, stored: localStorage.getItem(ACTIVE_KEY),
     requests: server.requests }).toEqual({ session: NEW_SESSION, revision: LATER_REVISION, stored: NEW_SESSION,
     requests: [SESSION_READ, CREATION] });
 });
@@ -236,7 +236,7 @@ it.each([
 
     requireEditorReady(state);
     // The later edit of the block wins. The new partition has it, and the Session changes after it is there.
-    expect({ session: state.session.editor_session.editor_session_id, stored: sessionStorage.getItem(ACTIVE_KEY),
+    expect({ session: state.session.editor_session.editor_session_id, stored: localStorage.getItem(ACTIVE_KEY),
       requests: server.requests, text: state.openedProjection.body, save: state.openedProjection.save_state,
       records: (await journalRows("intents")).length - records.length }).toEqual({ session: NEW_SESSION,
       stored: NEW_SESSION, requests: [SESSION_READ, CREATION], text: "Base!", save: "saving", records: 1 });
@@ -277,7 +277,7 @@ it("puts the text on the base of the new Editor Session when another tab saves b
 
   requireEditorReady(state);
   expect({ revision: state.session.base_snapshot.authoritative_head_revision_id, text: state.openedProjection.body,
-    stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests }).toEqual({ revision: THIRD_REVISION,
+    stored: localStorage.getItem(ACTIVE_KEY), requests: server.requests }).toEqual({ revision: THIRD_REVISION,
     text: "Base!", stored: NEW_SESSION, requests: [SESSION_READ, CREATION] });
 });
 
@@ -323,7 +323,7 @@ it("keeps the stored Editor Session and its input on the base of the Session at 
 
   const state = await load(server);
 
-  expect({ kind: state.kind, stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests,
+  expect({ kind: state.kind, stored: localStorage.getItem(ACTIVE_KEY), requests: server.requests,
     base: state.kind === "editor-ready" ? state.session.base_snapshot.materialized_revision.revision_id : undefined })
     .toEqual({ kind: "editor-ready", stored: SESSION, requests: [SESSION_READ], base: REVISION });
   if (state.kind === "editor-ready") state.database.close();
@@ -342,7 +342,7 @@ it("keeps the stored Editor Session on the base of the Session at a load when it
 
     const state = await load(server);
 
-    expect({ kind: state.kind, stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests,
+    expect({ kind: state.kind, stored: localStorage.getItem(ACTIVE_KEY), requests: server.requests,
       base: state.kind === "editor-ready" ? state.session.base_snapshot.materialized_revision.revision_id : undefined })
       .toEqual({ kind: "editor-ready", stored: SESSION, requests: [SESSION_READ], base: REVISION });
     if (state.kind === "editor-ready") state.database.close();
@@ -391,7 +391,7 @@ it.each([
 
   requireEditorReady(state);
   const kept = (await readLocalRecovery(state)).filter((item) => item.disposition === "retained_from_open_proposal");
-  expect({ session: state.session.editor_session.editor_session_id, stored: sessionStorage.getItem(ACTIVE_KEY),
+  expect({ session: state.session.editor_session.editor_session_id, stored: localStorage.getItem(ACTIVE_KEY),
     requests: server.requests, text: state.openedProjection.body, save: state.openedProjection.save_state,
     records: (await journalRows("intents")).length - records.length,
     kept: kept.map((item) => [item.disposition, item.text]) }).toEqual({ session: NEW_SESSION, stored: NEW_SESSION,

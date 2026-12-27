@@ -662,8 +662,7 @@ it("a read with no click that finds each Operation resolved shows no sentence of
   });
 
 // Rule 3: a first Accept or Reject whose flow throws before it stores a record leaves the Proposal in the last branch
-// of the status line. With no lock manager, the flow throws `Protected … transport lock is unavailable`
-// (proposal-decision-flow.ts:189-191), and that text is not one of the four sentences.
+// of the status line. The first digest of the flow fails here, and its text is not one of the four sentences.
 it.each([
   { name: "Accept", label: "接受" },
   { name: "Reject", label: "拒绝" },
@@ -673,18 +672,19 @@ it.each([
     const { workspace } = test;
     const proposal = candidateFor(workspace);
     const transport = transportFor(workspace, proposal, []);
-    Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
     try {
       await display(workspace, [proposal], transport, async (tab, calls) => {
         const from = transport.requests.length;
-        await scriptClick(await controlOf(tab.host, proposal, label));
+        const control = await controlOf(tab.host, proposal, label);
+        vi.spyOn(crypto.subtle, "digest").mockRejectedValueOnce(new Error("The digest failed"));
+        await scriptClick(control);
         await expect.poll(() => calls).toContain("onDecisionEnd");
         expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
           .toEqual({ status: null, requests: [LIST(workspace), READ(workspace, proposal)], commands: 0,
             calls: ["onAccepted false", "onDecisionEnd"], stored: [], unexpected: [], failures: 0 });
       });
     } finally {
-      Reflect.deleteProperty(navigator, "locks");
+      vi.restoreAllMocks();
       await test.close();
     }
   });

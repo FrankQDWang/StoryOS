@@ -2,6 +2,7 @@ import { useRef, useState, type RefObject } from "react";
 import type { ProjectAssistanceModel } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { Menu } from "./menu.tsx";
 import { chosenEffort, effortLabel, effortNote } from "./reasoning-effort-choice.ts";
+import { useReadOnlyTab } from "./read-only-line.tsx";
 
 const MENU_WIDTH = 232;
 
@@ -16,6 +17,7 @@ export function useChoiceMenu({ model, chosen, onEffort, composer }: {
   onEffort: (value: string) => void;
   composer: RefObject<HTMLElement | null>;
 }) {
+  const readOnly = useReadOnlyTab();
   const [opened, setOpened] = useState(false);
   const open = opened && model !== undefined;
   const button = useRef<HTMLButtonElement>(null);
@@ -27,7 +29,7 @@ export function useChoiceMenu({ model, chosen, onEffort, composer }: {
   const effort = chosenEffort(model, chosen);
   return {
     open,
-    button: <button ref={button} type="button" className="choice-button" aria-haspopup="menu" aria-expanded={open}
+    button: <button ref={button} type="button" className="choice-button" disabled={readOnly} aria-haspopup="menu" aria-expanded={open}
       data-model-choice="" onClick={() => setOpened(!open)}>
       {model.display_name} <span className="choice-effort">{effortLabel(effort)}</span>
     </button>,

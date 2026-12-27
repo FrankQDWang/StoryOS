@@ -1,21 +1,15 @@
-import { editorSessionLock } from "../../src/editor-session-lock.ts";
+import { projectEditLock } from "../../src/project-edit-lock.ts";
 
-/**
- * Holds the lock of `editorSessionId` in another page (an iframe). Mode `exclusive` is an open tab that has that
- * Session. It gives the end of the lock.
- */
-export async function holdInOtherPage(editorSessionId: string, mode: LockMode = "exclusive"): Promise<() => void> {
+/** Another tab (an iframe) takes the edit of the Project, as after a click on 在这里编辑. It gives the end of that tab. */
+export async function editInOtherTab(projectId: string): Promise<() => void> {
   const frame = document.createElement("iframe");
-  document.body.append(frame);
-  let release!: () => void;
+  // Outside the body, which the open of a page in a test replaces.
+  document.documentElement.append(frame);
   await new Promise<void>((held) => {
-    void frame.contentWindow!.navigator.locks.request(editorSessionLock(editorSessionId), { mode }, () => {
+    frame.contentWindow!.navigator.locks.request(projectEditLock(projectId), { steal: true }, () => {
       held();
-      return new Promise<void>((done) => { release = done; });
-    });
+      return new Promise<never>(() => {});
+    }).catch(() => {});
   });
-  return () => {
-    release();
-    frame.remove();
-  };
+  return () => { frame.remove(); };
 }

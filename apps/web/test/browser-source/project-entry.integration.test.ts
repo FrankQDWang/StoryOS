@@ -210,7 +210,7 @@ it("opens the URL-selected Project and fails closed before invalid entry request
     closeTrackedDatabases(openDatabases);
     delete document.documentElement.dataset.storyosProject;
     document.body.replaceChildren();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });

@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { StoryOSProtocolError } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { decisionInput, readAcceptanceJournal, reconcileDisplayedAcceptance, writeFlight, type DecisionFlight }
+import { decisionInput, readAcceptanceJournal, reconcileDisplayedAcceptance, type DecisionFlight }
   from "../../src/acceptance-journal.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -548,48 +548,6 @@ for (const cell of CELLS) {
   }
 }
 
-it.each(["Acceptance", "Rejection"] as const)("reads the flight of a %s retry inside the lock of the decision "
-  + "[change 1]", async (name) => {
-  const test = await openJournalAppendTestWorkspace();
-  try {
-    const { workspace } = test;
-    const kind = KINDS[name];
-    const server = fakeServer(workspace);
-    server.script({ command: ["lost", "lost"] }, kind);
-    await run(kind, workspace, server.fetchImpl, {}).catch(() => undefined);
-    const prefix = `${name === "Acceptance" ? "acceptance" : "rejection"}:${workspace.partition.journal_partition_id}:`;
-    const [flight] = await requestResult(workspace.database.transaction("metadata", "readonly")
-      .objectStore("metadata").getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`))) as DecisionFlight[];
-    // Another tab holds the lock of the decision and settles the decision before it gives the lock back.
-    const lock = `storyos-decision:${workspace.partition.journal_partition_id}:${PROPOSAL}`;
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    let taken!: () => void;
-    const holding = new Promise<void>((resolve) => { taken = resolve; });
-    const other = navigator.locks.request(lock, async () => { taken(); await held; });
-    await holding;
-    const from = server.sent.length;
-    server.script({}, kind);
-    let retry: Promise<string>;
-    try {
-      retry = run(kind, workspace, server.fetchImpl, { call: "retry" }).then(() => "returns",
-        (error: unknown) => thrown(error));
-      await expect.poll(async () => (await navigator.locks.query()).pending?.some((item) => item.name === lock))
-        .toBe(true);
-      await writeFlight(workspace.database, flight!, { kind: "settled",
-        response: await kind.answer(JSON.stringify(flight!.request), flight!.idempotencyKey, workspace) } as never);
-    } finally {
-      // The next test uses the same lock name, so the lock goes back also after a failure.
-      release();
-      await other;
-    }
-    expect({ result: await retry, sent: server.sent.slice(from), unexpected: server.unexpected })
-      .toEqual({ result: `throws ${name} recovery is not available`, sent: [], unexpected: [] });
-  } finally {
-    await test.close();
-  }
-});
-
 const OLD_FORM: [string, boolean, Step, string, string, string][] = [
   ["retry, command ok", false, { call: "retry", command: ["ok"] }, "command", "returns",
     SETTLED_AFTER("response_observed, response_observed")],
@@ -837,28 +795,6 @@ it("keeps the flight of a new Acceptance attempt when a late reconciliation of t
       .toEqual({ sameKey: true, newGroup: true, after: [later?.journal_submission_group_id], retry: "returns",
         sent: ["command"], stored: [settled, settled], unexpected: [] });
   } finally {
-    await test.close();
-  }
-});
-
-it("rejects the promise of each first call and retry with the message of its kind when the browser has no lock "
-  + "manager", async () => {
-  const test = await openJournalAppendTestWorkspace();
-  Object.defineProperty(navigator, "locks", { value: undefined, configurable: true });
-  try {
-    const server = fakeServer(test.workspace);
-    const results = (["Acceptance", "Rejection"] as const).flatMap((name) => [{}, { call: "retry" as const }]
-      .map((step) => {
-        let promise: Promise<unknown>;
-        try { promise = run(KINDS[name], test.workspace, server.fetchImpl, step); } catch { return `${name} throws`; }
-        return promise.then(() => `${name} returns`, (error: unknown) =>
-          `${name} rejects: ${error instanceof Error ? error.message : String(error)}`);
-      }));
-    expect({ results: await Promise.all(results), sent: server.sent, unexpected: server.unexpected }).toEqual({
-      results: ["Acceptance", "Acceptance", "Rejection", "Rejection"].map((name) =>
-        `${name} rejects: Protected ${name} transport lock is unavailable`), sent: [], unexpected: [] });
-  } finally {
-    Reflect.deleteProperty(navigator, "locks");
     await test.close();
   }
 });

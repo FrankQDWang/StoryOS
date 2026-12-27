@@ -139,13 +139,11 @@ same one. The settlement then has no `installed_base_snapshot`, a record that
 follows the group stays unbound, and the partition gets no more input: the tab
 leaves the Editor Session, and the text of such records goes to the recovery list.
 
-A page takes a Web Lock with the name of its Editor Session
-(`editorSessionLock`: `storyos-editor-session:<id>`). It ends the lock of an
-earlier Editor Session only after `sessionStorage` names the new Editor
-Session. The browser command "Duplicate tab" copies `sessionStorage`. When
-another page holds the lock of the stored Editor Session, the load opens a new
-Editor Session, so two pages never freeze or settle the records of one
-partition.
+One tab of a browser edits a Project: the tab that holds the Web Lock of the
+Project (ADR 0166). `localStorage` has the name of its Editor Session, and each
+open of a tab that edits goes on in that Session. So two pages never freeze or
+settle the records of one partition. A tab without the lock makes no Editor
+Session and does not open the Journal.
 
 #### 2.2.1 A tab with an earlier base catches up
 
@@ -171,7 +169,7 @@ catches up in a new Editor Session on the current Chapter:
    read and the creation, the base of the new Editor Session is later than the
    read, and the open uses that base. The open appends the edits from the blocks
    of that base to the result to the new partition as one replacement in one
-   undo group, and only then writes the new Editor Session to `sessionStorage`.
+   undo group, and only then writes the name of the new Editor Session to `localStorage`.
    A stop before that point keeps the stored Editor Session and its records, so
    the next load catches up again. Each edit has the input origin
    `selection_replacement`, also a split, a join, or a move step, so no step
@@ -205,27 +203,10 @@ with `earlier_base`: the tab catches up, a Chapter switch runs again on the new
 editor, and the author can delete again. The tab shows no sentence and no
 button.
 
-When another tab set another Chapter current and the stored Editor Session has
-text that can catch up on the Chapter of its base, a load or a reopen sets that
-Chapter current again with that Editor Session, and then catches up on it. The
-later action wins, as for a block. A conflict (`wrong_target_head` or
-`stale_current_chapter`) is a command of another tab after the reads, so the tab
-reads the Project and its Chapter again and sends the command again, at most 8
-times. A Project read after an applied command that names another Chapter is
-one more conflict. When another tab set the Chapter current again, the tab sends
-nothing more. After the last conflict, a tab at the front keeps its Chapter: it
-opens nothing, its editor stays read-only with its text, and it sends no other
-request. Its next return to the front reads its Chapter one time and opens
-again. A reopen that finds another Current Chapter reads that Chapter
-only when it does not set its own Chapter current again. With no such text and
-no group that keeps its Chapter (see below), a
-load or a reopen opens the Chapter that the other tab set current, in a new
-Editor Session when the records of the stored Session have no net change. A tab
-that comes to the front keeps
-its Chapter: when its front read finds a later Revision, the reopen sets that
-Chapter current again, with or without input, and does not read the other
-Chapter. When the front read finds no later Revision, the tab sends nothing and
-stays writable.
+When the Project has another Current Chapter than the Chapter of the unsaved
+text, the page opens the Current Chapter in a new Editor Session, and the text
+goes to local recovery. The page does not set the earlier Chapter current again
+(ADR 0166).
 
 Set Current Chapter moves the base of the named Editor Session to the head of
 the Chapter at a later position. When the page closes after that and before the
@@ -252,10 +233,8 @@ the new Editor Session:
   refused or conflicted for another reason, when the edits have no Author Edit
   form, or when they are more than one Author Edit can have (240 units, or 2,000
   normalized primitives in all its units, ADR 0136);
-- one row for each candidate with input that no group revised. When that input
-  did not go, and another tab only set another Chapter current, the load sets the
-  Chapter of the input current again and saves it, only while that Chapter is at
-  the Revision of the Session.
+- one row for each candidate with input that no group revised;
+- one row with the text of a Chapter that is not the Current Chapter now.
 
 A save that the Server refused, that conflicted, or that has no Admission starts
 this open in a live tab and at a load, also at the same Chapter Revision.
@@ -263,7 +242,7 @@ this open in a live tab and at a load, also at the same Chapter Revision.
 A load asks the outcome of each group that went out with no known result
 before the Chapter choice and before each command of the stored Editor Session
 (#1972), as the `DeliveryUnknown` row of section 6.1 permits. A load is an open in
-a page that did not hold the lock of the Session; a reopen in a page with an
+a page that has no editor of the Session; a reopen in a page with an
 editor of the Session leaves the Query to the save of that editor. A load waits
 at most 3 seconds for these Queries, and at most 3 seconds more for all closes of
 the keys of a deleted Chapter. A Query with no answer in that time stops,
@@ -276,24 +255,17 @@ again. The answer decides the Chapter:
 - `Rejected`: the Server proved that the first request cannot apply. The closed
   group does not go again, and its text goes in a new Author Edit, by the catch-up
   above. Text that cannot catch up, and input in a candidate, go to local recovery.
-- A reconfirmation: the group did not apply. When another tab set
-  another Chapter current, the load sets the Chapter of the group current again
-  with the stored Session, and shows its text in its recovery state. The load
-  does not send the group again. It sends Set Current Chapter only while the
-  Chapter is at the Revision of the Server base of the Session, so the command
-  does not move that base past the group. When another tab wrote a later
-  Revision of the Chapter, the load sends no command and opens the Chapter of
-  the group as in the next item.
+- A reconfirmation: the group did not apply, and the load does not send it
+  again. On the Current Chapter, the load shows its text in its recovery state.
 - `StillUnknown`, or no answer: the Session sends no new command until the result
   is known. After `ChallengeIssued` or HTTP 404 it sends the stored request again,
-  with its key (ADR 0159, ADR 0160). The load opens the Chapter of the group as its Current Chapter, as a tab
-  that did not see the Set Current Chapter of the other tab does, and shows the
-  text. The Project keeps the Current Chapter of the other tab. The load keeps
-  the Journal base of the Session: the group can have moved the Server base, and
-  that later base drops the records of the group, so the page shows them as
-  saved and does not settle them.
+  with its key (ADR 0159, ADR 0160).
 
-When another tab wrote a later Revision of the Chapter of such a group, the
+When the Project has another Current Chapter than the group, the text of the
+Session goes to local recovery, and the page opens the Current Chapter in a new
+Editor Session (ADR 0166). No command sets the Chapter of the group current again.
+
+When a second browser wrote a later Revision of the Chapter of such a group, the
 load opens that Chapter at the Server base of the stored Session, as a tab that
 stayed open does, and shows the text of the group there in its recovery state.
 
@@ -453,9 +425,8 @@ candidate with unsent input go to the retained local recovery rows, which each
 Editor Session of the Project shows. When the client cannot read its groups,
 the text comes from its records only.
 
-A tab opens the Session of the changed rows only when no other open tab has it:
-the tab holds the Web Lock of that Session, as for each Editor Session. A tab
-with no Editor Session in its session storage opens the first such Session.
+A tab that edits, in a browser with no stored name of an Editor Session, opens
+the first Session of the changed rows (ADR 0166).
 When that Session cannot open, because the Server does not have it or a check
 of its Journal fails, its text goes to local recovery, and the tab opens a new
 Session. A request or a write that fails changes nothing of that Session: the
@@ -1843,41 +1814,13 @@ attempt with a new Admission.
 | pre-admission refusal or `RequiresReconfirmation` observed | converge through the applicable no-Receipt branch without requiring Activity/Heads; retain author attention and payload |
 | applied convergence or zero-authority result visibility proven before payload collection | group becomes GC-eligible only if section 11's exact successor proof also holds |
 | payload collected before reload | reconstruct from the recorded durable successor and retained collection fence; never from missing bytes |
-| reload while another Editor Session of the Project is open | the editor accepts input as soon as it shows the Chapter; no other Editor Session makes it read-only (ADR 0107) |
+| reload while a second browser has an Editor Session of the Project | the editor accepts input as soon as it shows the Chapter; no other Editor Session makes it read-only (ADR 0107) |
 | reload of a stored Editor Session with an earlier base and unsent Author Edit text | a new Editor Session shows the current Chapter with the text of the tab on it (section 2.2.1) |
 | reload after Set Current Chapter of a catch-up and before the copy | the load uses the base of the Journal and catches up on the current Revision (section 2.2.1) |
-| load of a new tab with no stored Editor Session, and partitions of closed tabs with open work | the load takes over the partition of this client (seen mark, the revisions of this client, its base on the Current Chapter of the Project read of the load) with the newest record, as a reload of that tab: it opens its Session. A take-over sends no Set Current Chapter. The text of each other partition with Author Edit work, also of a partition on another Chapter, goes to local recovery one time, and the client sends none of it (ADR 0122) |
-| the take-over does not end ready at a step from the lock to `sessionStorage`, or the page stops it | a new tab is never worse than with no take-over: the lock ends, and the same load reads the Project again and opens it as a load with no take-over does, because the Server makes the new Session on its Current Chapter, which another tab can have changed. After an end of a step of the taken Session that the next load repeats (the answer 404 `resource_unavailable`, a check of an answer or of the Journal), the text goes to local recovery with the mark `scanned`, except for a partition that the client cannot read; after a catch-up copy (`endSessionCopy`), no rows are written, because the copy partition stays a candidate. Each other end is transient (another HTTP answer, no HTTP answer, a `DOMException`, an unknown error, a stop, a failed read of the Current Chapter, a Session that tells another Chapter): it writes nothing, that tab shows none of the text, and the next new tab takes the partition over again. A load asks for one creation Challenge, and a second one only when a catch-up of the taken Session used the first |
-| another page has the chosen Session, or its request for the lock is first, or the partition has a mark or no open work when the load has the lock | the load takes nothing of that partition and opens a new Session |
-| load of a new tab while another open tab has the Editor Session of a partition | the load reads and writes nothing of that partition |
-| reload of a tab while the scan of a new tab holds the lock of its Session | the reload waits for the end of the scan; then, as in the next row |
-| reload of a tab after a scan of a new tab, as for a tab that the browser discarded | with the lock and before each decision of the open, the load removes the mark and the rows of the scan; the open then does what it does with no scan, also a catch-up |
-| two pages of one stored Session (after "Duplicate tab") reload while a scan holds its lock | one page waits and opens the Session; the other opens a new Session at once |
-| a copy to a new Session stops before the mark `left` | the stored Session has no mark, so the reload copies again; the stopped copy keeps the mark `copying` |
-| a copy to a new Session stops after the mark `left` and before `sessionStorage` has the new Session | the reload goes on in the new Session when it has no mark, the mark `scanned`, or its own mark `left` (the reload follows it), and its lock is free; it removes the mark and the rows of that scan first. A new Session with another mark, or whose lock is not free, gives a load with no stored Session |
-
-The scan of a load with no stored Editor Session reads the partitions, their
-marks, and the version 5 Sessions one time each. It takes the lock of each
-candidate Session in the mode `shared` with `ifAvailable`, reads the marks
-again, and examines each partition that has no mark. It marks `scanned` each
-examined partition whose rows it can read, except each partition of this client
-(with the seen mark and the revisions of this client) with open work. It
-chooses the one with the newest record, then the highest partition id, and
-marks the others. A load with a stored Session or a version 5 Session takes
-over nothing, and those partitions stay with no mark. The take-over ends the
-`shared` locks, takes the lock as a stored Session does, and reads the marks
-and the open work again.
-Two scans can examine one partition at the same time; the write transaction
-reads the mark first, so only one writes the rows. A load of a stored Session
-never waits behind the request of another page for that lock: it waits only for
-scans. With that lock, and before each decision of the open, the load removes
-the mark `scanned` of the partition of this client for its Session and the rows
-of that scan, and keeps the rows of the version 5 upgrade and of the partitions
-of other revisions. The lock
-of a new Session comes before its partition row. The retained row of a partition
-that an earlier client copied to a new Session shows text that the manuscript
-already has. A retained partition keeps no text of a Chapter other than its base
-Chapter. Without Web Locks, the client retains nothing.
+| load in a browser with no stored name of an Editor Session, and partitions of earlier clients | the text of each partition goes to local recovery one time, and the load opens a new Session (ADR 0166) |
+| load whose stored Session never opens (404 `resource_unavailable`, or a failed check of an answer or of the Journal) | the text of the Session goes to local recovery, and the same load opens a new Session. When the client cannot read a partition of the Session, the page stays read-only with its recovery |
+| load whose stored Session does not open for another reason (another HTTP answer, no answer, a `DOMException`) | nothing changes, the page is read-only for that load, and the next load tries again |
+| another tab takes the lock of the Project, or gets it after the editing tab closed | that tab opens the stored Session as a reload does |
 
 Server or PostgreSQL process interruption uses this same section 10 matrix. It
 does not create a different first browser action.
@@ -2061,7 +2004,8 @@ advisory until their numerical values are accepted by the appropriate owner.
 
 1. Each open Editor Session of an exact Project can obtain an Admission for
    each writer command. No Editor Session is read-only because another Editor
-   Session exists (ADR 0107).
+   Session exists (ADR 0107). A tab with no lock of the Project has no Editor
+   Session (ADR 0166).
 2. Every completed direct-edit intent and explicit editor command has one
    immutable partition-bound record before submission and remains exactly
    reconstructable until safe collection.

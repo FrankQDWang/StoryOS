@@ -1656,7 +1656,7 @@ for (const order of ["before", "after"] as const) {
     const workspace = await openWorkspace();
     await workspace.copy(CHAPTER_B);
     workspace.stopIdle();
-    // The open of an Editor Session records it in the session storage as its last step before the projection.
+    // The open of an Editor Session records its name in the browser as its last step before the projection.
     const recorded = vi.spyOn(Storage.prototype, "setItem");
     const answered = workspace.server.answered.length;
     workspace.button(CHAPTER_B).click();

@@ -78,15 +78,14 @@ it("gives the deleted only Chapter back with one ⌘Z after a late save, and kee
   await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Gammaz", "saved"]);
 });
 
-it.each([["has no answer", "Chapter B"], ["has the Chapter", "Chapter A"]])("goes on when the read of the tree %s", async (name, title) => {
+it("goes on when the read of the tree has the Chapter", async () => {
   const workspace = await lateSave("one of three", (server) => {
-    if (name === "has no answer") server.refuse.add(TREE);
-    else Object.assign(server, { editRefusal: "target_mismatch" }).undoElsewhere();
+    Object.assign(server, { editRefusal: "target_mismatch" }).undoElsewhere();
   }, undefined, { sessionBases: true });
   workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => page(workspace)).toEqual({ ...NEXT, title, kept: ["Base!"], reason: false });
-  Object.assign(workspace.server, { editRefusal: undefined }).refuse.delete(TREE);
-  await goesOn(workspace, title, title === "Chapter A" ? "Base" : "Beta", ["Base!"]);
+  await expect.poll(() => page(workspace)).toEqual({ ...NEXT, title: "Chapter A", kept: ["Base!"], reason: false });
+  workspace.server.editRefusal = undefined;
+  await goesOn(workspace, "Chapter A", "Base", ["Base!"]);
 });
 
 it("keeps the letters of the time of the conflict when a save of another tab came before the delete", async () => {
@@ -108,15 +107,15 @@ it("keeps the letters of the time of the conflict when a save of another tab cam
   expect(body).toMatch(/^Gamma!x+$/);
 });
 
-it("gives the text that never went to the Server back to the editor when the Chapter comes back", async () => {
+it("keeps the text that never went to the Server in the list when the Chapter comes back", async () => {
   const workspace = await lateSave("the only Chapter", undefined, undefined, { beforeSave: true, sessionBases: true });
   await workspace.reload();
   await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
   await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
   await userEvent.keyboard("{Meta>}z{/Meta}");
-  await expect.poll(() => page(workspace)).toEqual({ title: "Chapter C", editable: true, attention: false, kept: [], reason: false });
+  await expect.poll(() => page(workspace)).toMatchObject({ title: "Chapter C", editable: true, attention: false, kept: ["Gamma!"] });
   await expect.poll(() => [workspace.shown().body, workspace.saveState(), workspace.server.texts[CHAPTER_C]!.body])
-    .toEqual(["Gamma!", "saved", "Gamma!"]);
+    .toEqual(["Gamma", "saved", "Gamma"]);
 });
 
 // The text is of the deleted Chapter, so no other Chapter gets it, and the list keeps it.
@@ -167,7 +166,7 @@ it("keeps the text in the list with no reason when the write of the rows of a de
   };
   try {
     workspace.server.release(AUTHOR_EDITS);
-    // Only the rows of the deleted Chapter have the reason. The scan of closed tabs puts the text into the list.
+    // Only the rows of the deleted Chapter have the reason. The rows of the stored Session put the text into the list.
     await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: false });
     expect(IDBObjectStore.prototype.put).toBe(put);
   } finally {
@@ -359,7 +358,7 @@ it("closes the key of a save that did not arrive when this tab then deletes the 
   expect([server.closes.map(({ key }) => key), server.editRequests]).toEqual([server.saveKeys.slice(0, 1), []]);
 });
 
-it("closes no key of a save that never went out when this tab deletes the only Chapter, and sends it when the Chapter comes back", async () => {
+it("closes no key of a save that never went out when this tab deletes the only Chapter, and keeps its text in the list", async () => {
   const workspace = await openTab(CHAPTER_C, true);
   const { server } = workspace;
   await deletes(server);
@@ -371,8 +370,8 @@ it("closes no key of a save that never went out when this tab deletes the only C
   await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();
   await userEvent.keyboard("{Meta>}z{/Meta}");
   await expect.poll(() => [workspace.shown().body, workspace.saveState(), server.texts[CHAPTER_C]?.body])
-    .toEqual(["Gamma!", "saved", "Gamma!"]);
-  expect([page(workspace).kept, server.closes]).toEqual([[], []]);
+    .toEqual(["Gamma", "saved", "Gamma"]);
+  await expect.poll(() => [page(workspace).kept, server.closes]).toEqual([["Gamma!"], []]);
 });
 
 it.each(["the only Chapter", "one of three"])("keeps a letter that comes during the delete of %s by this tab", async (item) => {

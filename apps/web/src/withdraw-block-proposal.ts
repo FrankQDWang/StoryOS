@@ -5,7 +5,7 @@ import type { DigestValue, ProjectScope, WithdrawProposalRequest, WithdrawPropos
 import { RELEASE_1_PROTOCOL_PROFILE }
   from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
-import { decisionFetch, decisionLockName, type DecisionMarks } from "./proposal-decision-flow.ts";
+import { decisionFetch, type DecisionMarks } from "./proposal-decision-flow.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
 import { nothingApplied } from "./refused-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
@@ -118,73 +118,59 @@ async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl
 }
 
 export async function withdrawDisplayedBlockProposal(options: WithdrawTarget): Promise<WithdrawProposalResponse> {
-  if (globalThis.navigator?.locks === undefined) {
-    throw new Error("Protected Withdrawal transport lock is unavailable");
-  }
   const workspace = options.workspace;
-  return navigator.locks.request(
-    decisionLockName(workspace, options.proposalId),
-    async () => {
-      const key = withdrawKey(workspace.partition.journal_partition_id, options.proposalId,
-        options.proposalRevisionId);
-      const existing = await readRecord(workspace.database, key);
-      // A Withdrawal that did not apply has its answer, so the next click is a new Withdrawal (#2562).
-      if (existing !== undefined && (existing.settlement === "unresolved"
-        || existing.response?.effect.kind === "resolved")) return sendWithdraw(options, existing);
-      const request: WithdrawProposalRequest = {
-        command_schema: RELEASE_1_OPERATIONS.withdrawProposal.requestSchema,
-        withdraw_proposal_input: {
-          cause: "author",
-          proposal_revision_id: options.proposalRevisionId,
-          expected_closure: "open",
-          expected_target_revisions: [options.targetRevisionId],
-          withdrawal_reason: { kind: "author_withdrew", note: { kind: "omitted" } },
-          editor_session_id: workspace.partition.editor_session_id,
-          client_contract_revision:
-            RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
-          security_policy_revision: SECURITY_POLICY_REVISION,
-          correlation_id: uuidV7(options.cryptoImpl),
-        },
-      };
-      const digest = await digestWithdrawProposal(request, options.cryptoImpl);
-      const record: WithdrawRecord = {
-        key,
-        schema_id: SCHEMA,
-        project_scope: workspace.partition.project_scope,
-        proposal_id: options.proposalId,
-        revision_id: options.proposalRevisionId,
-        journal_partition_id: workspace.partition.journal_partition_id,
-        idempotency_key: uuidV7(options.cryptoImpl),
-        request,
-        digest,
-        settlement: "unresolved",
-      };
-      await putRecord(workspace.database, record);
-      return sendWithdraw(options, record);
-    });
+  const key = withdrawKey(workspace.partition.journal_partition_id, options.proposalId,
+    options.proposalRevisionId);
+  const existing = await readRecord(workspace.database, key);
+  // A Withdrawal that did not apply has its answer, so the next click is a new Withdrawal (#2562).
+  if (existing !== undefined && (existing.settlement === "unresolved"
+    || existing.response?.effect.kind === "resolved")) return sendWithdraw(options, existing);
+  const request: WithdrawProposalRequest = {
+    command_schema: RELEASE_1_OPERATIONS.withdrawProposal.requestSchema,
+    withdraw_proposal_input: {
+      cause: "author",
+      proposal_revision_id: options.proposalRevisionId,
+      expected_closure: "open",
+      expected_target_revisions: [options.targetRevisionId],
+      withdrawal_reason: { kind: "author_withdrew", note: { kind: "omitted" } },
+      editor_session_id: workspace.partition.editor_session_id,
+      client_contract_revision:
+        RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+      security_policy_revision: SECURITY_POLICY_REVISION,
+      correlation_id: uuidV7(options.cryptoImpl),
+    },
+  };
+  const digest = await digestWithdrawProposal(request, options.cryptoImpl);
+  const record: WithdrawRecord = {
+    key,
+    schema_id: SCHEMA,
+    project_scope: workspace.partition.project_scope,
+    proposal_id: options.proposalId,
+    revision_id: options.proposalRevisionId,
+    journal_partition_id: workspace.partition.journal_partition_id,
+    idempotency_key: uuidV7(options.cryptoImpl),
+    request,
+    digest,
+    settlement: "unresolved",
+  };
+  await putRecord(workspace.database, record);
+  return sendWithdraw(options, record);
 }
 
 export async function retryPendingDisplayedWithdraw(options: Pick<WithdrawTarget, "baseUrl"
   | "fetchImpl" | "workspace" | "proposalId" | "marks">): Promise<WithdrawProposalResponse> {
-  if (globalThis.navigator?.locks === undefined) {
-    throw new Error("Protected Withdrawal transport lock is unavailable");
-  }
   const workspace = options.workspace;
-  return navigator.locks.request(
-    decisionLockName(workspace, options.proposalId),
-    async () => {
-      const prefix = `withdraw:${workspace.partition.journal_partition_id}:${options.proposalId}:`;
-      const rows = await readRequest(workspace.database.transaction("metadata", "readonly")
-        .objectStore("metadata").getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`)));
-      const pending = (rows as WithdrawRecord[]).filter((row) => row.schema_id === SCHEMA
-        && row.settlement === "unresolved");
-      const record = pending.length === 1 ? pending[0] : undefined;
-      if (record === undefined) throw new Error("Withdrawal recovery is not available");
-      if (record.journal_partition_id !== workspace.partition.journal_partition_id) {
-        throw new Error("请先恢复写作会话。");
-      }
-      return sendWithdraw(options, record, DECISION_RETRY_LIMIT_MS);
-    });
+  const prefix = `withdraw:${workspace.partition.journal_partition_id}:${options.proposalId}:`;
+  const rows = await readRequest(workspace.database.transaction("metadata", "readonly")
+    .objectStore("metadata").getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`)));
+  const pending = (rows as WithdrawRecord[]).filter((row) => row.schema_id === SCHEMA
+    && row.settlement === "unresolved");
+  const record = pending.length === 1 ? pending[0] : undefined;
+  if (record === undefined) throw new Error("Withdrawal recovery is not available");
+  if (record.journal_partition_id !== workspace.partition.journal_partition_id) {
+    throw new Error("请先恢复写作会话。");
+  }
+  return sendWithdraw(options, record, DECISION_RETRY_LIMIT_MS);
 }
 
 type DisplayedWithdrawControl = {

@@ -26,7 +26,7 @@ async function journal(workspace: Workspace) {
   const [partitions, records, groups] = await Promise.all(["partitions", "intents", "submission_groups"]
     .map((store) => requestResult(transaction.objectStore(store).getAll()))) as [Row[], Row[], Row[]];
   database.close();
-  const active = sessionStorage.getItem(`active_session:${OWNER}:${PROJECT}`);
+  const active = localStorage.getItem(`active_session:${OWNER}:${PROJECT}`);
   const sessions = workspace.server.sessionIds();
   const label = (id: unknown) => `session ${sessions.indexOf(String(id)) + 1}`;
   return { active: active === null ? null : label(active), partitions: partitions.map((partition) => {

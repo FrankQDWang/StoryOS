@@ -135,7 +135,7 @@ it.each([
     controller?.close();
     workspace?.database.close();
     recoveryReader?.database.close();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });

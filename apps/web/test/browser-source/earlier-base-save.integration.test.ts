@@ -41,7 +41,7 @@ const LATER = revision(LATER_REVISION, "雨夜，风起。");
 
 afterEach(async () => {
   document.body.replaceChildren();
-  sessionStorage.removeItem(ACTIVE_KEY);
+  localStorage.removeItem(ACTIVE_KEY);
   await deleteJournal(scenario.journalName);
 });
 
@@ -217,7 +217,7 @@ function manualTimers() {
  */
 async function withView(server: ReturnType<typeof fakeServer>, act: (root: HTMLElement) => Promise<void>,
   writingTimers = heldTimers) {
-  sessionStorage.removeItem(ACTIVE_KEY);
+  localStorage.removeItem(ACTIVE_KEY);
   const databases = new Set<IDBDatabase>();
   const open = IDBFactory.prototype.open;
   const openSpy = vi.spyOn(indexedDB, "open").mockImplementation((name, version) => {
@@ -258,7 +258,7 @@ const shown = (root: HTMLElement) => {
   const status = root.querySelector("[data-save-state]");
   return { text: manuscriptBody(editor), editable: manuscriptIsEditable(editor),
     save: status?.getAttribute("data-save-state"), failure: status?.getAttribute("data-editor-failure"),
-    stored: sessionStorage.getItem(ACTIVE_KEY) };
+    stored: localStorage.getItem(ACTIVE_KEY) };
 };
 
 it("puts its input and a keystroke behind the save on the later Revision when the save finds it", async () => {

@@ -20,7 +20,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import { undoClock } from "../../src/chapter-edit-history.ts";
-import { releaseEditorSession } from "../../src/editor-session-lock.ts";
+import { leaveEditorSession } from "../../src/editor-session.ts";
 import { paragraphsEqual } from "../../src/manuscript-doc.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
@@ -1130,12 +1130,12 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   let root = loaded.root;
   let lastLoad = loaded;
   /**
-   * Loads the page again in the same tab, with the same Journal and the same stored Editor Session. With `real`, the end
-   * of the page also ended its locks, as in a browser, so the load asks the outcome of each save with no known result.
+   * Loads the page again in the same tab, with the same Journal and the same stored Editor Session. With `real`, the page
+   * has no editor before the load, as in a browser, so the load asks the outcome of each save with no known result.
    */
   const reload = async (real = false) => {
     view.unmount();
-    if (real) for (const id of server.sessionIds()) releaseEditorSession(id);
+    if (real) leaveEditorSession();
     closeTrackedDatabases(openDatabases);
     document.body.innerHTML = '<main id="app"></main>';
     lastLoad = await loadStoryOSWebState({ documentImpl: document,

@@ -160,7 +160,7 @@ it("refuses a Chapter switch that cannot open the Chapter or settle the input, a
     view?.unmount();
     closeTrackedDatabases(openDatabases);
     document.body.replaceChildren();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     await deleteJournal(scenario.journalName);
   }
 });

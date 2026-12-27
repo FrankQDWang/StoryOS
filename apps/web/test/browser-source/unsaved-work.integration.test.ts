@@ -5,7 +5,7 @@ import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, P, SWITCH, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, P, asksToStay, openWorkspace } from "./chapter-arrival-harness.ts";
 import { FIRST_PART, ONE, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { failWrite } from "./failed-write.ts";
 import { frames } from "./frames.ts";
@@ -111,7 +111,7 @@ it("makes no row when the author took the letter of the refused save back", asyn
   await goesOn(workspace, BASE, "First new.", []);
 });
 
-it.each(["a save", "another Chapter"])("shows text that needs a reconfirmation, with its button, at a load after %s of another tab", async (act) => {
+it("shows text that needs a reconfirmation, with its button, at a load after a save of another tab", async () => {
   const workspace = await open();
   const { server } = workspace;
   server.reconfirmEdits = true;
@@ -121,8 +121,7 @@ it.each(["a save", "another Chapter"])("shows text that needs a reconfirmation, 
   const waits = ["Chapter A", `${BASE}k`, "需要处理", [`${BASE}k`], true];
   await expect.poll(page).toEqual(waits);
   server.reconfirmEdits = false;
-  if (act === "a save") server.editElsewhere(CHAPTER);
-  else server.moveTo(CHAPTER_B);
+  server.editElsewhere(CHAPTER);
   await workspace.reload(true);
   await expect.poll(page).toEqual(waits);
 });
@@ -165,7 +164,7 @@ it.each(["no load", "a load"])("saves the text of the Chapter after a letter in 
 });
 
 it.each([
-  ["saves", "set Chapter B current", BASE, "First new.a", []],
+  ["puts into the list", "set Chapter B current", "Beta", undefined, [[CANDIDATE, "First new.a"]]],
   ["puts into the list", "saved the Chapter", `${BASE}~`, "First new.", [[CANDIDATE, "First new.a"]]],
   ["puts into the list", "saved the Chapter and set Chapter B current", "Beta", undefined, [[CANDIDATE, "First new.a"]]],
 ] as const)("%s a letter in a candidate that did not go when another tab %s", async (_does, act, body, card, rows) => {
@@ -178,38 +177,6 @@ it.each([
   if (act.endsWith("current")) server.moveTo(CHAPTER_B);
   await workspace.reload(true);
   await goesOn(workspace, body, card, [...rows]);
-});
-
-// The Server can have this save, so the tab opens its Chapter with no command, and sends the same save again. It then has
-// no open work, so the next load opens the Chapter of the other tab.
-it("saves a letter in a candidate that was on its way when another tab set Chapter B current", async () => {
-  const workspace = await open();
-  const { server } = workspace;
-  server.hold(AUTHOR_EDITS);
-  await typeInCandidate("a");
-  await isHeld(workspace, AUTHOR_EDITS);
-  server.moveTo(CHAPTER_B);
-  await workspace.reload(true);
-  await expect.poll(() => [workspace.shown().body, candidate(), workspace.saveState(), kept()]).toEqual([BASE, "First new.a", "saved", []]);
-  expect([new Set(server.saveKeys).size, server.requests.includes(SWITCH)]).toEqual([1, false]);
-  await workspace.reload(true);
-  await goesOn(workspace, "Beta", undefined, []);
-});
-
-// The request of the own Chapter fails, so the text that the page can save goes to no list, and the next load saves it.
-it.each(["the Chapter", "a candidate"])("saves a letter in %s that did not go at the load after a failed Set Current Chapter", async (owner) => {
-  const workspace = await open();
-  const { server } = workspace;
-  server.limited = true;
-  await (owner === "a candidate" ? typeInCandidate("a") : typeInText("a"));
-  await isLimited(workspace);
-  server.moveTo(CHAPTER_B);
-  server.refuse.add(SWITCH);
-  await workspace.reload(true);
-  expect(kept()).toEqual([]);
-  server.refuse.delete(SWITCH);
-  await workspace.reload(true);
-  await goesOn(workspace, owner === "a candidate" ? BASE : `${BASE}a`, owner === "a candidate" ? "First new.a" : "First new.", []);
 });
 
 const lines = (text: string) => Array.from({ length: 1100 }, (_, index) => `${text}${index}`).join("\n");
@@ -231,7 +198,7 @@ it.each(["no load", "a load"])("puts text that does not fit into the list after 
 
 // The Challenge of the save expired and no request used it, so the text cannot be on the Server.
 it.each(["no load", "a load"].flatMap((load) => ["no save", "a save", "another Chapter"].map((act) => [load, act] as const)))(
-  "saves text of a save with no Admission again, with %s and %s of another tab", async (load, act) => {
+  "keeps text of a save with no Admission, with %s and %s of another tab", async (load, act) => {
     const workspace = await open();
     const { server } = workspace;
     server.refuse.add(AUTHOR_EDITS);
@@ -242,7 +209,8 @@ it.each(["no load", "a load"].flatMap((load) => ["no save", "a save", "another C
     server.refuse.delete(AUTHOR_EDITS);
     server.outcomes = "rejected";
     if (load === "a load") await workspace.reload(true);
-    await goesOn(workspace, `${BASE}a`, "First new.", []);
+    if (act === "another Chapter") await goesOn(workspace, "Beta", undefined, [[TEXT, `${BASE}a`]]);
+    else await goesOn(workspace, `${BASE}a`, "First new.", []);
   });
 
 it("puts a letter in a candidate of a save with no Admission into the list", async () => {
@@ -350,7 +318,7 @@ it("shows one row for a candidate of a closed tab whose text the author kept bef
   await expect.poll(() => kept().length).toBe(1);
   await typeInCandidate("a");
   await expect.poll(() => [candidate(), workspace.saveState()]).toEqual(["First new.a", "saved"]);
-  sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+  localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
   server.moveTo(CHAPTER_B);
   await workspace.reload(true);
   await expect.poll(() => workspace.shown().title).toBe("Chapter B");
@@ -372,7 +340,7 @@ const TREE = `GET ${P}/manuscript/tree`;
 const REMOVED = "正文修改 · 所在章节已被删除";
 /** The state of the Chapter when the Server refuses its save with `target_mismatch`: the tree tells the reason of the row. */
 const TREES = { "has the Chapter": TEXT, "does not have the Chapter": REMOVED, "gives no answer": TEXT,
-  "gives no answer after the delete": TEXT, "has the Chapter, and another one is current": TEXT } as const;
+  "has the Chapter, and another one is current": TEXT } as const;
 it.each((Object.keys(TREES) as (keyof typeof TREES)[]).flatMap((tree) => ["no load", "a load"].flatMap((load) =>
   ["no kept text", "a kept text"].map((before) => [tree, load, before] as const))))(
   "puts text of a target_mismatch into one row when the tree %s, with %s and %s", async (tree, load, before) => {
@@ -381,7 +349,7 @@ it.each((Object.keys(TREES) as (keyof typeof TREES)[]).flatMap((tree) => ["no lo
     if (before === "a kept text") await keepsText(workspace);
     await expect.poll(() => kept().length).toBe(before === "a kept text" ? 1 : 0);
     const kept0 = kept();
-    const removes = tree.includes("not have") || tree.includes("delete");
+    const removes = tree.includes("not have");
     if (!removes) server.editRefusal = "target_mismatch";
     server[removes ? "hold" : "holdAnswer"](AUTHOR_EDITS);
     await typeInText("a");
@@ -392,7 +360,7 @@ it.each((Object.keys(TREES) as (keyof typeof TREES)[]).flatMap((tree) => ["no lo
       server.release(AUTHOR_EDITS);
       await isHeld(workspace, AUTHOR_EDITS);
     }
-    if (tree.startsWith("gives no answer")) server.refuse.add(TREE);
+    if (tree === "gives no answer") server.refuse.add(TREE);
     if (tree.endsWith("current")) server.moveTo(CHAPTER_B);
     const sent = server.editRequests.length;
     if (load === "a load") await workspace.reload(true);
@@ -541,10 +509,8 @@ const STEPS: Record<string, (server: Workspace["server"]) => void> = {
   "the read of the Editor Session": (server) => { server.refuse.add(`GET ${P}/editor-sessions/${server.sessionIds()[0]}`); },
   "the read of the tree": (server) => { server.refuse.add(TREE); },
   "the write of the rows": () => { failWrite(({ key }) => key.startsWith("local_retained_recovery:")); },
-  "the Set Current Chapter": (server) => { server.refuse.add(SWITCH); },
   "the read of the Chapter": (server) => { for (const id of [CHAPTER, CHAPTER_B]) server.refuse.add(`GET ${P}/chapters/${id}`); },
   "the creation of the Editor Session": (server) => { server.refuse.add(`POST ${P}/editor-sessions`); },
-  "the copy": () => { failWrite(({ value }) => value?.by === "left"); },
 };
 /** The stored Session, the steps of its open, and the result of a load with no failure. */
 const SESSIONS = {
@@ -555,10 +521,8 @@ const SESSIONS = {
   "with a group of a deleted Chapter": { steps: ["the read of the Editor Session", "the write of the rows",
     "the read of the Chapter", "the creation of the Editor Session"], body: "Beta", card: undefined,
   rows: [[TEXT, `${BASE}ab`]] },
-  "of a Chapter that is not current": { steps: Object.keys(STEPS).filter((step) => step !== "the write of the rows"),
-    body: `${BASE}ab`, card: "First new.", rows: [] },
-  "of the version 5 list": { steps: Object.keys(STEPS).filter((step) => step !== "the write of the rows"),
-    body: `${BASE}ab`, card: "First new.", rows: [] },
+  "of a Chapter that is not current": { steps: Object.keys(STEPS), body: "Beta", card: undefined, rows: [[TEXT, `${BASE}ab`]] },
+  "of the version 5 list": { steps: Object.keys(STEPS), body: "Beta", card: undefined, rows: [[TEXT, `${BASE}ab`]] },
 } as const;
 it.each((Object.keys(SESSIONS) as (keyof typeof SESSIONS)[]).flatMap((session) =>
   SESSIONS[session].steps.map((step) => [session, step] as const)))(
@@ -588,7 +552,7 @@ it.each((Object.keys(SESSIONS) as (keyof typeof SESSIONS)[]).flatMap((session) =
       server.editElsewhere(CHAPTER);
       server.moveTo(CHAPTER_B);
     }
-    const stored = async () => [{ ...sessionStorage }, ...(await inJournal("metadata", (store) => store.getAll()) as { key: string }[])
+    const stored = async () => [{ ...localStorage }, ...(await inJournal("metadata", (store) => store.getAll()) as { key: string }[])
       .filter(({ key }) => key.includes(id!) || key.startsWith("version_5"))];
     const before = await stored();
     STEPS[step]!(server);
@@ -605,5 +569,5 @@ it.each((Object.keys(SESSIONS) as (keyof typeof SESSIONS)[]).flatMap((session) =
     workspace.stopIdle(false);
     await workspace.reload(true);
     await goesOn(workspace, body, card, [...rows]);
-    expect(server.texts[CHAPTER]?.body).toBe(deleted ? undefined : `${BASE}abn`);
+    expect(server.texts[CHAPTER]?.body).toBe(deleted ? undefined : `${BASE}~`);
   });

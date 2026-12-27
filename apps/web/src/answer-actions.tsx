@@ -5,6 +5,7 @@ import { finishEndedTexts } from "./paced-text.ts";
 import { relativeTime } from "./relative-time.ts";
 import { SymbolButton, useHoverName } from "./symbol-button.tsx";
 import { AgainSymbol, CheckSymbol, CopySymbol, ForkSymbol, NextSymbol, PreviousSymbol } from "./ui-symbols.tsx";
+import { useReadOnlyTab } from "./read-only-line.tsx";
 
 /** The sentence of a copy that the browser refused. */
 export const COPY_REFUSED_SENTENCE = "没能复制，请选中文字后手动复制。";
@@ -85,6 +86,7 @@ export function AnswerActions({ sentAt, now, newest, copyable = true, again, ver
   /** 从这里分出新对话, after 重新生成. */
   branch?: (() => void) | undefined;
 }) {
+  const readOnly = useReadOnlyTab();
   const [copy, setCopy] = useState<"rest" | "copied" | "refused">("rest");
   const actions = useRef<HTMLDivElement>(null);
   const press = useRef(0);
@@ -127,7 +129,7 @@ export function AnswerActions({ sentAt, now, newest, copyable = true, again, ver
     {again === undefined ? null
       : <SymbolButton name="重新生成" data-regenerate-answer="" onClick={again}><AgainSymbol /></SymbolButton>}
     {branch === undefined ? null
-      : <SymbolButton name="从这里分出新对话" onClick={branch}><ForkSymbol /></SymbolButton>}
+      : <SymbolButton name="从这里分出新对话" disabled={readOnly} onClick={branch}><ForkSymbol /></SymbolButton>}
     {/* A screen reader reads the name of the group, not the shown n/m. */}
     {versions === undefined ? null : <span className="answer-versions" role="group"
       aria-label={`第 ${versions.n} 版，共 ${versions.m} 版`}>

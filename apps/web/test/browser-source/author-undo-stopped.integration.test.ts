@@ -82,7 +82,7 @@ async function undoWith(effect: Record<string, unknown>) {
   const openDatabases = new Set<IDBDatabase>();
   await deleteJournal(scenario.journalName);
   // The browser test files of one lane share one sessionStorage, so an earlier file can keep an active Session key.
-  sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+  localStorage.removeItem(ACTIVE_SESSION_KEY);
   try {
     document.body.innerHTML = '<main id="app"></main>';
     const loaded = await loadStoryOSWebState({
@@ -127,7 +127,7 @@ async function undoWith(effect: Record<string, unknown>) {
   } finally {
     closeTrackedDatabases(openDatabases);
     document.body.replaceChildren();
-    sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+    localStorage.removeItem(ACTIVE_SESSION_KEY);
     await deleteJournal(scenario.journalName);
   }
 }

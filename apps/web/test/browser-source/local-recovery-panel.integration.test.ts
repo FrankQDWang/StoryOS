@@ -106,6 +106,6 @@ it.each([["multi_block", "no"], ["candidate", "no"], ["multi_block", "later"], [
   } finally {
     await act(async () => root.unmount()); clipboard.mockRestore(); host.remove(); workspace.database.close();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct });
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`); await deleteJournal(scenario.journalName);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`); await deleteJournal(scenario.journalName);
   }
 });

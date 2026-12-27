@@ -9,6 +9,7 @@ import { relativeTime } from "./relative-time.ts";
 import { UNKNOWN_SAVE_SENTENCE } from "./save-sentences.ts";
 import { useHoverName } from "./symbol-button.tsx";
 import type { MemorySaveOutcome } from "./update-memory-entry.ts";
+import { useReadOnlyTab } from "./read-only-line.tsx";
 
 // The author approved the group names, the origin lines, and the two sentences on 2026-11-16.
 export const GROUP_NAMES: Record<MemoryEntryTypeInspect, string> = {
@@ -307,6 +308,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     else column.current?.querySelector<HTMLElement>("[data-memory-edit-text]")?.focus({ preventScroll: true });
     focusRow({ row: `[data-memory-item="${entry.entry_number}"]`, mark: true, focus: editing === undefined });
   };
+  const readOnly = useReadOnlyTab();
   const foot = <DeleteFoot memory={memory} section="memory" onUndo={undo} />;
   const columns = editing !== undefined || selected !== undefined;
   return (
@@ -346,7 +348,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
               <div className="memory-entry" data-memory-entry-id={editing.memoryEntryId}
                 {...listed === undefined ? {} : { "data-memory-entry": listed.entry_number }} tabIndex={-1}>
                 <EntryEdit edit={editing} sentence={blocked ?? editing.sentence} cardFocus={cardFocus === true}
-                  canSave={blocked === undefined && editing.waitsRead === undefined} onChange={setDraft} onCancel={close}
+                  canSave={!readOnly && blocked === undefined && editing.waitsRead === undefined} onChange={setDraft} onCancel={close}
                   onSave={() => save(editing)} />
               </div>
             ) : (
@@ -360,8 +362,8 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
                   </div>
                   <div className="memory-entry-buttons">
                     <button type="button" data-memory-edit=""
-                      {...draft === undefined ? {} : { "aria-disabled": true }}
-                      onClick={() => { if (draft === undefined) open(selected!); }}>编辑</button>
+                      {...draft === undefined && !readOnly ? {} : { "aria-disabled": true }}
+                      onClick={() => { if (draft === undefined && !readOnly) open(selected!); }}>编辑</button>
                     <EntryDelete entry={selected!} memory={memory}
                       editing={draft?.memoryEntryId === selected!.memory_entry_id} onDelete={remove} />
                   </div>
@@ -449,7 +451,7 @@ export function EntryDelete({ entry, memory, editing = false, onDelete }: {
   editing?: boolean;
   onDelete: (entry: MemoryEntryInspect) => void;
 }) {
-  const disabled = editing || memory.savingId === entry.memory_entry_id;
+  const disabled = useReadOnlyTab() || editing || memory.savingId === entry.memory_entry_id;
   const step: DeleteStep | undefined = memory.steps.get(entry.memory_entry_id);
   const sentence = step === "changed" ? CHANGED_SENTENCE : step === "failed" ? DELETE_FAILED_SENTENCE : undefined;
   return (

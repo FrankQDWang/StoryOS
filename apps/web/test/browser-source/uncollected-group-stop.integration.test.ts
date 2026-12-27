@@ -325,7 +325,7 @@ function harness(mode: Mode) {
   const cleanup = async () => {
     unmount();
     document.body.replaceChildren();
-    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    localStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
     openSpy?.mockRestore();
     openSpy = undefined;
     await deleteJournal(scenario.journalName);

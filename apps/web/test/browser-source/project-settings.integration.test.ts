@@ -324,7 +324,7 @@ async function inWorkspace(server: ReturnType<typeof readyServer>, address: stri
   } finally {
     for (const root of roots.splice(0)) root.unmount();
     closeTrackedDatabases(openDatabases);
-    sessionStorage.removeItem(`active_session:${OWNER}:${server.scope.project_id}`);
+    localStorage.removeItem(`active_session:${OWNER}:${server.scope.project_id}`);
     await deleteJournal(server.scenario.journalName);
     history.replaceState(null, "", startAddress);
   }
