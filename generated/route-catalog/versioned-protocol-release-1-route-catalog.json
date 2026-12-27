@@ -297,7 +297,7 @@
       "method": "POST",
       "operation_id": "undoLatestAuthorAction",
       "path": "/api/v1/projects/{project_id}/author-actions/undo",
-      "response_schema": "storyos.command.undo-latest-author-action.response.v1"
+      "response_schema": "storyos.command.undo-latest-author-action.response.v2"
     },
     {
       "method": "POST",

@@ -7,8 +7,10 @@ use storyos_core::TransitionOutcome;
 
 use super::admission::insert_admission;
 use super::records::{ReceiptRecord, insert_activity_payload, insert_receipt, write_counters};
+use super::revision_write::session_problem;
 use super::surface::RowsWrite;
 use super::*;
+use crate::editor_session::session_after_command;
 use crate::statement_cache::Client;
 
 /// Writes the Admission, the Domain Receipt, the counters, the profile or zero-authority records, and
@@ -82,10 +84,23 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         settled?;
         Ok(receipt_created_at)
     };
-    // The response reads the Project after the writes of the group.
-    let settle_key = C::SPEC
-        .response
-        .settle(client, envelope, C::SPEC.kind.as_str());
+    // The answer reads the Editor Session and the Project after the writes of the group. The box
+    // keeps the future of each command small on the stack.
+    let answer = Box::pin(async {
+        let (session, response) = tokio::join!(
+            biased;
+            async {
+                match command.answer_session() {
+                    Some(session) => session_after_command(client, &envelope.project_scope, session)
+                        .await
+                        .map_err(session_problem),
+                    None => Ok(None),
+                }
+            },
+            C::SPEC.response.settle(client, envelope, C::SPEC.kind.as_str()),
+        );
+        Ok::<_, ProjectCommandError>((session?, response?))
+    });
     let mut taken = counters;
     let applied_or_zero = match classified {
         TransitionOutcome::Applied(applied) => Ok(applied),
@@ -93,7 +108,7 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         TransitionOutcome::Conflicted(reason) => Err(TransitionOutcome::Conflicted(reason)),
         TransitionOutcome::Refused(reason) => Err(TransitionOutcome::Refused(reason)),
     };
-    let (receipt_created_at, outcome, zero_authority_effect, response) = match applied_or_zero {
+    let (receipt_created_at, outcome, zero_authority_effect, answered) = match applied_or_zero {
         Ok((
             applied,
             plan,
@@ -132,20 +147,20 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
                 write_rows(client, envelope, command, rows),
                 C::Profile::persist(client, envelope, input, sequences, profile),
                 write_rows(client, envelope, command, after_authority),
-                settle_key,
+                answer,
             );
             let receipt_created_at = receipt_created_at?;
             counted?;
             written?;
-            let applied = applied?;
-            // `after_authority` can send a statement after the response, so an error of the response
-            // that is its own comes first.
+            // The profile and `after_authority` can send a statement after the response, so an error of
+            // the response that is its own comes first.
             let response = match response {
                 Err(error) if !contention::after_earlier_failure(&error) => {
                     return Err(error.into());
                 }
                 response => response,
             };
+            let applied = applied?;
             referred?;
             let outcome = TransitionOutcome::Applied(applied);
             (receipt_created_at, outcome, None, response?)
@@ -161,7 +176,7 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
                     }
                 },
                 write_zero_activity::<C>(client, envelope, &receipt, zero_activity, counters),
-                settle_key,
+                answer,
             );
             let receipt_created_at = receipt_created_at?;
             rows?;
@@ -170,12 +185,14 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
             (receipt_created_at, outcome, zero_effect, response?)
         }
     };
+    let (session, response) = answered;
     Ok(ProjectCommandSettlement {
         ids: envelope.ids.clone(),
         receipt_created_at,
         outcome,
         response,
         zero_authority_effect,
+        editor_session: session.map(Box::new),
     })
 }
 

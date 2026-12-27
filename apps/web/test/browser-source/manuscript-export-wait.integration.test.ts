@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
@@ -9,7 +10,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { captureDownloads } from "../support/download-capture.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, CHAPTER_D, CHAPTER_E, P, PROPOSAL, READ_B, SESSION_READ, SWITCH, UNDO, openProposals, openWorkspace,
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, CHAPTER_D, CHAPTER_E, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
   VOLUME, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, type AnswerWorkspace } from "./decision-answer-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -164,16 +165,18 @@ it.each([
   { name: "an Accept", held: ACCEPT, input: CANDIDATE, opened: "Chapter A",
     prepare: suggestAndApply,
     start: clickAccept },
-  // Input abandons the Undo of a rename before its command, so the Undo no longer shows, and the save of the input goes.
-  { name: "an Author Undo that input abandons", held: SESSION_READ, input: "Base!", opened: "Chapter A",
+  // Input abandons the Undo of a rename while it waits for a save, so the Undo no longer shows, and the save of the input goes.
+  { name: "an Author Undo that input abandons", held: AUTHOR_EDITS, input: "Base!", opened: "Chapter A",
     prepare: (server: Server) => { server.undoEdits = true; server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
       await rename();
       await expect.poll(() => [workspace.button(CHAPTER_B).textContent, document.querySelector("[aria-busy]")])
         .toEqual(["Chapter B!", null]);
-      focusManuscriptEnd(workspace.editor(), window);
+      await workspace.typeAtEnd("x");
+      await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+      await userEvent.keyboard("{Backspace}");
       await applyTrustedInput({ operation: "undo_latest_author_action" });
-      await expect.poll(() => workspace.server.isHeld(SESSION_READ)).toBe(true);
+      await expect.poll(() => workspace.footer()).toBe("正在撤销…");
       await workspace.typeAtEnd("!");
     } },
   // The Arrival Input goes to the editor part of the Arriving Chapter, which saves it after the switch.

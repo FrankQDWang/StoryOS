@@ -70,5 +70,5 @@
       "018f0000-0000-7001-8000-000000000806"
     ]
   },
-  "schema_id": "storyos.command.undo-latest-author-action.response.v1"
+  "schema_id": "storyos.command.undo-latest-author-action.response.v2"
 }

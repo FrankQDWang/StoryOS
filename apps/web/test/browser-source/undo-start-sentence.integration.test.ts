@@ -1,11 +1,12 @@
 import { act } from "react";
 import { expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { recordPages } from "./at-click-support.ts";
-import { CHAPTER_B, READ_B, SESSION_READ, UNDO, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, CHAPTER_B, READ_B, UNDO, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 import { rename, undo } from "./undo-decision-page.ts";
 
@@ -86,36 +87,44 @@ async function renameFirst() {
   return workspace;
 }
 
+/** An Undo of the rename that waits for the save of a letter and its deletion. The page has no step for them. */
+async function undoWaitsForSave(workspace: Workspace) {
+  workspace.server.hold(AUTHOR_EDITS);
+  focusManuscriptEnd(workspace.editor(), window);
+  await userEvent.keyboard("x");
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await userEvent.keyboard("{Backspace}");
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(() => workspace.footer()).toBe(UNDOING);
+}
+
 // Undo A waits, new input abandons it, and Undo B starts. The late end of A does not end the sentence of B.
 it("keeps 正在撤销… of a later Undo at the late end of an abandoned one", async () => {
   const workspace = await renameFirst();
-  await undoWithHeld(workspace, SESSION_READ);
+  await undoWaitsForSave(workspace);
   await applyTrustedInput({ operation: "insert_text", text: "!" });
-  await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);
+  await expect.poll(() => workspace.footer()).toBe("");
   // The page takes the letter back itself, so the next key gives Undo B.
   await applyTrustedInput({ operation: "undo_latest_author_action" });
-  await expect.poll(() => [workspace.shown().body, workspace.saveState()]).toEqual(["Base", "saved"]);
-  workspace.server.hold(SESSION_READ);
+  await expect.poll(() => workspace.shown().body).toBe("Base");
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await expect.poll(() => workspace.footer()).toBe(UNDOING);
-  const before = workspace.server.answered.length;
-  // The release lets the read of A go first. A then ends with no Undo request.
-  workspace.server.release(SESSION_READ);
-  await expect.poll(() => workspace.server.answered.length).toBeGreaterThan(before);
-  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  workspace.server.hold(UNDO);
+  workspace.server.release(AUTHOR_EDITS);
+  // Undo A ends with the saves, and only Undo B sends its request.
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
   expect(workspace.footer()).toBe(UNDOING);
-  workspace.server.release(SESSION_READ);
+  workspace.server.release(UNDO);
   await expect.poll(() => [workspace.footer(), workspace.saveState()]).toEqual(["", "saved"]);
   expect(workspace.server.requests.filter((name) => name === UNDO)).toEqual([UNDO]);
 });
 
 it("ends 正在撤销… at new input, which abandons the Undo of a command of the tree, and says so", async () => {
   const workspace = await renameFirst();
-  await undoWithHeld(workspace, SESSION_READ);
-  expect(workspace.footer()).toBe(UNDOING);
+  await undoWaitsForSave(workspace);
   await applyTrustedInput({ operation: "insert_text", text: "!" });
   await expect.poll(() => [workspace.footer(), workspace.shown().alert]).toEqual(["", "这次没有撤销，请稍后再试。"]);
-  workspace.server.release(SESSION_READ);
+  workspace.server.release(AUTHOR_EDITS);
   await expect.poll(() => [workspace.shown().body, workspace.footer(), workspace.saveState()]).toEqual(["Base!", "", "saved"]);
   expect(workspace.server.requests.filter((name) => name === UNDO)).toEqual([]);
 });

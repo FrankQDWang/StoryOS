@@ -237,11 +237,11 @@ it.each([
   const workspace = await typed((server) => {
     server.undoAnswer = () => { server.moveTo(CHAPTER); server.moveSnapshot(); return structural(inChapterA); };
   });
+  treeCommand(workspace);
   await userEvent.click(workspace.button(CHAPTER_B));
   await expect.poll(() => [workspace.ready().title, workspace.shown().editable, "arriving" in workspace.ready()])
     .toEqual(["Chapter B", true, false]);
   await expect.poll(workspace.saveState).toBe("saved");
-  treeCommand(workspace);
   await pageBody(workspace);
   workspace.server.hold(PROJECT_READ);
   await undoesOnce(workspace);
@@ -470,8 +470,8 @@ it.each([
 ] satisfies [string, Place][])("starts one Author Undo after the opening of the Chapter of a result %s", async (
   _name, end) => {
   const workspace = await typed((server) => { seedRun(server, CHAPTER_C, [RETURN_C]); server.undoAnswer = barrier; });
-  await end(workspace);
   treeCommand(workspace);
+  await end(workspace);
   await pageBody(workspace);
   await undoesOnce(workspace);
   workspace.server.release(READ_C);
@@ -505,7 +505,7 @@ it("shows only why the editor stopped when a press waited for an opening with no
     .toEqual(["无法打开写作会话。", false, false]);
 });
 
-it("does a press in another Chapter one time, after the answer of 撤回", async () => {
+it("does a press in another Chapter after the answer of 撤回, and sends no Undo", async () => {
   const workspace = await typed((server) => { withdrawable(server); server.undoAnswer = barrier; });
   workspace.server.holdAnswer(WITHDRAW);
   await click("[data-proposal-withdraw]");
@@ -515,10 +515,11 @@ it("does a press in another Chapter one time, after the answer of 撤回", async
     .toEqual(["Chapter B", true, false]);
   await pageBody(workspace);
   expect([await undo(), seen(workspace).undos]).toEqual([{ cancelled: true, undoing: true }, 0]);
-  treeCommand(workspace);
   workspace.server.release(WITHDRAW);
-  await expect.poll(() => [workspace.shown().alert, undoing()]).toEqual([BARRIER, false]);
-  expect(seen(workspace).undos).toBe(1);
+  // The answer tells that the latest action is in Chapter A, so the page sends no Undo.
+  await expect.poll(() => [workspace.shown().alert, undoing()])
+    .toEqual(["无法撤销：最近的修改在《Chapter A》里，请先到那一章撤销。", false]);
+  expect(seen(workspace).undos).toBe(0);
 });
 
 it("starts one Author Undo while the card of a selection is not in view", async () => {
@@ -649,15 +650,14 @@ it.each([
 it("shows the earlier title also when the author types before the page read the result of the Author Undo", async () => {
   const workspace = await renamed();
   await applyTrustedInput({ operation: "click_block_end", block: 1 });
-  workspace.server.hold(UNDO);
-  await undo();
-  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  // The answer of the repeat has no state, so the page reads the Editor Session.
+  workspace.server.lostUndo = 1;
   workspace.server.hold(SESSION_READ);
-  workspace.server.release(UNDO);
+  await undo();
   await expect.poll(() => workspace.server.isHeld(SESSION_READ)).toBe(true);
   await userEvent.keyboard("w");
   await expect.poll(() => workspace.button(CHAPTER_B).textContent).not.toContain("!");
   workspace.server.release(SESSION_READ);
   await expect.poll(() => [seen(workspace), workspace.saveState()])
-    .toEqual([{ text: "Secondxyw", undos: 1, edits: 2 }, "saved"]);
+    .toEqual([{ text: "Secondxyw", undos: 2, edits: 2 }, "saved"]);
 });

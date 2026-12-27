@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SESSION_READ, SWITCH, UNDO, VOLUME, openProposals }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, VOLUME, openProposals }
   from "./chapter-arrival-harness.ts";
 import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { ONE, PROPOSAL_READ, RECOVERY, ROUTES, SESSION, cards, click, keyOf, reroute, useDecisionPage, type Workspace }
@@ -306,24 +306,6 @@ it("does a press while the page opens a later text of another tab", async () => 
   await rests(workspace, { text: `${OLD}~` });
 });
 
-it("does a press whose first read waits when the page finds a later text of another tab", async () => {
-  const workspace = await renamed();
-  const { server } = workspace;
-  const read = `GET ${P}/chapters/${CHAPTER}`;
-  server.hold(read);
-  document.dispatchEvent(new Event("visibilitychange"));
-  await held(workspace, read);
-  server.editElsewhere(CHAPTER);
-  server.hold(SESSION_READ);
-  await undo();
-  await held(workspace, SESSION_READ);
-  server.release(read);
-  await expect.poll(() => count(workspace, SESSION_READ)).toBeGreaterThan(1);
-  server.release(SESSION_READ);
-  await expect.poll(() => body(workspace)).toBe(`${OLD}x~`);
-  await rests(workspace, { text: `${OLD}x~`, undos: 1 });
-});
-
 it("does a press during the first checks of a Chapter that opened", async () => {
   // The page knows the Proposal from its Run, so the editor waits for its read.
   const workspace = await typed(fromRun);
@@ -429,15 +411,20 @@ it("shows the sentence of a delete that failed, and no second one, for a press d
 
 it("sends no undo when a command of the tree comes before its request", async () => {
   const workspace = await renamed();
-  workspace.server.hold(SESSION_READ);
+  // The Undo waits for the save of a letter and its deletion, which leave no step in the page.
+  workspace.server.hold(AUTHOR_EDITS);
+  await end(2);
+  await userEvent.keyboard("q");
+  await held(workspace, AUTHOR_EDITS);
+  await userEvent.keyboard("{Backspace}");
   await undo();
-  await held(workspace, SESSION_READ);
+  await expect.poll(() => workspace.footer()).toBe(UNDOING);
   await createVolume();
-  const expected = { text: `${OLD}x`, tree: [...RENAMED, "New"], alert: UNCHANGED, undos: 0 };
-  await rests(workspace, expected);
-  workspace.server.release(SESSION_READ);
+  await expect.poll(() => workspace.shown().alert).toBe(UNCHANGED);
+  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(titles).toEqual([...RENAMED, "New"]);
   await treeRests();
-  await rests(workspace, expected);
+  await rests(workspace, { text: `${OLD}x`, tree: [...RENAMED, "New"], alert: UNCHANGED, undos: 0 });
 });
 
 it("takes a letter back at the press while the undo from before it still runs", async () => {

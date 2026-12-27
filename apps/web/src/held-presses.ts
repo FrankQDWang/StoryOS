@@ -7,8 +7,6 @@ export interface HeldPress {
   readonly chapterId?: string | undefined;
   /** The element that had the focus at the press. */
   readonly pressed: Element | null;
-  /** The Author Undo Frontier that the press goes on with. */
-  readonly after?: string | null | undefined;
   /** Ends the press as work of the page, which starts at its key. An export of that time follows it (#2342). */
   readonly work?: ((end: WorkEnd) => void) | undefined;
 }

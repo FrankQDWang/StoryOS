@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    ApplyAuthorEditCommand, AuthorEditCommandSettlement, ProjectCommandEnvelope,
+    ApplyAuthorEditCommand, AuthorEditCommandSettlement, EditorSessionId, ProjectCommandEnvelope,
     ProjectCommandError,
 };
 use storyos_contracts::CommandKind;
@@ -402,6 +402,15 @@ impl ProjectCommand for AuthorEdit<'_> {
             return Err(ReplayFault::BindingConflict);
         }
         check_replay_records(replay)
+    }
+
+    /// The state of an edit of the Chapter comes with its new Revision.
+    fn answer_session(&self) -> Option<&EditorSessionId> {
+        let command = self.command;
+        command
+            .proposal_target
+            .as_ref()
+            .map(|_| &command.editor_session_id)
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<AuthorEditEffect, ReplayFault> {

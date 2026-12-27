@@ -94,7 +94,7 @@ export async function createTextOwner({ baseUrl, scope, fetchImpl, cryptoImpl, o
         break;
       case "revised":
         marksEnd(text, own, end.action);
-        server.revised(text as UnsavedCandidateText, end.revision);
+        server.revised(text as UnsavedCandidateText, end.revision, end.session);
         ends += 1;
         void change({ remove: [text], put: afterRevision(texts.all, text.candidate!.revision_id, end.revision) });
         return "next";

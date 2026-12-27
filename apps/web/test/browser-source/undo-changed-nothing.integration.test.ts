@@ -2,13 +2,10 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
-import { createRetryPauses } from "../../src/retry-pauses.ts";
-import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { ACTIVITY, AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SESSION_READ, SWITCH, UNDO, openWorkspace, refusedSave,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { frames } from "./frames.ts";
-import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2562: an Author Undo that changed nothing at the Server shows a sentence, and the editor takes input. After an
@@ -69,7 +66,6 @@ async function withLetter(prepare: (server: Server) => void) {
 }
 
 const NOTHING: Record<string, (server: Server) => void> = {
-  "a first read with no network": (server) => { server.refuse.add(SESSION_READ); },
   "a conflict of the Author Undo Frontier": answers(conflicted("frontier_mismatch")),
   "a refusal of StoryOS": answers(problem(404, "resource_unavailable")),
   "a refused key": answers(problem(422, "command_not_applied")),
@@ -83,7 +79,6 @@ it.each(Object.keys(NOTHING))("takes input after an Undo that changed nothing: %
   await expect.poll(() => page(workspace)).toEqual({ body: "Basex", editable: true, alert: UNCHANGED, save: "saved", footer: "" });
   expect(workspace.failure()).toBe("");
   // The next letter saves, and the sentence goes with it. A reload has the text of the Server.
-  server.refuse.clear();
   await userEvent.keyboard("y");
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState(), server.texts[CHAPTER]!.body])
     .toEqual([2, "saved", "Basexy"]);
@@ -169,17 +164,6 @@ it("shows no sentence for an Undo that waits for a save that needs attention", a
     .toEqual({ body: "Base", editable: false, alert: undefined, save: "needs_attention", footer: "需要处理" });
   expect([workspace.failure(), sent(workspace, UNDO)]).toEqual(["Author Edit requires attention", 0]);
 });
-// The page can render the state of the save after the end of the Undo, so the Undo itself reads that state.
-it("gives no result for an Undo after a save that needs attention, and sends nothing", async () => {
-  const { workspace, close } = await openJournalAppendTestWorkspace();
-  try {
-    const fetchImpl: typeof fetch = async () => { throw new Error("unexpected request"); };
-    expect(await undoOwnedLatestAuthorAction({ workspace, session: workspace.session, saveState: "needs_attention", onSession: () => {}, baseUrl: location.origin, fetchImpl,
-      cryptoImpl: crypto, isCurrent: () => true, pauses: createRetryPauses() })).toBeUndefined();
-  } finally {
-    await close();
-  }
-});
 it("shows no sentence when the editor stopped before the answer of an Undo that changed nothing", async () => {
   const workspace = await withLetter((server) => { server.hold(ACTIVITY); server.hold(UNDO); answers(conflicted("frontier_mismatch"))(server); });
   const { server } = workspace;
@@ -240,11 +224,12 @@ it("shows the sentence after another tab removed the Chapter, and the next save 
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
   await again(workspace);
   server.deleteElsewhere(CHAPTER);
+  answers(conflicted("frontier_mismatch"))(server);
   await press();
   await expect.poll(() => page(workspace))
     .toEqual({ body: "Basex", editable: true, alert: UNCHANGED, save: "saved", footer: "" });
   await expect.poll(() => server.answered.includes(`GET ${P}/chapters/${CHAPTER}`)).toBe(true);
-  expect([sent(workspace, UNDO), workspace.shown().title]).toEqual([0, "Chapter A"]);
+  expect([sent(workspace, UNDO), workspace.shown().title]).toEqual([1, "Chapter A"]);
   await userEvent.keyboard("y");
   await expect.poll(() => [workspace.shown().title, page(workspace)], { timeout: 10_000 }).toEqual(["Chapter B",
     { body: "Beta", editable: true, alert: undefined, save: "saved", footer: "" }]);
@@ -327,8 +312,8 @@ it.each([
   const { server } = workspace;
   const sessions = sent(workspace, SESSION_READ);
   await press();
-  // The Undo reads the Editor Session, and the reopen reads it again at the same time as the Project.
-  await expect.poll(() => [server.isHeld(`GET ${P}`), sent(workspace, SESSION_READ)]).toEqual([true, sessions + 2]);
+  // The reopen reads the Editor Session at the same time as the Project.
+  await expect.poll(() => [server.isHeld(`GET ${P}`), sent(workspace, SESSION_READ)]).toEqual([true, sessions + 1]);
   const before = server.requests.length;
   const reads = sent(workspace, `GET ${P}`);
   await userEvent.click(workspace.button(id));

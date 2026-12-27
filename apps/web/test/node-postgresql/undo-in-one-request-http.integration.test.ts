@@ -48,7 +48,9 @@ test.each([["an Editor Session", withEditor, "conflicted"], ["no Chapter", withN
     const { story, request } = await prepare("One Request Undo Novel");
     const undo = async () => {
       const key = story.key();
-      const response = await send(story, key, request);
+      // The stored answer has no state of the Editor Session (ADR 0106).
+      const { editor_session_state: state, ...response } = await send(story, key, request);
+      assert.equal(state != null, "editor_session_id" in request.undo_latest_author_action_input);
       const stored = await storedCommand(story, key);
       assert.ok(stored.key !== null && stored.admission !== null);
       assert.deepEqual(await send(story, key, request), response);

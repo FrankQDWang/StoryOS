@@ -105,7 +105,8 @@ export function createTextServer(projectId = PROJECT) {
         artifact_lifecycle_event_refs: [], condition_refs: [], result: effect.kind, created_at: "2026-08-15T08:00:00.000Z" } } as ApplyAuthorEditResponse;
     results.set(key, response);
     // Only the first answer has the state of the Editor Session (ADR 0106).
-    return jsonResponse({ ...response, ...applied ? { editor_session_state: { editor_session: saved.editor_session, base_snapshot: saved.base_snapshot } } : {} });
+    return jsonResponse({ ...response, ...applied || effect.kind === "proposal_revised"
+      ? { editor_session_state: { editor_session: saved.editor_session, base_snapshot: saved.base_snapshot } } : {} });
   };
   const server = {
     scope, chapters, candidates, requests, newSession, write,

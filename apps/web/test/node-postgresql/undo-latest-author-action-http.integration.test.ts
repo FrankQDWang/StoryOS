@@ -5,6 +5,7 @@ import { test } from "vitest";
 
 import { getChapter, getEditorSession, getManuscriptTree, getProject, getProposal,
   listChapterOpenProposals } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { UndoLatestAuthorActionResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { USER_A, UUID_V7, addVolume, assertForeignRefused, authorEditInput, authorUndoInput, createStory, drainLeftoverWork, openProposal,
   problemOf, serverForFile } from "../support/http-harness.ts";
 import type { CommandInput, TestProject, TestStory } from "../support/http-harness.ts";
@@ -45,7 +46,6 @@ async function deletedChapter(title: string) {
   assert.equal(removed.response.effect.kind, "authoritative_applied");
   assert.equal(removed.response.project.open.kind, "empty");
   const editorSessionId = session.editor_session.editor_session_id;
-  // The Web Client reads the Author Undo Frontier from the Editor Session before each Undo.
   const sessionFrontier = async () => (await getEditorSession({ baseUrl: story.baseUrl, projectId: story.projectId,
     editorSessionId, fetchImpl: story.fetchImpl })).author_undo_frontier_sequence ?? null;
   const expectedFrontier = await sessionFrontier();
@@ -55,6 +55,18 @@ async function deletedChapter(title: string) {
     editorSessionId };
   return { story, chapterId, options, editorSessionId, sessionFrontier };
 }
+
+/** The stored answer of an Undo: the first one with no state of the Editor Session (ADR 0106). */
+function storedForm({ response, body }: { response: UndoLatestAuthorActionResponse; body: string }) {
+  const { editor_session_state: state, ...rest } = response;
+  assert.ok(state != null, "the first answer has the state");
+  const { editor_session_state: _state, ...stored } = JSON.parse(body) as Record<string, unknown>;
+  return { response: rest, body: stored };
+}
+const sentAgain = async (command: { send: () => Promise<{ response: UndoLatestAuthorActionResponse; body: string }> }) => {
+  const { response, body } = await command.send();
+  return { response, body: JSON.parse(body) as Record<string, unknown> };
+};
 
 async function openProject(story: TestStory) {
   return (await getProject({ baseUrl: story.baseUrl, projectId: story.projectId, fetchImpl: story.fetchImpl })).project;
@@ -73,7 +85,7 @@ test("undoLatestAuthorAction compensates, replays, refuses, and conflicts", asyn
   assert.deepEqual([Object.hasOwn(effect, "authoritative_revision"), [effect.authoritative_commit_id]],
     [false, receipt.authoritative_commit_ids]);
   assert.deepEqual(compensated.response.project.open, { kind: "current_chapter", current_chapter_id: chapterId });
-  assert.deepEqual(await compensated.command.send(), { response: compensated.response, body: compensated.body });
+  assert.deepEqual(await sentAgain(compensated.command), storedForm(compensated));
   assert.deepEqual((await openProject(story)).open, { kind: "current_chapter", current_chapter_id: chapterId });
 
   const changed = authorUndoInput(story, options);
@@ -83,6 +95,8 @@ test("undoLatestAuthorAction compensates, replays, refuses, and conflicts", asyn
   assert.deepEqual(stale.response.effect,
     { kind: "conflicted", reason: "frontier_mismatch", current_author_undo_frontier_sequence: "2" });
   assert.deepEqual(stale.response.receipt.authoritative_commit_ids, []);
+  // An Undo that changed nothing gives the state too, so the next press has the latest open action.
+  assert.equal(stale.response.editor_session_state?.author_undo_frontier_sequence, "2");
   assertPublishedReceiptSequence(compensated.body, effect.author_action_sequence);
   assertPublishedReceiptSequence(stale.body, null);
   await assertForeignRefused(story, "undoLatestAuthorAction", authorUndoInput(story, options));
@@ -119,12 +133,10 @@ test("undoLatestAuthorAction replays its first acknowledgements after later chan
   assert.deepEqual([later.title, later.open],
     ["Later Undo Title", { kind: "current_chapter", current_chapter_id: laterChapterId }]);
 
-  for (const first of [compensated, stale]) {
-    assert.deepEqual(await first.command.send(), { response: first.response, body: first.body });
-  }
+  for (const first of [compensated, stale]) assert.deepEqual(await sentAgain(first.command), storedForm(first));
   assert.equal(compensated.response.project.title, "Undo Freeze Novel");
   await server.restart();
-  assert.deepEqual(await compensated.command.send(), { response: compensated.response, body: compensated.body });
+  assert.deepEqual(await sentAgain(compensated.command), storedForm(compensated));
 });
 
 test("undoLatestAuthorAction of an Operation rejection opens the Operation again in a new Revision", async () => {
@@ -165,6 +177,9 @@ test("undoLatestAuthorAction of an Operation rejection opens the Operation again
     Object.hasOwn(effect, "authoritative_commit_id")], [rejected.response.effect.author_action_sequence, false, false]);
   assertPublishedReceiptSequence(undone.body, effect.author_action_sequence);
   const revisionId = undone.response.proposal_revision_id;
+  // The answer has what a read of the Editor Session then gives.
+  const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await getEditorSession({ ...call, editorSessionId });
+  assert.deepEqual(undone.response.editor_session_state, state);
   assert.notEqual(revisionId, opened.revision_id);
   // The card is the one from before the Rejection, on its new Revision with its own Validation Receipt.
   const { validation_receipt: receipt, ...card } = await inspect();
@@ -174,7 +189,7 @@ test("undoLatestAuthorAction of an Operation rejection opens the Operation again
   assert.equal(receipt.kind, openedReceipt.kind);
   assert.notDeepEqual(receipt, openedReceipt);
   assert.deepEqual(await listed(), [[opened.proposal_id, revisionId]]);
-  assert.deepEqual(await undone.command.send(), { response: undone.response, body: undone.body });
+  assert.deepEqual(await sentAgain(undone.command), storedForm(undone));
 });
 
 /** Opens one Proposal, withdraws it as the author, and returns the facts of the withdrawal. */

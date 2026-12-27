@@ -383,7 +383,7 @@ it("keeps a letter in a candidate that comes between a render and its passive ef
   let saves = 0;
   const writing = pageWriting({ workspace: test.workspace, baseUrl: location.origin,
     fetchImpl: async (_input, init) => (saves += 1) > 1 ? new Promise(() => {})
-      : jsonResponse(await revisedResponse(JSON.parse(String(init?.body)), init, later, "1")),
+      : jsonResponse(await revisedResponse(JSON.parse(String(init?.body)), init, later, "1", test.workspace.session)),
     onFailure: (error) => { failures.push(error); } });
   const base = test.workspace.session.base_snapshot.materialized_revision.blocks;
   const host = document.body.appendChild(document.createElement("div"));

@@ -1,8 +1,8 @@
-//! The waits of each kind of Author Undo on a warm connection (#2673).
+//! The waits of each kind of Author Undo on a warm connection (#2673), and its Editor Session state.
 
 use storyos_application::{
-    EditorSessionId, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
-    UndoLatestAuthorActionSettlement, open_project,
+    EditorSessionId, EditorSessionLookup, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
+    UndoLatestAuthorActionSettlement, get_editor_session, open_project,
 };
 
 use super::proposal_acceptance_undo_chain::{accept, derivable_proposal, undo_source};
@@ -25,11 +25,14 @@ use crate::shared_tests::test_leads::block_suffix;
 use crate::statement_cache::Client;
 use crate::statement_cache::waits::counted_groups;
 
-/// The result of one Undo, and its waits. The Undo of an Acceptance gives the outcome of its Receipt
-/// and the Proposal that it opens.
+/// The result of one Undo, its waits, and "state" when the answer has the Editor Session that a read
+/// after it gives. A Project with no Chapter has no Editor Session. The Undo of an Acceptance gives
+/// the outcome of its Receipt and the Proposal that it opens.
 async fn observed(
+    store: &PostgresProjectReader,
     admin: &Client,
     name: &str,
+    scope: &ProjectScope,
     (settled, waits): (UndoLatestAuthorActionSettlement, usize),
 ) -> String {
     let undone = admin
@@ -49,7 +52,20 @@ async fn observed(
         Some(row) => row.get(/*idx*/ 0),
         None => settled.outcome.receipt_result().code().to_owned(),
     };
-    format!("{name}: {result}, {waits}")
+    let state = match settled.editor_session {
+        Some(state) => {
+            let lookup = EditorSessionLookup {
+                project_scope: scope.clone(),
+                editor_session_id: state.editor_session_id.clone(),
+                client_binding: state.client_binding.clone(),
+            };
+            let read = get_editor_session(store, &lookup).await.unwrap();
+            assert_eq!(read, Some(*state), "{name}");
+            "state"
+        }
+        None => "no state",
+    };
+    format!("{name}: {result}, {waits}, {state}")
 }
 
 /// The Undo of an Acceptance of a part of a Proposal. The Undo of a later edit of the other part moved
@@ -74,7 +90,7 @@ async fn undo_of_an_accepted_part(
     .await;
     undo_source(store, admin, &mut proposal, base + 11).await;
     let undone = undo_of_the_fixture(store, admin, &proposal, base + 12).await;
-    observed(admin, "AcceptedPart", undone).await
+    observed(store, admin, "AcceptedPart", &proposal.scope, undone).await
 }
 
 /// The Undo of an Acceptance of two Blocks whose Chapter Head moved back to the prior Revision.
@@ -94,7 +110,7 @@ async fn undo_of_two_reversed_blocks(
     run_without_foreign_keys(admin, &moved_back).await;
     proposal.chapter_revision_id = prior;
     let undone = undo_of_the_fixture(store, admin, &proposal, base + 10).await;
-    observed(admin, "ReversalOfTwoBlocks", undone).await
+    observed(store, admin, "ReversalOfTwoBlocks", &proposal.scope, undone).await
 }
 
 async fn undo_of_the_fixture(
@@ -147,7 +163,7 @@ macro_rules! undo_of {
         let scope = &call.envelope.project_scope;
         let call = undo_of_the_tree_command(&$store, &$admin, scope, $base).await;
         let (settled, waits) = counted_groups(undo(&$store, &call)).await;
-        observed(&$admin, $name, (settled.unwrap(), waits)).await
+        observed(&$store, &$admin, $name, scope, (settled.unwrap(), waits)).await
     }};
 }
 
@@ -188,7 +204,14 @@ async fn each_kind_of_undo_on_a_warm_connection_has_a_fixed_number_of_waits() {
             let undone = store.undo_latest_author_action(&call.envelope, &call.input.input);
             let (settled, count) = counted_groups(undone).await;
             let name = format!("{case:?}");
-            observed(&admin, &name, (settled.unwrap(), count)).await
+            observed(
+                &store,
+                &admin,
+                &name,
+                &call.envelope.project_scope,
+                (settled.unwrap(), count),
+            )
+            .await
         });
     }
     second_of!([0x4610, 0x4630], |base| {
@@ -219,27 +242,27 @@ async fn each_kind_of_undo_on_a_warm_connection_has_a_fixed_number_of_waits() {
     assert_eq!(
         waits,
         [
-            "ApplyAuthorEdit: authoritative_applied, 4",
-            "AcceptProposal: compensated on the same Proposal, 4",
-            "AcceptanceReversal: reversal_required on a new Proposal, 4",
-            "EditProposalCandidate: authoritative_applied, 4",
-            "EditSecondaryCandidate: authoritative_applied, 4",
-            "RejectProposalOperations: authoritative_applied, 4",
-            "WithdrawProposal: authoritative_applied, 4",
-            "CreateChapter: authoritative_applied, 4",
-            "CreateVolume: authoritative_applied, 4",
-            "StaleFrontier: conflicted, 4",
-            "Barrier: refused, 4",
-            "AcceptanceWrongHead: conflicted, 4",
-            "AcceptanceUnavailable: unavailable, 4",
-            "AcceptedPart: compensated on a new Proposal, 4",
-            "ReversalOfTwoBlocks: reversal_required on a new Proposal, 4",
-            "RenameVolume: authoritative_applied, 4",
-            "RenameChapter: authoritative_applied, 4",
-            "MoveVolume: authoritative_applied, 4",
-            "MoveChapter: authoritative_applied, 4",
-            "DeleteVolume: authoritative_applied, 4",
-            "DeleteChapter: authoritative_applied, 4",
+            "ApplyAuthorEdit: authoritative_applied, 4, state",
+            "AcceptProposal: compensated on the same Proposal, 4, state",
+            "AcceptanceReversal: reversal_required on a new Proposal, 4, state",
+            "EditProposalCandidate: authoritative_applied, 4, state",
+            "EditSecondaryCandidate: authoritative_applied, 4, state",
+            "RejectProposalOperations: authoritative_applied, 4, state",
+            "WithdrawProposal: authoritative_applied, 4, state",
+            "CreateChapter: authoritative_applied, 4, state",
+            "CreateVolume: authoritative_applied, 4, state",
+            "StaleFrontier: conflicted, 4, state",
+            "Barrier: refused, 4, state",
+            "AcceptanceWrongHead: conflicted, 4, state",
+            "AcceptanceUnavailable: unavailable, 4, state",
+            "AcceptedPart: compensated on a new Proposal, 4, state",
+            "ReversalOfTwoBlocks: reversal_required on a new Proposal, 4, state",
+            "RenameVolume: authoritative_applied, 4, no state",
+            "RenameChapter: authoritative_applied, 4, state",
+            "MoveVolume: authoritative_applied, 4, no state",
+            "MoveChapter: authoritative_applied, 4, state",
+            "DeleteVolume: authoritative_applied, 4, no state",
+            "DeleteChapter: authoritative_applied, 4, no state",
         ]
     );
 }

@@ -29,15 +29,13 @@ async function openUndoEditor() {
   const test = await openJournalAppendTestWorkspace();
   test.workspace.session.author_undo_frontier_sequence = "1";
   const scenario = createBrowserScenario();
-  const firstRead = gate();
   const undoResponse = gate();
-  firstRead.open();
   undoResponse.open();
   const lostUndos = new Set<number>();
   // The reads of the Editor Session, and the gates of the Undo requests, by their number.
   const lostReads = new Set<number>();
   const undoGates = new Map<number, ReturnType<typeof gate>>();
-  const gates = { firstRead, undoResponse };
+  const gates = { undoResponse };
   const responses: { undo: unknown } = { undo: { ...undoFixture, project: { ...undoFixture.project,
     open: { kind: "current_chapter", current_chapter_id: CHAPTER } } } };
   let sessionReads = 0;
@@ -50,7 +48,6 @@ async function openUndoEditor() {
     if (name === `POST ${project}/manuscript/author-edits`) return new Promise<Response>(() => {});
     if (name === `GET ${project}/editor-sessions/${SESSION}`) {
       sessionReads += 1;
-      if (sessionReads === 1) await gates.firstRead.opened;
       if (lostReads.has(sessionReads)) throw new TypeError("Failed to fetch");
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
         author_undo_frontier_sequence: "1" });
@@ -156,7 +153,7 @@ it("starts the pauses of a lost Author Undo again when the network comes back du
   const undo = await openUndoEditor();
   try {
     for (const attempt of [1, 2, 3, 4]) undo.lostUndos.add(attempt);
-    undo.lostReads.add(2);
+    undo.lostReads.add(1);
     const third = gate();
     undo.undoGates.set(3, third);
     undo.pressUndo();
@@ -194,25 +191,21 @@ it("starts no pause after the close of the editor part at a lost request", async
   }
 });
 
-it("keeps the run of the second Author Undo when the first one, which input ended, gets its read", async () => {
+it("keeps the run of the second Author Undo at the end of the first one, which ended before its request", async () => {
   const undo = await openUndoEditor();
   try {
-    undo.gates.firstRead = gate();
     undo.gates.undoResponse = gate();
     undo.pressUndo();
-    await expect.poll(undo.sessionReads).toBe(1);
     undo.abandonUndo();
     undo.pressUndo();
     await expect.poll(() => undo.undoKeys.length).toBe(1);
-    undo.gates.firstRead.open();
-    await drain();
-    await drain();
     let idle = false;
     void undo.controller().whenIdle().then(() => { idle = true; });
     await drain();
     expect([idle, undo.controller().undoInProgress()]).toEqual([false, true]);
     undo.gates.undoResponse.open();
     await expect.poll(() => [idle, undo.controller().undoInProgress()]).toEqual([true, false]);
+    expect([undo.undoKeys.length, undo.failures]).toEqual([1, []]);
   } finally {
     await undo.close();
   }
@@ -250,25 +243,9 @@ it("keeps new input when the author types while the request of an Author Undo is
       await drain();
     });
 
-    // The page reads the Editor Session only before the Undo: it does not use a read for an Undo that input ended.
+    // The answer has no state, and the page reads no Editor Session for an Undo that input ended.
     expect({ text: undo.surface.textContent, failures: undo.failures, reads: undo.sessionReads() })
-      .toEqual({ text: "Base!", failures: [], reads: 1 });
-  } finally {
-    await undo.close();
-  }
-});
-
-it("does not send an abandoned Author Undo when its first read completes after new input", async () => {
-  const undo = await openUndoEditor();
-  try {
-    undo.gates.firstRead = gate();
-    undo.pressUndo();
-    await undo.startComposition();
-    await act(async () => { undo.gates.firstRead.open(); await drain(); await drain(); });
-
-    expect({ undoRequests: undo.undoKeys.length, failures: undo.failures })
-      .toEqual({ undoRequests: 0, failures: [] });
-    await applyImeComposition({ operation: "cancel" });
+      .toEqual({ text: "Base!", failures: [], reads: 0 });
   } finally {
     await undo.close();
   }

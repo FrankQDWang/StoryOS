@@ -268,10 +268,10 @@ it("keeps the earlier editor during an Author Undo, and the switch goes on after
   await workspace.copy(CHAPTER_B);
   const editor = workspace.editor();
   workspace.server.refuse.add(READ_B);
-  workspace.server.hold(SESSION_READ);
+  workspace.server.hold(UNDO);
   focusManuscriptEnd(editor, window);
   await applyTrustedInput({ operation: "undo_latest_author_action" });
-  await expect.poll(() => workspace.server.isHeld(SESSION_READ)).toBe(true);
+  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
   const selected = workspace.server.requests.length;
 
   workspace.button(CHAPTER_B).click();
@@ -282,12 +282,12 @@ it("keeps the earlier editor during an Author Undo, and the switch goes on after
   expect(workspace.shown()).toEqual({ title: "Chapter A", body: "Base", editable: false, alert: undefined });
   const connected = editor.isConnected;
   const during = workspace.server.requests.slice(selected);
-  workspace.server.release(SESSION_READ);
-  // The refusal of the only request ends the Undo, and then the switch fails too.
+  workspace.server.release(UNDO);
+  // The refusal of the Undo ends it, and then the switch fails too.
   await expect.poll(workspace.shown).toEqual({ title: "Chapter A", body: "Base", editable: true,
     alert: "无法打开这一章：快照已过期。" });
   expect({ connected, during, steps: workspace.server.requests.slice(selected) })
-    .toEqual({ connected: true, during: [], steps: [UNDO, READ_B] });
+    .toEqual({ connected: true, during: [], steps: [READ_B] });
 });
 
 it("sends no message to the assistant during the arrival", async () => {

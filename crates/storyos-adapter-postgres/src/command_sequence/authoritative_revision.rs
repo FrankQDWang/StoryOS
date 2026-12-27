@@ -84,8 +84,8 @@ pub(crate) struct RevisionWrite<E> {
     pub(crate) session_base: RevisionBase,
     /// The due time of the capture of the Chapter.
     pub(crate) capture_due_at: SystemTime,
-    /// The response of the command has the Editor Session state after a base move (ADR 0106). The
-    /// response of Author Undo has no state, so Undo reads no Editor Session.
+    /// The command reads the Editor Session state after a base move (ADR 0106). Author Undo gives
+    /// the state for each of its outcomes, so its sequence reads it (`answer_session`).
     pub(crate) reports_session: bool,
 }
 

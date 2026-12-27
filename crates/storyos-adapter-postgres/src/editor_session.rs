@@ -135,6 +135,10 @@ macro_rules! session_query {
     };
 }
 
+// After `session_query!`, which the module uses.
+mod after_command;
+pub(crate) use after_command::{SessionReads, session_after_command, session_reads};
+
 /// Opens the Editor Session of a key with no effect, and settles the key.
 async fn open_session(
     client: &crate::statement_cache::Client,
@@ -262,55 +266,6 @@ async fn read_session(
         .await
         .map_err(EditorSessionError::Unavailable)?;
     session_from_row(editor_session_id, &row, blocks, author_undo_frontier).map(Some)
-}
-
-/// Reads the Editor Session `editor_session_id` in the transaction of a command that moves its
-/// base to `base_snapshot_id`. The command response carries it (ADR 0106, ADR 0107). When the base
-/// did not move there, the read gives no row, and so not the text of another Chapter. The two reads
-/// go together, and the first error in their order is the error of the one that failed.
-pub(crate) async fn session_reads(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    editor_session_id: &str,
-    base_snapshot_id: &str,
-) -> Result<SessionReads, EditorSessionError> {
-    let key: [&(dyn tokio_postgres::types::ToSql + Sync); 2] =
-        [&editor_session_id, &base_snapshot_id];
-    let (row, author_undo_frontier) = tokio::join!(
-        biased;
-        client.query_opt(session_query!(" AND snapshot.snapshot_id = $2::text::uuid"), &key),
-        latest_open_author_action(client, scope),
-    );
-    Ok(SessionReads {
-        row: row.map_err(session_database_error)?,
-        author_undo_frontier: author_undo_frontier.map_err(EditorSessionError::Unavailable)?,
-    })
-}
-
-/// The answers of the reads of one Editor Session, but for the Blocks of its base Revision.
-pub(crate) struct SessionReads {
-    row: Option<tokio_postgres::Row>,
-    author_undo_frontier: Option<AuthorUndoFrontierPlace>,
-}
-
-impl SessionReads {
-    /// The Editor Session whose base Revision has `blocks`. When the payload and the members of the
-    /// Revision give no Blocks, the read of the Blocks is that of [`read_session`].
-    pub(crate) async fn session(
-        self,
-        client: &crate::statement_cache::Client,
-        scope: &ProjectScope,
-        editor_session_id: &str,
-        mut blocks: Vec<storyos_application::ManuscriptBlock>,
-    ) -> Result<Option<EditorSession>, EditorSessionError> {
-        let Some(row) = self.row else {
-            return Ok(None);
-        };
-        if blocks.is_empty() {
-            blocks = blocks_of_row(client, scope, &row).await?;
-        }
-        session_from_row(editor_session_id, &row, blocks, self.author_undo_frontier).map(Some)
-    }
 }
 
 fn session_from_row(

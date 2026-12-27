@@ -241,7 +241,7 @@ pub(super) const UNDO_LATEST_AUTHOR_ACTION_ROW: OperationRow = OperationRow {
         "result": "authoritative_applied",
         "resulting_heads": ["018f0000-0000-7001-8000-000000000806"]
       },
-      "schema_id": "storyos.command.undo-latest-author-action.response.v1"
+      "schema_id": "storyos.command.undo-latest-author-action.response.v2"
     }"#,
     ),
 };
@@ -279,6 +279,13 @@ const UNDO_LATEST_AUTHOR_ACTION_RESPONSE: &[Patch] = &[
             "/properties/author_command_admission_id",
             "/properties/command_id",
             "/properties/correlation_id",
+        ],
+    ),
+    Patch(
+        U64,
+        &[
+            "/$defs/EditorBaseSnapshot/properties/project_activity_position",
+            "/$defs/EditorSessionBinding/properties/client_session_generation",
         ],
     ),
     Patch(SCHEMA_ID, &["/properties/schema_id"]),

@@ -5,7 +5,9 @@ use std::future::Future;
 use std::pin::Pin;
 
 use crate::statement_cache::Client;
-use storyos_application::{ProjectCommandEnvelope, ProjectCommandError, ProjectCommandSettlement};
+use storyos_application::{
+    EditorSessionId, ProjectCommandEnvelope, ProjectCommandError, ProjectCommandSettlement,
+};
 use storyos_core::TransitionOutcome;
 
 use super::{
@@ -227,6 +229,12 @@ pub(crate) trait ProjectCommand: Sync {
         plan: Self::Plan,
         applied: Self::Applied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError>;
+
+    /// The Editor Session whose state is in the first answer (ADR 0106), also when the command
+    /// changed nothing. Its read is in the group of the writes, and after them.
+    fn answer_session(&self) -> Option<&EditorSessionId> {
+        None
+    }
 
     /// Checks the stored facts that bind the acknowledgement to this request. The sequence runs
     /// it before every other replay check, so a binding conflict comes before damaged evidence.

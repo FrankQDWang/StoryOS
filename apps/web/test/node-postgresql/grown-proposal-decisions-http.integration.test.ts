@@ -199,10 +199,13 @@ test("undo acceptance requires a reversal proposal when the authoritative head h
   if (undone.effect.kind !== "reversal_required") throw new Error("expected reversal");
   assert.equal(undone.effect.source_sequence, accepted.frontier);
   assert.equal(undone.proposal_id, undone.effect.proposal_id);
+  // The stored answer has no state of the Editor Session (ADR 0106).
+  const { editor_session_state: state, ...stored } = undone.response;
+  assert.equal(state?.author_undo_frontier_sequence, undone.effect.author_action_sequence);
   assert.deepEqual(await undoLatestAuthorAction({
     baseUrl: started.baseUrl, projectId: prepared.projectId, fetchImpl: prepared.fetchImpl,
     idempotencyKey: id("e197"), request: undone.request,
-  }), undone.response);
+  }), stored);
   const chapter = await getChapter({ baseUrl: started.baseUrl, projectId: prepared.projectId,
     chapterId: prepared.chapterId, fetchImpl: prepared.fetchImpl });
   assert.equal(chapter.chapter.current_revision.revision_id, accepted.beforeRevision);

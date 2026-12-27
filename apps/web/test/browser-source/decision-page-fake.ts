@@ -15,6 +15,7 @@ import { refusedSave, sha256 } from "./chapter-arrival-harness.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
 import { createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, withOpenProposalList } from "./scenario.ts";
+import { withCandidateState } from "./revised-response.ts";
 
 // The fake Server of the page tests of the decisions (#2183, #2186, #2188): one Proposal that the decisions change, and
 // other Proposals that only the list and the reads give.
@@ -237,10 +238,10 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     if (options.holdEdits === true) await new Promise<void>((resolve) => { holds.edits.push(resolve); });
     const applied = createAppliedAuthorEditResponse({ request: body, receiptId: revised, priorRevisionId: head,
       commandDigest: await digestApplyAuthorEdit(body), idempotencyKey: key });
-    return jsonResponse({ ...applied, effect: { kind: "proposal_revised", proposal_revision_id: revised,
+    return jsonResponse(withCandidateState({ ...applied, effect: { kind: "proposal_revised", proposal_revision_id: revised,
       author_action_sequence: "1" }, receipt: { ...applied.receipt, result: "proposal_revised", prior_heads: [head],
       resulting_heads: [head], proposal_revision_ids: [revised], authoritative_revision_ids: [],
-      authoritative_commit_ids: [], author_action_sequence: "1" } });
+      authoritative_commit_ids: [], author_action_sequence: "1" } }, workspace.texts.snapshot().session!, "1"));
   };
   const listed = withOpenProposalList(() => Promise.reject(new Error("Not the list")), workspace, list);
   const refuse = (request: Request, reason: string): never => {

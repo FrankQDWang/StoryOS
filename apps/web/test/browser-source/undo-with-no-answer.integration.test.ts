@@ -47,13 +47,13 @@ async function renamed() {
   return workspace;
 }
 
-it.each([["old text", oldLetter], ["a rename", renamed]])("sends a read, the Undo, and a read for the Undo of %s", async (_name, prepare) => {
+it.each([["old text", oldLetter], ["a rename", renamed]])("sends one request for the Undo of %s", async (_name, prepare) => {
   const workspace = await prepare();
   const before = workspace.server.requests.length;
   await undo();
   await shows(workspace, {});
   expect(workspace.server.requests.slice(before).filter((name) => [SESSION_READ, UNDO].includes(name)))
-    .toEqual([SESSION_READ, UNDO, SESSION_READ]);
+    .toEqual([UNDO]);
 });
 
 const lost = () => { throw new TypeError("Failed to fetch"); };
@@ -92,19 +92,18 @@ it("sends the Undo again at once when the network comes back", async () => {
   expect([workspace.server.undoKeys.length, keys(workspace)]).toEqual([2, 1]);
 });
 
-it("reads the Editor Session again, and does not send the Undo again, when the read after the Undo gets no answer", async () => {
+it("reads the Editor Session again, and does not send the Undo again, when the read after a stored answer gets no answer", async () => {
   const workspace = await oldLetter();
-  workspace.server.hold(UNDO);
-  await undo();
-  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  // The answer of the repeat has no state.
+  workspace.server.lostUndo = 1;
   workspace.server.refuse.add(SESSION_READ);
   const reads = count(workspace, SESSION_READ);
-  workspace.server.release(UNDO);
+  await undo();
   await expect.poll(() => count(workspace, SESSION_READ), { timeout: 10_000 }).toBeGreaterThan(reads + 2);
   await shows(workspace, { body: "Basex", editable: false, footer: UNDOING });
   comesBack(workspace);
   await shows(workspace, {});
-  expect(workspace.server.undoKeys.length).toBe(1);
+  expect([workspace.server.undoKeys.length, keys(workspace)]).toEqual([2, 1]);
 });
 
 // Input after the request ends only the wait for the Undo. The page still tells what the answer tells.

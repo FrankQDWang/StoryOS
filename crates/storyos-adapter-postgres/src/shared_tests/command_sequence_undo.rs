@@ -386,6 +386,16 @@ pub(crate) fn undo_body(input: &UndoLatestAuthorActionInput) -> Vec<u8> {
     .into_bytes()
 }
 
+/// The settlement that a replay of `first` gives: it has no Editor Session (ADR 0106).
+pub(crate) fn stored_undo(
+    first: &UndoLatestAuthorActionSettlement,
+) -> UndoLatestAuthorActionSettlement {
+    UndoLatestAuthorActionSettlement {
+        editor_session: None,
+        ..first.clone()
+    }
+}
+
 pub(crate) async fn undo(
     store: &PostgresProjectReader,
     call: &CommandCall<UndoLatestAuthorActionInput>,
