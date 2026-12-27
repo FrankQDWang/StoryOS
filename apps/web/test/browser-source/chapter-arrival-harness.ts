@@ -380,7 +380,6 @@ export function arrivalServer() {
       if (texts[current] === undefined) current = prior;
     }));
   };
-  /** The answer of an Author Edit on an earlier Chapter Head than `head`, or of a conflict with another `reason`. */
   /** The page does not see a fault of its request as "no network". */
   const apply = (blocks: ManuscriptBlock[], primitives: readonly Primitive[]) => {
     for (const primitive of primitives) {
@@ -400,6 +399,7 @@ export function arrivalServer() {
   };
   /** Each Revision of a candidate that another tab changed (`crates/storyos-core/src/manuscript_payload.rs:101`). */
   const earlierHeads = new Set<string>();
+  /** The answer of an Author Edit on an earlier Chapter Head than `head`, or of a conflict with another `reason`. */
   const staleHead = (request: Record<string, unknown>, init: RequestInit | undefined, head: string,
     reason = "stale_authoritative_head") => {
     const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
