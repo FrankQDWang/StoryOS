@@ -3,10 +3,10 @@ import { userEvent } from "vitest/browser";
 
 import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SWITCH, UNDO, VOLUME, asksToStay, openWorkspace, useArrivalWorkspace }
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, SWITCH, UNDO, VOLUME, asksToStay, openWorkspace, saveTries, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
 import { click } from "./decision-page.ts";
-import { CHAPTER, requestResult } from "./scenario.ts";
+import { CHAPTER, jsonResponse, requestResult } from "./scenario.ts";
 
 // Issue 2606: the Server refuses a save to a Chapter that another tab deleted, and the page opens the Project again
 // with the text in the recovery list.
@@ -30,15 +30,18 @@ const openTab = (chapter: string, only = false, sessionBases = true) => openWork
   Object.assign(server, { acceptEdits: true, undoEdits: true, deleteChapter: true, sessionBases });
 });
 /** The author types "!" in the Chapter, and another tab deletes the Chapter while the save is on its way.
- * With `beforeSave`, the save got HTTP 429, so it never went to the Server. */
+ * With `beforeSave`, the save did not start, so only the browser has the text. */
 async function lateSave(chapters: "the only Chapter" | "one of three", prepare: (server: Server) => void = () => {},
   beforeDelete: (server: Server) => void = () => {}, { sessionBases = false, beforeSave = false } = {}) {
   const chapter = chapters === "the only Chapter" ? CHAPTER_C : CHAPTER;
   const workspace = await openTab(chapter, chapters === "the only Chapter", sessionBases);
-  if (beforeSave) workspace.server.limited = true;
+  if (beforeSave) workspace.stopIdle();
   else workspace.server.hold(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");
-  await expect.poll(() => beforeSave ? workspace.waits.length === 1 : workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await expect.poll(() => workspace.shown().body).toMatch(/!$/);
+  await expect.poll(() => beforeSave ? !asksToStay() : workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  // Only the timer of this save waits.
+  workspace.stopIdle(false);
   beforeDelete(workspace.server);
   workspace.server.deleteAsAction(chapter);
   prepare(workspace.server);
@@ -208,12 +211,31 @@ it("puts no text into the list when the close tells that the Server did the save
   const { server } = workspace;
   Object.assign(server, { lostEdits: 1, hidesOutcomes: true });
   await workspace.typeAtEnd("!");
-  await expect.poll(() => server.requests.some((name) => name.includes("author-edit-outcomes"))).toBe(true);
+  await expect.poll(() => saveTries(server)).toBeGreaterThan(1);
   server.deleteAsAction(CHAPTER_C);
   makeFirst(server);
   await workspace.reload(true);
   await goesOn(workspace, "First", "", []);
   expect(server.closes.map(({ key }) => key)).toEqual(server.saveKeys.slice(0, 1));
+});
+
+const problem = (status: number, code: string) => () => jsonResponse({ schema_id: "storyos.problem.v1", code, message: code }, status);
+const NO_PROOF: Record<string, NonNullable<Server["closeAnswer"]>> = { "HTTP 404": problem(404, "resource_unavailable"),
+  "HTTP 409": problem(409, "idempotency_binding_conflict"), "HTTP 503": problem(503, "author_edit_store_unavailable"),
+  "no answer": () => { throw new TypeError("Failed to fetch"); }, "no answer in time": () => new Promise(() => {}) };
+it.each(Object.keys(NO_PROOF))("puts the text of a lost save into the list one time when the close of its key gives %s", async (answer) => {
+  const workspace = await openTab(CHAPTER);
+  const { server } = workspace;
+  server.refuse.add(AUTHOR_EDITS);
+  await workspace.typeAtEnd("!");
+  await expect.poll(() => saveTries(server)).toBeGreaterThan(1);
+  server.closeAnswer = NO_PROOF[answer];
+  server.refuse.delete(AUTHOR_EDITS);
+  server.deleteAsAction(CHAPTER);
+  await workspace.reload(true);
+  await goesOn(workspace, "Chapter B", "Beta", ["Base!"]);
+  // No later load sends the save.
+  expect(server.editRequests.map((request) => request.chapter_id)).toEqual([CHAPTER_B]);
 });
 
 // The delete moved the base of the Editor Session, so no base of it has the text of the save.
@@ -226,10 +248,9 @@ it.each([["one of three", "Chapter B", "Beta", ""], ["one of three, and it came 
     const { server } = workspace;
     Object.assign(server, { lostEdits: 1, hidesOutcomes: true });
     await workspace.typeAtEnd("!");
-    await expect.poll(() => server.requests.some((request) => request.includes("author-edit-outcomes"))).toBe(true);
+    await expect.poll(() => saveTries(server)).toBeGreaterThan(1);
     if (later !== "") await workspace.typeAtEnd(later);
-    await expect.poll(() => requestResult(workspace.workspace().database.transaction("intents", "readonly")
-      .objectStore("intents").count())).toBe(1 + later.length);
+    await expect.poll(() => [workspace.shown().body, asksToStay()]).toEqual([`Base!${later}`, false]);
     server.deleteAsAction(CHAPTER);
     if (name.includes("came back")) server.undoElsewhere();
     await workspace.reload(true);
@@ -243,10 +264,9 @@ it.each(["", "x"])("leaves the Editor Session of a save when its base left the C
   const { server } = workspace;
   Object.assign(server, { lostEdits: 1, hidesOutcomes: true });
   await workspace.typeAtEnd("!");
-  await expect.poll(() => server.requests.some((request) => request.includes("author-edit-outcomes"))).toBe(true);
+  await expect.poll(() => saveTries(server)).toBeGreaterThan(1);
   if (later !== "") await workspace.typeAtEnd(later);
-  await expect.poll(() => requestResult(workspace.workspace().database.transaction("intents", "readonly")
-    .objectStore("intents").count())).toBe(1 + later.length);
+  await expect.poll(() => [workspace.shown().body, asksToStay()]).toEqual([`Base!${later}`, false]);
   server.deleteAsAction(CHAPTER);
   server.undoElsewhere();
   server.deleteElsewhere(CHAPTER_B);
@@ -351,7 +371,7 @@ it("closes the key of a save that did not arrive when this tab then deletes the 
   await deletes(server);
   server.refuse.add(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");
-  await expect.poll(() => server.requests.some((name) => name.includes("author-edit-outcomes"))).toBe(true);
+  await expect.poll(() => saveTries(server)).toBeGreaterThan(1);
   server.refuse.delete(AUTHOR_EDITS);
   await ends(workspace);
   await expect.poll(() => page(workspace)).toEqual({ ...EMPTY, kept: ["Gamma!"], reason: true });
@@ -362,9 +382,10 @@ it("closes no key of a save that never went out when this tab deletes the only C
   const workspace = await openTab(CHAPTER_C, true);
   const { server } = workspace;
   await deletes(server);
-  server.limited = true;
+  workspace.stopIdle();
   await workspace.typeAtEnd("!");
-  await expect.poll(() => workspace.waits.length).toBe(1);
+  await expect.poll(() => [workspace.shown().body, asksToStay()]).toEqual(["Gamma!", false]);
+  workspace.stopIdle(false);
   await ends(workspace);
   await expect.poll(() => page(workspace)).toMatchObject({ ...EMPTY, kept: ["Gamma!"] });
   await expect.poll(() => document.querySelector("[aria-busy]")).toBeNull();

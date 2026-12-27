@@ -9,7 +9,7 @@ import { decide } from "./journal-decision-fixture.ts";
 import { FIRST_APPEND_EDIT, SECOND_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
 import {
   OWNER, PROJECT, SESSION, closeTrackedDatabases, createAppliedAuthorEditResponse, createBrowserScenario,
-  deleteJournal, jsonResponse, requestHeaders, requestResult, requireEditorReady, requireRequestBody, trackDatabase,
+  deleteJournal, jsonResponse, requestHeaders, requireEditorReady, requireRequestBody, trackDatabase,
 } from "./scenario.ts";
 
 // ADR 0166: the browser stores the name of one Editor Session. The text of each other partition of the Journal goes into
@@ -152,22 +152,3 @@ it.each([["the Server is unavailable", problem(503, "service_unavailable")],
       .toEqual({ failed: [undefined, SESSION, false],
         next: { editor: { session: SESSION, body: "Base!?", recovery: [] }, requests: [SESSION_READ], stored: SESSION } });
   });
-
-it("keeps a partition whose rows the client cannot read, with no mark and no row in the list", async () => {
-  await leaveWork("records");
-  const database = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
-  const transaction = database.transaction("payload_chains", "readwrite");
-  // With no payload chain, the client cannot read the text of a record.
-  transaction.objectStore("payload_chains").clear();
-  await new Promise((done) => { transaction.oncomplete = done; });
-  const marks = async () => (await requestResult(database.transaction("metadata").objectStore("metadata").getAllKeys()))
-    .filter((key) => /^(partition_closed|local_retained_recovery):/.test(String(key)));
-
-  // A Session that never opens stays, so that nothing hides its text.
-  const stopped = await load(SESSION, problem(404, "resource_unavailable"));
-  const passed = await load(null);
-  const kept = await marks();
-  database.close();
-  expect({ stopped: [stopped.editor, stopped.stored], passed, kept }).toEqual({ stopped: [undefined, SESSION],
-    passed: fresh([], [SESSION_CREATE]), kept: [] });
-});

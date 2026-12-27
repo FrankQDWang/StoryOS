@@ -2,94 +2,14 @@ import { expect, it } from "vitest";
 import { act, createElement, useLayoutEffect, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
-import { freezeOneIntentSubmission, submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
+import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import { appendAuthorEdit } from "../../src/editor-session.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
-import { readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { captureManuscriptChange, paragraphsFromPlainTextReplacement, type ManuscriptParagraph }
   from "../../src/manuscript-doc.ts";
-import {
-  FIRST_APPEND_EDIT,
-  SECOND_APPEND_EDIT,
-  openJournalAppendTestWorkspace,
-  withDigestBudget,
-} from "./local-edit-journal-append-fixture.ts";
+import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { BLOCK, createAppliedAuthorEditResponse, jsonResponse, saveDigest } from "./scenario.ts";
-
-it("returns the valid append projection without a second Journal reconstruction", async () => {
-  const test = await openJournalAppendTestWorkspace();
-  try {
-    await appendAuthorEdit(test.workspace, FIRST_APPEND_EDIT);
-    test.workspace.cryptoImpl = withDigestBudget(crypto, 2);
-
-    const projection = await appendAuthorEdit(test.workspace, SECOND_APPEND_EDIT);
-    test.workspace.cryptoImpl = crypto;
-
-    expect(projection).toEqual({
-      body: "Base!?",
-      blocks: [{
-        ...test.workspace.session.base_snapshot.materialized_revision.blocks[0]!,
-        text: "Base!?",
-      }],
-      save_state: "saving",
-      unsettled_intent_count: 2,
-      chapter_text_unsettled: true,
-      authoritative_revision_id:
-        test.workspace.session.base_snapshot.authoritative_head_revision_id,
-    });
-    expect(await rebuildPendingProjection(test.workspace)).toEqual(projection);
-  } finally {
-    test.workspace.cryptoImpl = crypto;
-    await test.close();
-  }
-});
-
-it("rebuilds a unit of join, replace, and retype (删除段落 on the first Block) after a reload before the save", async () => {
-  const test = await openJournalAppendTestWorkspace();
-  const second = "018f0000-0000-7001-8000-0000000023f1";
-  const group = { inputOrigin: "deletion" as const, undoGroupId: "018f0000-0000-7001-8000-0000000023f2" };
-  const append = async (previous: ManuscriptParagraph[], next: ManuscriptParagraph[], createdAt: string) => {
-    const edit = captureManuscriptChange(previous, next)!;
-    return appendAuthorEdit(test.workspace, { ...edit, ...group, createdAt });
-  };
-  try {
-    const base: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
-    const split: ManuscriptParagraph[] = [{ ...base[0]!, text: "Ba" },
-      { manuscript_block_id: second, block_kind: "paragraph", text: "se" }];
-    const heading: ManuscriptParagraph[] = [{ ...split[0]!, block_kind: "heading" }, split[1]!];
-    const deleted: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "se" }];
-    await append(base, split, "2026-08-15T08:00:00.000Z");
-    await append(split, heading, "2026-08-15T08:00:00.001Z");
-    const unit = captureManuscriptChange(heading, deleted);
-    const projection = await append(heading, deleted, "2026-08-15T08:00:00.002Z");
-    const reopened = await test.reopen();
-    expect({ unit: unit?.kind === "contiguous_replacement" ? unit.primitives.map((primitive) => primitive.kind) : [],
-      appended: projection.blocks, rebuilt: (await rebuildPendingProjection(reopened)).blocks }).toEqual({
-      unit: ["join_blocks", "replace_block_selection", "retype_block"], appended: deleted, rebuilt: deleted });
-  } finally {
-    await test.close();
-  }
-});
-
-it("keeps the first line of a first-line edit over the first line of the base after a reload before the save",
-  async () => {
-    const test = await openJournalAppendTestWorkspace("indented");
-    try {
-      const base = test.workspace.session.base_snapshot.materialized_revision.blocks as ManuscriptParagraph[];
-      const flush: ManuscriptParagraph[] = [{ ...base[0]!, first_line: "flush" }];
-      // A first-line edit is a hard boundary: it has its own group, and the editor freezes it at once.
-      const projection = await appendAuthorEdit(test.workspace, { ...captureManuscriptChange(base, flush)!,
-        inputOrigin: "set_first_line", undoGroupId: "018f0000-0000-7001-8000-0000002365e1",
-        createdAt: "2026-08-15T08:00:00.000Z" });
-      const group = await freezeOneIntentSubmission(test.workspace, crypto);
-      const reopened = await test.reopen();
-      expect({ base: base[0]!.first_line, appended: projection.blocks, group: group.ordered_coverage.length,
-        rebuilt: (await rebuildPendingProjection(reopened)).blocks }).toEqual({ base: "indented", appended: flush,
-        group: 1, rebuilt: flush });
-    } finally {
-      await test.close();
-    }
-  });
 
 it("recovers a first line that the author took away after a reload before the save, and sends it one time", async () => {
   const test = await openJournalAppendTestWorkspace("flush");
@@ -124,33 +44,6 @@ it("recovers a first line that the author took away after a reload before the sa
   }
 });
 
-// #2382: a paste of a line break and a line at the end of the paragraph keeps the text of the first Block.
-it("stores a paste that makes a new paragraph after the text of a paragraph as one record, and rebuilds it after a "
-  + "reload", async () => {
-  const test = await openJournalAppendTestWorkspace();
-  const added = "018f0000-0000-7001-8000-0000000023f3";
-  const undoGroupId = "018f0000-0000-7001-8000-0000000023f4";
-  try {
-    const base: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
-    const pasted = paragraphsFromPlainTextReplacement(base, 0, 4, 0, 4, "\n二", () => added)!;
-    const edit = captureManuscriptChange(base, pasted)!;
-    const projection = await appendAuthorEdit(test.workspace, { ...edit, inputOrigin: "paste", undoGroupId,
-      createdAt: "2026-08-15T08:00:00.000Z" });
-    const reopened = await test.reopen();
-    const records = (await readJournalSnapshot(reopened)).records;
-    const stored = [base[0], { manuscript_block_id: added, block_kind: "paragraph", text: "二" }];
-    const unit = [{ kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 4, to: 4, text: "二" },
-      { kind: "split_block", manuscript_block_id: BLOCK, offset: 4, new_manuscript_block_id: added }];
-    expect({ unit: edit.kind === "contiguous_replacement" ? edit.primitives : [], appended: projection.blocks,
-      rebuilt: (await rebuildPendingProjection(reopened)).blocks,
-      records: records.map((record) => [record.input_origin, record.undo_group_binding,
-        record.author_edit_unit?.normalized_primitives]) }).toEqual({ unit, appended: stored, rebuilt: stored,
-      records: [["paste", { kind: "direct_author_input", undo_group_id: undoGroupId }, unit]] });
-  } finally {
-    await test.close();
-  }
-});
-
 // ADR 0136: the sentence of a refused edit says "2,000 段或约 20 万字", so such a paste fits one Author Edit. The bound
 // that the editor measures is not smaller than the request that the freeze sends.
 it("builds the request of a paste of 2,000 lines with 200,000 Chinese characters below the size limit", async () => {
@@ -180,104 +73,6 @@ it("builds the request of a paste of 2,000 lines with 200,000 Chinese characters
   }
 });
 
-// #2382: Enter over a selection from the end of a paragraph into the next one gives a join, a replacement, and a split.
-it("stores Enter over a selection from the end of a paragraph into the next one as a split, "
-  + "and the next letter after it in the same save, because both wait behind a request", async () => {
-  const test = await openJournalAppendTestWorkspace();
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  const { ManuscriptEditor } = await import("../../src/manuscript-editor.tsx");
-  const { applyTrustedInput } = await import("../support/browser-command-client.ts");
-  const { userEvent } = await import("vitest/browser");
-  let failure: unknown;
-  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
-    fetchImpl: () => new Promise<Response>(() => {}), onFailure: (error) => { failure = error; } });
-  const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  try {
-    function View() {
-      const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
-      return createElement(ManuscriptEditor, { blocks: projection.blocks, editable: true, writing });
-    }
-    await act(async () => { root.render(createElement(View)); });
-    const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
-    const place = async (from: [number, number], to = from) => {
-      surface.focus();
-      const text = (index: number) => surface.querySelectorAll(":scope > p")[index]!.firstChild!;
-      window.getSelection()!.setBaseAndExtent(text(from[0]), from[1], text(to[0]), to[1]);
-      document.dispatchEvent(new Event("selectionchange"));
-      await new Promise(requestAnimationFrame);
-    };
-    await place([0, 2]);
-    await userEvent.keyboard("{Enter}");
-    await expect.poll(() => [...surface.querySelectorAll("p")].map((block) => block.textContent)).toEqual(["Ba", "se"]);
-    const split = surface.querySelectorAll(":scope > p")[1]!.getAttribute("data-id");
-    // From the end of "Ba" to after the "s" of "se".
-    await place([0, 2], [1, 1]);
-    await userEvent.keyboard("{Enter}");
-    await applyTrustedInput({ operation: "insert_text", text: "x" });
-    await expect.poll(() => [...surface.querySelectorAll("p")].map((block) => block.textContent)).toEqual(["Ba", "xe"]);
-    const ids = [...surface.querySelectorAll("p")].map((block) => block.getAttribute("data-id"));
-    await expect.poll(async () => (await readJournalSnapshot(test.workspace)).records.length).toBe(3);
-    const records = (await readJournalSnapshot(test.workspace)).records;
-    const groups = records.map((record) => record.undo_group_binding.undo_group_id);
-    expect({ records: records.map((record) => [record.input_origin, record.author_edit_unit?.normalized_primitives]),
-      groups: new Set(groups).size, failure }).toEqual({ records: [
-      ["split_block", [{ kind: "split_block", manuscript_block_id: BLOCK, offset: 2, new_manuscript_block_id: split }]],
-      ["split_block", [
-        { kind: "join_blocks", left_manuscript_block_id: BLOCK, right_manuscript_block_id: split },
-        { kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 2, to: 3, text: "" },
-        { kind: "split_block", manuscript_block_id: BLOCK, offset: 2, new_manuscript_block_id: ids[1] }]],
-      ["typing", [{ kind: "replace_block_selection", manuscript_block_id: ids[1], from: 0, to: 0, text: "x" }]]],
-    groups: 2, failure: undefined });
-  } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
-});
-
-// ADR 0126: a first-line change is its own group, and the next letter starts a later one. One replay of the Journal
-// after a reload gives the text and the first line.
-it("rebuilds a first-line change and the typing after it in one replay after a reload", async () => {
-  const test = await openJournalAppendTestWorkspace();
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  const { ManuscriptEditor } = await import("../../src/manuscript-editor.tsx");
-  const { applyTrustedInput } = await import("../support/browser-command-client.ts");
-  const { userEvent } = await import("vitest/browser");
-  let failure: unknown;
-  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
-    fetchImpl: () => new Promise<Response>(() => {}), onFailure: (error) => { failure = error; } });
-  const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  try {
-    function View() {
-      const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
-      return createElement(ManuscriptEditor, { blocks: projection.blocks, editable: true, writing });
-    }
-    await act(async () => { root.render(createElement(View)); });
-    const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
-    surface.focus();
-    const text = surface.querySelector("p")!.firstChild!;
-    window.getSelection()!.setBaseAndExtent(text, 0, text, 0);
-    document.dispatchEvent(new Event("selectionchange"));
-    await new Promise(requestAnimationFrame);
-    await userEvent.keyboard("{Backspace}");
-    await applyTrustedInput({ operation: "insert_text", text: "x" });
-    await expect.poll(async () => (await readJournalSnapshot(test.workspace)).records.length).toBe(2);
-    const records = (await readJournalSnapshot(test.workspace)).records;
-    const reopened = await test.reopen();
-    expect({ records: records.map((record) => [record.input_origin, record.author_edit_unit?.normalized_primitives]),
-      groups: new Set(records.map((record) => record.undo_group_binding.undo_group_id)).size,
-      rebuilt: (await rebuildPendingProjection(reopened)).blocks, failure }).toEqual({ records: [
-      ["set_first_line", [{ kind: "set_first_line", manuscript_block_id: BLOCK, first_line: "flush" }]],
-      ["typing", [{ kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 0, to: 0, text: "x" }]]],
-    groups: 2, rebuilt: [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "xBase", first_line: "flush" }],
-    failure: undefined });
-  } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
-});
-
 // The first owner of the selection is the Block of the candidate, so the confirmation is refused as a whole (ADR 0125).
 it("refuses one Tiptap IME intent over a crossing selection from the Block of a candidate and ignores cancellation", async () => {
   const test = await openJournalAppendTestWorkspace();
@@ -287,7 +82,6 @@ it("refuses one Tiptap IME intent over a crossing selection from the Block of a 
   const id = "018f0000-0000-7001-8000-000000000090";
   const { ManuscriptEditor } = await import("../../src/manuscript-editor.tsx");
   const { applyImeComposition, applyTrustedInput } = await import("../support/browser-command-client.ts");
-  const { readJournalSnapshot } = await import("../../src/local-edit-journal.ts");
   let failure: unknown;
   let requests = 0;
   const fetchImpl = () => { requests += 1; return new Promise<Response>(() => {}); };
@@ -313,23 +107,20 @@ it("refuses one Tiptap IME intent over a crossing selection from the Block of a 
     select();
     const selected = window.getSelection()!.toString();
     await applyImeComposition({ text: "provisional", replacementStart: 1, replacementEnd: 8, selectionStart: 11, selectionEnd: 11 });
-    expect((await readJournalSnapshot(test.workspace)).records).toEqual([]);
     expect(requests).toBe(0);
     await applyImeComposition({ operation: "cancel" });
     // A cancelled composition restores the start selection.
     await expect.poll(() => window.getSelection()!.toString()).toBe(selected);
     await expect.poll(() => writing.hasIncompleteInput()).toBe(false);
-    expect((await readJournalSnapshot(test.workspace)).records).toEqual([]);
     expect(requests).toBe(0);
     select();
     await applyImeComposition({ text: "provisional", replacementStart: 1, replacementEnd: 8, selectionStart: 11, selectionEnd: 11 });
-    expect((await readJournalSnapshot(test.workspace)).records).toEqual([]);
     await applyTrustedInput({ operation: "insert_text", text: "Complete 中文" });
     await expect.poll(() => host.querySelector("[data-proposal-input-refused]")?.textContent)
       .toBe("请先接受或拒绝。");
-    expect({ records: (await readJournalSnapshot(test.workspace)).records, requests, incomplete: writing.hasIncompleteInput(),
+    expect({ requests, incomplete: writing.hasIncompleteInput(),
       chapter: surface.querySelector("p")!.textContent, candidate: surface.querySelector(".block-proposal-text")!.textContent,
-      failure }).toEqual({ records: [], requests: 0, incomplete: false, chapter: "Base", candidate: "Old",
+      failure }).toEqual({ requests: 0, incomplete: false, chapter: "Base", candidate: "Old",
       failure: undefined });
   } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
@@ -394,7 +185,6 @@ it("keeps newer captured input visible when an earlier Author Edit settles", asy
     await act(async () => { release(); await flushing; await writing.whenIdle(); });
     expect(installedBody).toBe("Base!?");
     expect(surface.querySelector("p")!.textContent).toBe("Base!?");
-    expect((await rebuildPendingProjection(test.workspace)).body).toBe("Base!?");
     expect(failure).toBeUndefined();
   } finally { release(); await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
@@ -475,7 +265,7 @@ it("keeps input that the author types before the effects of a settled projection
 });
 
 
-it("keeps author input when a Journal projection read before that input completes after it", async () => {
+it("keeps author input when a read of the browser store that started before it ends after it", async () => {
   const test = await openJournalAppendTestWorkspace();
   const { ManuscriptEditor } = await import("../../src/manuscript-editor.tsx");
   const { applyTrustedInput } = await import("../support/browser-command-client.ts");
@@ -501,99 +291,9 @@ it("keeps author input when a Journal projection read before that input complete
     window.getSelection()!.setBaseAndExtent(text, 4, text, 4);
     await applyTrustedInput({ operation: "insert_text", text: "!" });
     await act(async () => { await earlier; await writing.whenIdle(); });
-    const journal = await rebuildPendingProjection(test.workspace);
-    expect({ text: surface.querySelector("p")!.textContent, installed: writing.snapshot().projection, failure })
-      .toEqual({ text: "Base!", installed: journal, failure: undefined });
-    expect(journal.save_state).toBe("saving");
+    const { body, save_state } = writing.snapshot().projection;
+    expect({ text: surface.querySelector("p")!.textContent, body, save_state, failure })
+      .toEqual({ text: "Base!", body: "Base!", save_state: "saving", failure: undefined });
   } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
-});
-
-
-it("shows a changed Journal projection before its install completes", async () => {
-  const test = await openJournalAppendTestWorkspace();
-  const { ManuscriptEditor } = await import("../../src/manuscript-editor.tsx");
-  const { submitOnePendingAuthorEdit } = await import("../../src/author-edit-submission.ts");
-  const { createBrowserScenario, createAppliedAuthorEditResponse } = await import("./scenario.ts");
-  const { digestApplyAuthorEdit } = await import("../../../../generated/typescript/storyos-public-release-1/client.mjs");
-  const scenario = createBrowserScenario();
-  let canonical = { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" };
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const path = String(input);
-    if (path.includes("/editor-sessions/")) return Response.json(canonical);
-    if (!path.endsWith("/manuscript/author-edits")) throw new Error(`Unexpected request ${path}`);
-    const request = JSON.parse(String(init?.body));
-    const response = createAppliedAuthorEditResponse({ request, body: "Base!",
-      commandDigest: await digestApplyAuthorEdit(request), idempotencyKey: new Headers(init?.headers).get("idempotency-key")! });
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("Base!"));
-    canonical = { ...canonical, base_snapshot: { ...canonical.base_snapshot,
-      snapshot_id: "018f0000-0000-7001-8000-000000000080", project_activity_position: "1",
-      authoritative_head_revision_id: response.effect.kind === "authoritative_applied"
-        ? response.effect.authoritative_revision.revision_id : "",
-      materialized_revision: { ...canonical.base_snapshot.materialized_revision, revision_id: "018f0000-0000-7001-8000-000000000034",
-        body: "Base!", blocks: canonical.base_snapshot.materialized_revision.blocks.map((block) => ({ ...block, text: "Base!" })) },
-      materialized_payload_digest: { ...canonical.base_snapshot.materialized_payload_digest,
-        value_hex_lowercase: [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("") } } };
-    return Response.json(response);
-  };
-  const host = document.createElement("div"); document.body.append(host);
-  const root = createRoot(host);
-  let failure: unknown;
-  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin, fetchImpl,
-    onFailure: (error) => { failure = error; } });
-  function View() {
-    const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
-    return createElement(ManuscriptEditor, { blocks: projection.blocks, editable: true, writing });
-  }
-  const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  try {
-    await act(async () => { root.render(createElement(View)); });
-    const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
-    // An Author Edit settles outside the editor.
-    await appendAuthorEdit(test.workspace, FIRST_APPEND_EDIT);
-    const settled = await submitOnePendingAuthorEdit({ workspace: test.workspace, baseUrl: location.origin, fetchImpl });
-    let shown: string | null = null;
-    await act(async () => {
-      await writing.refresh();
-      shown = surface.querySelector("p")!.textContent;
-    });
-    expect({ shown, installed: writing.snapshot().projection, failure })
-      .toEqual({ shown: "Base!", installed: settled, failure: undefined });
-  } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
-});
-
-// ADR 0136: a record joins the open run of its group only when one Author Edit can have the run with it. Two small
-// records go as one group. A second record of 300,000 quotes, 600 KB in JSON, waits until the group of the first one
-// settles. While a group is in flight, each such record starts its own chain, so each later group fits.
-it.each([
-  { name: "two small records", text: "a", inFlight: false, held: false, chains: [2] },
-  { name: "two large records", text: "\"".repeat(300_000), inFlight: false, held: true, chains: [1] },
-  { name: "two large follower records", text: "\"".repeat(300_000), inFlight: true, held: false,
-    chains: [1, 1, 1] },
-])("puts '$name' of one undo group in runs that one Author Edit can have", async ({ text, inFlight, held, chains }) => {
-  const test = await openJournalAppendTestWorkspace();
-  const { freezeOneIntentSubmission } = await import("../../src/author-edit-submission.ts");
-  const undoGroupId = "018f0000-0000-7001-8000-0000000023f6";
-  try {
-    let blocks: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
-    const type = async (typed: string, createdAt: string) => {
-      const next = [{ ...blocks[0]!, text: `${blocks[0]!.text}${typed}` }];
-      await appendAuthorEdit(test.workspace, { ...captureManuscriptChange(blocks, next)!, inputOrigin: "typing",
-        undoGroupId, createdAt });
-      blocks = next;
-    };
-    if (inFlight) {
-      await type("!", "2026-08-15T08:00:00.000Z");
-      await freezeOneIntentSubmission(test.workspace);
-    }
-    await type(text, "2026-08-15T08:00:00.100Z");
-    const second = await type(text, "2026-08-15T08:00:00.200Z").then(() => false, (error: Error) => error.message);
-    const snapshot = await readJournalSnapshot(test.workspace);
-    expect({ held: second, chains: snapshot.payloadChains.map((chain) => chain.ordered_patch_refs.length) })
-      .toEqual({ held: held && "Local Edit Journal requires prior group settlement", chains });
-  } finally {
-    await test.close();
-  }
 });

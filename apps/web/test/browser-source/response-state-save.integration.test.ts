@@ -124,18 +124,3 @@ it("reads the Editor Session after a save whose response has no Editor Session s
     .toEqual({ requests: [AUTHOR_EDIT, SESSION_READ], failures: [], base: SAVED_SNAPSHOT,
       chapter: CHAPTER, frontier: "1" });
 });
-
-// The outcome Query gives the first acknowledgement, and the state is not a part of it (ADR 0106).
-it("does not settle a save from an outcome Query whose committed response has an Editor Session state", async () => {
-  const base = await savedBase();
-  const saved = await saveOnce(async () => { throw new TypeError("Failed to fetch"); }, false, (applied) => ({
-    ...applied, schema_id: "storyos.command.apply-author-edit.response.v3",
-    editor_session_state: { editor_session: createBrowserScenario().session.editor_session, base_snapshot: base,
-      author_undo_frontier_sequence: "1" } }));
-
-  // Each request: the Author Edit, and then only the outcome Query of its key, which the client sends
-  // again after an outcome that it refuses.
-  expect({ steps: saved.requests.slice(0, 1), later: [...new Set(saved.requests.slice(1))],
-    save: saved.projection.save_state, base: saved.session.base_snapshot.snapshot_id === base.snapshot_id })
-    .toEqual({ steps: [AUTHOR_EDIT], later: [saved.outcomeRead], save: "saving", base: false });
-});

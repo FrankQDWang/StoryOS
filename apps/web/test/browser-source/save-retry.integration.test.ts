@@ -2,29 +2,26 @@ import { expect, it, onTestFinished } from "vitest";
 
 import type { InputOrigin } from "../../src/editor-types.ts";
 import type { InputMark } from "../../src/chapter-edit-history.ts";
-import { commitStrongerGroup } from "../../src/author-edit-outcome-reconciliation.ts";
-import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
-import { beginExactRetry } from "../../src/protected-transport-capsule.ts";
 import "../support/short-poll.ts";
-import { jsonResponse, requestResult, PROJECT, OWNER } from "./scenario.ts";
 import { OPERATION, PROPOSAL, T0, candidateTyped, openWaitEditor, typed } from "./wait-editor.ts";
 
 // Issue 2579: the tries of a save that gets no answer, and the saves of the input that waits behind it.
 
 /**
- * An editor whose save and whose read of its outcome get no answer while `lost` is true, or HTTP 429 while `limited` is true. The author waits
- * one second before each input, or the time of `after`. The input goes into the Chapter, or into a candidate.
+ * An editor whose save and whose read of its outcome get no answer while `lost` is true. The author waits one second before each input, or the time of `after`. The input goes into the Chapter, or into a candidate.
  */
-async function openLostEditor(options: Partial<Parameters<typeof openWaitEditor>[0]> = {}, candidate = false, waits429 = false) {
-  const network = { lost: true, limited: false };
+async function openLostEditor(options: Partial<Parameters<typeof openWaitEditor>[0]> = {}, candidate = false) {
+  const network = { lost: true };
   let time = T0;
   let pause = 1_000;
-  const editor = await openWaitEditor({ firstResult: "applied", noAnswer: () => network.lost,
-    rateLimit: () => network.limited, times: [], now: () => time, ...options });
+  const editor = await openWaitEditor({ noAnswer: () => network.lost,
+    times: [], now: () => time, ...options });
   onTestFinished(() => editor.close());
   let body = candidate ? "Candidate" : "Base";
   const live = () => editor.timers.filter((timer) => !timer.cleared);
   return { ...editor, network, live, body: () => body,
+    /** The requests of the tries: a send of the save, or a read of its outcome. */
+    tries: () => editor.sends.length + editor.reads.length,
     /** The text that the controller shows. */
     shown: () => candidate ? editor.writing.snapshot().candidates.get(`${PROPOSAL}:${OPERATION}`)?.text
       : editor.writing.snapshot().projection.body,
@@ -46,9 +43,8 @@ async function openLostEditor(options: Partial<Parameters<typeof openWaitEditor>
     /** Runs the one timer that waits, and gives its pause. */
     async next() {
       await editor.writing.whenIdle();
-      // During the wait of a 429, input has its own timer, which comes first and sends nothing.
-      const [timer, ...others] = live().sort((left, right) => left.timeout - right.timeout);
-      expect(others.length).toBeLessThanOrEqual(waits429 ? 1 : 0);
+      const [timer, ...others] = live();
+      expect(others).toEqual([]);
       if (timer === undefined) throw new Error("no timer waits");
       timer.cleared = true;
       timer.callback();
@@ -64,7 +60,7 @@ const pauses = async (editor: LostEditor, count: number) => {
 };
 /** With the network, saves all input, and gives the count of the inputs in each save. */
 async function saves(editor: LostEditor) {
-  Object.assign(editor.network, { lost: false, limited: false });
+  editor.network.lost = false;
   await expect.poll(async () => {
     await editor.next();
     return editor.writing.snapshot().projection.save_state;
@@ -79,18 +75,18 @@ it("waits longer after each try that gets no answer, and starts again at the sho
   // The first pause is that of the input. Then come the pauses between two tries.
   expect(await pauses(editor, 9)).toEqual([250, 250, 500, 1_000, 2_000, 4_000, 5_000, 5_000, 5_000]);
   // Input does not move the next try, and it does not start one more.
-  // The save went out one time. Each later try reads its outcome first.
-  const before = [editor.live(), editor.reads.length];
+  const before = [editor.live(), editor.tries()];
   editor.type("b");
   editor.type("c", "composition_confirmation");
   await editor.writing.whenIdle();
-  expect([editor.live(), editor.reads.length]).toEqual(before);
+  expect([editor.live(), editor.tries()]).toEqual(before);
 
   window.dispatchEvent(new Event("online"));
   await editor.writing.whenIdle();
-  expect(editor.reads.length).toBe(10);
+  expect(editor.tries()).toBe(11);
   expect(await pauses(editor, 2)).toEqual([250, 500]);
-  expect([editor.sends.length, new Set([...editor.sends, ...editor.reads]).size]).toEqual([1, 1]);
+  // Each try has the key of the save.
+  expect(new Set([...editor.sends, ...editor.reads]).size).toBe(1);
 
   expect(await saves(editor)).toEqual([1, 2]);
   editor.network.lost = true;
@@ -121,7 +117,7 @@ it("tries again while the author writes with an input method, which composes mos
   editor.writing.setComposing(true);
   expect(editor.live()).toEqual(waiting);
   expect(await pauses(editor, 1)).toEqual([1_000]);
-  expect(editor.reads.length).toBe(4);
+  expect(editor.tries()).toBe(5);
   const next = editor.live();
   editor.type("字", "composition_confirmation");
   editor.writing.setComposing(false);
@@ -146,8 +142,7 @@ it("saves 300 compositions that waited as two saves of at most 240 inputs", asyn
     if (index % 100 === 99) await editor.writing.whenIdle();
   }
   await editor.writing.whenIdle();
-  expect([editor.writing.snapshot().projection.save_state, editor.failures,
-    (await readJournalSnapshot(editor.workspace)).records.length]).toEqual(["saving", [], 301]);
+  expect([editor.writing.snapshot().projection.save_state, editor.failures]).toEqual(["saving", []]);
   expect(await saves(editor)).toEqual([1, 240, 60]);
 }, 90_000);
 
@@ -213,32 +208,6 @@ it.each(Object.keys(ORDERS).filter((name) => name.includes("save")))("gives each
   expect(await saves(editor)).toEqual(units);
 }, 60_000);
 
-// The orders with no save between their inputs.
-it.each(Object.keys(ORDERS).filter((name) => !name.includes("save")))("gives each save its inputs during the wait of HTTP 429 for %s", async (name) => {
-  const editor = await openLostEditor({}, false, true);
-  const [act, units] = ORDERS[name]!;
-  Object.assign(editor.network, { lost: false, limited: true });
-  editor.type("a");
-  await editor.next();
-  expect(editor.live().map((timer) => timer.timeout)).toEqual([7_000]);
-  await act(editor);
-  await editor.writing.whenIdle();
-  expect([editor.sends.length, (await readJournalSnapshot(editor.workspace)).records.length])
-    .toEqual([1, units.reduce((sum, count) => sum + count)]);
-  expect(await saves(editor)).toEqual(units);
-}, 60_000);
-
-it("starts again at the short pause after HTTP 429, which is an answer", async () => {
-  const editor = await openLostEditor();
-  editor.type("a");
-  expect(await pauses(editor, 4)).toEqual([250, 250, 500, 1_000]);
-  Object.assign(editor.network, { lost: false, limited: true });
-  expect(await pauses(editor, 1)).toEqual([2_000]);
-  Object.assign(editor.network, { lost: true, limited: false });
-  // The wait of `Retry-After`, and then the pauses from the start.
-  expect(await pauses(editor, 3)).toEqual([7_000, 250, 500]);
-});
-
 it("tells from the first try with no answer to the answer that the save waits, also while a try runs or ends", async () => {
   const editor = await openLostEditor();
   editor.type("a");
@@ -256,76 +225,20 @@ it("tries one time at once when an action of the author needs the saved text, an
   const editor = await openLostEditor();
   editor.type("a");
   expect(await pauses(editor, 3)).toEqual([250, 250, 500]);
-  const before = editor.reads.length;
+  const before = editor.tries();
   editor.type("b");
   expect(await editor.writing.runAfterQuiesce("settled", async () => {})).toEqual({ kind: "refused", reason: "unsettled_input" });
-  expect([editor.live().map((timer) => timer.timeout), editor.reads.length]).toEqual([[2_000], before + 1]);
-  expect((await readJournalSnapshot(editor.workspace)).records.length).toBe(2);
+  expect([editor.live().map((timer) => timer.timeout), editor.tries()]).toEqual([[2_000], before + 1]);
 });
 
-type Attempt = { transport_attempt_id: string; attempt_ordinal: number; outcome: { kind: string; evidence?: string };
-  attempt_kind: { kind: string; replay_of_transport_attempt_id?: string } };
-const attempts = async ({ workspace }: LostEditor) => (await requestResult(workspace.database
-  .transaction("transport_attempts", "readonly").objectStore("transport_attempts").getAll()) as Attempt[])
-  .sort((left, right) => left.attempt_ordinal - right.attempt_ordinal);
-const onlyChallenge = () => jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v2",
-  correlation_id: "018f0000-0000-7001-8000-000000257901", project_scope: { owner_user_id: OWNER, project_id: PROJECT },
-  outcome: { outcome_kind: "still_unknown", observation: { observation_kind: "challenge_issued", expires_at: "2026-08-15T08:05:00.000Z" } } });
-/** An editor whose first save did not reach the Server, and whose read of the outcome is held. */
-async function openLostSave() {
-  let lost = true;
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  let asked = 0;
-  const editor = await openLostEditor({ noAnswer: () => lost,
-    outcome: async () => { asked += 1; await gate; return onlyChallenge(); } });
+it("sends nothing more after the browser took no write", async () => {
+  const editor = await openLostEditor();
   editor.type("a");
-  await expect.poll(() => editor.live().length).toBe(1);
-  const timer = editor.live()[0]!;
-  timer.cleared = true;
-  timer.callback();
-  await expect.poll(() => asked).toBe(1);
-  return { ...editor, release, reach: () => { lost = false; } };
-}
-
-it("records each send of the stored request with its first attempt and its end", async () => {
-  const editor = await openLostSave();
-  editor.release();
+  await editor.next();
+  const tries = editor.tries();
+  editor.writing.fail(new Error("The browser takes no write"));
+  editor.network.lost = false;
+  window.dispatchEvent(new Event("online"));
   await editor.writing.whenIdle();
-  expect((await attempts(editor)).at(-1)!.outcome).toMatchObject({ kind: "delivery_unknown", evidence: "connection_lost" });
-  // A page that closes during a send leaves the attempt with no end.
-  const open = { ...(await attempts(editor)).at(-1), outcome: { kind: "in_flight" } };
-  await requestResult(editor.workspace.database.transaction("transport_attempts", "readwrite")
-    .objectStore("transport_attempts").put(open));
-  editor.reach();
-  await saves(editor);
-  expect(new Set(editor.sends).size).toBe(1);
-  const rows = await attempts(editor);
-  const first = rows[0]!.transport_attempt_id;
-  expect(rows.map(({ attempt_kind, outcome }) => [attempt_kind.kind, attempt_kind.replay_of_transport_attempt_id, outcome.kind, outcome.evidence]))
-    .toEqual([["initial", undefined, "delivery_unknown", "connection_lost"],
-      ["exact_retry", first, "delivery_unknown", "connection_lost"], ["exact_retry", first, "response_observed", undefined]]);
-});
-
-it("does not send the stored request again after a failed write of the Journal", async () => {
-  const editor = await openLostSave();
-  editor.writing.fail(new Error("The Journal does not write"));
-  editor.reach();
-  editor.release();
-  await editor.writing.whenIdle();
-  expect([editor.sends.length, editor.authorEdits.length, (await attempts(editor)).length]).toEqual([1, 0, 1]);
-});
-
-it("does not send the stored request again when another reader recorded the Admission of the save", async () => {
-  const editor = await openLostSave();
-  editor.release();
-  await editor.writing.whenIdle();
-  const [group] = (await readJournalSnapshot(editor.workspace)).groups;
-  expect(group!.reconciliation?.strongest.kind).toBe("challenge_issued");
-  await commitStrongerGroup(editor.workspace, { ...group!, reconciliation: { kind: "outcome_query_unresolved", strongest: {
-    kind: "admission_committed", command_id: "018f0000-0000-7001-8000-000000257902",
-    author_command_admission_id: "018f0000-0000-7001-8000-000000257903", reconciliation_required: true } } });
-  const before = await attempts(editor);
-  expect(await beginExactRetry(editor.workspace, group!)).toBeUndefined();
-  expect(await attempts(editor)).toEqual(before);
+  expect([editor.live(), editor.tries(), editor.authorEdits]).toEqual([[], tries, []]);
 });

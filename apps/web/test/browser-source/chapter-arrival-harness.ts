@@ -171,6 +171,8 @@ export function arrivalServer() {
     saveKeys: [] as string[],
     /** The answer of each save, in place of its effect. */
     saveAnswer: undefined as (() => Response) | undefined,
+    /** Changes the answer of each save on its way to the page. */
+    changeAnswer: undefined as ((answer: Response) => Promise<Response>) | undefined,
     closeAnswer: undefined as ((outcome: () => Promise<Response>) => Response | Promise<Response>) | undefined,
     /** The key of each close, with the digest that it names. */
     closes: [] as { key: string; digest: unknown }[],
@@ -464,6 +466,7 @@ export function arrivalServer() {
     // As the Server does, a save whose key has an answer gets that answer again, with no state of the Editor Session.
     const stored = name !== AUTHOR_EDITS ? undefined
       : committed.get(`GET ${P}/manuscript/author-edit-outcomes/${server.saveKeys.at(-1)}`) as object | undefined;
+    if (stored !== undefined && server.hidesOutcomes) throw new TypeError("Failed to fetch");
     if (stored !== undefined) return jsonResponse({ ...stored, editor_session_state: null });
     const closing = [...sentKeys].find((key) => name === `POST ${P}/manuscript/author-edit-outcomes/${key}/close`);
     if (closing !== undefined) {
@@ -989,7 +992,7 @@ export function arrivalServer() {
       throw new TypeError("Failed to fetch");
     }
     server.answered.push(name);
-    return response;
+    return name === AUTHOR_EDITS && server.changeAnswer !== undefined ? server.changeAnswer(response) : response;
   };
   return { scenario, server, fetchImpl };
 }
@@ -1060,6 +1063,9 @@ export function useArrivalWorkspace() {
   beforeEach(() => { undoClock.now = () => authorTime; });
   afterEach(() => { undoClock.now = now; });
 }
+/** The requests of the page for its saves, also those that got no answer. A try of a save makes one or more of them. */
+export const saveTries = (server: { requests: readonly string[] }) =>
+  server.requests.filter((name) => name === AUTHOR_EDITS || name.includes("/author-edit-outcomes/")).length;
 /** True while the page asks the author before it leaves, because input is not in the Journal. */
 export const asksToStay = () => {
   const event = new Event("beforeunload", { cancelable: true });
@@ -1141,13 +1147,14 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   /**
    * Loads the page again in the same tab, with the same Journal and the same stored Editor Session. With `real`, the page
    * has no editor before the load, as in a browser, so the load asks the outcome of each save with no known result. After a
-   * `crash`, the page writes nothing more.
+   * `crash`, the page writes nothing more. `between` runs while no page is open.
    */
-  const reload = async (real = false, { crash = false } = {}) => {
+  const reload = async (real = false, { crash = false, between = async () => {} } = {}) => {
     if (crash) closeTrackedDatabases(openDatabases);
     view.unmount();
     if (real) leaveEditorSession();
     closeTrackedDatabases(openDatabases);
+    await between();
     document.body.innerHTML = '<main id="app"></main>';
     lastLoad = await loadStoryOSWebState({ documentImpl: document,
       locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },

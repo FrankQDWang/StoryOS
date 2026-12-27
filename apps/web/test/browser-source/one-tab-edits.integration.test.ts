@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { openControlledProject } from "../../src/boot.ts";
@@ -159,6 +159,20 @@ it("edits when the author comes to it after the tab that edited closed, and not 
   expect(line()).toBeUndefined();
   await page.typeAtEnd("!");
   await expect.poll(() => page.server.texts[CHAPTER_B]!.body).toBe("Beta!");
+});
+
+// A new tab opens in front of the author, and the browser sends no `focus` event for that.
+it("edits after the tab that edited closed, in a read-only tab that opened in front", async () => {
+  const front = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  onTestFinished(() => { front.mockRestore(); });
+  await otherTabEdits();
+  const page = await openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); }, { editable: false });
+  expect([line(), page.shown().editable, commands(page)]).toEqual([LINE, false, []]);
+  closeOtherTab();
+  await expect.poll(page.ready).toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined });
+  expect(line()).toBeUndefined();
+  await page.typeAtEnd("!");
+  await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Base!");
 });
 
 it("shows the line in a Project with no Chapter, and edits after the click", async () => {

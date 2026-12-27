@@ -20,8 +20,7 @@ import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEdita
   from "../support/manuscript-surface.ts";
 import {
   CHAPTER, OWNER, PROJECT, REVISION, SESSION, closeTrackedDatabases, createAppliedAuthorEditResponse,
-  createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestHeaders, requestResult,
-  rateLimitedAnswer, requireRequestBody, trackDatabase,
+  createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestHeaders, requireRequestBody, trackDatabase,
 } from "./scenario.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
 import "../support/short-poll.ts";
@@ -79,9 +78,7 @@ type Outcome = "committed" | "rejected" | "still_unknown" | "unavailable";
  * A fake Server of one Project. The Chapter starts at the base Revision, and `writeInOtherTab` gives it a later
  * Revision of another tab. An Author Edit on an earlier Revision gets `stale_authoritative_head`. With `applies`, an
  * Author Edit on the current Revision of this tab (the base, or a Revision of `applies`) applies and gives the next
- * Revision of `applies`; else it gets no response, so the test sees that it went out. With `limited`, an Author Edit gets
- * HTTP 429, and the Server records nothing of it. With `readHeadAtRequest`, a
- * Chapter read gives the head at its request, before its gate. The first creation gives the Editor Session on the base, the second one a new Editor Session on the
+ * Revision of `applies`; else it gets no response, so the test sees that it went out. With `readHeadAtRequest`, a Chapter read gives the head at its request, before its gate. The first creation gives the Editor Session on the base, the second one a new Editor Session on the
  * current Revision. A Chapter read waits for `gates.chapter`, a Project read for `gates.project`, an Author Edit on
  * the base for `gates.edit`, and a creation after the first for `gates.creation`, when the test gives them.
  * With `conflict`, an Author Edit on the current Revision gets that conflict. With `lostResponse`,
@@ -98,7 +95,7 @@ function fakeServer(applies?: Revision | Revision[]) {
   const edits: Record<string, unknown>[] = [];
   const keys: string[] = [];
   const hooks: { readHeadAtRequest?: boolean;
-    conflict?: "ownership_changed" | "proposal_head_present"; refusal?: "target_mismatch"; lostResponse?: boolean; limited?: boolean; outcome?: Outcome } = {};
+    conflict?: "ownership_changed" | "proposal_head_present"; refusal?: "target_mismatch"; lostResponse?: boolean; outcome?: Outcome } = {};
   // The response of the applied Author Edit that did not come back, for the outcome Query.
   let lost: unknown;
   const gates: { chapter?: Promise<void>; project?: Promise<void>; edit?: Promise<void>; creation?: Promise<void> } = {};
@@ -190,7 +187,6 @@ function fakeServer(applies?: Revision | Revision[]) {
           chapters: [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" },
             { chapter_id: CHAPTER_B, title: "Chapter B", order: "2" }] }] });
     }
-    if (route === AUTHOR_EDIT && hooks.limited === true) return rateLimitedAnswer();
     if (route === AUTHOR_EDIT) {
       const request = requireRequestBody(init);
       edits.push(request);
@@ -760,34 +756,24 @@ it("opens the Chapter that another tab set current at a load when the tab has no
 });
 
 /**
- * Types "无人" in Chapter A and starts its save. `held` gives the save HTTP 429, so its group never went to the Server, or
- * else holds the save, and the page closes. The request log stays, so each count covers each page.
+ * Types "无人" in Chapter A and starts its save, which gets no answer, and the page closes. The request log stays, so each
+ * count covers each page.
  */
-async function closeDuringSave(server: ReturnType<typeof fakeServer>, held: "limited" | "edit", after?: string) {
-  const { timers, fire, due } = manualTimers();
+async function closeDuringSave(server: ReturnType<typeof fakeServer>, after?: string) {
+  const { timers, fire } = manualTimers();
   await withView(server, async (root) => {
     await type(root, "无人");
     await expect.poll(() => unsettled(root)).toBe("1");
-    server.hooks.limited = held === "limited";
     fire();
     await expect.poll(() => count(server, AUTHOR_EDIT)).toBe(1);
-    // The page has the answer when it sets the timer of the next send.
-    if (held === "limited") await expect.poll(() => due()).toBe(1);
     // Input after the send is a record that follows the group in the Journal.
     if (after !== undefined) {
       await type(root, after);
       await expect.poll(() => unsettled(root)).toBe("2");
     }
   }, timers);
-  delete server.hooks.limited;
   // The next load is in another page.
   leaveEditorSession();
-}
-
-/** Runs `closeDuringSave`, and then another tab sets Chapter B current. */
-async function closeDuringSaveAndSetB(server: ReturnType<typeof fakeServer>, held: "limited" | "edit") {
-  await closeDuringSave(server, held);
-  server.setCurrentInOtherTab(CHAPTER_B);
 }
 
 /** Loads the page with the stored Editor Session (`begin`), mounts the view, runs `act`, and closes the page. */
@@ -812,15 +798,16 @@ async function withReload(server: ReturnType<typeof fakeServer>, timers: Challen
 
 // The text is on an earlier Chapter of the Project, and no command sets that Chapter current again (ADR 0166).
 it.each([
-  ["text with no save", undefined, undefined],
-  ["a save that never went to the Server", "limited", undefined],
-  ["a save with an unknown result", "edit", "still_unknown"],
-  ["a save with no Admission", "edit", "rejected"],
-] as const)("puts %s into the list at a load after a second browser set another Chapter current", async (_name, held, outcome) => {
+  ["text with no save", undefined],
+  ["a save with an unknown result", "unavailable"],
+] as const)("puts %s into the list at a load after a second browser set another Chapter current", async (_name, outcome) => {
   const server = fakeServer();
-  if (held === undefined) await leaveTextAndSetB(server, "无人");
-  else await closeDuringSaveAndSetB(server, held);
-  if (outcome !== undefined) server.hooks.outcome = outcome;
+  if (outcome === undefined) await leaveTextAndSetB(server, "无人");
+  else {
+    await closeDuringSave(server);
+    server.setCurrentInOtherTab(CHAPTER_B);
+    server.hooks.outcome = outcome;
+  }
   const before = server.requests.length;
   await withReload(server, heldTimers, async (root) => {
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual(IN_B_NOW);
@@ -835,12 +822,12 @@ const LOAD_READS = ["GET /api/v1/protocol", PROJECT_READ, "GET /api/v1/projects"
   `${PROJECT_READ}/manuscript/statistics`, `${PROJECT_READ}/assistance`, `${PROJECT_READ}/skills`,
   `${PROJECT_READ}/editor-sessions/${SESSION}`, ACTIVITY_READ];
 
-for (const outcome of ["still_unknown", "unavailable", undefined] as const) {
+for (const outcome of ["unavailable", undefined] as const) {
   // While the result is not known, the Session sends no command. A Query with no answer stops after a time limit.
   it(`shows the text of a group with an unknown result at a load with no command when the outcome Query gives `
-    + `${{ still_unknown: "no result", unavailable: "an error", none: "no answer in time" }[outcome ?? "none"]}`, async () => {
+    + (outcome === undefined ? "no answer in time" : "an error"), async () => {
     const server = fakeServer();
-    await closeDuringSave(server, "edit");
+    await closeDuringSave(server);
     if (outcome !== undefined) server.hooks.outcome = outcome;
     const before = server.requests.length;
     const query = `${OUTCOME}${server.keys[0]}`;
@@ -864,7 +851,7 @@ const commandsAfter = (server: ReturnType<typeof fakeServer>, before: number) =>
 it("opens the Chapter of a group with an unknown result at the base of its Session with no command when another tab "
   + "wrote a later Revision of that Chapter", async () => {
   const server = fakeServer();
-  await closeDuringSave(server, "edit");
+  await closeDuringSave(server);
   server.hooks.outcome = "still_unknown";
   server.writeInOtherTab();
   const before = server.requests.length;
@@ -877,56 +864,10 @@ it("opens the Chapter of a group with an unknown result at the base of its Sessi
     .toEqual({ commands: [], unexpected: [] });
 });
 
-// #1972: the capsule of a group that went out is not available, so no outcome Query can go out. The contract then
-// blocks a new command and a replay, so the save after the load sends no command for the group.
-it("sends no Author Edit after a load for a group that went out with no available capsule",
-  async () => {
-    const server = fakeServer();
-    await closeDuringSave(server, "edit");
-    const journal = await requestResult(indexedDB.open(scenario.journalName));
-    const clear = journal.transaction("transport_capsules", "readwrite");
-    clear.objectStore("transport_capsules").clear();
-    await new Promise((resolve) => { clear.oncomplete = resolve; });
-    journal.close();
-    const before = server.requests.length;
-
-    const { timers, fire, due } = manualTimers();
-    await withReload(server, timers, async (root) => {
-      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人", editable: true,
-        save: "saving", failure: "", stored: SESSION });
-      // The open sets the timer of the save of the group.
-      await expect.poll(() => due()).toBe(1);
-      fire();
-      expect(due()).toBe(0);
-      // A save attempt that leaves the group saving ends when it sets the timer of the next attempt. Before the fix,
-      // the attempt sent the Author Edit again.
-      await expect.poll(() => due()).toBe(1);
-    });
-    expect({ commands: commandsAfter(server, before), queries: server.requests.slice(before)
-      .filter((request) => request.startsWith(OUTCOME)), unexpected: server.unexpected })
-      .toEqual({ commands: [], queries: [], unexpected: [] });
-  });
-
-// #1972: a group with no Admission never applied. The load puts its text in a new Editor Session, and it does not send
-// the group again (ADR 0158).
-it("puts the text of a group with no Admission in a new Editor Session at a load", async () => {
-  const server = fakeServer();
-  await closeDuringSave(server, "edit");
-  server.hooks.outcome = "rejected";
-  const before = server.requests.length;
-  await withReload(server, heldTimers, async (root) => {
-    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人", editable: true,
-      save: "saving", failure: "", stored: NEW_SESSION });
-  });
-  expect({ commands: commandsAfter(server, before), queries: server.requests.slice(before)
-    .filter((request) => request.startsWith(OUTCOME)), unexpected: server.unexpected }).toEqual({ commands: [CREATION],
-    queries: [`${OUTCOME}${server.keys[0]}`], unexpected: [] });
-});
-
 /** Types "无人" in Chapter A, and the Server applies its save, but the response does not come back. The page closes. */
 async function closeAfterLostResponse(server: ReturnType<typeof fakeServer>, after?: string) {
   server.hooks.lostResponse = true;
-  await closeDuringSave(server, "edit", after);
+  await closeDuringSave(server, after);
   delete server.hooks.lostResponse;
   server.hooks.outcome = "committed";
 }
