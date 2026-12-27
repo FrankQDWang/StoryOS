@@ -111,7 +111,7 @@ async fn author_edit_declared_errors(
     let sqlstate = match &contention {
         ProjectCommandError::Unavailable(source) => database_code(source.as_ref()),
         ProjectCommandError::BindingConflict
-        | ProjectCommandError::InvalidChallenge
+        | ProjectCommandError::NotApplied
         | ProjectCommandError::MissingProject
         | ProjectCommandError::HistoricalAcknowledgementUnavailable => None,
     };
@@ -171,11 +171,7 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
         (CommandKind::UpdateChapter, None, None),
         (CommandKind::DeleteChapter, None, None),
         (CommandKind::UpdateProject, None, None),
-        (
-            CommandKind::SetCurrentChapter,
-            None,
-            Some("invalid_challenge"),
-        ),
+        (CommandKind::SetCurrentChapter, None, Some("not_applied")),
         (CommandKind::UpdateProjectAssistance, None, None),
         (CommandKind::UpdateProjectInstruction, None, None),
         (CommandKind::DeleteMemoryEntry, None, None),
@@ -183,13 +179,9 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
         (
             CommandKind::RejectProposalOperations,
             None,
-            Some("invalid_challenge"),
+            Some("not_applied"),
         ),
-        (
-            CommandKind::WithdrawProposal,
-            None,
-            Some("invalid_challenge"),
-        ),
+        (CommandKind::WithdrawProposal, None, Some("not_applied")),
         (CommandKind::PauseAgentRun, None, None),
         (CommandKind::CancelAgentRun, None, None),
         (CommandKind::CreateAgentRun, Some("conversation_busy"), None),
@@ -198,13 +190,13 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
         (
             CommandKind::RejectProposalOperations,
             None,
-            Some("invalid_challenge"),
+            Some("not_applied"),
         ),
         (CommandKind::AcceptProposal, None, Some("session_changed")),
         (
             CommandKind::UndoLatestAuthorAction,
             None,
-            Some("invalid_challenge"),
+            Some("not_applied"),
         ),
         (CommandKind::ApplyAuthorEdit, None, Some("binding_conflict")),
     ]

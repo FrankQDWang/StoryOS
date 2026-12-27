@@ -6,7 +6,7 @@ A save was three transactions and 19 round trips to the database: the Server iss
 
 1. **Another site cannot send a save.** Three checks give this, and they apply to each state-changing request: the exact Origin (a request with no Origin, or with another one, gets `403`), the `HttpOnly` and `SameSite=Strict` cookie, and the JSON content type.
 2. **The row of the key decides.** A save inserts the row of its idempotency key in its own transaction. A second request with the key waits for the end of that transaction, and then it gives the same Receipt. One key has one command digest.
-3. **The close writes `closed` on the row of a key with no effect.** A save that runs ends first, and the close then gives its Receipt. No save of a closed key applies. The public contract still names this result `challenge_expired_unconsumed`, and a save with a closed key gets `422 challenge_invalid`.
+3. **The close writes `closed` on the row of a key with no effect.** A save that runs ends first, and the close then gives its Receipt. No save of a closed key applies. The public contract names this result `key_closed`, and a save with a closed key gets `422 command_not_applied`.
 4. **The outcome Query writes nothing.** It gives the Receipt, or the closed key, or `404` for a key with no effect. A failure of the store gives `503`.
 5. **The `COMMIT` goes alone**, after the Server has examined each answer and each row count of the writes. This is the third round trip.
 6. **The Server runs a save one more time** after a serialization failure (`40001`), a unique violation (`23505`), or a deadlock (`40P01`), and a second one gives `503`. The snapshot of a save starts before it waits for a lock, so a save that waited for another command of the Project fails its first run.

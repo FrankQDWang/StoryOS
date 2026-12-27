@@ -155,7 +155,7 @@ fn a_proposal_withdrawal_is_a_protected_command_of_the_author() {
     assert_eq!(withdrawal["editor"], json!({"session": "required"}));
     assert_eq!(
         withdrawal["settlement"]["acknowledgements"],
-        json!(["committed", "requires_reconfirmation"])
+        json!(["committed"])
     );
     let owners = owners(&catalog);
     for source in ["request_source", "response_source", "semantic_source"] {
@@ -264,7 +264,6 @@ fn author_edit_keeps_its_one_ingress_and_its_independent_outcome_query() {
     for boundary in [
         "Rejected tells that the key is closed",
         "A key with no effect gives 404",
-        "The Server gives no RequiresReconfirmation and no StillUnknown",
         "writes nothing",
     ] {
         assert!(

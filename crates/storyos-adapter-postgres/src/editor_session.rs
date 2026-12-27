@@ -504,7 +504,7 @@ fn session_key_error(error: ProjectCommandError) -> EditorSessionError {
         ProjectCommandError::BindingConflict => EditorSessionError::BindingConflict,
         ProjectCommandError::MissingProject => EditorSessionError::MissingProject,
         ProjectCommandError::HistoricalAcknowledgementUnavailable
-        | ProjectCommandError::InvalidChallenge
+        | ProjectCommandError::NotApplied
         | ProjectCommandError::Unavailable(_) => EditorSessionError::Unavailable(Box::new(error)),
     }
 }

@@ -489,8 +489,8 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.route((url) => url.pathname.endsWith(`/proposals/${secondProposalId}/acceptances`),
       async (route) => {
         await route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({
-          schema_id: "storyos.problem.v1", code: "challenge_invalid",
-          message: "The Acceptance challenge is invalid.",
+          schema_id: "storyos.problem.v1", code: "command_not_applied",
+          message: "The Acceptance did not apply.",
         }) });
       });
     await secondReady.locator("button[data-proposal-accept]").click();

@@ -74,8 +74,8 @@ const READERS: [string, boolean, (workspace: EditorReadyState) => Promise<unknow
     const problem = await knownProblemDisplayedAcceptance(workspace, DECIDED);
     return problem?.code ?? "none";
     // #2186: the stored form `known_problem` of b277a50e is not a problem, and the page shows the retry for it.
-  }, [["settled", "problem", "challenge_invalid"], ["problem", "settled", "none"],
-    ["problem", "known problem", "none"]]],
+  }, [["settled", "problem", "command_not_applied"], ["problem", "settled", "none"],
+    ["problem", "known problem", "none"], ["settled", "problem of an earlier release", "challenge_invalid"]]],
   ["acceptanceSessionBlocked", false, (workspace) => acceptanceSessionBlocked(workspace, DECIDED), [
     ["session problem", "settled", false], ["settled", "session problem", true],
     ["session problem", "problem", false], ["problem", "session problem", true]]],
@@ -116,7 +116,7 @@ it("hides the problem of one kind of decision after a later record of the other 
     type Decision = "Acceptance" | "Rejection";
     const pairs: [Outcome, Decision, Outcome, Decision, { acceptance: string; rejection: string }][] = [
       ["problem", "Acceptance", "problem", "Rejection", { acceptance: "none", rejection: "pre_admission_problem" }],
-      ["problem", "Rejection", "problem", "Acceptance", { acceptance: "challenge_invalid", rejection: "none" }],
+      ["problem", "Rejection", "problem", "Acceptance", { acceptance: "command_not_applied", rejection: "none" }],
       ["problem", "Acceptance", "settled", "Rejection", { acceptance: "none", rejection: "resolved" }],
       ["problem", "Rejection", "applied", "Acceptance", { acceptance: "none", rejection: "none" }],
     ];

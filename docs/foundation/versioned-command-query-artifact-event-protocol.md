@@ -361,17 +361,12 @@ Receipt-first settlement validation. The Query writes nothing (ADR 0163). A key
 with no effect gives `404`, and a failure of the store gives `503`. Every success
 and Problem response uses `Cache-Control: no-store`.
 
-The result is the closed
-`Committed | Rejected | RequiresReconfirmation | StillUnknown` union.
+The result is the closed `Committed | Rejected` union.
 The response form is `storyos.query.apply-author-edit-outcome.response.v2`.
 `Committed` contains the exact `ApplyAuthorEditResponse` v3 with no Editor
 Session state: the state is a read after the command, not a part of the
-acknowledgement (ADR 0106). `Rejected` with
-`challenge_expired_unconsumed` tells that the key is closed, so no command of the
-key applies. The Server gives no other branch. `RequiresReconfirmation` and
-`StillUnknown` stay in the union for a stored answer of an earlier release. The Web
-Editor Session contract owns when a Local Edit Journal group calls this Query
-and how it records the result.
+acknowledgement (ADR 0106). `Rejected` with `key_closed` tells that the key is
+closed, so no command of the key applies.
 
 `closeAuthorEditKey` ends an idempotency key before the client puts the text of
 its command at another place (ADR 0163):
@@ -506,7 +501,7 @@ meaning:
 
 | Wire operation | Semantic command owner | Public route placement | Release 1 settlement rule |
 | --- | --- | --- | --- |
-| `ApplyAuthorEdit` | Manuscript Revision and Proposal State Machine | one `/manuscript/author-edits` ingress | `Committed` or `RequiresReconfirmation`; never `Accepted`; all five Core outcomes remain possible |
+| `ApplyAuthorEdit` | Manuscript Revision and Proposal State Machine | one `/manuscript/author-edits` ingress | `Committed`; never `Accepted`; all five Core outcomes remain possible |
 | `AcceptProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/acceptances` | explicit protected editor command; typed Acceptance Receipt stays distinct |
 | `RejectProposalOperations` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/rejections` | exact selected pending operations and rejection events |
 | `WithdrawProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/withdrawals` | explicit protected editor command |
@@ -624,7 +619,7 @@ The idempotency arbitration key is:
 
 Its record stores the command digest/profile, Command ID, admission state,
 immutable acknowledgement, exact typed `ReceiptRef`, asynchronous result
-reference, or reconfirmation disposition, and commit time.
+reference, and commit time.
 
 - Same scope, kind, key, and digest returns the original acknowledgement and
   references byte-for-byte under the same negotiated representation.
@@ -638,10 +633,7 @@ reference, or reconfirmation disposition, and commit time.
   if the first transaction has not committed, it returns
   `command_in_progress` without starting a second attempt.
 - A crash before the admission transaction commits leaves no effect or
-  acknowledgement. After an author-command admission commits, recovery first
-  resolves an existing Receipt. When settlement cannot yet be proven, the same
-  admission remains `outcome_unknown` and reconciliation-required rather than
-  authorizing another invocation.
+  acknowledgement.
 - A physical external resend always creates another Attempt and never reuses
   an earlier Destination Attempt merely because the logical command is the
   same.
@@ -699,28 +691,12 @@ CommandAcknowledgement =
     accepted_at
     limit_profile_revision
   }
-  | RequiresReconfirmation {
-    acknowledgement_kind: "requires_reconfirmation"
-    envelope_version
-    command_id
-    project_scope
-    correlation_id
-    author_command_admission_id
-    reconfirmation_reason:
-      "explicit_command_recovery"
-      | "admission_expired"
-      | "binding_changed"
-      | "direct_edit_intent_unrecoverable"
-    recorded_at
-    limit_profile_revision
-  }
 ```
 
 This union is shared across public commands and does not make every variant
 terminal. For an Author Command Admission, Receipt-backed `Committed` maps to
-`ReceiptSettled`, while `RequiresReconfirmation` maps to the same-named
-terminal settlement. `Accepted` is not an Author Command Admission terminal
-settlement and cannot add a third terminal state.
+`ReceiptSettled`. `Accepted` is not an Author Command Admission terminal
+settlement.
 
 `Committed` is returned only after the complete Core Transition and its typed
 Receipt commit. It means that settlement evidence committed, not that the
@@ -746,10 +722,7 @@ replay returns the same acknowledgement and Receipt reference. Once a committed
 domain outcome is known at the responding boundary, it uses `Committed` rather
 than Problem Details so its stable Receipt path remains visible. A
 pre-admission Problem proves that no Author Command Admission or Receipt
-exists. A post-admission `outcome_unknown` Problem makes no claim whether the
-original admitted command has a committed Receipt: the current response
-provides no `ReceiptRef` and requires reconciliation through the same
-`settlement_query`. Other Problem responses carry only the semantics of their
+exists. Other Problem responses carry only the semantics of their
 code and owning section; they do not globally assert Receipt absence.
 
 `Accepted` uses HTTP `202`. It means only that asynchronous work and its
@@ -757,14 +730,6 @@ recovery identity are durable. Completion may later succeed, partially
 succeed, fail, cancel, or remain OutcomeUnknown. Settlement is observed through
 the named Canonical Query and Project Activity Stream, never by holding the
 HTTP response open or treating process state as truth.
-
-`RequiresReconfirmation` is the immutable recovery acknowledgement for an
-admitted explicit command that has no Core Receipt, or for a
-binding-changed, or intent-unrecoverable pending direct edit. Its reason is the
-same closed reason stored by the Author Command Admission settlement. It
-creates no Core effect and carries no `ReceiptRef`. Exact retry returns the same
-acknowledgement; only a newly confirmed command with a new idempotency key
-and Author Command Admission may proceed.
 
 An operation that can settle entirely in its owning short transaction uses
 `Committed`; it is not arbitrarily downgraded to `Accepted` after a timeout.
@@ -1240,7 +1205,6 @@ after Author Command Admission; they do not grant invocation authority.
 | `unprocessable_content` | 422 | never | well-formed content violates typed semantic validation |
 | `archive_integrity_failed` | 422 | never | archive root coverage or trusted integrity protection did not verify |
 | `precondition_required` | 428 | never | a mandatory expected Revision/Head is absent |
-| `rate_limited` | 429 | after_condition | a bounded admission budget is temporarily unavailable |
 | `outcome_unknown` | 503 | outcome_unknown | an admitted effect cannot safely be classified or repeated |
 | `snapshot_not_ready` | 503 | after_condition | required canonical position is not yet readable within budget |
 | `projection_not_ready` | 503 | after_condition | required projection watermark is unavailable |
@@ -1255,10 +1219,7 @@ Project, hidden Artifact, Capability, Credential Reference, or registration
 identity.
 
 Problem Details never creates or serves as a domain Receipt. A pre-admission
-Problem proves that no Author Command Admission or Receipt exists. After
-durable admission, `outcome_unknown` does not prove either Receipt presence or
-absence: the current response provides no `ReceiptRef`, forbids blind
-resubmission, and carries the same `settlement_query`. Once a domain Receipt is
+Problem proves that no Author Command Admission or Receipt exists. Once a domain Receipt is
 known to be committed, refusal, conflict, invalidity, or no effect uses the
 `Committed` acknowledgement and its mandatory `receipt_ref`.
 
@@ -1275,11 +1236,7 @@ prove whether an external or authoritative effect occurred. It includes the
 logical command/operation and exact Attempt references the caller is allowed
 to inspect, consumes conservative budgets, and forbids blind resubmission.
 The caller must use the settlement Query or an explicitly authorized fenced
-recovery Command. For an Author Command Admission it returns the same
-`command_id`, `author_command_admission_id`, Project Scope, and
-`settlement_query`, exposes no `ReceiptRef`, and records a
-`recovery_disposition` of `reconciliation_required` until authoritative
-evidence settles the original admission.
+recovery Command.
 
 ## 12. Concurrency, Attempts, and recovery
 
@@ -2218,9 +2175,7 @@ Additive within the active public release:
 - a new resource-specific Query route;
 - a new Artifact kind whose bounded generic read-only renderer is generated
   into the matching Web Client;
-- a new Event whose closed meaning is generated into the matching Web Client;
-- a temporary `429 rate_limited` response that changes no content-validity
-  rule or supported Profile revision.
+- a new Event whose closed meaning is generated into the matching Web Client.
 
 Breaking or upgrade-gated:
 
@@ -2414,15 +2369,11 @@ retention-owned cleanup rule.
 
 `GET /api/v1/protocol` publishes every supported immutable public Profile and
 its numeric values. Project- or operation-specific admissions return only
-values the requester is allowed to know. Rate/concurrency exhaustion returns
-`rate_limited` with a bounded
-condition or safe `Retry-After`; content/complexity exhaustion returns
+values the requester is allowed to know. Content/complexity exhaustion returns
 `payload_too_large` or `limit_exceeded`. Retry never bypasses the original
 idempotency, Snapshot, Capability, Attempt, or fence binding.
 
-Dynamic resource pressure may only refuse or defer a new admission through a
-temporary rate/concurrency outcome such as `429 rate_limited` with
-`after_condition`. It cannot, under the same Profile revision, convert an
+Dynamic resource pressure cannot, under the same Profile revision, convert an
 otherwise valid content shape, byte length, complexity, replay batch, or token
 count into `payload_too_large`, `limit_exceeded`, or another permanent-invalid
 classification. Once admitted, the frozen effective bounds govern settlement
@@ -3029,7 +2980,7 @@ An implementation conforms only if all of these remain true:
     upgrades append projections and migration evidence.
 15. Every operation freezes named effective bounds no wider than its immutable
     Protocol Limit Profile; numeric changes create a new revision, dynamic
-    pressure is temporary rate/concurrency admission, and token limits have an
+    pressure is temporary concurrency admission, and token limits have an
     exact counting profile and Provider mapping, without author settings.
 16. Rust contracts are the sole editable external source; OpenAPI, JSON Schema,
     TypeScript, catalogs, fixtures, and wire corpus cannot drift independently.

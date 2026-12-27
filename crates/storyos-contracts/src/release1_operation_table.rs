@@ -68,8 +68,6 @@ pub(super) type Declaration = fn(&Config) -> String;
 pub(super) struct Headers {
     pub(super) origin: bool,
     pub(super) idempotency_key: bool,
-    /// The 429 response declares the Retry-After header.
-    pub(super) retry_after: bool,
     /// Each response declares `Cache-Control: no-store`.
     pub(super) no_store: bool,
 }
@@ -78,12 +76,11 @@ impl Headers {
     pub(super) const NONE: Self = Self {
         origin: false,
         idempotency_key: false,
-        retry_after: false,
         no_store: false,
     };
 
-    /// The two command header parameters and the Retry-After header of the 429 response.
-    pub(super) const COMMAND: Self = Self::NONE.origin().idempotency_key().retry_after();
+    /// The two command header parameters.
+    pub(super) const COMMAND: Self = Self::NONE.origin().idempotency_key();
 
     pub(super) const fn origin(self) -> Self {
         Self {
@@ -95,13 +92,6 @@ impl Headers {
     pub(super) const fn idempotency_key(self) -> Self {
         Self {
             idempotency_key: true,
-            ..self
-        }
-    }
-
-    pub(super) const fn retry_after(self) -> Self {
-        Self {
-            retry_after: true,
             ..self
         }
     }

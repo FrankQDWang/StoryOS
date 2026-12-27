@@ -90,7 +90,6 @@ const CONTROL_STATUSES: &[(u16, &str)] = &[
     (415, "Unsupported content type"),
     (422, "AgentRun control refused"),
     (428, "Precondition required"),
-    (429, "Rate limited"),
     (503, "Service unavailable"),
 ];
 

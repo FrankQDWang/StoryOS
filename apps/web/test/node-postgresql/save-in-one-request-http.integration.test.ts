@@ -15,7 +15,7 @@ import { NOTHING_STORED, storedCommand, writer } from "../support/stored-command
 const server = serverForFile();
 afterAll(() => drainLeftoverWork());
 
-const CLOSED = { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" };
+const CLOSED = { outcome_kind: "rejected", reason: "key_closed" };
 
 const scope = ({ baseUrl, projectId, fetchImpl }: TestStory) => ({ baseUrl, projectId, fetchImpl });
 const send = (story: TestStory, idempotencyKey: string, request: ApplyAuthorEditRequest) =>
@@ -86,7 +86,7 @@ test("a close checks the Origin and the digest, refuses the late save, and gives
   assert.deepEqual(await refusal(outcome(story, lostKey)), [404, "resource_unavailable"]);
   assert.deepEqual(await close(story, lostKey, lost), CLOSED);
   assert.deepEqual(await refusal(close(story, lostKey, used)), [409, "idempotency_binding_conflict"]);
-  assert.deepEqual(await refusal(send(story, lostKey, lost)), [422, "challenge_invalid"]);
+  assert.deepEqual(await refusal(send(story, lostKey, lost)), [422, "command_not_applied"]);
 
   const usedKey = story.key();
   const { editor_session_state: _state, ...receipt } = await send(story, usedKey, used);

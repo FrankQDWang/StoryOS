@@ -211,7 +211,7 @@ it.each(CONTROLS)("ends %s that the Server refuses with no effect, and the page 
   reroute(workspace.server, ROUTES[control], (before, init) => {
     keys.push(keyOf(init));
     if (keys.at(-1) !== keys[0]) return before(init);
-    return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid", message: "No." }, 422);
+    return jsonResponse({ schema_id: "storyos.problem.v1", code: "command_not_applied", message: "No." }, 422);
   });
   await retry(control);
   await expect.poll(() => [workspace.shown().body, page(workspace), cards(), sentences()])

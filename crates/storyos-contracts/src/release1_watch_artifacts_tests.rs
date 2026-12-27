@@ -5,9 +5,9 @@ use crate::digest::sha256_prefixed;
 use crate::release1_operation_registry::OperationKind;
 
 /// The digest of the OpenAPI method, the client function, and its declaration of the Project
-/// Activity Stream before the watch form (ADR 0112: the stream form does not change).
+/// Activity Stream. The watch form does not change the stream form (ADR 0112).
 const ACTIVITY_STREAM_WIRE_SHA256: &str =
-    "sha256:f09674a3f7e0589b569ddbd87ea15bf98ca7b6c0c41ba8380813c5a0ed7099c0";
+    "sha256:ac93c26c790cb2f66f965efdb379df95cd71ecb192c7f135e9b5215d93a95392";
 
 #[test]
 fn the_stream_form_of_the_project_activity_stream_keeps_its_bytes() {

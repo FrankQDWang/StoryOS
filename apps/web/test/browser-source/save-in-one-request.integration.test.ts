@@ -128,11 +128,11 @@ it.each(["first", "later"])("stops the editor after HTTP 409 idempotency_binding
 });
 
 // The Server gives this answer for a closed key.
-it("puts the text in a new save after HTTP 422 challenge_invalid", async () => {
+it("puts the text in a new save after HTTP 422 command_not_applied", async () => {
   const workspace = await open();
   const { server } = workspace;
   await losesFirst(workspace);
-  server.saveAnswer = () => { server.saveAnswer = undefined; return problem(422, "challenge_invalid")(); };
+  server.saveAnswer = () => { server.saveAnswer = undefined; return problem(422, "command_not_applied")(); };
   server.refuse.delete(AUTHOR_EDITS);
   await savesOnce(workspace, 2);
 });

@@ -30,7 +30,6 @@ pub(super) const WITHDRAW_PROPOSAL: QueryOperation = QueryOperation {
         (415, "Unsupported content type"),
         (422, "Withdrawal refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.withdrawProposal.positive.v1",

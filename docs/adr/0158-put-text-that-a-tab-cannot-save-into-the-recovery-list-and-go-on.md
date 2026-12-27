@@ -6,7 +6,7 @@ After a conflict or a refusal that no catch-up could correct, a tab stopped at é
 
 1. When the Server gives a Receipt with a conflict or a refusal for a save, or its key is closed, the tab opens the Project again at once, as for `stale_authoritative_head` (ADR 0107). A load does the same for such a save.
    The editor takes no key from the answer to the end of the open. A command of the tree that runs, or an open IME composition, ends first.
-2. Text of the Chapter goes again when it can: after `stale_authoritative_head`, outside the paragraphs that an open candidate stopped (ADR 0135), and after a closed key (`challenge_expired_unconsumed`): its text goes in a new Author Edit, because the Server proved that the first request cannot apply (see below).
+2. Text of the Chapter goes again when it can: after `stale_authoritative_head`, outside the paragraphs that an open candidate stopped (ADR 0135), and after a closed key (`key_closed`): its text goes in a new Author Edit, because the Server proved that the first request cannot apply (see below).
 3. Other text of the Chapter goes to the list as one row with the whole text of the Chapter that the tab showed: after another conflict or a refusal, and when the text does not fit in one Author Edit or in the Chapter (ADR 0136). That row also has the paragraphs that an open candidate stopped, so they have no row of their own.
 4. Input in a candidate goes to the list, one row for each candidate, after a conflict, a refusal, or a closed key, and when the candidate has other text now. When a second browser set another Chapter current, the load opens that Chapter, and the input goes to the list too (rule 9 of ADR 0166).
 5. A request or a write that fails during the open changes nothing of the stored Session, and no text that the page can save goes into a row. The page is read-only for that load.
@@ -15,7 +15,7 @@ After a conflict or a refusal that no catch-up could correct, a tab stopped at é
 
 ## Why a Save With No Admission Cannot Apply Later
 
-The save and the close write the same row of the idempotency key, and the second one waits for the end of the first one (ADR 0163). So the outcome `challenge_expired_unconsumed` says that the key is closed and has no Receipt, and each later save of the key is refused.
+The save and the close write the same row of the idempotency key, and the second one waits for the end of the first one (ADR 0163). So the outcome `key_closed` says that the key is closed and has no Receipt, and each later save of the key is refused.
 
 ## What the Stop Protected
 

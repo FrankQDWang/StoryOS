@@ -28,7 +28,6 @@ pub(super) const DELETE_CHAPTER: QueryOperation = QueryOperation {
         (415, "Unsupported content type"),
         (422, "Delete Chapter refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.deleteChapter.positive.v1",

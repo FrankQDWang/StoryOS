@@ -18,7 +18,7 @@ import { createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, w
 
 // The fake Server of the page tests of the decisions (#2183, #2186, #2188): one Proposal that the decisions change, and
 // other Proposals that only the list and the reads give.
-const PROBLEMS = { "422": [422, "challenge_invalid"], "401": [401, "authentication_required"],
+const PROBLEMS = { "422": [422, "command_not_applied"], "401": [401, "authentication_required"],
   "403 site": [403, "request_site_refused"], "503": [503, "project_store_unavailable"],
   "409 binding": [409, "idempotency_binding_conflict"] } as const;
 /** The words of each decision in the problems of the Server (crates/storyos-server/src/command_admission.rs:496-523). */
@@ -29,7 +29,7 @@ const WORDS = { acceptances: "Acceptance", rejections: "Rejection", withdrawals:
  */
 const problem = (route: Route, answer: keyof typeof PROBLEMS) => new Response(JSON.stringify({
   schema_id: "storyos.problem.v1", code: PROBLEMS[answer][1], message: {
-    challenge_invalid: `The ${WORDS[route]} challenge is invalid.`,
+    command_not_applied: `The ${WORDS[route]} did not apply.`,
     authentication_required: "Authentication is required.",
     request_site_refused: "The request site is not allowed.",
     project_store_unavailable: "The Project store is unavailable.",
@@ -39,8 +39,8 @@ const problem = (route: Route, answer: keyof typeof PROBLEMS) => new Response(JS
 /**
  * One answer of the Server to a decision command: `lost` is a fetch that rejects with a `TypeError`, `revoked` is a
  * fetch that rejects with a revoked `Proxy` (#2188), a key of `PROBLEMS` is that typed problem, and an effect is a
- * settled answer with that effect. `applies` marks a refusal of a command whose decision an earlier attempt applied in
- * fact: the Server state has the Operation as applied.
+ * settled answer with that effect. `applies`: at this answer, the Server state has the Operation as applied, by this
+ * command or by another browser.
  */
 export type Answer = "lost" | "revoked" | keyof typeof PROBLEMS | { kind: string; reason?: string; applies?: true };
 export type Route = "acceptances" | "rejections" | "withdrawals";

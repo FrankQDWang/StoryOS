@@ -148,7 +148,7 @@ impl<C: AdmitCommand> FirstUse for Admit<'_, C> {
         let command = self.0;
         let facts = command.load_facts(client, envelope, &project).await?;
         if !insert_admission(client, envelope, C::SPEC.kind, &command.admission(&facts)).await? {
-            return Err(ProjectCommandError::InvalidChallenge.into());
+            return Err(ProjectCommandError::NotApplied.into());
         }
         let work = command.write_work(client, envelope, facts).await?;
         let response = C::SPEC

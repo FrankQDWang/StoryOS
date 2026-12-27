@@ -217,7 +217,7 @@ pub(crate) trait ProjectCommand: Sync {
 
     /// The error of an Admission insert that inserts no row.
     fn missing_admission() -> Self::Error {
-        ProjectCommandError::InvalidChallenge.into()
+        ProjectCommandError::NotApplied.into()
     }
 
     /// The Domain Receipt of an applied outcome. The default gives the first applied variant, the

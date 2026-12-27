@@ -31,7 +31,6 @@ pub(super) const UPDATE_PROJECT: QueryOperation = QueryOperation {
         (415, "Unsupported content type"),
         (422, "Update Project refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.updateProject.positive.v1",

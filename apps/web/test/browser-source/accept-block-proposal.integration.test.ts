@@ -47,7 +47,7 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
       }
       if (denyNext) return jsonResponse({ code: "forbidden" }, 403);
       if (terminalNext) return jsonResponse({ schema_id: "storyos.problem.v1",
-        code: "challenge_invalid", message: "The Acceptance challenge is invalid." }, 422);
+        code: "command_not_applied", message: "The Acceptance did not apply." }, 422);
       if (corruptNext) {
         corruptNext = false;
         return new Response("invalid JSON", { status: 200 });
@@ -170,9 +170,9 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
     const refusedJournal = await readAcceptanceJournal(workspace);
     expect(refusedJournal.groups.find((group) => group.proposal_id === refusedProposalId)?.settlement)
       .toEqual({ kind: "pre_admission_problem", problem: {
-        status: 422, code: "challenge_invalid",
-        message: "The Acceptance challenge is invalid.",
-        responseBody: '{"schema_id":"storyos.problem.v1","code":"challenge_invalid","message":"The Acceptance challenge is invalid."}',
+        status: 422, code: "command_not_applied",
+        message: "The Acceptance did not apply.",
+        responseBody: '{"schema_id":"storyos.problem.v1","code":"command_not_applied","message":"The Acceptance did not apply."}',
       } });
     expect((await acceptanceJournalProposals(workspace)).unresolvedIds)
       .not.toContain(refusedProposalId);
