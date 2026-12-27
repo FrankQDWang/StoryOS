@@ -46,30 +46,34 @@ const PREFIX = "unsaved_text:";
 const OWNER = "unsaved_text_owner";
 const SEQUENCE = "local_intent_sequence";
 
-const readable = (row: Partial<UnsavedText> = {}): row is UnsavedText => Number.isSafeInteger(row.sequence)
-  && typeof row.key === "string" && typeof row.chapter_id === "string" && [row.before, row.after].every((text) =>
-  row.candidate === undefined ? Array.isArray(text) : typeof text === "string");
+const readable = ({ key, value: row }: { key: string; value: UnsavedText | null }): boolean => row != null
+  && key === PREFIX + row.sequence && typeof row.key === "string" && typeof row.chapter_id === "string"
+  && [row.before, row.after].every((text) => row.candidate === undefined ? Array.isArray(text) : typeof text === "string");
 
 /**
  * Makes `owner` the one page that changes the rows, and gives them in their order with the next free sequence. A row that
- * the page cannot read stays in the store, and the author can write on.
+ * the page cannot read stays in the store, and the author can write on. `unread` is true when there is one: the store then
+ * has text that no page shows.
  */
-export async function takeTexts(database: IDBDatabase, owner: string): Promise<{ texts: UnsavedText[]; next: number }> {
+export async function takeTexts(database: IDBDatabase, owner: string)
+  : Promise<{ texts: UnsavedText[]; next: number; unread: boolean }> {
   const transaction = database.transaction("metadata", "readwrite", { durability: "strict" });
   const metadata = transaction.objectStore("metadata");
   const [rows, last] = await Promise.all([
     requestResult(metadata.getAll(IDBKeyRange.bound(PREFIX, `${PREFIX}\uffff`))),
     requestResult(metadata.get(SEQUENCE)),
-  ]) as [{ value: UnsavedText }[], { value: number } | undefined];
+  ]) as [{ key: string; value: UnsavedText }[], { value: number } | undefined];
   metadata.put({ key: OWNER, value: owner });
   await transactionResult(transaction);
-  return { texts: rows.map(({ value }) => value).filter(readable).sort((left, right) => left.sequence - right.sequence),
-    next: (last?.value ?? 0) + 1 };
+  const texts = rows.filter(readable).map(({ value }) => value).sort((left, right) => left.sequence - right.sequence);
+  // A new text never takes the place of a row in the store, also when the page cannot read that row.
+  const used = rows.map(({ key }) => Number(key.slice(PREFIX.length))).filter(Number.isSafeInteger);
+  return { texts, next: Math.max(last?.value ?? 0, ...used) + 1, unread: texts.length < rows.length };
 }
 
 /**
- * Writes `change`. It is false, and nothing changes, when another page took the rows. The sequence of a new row does not
- * come again after its row leaves, because rows of 本地恢复内容 have it in their keys.
+ * Writes `change`. It is false, and nothing changes, when another page took the rows. A write that fails changes nothing
+ * too. The sequence of a new row does not come again after its row leaves, because rows of 本地恢复内容 have it in their keys.
  */
 export async function changeTexts(database: IDBDatabase, owner: string,
   { remove = [], put = [], list = [], base }: TextChange): Promise<boolean> {
@@ -80,12 +84,18 @@ export async function changeTexts(database: IDBDatabase, owner: string,
   const [current, last] = await Promise.all([requestResult(metadata.get(OWNER)), requestResult(metadata.get(SEQUENCE))]) as
     [{ value: string } | undefined, { value: number } | undefined];
   if (current?.value !== owner) return false;
-  for (const { sequence } of remove) metadata.delete(PREFIX + sequence);
-  for (const text of put) metadata.put({ key: PREFIX + text.sequence, value: text });
-  for (const row of list) metadata.put({ key: recoveryRowKey(row), value: row });
-  if (base !== undefined) metadata.put({ key: `active_base:${base.journal_partition_id}`, value: base.value });
-  const sequence = Math.max(...put.map((text) => text.sequence), 0);
-  if (sequence > (last?.value ?? 0)) metadata.put({ key: SEQUENCE, value: sequence });
+  try {
+    for (const { sequence } of remove) metadata.delete(PREFIX + sequence);
+    for (const text of put) metadata.put({ key: PREFIX + text.sequence, value: text });
+    for (const row of list) metadata.put({ key: recoveryRowKey(row), value: row });
+    if (base !== undefined) metadata.put({ key: `active_base:${base.journal_partition_id}`, value: base.value });
+    const sequence = Math.max(...put.map((text) => text.sequence), 0);
+    if (sequence > (last?.value ?? 0)) metadata.put({ key: SEQUENCE, value: sequence });
+  } catch (error) {
+    // A `put` that throws at once does not end the transaction, which would then delete the rows of `remove`.
+    transaction.abort();
+    throw error;
+  }
   await transactionResult(transaction);
   return true;
 }

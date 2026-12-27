@@ -6,7 +6,8 @@ import { unitsOf } from "./text-save.ts";
 import type { TextChange, UnsavedCandidateText, UnsavedChapterText, UnsavedText } from "./text-record.ts";
 
 // Where an unsaved text goes when the Server has another text than the one before it, or did not take it. Each function
-// gives one change of the rows, so a crash has all of it or nothing.
+// gives one change of the rows, so a crash has all of it or nothing. No text whose save is open (`isOpen`) goes into one:
+// the Server can have it, so the caller closes its key first.
 
 /** The Project and the partition that a row of 本地恢复内容 names. */
 type ListPlace = Pick<JournalPartition, "project_scope" | "journal_partition_id">;
@@ -19,9 +20,9 @@ const targetOf = ({ chapter_id: chapterId, candidate }: UnsavedText) =>
 
 /**
  * Moves `texts` into 本地恢复内容: one row for each target, with its last text. A target whose text did not change gets no
- * row. `chapterRemoved` gives the reason 所在章节已被删除.
+ * row: the Server never took the first text, so it has the text before it. `chapterRemoved` gives the reason 所在章节已被删除.
  */
-export function toList(texts: readonly UnsavedText[], place: ListPlace, chapterRemoved = false): TextChange {
+export function toList(texts: readonly UnsavedText[], place: ListPlace, { chapterRemoved = false } = {}): TextChange {
   const list = [...new Set(texts.map(targetOf))].flatMap((target): RecoveryRow[] => {
     const own = texts.filter((text) => targetOf(text) === target);
     const [first, last] = [own[0]!, own.at(-1)!];
@@ -40,8 +41,9 @@ export function toList(texts: readonly UnsavedText[], place: ListPlace, chapterR
 /**
  * Puts the unsaved texts of the open Chapter on its text `current` of the Server. All of them become one text with a new
  * key, block by block (ADR 0107), and a text with no request goes into 本地恢复内容 whole. Nothing changes when the first
- * text did not go and it starts at `current`. `ended` tells how the Server did not take the first text: "refused", or
- * the Blocks that its request names when an open candidate has one of them. Their text goes into the list (ADR 0135).
+ * text did not go and it starts at `current`. `ended` tells how the Server did not take the first text: "refused", or a
+ * conflict with the Blocks that its request names and that have an open candidate. The text of these Blocks goes into the
+ * list, and the text of each other one goes again (ADR 0135).
  */
 export function onChapter(texts: readonly UnsavedChapterText[], current: readonly ManuscriptParagraph[],
   { place, heads, mintId, ended }: { place: ListPlace; heads: number; mintId: () => string;
@@ -74,8 +76,12 @@ export function onCandidate(texts: readonly UnsavedCandidateText[], place: ListP
     candidate: { ...text.candidate, revision_id: current.revision }, heads: current.heads })) };
 }
 
-/** The texts of `texts` that wait on the Revision `from` of a Proposal, on its next Revision `to`. The Server compares the ordered heads. */
+/**
+ * The texts of `texts` that wait on the Revision `from` of a Proposal, on its next Revision `to`. A text with a request
+ * keeps its Revision, because its request goes again as it is.
+ */
 export const afterRevision = (texts: readonly UnsavedText[], from: string, to: string): UnsavedCandidateText[] =>
-  texts.flatMap((text) => text.candidate !== undefined && (text.candidate.revision_id === from || text.heads.includes(from))
+  texts.flatMap((text) => text.candidate !== undefined && text.sent === undefined
+    && (text.candidate.revision_id === from || text.heads.includes(from))
     ? [{ ...text, candidate: { ...text.candidate, revision_id: text.candidate.revision_id === from ? to : text.candidate.revision_id },
-      heads: text.heads.map((head) => head === from ? to : head).sort() }] : []);
+      heads: text.heads.map((head) => head === from ? to : head) }] : []);

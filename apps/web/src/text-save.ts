@@ -8,7 +8,7 @@ import { sessionWithState } from "./author-edit-submission.ts";
 import { canonicalValue } from "./canonical-value.ts";
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS, limitedFetch } from "./decision-request-limit.ts";
 import { EDITOR_CONTRACT_REVISION } from "./local-edit-journal.ts";
-import { contiguousUtf16Replace, flattenChapterBody } from "./manuscript-doc.ts";
+import { contiguousUtf16Replace, flattenChapterBody, paragraphsEqual } from "./manuscript-doc.ts";
 import { isNoAnswer } from "./no-answer.ts";
 import { commandRefusalCode, refusedByStoryOS } from "./refused-command.ts";
 import { unitsBetween } from "./text-difference.ts";
@@ -29,18 +29,24 @@ export function unitsOf(text: UnsavedText, heads: number): AuthorEditUnit[] | un
 }
 
 /**
- * The request of `text` on the base of `session`, or `undefined` when it has none (`unitsOf`). `freeBlock` is a Block with
- * no open candidate: a text of the Chapter that takes a letter and its deletion back has the same text before and
- * after, and its request changes nothing in that Block (ADR 0125). `takesBack` is the earliest Author Action that the steps
- * of ⌘Z in the text take back (ADR 0150).
+ * The request of `text` on the base of `session`, or `undefined` when it has none (`unitsOf`) or changes nothing. `freeBlock`
+ * is for a text that takes a letter and its deletion back: its text is the same before and after, and its request
+ * changes nothing in that Block. It is a Block with no open candidate (ADR 0125), or the Block of the candidate. `takesBack`
+ * is the earliest Author Action that the steps of ⌘Z in the text take back (ADR 0150).
  */
 export function requestOf(text: UnsavedText, { editor_session: session, base_snapshot: base }: GetEditorSessionResponse,
   { freeBlock, takesBack }: { freeBlock?: string | undefined; takesBack?: string | undefined } = {})
   : ApplyAuthorEditRequest | undefined {
-  const heads = text.candidate === undefined ? base.proposal_head_revision_ids : [...text.heads];
-  const units = freeBlock === undefined ? unitsOf(text, heads.length)
-    : [authorEditUnitOf({ kind: "replace_block_selection", manuscript_block_id: freeBlock, from: 0, to: 0, text: "",
-      resultingBlocks: [], resultingBody: "" })];
+  if (text.candidate === undefined && !paragraphsEqual(text.before, base.materialized_revision.blocks)) {
+    throw new Error("An unsaved text goes only on the text of the Server that it changed");
+  }
+  // The Server compares the ordered heads.
+  const heads = [...text.candidate === undefined ? base.proposal_head_revision_ids : text.heads].sort();
+  const changed = text.candidate === undefined ? !paragraphsEqual(text.before, text.after) : text.before !== text.after;
+  const units = changed ? unitsOf(text, heads.length) : freeBlock === undefined ? undefined
+    : text.candidate !== undefined ? [candidateUnit(0, 0, "")]
+      : [authorEditUnitOf({ kind: "replace_block_selection", manuscript_block_id: freeBlock, from: 0, to: 0, text: "",
+        resultingBlocks: [], resultingBody: "" })];
   if (units === undefined || !authorEditFits(units, heads.length)) return undefined;
   return {
     command_schema: RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema,
@@ -65,10 +71,14 @@ export function requestOf(text: UnsavedText, { editor_session: session, base_sna
 
 /**
  * The end of one send of a text. Only `not_closed` and `no_answer` leave it open if the Server has the text or gets it later
- * (`isOpen`): the text then keeps its request and its key, because another request would save it two times.
+ * (`isOpen`): the text then keeps its request and its key, because another request would save it two times. A send that
+ * throws got an answer of a Server that is not the one of this page. It proves nothing, so the text keeps them too.
  */
 export type SaveEnd =
-  /** A Receipt with `authoritative_applied`. `session` is the Editor Session with the new base, when the caller gave one. */
+  /**
+   * A Receipt with `authoritative_applied`. `session` is the Editor Session on the Revision of the save. With none, the page
+   * reads the Project again: the caller gave none, or the read of the Session after the save failed or has another base.
+   */
   | { kind: "applied"; action: string; session?: GetEditorSessionResponse }
   /** A Receipt with `proposal_revised`: the text of the candidate is in a new Revision of its Proposal. */
   | { kind: "revised"; action: string; revision: string }
@@ -78,7 +88,7 @@ export type SaveEnd =
   | { kind: "conflicted"; reason: AuthorEditConflictReason }
   /** A Receipt with `refused`: the same. */
   | { kind: "refused" }
-  /** The close of the key gives `rejected` (`close_key` of `idempotency_key.rs`): no copy applies later. */
+  /** The close of the key gives `rejected`, as a closed key (`close_key` of `idempotency_key.rs`): no copy applies later. */
   | { kind: "closed" }
   /**
    * The first send of the key got a 4xx with a problem of StoryOS. `apply_author_edit` and `author_edit_error` of
@@ -103,6 +113,7 @@ interface SendOptions {
   session?: GetEditorSessionResponse;
 }
 type SentText = UnsavedText & { sent: ApplyAuthorEditRequest };
+const same = (left: unknown, right: unknown) => canonicalValue(left) === canonicalValue(right);
 
 /** No answer of the Server, or the answer of another hop, for example a proxy with a page or a 429. */
 const unanswered = (error: unknown): boolean => isNoAnswer(error) || error instanceof DOMException
@@ -113,7 +124,7 @@ const noAnswer = (error: unknown): SaveEnd => {
 };
 
 /** Sends the request of `text` one time. `first` is false when it can be at the Server already. */
-export async function sendText(text: SentText, first: boolean, options: SendOptions): Promise<SaveEnd> {
+export async function sendText(text: SentText, { first, ...options }: SendOptions & { first: boolean }): Promise<SaveEnd> {
   const { baseUrl, scope, fetchImpl } = options;
   try {
     return await endOf(text, await applyAuthorEdit({ baseUrl, projectId: scope.project_id, request: text.sent,
@@ -130,21 +141,22 @@ export async function sendText(text: SentText, first: boolean, options: SendOpti
 export async function closeKey(text: SentText, options: SendOptions): Promise<SaveEnd> {
   const { baseUrl, scope, fetchImpl, cryptoImpl } = options;
   try {
-    const { outcome } = await closeAuthorEditKey({ baseUrl, projectId: scope.project_id, idempotencyKey: text.key,
+    const { outcome, project_scope: answered } = await closeAuthorEditKey({ baseUrl, projectId: scope.project_id, idempotencyKey: text.key,
       request: { canonical_command_digest: await digestApplyAuthorEdit(text.sent, cryptoImpl) },
       fetchImpl: limitedFetch(fetchImpl, DECISION_RETRY_LIMIT_MS, () => {}) });
     if (outcome.outcome_kind === "committed") return await endOf(text, outcome.response, options);
-    return outcome.outcome_kind === "rejected" ? { kind: "closed" } : { kind: "no_answer" };
+    // The contract names a closed key as the end of an unused Command Challenge (ADR 0160).
+    if (outcome.outcome_kind === "rejected" && outcome.reason === "challenge_expired_unconsumed" && same(answered, scope)) return { kind: "closed" };
+    throw new Error("The answer of a close is not a result of the key");
   } catch (error) {
     return refusedByStoryOS(error) ? { kind: "not_closed", error } : noAnswer(error);
   }
 }
 
 /** The end that `response` gives, when it is the answer of the request of `text`. */
-async function endOf(text: SentText, { schema_id: schema, effect, receipt, project_scope: scope, ...response }:
-  Omit<ApplyAuthorEditResponse, "editor_session_state"> & Pick<ApplyAuthorEditResponse, "editor_session_state">,
+async function endOf(text: SentText, { schema_id: schema, effect, receipt, project_scope: scope,
+  editor_session_state: state }: ApplyAuthorEditResponse,
 { baseUrl, scope: own, fetchImpl, cryptoImpl, session }: SendOptions): Promise<SaveEnd> {
-  const same = (left: unknown, right: unknown) => canonicalValue(left) === canonicalValue(right);
   const action = effect.kind === "authoritative_applied" || effect.kind === "proposal_revised"
     ? effect.author_action_sequence : null;
   if (!APPLY_AUTHOR_EDIT_RESPONSE_SCHEMAS.includes(schema) || !same(scope, own) || receipt.idempotency_key !== text.key
@@ -160,12 +172,13 @@ async function endOf(text: SentText, { schema_id: schema, effect, receipt, proje
   if (effect.kind !== "authoritative_applied") return { kind: effect.kind };
   const applied = { kind: "applied" as const, action: effect.author_action_sequence };
   if (session === undefined) return applied;
-  // The first answer has the state of the Editor Session. The stored answer of a key has none (ADR 0106).
-  const state = response.editor_session_state ?? undefined;
-  const next = state !== undefined ? sessionWithState(session, state) : await getEditorSession({ baseUrl,
-    projectId: own.project_id, editorSessionId: session.editor_session.editor_session_id, fetchImpl });
-  if (!same(next.editor_session, session.editor_session) || next.base_snapshot.chapter_id !== text.chapter_id) {
-    throw new Error("The Editor Session after a save is not the one of the page");
-  }
-  return { ...applied, session: next };
+  // The first answer has the state of the Editor Session. The stored answer of a key has none (ADR 0106). The Server has the
+  // text, so no fault of this read changes the end.
+  const next = await (async () => {
+    const read = state != null ? sessionWithState(session, state) : await getEditorSession({ baseUrl, projectId: own.project_id,
+      editorSessionId: session.editor_session.editor_session_id, fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}) });
+    return same(read.editor_session, session.editor_session) && read.base_snapshot.chapter_id === text.chapter_id
+      && read.base_snapshot.authoritative_head_revision_id === effect.authoritative_revision.revision_id ? read : undefined;
+  })().catch(() => undefined);
+  return next === undefined ? applied : { ...applied, session: next };
 }

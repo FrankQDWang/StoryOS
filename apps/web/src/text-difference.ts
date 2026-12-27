@@ -7,8 +7,8 @@ const idOf = (block: ManuscriptParagraph) => block.manuscript_block_id;
 /**
  * The edits that change `before` to `after`, each in the form that the editor captures for one input. One capture gives the
  * whole change when it can. Else the Blocks that moved go first, and then each Block that stays gives one edit with the
- * Blocks after it that leave and that are new. So the edits name no Block that no input changed, and they are not more than
- * the inputs. The result is `undefined` when a change has no form.
+ * Blocks after it that leave and that are new. When no input moved a Block, the edits name no Block that no input changed,
+ * and they are not more than the inputs. The result is `undefined` when a change has no form.
  */
 export function unitsBetween(before: readonly ManuscriptParagraph[], after: readonly ManuscriptParagraph[])
   : CapturedManuscriptEdit[] | undefined {
@@ -46,18 +46,23 @@ export function unitsBetween(before: readonly ManuscriptParagraph[], after: read
   if (first !== undefined && !has.has(idOf(now[0]!))) move(idOf(first), () => 0);
   /** The new Blocks of `after` from `from` to the next Block that stays. */
   const newFrom = (from: number): readonly ManuscriptParagraph[] => {
-    const end = after.findIndex((block, index) => index >= from && had.has(idOf(block)));
-    return after.slice(from, end === -1 ? undefined : end);
+    let end = from;
+    while (end < after.length && !had.has(idOf(after[end]!))) end += 1;
+    return after.slice(from, end);
   };
-  // With no Block that stays, the first Block takes the new ones, and it joins into the last of them at the end.
+  // The Blocks of `now` before `at` are the ones of `after`. With no Block that stays, the first Block takes the new ones,
+  // and it joins into the last of them at the end.
+  let at = 0;
   for (const [index, block] of (first === undefined ? [{ ...now[0]!, text: "" }] : stays).entries()) {
-    const at = now.findIndex((item) => idOf(item) === idOf(block));
+    let end = at + 1;
+    while (end < now.length && !has.has(idOf(now[end]!))) end += 1;
     // A new Block comes only after another Block, so the new Blocks at the start go in after this one, which then moves.
     const front = index === 0 ? newFrom(0) : [];
-    const next = now.findIndex((item, position) => position > at && has.has(idOf(item)));
-    if (!step([...now.slice(0, at), block, ...front,
-      ...first === undefined ? [] : newFrom(after.indexOf(block) + 1), ...next === -1 ? [] : now.slice(next)])) return undefined;
+    const region = [block, ...front, ...newFrom(at + front.length + 1)];
+    if (!paragraphsEqual(now.slice(at, end), region)
+      && !step([...now.slice(0, at), ...region, ...now.slice(end)])) return undefined;
     if (front.length > 0) move(idOf(block), () => front.length);
+    at += region.length;
   }
   return step(after) ? units : undefined;
 }

@@ -23,6 +23,7 @@ const unsaved = (text: string, target?: object) => ({ ...place, disposition: "re
   journal_submission_group_id: FIRST, ...target === undefined ? {} : { proposal_target: target }, text });
 
 const typed = [row(1, saved, withText(saved, { [A]: "a1" })), row(2, withText(saved, { [A]: "a1" }), withText(saved, { [A]: "a1", [B]: "b2" }))] as const;
+const both = row(1, saved, withText(saved, { [A]: "a1", [B]: "b2" }));
 const deletedB = [saved[0]!, saved[2]!];
 const wholeText = { remove: typed, list: [unsaved("a1\nb2\nc")] };
 const oneRow = (before: readonly ManuscriptParagraph[], after: readonly ManuscriptParagraph[]) => ({ remove: typed, list: [],
@@ -39,10 +40,13 @@ const PUT_ON_CHAPTER = {
   "the Server refused the first text": [typed, saved, "refused", wholeText],
   "an open candidate has a paragraph of the first text": [typed, saved, new Set([A]), { ...oneRow(saved, withText(saved, { [B]: "b2" })),
     list: [{ ...place, disposition: "retained_from_open_proposal", format_version: 1, journal_submission_group_id: FIRST, manuscript_block_id: A, text: "a1" }] }],
+  "an open candidate has one of two paragraphs of the first text": [[both], saved, new Set([A]), { remove: [both],
+    put: [{ sequence: 1, key: NEW, chapter_id: CHAPTER, before: saved, after: withText(saved, { [B]: "b2" }) }],
+    list: [{ ...place, disposition: "retained_from_open_proposal", format_version: 1, journal_submission_group_id: FIRST, manuscript_block_id: A, text: "a1" }] }],
 } satisfies Record<string, readonly [readonly UnsavedChapterText[], readonly ManuscriptParagraph[], "refused" | ReadonlySet<string> | undefined, object]>;
 
 test.each(Object.entries(PUT_ON_CHAPTER))("puts the waiting text of a Chapter on the text of the Server: %s", (_name, [texts, current, ended, change]) => {
-  const change_ = onChapter(ended === undefined || texts !== typed ? texts : [sent(typed[0]), typed[1]], current,
+  const change_ = onChapter(ended === undefined ? texts : [sent(texts[0]!), ...texts.slice(1)], current,
     { place, heads: 0, mintId: () => NEW, ended });
   expect({ ...change_, ...change_.remove === undefined ? {} : { remove: change_.remove.map(({ sent: _sent, ...text }) => text) } }).toEqual(change);
 });
@@ -75,13 +79,13 @@ test("puts a candidate text that the Server did not take into the list with the 
 
 test("gives one row of a deleted Chapter for each text", () => {
   const removed = { ...place, disposition: "retained_from_removed_chapter", format_version: 1, chapter_id: CHAPTER };
-  expect(toList([typed[0], candidate(2, "x", "x1"), typed[1]], place, true).list).toEqual([
+  expect(toList([typed[0], candidate(2, "x", "x1"), typed[1]], place, { chapterRemoved: true }).list).toEqual([
     { ...removed, closed_through_sequence: 2, text: "a1\nb2\nc" }, { ...removed, closed_through_sequence: 2, proposal_target: target, text: "x1" }]);
 });
 
-test("gives each waiting text of a Proposal the Revision that a save of the Proposal made", () => {
+test("gives each waiting text of a Proposal the Revision that a save of the Proposal made, and none to a text with a request", () => {
   const other = candidate(2, "y", "y1", OTHER_OPERATION);
-  const next = (text: UnsavedCandidateText) => ({ ...text, heads: [OTHER_HEAD, NEXT_REVISION].sort(),
+  const next = (text: UnsavedCandidateText) => ({ ...text, heads: [OTHER_HEAD, NEXT_REVISION],
     candidate: { ...text.candidate, revision_id: NEXT_REVISION } });
-  expect(afterRevision([typed[0], waiting[0]!, other], REVISION, NEXT_REVISION)).toEqual([next(waiting[0]!), next(other)]);
+  expect(afterRevision([sent(waiting[1]!), typed[0], waiting[0]!, other], REVISION, NEXT_REVISION)).toEqual([next(waiting[0]!), next(other)]);
 });

@@ -71,10 +71,10 @@ export async function chapterOfSession(database: IDBDatabase, scope: ProjectScop
   return bases.find(({ key }) => ownPartition(key, revisions))?.value?.chapter_id;
 }
 
-/** Writes the rows of the text that a new Editor Session does not send. */
+/** Writes rows of 本地恢复内容 with a text that no page sends. They stay after a crash of the browser. */
 export async function writeKeptTexts(database: IDBDatabase, kept: readonly RecoveryRow[]): Promise<void> {
   if (kept.length === 0) return;
-  const transaction = database.transaction("metadata", "readwrite");
+  const transaction = database.transaction("metadata", "readwrite", { durability: "strict" });
   for (const text of kept) transaction.objectStore("metadata").put({ key: recoveryRowKey(text), value: text });
   await transactionResult(transaction);
 }

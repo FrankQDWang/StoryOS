@@ -11,6 +11,9 @@ import type { EditorBaseSnapshot } from "../../../generated/typescript/storyos-p
 const applied = ({ settlement }: JournalSubmissionGroup): boolean => settlement?.kind === "applied_receipt_settled"
   || settlement?.kind === "zero_authority_receipt_settled"
     && (settlement.effect.kind === "proposal_revised" || settlement.effect.kind === "no_effect");
+/** The Server can have the text of `group`: the page got no Receipt. */
+const unknown = ({ settlement }: JournalSubmissionGroup): boolean => settlement?.kind !== "applied_receipt_settled"
+  && settlement?.kind !== "zero_authority_receipt_settled";
 
 /**
  * Moves the unsaved text of the store of an earlier page into 本地恢复内容 (#2689). `session` is the stored name of the
@@ -46,13 +49,12 @@ async function textsOf(database: IDBDatabase, partition: JournalPartition): Prom
   const id = partition.journal_partition_id;
   const transaction = database.transaction(["metadata", "intents", "payload_chains", "submission_groups"], "readonly");
   const rows = (store: string) => requestResult(transaction.objectStore(store).index("working_partition").getAll(id));
-  const kept = readRecoveryDispositions(transaction, { partition });
-  const [records, chains, groups, base] = await Promise.all([rows("intents"), rows("payload_chains"),
-    rows("submission_groups"), requestResult(transaction.objectStore("metadata").get(`active_base:${id}`))]) as
-    [JournalIntentRecord[], JournalPayloadChain[], JournalSubmissionGroup[], { value: EditorBaseSnapshot } | undefined];
-  const removedChapters = await readRemovedChapters(transaction, { partition }, records.map((record) => record.chapter_object_id));
-  const localRecovery = await kept;
   try {
+    const [records, chains, groups, base, localRecovery] = await Promise.all([rows("intents"), rows("payload_chains"),
+      rows("submission_groups"), requestResult(transaction.objectStore("metadata").get(`active_base:${id}`)),
+      readRecoveryDispositions(transaction, { partition })]) as [JournalIntentRecord[], JournalPayloadChain[],
+      JournalSubmissionGroup[], { value: EditorBaseSnapshot } | undefined, Awaited<ReturnType<typeof readRecoveryDispositions>>];
+    const removedChapters = await readRemovedChapters(transaction, { partition }, records.map((record) => record.chapter_object_id));
     // The Server has these texts, or 本地恢复内容 has them.
     const settled = new Set([...retainedRecoverySequences({ localRecovery }), ...groups.filter(applied).flatMap((group) =>
       group.ordered_coverage.map((item) => item.local_intent_sequence))]);
@@ -73,10 +75,15 @@ async function textsOf(database: IDBDatabase, partition: JournalPartition): Prom
         if (patch.local_intent_sequence > record.local_intent_sequence) break;
         for (const primitive of patch.normalized_primitives!) applyAuthorEditPrimitive(blocks, primitive);
       }
-      if (target === undefined && base?.value.chapter_id === record.chapter_object_id
-        && paragraphsEqual(blocks, base.value.materialized_revision.blocks)) return [];
-      return [unsavedText(partition, flattenChapterBody(blocks),
-        target && { proposal_id: target.proposal_id, operation_id: target.operation_id })];
+      const chapter = record.chapter_object_id;
+      const ofBase = base?.value.chapter_id === chapter;
+      // The text of the base again is the text of the Server only when each save of the Chapter has an end.
+      if (target === undefined && ofBase && paragraphsEqual(blocks, base.value.materialized_revision.blocks)
+        && !groups.some((group) => unknown(group) && group.frozen_request_body.chapter_id === chapter)) return [];
+      return [{ ...unsavedText(partition, flattenChapterBody(blocks),
+        target && { proposal_id: target.proposal_id, operation_id: target.operation_id }),
+      // The row of the Chapter of the base has the key of the page of before. Another Chapter gets a row of its own.
+      ...target === undefined && !ofBase ? { journal_submission_group_id: chapter } : {} }];
     });
   } catch {
     return [];
