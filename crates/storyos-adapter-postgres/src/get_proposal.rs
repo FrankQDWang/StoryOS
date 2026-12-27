@@ -9,14 +9,24 @@ use super::{PostgresProjectReader, read_error, set_scope};
 use crate::validation_history::{HistoryExtent, history_is_damaged};
 
 impl PostgresProjectReader {
-    /// Reads one current Block Proposal as the author sees it.
+    /// One current Block Proposal as the author sees it. A Proposal of another Project or User reads
+    /// as `None`.
     pub async fn open_proposal(
         &self,
         scope: &ProjectScope,
         proposal_id: &str,
     ) -> Result<Option<BlockProposalRecord>, ProjectReadError> {
-        let record = self.read_proposal(scope, proposal_id).await?;
-        Ok(record.map(BlockProposalRecord::opened))
+        let mut record = self.read_proposal(scope, proposal_id).await?;
+        // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision is
+        // not its reason.
+        if let Some(record) = &mut record
+            && record.kind == "reversal"
+        {
+            for operation in &mut record.operations {
+                operation.explanation.clear();
+            }
+        }
+        Ok(record)
     }
 
     pub(crate) async fn read_proposal(

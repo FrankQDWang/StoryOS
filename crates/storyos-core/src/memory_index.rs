@@ -30,6 +30,12 @@ pub struct MemoryIndexEntry {
     pub intent: Option<String>,
 }
 
+/// The key of the order of the current entries, in the Memory Index and on the memory page: the
+/// order of the type list, and then the number.
+pub fn memory_entry_order(entry_type: MemoryEntryType, number: u64) -> (MemoryEntryType, u64) {
+    (entry_type, number)
+}
+
 /// The text of the `memory_index` item and its projection mode. Each type that has an entry is
 /// one group, in the order of the type list. A group starts with the line `{"type": type}`, and
 /// each entry is the line `{"description", "id", "title"}`, in the order of the numbers. The line
@@ -40,7 +46,7 @@ pub struct MemoryIndexEntry {
 /// with the line `{"not_listed": count}`. Then the mode is `deterministic_excerpt`.
 pub fn memory_index_text(entries: &[MemoryIndexEntry]) -> (String, ProjectionMode) {
     let mut ordered: Vec<&MemoryIndexEntry> = entries.iter().collect();
-    ordered.sort_by_key(|entry| (entry.entry_type, entry.number));
+    ordered.sort_by_key(|entry| memory_entry_order(entry.entry_type, entry.number));
     let complete = render(&ordered);
     if ordered.len() <= MEMORY_INDEX_MAX_ENTRIES
         && count_context_item_tokens(&complete) <= MEMORY_INDEX_TOKEN_LIMIT

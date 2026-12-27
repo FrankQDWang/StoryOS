@@ -209,7 +209,7 @@ async fn author_undo_of_each_update_restores_the_prior_title_and_live_sibling_pl
             &scope,
             &editor_session_id,
             authority.author_action_sequence,
-            opened.chapter.revision_id.as_ref(),
+            opened.revision_id.as_ref(),
             &suffix(7),
         )
         .await;

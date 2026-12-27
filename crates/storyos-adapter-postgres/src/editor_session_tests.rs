@@ -99,7 +99,7 @@ async fn an_exact_retry_separates_a_pre_capture_fence_from_a_damaged_acknowledge
     assert_eq!(observed, vec!["pre-capture", "damaged"]);
 }
 
-/// The store refuses each request that its command binding does not describe, and it opens nothing.
+/// The store refuses each request that its command binding does not describe.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_binding_of_another_client_opens_no_editor_session() {

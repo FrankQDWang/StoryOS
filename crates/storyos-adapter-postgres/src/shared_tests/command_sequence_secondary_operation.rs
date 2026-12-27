@@ -321,7 +321,6 @@ pub(crate) async fn chapter_blocks(
         panic!("the Chapter must open");
     };
     opened
-        .chapter
         .blocks
         .into_iter()
         .map(|block| (block.manuscript_block_id, block.text))

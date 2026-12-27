@@ -109,7 +109,7 @@ pub use agent_run_work::{
     AgentRunClaim, AgentRunWorkStore, BackgroundWork, ClaimedAgentRun, CompleteAgentRun,
     CompleteAgentRunError, claim_next_agent_run,
 };
-pub use chapter_query::{ChapterQueryFacts, OpenChapter};
+pub use chapter_query::OpenChapter;
 pub use create_agent_run::{
     ActiveCompactionInspect, ActiveCompactionInstallState, ActiveCompactionKnownInput,
     ActiveCompactionMappingKind, AgentRunContext, AgentRunContinuationAdmission,

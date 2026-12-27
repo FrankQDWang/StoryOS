@@ -1,14 +1,8 @@
-use crate::{CanonicalSnapshot, Chapter};
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ChapterQueryFacts {
-    pub snapshot: CanonicalSnapshot,
-    pub chapter: Chapter,
-}
+use crate::Chapter;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OpenChapter {
-    Found(Box<ChapterQueryFacts>),
+    Found(Box<Chapter>),
     Missing,
     SnapshotExpired,
 }

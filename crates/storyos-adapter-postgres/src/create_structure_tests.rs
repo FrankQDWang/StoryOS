@@ -302,10 +302,9 @@ async fn create_chapter_classifies_its_outcomes_and_writes_its_effect_rows() {
     };
     assert_eq!(
         (
-            later.chapter.title.as_str(),
-            later.chapter.body.as_str(),
+            later.title.as_str(),
+            later.body.as_str(),
             later
-                .chapter
                 .blocks
                 .iter()
                 .map(|block| (block.block_kind.clone(), block.text.as_str()))
@@ -343,7 +342,12 @@ async fn create_chapter_classifies_its_outcomes_and_writes_its_effect_rows() {
             .unwrap(),
         None
     );
-    for (reader_scope, chapter_id) in [(&foreign, chapter_b.as_str()), (&scope, MISSING)] {
+    let other_project = seed_project(&store, "24e6").await;
+    for (reader_scope, chapter_id) in [
+        (&foreign, chapter_b.as_str()),
+        (&other_project, chapter_b.as_str()),
+        (&scope, MISSING),
+    ] {
         assert_eq!(
             store
                 .open_chapter(reader_scope, &ChapterId::new(chapter_id))
@@ -459,7 +463,7 @@ async fn author_undo_compensates_create_volume_after_a_later_edit_is_undone() {
         };
         (ids.revision_id, author_action_sequence)
     };
-    let (first_revision, _) = edit("9654", opened.chapter.revision_id.as_ref(), 1, "x").await;
+    let (first_revision, _) = edit("9654", opened.revision_id.as_ref(), 1, "x").await;
     let before_volume = tree(&store, &scope).await;
     let volume_b = settle_volume(&store, &scope, "9655", "Volume B", 3).await;
     let (_, volume_b_authority) = applied(&volume_b);
@@ -493,7 +497,7 @@ async fn author_undo_compensates_create_volume_after_a_later_edit_is_undone() {
         &scope,
         &editor_session_id,
         volume_b_authority.author_action_sequence,
-        opened.chapter.revision_id.as_ref(),
+        opened.revision_id.as_ref(),
         "9658",
     )
     .await;
@@ -558,7 +562,7 @@ async fn author_undo_compensates_create_chapter_and_keeps_the_initial_revision()
         panic!("Chapter A must open");
     };
     assert_eq!(
-        Some(opened.chapter.revision_id.as_ref()),
+        Some(opened.revision_id.as_ref()),
         a_authority.resulting_revision_id.as_deref()
     );
     for (authority, suffix, prior, removed) in [
@@ -570,7 +574,7 @@ async fn author_undo_compensates_create_chapter_and_keeps_the_initial_revision()
             &scope,
             &editor_session_id,
             authority.author_action_sequence,
-            opened.chapter.revision_id.as_ref(),
+            opened.revision_id.as_ref(),
             suffix,
         )
         .await;

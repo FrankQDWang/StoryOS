@@ -190,6 +190,8 @@ pub(crate) async fn proposal_lineage(
 }
 
 impl PostgresProjectReader {
+    /// One Research Artifact, with each citation resolved to its Source Snapshot or Source Gap. An
+    /// Artifact of another Project or User reads as `None`.
     pub async fn get_research_artifact(
         &self,
         scope: &ProjectScope,

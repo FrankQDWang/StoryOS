@@ -86,9 +86,7 @@ impl PostgresProjectReader {
     ) -> Result<CreateAgentRunSettlement, CreateAgentRunCommandError> {
         settle_project_command(self, envelope, input).await
     }
-}
 
-impl PostgresProjectReader {
     pub async fn read_agent_run(
         &self,
         scope: &ProjectScope,
@@ -100,6 +98,8 @@ impl PostgresProjectReader {
         end_agent_run_read(&client, result).await
     }
 
+    /// The Subrun `subrun_id` of a Run of the author of the Project, or `None` for each other
+    /// identity.
     pub async fn read_subrun(
         &self,
         scope: &ProjectScope,

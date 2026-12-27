@@ -1,5 +1,7 @@
 use storyos_application::{OpenProposalList, OpenProposalListItem, ProjectReadError, ProjectScope};
-use storyos_contracts::{OPEN_PROPOSAL_LIST_MAX_ENTRIES, OpenProposalSource};
+use storyos_contracts::{
+    OPEN_PROPOSAL_LIST_MAX_ENTRIES, OpenProposalListCompleteness, OpenProposalSource,
+};
 
 use super::{PostgresProjectReader, read_error, set_scope};
 
@@ -11,18 +13,9 @@ impl PostgresProjectReader {
         scope: &ProjectScope,
         chapter_id: &str,
     ) -> Result<Option<OpenProposalList>, ProjectReadError> {
+        // One item more than the limit tells that the list is not complete.
         let limit = OPEN_PROPOSAL_LIST_MAX_ENTRIES + 1;
-        let items = self.read_open_proposals(scope, chapter_id, limit).await?;
-        Ok(items.map(OpenProposalList::of))
-    }
-
-    async fn read_open_proposals(
-        &self,
-        scope: &ProjectScope,
-        chapter_id: &str,
-        limit: usize,
-    ) -> Result<Option<Vec<OpenProposalListItem>>, ProjectReadError> {
-        let limit = i64::try_from(limit).map_err(ProjectReadError::unavailable)?;
+        let read_limit = i64::try_from(limit).map_err(ProjectReadError::unavailable)?;
         let mut client = self.connect().await?;
         let transaction = client.transaction().await.map_err(read_error)?;
         set_scope(&transaction, scope).await?;
@@ -77,13 +70,14 @@ impl PostgresProjectReader {
                     &scope.owner_user_id.as_ref(),
                     &scope.project_id.as_ref(),
                     &chapter_id,
-                    &limit,
+                    &read_limit,
                 ],
             )
             .await
             .map_err(read_error)?;
         transaction.commit().await.map_err(read_error)?;
-        rows.iter()
+        let mut items = rows
+            .iter()
             .map(|row| {
                 let source = match (
                     row.get::<_, Option<String>>("run_id"),
@@ -106,7 +100,16 @@ impl PostgresProjectReader {
                     source,
                 })
             })
-            .collect::<Result<_, _>>()
-            .map(Some)
+            .collect::<Result<Vec<_>, ProjectReadError>>()?;
+        let completeness = if items.len() == limit {
+            items.pop();
+            OpenProposalListCompleteness::Truncated
+        } else {
+            OpenProposalListCompleteness::Complete
+        };
+        Ok(Some(OpenProposalList {
+            items,
+            completeness,
+        }))
     }
 }

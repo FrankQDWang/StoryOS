@@ -787,6 +787,9 @@ async fn get_proposal_gives_the_explanation_of_each_operation() {
         &store, &admin, 0x7a8, TOOL_LOOP,
     )
     .await;
+    // Another Project of the same User does not read the first Proposal.
+    let elsewhere = store.open_proposal(&fixture.scope, &proposal_id).await;
+    assert_eq!(elsewhere.unwrap(), None);
     let mut references = fixture.candidates(&admin).await;
     references.insert(0, fixture.chapter_text(1, 2));
     let message = format!("{REVISE} SCRIPT:grow_mixed");

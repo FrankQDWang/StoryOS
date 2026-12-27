@@ -258,7 +258,7 @@ async fn the_first_chapter_is_a_record_of_the_project_and_no_act_of_the_author()
     ));
 }
 
-/// The store refuses each command that its binding does not describe, and it writes nothing.
+/// The store refuses each command that its binding does not describe.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_binding_of_another_command_creates_no_project() {

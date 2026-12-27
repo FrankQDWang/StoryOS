@@ -96,7 +96,7 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
             &scope,
             &editor_session_id,
             sequence,
-            opened.chapter.revision_id.as_ref(),
+            opened.revision_id.as_ref(),
             &suffix,
         )
         .await;

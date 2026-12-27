@@ -28,7 +28,11 @@ async fn current_chapter(
     if project.project.current_chapter_id.as_ref() != Some(chapter_id) {
         return Ok(None);
     }
-    reader.read_chapter(scope, chapter_id).await
+    Ok(match reader.open_chapter(scope, chapter_id).await? {
+        OpenChapter::Found(chapter) => Some(*chapter),
+        OpenChapter::Missing => None,
+        OpenChapter::SnapshotExpired => panic!("the Snapshot of the Project is current"),
+    })
 }
 
 #[tokio::test]
@@ -122,9 +126,9 @@ async fn two_users_and_projects_are_isolated_at_application_and_rls_boundaries()
     else {
         panic!("an in-scope non-current Chapter must open from its Snapshot and Head");
     };
-    assert_eq!(stale.chapter.chapter_id, ChapterId::new(STALE_CHAPTER_A));
-    assert_eq!(stale.chapter.title, "Stale Chapter A");
-    assert_eq!(stale.chapter.body, "Stale A");
+    assert_eq!(stale.chapter_id, ChapterId::new(STALE_CHAPTER_A));
+    assert_eq!(stale.title, "Stale Chapter A");
+    assert_eq!(stale.body, "Stale A");
     let OpenChapter::Found(chapter_b) = reader
         .open_chapter(&scope_b, &ChapterId::new(CHAPTER_B))
         .await
@@ -132,8 +136,8 @@ async fn two_users_and_projects_are_isolated_at_application_and_rls_boundaries()
     else {
         panic!("the owner of Project B must open the in-scope Chapter Head");
     };
-    assert_eq!(chapter_b.chapter.chapter_id, ChapterId::new(CHAPTER_B));
-    assert_eq!(chapter_b.chapter.body, "Authoritative B secret");
+    assert_eq!(chapter_b.chapter_id, ChapterId::new(CHAPTER_B));
+    assert_eq!(chapter_b.body, "Authoritative B secret");
     assert_eq!(
         reader
             .open_chapter(&scope_a, &ChapterId::new(CHAPTER_B))

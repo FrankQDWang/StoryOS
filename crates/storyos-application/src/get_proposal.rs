@@ -40,17 +40,3 @@ pub struct ProposalOperationRecord {
     /// the Proposal Revisions. `open_proposal` gives none for a Reversal Proposal.
     pub explanation: String,
 }
-
-impl BlockProposalRecord {
-    /// The record as the author sees it.
-    pub fn opened(mut self) -> Self {
-        // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision is
-        // not its reason.
-        if self.kind == "reversal" {
-            for operation in &mut self.operations {
-                operation.explanation.clear();
-            }
-        }
-        self
-    }
-}

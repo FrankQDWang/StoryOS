@@ -84,7 +84,7 @@ async fn set_current_chapter_classifies_its_outcomes_and_keeps_each_project_sequ
     else {
         panic!("Chapter B must open");
     };
-    let revision_b = opened_b.chapter.revision_id.as_ref().to_owned();
+    let revision_b = opened_b.revision_id.as_ref().to_owned();
     let first_issue = command_issue(&scope, "f822", &SET_CURRENT_CHAPTER, CURRENT_DIGEST);
     let first_call = command_call(
         first_issue,
@@ -153,7 +153,7 @@ async fn set_current_chapter_classifies_its_outcomes_and_keeps_each_project_sequ
         &other_session,
         &other.3,
         &other.2,
-        other_opened.chapter.revision_id.as_ref(),
+        other_opened.revision_id.as_ref(),
     )
     .await;
     assert_eq!(
@@ -218,7 +218,7 @@ async fn author_undo_does_not_take_a_switch_of_the_chapter_back() {
     else {
         panic!("Chapter B must open");
     };
-    let revision_b = opened_b.chapter.revision_id.as_ref().to_owned();
+    let revision_b = opened_b.revision_id.as_ref().to_owned();
     let switched = switch_current(
         &store,
         &scope,

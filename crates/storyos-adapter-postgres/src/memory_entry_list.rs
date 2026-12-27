@@ -31,9 +31,8 @@ type Facts = (
 );
 
 impl PostgresProjectReader {
-    /// Reads the current entries of the Project in the order of the Memory Index: the order of the
-    /// entry types, and then the entry number. Gives `None` when the Project is not visible in the
-    /// Project Scope. The read writes no row.
+    /// The current entries in the order of the Memory Index. A Project of another User reads as
+    /// `None`.
     pub async fn read_memory_entries(
         &self,
         scope: &ProjectScope,
@@ -128,7 +127,8 @@ impl PostgresProjectReader {
                 })
             })
             .collect::<Result<Vec<_>, ProjectReadError>>()?;
-        entries.sort_by_key(|entry| (entry.entry_type, entry.number));
+        entries
+            .sort_by_key(|entry| storyos_core::memory_entry_order(entry.entry_type, entry.number));
         Ok(Some(entries))
     }
 }

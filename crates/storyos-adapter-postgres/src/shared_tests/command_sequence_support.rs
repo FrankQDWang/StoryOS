@@ -405,7 +405,7 @@ pub(crate) async fn two_chapter_writer(
     else {
         panic!("Chapter B must open");
     };
-    let revision_b = opened.chapter.revision_id.as_ref().to_owned();
+    let revision_b = opened.revision_id.as_ref().to_owned();
     (scope, chapter_a, chapter_b, revision_b, editor_session_id)
 }
 

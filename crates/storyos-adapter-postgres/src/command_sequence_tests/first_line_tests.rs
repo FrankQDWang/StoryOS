@@ -49,7 +49,7 @@ pub(super) async fn read_blocks(
     else {
         panic!("the Chapter must open");
     };
-    opened.chapter.blocks
+    opened.blocks
 }
 
 fn first_lines(blocks: &[ManuscriptBlock]) -> Vec<(String, Option<FirstLine>)> {

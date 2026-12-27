@@ -27,18 +27,18 @@ pub(super) async fn get_chapter(
             "snapshot_expired",
             "The Snapshot is no longer available.",
         )),
-        OpenChapter::Found(facts) => Ok(Json(contracts::GetChapterResponse {
+        OpenChapter::Found(chapter) => Ok(Json(contracts::GetChapterResponse {
             schema_id: "storyos.query.chapter.response.v1".to_owned(),
             correlation_id: Uuid::now_v7().to_string(),
             project_scope: contract_scope(&scope),
-            project_activity_position: facts.chapter.project_activity_position.to_string(),
+            project_activity_position: chapter.project_activity_position.to_string(),
             chapter: contracts::CurrentChapter {
-                chapter_id: facts.chapter.chapter_id.as_ref().to_owned(),
-                title: facts.chapter.title,
+                chapter_id: chapter.chapter_id.as_ref().to_owned(),
+                title: chapter.title,
                 current_revision: contract_chapter_revision(
-                    facts.chapter.revision_id.as_ref().to_owned(),
-                    facts.chapter.body,
-                    facts.chapter.blocks,
+                    chapter.revision_id.as_ref().to_owned(),
+                    chapter.body,
+                    chapter.blocks,
                 ),
             },
         })),
