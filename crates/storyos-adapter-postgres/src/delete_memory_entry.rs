@@ -23,7 +23,7 @@ use crate::command_sequence::{
     settle_project_command, unavailable,
 };
 use crate::memory_entries::{
-    VersionSource, last_entry_version, lock_memory_head, write_memory_version,
+    SourceReferences, VersionSource, last_entry_version, lock_memory_head, write_memory_version,
 };
 
 impl PostgresProjectReader {
@@ -115,35 +115,35 @@ impl ProjectCommand for DeleteMemoryEntryInput {
             }),
             effect: applied,
         };
-        Ok(CommandWrite::with_rows(
-            write,
-            move |input: &Self, client, envelope| {
+        let character = storyos_core::write_can_change_character(&version, &[]);
+        let mut written = CommandWrite::with_rows(write, move |input: &Self, client, envelope| {
+            Box::pin(async move {
+                // The cause names the Domain Receipt of the command. The mark of the delete is the
+                // title, the description, and the cause of this version (ADR 0094).
+                let receipt_id = &envelope.ids.receipt_id;
+                let source = VersionSource {
+                    origin: "author_request",
+                    cause: json!({ "kind": "author_delete", "receipt_id": receipt_id }),
+                    source_references: SourceReferences::Set(json!([])),
+                };
+                let written = (revision, &version, input.memory_entry_id.as_str());
+                write_memory_version(client, &envelope.project_scope, written, &source)
+                    .await
+                    .map_err(unavailable)
+            })
+        });
+        // A delete of a character entry can need an intent pass (ADR 0101). The mark waits for its
+        // reads, so it is the last row.
+        if character {
+            written.after_authority = Some(Box::new(|_, client, envelope| {
                 Box::pin(async move {
-                    // The cause names the Domain Receipt of the command. The mark of the delete is the
-                    // title, the description, and the cause of this version (ADR 0094).
-                    let source = VersionSource {
-                        origin: "author_request",
-                        cause: json!({ "kind": "author_delete", "receipt_id": envelope.ids.receipt_id }),
-                        source_references: Some(json!([])),
-                    };
-                    let scope = &envelope.project_scope;
-                    let version_write = (revision, &version, input.memory_entry_id.as_str());
-                    let (written, marked) = tokio::join!(
-                        biased;
-                        write_memory_version(client, scope, version_write, &source),
-                        async {
-                            // A delete of a character entry can need an intent pass (ADR 0101).
-                            match storyos_core::write_can_change_character(&version, &[]) {
-                                true => crate::intent_pass::mark_due_when_needed(client, scope).await,
-                                false => Ok(()),
-                            }
-                        },
-                    );
-                    written.map_err(unavailable)?;
-                    marked.map_err(unavailable)
+                    crate::intent_pass::mark_due_when_needed(client, &envelope.project_scope)
+                        .await
+                        .map_err(unavailable)
                 })
-            },
-        ))
+            }));
+        }
+        Ok(written)
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<MemoryEntryDeleted, ReplayFault> {

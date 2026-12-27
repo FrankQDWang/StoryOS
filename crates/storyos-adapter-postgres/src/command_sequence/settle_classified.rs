@@ -13,7 +13,7 @@ use crate::statement_cache::Client;
 
 /// Writes the Admission, the Domain Receipt, the counters, the profile or zero-authority records, and
 /// the fence of one classified command in one group. The database runs them in their order, and the
-/// first error in this order is the error of the command.
+/// first error in this order is the error of the command (ADR 0165, rule 7).
 pub(super) async fn settle_classified<C: ProjectCommand>(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
@@ -82,7 +82,7 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         settled?;
         Ok(receipt_created_at)
     };
-    // The response reads the Project after each write of the command, so it is the last statement.
+    // The response reads the Project after the writes of the group.
     let settle_key = C::SPEC
         .response
         .settle(client, envelope, C::SPEC.kind.as_str());
@@ -138,6 +138,14 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
             counted?;
             written?;
             let applied = applied?;
+            // `after_authority` can send a statement after the response, so an error of the response
+            // that is its own comes first.
+            let response = match response {
+                Err(error) if !contention::after_earlier_failure(&error) => {
+                    return Err(error.into());
+                }
+                response => response,
+            };
             referred?;
             let outcome = TransitionOutcome::Applied(applied);
             (receipt_created_at, outcome, None, response?)

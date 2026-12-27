@@ -10,7 +10,7 @@ use storyos_application::{
 use storyos_contracts::CommandKind;
 use storyos_core::{
     CreateChapterPlacement, TransitionOutcome, UndoLatestAuthorActionConflict,
-    UndoLatestAuthorActionUnavailable,
+    UndoLatestAuthorActionUnavailable, UpdateMemoryEntryConflict,
 };
 
 use super::rejection_undo::agent_writes_text;
@@ -21,6 +21,9 @@ use crate::shared_tests::command_sequence_acceptance::{
     ACCEPT_PROPOSAL, accept_proposal, acceptable_proposal,
 };
 use crate::shared_tests::command_sequence_agent_run::{CANCEL_AGENT_RUN, seed_run};
+use crate::shared_tests::command_sequence_memory_entry::{
+    clear_intent_pass_due, delete_character_call, update_memory_entry_call,
+};
 use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_proposal_undo_chain::{
@@ -675,4 +678,86 @@ async fn a_rename_whose_commit_fails_one_time_applies_one_time() {
     let applied = matches!(renamed.unwrap().outcome, TransitionOutcome::Applied(_));
     let [receipts, ..] = settlement_rows(&admin, receipt_id).await;
     assert_eq!((applied, runs, receipts), (true, 2, 1));
+}
+
+/// PostgreSQL refuses one write in the group of a delete one time: the Activity record, and the row of
+/// the key. The mark of the intent pass sends its last statements after these writes, and it does not
+/// hide their error. So the delete runs again, and it applies and marks the pass one time.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_delete_of_a_character_whose_group_fails_one_time_applies_one_time() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    for (base, event) in [
+        (
+            0x23d0,
+            "BEFORE INSERT ON storyos.project_activity_event_payloads",
+        ),
+        (0x23e0, "BEFORE UPDATE ON storyos.command_idempotency"),
+    ] {
+        let delete = delete_character_call(&store, &admin, base).await;
+        let scope = &delete.envelope.project_scope;
+        let trigger = [
+            "storyos_fail_one_write",
+            event,
+            &format!("NEW.project_id = '{}'::uuid", scope.project_id.as_ref()),
+            "IF nextval('public.storyos_writes') = 1 THEN
+               RAISE EXCEPTION 'injected' USING ERRCODE = 'serialization_failure';
+             END IF;
+             RETURN NEW;",
+        ];
+        let deleted = store.delete_memory_entry(&delete.envelope, &delete.input);
+        let deleted = with_trigger(&admin, trigger, deleted);
+        let (deleted, runs) = with_sequence(&admin, "storyos_writes", deleted).await;
+        let applied = matches!(deleted.unwrap().outcome, TransitionOutcome::Applied(_));
+        let [receipts, ..] = settlement_rows(&admin, &delete.envelope.ids.receipt_id).await;
+        let marked = clear_intent_pass_due(&admin, scope).await;
+        assert_eq!(
+            (applied, runs, receipts, marked),
+            (true, 2, 1, 1),
+            "{event}"
+        );
+    }
+}
+
+/// An edit waits for the Memory head of the assistant, and the new version of the assistant waits for
+/// the Project of the edit. The database stops the edit after its `deadlock_timeout` of 1 second.
+/// Then the edit runs again, and it gives its conflict.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_edit_that_waited_for_the_assistant_gives_entry_changed() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (_, assistant) = stores().await;
+    let edit = update_memory_entry_call(&store, /*base*/ 0x23f0).await;
+    let name = "storyos_one_memory_edit";
+    let editing = named(name);
+    let project = edit.envelope.project_scope.project_id.as_ref();
+    // The long limit of the assistant makes the edit the victim.
+    let lock_head = format!(
+        "SET deadlock_timeout = '1min'; BEGIN;
+         UPDATE storyos.project_memory_heads SET memory_revision = 2 WHERE project_id = '{project}'"
+    );
+    let write = format!(
+        "INSERT INTO storyos.memory_entry_versions
+           (owner_user_id, project_id, memory_entry_id, entry_number, version, memory_revision,
+            state, entry_type, origin, title, description, text, cause, source_references)
+         SELECT owner_user_id, project_id, memory_entry_id, entry_number, 2, 2, state, entry_type,
+                origin, title, description, text, cause, source_references
+           FROM storyos.memory_entry_versions WHERE project_id = '{project}';
+         COMMIT"
+    );
+    assistant.batch_execute(&lock_head).await.unwrap();
+    let pid = assistant.query_one("SELECT pg_backend_pid()", &[]).await;
+    let pid = pid.unwrap().get(/*idx*/ 0);
+    let (edited, ()) = tokio::join!(
+        editing.update_memory_entry(&edit.envelope, &edit.input),
+        async {
+            wait_for_row_lock_of(&admin, name, pid, "storyos.project_memory_heads").await;
+            assistant.batch_execute(&write).await.unwrap();
+        },
+    );
+    let outcome = edited.unwrap().outcome;
+    let changed = TransitionOutcome::Conflicted(UpdateMemoryEntryConflict::EntryChanged);
+    assert_eq!(outcome, changed);
 }

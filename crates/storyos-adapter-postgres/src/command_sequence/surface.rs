@@ -106,7 +106,7 @@ pub(crate) struct AppliedReceipt {
     pub(crate) refs: ReceiptRefs,
 }
 
-/// The writes of the effect rows of a command. The sequence sends them before the profile records.
+/// The writes of effect rows of a command.
 pub(crate) type RowsWrite<'c, C> = Box<
     dyn for<'a> FnOnce(&'a C, &'a Client, &'a ProjectCommandEnvelope) -> AuthorityWrite<'a>
         + Send
@@ -122,8 +122,8 @@ pub(crate) type ZeroRowsWrite =
 pub(crate) type AuthorityWrite<'c> =
     Pin<Box<dyn Future<Output = Result<(), ProjectCommandError>> + Send + 'c>>;
 
-/// The applied writes that one command returns. The sequence sends them in one group, so none of them
-/// uses the answer of another one.
+/// The applied writes that one command returns. The sequence sends them in one group, in the order of
+/// the fields.
 pub(crate) struct CommandWrite<'c, C: ProjectCommand + ?Sized> {
     pub(crate) rows: Option<RowsWrite<'c, C>>,
     /// The writes that the settlement profile records.
@@ -164,10 +164,7 @@ impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
 /// those rows in one fixed order.
 ///
 /// A command settles in three round trips: its reads go with the claim of its key, its writes go in
-/// one group, and the `COMMIT` goes alone. A `CommandResponse` that reads the Project is the last
-/// statement of the group, and it reads the Project after the writes before it. `classify` is a
-/// fourth trip for an Author Undo, which reads its evidence. A save of a candidate has a second group
-/// of reads (ADR 0163).
+/// one group, and the `COMMIT` goes alone. ADR 0165, rule 7, gives the commands that have more.
 pub(crate) trait ProjectCommand: Sync {
     const SPEC: CommandSpec<Self::Error>;
     /// The settlement error. A command that refuses before its Admission declares

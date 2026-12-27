@@ -23,7 +23,8 @@ use crate::command_sequence::{
     settle_project_command, unavailable,
 };
 use crate::memory_entries::{
-    VersionSource, current_memory, last_entry_version, lock_memory_head, write_memory_version,
+    SourceReferences, VersionSource, current_memory, last_entry_version, lock_memory_head,
+    write_memory_version,
 };
 
 impl PostgresProjectReader {
@@ -133,12 +134,13 @@ impl ProjectCommand for UpdateMemoryEntryInput {
             write,
             move |input: &Self, client, envelope| {
                 Box::pin(async move {
-                    // The origin `author_request` makes the entry an entry of the author, so background
-                    // work only flags it (ADR 0094). The cause names the Domain Receipt of the command.
+                    // The origin `author_request` makes the entry an entry of the author, so
+                    // background work only flags it (ADR 0094). The cause names the Domain Receipt.
+                    let receipt_id = &envelope.ids.receipt_id;
                     let source = VersionSource {
                         origin: "author_request",
-                        cause: json!({ "kind": "author_edit", "receipt_id": envelope.ids.receipt_id }),
-                        source_references: None,
+                        cause: json!({ "kind": "author_edit", "receipt_id": receipt_id }),
+                        source_references: SourceReferences::KeepPrior,
                     };
                     let written = (revision, &version, input.memory_entry_id.as_str());
                     write_memory_version(client, &envelope.project_scope, written, &source)

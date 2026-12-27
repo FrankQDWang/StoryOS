@@ -73,6 +73,39 @@ pub(crate) async fn delete_memory_entry_call(
     issued(store, &scope, base + 9, &DELETE_MEMORY_ENTRY, input).await
 }
 
+/// As `delete_memory_entry_call`. The background work has an entry of the same character, so the
+/// delete makes an intent pass due.
+pub(crate) async fn delete_character_call(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    base: u16,
+) -> CommandCall<DeleteMemoryEntryInput> {
+    let call = delete_memory_entry_call(store, base).await;
+    let copy = format!(
+        "INSERT INTO storyos.memory_entry_versions
+           (owner_user_id, project_id, memory_entry_id, entry_number, version,
+            memory_revision, state, entry_type, origin, title, description, text, cause,
+            source_references)
+         SELECT owner_user_id, project_id, gen_random_uuid(), 2, 1, 2, state, entry_type,
+                'conversation', title, description, text, cause, source_references
+           FROM storyos.memory_entry_versions WHERE memory_entry_id = '{entry}';
+         UPDATE storyos.project_memory_heads SET memory_revision = 2, next_entry_number = 3
+          WHERE project_id = '{project}'",
+        entry = call.input.memory_entry_id,
+        project = call.envelope.project_scope.project_id.as_ref(),
+    );
+    admin.batch_execute(&copy).await.unwrap();
+    call
+}
+
+/// Deletes the due intent pass of the Project, and gives the count of its rows.
+pub(crate) async fn clear_intent_pass_due(admin: &Client, scope: &ProjectScope) -> u64 {
+    let due = "DELETE FROM storyos.memory_work_schedules
+                WHERE project_id = $1::text::uuid AND work_kind = 'intent_pass'";
+    let project_id = scope.project_id.as_ref();
+    admin.execute(due, &[&project_id]).await.unwrap()
+}
+
 /// One applicable change of the title and the text of the only entry of a new Project.
 pub(crate) async fn update_memory_entry_call(
     store: &PostgresProjectReader,

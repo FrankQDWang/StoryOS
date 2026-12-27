@@ -115,9 +115,10 @@ impl ProjectCommand for UpdateProjectInstructionInput {
                     let inserted = client
                         .execute(
                             "INSERT INTO storyos.project_instruction_revisions
-                   (owner_user_id, project_id, instruction_revision_id, revision, text, receipt_id)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::numeric, $5,
-                         $6::text::uuid)",
+                               (owner_user_id, project_id, instruction_revision_id, revision, text,
+                                receipt_id)
+                             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid,
+                                     $4::text::numeric, $5, $6::text::uuid)",
                             &[
                                 &envelope.project_scope.owner_user_id.as_ref(),
                                 &envelope.project_scope.project_id.as_ref(),

@@ -121,10 +121,11 @@ impl ProjectCommand for UpdateProjectInput {
                     let updated = client
                         .execute(
                             "UPDATE storyos.projects
-                    SET title = $3, revision = $4::text::bigint, archived = coalesce($6, archived),
-                        paragraph_first_line = coalesce($7, paragraph_first_line)
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND revision = $5::text::bigint",
+                                SET title = $3, revision = $4::text::bigint,
+                                    archived = coalesce($6, archived),
+                                    paragraph_first_line = coalesce($7, paragraph_first_line)
+                              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                                AND revision = $5::text::bigint",
                             &[
                                 &envelope.project_scope.owner_user_id.as_ref(),
                                 &envelope.project_scope.project_id.as_ref(),

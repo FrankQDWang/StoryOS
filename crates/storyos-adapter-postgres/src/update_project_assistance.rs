@@ -129,8 +129,8 @@ impl ProjectCommand for UpdateProjectAssistanceInput {
                         biased;
                         async {
                             match &binding {
-                                Some((destination, decision)) => {
-                                    insert_destination_binding(client, envelope, destination, decision)
+                                Some((destination, made)) => {
+                                    insert_destination_binding(client, envelope, destination, made)
                                         .await
                                 }
                                 None => Ok(()),

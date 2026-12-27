@@ -17,6 +17,8 @@ Each command asked the Server for a Command Challenge first, a value that only i
    - An Author Undo has four: its first group finds the latest open action, and a second group of reads gets the evidence of that action.
    - The model assistance has four: its answer reads the assistance record after the writes, and the row of the key then stores it.
    - The delete of a character entry that makes an intent pass due has five.
+   - The start of a Run that binds a new destination of the deployment has more: each part of the new binding waits for the part before it.
+   - Two saves have a fourth one (ADR 0163, rule 9).
 
 ## What a command loses
 

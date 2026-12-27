@@ -454,12 +454,17 @@ pub(crate) async fn last_memory_reads(
         .collect()
 }
 
+/// The source references of one version: new ones, or those of the version before.
+pub(crate) enum SourceReferences {
+    Set(serde_json::Value),
+    KeepPrior,
+}
+
 /// The origin, the cause, and the source references of one version.
 pub(crate) struct VersionSource<'a> {
     pub origin: &'a str,
     pub cause: serde_json::Value,
-    /// `None` keeps the source references of the version before.
-    pub source_references: Option<serde_json::Value>,
+    pub source_references: SourceReferences,
 }
 
 /// Writes `version` as the next Memory revision of the Project after `revision`, and moves the
@@ -518,7 +523,10 @@ pub(crate) async fn write_memory_version(
                 &version.description,
                 &version.text,
                 &source.cause.to_string(),
-                &source.source_references.as_ref().map(ToString::to_string),
+                &match &source.source_references {
+                    SourceReferences::Set(references) => Some(references.to_string()),
+                    SourceReferences::KeepPrior => None,
+                },
                 &version.flag.as_ref().map(|flag| flag.reason.as_str()),
                 &flag_source,
             ],
