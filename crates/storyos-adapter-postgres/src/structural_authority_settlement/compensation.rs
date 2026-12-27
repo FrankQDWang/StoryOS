@@ -1,7 +1,7 @@
 //! The structure Compensation of Author Undo (ADR 0029, ADR 0030, ADR 0076).
 
 use crate::statement_cache::Client;
-use storyos_application::{ProjectCommandError, ProjectScope, UndoRecords};
+use storyos_application::{ProjectCommandError, UndoRecords};
 use storyos_core::AuthorUndoFrontierKind;
 use uuid::Uuid;
 
@@ -11,11 +11,10 @@ pub(crate) use frontier::{ObservedStructureFrontier, ObservedStructureIdentity};
 
 use super::{
     StructureAffectedIdentity, StructureCommitBinding, StructureTransitionSequences,
-    allocate_structure_transition_sequences, persist_structure_commit,
-    rebind_sessions_on_removed_chapter,
+    persist_structure_commit, rebind_sessions_on_removed_chapter,
 };
 use crate::command_replay::ReplayFault;
-use crate::command_sequence::{ActionDisposition, insert_author_action};
+use crate::command_sequence::{ActionDisposition, CommitCounters, insert_author_action};
 use crate::undo_compensation::{
     CompensationAdapter, CompensationReplay, StructureCommand, UndoRequest,
 };
@@ -42,11 +41,8 @@ impl CompensationAdapter for StructureCompensation {
         AuthorUndoFrontierKind::ReversibleStructureTransition
     }
 
-    async fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<StructureTransitionSequences, ProjectCommandError> {
-        allocate_structure_transition_sequences(client, scope).await
+    fn allocate(counters: &mut CommitCounters) -> StructureTransitionSequences {
+        StructureTransitionSequences::new(counters)
     }
 
     fn commit_ids(sequences: &StructureTransitionSequences) -> Vec<String> {

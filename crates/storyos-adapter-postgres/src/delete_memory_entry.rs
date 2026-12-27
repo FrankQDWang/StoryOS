@@ -55,12 +55,18 @@ impl ProjectCommand for DeleteMemoryEntryInput {
     /// The Memory revision of the Project before the delete, and the version to write.
     type Plan = (u64, MemoryVersionWrite);
     type Settlement = DeleteMemoryEntrySettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, DeleteMemoryEntryError> {
         let scope = &envelope.project_scope;
         let revision = lock_memory_head(client, scope).await.map_err(unavailable)?;
@@ -114,17 +120,14 @@ impl ProjectCommand for DeleteMemoryEntryInput {
                 .await
                 .map_err(unavailable)?;
         }
-        Ok(CommandWrite {
-            profile: ActivityWrite {
-                activity: json!({
-                    "memory_entry_id": applied.memory_entry_id,
-                    "version": applied.version.to_string(),
-                    "memory_revision": applied.memory_revision.to_string(),
-                }),
-                effect: applied,
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(ActivityWrite {
+            activity: json!({
+                "memory_entry_id": applied.memory_entry_id,
+                "version": applied.version.to_string(),
+                "memory_revision": applied.memory_revision.to_string(),
+            }),
+            effect: applied,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<MemoryEntryDeleted, ReplayFault> {

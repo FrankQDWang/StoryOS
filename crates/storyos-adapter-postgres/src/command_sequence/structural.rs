@@ -3,19 +3,18 @@
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    ProjectCommandEnvelope, ProjectCommandError, ProjectScope, StructureApplied,
-    StructureAuthority, StructureAuthorityEvidence,
+    ProjectCommandEnvelope, ProjectCommandError, StructureApplied, StructureAuthority,
+    StructureAuthorityEvidence,
 };
 
 use super::structural_records::{
     SessionBaseRebind, StructuralInput, StructuralRecords, StructureCommit,
     persist_structural_records,
 };
-use super::{SettlementProfile, SingleRecordSet};
+use super::{CommitCounters, SettlementProfile, SingleRecordSet};
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::structural_authority_settlement::{
     StructureAffectedIdentity, StructureCommitBinding, StructureTransitionSequences,
-    allocate_structure_transition_sequences,
 };
 
 pub(crate) enum StructureIdentity {
@@ -58,11 +57,8 @@ pub(crate) struct StructureWrite<E> {
 pub(crate) struct Structural;
 
 impl SingleRecordSet for Structural {
-    async fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<StructureTransitionSequences, ProjectCommandError> {
-        allocate_structure_transition_sequences(client, scope).await
+    fn allocate(counters: &mut CommitCounters) -> StructureTransitionSequences {
+        StructureTransitionSequences::new(counters)
     }
 }
 

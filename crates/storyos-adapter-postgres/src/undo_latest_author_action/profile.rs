@@ -13,8 +13,8 @@ use crate::author_edit::{ObservedProseFrontier, ProseCompensation};
 use crate::author_edit_proposal::{ObservedProposalFrontier, ProposalEditCompensation};
 use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
-    AppliedVariant, AuthoritativeRevision, ReceiptHeads, RevisionSequences, SelectsRecords,
-    SettlementProfile, SingleRecordSet, unavailable,
+    AppliedVariant, AuthoritativeRevision, CommitCounters, ReceiptHeads, RevisionSequences,
+    SelectsRecords, SettlementProfile, SingleRecordSet, unavailable,
 };
 use crate::open_author_action::latest_open_author_action;
 use crate::reject_proposal_operations::{ObservedRejection, RejectionCompensation};
@@ -24,7 +24,6 @@ use crate::structural_authority_settlement::{
 };
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, ForwardCommand, UndoDisposition, UndoRequest,
-    allocate_compensation_action,
 };
 use crate::undo_frontier::ObservedFrontier;
 use crate::withdraw_proposal::{AuthorWithdrawalCompensation, ObservedAuthorWithdrawal};
@@ -183,25 +182,21 @@ impl UndoFamily {
 
 /// The compensation family of the plan selects the record set.
 impl SelectsRecords<UndoCompensation> for UndoPlan {
-    async fn allocate_records(
-        &self,
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<UndoSequences, ProjectCommandError> {
-        Ok(match &self.family {
+    fn allocate_records(&self, counters: &mut CommitCounters) -> UndoSequences {
+        match &self.family {
             UndoFamily::Prose(_) | UndoFamily::Acceptance(_) => {
-                UndoSequences::Revision(AuthoritativeRevision::allocate(client, scope).await?)
+                UndoSequences::Revision(AuthoritativeRevision::allocate(counters))
             }
             UndoFamily::Structure(_) => {
-                UndoSequences::Structure(StructureCompensation::allocate(client, scope).await?)
+                UndoSequences::Structure(StructureCompensation::allocate(counters))
             }
             UndoFamily::ProposalEdit(_)
             | UndoFamily::AuthorWithdrawal(_)
             | UndoFamily::Rejection(_)
             | UndoFamily::Reversal { .. } => {
-                UndoSequences::Action(allocate_compensation_action(client, scope).await?)
+                UndoSequences::Action(CompensationAction::new(counters))
             }
-        })
+        }
     }
 }
 

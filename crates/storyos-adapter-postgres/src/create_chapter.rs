@@ -54,12 +54,18 @@ impl ProjectCommand for CreateChapterInput {
     type Applied = CreateChapterApplied;
     type Plan = LiveChapters;
     type Settlement = CreateChapterSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let volume_join = match client
@@ -174,31 +180,28 @@ impl ProjectCommand for CreateChapterInput {
                 project.current_chapter_id.clone(),
             ),
         };
-        Ok(CommandWrite {
-            profile: StructureWrite {
-                resulting_tree_revision: applied.tree_revision,
-                identity: StructureIdentity::ChapterInitialRevision {
-                    chapter_id: chapter_id.clone(),
-                    revision_id,
-                },
-                current_chapter,
-                session_base: SessionBase::Keep,
-                activity: serde_json::json!({
-                    "volume_id": self.volume_id,
-                    "chapter_id": chapter_id,
-                    "title": self.title,
-                    "order": applied.order.to_string(),
-                    "current_chapter_id": resulting_current,
-                }),
-                effect: ChapterCreated {
-                    chapter_id,
-                    tree_revision: applied.tree_revision,
-                    current: applied.current,
-                    order: CreateChapterPublicOrder::CanonicalSiblingOrder(applied.order),
-                },
+        Ok(CommandWrite::new(StructureWrite {
+            resulting_tree_revision: applied.tree_revision,
+            identity: StructureIdentity::ChapterInitialRevision {
+                chapter_id: chapter_id.clone(),
+                revision_id,
             },
-            after_authority: None,
-        })
+            current_chapter,
+            session_base: SessionBase::Keep,
+            activity: serde_json::json!({
+                "volume_id": self.volume_id,
+                "chapter_id": chapter_id,
+                "title": self.title,
+                "order": applied.order.to_string(),
+                "current_chapter_id": resulting_current,
+            }),
+            effect: ChapterCreated {
+                chapter_id,
+                tree_revision: applied.tree_revision,
+                current: applied.current,
+                order: CreateChapterPublicOrder::CanonicalSiblingOrder(applied.order),
+            },
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<ChapterCreated, ReplayFault> {

@@ -134,12 +134,16 @@ struct Admit<'c, C>(&'c C);
 impl<C: AdmitCommand> FirstUse for Admit<'_, C> {
     type Output = Admitted<C>;
     type Error = C::Error;
+    type Reads = ();
+
+    async fn read(&self, _client: &Client, _envelope: &ProjectCommandEnvelope) {}
 
     async fn write(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: LockedProject,
+        (): (),
     ) -> Result<Admitted<C>, C::Error> {
         let command = self.0;
         let facts = command.load_facts(client, envelope, &project).await?;

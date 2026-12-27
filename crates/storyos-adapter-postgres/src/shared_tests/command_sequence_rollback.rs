@@ -2,11 +2,11 @@
 
 use crate::PostgresProjectReader;
 use crate::command_replay::{CommandReplay, ReplayFault};
-use crate::command_sequence::tests::Effect;
+use crate::command_sequence::tests::{Effect, RowsWrite};
 use crate::command_sequence::{
     ActivitySequences, AppliedReceipt, Classification, CommandSpec, CommandWrite, LockedProject,
-    ProfileSequences, ProjectCommand, ReadsWithItsKey, ZeroAuthority, ZeroAuthorityRows,
-    ZeroAuthorityWrite, ZeroEffect, ZeroOutcome, settle_project_command, unavailable,
+    ProfileSequences, ProjectCommand, ZeroAuthority, ZeroAuthorityRows, ZeroAuthorityWrite,
+    ZeroEffect, ZeroOutcome, settle_project_command, unavailable,
 };
 use crate::shared_tests::command_sequence_support::{CommandCall, SequenceError, settlement_rows};
 use crate::statement_cache::Client;
@@ -67,14 +67,28 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
     type Plan = C::Plan;
     type Applied = C::Applied;
     type Settlement = C::Settlement;
+    type Reads = C::Reads;
+    const IN_ONE_GROUP: bool = C::IN_ONE_GROUP;
+
+    async fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> Result<C::Reads, C::Error> {
+        self.command.read(client, envelope).await
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        reads: C::Reads,
     ) -> Result<Classification<Self>, Self::Error> {
-        let classified = self.command.classify(client, envelope, project).await?;
+        let classified = self
+            .command
+            .classify(client, envelope, project, reads)
+            .await?;
         self.after_classify(client, classified).await
     }
 
@@ -102,6 +116,7 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
         applied: Self::Applied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         let CommandWrite {
+            rows,
             profile,
             after_authority,
         } = self
@@ -109,31 +124,40 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
             .apply(client, envelope, project, sequences, plan, applied)
             .await?;
         match self.at {
-            FailurePoint::Apply => Err(unavailable(Injected("apply"))),
+            FailurePoint::Apply => {
+                if let Some(rows) = rows {
+                    rows(&self.command, client, envelope).await?;
+                }
+                Err(unavailable(Injected("apply")))
+            }
             FailurePoint::Classify
             | FailurePoint::AfterAuthority
-            | FailurePoint::ContendedClassify => Ok(CommandWrite::after_authority(
-                profile,
-                move |failing: &Self, client, envelope, applied| {
-                    // The applied value need not be `Sync`, so only the inner future holds it.
-                    let written = after_authority
-                        .map(|write| write(&failing.command, client, envelope, applied));
-                    let at = failing.at;
-                    Box::pin(async move {
-                        if let Some(written) = written {
-                            written.await?;
-                        }
-                        match at {
-                            FailurePoint::AfterAuthority => {
-                                Err(unavailable(Injected("after authority")))
+            | FailurePoint::ContendedClassify => {
+                let mut write = CommandWrite::after_authority(
+                    profile,
+                    move |failing: &Self, client, envelope, applied| {
+                        // The applied value need not be `Sync`, so only the inner future holds it.
+                        let written = after_authority
+                            .map(|write| write(&failing.command, client, envelope, applied));
+                        let at = failing.at;
+                        Box::pin(async move {
+                            if let Some(written) = written {
+                                written.await?;
                             }
-                            FailurePoint::Classify
-                            | FailurePoint::Apply
-                            | FailurePoint::ContendedClassify => Ok(()),
-                        }
-                    })
-                },
-            )),
+                            match at {
+                                FailurePoint::AfterAuthority => {
+                                    Err(unavailable(Injected("after authority")))
+                                }
+                                FailurePoint::Classify
+                                | FailurePoint::Apply
+                                | FailurePoint::ContendedClassify => Ok(()),
+                            }
+                        })
+                    },
+                );
+                write.rows = rows.map(inner_rows);
+                Ok(write)
+            }
         }
     }
 
@@ -196,21 +220,9 @@ impl<C: ProjectCommand> ZeroAuthority<Self> for Failing<C> {
     }
 }
 
-impl<C: ReadsWithItsKey> ReadsWithItsKey for Failing<C> {
-    type Reads = C::Reads;
-
-    async fn read_with_key(&self, client: &Client) -> Result<C::Reads, C::Error> {
-        self.command.read_with_key(client).await
-    }
-
-    async fn classify_reads(
-        &self,
-        client: &Client,
-        reads: C::Reads,
-    ) -> Result<Classification<Self>, C::Error> {
-        let classified = self.command.classify_reads(client, reads).await?;
-        self.after_classify(client, classified).await
-    }
+/// The rows of the wrapped command.
+fn inner_rows<'c, C: ProjectCommand + 'c>(rows: RowsWrite<'c, C>) -> RowsWrite<'c, Failing<C>> {
+    Box::new(move |failing, client, envelope| rows(&failing.command, client, envelope))
 }
 
 /// Raises a serialization failure in the command transaction, and returns it as a store fault.

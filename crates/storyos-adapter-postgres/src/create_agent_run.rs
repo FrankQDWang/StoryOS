@@ -191,12 +191,18 @@ impl ProjectCommand for CreateAgentRunInput {
         Vec<storyos_core::SkillRequirement>,
     );
     type Settlement = CreateAgentRunSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, CreateAgentRunCommandError> {
         let scope = &envelope.project_scope;
         let existing = match &self.conversation {
@@ -431,18 +437,15 @@ impl ProjectCommand for CreateAgentRunInput {
         )
         .await
         .map_err(sequence_error)?;
-        Ok(CommandWrite {
-            profile: ActivityWrite {
-                activity: serde_json::json!({
-                    "project_agent_id": applied.project_agent_id,
-                    "conversation_id": applied.conversation_id,
-                    "memory_settings_revision": applied.memory_settings_revision,
-                    "run_id": applied.run_id,
-                }),
-                effect: applied,
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(ActivityWrite {
+            activity: serde_json::json!({
+                "project_agent_id": applied.project_agent_id,
+                "conversation_id": applied.conversation_id,
+                "memory_settings_revision": applied.memory_settings_revision,
+                "run_id": applied.run_id,
+            }),
+            effect: applied,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<CreateAgentRunApplied, ReplayFault> {

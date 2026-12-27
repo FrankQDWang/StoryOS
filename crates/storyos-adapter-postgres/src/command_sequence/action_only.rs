@@ -3,11 +3,11 @@
 //! candidate can write a Compensation (ADR 0154).
 
 use crate::statement_cache::Client;
-use storyos_application::{
-    ActionApplied, ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
-};
+use storyos_application::{ActionApplied, ProjectCommandEnvelope, ProjectCommandError};
 
-use super::{ActionDisposition, AppliedVariant, SettlementProfile, SingleRecordSet, unavailable};
+use super::{
+    ActionDisposition, AppliedVariant, CommitCounters, SettlementProfile, SingleRecordSet, one_row,
+};
 use crate::command_replay::{CommandReplay, ReplayFault};
 
 /// The Author Action Sequence position that one Author Action uses.
@@ -26,7 +26,7 @@ impl ActionOnly {
         effect: E,
     ) -> Result<ActionApplied<E>, ProjectCommandError> {
         let (disposition, source_sequence) = disposition.columns();
-        client
+        let inserted = client
             .execute(
                 "INSERT INTO storyos.author_action_entries
                    (owner_user_id, project_id, author_action_sequence, disposition,
@@ -43,8 +43,8 @@ impl ActionOnly {
                     &variant.result_kind(),
                 ],
             )
-            .await
-            .map_err(unavailable)?;
+            .await;
+        one_row(inserted, "the Author Action has no row")?;
         Ok(ActionApplied {
             effect,
             author_action_sequence: sequence,
@@ -76,24 +76,8 @@ impl ActionOnly {
 }
 
 impl SingleRecordSet for ActionOnly {
-    async fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<ActionSequence, ProjectCommandError> {
-        let sequence = client
-            .query_one(
-                "INSERT INTO storyos.scope_counters AS counters
-                   (owner_user_id, project_id, author_action_sequence)
-                 VALUES ($1::text::uuid, $2::text::uuid, 1)
-                 ON CONFLICT (owner_user_id, project_id)
-                 DO UPDATE SET author_action_sequence = counters.author_action_sequence + 1
-                 RETURNING counters.author_action_sequence::text",
-                &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-            )
-            .await
-            .map_err(unavailable)?
-            .get::<_, String>(/*idx*/ 0);
-        Ok(ActionSequence(sequence.parse().map_err(unavailable)?))
+    fn allocate(counters: &mut CommitCounters) -> ActionSequence {
+        ActionSequence(counters.next_action())
     }
 }
 

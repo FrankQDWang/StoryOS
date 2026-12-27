@@ -189,17 +189,17 @@ async fn each_kind_of_tree_command_on_a_warm_connection_has_a_fixed_number_of_wa
     assert_eq!(
         waits_of_each_kind(&store, /*base*/ 0x23c0).await,
         [
-            ("create a Volume", 13),
-            ("create the first Chapter", 19),
-            ("create a Chapter at the end", 19),
-            ("create a Chapter in the middle", 21),
-            ("rename a Chapter", 13),
-            ("move a Chapter", 15),
-            ("rename a Volume", 13),
-            ("move a Volume", 15),
-            ("delete a Chapter", 16),
-            ("delete the open Chapter of two Editor Sessions", 20),
-            ("delete a Volume", 14),
+            ("create a Volume", 12),
+            ("create the first Chapter", 18),
+            ("create a Chapter at the end", 18),
+            ("create a Chapter in the middle", 20),
+            ("rename a Chapter", 12),
+            ("move a Chapter", 14),
+            ("rename a Volume", 12),
+            ("move a Volume", 14),
+            ("delete a Chapter", 15),
+            ("delete the open Chapter of two Editor Sessions", 19),
+            ("delete a Volume", 13),
         ]
     );
 }
@@ -236,10 +236,10 @@ async fn a_rejection_on_a_warm_connection_has_a_fixed_number_of_waits() {
     assert_eq!(
         observed,
         [
-            (1, ReceiptResult::AuthoritativeApplied, 11),
-            (1, ReceiptResult::Refused, 8),
-            (3, ReceiptResult::AuthoritativeApplied, 13),
-            (3, ReceiptResult::Refused, 8),
+            (1, ReceiptResult::AuthoritativeApplied, 3),
+            (1, ReceiptResult::Refused, 3),
+            (3, ReceiptResult::AuthoritativeApplied, 3),
+            (3, ReceiptResult::Refused, 3),
         ]
     );
 }

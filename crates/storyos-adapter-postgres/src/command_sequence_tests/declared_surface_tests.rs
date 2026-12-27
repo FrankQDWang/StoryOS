@@ -46,14 +46,20 @@ impl ProjectCommand for DeclaredRename {
     type Plan = ();
     type Applied = UpdateProjectApplied;
     type Settlement = UpdateProjectSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
-        let classified = ProjectCommand::classify(&self.0, client, envelope, project).await?;
+        let classified = ProjectCommand::classify(&self.0, client, envelope, project, ()).await?;
         Ok(Classification {
             outcome: classified.outcome,
             admission: classified.admission,

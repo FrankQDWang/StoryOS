@@ -48,12 +48,18 @@ impl ProjectCommand for DeleteVolumeInput {
     type Applied = DeleteVolumeApplied;
     type Plan = ();
     type Settlement = DeleteVolumeSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let target = client
@@ -155,20 +161,17 @@ impl ProjectCommand for DeleteVolumeInput {
             )
             .await
             .map_err(unavailable)?;
-        Ok(CommandWrite {
-            profile: StructureWrite {
-                resulting_tree_revision: applied.tree_revision,
-                identity: StructureIdentity::Volume(self.volume_id.as_ref().to_owned()),
-                current_chapter: CurrentChapterChange::Preserve,
-                session_base: SessionBase::Keep,
-                activity: serde_json::json!({ "volume_id": self.volume_id.as_ref() }),
-                effect: VolumeDeleted {
-                    volume_id: self.volume_id.as_ref().to_owned(),
-                    tree_revision: applied.tree_revision,
-                },
+        Ok(CommandWrite::new(StructureWrite {
+            resulting_tree_revision: applied.tree_revision,
+            identity: StructureIdentity::Volume(self.volume_id.as_ref().to_owned()),
+            current_chapter: CurrentChapterChange::Preserve,
+            session_base: SessionBase::Keep,
+            activity: serde_json::json!({ "volume_id": self.volume_id.as_ref() }),
+            effect: VolumeDeleted {
+                volume_id: self.volume_id.as_ref().to_owned(),
+                tree_revision: applied.tree_revision,
             },
-            after_authority: None,
-        })
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<VolumeDeleted, ReplayFault> {

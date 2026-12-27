@@ -6,7 +6,7 @@ use storyos_application::{
     ProjectCommandError,
 };
 
-use super::unavailable;
+use super::{one_row, unavailable};
 use crate::command_replay::{CommandReplay, ReplayFault, response_project};
 use crate::command_response_assistance::{
     COMMAND_RESPONSE_ASSISTANCE_FORMAT, encode_command_response_assistance,
@@ -39,10 +39,10 @@ pub(crate) enum ResponseValue {
     None,
 }
 
-/// The refusal of a response record that the admit step does not record.
 /// The fault of a write of the key row that changed no row, or more than one.
 const KEY_NOT_WRITTEN: &str = "the idempotency key did not change";
 
+/// The refusal of a response record that the admit step does not record.
 const ADMIT_RESPONSE: &str = "the admit step records only the Command-response Project";
 
 impl CommandResponse {
@@ -222,12 +222,8 @@ async fn settle_fence_without_response(
                 &command_kind,
             ],
         )
-        .await
-        .map_err(unavailable)?;
-    if settled != 1 {
-        return Err(unavailable(KEY_NOT_WRITTEN));
-    }
-    Ok(())
+        .await;
+    one_row(settled, KEY_NOT_WRITTEN)
 }
 
 /// The `project` CTE of the Command-response Project: the `title` and `current_chapter_id` of the
