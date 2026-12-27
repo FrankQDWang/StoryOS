@@ -19,7 +19,7 @@ async function openDecision() {
     baseUrl: location.origin, fetchImpl: () => Promise.reject(new Error("No request")),
     onFailure: (error) => { failures.push(error); } });
   const problem = parsePreAdmissionAcceptanceProblem(422, JSON.stringify({ schema_id: "storyos.problem.v1",
-    code: "challenge_invalid", message: "The Rejection challenge is invalid." }))!;
+    code: "command_not_applied", message: "The Rejection did not apply." }))!;
   return { writing, failures, state: () => writing.snapshot().projection.save_state,
     settle: () => writeFlight(workspace.database, flight, { kind: "pre_admission_problem", problem }),
     close: async () => { writing.close(); await test.close(); } };

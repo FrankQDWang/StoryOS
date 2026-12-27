@@ -63,32 +63,14 @@ predecessor, and the upgrade edge accepts only recorded files that are a prefix
 of the embedded files. A semantic version or invented predecessor name never
 creates compatibility.
 
-### 0.1 Durable Author Command `outcome_unknown`
-
-The `getApplyAuthorEditOutcome` Query reports `outcome_unknown` for a `pending`
-Admission that it cannot yet settle. No row records that report
-([ADR 0161](../adr/0161-delete-each-stored-record-and-each-operation-that-no-code-uses.md)),
-and the report does not change the Admission.
-
-The current lifecycle projection is exact:
-
-```text
-no terminal settlement               -> pending
-ReceiptSettled terminal exists       -> ReceiptSettled
-```
-
-The report does not prove or deny a Core effect. Browser, network,
-process, cache, store availability, timeout, and a missing response are not
-settlement or authority oracles.
-
-### 0.2 Named `getApplyAuthorEditOutcome` outcome relation
+### 0.1 Named `getApplyAuthorEditOutcome` outcome relation
 
 The persistence catalog records one named outcome relation for
 `getApplyAuthorEditOutcome`. It covers exactly `project-canonical`,
 `operational-receipts-actions`, `operational-admission-editor`, and
 `operational-project-activity`. A `Committed` projection uses the existing
 Receipt-first exact replay and validates applied-only Activity. The closed
-public result is `Committed | Rejected | RequiresReconfirmation | StillUnknown`.
+public result is `Committed | Rejected`.
 
 This relation writes nothing ([ADR 0163](../adr/0163-save-text-in-one-transaction-with-no-command-challenge.md)). The public Query remains the protocol owner's
 settlement observation. Storage adds no public route, DTO, Problem, Event, or
@@ -532,7 +514,7 @@ The physical mapping is closed as follows:
 | Artifact, Proposal, Draft, provenance, lifecycle source, and source Snapshot | `artifact-proposal-draft` | Immutable Artifact/Proposal/Draft revisions and typed lifecycle/provenance edges; no shared Head or payload identity with Canonical State |
 | Domain, Validation, Acceptance, Undo Acceptance, and Author Undo Receipt | `operational-receipts-actions` | One independent typed immutable Receipt identity per first attempt; the typed payload contains no nullable or sentinel authority representation, and exact retry returns the same row |
 | Author Action and Author Undo Frontier evidence | `operational-receipts-actions` | One independent scoped Author Action sequence; successful author Proposal edits receive a Forward action, while Admission/refusal/conflict/no-effect evidence does not |
-| Author Command Admission, terminal settlement, and idempotency | `operational-admission-editor` and `operational-receipts-actions` | Exact User, Project Scope, client/session generation, action class, digest, target, and one terminal settlement; `outcome_unknown` is nonterminal |
+| Author Command Admission, terminal settlement, and idempotency | `operational-admission-editor` and `operational-receipts-actions` | Exact User, Project Scope, client/session generation, action class, digest, target, and one terminal settlement |
 | Editor Session | `operational-admission-editor` | Scope-bound operational evidence; no browser Local Edit Journal row becomes PostgreSQL authority |
 | Application Wire Record | `operational-wire-history` | Store exact accepted schema-valid message-content bytes once with route, method, release, schema, content type, digest profile, idempotency/Command reference, and resulting identity; never store cookies, headers, secrets, malformed bodies, or query-response archives |
 | Public Event wire representation | `operational-wire-history` | Store the first compact JSON representation with Event identity, Activity profile, schema, redaction profile, and representation digest; duplicate delivery is not another Wire Record |

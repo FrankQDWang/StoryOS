@@ -181,7 +181,7 @@ test("a Set Current Chapter after a refused Editor Session has a new key with th
       }
       sent.push({ key: new Headers(init?.headers).get("idempotency-key"), session: (JSON.parse(String(init?.body)) as
         { set_current_chapter_input: { editor_session_id: string } }).set_current_chapter_input.editor_session_id });
-      return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid", message: "No." }, 422);
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "command_not_applied", message: "No." }, 422);
     } }).catch(() => undefined);
   await send("first");
   await send("second");

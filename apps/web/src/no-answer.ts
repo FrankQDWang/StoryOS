@@ -8,7 +8,7 @@ export const longerPause = (pause: number): number => Math.min(pause * 2, LONGES
 /** A request got no answer of the Server, so it has no result yet, and it can go again. */
 export class NoAnswerError extends Error {}
 
-/** No network, an HTTP 5xx, and an answer that is no JSON tell nothing about the request. */
+/** No network, an HTTP 5xx, the status 429 of another hop, and an answer that is no JSON tell nothing about the request. */
 export const isNoAnswer = (error: unknown): boolean => error instanceof StoryOSProtocolError
-  ? Number(error.status) >= 500 || String(error.code).endsWith("_invalid_json")
+  ? Number(error.status) >= 500 || error.status === 429 || String(error.code).endsWith("_invalid_json")
   : error instanceof TypeError || error instanceof NoAnswerError;

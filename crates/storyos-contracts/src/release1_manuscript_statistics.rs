@@ -25,7 +25,6 @@ pub(super) const GET_STATISTICS: QueryOperation = QueryOperation {
         (413, "Request too large"),
         (415, "Unsupported content type"),
         (422, "Request refused"),
-        (429, "Rate limited"),
         (503, "Projection not ready"),
     ],
     fixture: "storyos.golden.getStatistics.positive.v1",

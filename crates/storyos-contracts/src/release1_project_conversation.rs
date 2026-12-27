@@ -37,7 +37,6 @@ const RESPONSES: &[(u16, &str)] = &[
     (413, "Request too large"),
     (415, "Unsupported content type"),
     (422, "Request refused"),
-    (429, "Rate limited"),
     (503, "Service unavailable"),
 ];
 

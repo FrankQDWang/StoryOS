@@ -36,7 +36,7 @@ The two complementary deterministic gates for an Author Edit. Browser integratio
 _Avoid_: UI-only authority proof, server-only input-continuity proof, raw editor event as command truth
 
 **Author Command Admission**:
-The immutable Operational Record identified by `AuthorCommandAdmissionId` that binds one server-derived User, exact existing or prospective Project Scope, protected Client Session Binding, accepted client-contract and security-policy identities, applicable Editor Session, action class, exact command digest, targets, expected Heads, idempotency record, and one terminal settlement. It admits one author-owned Core command without proving a physical-human gesture or granting reusable authority; post-admission uncertainty remains nonterminal `outcome_unknown`. `outcome_unknown` is a reported condition, never a settlement. Missing response never proves non-commit.
+The immutable Operational Record identified by `AuthorCommandAdmissionId` that binds one server-derived User, exact existing or prospective Project Scope, protected Client Session Binding, accepted client-contract and security-policy identities, applicable Editor Session, action class, exact command digest, targets, expected Heads, idempotency record, and one terminal settlement. It admits one author-owned Core command without proving a physical-human gesture or granting reusable authority. Missing response never proves non-commit.
 _Avoid_: Physical-human attestation, client-supplied actor, session role as authority, Approval, reusable authorization token, missing response as failure
 
 **Pre-Admission Refusal Record**:

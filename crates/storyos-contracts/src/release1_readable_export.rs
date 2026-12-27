@@ -30,7 +30,6 @@ pub(super) const EXPORT_HUMAN_READABLE_MANUSCRIPT: QueryOperation = QueryOperati
         (415, "Unsupported content type"),
         (422, "Export refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.exportHumanReadableManuscript.positive.v1",

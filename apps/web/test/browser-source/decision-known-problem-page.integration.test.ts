@@ -70,7 +70,7 @@ it.each(["503", "lost, 403 site"])("Acceptance: after the HTTP error answers %s,
   }
 });
 
-it("Acceptance: after an HTTP error answer with no proof, a retry that gets `422 challenge_invalid` shows the sentence "
+it("Acceptance: after an HTTP error answer with no proof, a retry that gets `422 command_not_applied` shows the sentence "
   + "and the decision controls of #2183, and the next click is a new attempt", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
@@ -206,7 +206,7 @@ it("Acceptance: at a reload, the reconciliation settles the stored form `known_p
 // gets `pendingAcceptance` (block-proposal-display.tsx, the `catch` of the check). The Proposal has no flight, so the
 // page has no retry for it. Here the check fails because the refresh of the Project for another applied Acceptance
 // fails.
-it("Acceptance: shows no retry for a settled `challenge_invalid` problem while the failed Acceptance check gives an "
+it("Acceptance: shows no retry for a settled `command_not_applied` problem while the failed Acceptance check gives an "
   + "Acceptance with no confirmed result", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);

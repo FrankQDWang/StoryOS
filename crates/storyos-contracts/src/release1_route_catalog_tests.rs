@@ -100,8 +100,7 @@ fn accepted_commands_name_their_own_registered_get_settlement_query() {
             Settlement::Read
             | Settlement::KeyOutcome
             | Settlement::Stream
-            | Settlement::Committed
-            | Settlement::CommittedOrReconfirmation => None,
+            | Settlement::Committed => None,
         })
         .collect::<Vec<_>>();
     assert!(!settlement_queries.is_empty());

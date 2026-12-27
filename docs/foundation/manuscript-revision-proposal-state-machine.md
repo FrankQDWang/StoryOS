@@ -610,7 +610,7 @@ immutable group coverage, same-session second edit, and complete durable base
 roll-forward through the existing `getEditorSession`
 and `applyAuthorEdit` operations. This policy
 does not authorize Proposal or mixed-ownership settlement,
-`RequiresReconfirmation`, acknowledgement-loss handling, reload, restart,
+acknowledgement-loss handling, reload, restart,
 recovery, replay-generation change, Snapshot resync, late-result
 handling, or Local Edit Journal garbage collection. Those successor behaviors
 remain with [Reconcile Acknowledgement Loss without Duplicate Authority](https://github.com/FrankQDWang/StoryOS/issues/109),
@@ -1119,12 +1119,6 @@ commit only its no-change Receipt and conflict projection. A failure before
 commit exposes no partial domain effect. External notification is delivered
 from durable outbox intent and is never transaction truth.
 
-`RequiresReconfirmation` is not a Core result and has no Receipt. It is the
-Admission boundary's terminal proof that the admitted command will create no
-Core effect. `outcome_unknown` is nonterminal recovery evidence and cannot be
-linked as a command result, Receipt, Commit, Author Action, Draft, or Proposal
-condition.
-
 ## 10. Undo and reapplication
 
 ### 10.1 Unified newest-first routing
@@ -1330,25 +1324,19 @@ closed matrix:
 | Last proven boundary | Authoritative evidence | Required settlement or action | New Core allocation |
 | --- | --- | --- | --- |
 | pre-admission validation refused | the Problem response, and no record | display the typed refusal; a changed request gets a new idempotency key | no Admission, command, Receipt, Commit, Author Action, Draft, or condition |
-| admission issuance transaction did not commit | validated absence of the Admission | the client may begin a fresh admission flow | none |
-| Admission is `pending` and authoritative storage cannot be validated | no safe positive or negative Receipt proof | the Admission stays `pending` and the outcome Query reports `outcome_unknown`; write no observation row; perform read-only reconciliation and block invocation | none |
+| the transaction of the command did not commit | the key has no effect | the page sends the same request again, or the author acts again; the browser keeps its local unsent text ([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)) | none |
 | exact typed Receipt is found | Receipt, idempotency record, and command digest match the Admission | atomically settle or observe `ReceiptSettled`; replay the immutable acknowledgement | only the allocations already named by that Receipt |
-| validated storage proves no Receipt. An Author Edit has no such Admission: it admits and settles in one transaction (ADR 0163) | exact negative Receipt proof plus the mismatching or unrecoverable fact | terminal `RequiresReconfirmation`; this Admission can never later settle to a Receipt | no Core command effect and no Host Artifact; the browser keeps its local unsent text ([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)) |
 | Core Transition committed before acknowledgement | Receipt and `ReceiptSettled` exist atomically with all effects | replay the same Receipt and converge projection | no new allocation |
 
 Acceptance, rejection, withdrawal, Author Undo, and every other
-explicit command in the reconfirmation row are never automatically invoked
-after restart. A later confirmation creates a new idempotency record,
-Command, Admission, and eventual Receipt. A direct edit's new explicit Retry
-does the same and re-enters `ApplyAuthorEdit`; the old Admission remains
-terminal.
+explicit command are never automatically invoked after restart.
 
 “Every binding” above normatively means the complete sets owned by
 [Author Command Admission section 3](author-command-admission.md#3-exact-admission-bindings)
 and
 [section 5](author-command-admission.md#5-first-invocation-and-recovery-rules),
 not the illustrative #46 facts that follow it. This state machine consumes
-that equality decision and does not redefine Admission issuance, expiry,
+that equality decision and does not redefine Admission issuance,
 settlement, or recovery lifecycle.
 
 This recovery flow creates no Draft Artifact. A later Retry uses a new
@@ -1437,8 +1425,7 @@ available.
     the exhaustive result variant allocates the Commit, Author Action, Draft, or
     Proposal condition named by its matrix.
 17. A missing response or temporarily unavailable store never proves
-    non-commit. Post-admission uncertainty remains `outcome_unknown` until
-    authoritative reconciliation reaches exactly one terminal settlement.
+    non-commit.
 18. This editor flow has no Draft Artifact kind.
     Proposal Conflict and Proposal Recovery Conflict remain conditions on
     preserved Proposal surfaces.

@@ -26,7 +26,6 @@ pub(super) const GET_HUMAN_READABLE_MANUSCRIPT_EXPORT: QueryOperation = QueryOpe
         (413, "Request too large"),
         (415, "Unsupported content type"),
         (422, "Request refused"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.getHumanReadableManuscriptExport.positive.v1",

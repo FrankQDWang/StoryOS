@@ -91,7 +91,7 @@ async fn claim_and_settle<C: ProjectCommand>(
             KeyState::FirstUse => {}
             KeyState::Settled { receipt_id } => return Ok(Claimed::Used { receipt_id }),
             KeyState::InProgress => return Err(unavailable(SAVE_IN_PROGRESS).into()),
-            KeyState::Closed => return Err(ProjectCommandError::InvalidChallenge.into()),
+            KeyState::Closed => return Err(ProjectCommandError::NotApplied.into()),
         }
         let project = project?;
         // A failed read ends the transaction, and `classify` can send one more read.

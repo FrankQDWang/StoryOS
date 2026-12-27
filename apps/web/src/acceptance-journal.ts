@@ -102,7 +102,8 @@ export function parsePreAdmissionAcceptanceProblem(status: number,
   const problem = parsed as { schema_id?: unknown; code?: unknown; message?: unknown };
   if (problem.schema_id !== "storyos.problem.v1"
     || typeof problem.message !== "string" || problem.message.length === 0
-    || !((status === 422 && problem.code === "challenge_invalid")
+    // A Journal of an earlier release has the old code.
+    || !((status === 422 && (problem.code === "command_not_applied" || problem.code === "challenge_invalid"))
       || (status === 409 && problem.code === "idempotency_binding_conflict")
       || (status === 409 && problem.code === "acceptance_session_ineligible")
       || (status === 401 && problem.code === "authentication_required")

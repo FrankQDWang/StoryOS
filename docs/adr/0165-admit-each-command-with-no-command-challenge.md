@@ -30,4 +30,4 @@ Each command asked the Server for a Command Challenge first, a value that only i
 - Two requests of `createProject` with one key at the same time can give `503` for one of them. The page sends it again, and it then gives the first answer.
 - A repeat of `deleteProject` gives `404`, as before, because the delete removes the key. For the same reason, a late copy of `createProject` after the delete makes an empty Project with the same ID.
 - The repeat of an export reads its key two times. When the Worker settles the export between them, the repeat gives a false `409`.
-- `setCurrentChapter` still gives `422 challenge_invalid` for an Editor Session of another Client Session.
+- `setCurrentChapter` gives `422 command_not_applied` for an Editor Session of another Client Session.

@@ -1,5 +1,5 @@
 import {
-  createChapter, createVolume, deleteChapter, deleteVolume, RELEASE_1_OPERATIONS, type StoryOSProtocolError,
+  createChapter, createVolume, deleteChapter, deleteVolume, RELEASE_1_OPERATIONS,
   updateChapter, updateVolume,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -25,9 +25,7 @@ export type TreeEffect = Extract<TreeResponse["effect"], { kind: "authoritative_
 
 export type SendTries = "once" | "twice";
 
-/** A 4xx answer. The status 429 comes from another hop, so it tells nothing about the command. */
-export const refusedByServer = (error: unknown): boolean => commandRefusalCode(error) !== undefined
-  && (error as StoryOSProtocolError).status !== 429;
+export const refusedByServer = (error: unknown): boolean => commandRefusalCode(error) !== undefined;
 
 /**
  * Sends one entry of the queue of the page (ADR 0164). `key` is its idempotency key and its correlation, so each send of it

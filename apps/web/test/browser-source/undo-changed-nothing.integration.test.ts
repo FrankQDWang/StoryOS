@@ -72,9 +72,9 @@ const NOTHING: Record<string, (server: Server) => void> = {
   "a first read with no network": (server) => { server.refuse.add(SESSION_READ); },
   "a conflict of the Author Undo Frontier": answers(conflicted("frontier_mismatch")),
   "a refusal of StoryOS": answers(problem(404, "resource_unavailable")),
-  "a refused Command Challenge": answers(problem(422, "challenge_invalid")),
+  "a refused key": answers(problem(422, "command_not_applied")),
   "a conflict at the repeat after a lost answer": answers(lost, conflicted("frontier_mismatch")),
-  "a refused Command Challenge at the repeat after a lost answer": answers(lost, problem(422, "challenge_invalid")),
+  "a refused key at the repeat after a lost answer": answers(lost, problem(422, "command_not_applied")),
 };
 it.each(Object.keys(NOTHING))("takes input after an Undo that changed nothing: %s", async (name) => {
   const workspace = await withLetter(NOTHING[name]!);

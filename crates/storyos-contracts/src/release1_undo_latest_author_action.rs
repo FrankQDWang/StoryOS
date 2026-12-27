@@ -33,7 +33,6 @@ pub(super) const UNDO_LATEST_AUTHOR_ACTION: QueryOperation = QueryOperation {
         (415, "Unsupported content type"),
         (422, "Undo Latest Author Action refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.undoLatestAuthorAction.positive.v1",

@@ -22,8 +22,6 @@ paths:
           description: Method not allowed
         '409':
           description: Active release conflict
-        '429':
-          description: Rate limited
   /api/v1/projects:
     post:
       operationId: createProject
@@ -76,15 +74,6 @@ paths:
           description: Create Project refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
     get:
@@ -115,8 +104,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}:
@@ -147,8 +134,6 @@ paths:
           description: Resource unavailable
         '405':
           description: Method not allowed
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
     patch:
@@ -208,15 +193,6 @@ paths:
           description: Update Project refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
     delete:
@@ -276,15 +252,6 @@ paths:
           description: Delete Project refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/assistance:
@@ -323,8 +290,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
     put:
@@ -384,15 +349,6 @@ paths:
           description: Update Project Assistance refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/instruction:
@@ -431,8 +387,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
     put:
@@ -492,15 +446,6 @@ paths:
           description: Update Project Instruction refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/memory-entries:
@@ -539,8 +484,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/memory-entries/{memory_entry_id}:
@@ -607,15 +550,6 @@ paths:
           description: Delete Memory Entry refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
     put:
@@ -681,15 +615,6 @@ paths:
           description: Update Memory Entry refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/editor-sessions:
@@ -756,8 +681,6 @@ paths:
           description: Request refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/editor-sessions/{editor_session_id}:
@@ -802,8 +725,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/volumes:
@@ -870,15 +791,6 @@ paths:
           description: Create Volume refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/volumes/{volume_id}:
@@ -945,15 +857,6 @@ paths:
           description: Update Volume refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
     delete:
@@ -1019,15 +922,6 @@ paths:
           description: Delete Volume refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/volumes/{volume_id}/chapters:
@@ -1100,15 +994,6 @@ paths:
           description: Create Chapter refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/chapters/{chapter_id}:
@@ -1175,15 +1060,6 @@ paths:
           description: Update Chapter refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
     delete:
@@ -1249,15 +1125,6 @@ paths:
           description: Delete Chapter refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
     get:
@@ -1295,8 +1162,6 @@ paths:
           description: Method not allowed
         '409':
           description: Snapshot expired
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/current-chapter:
@@ -1357,15 +1222,6 @@ paths:
           description: Set Current Chapter refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/manuscript/author-edits:
@@ -1426,15 +1282,6 @@ paths:
           description: Author edit refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances:
@@ -1501,15 +1348,6 @@ paths:
           description: Acceptance refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/proposals/{proposal_id}/rejections:
@@ -1576,15 +1414,6 @@ paths:
           description: Rejection refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/proposals/{proposal_id}/withdrawals:
@@ -1651,15 +1480,6 @@ paths:
           description: Withdrawal refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/author-actions/undo:
@@ -1720,15 +1540,6 @@ paths:
           description: Undo Latest Author Action refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/agent-runs:
@@ -1787,15 +1598,6 @@ paths:
           description: Assistance request refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/agent-runs/{run_id}:
@@ -1846,8 +1648,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/agent-runs/{run_id}/watch:
@@ -1952,14 +1752,6 @@ paths:
               schema:
                 type: string
                 const: no-store
-        '429':
-          description: Rate limited
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
         '503':
           description: Service unavailable
           headers:
@@ -2010,8 +1802,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/conversations:
@@ -2050,8 +1840,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/conversations/{conversation_id}:
@@ -2102,8 +1890,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/agent-runs/{run_id}/steering-inputs:
@@ -2170,15 +1956,6 @@ paths:
           description: AgentRun control refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/agent-runs/{run_id}/pause:
@@ -2245,15 +2022,6 @@ paths:
           description: AgentRun control refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/agent-runs/{run_id}/cancel:
@@ -2320,15 +2088,6 @@ paths:
           description: AgentRun control refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/skills:
@@ -2367,8 +2126,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/research-artifacts/{research_artifact_id}:
@@ -2413,8 +2170,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/exports:
@@ -2473,15 +2228,6 @@ paths:
           description: Export refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/manuscript/exports:
@@ -2540,15 +2286,6 @@ paths:
           description: Export refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/manuscript/tree:
@@ -2587,8 +2324,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/manuscript/statistics:
@@ -2633,8 +2368,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Projection not ready
   /api/v1/projects/{project_id}/proposals/{proposal_id}:
@@ -2679,8 +2412,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/chapters/{chapter_id}/open-proposals:
@@ -2725,8 +2456,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}:
@@ -2831,14 +2560,6 @@ paths:
               schema:
                 type: string
                 const: no-store
-        '429':
-          description: Rate limited
-          headers:
-            Cache-Control:
-              required: true
-              schema:
-                type: string
-                const: no-store
         '503':
           description: Service unavailable
           headers:
@@ -2903,15 +2624,6 @@ paths:
           description: Request refused
         '428':
           description: Precondition required
-        '429':
-          description: Rate limited
-          headers:
-            Retry-After:
-              required: true
-              schema:
-                type: integer
-                minimum: 1
-                maximum: 60
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/snapshots/{snapshot_id}:
@@ -2956,8 +2668,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/activity:
@@ -3006,8 +2716,6 @@ paths:
           description: Method not allowed
         '409':
           description: Protocol or cursor conflict
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/queries/manuscript-search:
@@ -3052,8 +2760,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Projection not ready
   /api/v1/projects/{project_id}/exports/{export_id}:
@@ -3102,8 +2808,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
   /api/v1/projects/{project_id}/manuscript/exports/{export_id}:
@@ -3148,8 +2852,6 @@ paths:
           description: Unsupported content type
         '422':
           description: Request refused
-        '429':
-          description: Rate limited
         '503':
           description: Service unavailable
 components: {}

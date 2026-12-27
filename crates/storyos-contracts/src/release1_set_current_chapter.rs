@@ -30,7 +30,6 @@ pub(super) const SET_CURRENT_CHAPTER: QueryOperation = QueryOperation {
         (415, "Unsupported content type"),
         (422, "Set Current Chapter refused"),
         (428, "Precondition required"),
-        (429, "Rate limited"),
         (503, "Service unavailable"),
     ],
     fixture: "storyos.golden.setCurrentChapter.positive.v1",

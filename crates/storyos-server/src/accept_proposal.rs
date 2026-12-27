@@ -171,15 +171,11 @@ fn contract_target_resolution(
 
 fn accept_problem(error: RefusableCommandError<AcceptanceRefusalReason>) -> ApiError {
     match error {
+        // Only a stored refusal of an earlier release has `StaleWriter` or `InvalidChallenge`.
         RefusableCommandError::RefusedBeforeAdmission(
-            AcceptanceRefusalReason::InvalidChallenge,
-        ) => problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "challenge_invalid",
-            "The Acceptance challenge is invalid.",
-        ),
-        RefusableCommandError::RefusedBeforeAdmission(
-            AcceptanceRefusalReason::StaleWriter | AcceptanceRefusalReason::SessionChanged,
+            AcceptanceRefusalReason::SessionChanged
+            | AcceptanceRefusalReason::StaleWriter
+            | AcceptanceRefusalReason::InvalidChallenge,
         ) => problem(
             StatusCode::CONFLICT,
             "acceptance_session_ineligible",

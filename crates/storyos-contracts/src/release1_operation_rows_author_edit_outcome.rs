@@ -3,14 +3,13 @@
 use ts_rs::TS;
 
 use super::{
-    DATE_TIME, Fixture, Headers, NO_PATCHES, OperationRow, Patch, SchemaSource, SchemaSources, U64,
-    raw_schema,
+    Fixture, Headers, NO_PATCHES, OperationRow, Patch, SchemaSource, SchemaSources, U64, raw_schema,
 };
 use crate::release1_author_edit_outcome::{
-    ApplyAuthorEditOutcome, ApplyAuthorEditReconfirmationReason, ApplyAuthorEditRejectionReason,
-    ApplyAuthorEditUnknownObservation, CLOSE_AUTHOR_EDIT_KEY, CloseAuthorEditKeyRequest,
-    CloseAuthorEditKeyResponse, CommittedApplyAuthorEdit, GET_APPLY_AUTHOR_EDIT_OUTCOME,
-    GetApplyAuthorEditOutcomeRequest, GetApplyAuthorEditOutcomeResponse,
+    ApplyAuthorEditOutcome, ApplyAuthorEditRejectionReason, CLOSE_AUTHOR_EDIT_KEY,
+    CloseAuthorEditKeyRequest, CloseAuthorEditKeyResponse, CommittedApplyAuthorEdit,
+    GET_APPLY_AUTHOR_EDIT_OUTCOME, GetApplyAuthorEditOutcomeRequest,
+    GetApplyAuthorEditOutcomeResponse,
 };
 use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_route_catalog::{
@@ -58,8 +57,6 @@ pub(super) const GET_APPLY_AUTHOR_EDIT_OUTCOME_ROW: OperationRow = OperationRow 
     typescript: &[
         GetApplyAuthorEditOutcomeRequest::decl,
         ApplyAuthorEditRejectionReason::decl,
-        ApplyAuthorEditReconfirmationReason::decl,
-        ApplyAuthorEditUnknownObservation::decl,
         CommittedApplyAuthorEdit::decl,
         ApplyAuthorEditOutcome::decl,
         GetApplyAuthorEditOutcomeResponse::decl,
@@ -161,7 +158,7 @@ pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
         .notes(CLOSE_AUTHOR_EDIT_KEY_NOTES),
     ),
     summary: "Close the idempotency key of one Apply Author Edit",
-    headers: Headers::NONE.origin().retry_after(),
+    headers: Headers::NONE.origin(),
     schemas: SchemaSources::new(
         SchemaSource::typed(
             "close-author-edit-key-request",
@@ -185,36 +182,30 @@ pub(super) const CLOSE_AUTHOR_EDIT_KEY_ROW: OperationRow = OperationRow {
       "correlation_id": "018f0000-0000-7001-8000-000000000082",
       "outcome": {
         "outcome_kind": "rejected",
-        "reason": "challenge_expired_unconsumed"
+        "reason": "key_closed"
       },
       "project_scope": {
         "owner_user_id": "018f0000-0000-7001-8000-000000000001",
         "project_id": "018f0000-0000-7001-8000-000000000002"
       },
-      "schema_id": "storyos.command.close-author-edit-key.response.v1"
+      "schema_id": "storyos.command.close-author-edit-key.response.v2"
     }"#,
     ),
 };
 
 const CLOSE_AUTHOR_EDIT_KEY_NOTES: &str = "Closes the idempotency key of one Apply Author Edit before the client puts its text at another place (ADR 0163). A key with no effect is closed, so a later arrival of the command is refused and the outcome is Rejected. A command of the key that runs ends first, and a used key does not change. The response is the current outcome of getApplyAuthorEditOutcome. Only Rejected proves that the command can never apply; a Problem response or no response proves nothing. Creates no Admission or Receipt of its own.";
 
-const GET_APPLY_AUTHOR_EDIT_OUTCOME_NOTES: &str = "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key. Committed reuses the exact Receipt-backed response-v2 settlement; Rejected tells that the key is closed. A key with no effect gives 404, and the same command again with the same key has one effect. The Server gives no RequiresReconfirmation and no StillUnknown; the client can keep such an answer of an earlier release. The route is not applyAuthorEdit.settlement_query and writes nothing.";
+const GET_APPLY_AUTHOR_EDIT_OUTCOME_NOTES: &str = "The protected Web Client may call this exact named GET after the first applyAuthorEdit acknowledgement is absent. It uses the client-first idempotency key. Committed reuses the exact Receipt-backed response-v2 settlement; Rejected tells that the key is closed. A key with no effect gives 404, and the same command again with the same key has one effect. The route is not applyAuthorEdit.settlement_query and writes nothing.";
 
 const GET_APPLY_AUTHOR_EDIT_OUTCOME_VISIBILITY: &str =
     "returns the current durable outcome; this Query writes nothing";
 
-const GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE: &[Patch] = &[
-    Patch(
-        U64,
-        &[
-            "/$defs/ApplyAuthorEditEffect/oneOf/0/properties/author_action_sequence",
-            "/$defs/ApplyAuthorEditEffect/oneOf/0/properties/project_activity_position",
-            "/$defs/ApplyAuthorEditEffect/oneOf/1/properties/author_action_sequence",
-            "/$defs/CommittedApplyAuthorEdit/properties/local_intent_sequence",
-        ],
-    ),
-    Patch(
-        DATE_TIME,
-        &["/$defs/ApplyAuthorEditUnknownObservation/oneOf/0/properties/expires_at"],
-    ),
-];
+const GET_APPLY_AUTHOR_EDIT_OUTCOME_RESPONSE: &[Patch] = &[Patch(
+    U64,
+    &[
+        "/$defs/ApplyAuthorEditEffect/oneOf/0/properties/author_action_sequence",
+        "/$defs/ApplyAuthorEditEffect/oneOf/0/properties/project_activity_position",
+        "/$defs/ApplyAuthorEditEffect/oneOf/1/properties/author_action_sequence",
+        "/$defs/CommittedApplyAuthorEdit/properties/local_intent_sequence",
+    ],
+)];

@@ -20,12 +20,12 @@ export const historyId = (kind: number, index: number) =>
  * `settled` has a resolved response, `refused` a response that refuses it because the Operation is not pending,
  * `conflicted` a response with a changed head, and `problem` a pre-admission problem. `unsettled` keeps the flight of the decision, and `known problem` keeps it in the
  * stored form of b277a50e for an HTTP 401 answer with no proof (#2186 rule 4), so the Acceptance stays unsettled. `session problem` is the pre-admission
- * problem `acceptance_session_ineligible`. `decision` gives the Proposal Revision and the Operation: two records with
+ * problem `acceptance_session_ineligible`, and `problem of an earlier release` is `problem` with its old code. `decision` gives the Proposal Revision and the Operation: two records with
  * the same `decision` are two attempts of one decision (#2183).
  */
 export async function decide(workspace: EditorReadyState, index: number, proposalId: string,
   outcome: "settled" | "applied" | "refused" | "conflicted" | "problem" | "session problem" | "unsettled"
-    | "known problem",
+    | "known problem" | "problem of an earlier release",
   rejection = false,
   decision = index) {
   const partition = workspace.partition;
@@ -48,10 +48,12 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
   };
   // The Server names the command in the sentence of the problem.
   const session = outcome === "session problem";
+  const refusedBefore = session || outcome === "problem" || outcome === "problem of an earlier release";
   const problemBody = JSON.stringify({ schema_id: "storyos.problem.v1",
-    code: session ? "acceptance_session_ineligible" : "challenge_invalid",
-    message: session ? "The Editor Session is not eligible." : rejection ? "The Rejection challenge is invalid."
-      : "The Acceptance challenge is invalid." });
+    code: session ? "acceptance_session_ineligible"
+      : outcome === "problem of an earlier release" ? "challenge_invalid" : "command_not_applied",
+    message: session ? "The Editor Session is not eligible." : rejection ? "The Rejection did not apply."
+      : "The Acceptance did not apply." });
   const problem = { kind: "pre_admission_problem" as const,
     problem: parsePreAdmissionAcceptanceProblem(session ? 409 : 422, problemBody)! };
   if (rejection) {
@@ -83,7 +85,7 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
         expected_target_revisions: request.reject_proposal_operations_input.expected_target_revisions } } as
       RejectProposalOperationsResponse;
     const resolved: RejectionSettlement = { kind: "settled", response };
-    await writeFlight(workspace.database, flight, outcome === "problem" || session ? problem : resolved);
+    await writeFlight(workspace.database, flight, refusedBefore ? problem : resolved);
     return;
   }
   const request: AcceptProposalRequest = {
@@ -107,7 +109,7 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
   const applied = outcome === "applied";
   const effect = applied ? acceptanceFixture.effect : { kind: "conflicted", reason: "changed_head" };
   const settlement: AcceptanceSettlement | undefined = outcome === "unsettled" || outcome === "known problem" ? undefined
-    : outcome === "problem" || session ? problem
+    : refusedBefore ? problem
       : outcome === "refused" ? { kind: "refused", refusal: { kind: "present",
         refusal_id: historyId(8, index), correlation_id: correlationId,
         reason: "invalid_challenge", boundary: "challenge",

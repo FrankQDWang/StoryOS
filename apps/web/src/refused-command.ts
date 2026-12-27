@@ -8,16 +8,19 @@ import type { UpdateMemoryEntryRefusalCode } from "../../../generated/typescript
  * the status 422.
  */
 export function refusedWith(error: unknown,
-  code: "instruction_over_item_limit" | "challenge_invalid" | "assistance_unavailable" | "export_selection_changed"
+  code: "instruction_over_item_limit" | "command_not_applied" | "assistance_unavailable" | "export_selection_changed"
     | UpdateMemoryEntryRefusalCode,
 ): boolean {
   return error instanceof StoryOSProtocolError && error.status === 422 && problemCode(error.responseBody) === code;
 }
 
-/** The problem code of a refused command (a 4xx answer), "" when its body has none, or `undefined` for another error. */
+/**
+ * The problem code of a refused command (a 4xx answer), "" when its body has none, or `undefined` for another error. The
+ * status 429 comes from another hop, so it tells nothing about the command.
+ */
 export function commandRefusalCode(error: unknown): string | undefined {
   if (!(error instanceof StoryOSProtocolError) || error.code !== "command_http_error" || error.status === undefined
-    || error.status < 400 || error.status >= 500) return undefined;
+    || error.status < 400 || error.status === 429 || error.status >= 500) return undefined;
   return problemCode(error.responseBody) ?? "";
 }
 
@@ -43,7 +46,7 @@ function problemCode(body: string | undefined): string | undefined {
 }
 
 /** Whether the Server says that a command which expects a valid Editor Session or an open key applied nothing. */
-export const nothingApplied = (error: unknown): boolean => refusedWith(error, "challenge_invalid");
+export const nothingApplied = (error: unknown): boolean => refusedWith(error, "command_not_applied");
 
 /** Removes `flight` from `flights`. A newer flight of the same intent stays. */
 export function forgetFlight<Flight>(flights: Map<string, Flight>, identity: string, flight: Flight): void {

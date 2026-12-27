@@ -43,7 +43,7 @@ pub(super) const APPLY_AUTHOR_EDIT_ROW: OperationRow = OperationRow {
                 admission: Admission::AuthorCommand,
                 editor: EditorRule::Required,
                 idempotency: Idempotency::HeaderAndAdmissionRecord,
-                settlement: Settlement::CommittedOrReconfirmation,
+                settlement: Settlement::Committed,
                 error_profile: ErrorProfile::EditorCommand,
             },
         )

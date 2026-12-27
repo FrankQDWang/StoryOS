@@ -487,10 +487,10 @@ impl ProjectCommandRoute {
                     "The original {name} acknowledgement cannot be recovered. Refresh to inspect the current Project."
                 ),
             ),
-            ProjectCommandError::InvalidChallenge => problem(
+            ProjectCommandError::NotApplied => problem(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                "challenge_invalid",
-                &format!("The {name} challenge is invalid."),
+                "command_not_applied",
+                &format!("The {name} did not apply."),
             ),
             ProjectCommandError::MissingProject => resource_unavailable(),
             ProjectCommandError::Unavailable(source) => store_problem(&*source, || {
