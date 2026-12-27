@@ -95,8 +95,8 @@ linked contract continues to define what that capability means.
 
 The release baseline never changes a route, DTO, Event, storage family,
 retention value, recovery rule, AgentRun meaning, or verification mechanism.
-The current protocol and persistence catalogs remain the unique machine-readable
-ledgers for their respective owners.
+The generated protocol artifacts and the migrations remain the unique
+machine-readable ledgers for their respective owners.
 
 ## 2. Delivery order
 
@@ -221,8 +221,8 @@ editor journey with AI disabled, and ends only after recovery, navigation,
 search/replace, statistics, long-session writing, and human-readable export
 have passed. Stage 1 proves only the production-shaped risk boundary needed to
 reach that surface; Stages 3 and 4 add adjacent assistance without replacing
-this journey. This section is the stable release-owner anchor consumed by the
-protocol and persistence catalogs.
+this journey. This section is the stable release-owner anchor of the Route
+Catalog.
 
 ## 4. Stage 1 — production-shaped manual-editor risk slice
 

@@ -1,13 +1,13 @@
 # Squash the Migrations Into One Baseline and Derive the Storage Identity
 
-The PostgreSQL adapter replayed 103 migration files that dropped and added the same constraints and functions many times, and the storage identity came from a hand-kept catalog with hand-refreshed digests that no tool checked. While no database held data, one baseline file replaced the 103 files, the build script derives the storage identity from the files of the migrations directory, and a test generates the persistence catalog under `generated/persistence-catalog/` from the activated schema. Thus the migrations directory is the one source of the schema and of its identity, and the generated catalog shows the current shape of each table.
+The PostgreSQL adapter replayed 103 migration files that dropped and added the same constraints and functions many times, and the storage identity came from a hand-kept catalog with hand-refreshed digests that no tool checked. While no database held data, one baseline file replaced the 103 files, and the build script derives the storage identity from the files of the migrations directory. Thus the migrations directory is the one source of the schema and of its identity. A test asks the activated database for each table that does not keep the rows of a Project apart, and it compares them with a named list.
 
 ## Considered options
 
 - Lookup tables with foreign keys for the closed lists. Rejected: a foreign key trigger is off under `session_replication_role = replica`, which tests use to write damaged rows, and a foreign key to a table under row-level security failed validation once during activation.
 - PostgreSQL enum types for the closed lists. Rejected: a value cannot be removed without a type rebuild, and command kinds are removed.
 - Remove the database-side shape constraints. Rejected: they are defense in depth, and tests drop and restore them by name.
-- Generate the persistence catalog from the SQL text. Rejected: the activated schema is the fact.
+- A generated catalog of the activated schema under `generated/`. Removed: each migration changed it as a copy, and only a test of the copy read it.
 
 ## Consequences
 

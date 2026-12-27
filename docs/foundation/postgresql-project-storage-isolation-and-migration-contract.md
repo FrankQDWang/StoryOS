@@ -1526,9 +1526,8 @@ covers at least:
     dependency closure, current generation, source watermark, and valid
     invalidation state; a restored Project requires a fresh Snapshot/resync and
     Recovery Visibility Proof before live traffic.
-19. The generated persistence catalog of ADR 0079 is a description for
-    readers, not production DDL or executable recovery. Its counts never
-    become hard limits, retention defaults, or RPO/RTO claims.
+19. The count of the tables or of the rows never becomes a hard limit, a
+    retention default, or an RPO/RTO claim.
 20. Exact retry reads the idempotency result reference and Receipt first, then
     validates the result-specific relation cardinality. It never reconstructs
     a result from a fake Activity, nullable or sentinel authority value,
