@@ -23,8 +23,8 @@ fn a_replay_separates_historical_absence_from_damaged_evidence_at_http() {
 
     assert_eq!(
         [
-            (historical.0, historical.1.1.code.as_str()),
-            (damaged.0, damaged.1.1.code.as_str()),
+            (historical.0, historical.1.code.as_str()),
+            (damaged.0, damaged.1.code.as_str()),
         ],
         [
             (

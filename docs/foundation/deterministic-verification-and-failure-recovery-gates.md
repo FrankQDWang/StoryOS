@@ -334,7 +334,7 @@ fail-closed evidence bundle.
 | `CFP-EDITOR-AFTER-JOURNAL-BEFORE-GROUP` | Intent is durable but not yet frozen/admitted; only equal pre-admission bindings may coalesce. |
 | `CFP-EDITOR-BEFORE-GROUP-ADMISSION` | A frozen group has not received admission; interruption leaves it pending/needs-attention without authority. |
 | `CFP-EDITOR-AFTER-ADMISSION-BEFORE-CORE` | Exact admitted group is waiting for Core; retry uses the same idempotency identity only under owner rules. |
-| `CFP-EDITOR-AFTER-SETTLEMENT-BEFORE-ACK` | Durable settlement exists before browser acknowledgement. Only an Activity-bearing result can wait for Activity delivery; Receipt-only results converge from the exact response or settlement query without inventing Activity. Replay must converge without duplication. |
+| `CFP-EDITOR-AFTER-SETTLEMENT-BEFORE-ACK` | Durable settlement exists before browser acknowledgement. Only an Activity-bearing result can wait for Activity delivery; Receipt-only results converge from the exact response or the same request again without inventing Activity. Replay must converge without duplication. |
 | `CFP-PROPOSAL-BEFORE-DECISION` | Proposal is inspectable but no Acceptance/Rejection/Withdrawal decision has occurred. |
 | `CFP-PROPOSAL-AFTER-ACCEPTANCE-BEFORE-RECEIPT` | Acceptance transaction boundary is crossed without a visible Receipt; only Core facts decide Applied/Invalid/Conflicted/Refused. Acceptance has no NoEffect result ([state machine](manuscript-revision-proposal-state-machine.md) section 8.1). |
 | `CFP-UNDO-BEFORE-SETTLEMENT` | Undo request is admitted but not settled; no compensating authority effect may be assumed. |
@@ -670,8 +670,7 @@ implementation APIs:
 For the Model branch of `ORC-OUTCOME-UNKNOWN`, companion section 2.2 adds
 the exact one-successor, reservation, cancellation, and restart cases. A
 separately admitted successor does not settle its predecessor: the original
-Attempt remains unknown until evidence settles that Attempt. The historical
-Author Command acknowledgement-loss row and profile remain unchanged.
+Attempt remains unknown until evidence settles that Attempt.
 
 ## 11. Stage boundaries and proof walks
 

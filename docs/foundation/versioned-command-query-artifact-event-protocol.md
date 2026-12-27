@@ -610,8 +610,9 @@ reference, and commit time.
   independent record under the same opaque key value.
 - Same scope and kind with another digest returns `idempotency_conflict` and
   changes nothing.
-- A concurrent duplicate waits for the end of the first transaction, and it
-  starts no second attempt.
+- A concurrent duplicate waits for the end of the first transaction. Then it
+  gives the result of the first one, or it runs when the first one left no
+  effect.
 - A crash before the admission transaction commits leaves no effect or
   acknowledgement.
 - A physical external resend always creates another Attempt and never reuses

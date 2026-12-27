@@ -426,7 +426,12 @@ export function arrivalServer() {
           archived: false },
           ...server.otherProjects] });
     }
-    if (server.deleted && name.split(" ")[1]!.startsWith(P)) {
+    const sessionRead = [SESSION, ...bases.keys()].find((id) => name === `GET ${P}/editor-sessions/${id}`);
+    if (server.deleted) {
+      if (![`GET ${P}`, ACTIVITY, AUTHOR_EDITS].includes(name) && sessionRead === undefined) {
+        server.unexpected.push(name);
+        throw new Error(`unexpected request: ${name}`);
+      }
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `GET ${P}` && server.refuse.has(name)) throw new TypeError("Failed to fetch");
@@ -522,8 +527,7 @@ export function arrivalServer() {
         position: snapshot.position });
       return jsonResponse(await stateOf(id));
     }
-    if (name.startsWith(`GET ${P}/editor-sessions/`) && server.sessionAnswer !== undefined) return server.sessionAnswer();
-    const sessionRead = [...bases.keys()].find((id) => name === `GET ${P}/editor-sessions/${id}`);
+    if (sessionRead !== undefined && server.sessionAnswer !== undefined) return server.sessionAnswer();
     if (sessionRead !== undefined && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (sessionRead !== undefined && server.closedSessions.has(sessionRead)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -1104,9 +1108,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   // After `holdPauses()`, the typing pause of the search ends only when the test calls `pause()`.
   let pausesHeld = false;
   const pauses: Timer[] = [];
-  // After `stopIdle()`, an idle timer of the Author Edit batch, and the timer of the next try of a save, run only when the test calls `runIdle()`. Then the
-  // writing controller reads the outcome of a refused Author Edit no second time while a test examines the requests of
-  // the quiet step.
+  // After `stopIdle()`, an idle timer of the Author Edit batch, and the timer of the next try of a save, run only when the test calls `runIdle()`.
   let idleStopped = false;
   const idles: { callback: () => void; cleared: boolean }[] = [];
   const stopIdle = (stops = true) => { idleStopped = stops; };

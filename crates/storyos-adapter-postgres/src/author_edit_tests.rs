@@ -26,7 +26,7 @@ fn payload_digest_is_lowercase_sha256() {
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_outcome_query_gives_the_receipt_of_a_lost_answer_and_keeps_the_receipt_shapes() {
+async fn the_close_of_a_used_key_gives_the_receipt_of_a_lost_answer_and_keeps_the_receipt_shapes() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL")
         .expect("run through scripts/verify-project-scope.sh");

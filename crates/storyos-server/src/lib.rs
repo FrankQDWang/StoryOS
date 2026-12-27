@@ -269,15 +269,11 @@ impl ServerState {
     }
 }
 
-struct ApiError(
-    StatusCode,
-    Box<(HeaderMap, Json<contracts::StoryOSProblem>)>,
-);
+struct ApiError(StatusCode, Json<contracts::StoryOSProblem>);
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (headers, problem) = *self.1;
-        (self.0, headers, problem).into_response()
+        (self.0, self.1).into_response()
     }
 }
 
@@ -918,14 +914,11 @@ fn session_secret_unavailable() -> ApiError {
 fn problem(status: StatusCode, code: &str, message: &str) -> ApiError {
     ApiError(
         status,
-        Box::new((
-            HeaderMap::new(),
-            Json(contracts::StoryOSProblem {
-                schema_id: "storyos.problem.v1".to_owned(),
-                code: code.to_owned(),
-                message: message.to_owned(),
-            }),
-        )),
+        Json(contracts::StoryOSProblem {
+            schema_id: "storyos.problem.v1".to_owned(),
+            code: code.to_owned(),
+            message: message.to_owned(),
+        }),
     )
 }
 

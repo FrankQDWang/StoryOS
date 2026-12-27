@@ -14,6 +14,11 @@ const LOCK = 2667;
 const lockCount = (granted: boolean) => queryStoryOSPostgres(`SELECT count(*) FROM pg_locks
   WHERE locktype = 'advisory' AND objid = ${LOCK} AND ${granted ? "" : "NOT "}granted`);
 
+/** The sessions that wait for the session that the cut stops. */
+const waitCount = () => queryStoryOSPostgres(`SELECT count(DISTINCT waits.pid) FROM pg_locks AS waits
+  JOIN pg_locks AS stopped ON stopped.locktype = 'advisory' AND stopped.objid = ${LOCK} AND NOT stopped.granted
+  WHERE NOT waits.granted AND stopped.pid = ANY(pg_blocking_pids(waits.pid))`);
+
 /** Stops the save of the Project in the trigger `when` until the returned function runs. A later call of it does nothing. */
 async function hold(projectId: string, when: string): Promise<() => Promise<void>> {
   const holder = spawn("docker", ["exec", "-i", process.env.STORYOS_TEST_POSTGRES_CONTAINER!, "psql", "-XAt", "-U", "postgres"],
@@ -41,8 +46,8 @@ async function hold(projectId: string, when: string): Promise<() => Promise<void
   return releaseOnce;
 }
 
-/** The number of saves of the Project that have an effect. */
-const receipts = (projectId: string) => queryStoryOSPostgres(`SELECT count(*) FROM storyos.domain_receipts
+/** The Receipt ids of the saves of the Project. */
+const receipts = (projectId: string) => queryStoryOSPostgres(`SELECT string_agg(receipt_id::text, ',') FROM storyos.domain_receipts
   WHERE project_id = '${projectId}'::uuid AND command_kind = 'applyAuthorEdit'`);
 
 /** The place of the cut, and whether the database has the effect of the save after it. */
@@ -75,12 +80,14 @@ test.each(CUTS)("a Server that stops %s of a save leaves one effect after the sa
 
     started = await startServer({ bind: new URL(baseUrl).host });
     const stored = await storedCommand(story, idempotencyKey);
-    if (applied) assert.notDeepEqual(stored, NOTHING_STORED);
-    else assert.deepEqual(stored, NOTHING_STORED);
+    const receipt = await receipts(projectId);
+    if (applied) assert.equal((stored.key as { outcome_kind: string }[])[0]!.outcome_kind, "settled");
+    else assert.deepEqual([stored, receipt], [NOTHING_STORED, ""]);
     const { editor_session_state: _state, ...again } = await send();
     assert.equal(again.effect.kind, "authoritative_applied");
+    if (applied) assert.equal(again.receipt.receipt_id, receipt);
     assert.deepEqual(await send(), again);
-    assert.equal(await receipts(projectId), "1");
+    assert.equal(await receipts(projectId), again.receipt.receipt_id);
   } finally {
     if (started.server.signalCode === null) await stopStoryOSServer(started.server);
     await release?.();
@@ -100,13 +107,14 @@ test("a save that the page stops while the database does not go on has one effec
     await waitFor(() => lockCount(false), (count) => count === "1");
     page.abort();
     assert.equal(await lost, "lost");
-    // The same request goes while the database still waits, and then the database goes on.
+    // The same request waits in the database for the first one, and then the database goes on.
     const again = applyAuthorEdit(command);
+    await waitFor(waitCount, (count) => count === "1");
     await release();
     const { editor_session_state: _state, ...applied } = await again;
     assert.equal(applied.effect.kind, "authoritative_applied");
     assert.deepEqual(await applyAuthorEdit(command), applied);
-    assert.equal(await receipts(projectId), "1");
+    assert.equal(await receipts(projectId), applied.receipt.receipt_id);
   } finally {
     await stopStoryOSServer(started.server);
     await release?.();

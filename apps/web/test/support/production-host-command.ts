@@ -266,7 +266,7 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
  * set Chapter A current.
  *
  * With `held` "response" (#1972), the Server applies the Author Edit of page 1, page 1 gets no response, and page 1
- * leaves its document, so the group has an unknown result. The new load of page 1 asks the outcome first, settles the
+ * leaves its document, so the group has an unknown result. The new load of page 1 sends the same request again first, settles the
  * group, and opens Chapter B with no row. Page 1 then selects Chapter A, which has the text, and types on it.
  */
 export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserContext,

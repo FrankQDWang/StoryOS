@@ -1,4 +1,5 @@
 /** The editor of the wait tests: a fake Server that can hold a request, and give a save no answer. */
+import { expect } from "vitest";
 import type { GetEditorSessionResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { openPageWorkspace, pageWriting } from "./page-writing.ts";
 import type { CandidateSelectionEdit } from "../../src/editor-types.ts";
@@ -61,13 +62,13 @@ export async function openWaitEditor(options: {
   const authorEdits: Array<{ key: string; expected: unknown; units: number; target?: unknown; heads?: unknown }> = [];
   /** The key of each request of an Author Edit, also of one that did not reach the Server. */
   const sends: string[] = [];
+  const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
-    if (path.endsWith(`/editor-sessions/${SESSION}`)) {
-      return jsonResponse(canonicalSession);
-    }
-    if (path.endsWith("/manuscript/author-edits")) {
+    const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    const project = `/api/v1/projects/${PROJECT}`;
+    if (name === `POST ${project}/editor-sessions`) return jsonResponse(scenario.session);
+    if (name === `GET ${project}/editor-sessions/${SESSION}`) return jsonResponse(canonicalSession);
+    if (name === `POST ${project}/manuscript/author-edits`) {
       sends.push(requestHeaders(init).get("idempotency-key") ?? "");
       if (options.noAnswer?.() === true) throw new TypeError("Failed to fetch");
       const digest = await saveDigest(init);
@@ -115,7 +116,8 @@ export async function openWaitEditor(options: {
         authoritativeRevisionId: head, authoritativeCommitId: id("a7"), projectActivityPosition: String(index),
         priorRevisionId: prior, body }));
     }
-    throw new Error(`unexpected fetch ${init?.method ?? "GET"} ${path}`);
+    unexpected.push(name);
+    throw new Error(`unexpected request: ${name}`);
   };
   const openDatabases = new Set<IDBDatabase>();
   await deleteJournal(scenario.journalName);
@@ -141,6 +143,7 @@ export async function openWaitEditor(options: {
       closeTrackedDatabases(openDatabases);
       localStorage.removeItem(ACTIVE_SESSION_KEY);
       await deleteJournal(scenario.journalName);
+      expect(unexpected).toEqual([]);
     },
   };
 }

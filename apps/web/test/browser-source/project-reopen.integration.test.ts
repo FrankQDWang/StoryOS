@@ -212,7 +212,6 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       wait.resolve();
     }
   };
-  // The Idempotency-Key of each Author Edit that went out.
   let creations = 0;
   const open = () => ({ kind: "current_chapter" as const, current_chapter_id: state.current });
   const current = () => ({ ...state.revised ? REVISED_PROPOSAL : PROPOSAL,

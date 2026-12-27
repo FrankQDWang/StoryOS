@@ -7,7 +7,7 @@ import type { ApplyAuthorEditRequest } from "../../../../generated/typescript/st
 import { drainLeftoverWork, freshNamespace, id, problemOf, serverForFile,
 } from "../support/http-harness.ts";
 import type { TestStory } from "../support/http-harness.ts";
-import { queryStoryOSPostgres } from "../support/node-integration.ts";
+import { queryStoryOSPostgres, sessionFetch } from "../support/node-integration.ts";
 import { NOTHING_STORED, storedCommand, writer } from "../support/stored-command.ts";
 
 // ADR 0163: a save is one transaction, and a close ends its key.
@@ -87,6 +87,9 @@ test("a close checks the Origin and the digest, refuses the late save, and gives
   const usedKey = story.key();
   const { editor_session_state: _state, ...receipt } = await send(story, usedKey, used);
   assert.deepEqual(await close(story, usedKey, used), { outcome_kind: "committed", response: receipt });
+  // Another User gets the answer for a Project that is not there.
+  assert.deepEqual(await refusal(closeAuthorEditKey({ ...scope(story), fetchImpl: sessionFetch(story.baseUrl, "session-b"),
+    idempotencyKey: usedKey, request: { canonical_command_digest: await digestApplyAuthorEdit(used) } })), [404, "resource_unavailable"]);
 });
 
 test("a save and a close give 503 when the store fails, and the same save then applies", async () => {
