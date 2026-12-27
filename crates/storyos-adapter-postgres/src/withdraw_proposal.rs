@@ -62,12 +62,18 @@ impl ProjectCommand for WithdrawProposalInput {
     /// The identity of the new Proposal Withdrawal record.
     type Applied = String;
     type Settlement = WithdrawProposalSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let row = client

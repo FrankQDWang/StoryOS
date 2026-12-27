@@ -1,7 +1,7 @@
 //! The author withdrawal Compensation of Author Undo (ADR 0076).
 
 use crate::statement_cache::Client;
-use storyos_application::{ProjectCommandError, ProjectScope, UndoRecords};
+use storyos_application::{ProjectCommandError, UndoRecords};
 use storyos_core::AuthorUndoFrontierKind;
 use uuid::Uuid;
 
@@ -10,9 +10,9 @@ use crate::author_edit_proposal::{
     settle_proposal_compensation,
 };
 use crate::command_replay::ReplayFault;
+use crate::command_sequence::CommitCounters;
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, CompensationReplay, UndoRequest,
-    allocate_compensation_action,
 };
 use crate::undo_frontier::proposal_head_restores;
 use crate::undo_latest_author_action::undo_database_error;
@@ -38,11 +38,8 @@ impl CompensationAdapter for AuthorWithdrawalCompensation {
         AuthorUndoFrontierKind::ReversibleProposalAction
     }
 
-    async fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<CompensationAction, ProjectCommandError> {
-        allocate_compensation_action(client, scope).await
+    fn allocate(counters: &mut CommitCounters) -> CompensationAction {
+        CompensationAction::new(counters)
     }
 
     fn receipt_payload(

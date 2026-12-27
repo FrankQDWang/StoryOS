@@ -3,7 +3,7 @@
 //! Reversal Proposal or reports the source unavailable.
 
 use crate::statement_cache::Client;
-use storyos_application::{ManuscriptBlock, ProjectCommandError, ProjectScope, UndoRecords};
+use storyos_application::{ManuscriptBlock, ProjectCommandError, UndoRecords};
 use storyos_core::AuthorUndoFrontierKind;
 use uuid::Uuid;
 
@@ -13,7 +13,7 @@ use crate::author_edit::{
 };
 use crate::command_replay::ReplayFault;
 use crate::command_sequence::{
-    AuthoritativeRevision, RevisionSequences, SettlementProfile, SingleRecordSet,
+    AuthoritativeRevision, CommitCounters, RevisionSequences, SettlementProfile, SingleRecordSet,
 };
 use crate::undo_compensation::{
     CompensationAction, CompensationAdapter, CompensationReplay, UndoRequest,
@@ -82,11 +82,8 @@ impl CompensationAdapter for AcceptanceCompensation {
         }
     }
 
-    async fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<RevisionSequences, ProjectCommandError> {
-        AuthoritativeRevision::allocate(client, scope).await
+    fn allocate(counters: &mut CommitCounters) -> RevisionSequences {
+        AuthoritativeRevision::allocate(counters)
     }
 
     fn commit_ids(sequences: &RevisionSequences) -> Vec<String> {

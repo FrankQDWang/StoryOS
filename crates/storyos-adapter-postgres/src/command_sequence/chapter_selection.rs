@@ -4,17 +4,16 @@
 use crate::statement_cache::Client;
 use storyos_application::{
     AuthorityEvidence, ChapterSelectionApplied, ChapterSelectionAuthority, ProjectCommandEnvelope,
-    ProjectCommandError, ProjectScope,
+    ProjectCommandError,
 };
+use uuid::Uuid;
 
 use super::structural_records::{
     SessionBaseRebind, StructuralInput, StructuralRecords, persist_structural_records,
 };
-use super::{SettlementProfile, SingleRecordSet};
+use super::{CommitCounters, SettlementProfile, SingleRecordSet};
 use crate::command_replay::{CommandReplay, ReplayFault};
-use crate::structural_authority_settlement::{
-    CurrentChapterSequences, allocate_current_chapter_sequences,
-};
+use crate::structural_authority_settlement::CurrentChapterSequences;
 
 /// The applied writes of one Current Chapter change. The profile writes every authority record.
 pub(crate) struct ChapterSelectionWrite<E> {
@@ -32,13 +31,13 @@ pub(crate) struct ChapterSelectionWrite<E> {
 pub(crate) struct ChapterSelection;
 
 impl SingleRecordSet for ChapterSelection {
-    async fn allocate(
-        client: &Client,
-        scope: &ProjectScope,
-    ) -> Result<CurrentChapterSequences, ProjectCommandError> {
-        allocate_current_chapter_sequences(client, scope)
-            .await
-            .map_err(ProjectCommandError::Unavailable)
+    fn allocate(counters: &mut CommitCounters) -> CurrentChapterSequences {
+        CurrentChapterSequences {
+            author_action_sequence: counters.next_action(),
+            project_activity_position: counters.next_activity(),
+            project_activity_event_id: Uuid::now_v7().to_string(),
+            snapshot_id: Uuid::now_v7().to_string(),
+        }
     }
 }
 

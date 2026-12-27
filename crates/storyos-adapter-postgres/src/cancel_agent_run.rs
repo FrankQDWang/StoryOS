@@ -115,12 +115,18 @@ impl ProjectCommand for CancelAgentRunInput {
     type Applied = ();
     type Plan = ();
     type Settlement = CancelAgentRunSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, CancelAgentRunError> {
         let run = lock_agent_run(client, &envelope.project_scope, &self.run_id).await?;
         Ok(Classification {
@@ -147,19 +153,16 @@ impl ProjectCommand for CancelAgentRunInput {
         for subrun in working_subruns(client, scope, &self.run_id).await? {
             cancel_run(client, scope, &subrun).await?;
         }
-        Ok(CommandWrite {
-            profile: ActivityWrite {
-                activity: serde_json::json!({
-                    "run_id": self.run_id,
-                    "fence_generation": fence_generation.to_string(),
-                }),
-                effect: CancelAgentRunApplied {
-                    run_id: self.run_id.clone(),
-                    fence_generation,
-                },
+        Ok(CommandWrite::new(ActivityWrite {
+            activity: serde_json::json!({
+                "run_id": self.run_id,
+                "fence_generation": fence_generation.to_string(),
+            }),
+            effect: CancelAgentRunApplied {
+                run_id: self.run_id.clone(),
+                fence_generation,
             },
-            after_authority: None,
-        })
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<CancelAgentRunApplied, ReplayFault> {

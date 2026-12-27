@@ -51,12 +51,18 @@ impl ProjectCommand for SetCurrentChapterInput {
     type Applied = String;
     type Plan = ChapterHead;
     type Settlement = SetCurrentChapterSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let row = client
@@ -153,19 +159,16 @@ impl ProjectCommand for SetCurrentChapterInput {
         ChapterHead(chapter_revision_id): ChapterHead,
         chapter_id: String,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        Ok(CommandWrite {
-            profile: ChapterSelectionWrite {
-                effect: CurrentChapterSelected {
-                    current_chapter_id: chapter_id.clone(),
-                    base_snapshot_id: sequences.snapshot_id.clone(),
-                },
-                editor_session_id: self.editor_session_id.as_ref().to_owned(),
-                prior_chapter_id: self.expected_current_chapter_id.clone(),
-                chapter_id,
-                chapter_revision_id,
+        Ok(CommandWrite::new(ChapterSelectionWrite {
+            effect: CurrentChapterSelected {
+                current_chapter_id: chapter_id.clone(),
+                base_snapshot_id: sequences.snapshot_id.clone(),
             },
-            after_authority: None,
-        })
+            editor_session_id: self.editor_session_id.as_ref().to_owned(),
+            prior_chapter_id: self.expected_current_chapter_id.clone(),
+            chapter_id,
+            chapter_revision_id,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<CurrentChapterSelected, ReplayFault> {

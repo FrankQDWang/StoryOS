@@ -2,7 +2,7 @@ use crate::statement_cache::Client;
 use storyos_application::{ProjectCommandError, ProjectScope};
 use uuid::Uuid;
 
-use crate::command_sequence::{CommitCounters, allocate_commit_counters, unavailable};
+use crate::command_sequence::{CommitCounters, unavailable};
 
 mod compensation;
 pub(crate) use compensation::{ObservedStructureFrontier, StructureCompensation};
@@ -42,23 +42,18 @@ pub(crate) struct StructureCommitBinding<'a> {
     pub identity: StructureAffectedIdentity<'a>,
 }
 
-pub(crate) async fn allocate_structure_transition_sequences(
-    client: &Client,
-    scope: &ProjectScope,
-) -> Result<StructureTransitionSequences, ProjectCommandError> {
-    let CommitCounters {
-        author_action_sequence,
-        authoritative_commit_sequence,
-        project_activity_position,
-    } = allocate_commit_counters(client, scope).await?;
-    Ok(StructureTransitionSequences {
-        author_action_sequence,
-        authoritative_commit_sequence,
-        project_activity_position,
-        authoritative_commit_id: Uuid::now_v7().to_string(),
-        project_activity_event_id: Uuid::now_v7().to_string(),
-        snapshot_id: Uuid::now_v7().to_string(),
-    })
+impl StructureTransitionSequences {
+    /// New identities, and the next numbers of `counters`.
+    pub(crate) fn new(counters: &mut CommitCounters) -> Self {
+        Self {
+            author_action_sequence: counters.next_action(),
+            authoritative_commit_sequence: counters.next_commit(),
+            project_activity_position: counters.next_activity(),
+            authoritative_commit_id: Uuid::now_v7().to_string(),
+            project_activity_event_id: Uuid::now_v7().to_string(),
+            snapshot_id: Uuid::now_v7().to_string(),
+        }
+    }
 }
 
 pub(crate) async fn persist_structure_commit(
@@ -168,37 +163,6 @@ async fn persist_empty_pair_structure_commit(
         )
         .await?;
     Ok(())
-}
-
-pub(crate) async fn allocate_current_chapter_sequences(
-    client: &Client,
-    scope: &ProjectScope,
-) -> Result<CurrentChapterSequences, Box<dyn std::error::Error + Send + Sync>> {
-    let row = client
-        .query_one(
-            "INSERT INTO storyos.scope_counters AS counters
-               (owner_user_id, project_id, author_action_sequence,
-                authoritative_commit_sequence, project_activity_position)
-             VALUES ($1::text::uuid, $2::text::uuid, 1, 1, 1)
-             ON CONFLICT (owner_user_id, project_id)
-             DO UPDATE SET
-               author_action_sequence = counters.author_action_sequence + 1,
-               project_activity_position = counters.project_activity_position + 1
-             RETURNING counters.author_action_sequence::text,
-                       counters.project_activity_position::text",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await?;
-    Ok(CurrentChapterSequences {
-        author_action_sequence: parse_counter(row.get(0))?,
-        project_activity_position: parse_counter(row.get(1))?,
-        project_activity_event_id: Uuid::now_v7().to_string(),
-        snapshot_id: Uuid::now_v7().to_string(),
-    })
-}
-
-fn parse_counter(value: String) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-    Ok(value.parse()?)
 }
 
 /// Moves the base Snapshot of the Editor Session `editor_session_id` to the Snapshot `snapshot_id`

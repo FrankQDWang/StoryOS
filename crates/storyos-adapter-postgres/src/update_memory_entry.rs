@@ -55,12 +55,18 @@ impl ProjectCommand for UpdateMemoryEntryInput {
     /// The Memory revision of the Project before the change, and the version to write.
     type Plan = (u64, MemoryVersionWrite);
     type Settlement = UpdateMemoryEntrySettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, UpdateMemoryEntryError> {
         let scope = &envelope.project_scope;
         lock_memory_head(client, scope).await.map_err(unavailable)?;
@@ -131,17 +137,14 @@ impl ProjectCommand for UpdateMemoryEntryInput {
         write_memory_version(client, scope, written, &source)
             .await
             .map_err(unavailable)?;
-        Ok(CommandWrite {
-            profile: ActivityWrite {
-                activity: json!({
-                    "memory_entry_id": applied.memory_entry_id,
-                    "version": applied.version.to_string(),
-                    "memory_revision": applied.memory_revision.to_string(),
-                }),
-                effect: applied,
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(ActivityWrite {
+            activity: json!({
+                "memory_entry_id": applied.memory_entry_id,
+                "version": applied.version.to_string(),
+                "memory_revision": applied.memory_revision.to_string(),
+            }),
+            effect: applied,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<MemoryEntryChanged, ReplayFault> {

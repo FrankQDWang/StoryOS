@@ -53,12 +53,18 @@ impl ProjectCommand for CreateVolumeInput {
     type Applied = CreateVolumeApplied;
     type Plan = NewVolumeOrder;
     type Settlement = CreateVolumeSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let classified = classify_create_volume(&CoreCreateVolume {
             expected_tree_revision: self.expected_tree_revision,
@@ -123,25 +129,22 @@ impl ProjectCommand for CreateVolumeInput {
         insert_volume(client, scope, &volume_id, &self.title)
             .await
             .map_err(unavailable)?;
-        Ok(CommandWrite {
-            profile: StructureWrite {
-                resulting_tree_revision: applied.tree_revision,
-                identity: StructureIdentity::Volume(volume_id.clone()),
-                current_chapter: CurrentChapterChange::Preserve,
-                session_base: SessionBase::Keep,
-                activity: serde_json::json!({
-                    "volume_id": volume_id,
-                    "title": self.title,
-                    "order": order.0.to_string(),
-                }),
-                effect: VolumeCreated {
-                    volume_id,
-                    tree_revision: applied.tree_revision,
-                    order: CreateVolumePublicOrder::CanonicalSiblingOrder(order.0),
-                },
+        Ok(CommandWrite::new(StructureWrite {
+            resulting_tree_revision: applied.tree_revision,
+            identity: StructureIdentity::Volume(volume_id.clone()),
+            current_chapter: CurrentChapterChange::Preserve,
+            session_base: SessionBase::Keep,
+            activity: serde_json::json!({
+                "volume_id": volume_id,
+                "title": self.title,
+                "order": order.0.to_string(),
+            }),
+            effect: VolumeCreated {
+                volume_id,
+                tree_revision: applied.tree_revision,
+                order: CreateVolumePublicOrder::CanonicalSiblingOrder(order.0),
             },
-            after_authority: None,
-        })
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<VolumeCreated, ReplayFault> {

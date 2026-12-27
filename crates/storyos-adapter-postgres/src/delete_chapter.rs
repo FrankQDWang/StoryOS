@@ -51,12 +51,18 @@ impl ProjectCommand for DeleteChapterInput {
     type Applied = DeleteChapterApplied;
     type Plan = ParentVolume;
     type Settlement = DeleteChapterSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let target = client
@@ -175,28 +181,25 @@ impl ProjectCommand for DeleteChapterInput {
             ),
             DeleteChapterCurrent::Empty => (CurrentChapterChange::Clear, None),
         };
-        Ok(CommandWrite {
-            profile: StructureWrite {
-                resulting_tree_revision: applied.tree_revision,
-                identity: StructureIdentity::Chapter(self.chapter_id.as_ref().to_owned()),
-                current_chapter,
-                session_base: SessionBase::RebindFromRemovedChapter(
-                    self.chapter_id.as_ref().to_owned(),
-                ),
-                activity: serde_json::json!({
-                    "chapter_id": self.chapter_id.as_ref(),
-                    "volume_id": volume_id,
-                    "current_chapter_id": resulting_current,
-                    "prior_current_chapter_id": project.current_chapter_id,
-                }),
-                effect: ChapterDeleted {
-                    volume_id,
-                    tree_revision: applied.tree_revision,
-                    current: applied.current,
-                },
+        Ok(CommandWrite::new(StructureWrite {
+            resulting_tree_revision: applied.tree_revision,
+            identity: StructureIdentity::Chapter(self.chapter_id.as_ref().to_owned()),
+            current_chapter,
+            session_base: SessionBase::RebindFromRemovedChapter(
+                self.chapter_id.as_ref().to_owned(),
+            ),
+            activity: serde_json::json!({
+                "chapter_id": self.chapter_id.as_ref(),
+                "volume_id": volume_id,
+                "current_chapter_id": resulting_current,
+                "prior_current_chapter_id": project.current_chapter_id,
+            }),
+            effect: ChapterDeleted {
+                volume_id,
+                tree_revision: applied.tree_revision,
+                current: applied.current,
             },
-            after_authority: None,
-        })
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<ChapterDeleted, ReplayFault> {

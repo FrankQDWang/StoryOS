@@ -51,12 +51,18 @@ impl ProjectCommand for SteerAgentRunInput {
     type Plan = ();
     type Applied = Infallible;
     type Settlement = SteerAgentRunSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, SteerAgentRunError> {
         let scope = &envelope.project_scope;
         let run = lock_agent_run(client, scope, &self.run_id).await?;

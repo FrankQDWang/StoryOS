@@ -97,8 +97,8 @@ mod memory_entry;
 #[path = "command_sequence_tests/chapter_capture_due_tests.rs"]
 mod chapter_capture_due;
 
-// The rollback test support names this private type alias of the command sequence.
-pub(crate) use super::surface::Effect;
+// The rollback test support names these private type aliases of the command sequence.
+pub(crate) use super::surface::{Effect, RowsWrite};
 
 #[path = "command_sequence_tests/race_tests.rs"]
 mod race;

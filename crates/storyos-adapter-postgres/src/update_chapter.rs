@@ -56,12 +56,18 @@ impl ProjectCommand for UpdateChapterInput {
     type Applied = UpdateChapterApplied;
     type Plan = LiveSiblings;
     type Settlement = UpdateChapterSettlement;
+    type Reads = ();
+
+    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     async fn classify(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
+        (): (),
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let chapters = client
             .query(
@@ -170,23 +176,20 @@ impl ProjectCommand for UpdateChapterInput {
                 .await
                 .map_err(unavailable)?;
         }
-        Ok(CommandWrite {
-            profile: StructureWrite {
-                resulting_tree_revision: applied.tree_revision,
-                identity: StructureIdentity::Chapter(self.chapter_id.as_ref().to_owned()),
-                current_chapter: CurrentChapterChange::Preserve,
-                session_base: SessionBase::Keep,
-                activity: serde_json::json!({
-                    "chapter_id": self.chapter_id.as_ref(),
-                    "title": applied.title,
-                    "order": applied.order.to_string(),
-                    "prior_title": siblings.current_title,
-                    "prior_order": siblings.current_order.to_string(),
-                }),
-                effect: applied,
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(StructureWrite {
+            resulting_tree_revision: applied.tree_revision,
+            identity: StructureIdentity::Chapter(self.chapter_id.as_ref().to_owned()),
+            current_chapter: CurrentChapterChange::Preserve,
+            session_base: SessionBase::Keep,
+            activity: serde_json::json!({
+                "chapter_id": self.chapter_id.as_ref(),
+                "title": applied.title,
+                "order": applied.order.to_string(),
+                "prior_title": siblings.current_title,
+                "prior_order": siblings.current_order.to_string(),
+            }),
+            effect: applied,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<UpdateChapterApplied, ReplayFault> {
