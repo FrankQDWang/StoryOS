@@ -8,7 +8,8 @@ import { OPERATION, PROPOSAL, T0, candidateTyped, openWaitEditor, typed } from "
 // Issue 2579: the tries of a save that gets no answer, and the saves of the input that waits behind it.
 
 /**
- * An editor whose save and whose read of its outcome get no answer while `lost` is true. The author waits one second before each input, or the time of `after`. The input goes into the Chapter, or into a candidate.
+ * An editor whose save and whose read of its outcome get no answer while `lost` is true. The author waits one second
+ * before each input, or the time of `after`. The input goes into the Chapter, or into a candidate.
  */
 async function openLostEditor(options: Partial<Parameters<typeof openWaitEditor>[0]> = {}, candidate = false) {
   const network = { lost: true };

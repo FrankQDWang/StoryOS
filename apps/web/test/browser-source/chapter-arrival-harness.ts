@@ -91,7 +91,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * the Server refuses the Undo, or answers it with `undoAnswer`, which can be a function that also changes the fake.
  * `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
  * list. The Server does not find the Proposal itself. `effect` is the effect of each switch, which then changes nothing.
- * With `limited`, the Server refuses the next save or the next Undo with a rate limit.
+ * With `limited`, the Server refuses the next Undo with a rate limit.
  * With `emptyAfterSwitch`, the switch response names its Chapter, and each later
  * read of the Project gives a Project with no Current Chapter. With `truncated`, each list of open suggestions is not
  * complete.
@@ -127,7 +127,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * Project. An Author Edit of a removed Chapter is refused with `target_mismatch`, or it has the conflict of a stale head.
  * `deleteAsAction` is that removal as an Author Action of `undoEdits`. `outcomes` is the answer of the outcome
  * read of an Author Edit that the network refused: no answer while the network refuses it and then 404, always 404,
- * `still_unknown` with the Challenge, or `rejected` after the Challenge expired unconsumed. A close of such a key has the
+ * or `rejected` after the Challenge expired unconsumed. A close of such a key has the
  * answer `closeAnswer`, or the proof that the save cannot apply later (ADR 0160). That read gives the answer of each Author Edit that the
  * Server got, as the Server does. While `hidesOutcomes` is true, no such answer arrives.
  */
@@ -220,7 +220,7 @@ export function arrivalServer() {
     derived: [] as (readonly [proposalId: string, revisionId: string])[],
     /** An open card of another Proposal has the paragraph, so the Undo of a Rejection gives no card. */
     reserved: false,
-    listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "not_received" | "challenge_issued" | "rejected" | "reconfirmation",
+    listedProposal: PROPOSAL, sessionBases: false, hidesOutcomes: false, outcomes: "unreachable" as "unreachable" | "not_received" | "rejected" | "reconfirmation",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
     searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
@@ -480,7 +480,7 @@ export function arrivalServer() {
       };
       return server.closeAnswer === undefined ? read() : server.closeAnswer(read);
     }
-    if ([AUTHOR_EDITS, UNDO].includes(name) && server.limited) {
+    if (name === UNDO && server.limited) {
       server.limited = false;
       return rateLimitedAnswer();
     }
@@ -586,9 +586,7 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199404", project_scope: scope,
         outcome: server.outcomes === "rejected" ? { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" }
-          : server.outcomes === "reconfirmation" ? RECONFIRMATION
-          : { outcome_kind: "still_unknown", observation: { observation_kind: "challenge_issued",
-            expires_at: "2026-09-12T00:00:00.000Z" } } });
+          : RECONFIRMATION });
     }
     // With `editRefusal`, the Server refuses each Author Edit with this reason, and the Chapter does not change.
     const edited = name === AUTHOR_EDITS

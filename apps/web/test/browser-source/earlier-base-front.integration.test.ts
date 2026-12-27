@@ -78,8 +78,9 @@ type Outcome = "committed" | "rejected" | "still_unknown" | "unavailable";
  * A fake Server of one Project. The Chapter starts at the base Revision, and `writeInOtherTab` gives it a later
  * Revision of another tab. An Author Edit on an earlier Revision gets `stale_authoritative_head`. With `applies`, an
  * Author Edit on the current Revision of this tab (the base, or a Revision of `applies`) applies and gives the next
- * Revision of `applies`; else it gets no response, so the test sees that it went out. With `readHeadAtRequest`, a Chapter read gives the head at its request, before its gate. The first creation gives the Editor Session on the base, the second one a new Editor Session on the
- * current Revision. A Chapter read waits for `gates.chapter`, a Project read for `gates.project`, an Author Edit on
+ * Revision of `applies`; else it gets no response, so the test sees that it went out. With `readHeadAtRequest`, a Chapter
+ * read gives the head at its request, before its gate. The first creation gives the Editor Session on the base, the second
+ * one a new Editor Session on the current Revision. A Chapter read waits for `gates.chapter`, a Project read for `gates.project`, an Author Edit on
  * the base for `gates.edit`, and a creation after the first for `gates.creation`, when the test gives them.
  * With `conflict`, an Author Edit on the current Revision gets that conflict. With `lostResponse`,
  * an Author Edit that applies gets no response. The outcome Query of an Author Edit that went out gets the answer of
