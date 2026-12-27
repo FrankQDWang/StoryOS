@@ -92,14 +92,8 @@ impl<C: ProjectCommand> ProjectCommand for Failing<C> {
         self.after_classify(client, classified).await
     }
 
-    async fn diagnose_missing_admission(
-        &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
-    ) -> Self::Error {
-        self.command
-            .diagnose_missing_admission(client, envelope)
-            .await
+    fn missing_admission() -> Self::Error {
+        C::missing_admission()
     }
 
     fn applied_receipt(&self, applied: &Self::Applied, plan: &Self::Plan) -> AppliedReceipt {

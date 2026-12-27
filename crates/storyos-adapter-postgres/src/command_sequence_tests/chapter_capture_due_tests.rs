@@ -15,7 +15,9 @@ use crate::shared_tests::command_sequence_acceptance::{
     ACCEPT_PROPOSAL, accept_proposal, acceptable_proposal,
 };
 use crate::shared_tests::command_sequence_structure::{UPDATE_CHAPTER, update_chapter};
-use crate::shared_tests::command_sequence_support::{issued, stores, two_chapter_writer};
+use crate::shared_tests::command_sequence_support::{
+    issued, run_without_foreign_keys, stores, two_chapter_writer,
+};
 use crate::shared_tests::command_sequence_undo::{
     issued_undo, latest_forward, session_chapter_head, undo,
 };
@@ -185,4 +187,35 @@ async fn a_later_commit_of_the_chapter_moves_its_due_time() {
         ),
         (vec![true], vec![true], true, true)
     );
+}
+
+/// An Acceptance reads the last capture of its Chapter: the due time is 6 hours after the start of
+/// that capture when this is later than the quiet time.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_acceptance_after_a_capture_waits_for_the_capture_interval() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, input, _) = acceptable_proposal(&store, &admin, 0x83e0).await;
+    let capture = format!(
+        "INSERT INTO storyos.memory_captures
+           (owner_user_id, project_id, capture_id, run_id, source_kind, chapter_id,
+            chapter_revision_id, started_at, state, outcome)
+         SELECT owner_user_id, project_id, gen_random_uuid(), gen_random_uuid(), 'chapter',
+                manuscript_object_id, revision_id, clock_timestamp() - interval '1 hour',
+                'settled', 'no_observation'
+           FROM storyos.authoritative_revisions WHERE revision_id = '{}'",
+        input.expected_authoritative_revision_id
+    );
+    run_without_foreign_keys(&admin, &capture).await;
+    let call = issued(&store, &scope, 0x83e9, &ACCEPT_PROPOSAL, input).await;
+    accept_proposal(&store, &call).await.unwrap();
+
+    let due = "SELECT work.due_at = capture.started_at + interval '6 hours'
+                 FROM storyos.memory_work_schedules AS work
+                 JOIN storyos.memory_captures AS capture
+                   ON (capture.project_id, capture.chapter_id) = (work.project_id, work.source_id)
+                WHERE work.project_id = $1::text::uuid AND work.work_kind = 'chapter_capture'";
+    let due = admin.query_one(due, &[&scope.project_id.as_ref()]).await;
+    assert!(due.unwrap().get::<_, bool>(/*idx*/ 0));
 }

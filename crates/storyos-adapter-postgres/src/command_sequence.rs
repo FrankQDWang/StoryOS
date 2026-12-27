@@ -224,7 +224,7 @@ impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
                 );
                 let (admitted, counters) = (admitted?, counters?);
                 if !admitted {
-                    return Err(command.diagnose_missing_admission(client, envelope).await);
+                    return Err(C::missing_admission());
                 }
                 counters
             }

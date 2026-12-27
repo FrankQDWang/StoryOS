@@ -278,11 +278,7 @@ impl ProjectCommand for AuthorEdit<'_> {
     }
 
     /// The Admission of a save names its Editor Session, its Revision, and its head.
-    async fn diagnose_missing_admission(
-        &self,
-        _client: &Client,
-        _envelope: &ProjectCommandEnvelope,
-    ) -> ProjectCommandError {
+    fn missing_admission() -> ProjectCommandError {
         ProjectCommandError::BindingConflict
     }
 

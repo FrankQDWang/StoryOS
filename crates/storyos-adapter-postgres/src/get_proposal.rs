@@ -6,6 +6,7 @@ use storyos_core::{
 };
 
 use super::{PostgresProjectReader, read_error, set_scope};
+use crate::validation_history::{HistoryExtent, history_is_damaged};
 
 impl ProposalReader for PostgresProjectReader {
     async fn read_proposal(
@@ -69,12 +70,10 @@ impl ProposalReader for PostgresProjectReader {
             )
             .await
             .map_err(read_error)?;
-        let unavailable = crate::validation_history::unavailable_revisions(&transaction, scope)
+        let present = HistoryExtent::PresentRevision(proposal_id);
+        if history_is_damaged(&transaction, scope, present)
             .await
-            .map_err(read_error)?;
-        if row
-            .as_ref()
-            .is_some_and(|row| unavailable.contains(&row.get::<_, String>(2)))
+            .map_err(read_error)?
         {
             return Err(ProjectReadError::unavailable(std::io::Error::other(
                 "the validation history of the Proposal Revision is unavailable",

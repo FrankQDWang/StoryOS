@@ -3,9 +3,9 @@
 use std::future::Future;
 
 use storyos_application::{
-    ApplyAuthorEditCommand, AuthorEditSettlementEffect, ChapterId, CreateChapterInput,
-    DeleteChapterInput, ProjectScope, UpdateChapterInput, UpdateProjectInput,
-    create_editor_session,
+    AcceptProposalInput, ApplyAuthorEditCommand, AuthorEditSettlementEffect, ChapterId,
+    CreateChapterInput, DeleteChapterInput, EditorSessionId, ProjectCommandError, ProjectScope,
+    UpdateChapterInput, UpdateProjectInput, create_editor_session,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{CreateChapterPlacement, TransitionOutcome};
@@ -13,8 +13,14 @@ use storyos_core::{CreateChapterPlacement, TransitionOutcome};
 use crate::PostgresProjectReader;
 use crate::create_agent_run_tests::{named_store, wait_for_row_lock_of};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_acceptance::{
+    ACCEPT_PROPOSAL, accept_proposal, acceptable_proposal,
+};
 use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
+use crate::shared_tests::command_sequence_secondary_operation::{
+    edit_block, one_operation_proposal, proposal_head,
+};
 use crate::shared_tests::command_sequence_structure::{
     CREATE_CHAPTER, DELETE_CHAPTER, UPDATE_CHAPTER, update_chapter_call,
 };
@@ -317,6 +323,94 @@ async fn a_rejection_that_waited_for_a_command_applies_with_the_next_number() {
         .await;
     let renamed: u64 = sequence.unwrap().get::<_, String>(0).parse().unwrap();
     assert_eq!(rejected.author_action_sequence, renamed + 1);
+}
+
+/// An Acceptance that waited for the save of another Chapter runs again and applies.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_acceptance_that_waited_for_a_save_applies() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_save", "storyos_one_acceptance"];
+    let [save_store, accept_store] = names.map(named);
+    let (scope, input, head) = acceptable_proposal(&store, &admin, /*base*/ 0x44e0).await;
+    let session = input.editor_session_id.as_ref().to_owned();
+    let chapter = current_chapter(&admin, &scope).await;
+    let place = (session.as_str(), chapter.as_str(), head.as_str());
+    let save = save_call(&store, &scope, /*key*/ 0x44e9, place, 1).await;
+    let accept = issued(&store, &scope, 0x44ea, &ACCEPT_PROPOSAL, input).await;
+
+    let save = Box::pin(save_store.apply_author_edit(&save));
+    let accept = Box::pin(accept_proposal(&accept_store, &accept));
+    let (saved, accepted) = in_turn(&admin, &scope, names, save, accept).await;
+
+    let saved = saved.unwrap().effect;
+    let applied = matches!(
+        saved,
+        AuthorEditSettlementEffect::AuthoritativeApplied { .. }
+    );
+    assert!(applied, "{saved:?}");
+    let accepted = accepted.unwrap().outcome;
+    assert!(
+        matches!(accepted, TransitionOutcome::Applied(_)),
+        "{accepted:?}"
+    );
+}
+
+/// An Acceptance that waited for a save of its own Chapter runs again. Its expected Revision is then
+/// not the Head, so it is a conflict and writes no row.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_acceptance_that_waited_for_a_save_of_its_chapter_is_a_conflict() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_save", "storyos_one_acceptance"];
+    let [save_store, accept_store] = names.map(named);
+    let proposal = one_operation_proposal(&store, &admin, /*base*/ 0x44f0).await;
+    let (proposal_revision_id, validation_receipt_id) =
+        proposal_head(&admin, &proposal.proposal_id).await;
+    let input = AcceptProposalInput {
+        editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
+        proposal_id: proposal.proposal_id.clone(),
+        proposal_revision_id,
+        validation_receipt_id,
+        selected_operation_ids: vec![proposal.operations[0].0.clone()],
+        expected_authoritative_revision_id: proposal.chapter_revision_id.clone(),
+    };
+    let scope = &proposal.scope;
+    let accept = issued(&store, scope, 0x44fa, &ACCEPT_PROPOSAL, input).await;
+
+    let save = edit_block(
+        &save_store,
+        &proposal,
+        /*block*/ 1,
+        0x44f9,
+        3,
+        Vec::new(),
+    );
+    let accepted = Box::pin(accept_proposal(&accept_store, &accept));
+    let (saved, accepted) = in_turn(&admin, scope, names, Box::pin(save), accepted).await;
+
+    let applied = matches!(
+        saved.effect,
+        AuthorEditSettlementEffect::AuthoritativeApplied { .. }
+    );
+    assert!(applied, "{saved:?}");
+    let error = accepted.unwrap_err();
+    assert!(
+        matches!(error, ProjectCommandError::BindingConflict),
+        "{error:?}"
+    );
+    let rows = admin
+        .query_one(
+            "SELECT (SELECT count(*) FROM storyos.acceptance_receipts
+                      WHERE project_id = $1::text::uuid)
+                  + (SELECT count(*) FROM storyos.command_idempotency
+                      WHERE project_id = $1::text::uuid AND command_kind = 'acceptProposal')",
+            &[&scope.project_id.as_ref()],
+        )
+        .await;
+    assert_eq!(rows.unwrap().get::<_, i64>(/*idx*/ 0), 0);
 }
 
 /// Holds the row of the Project with `lock` until two sessions of `name` wait. Gives the count of

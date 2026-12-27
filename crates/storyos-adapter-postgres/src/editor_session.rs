@@ -265,17 +265,20 @@ async fn read_session(
 }
 
 /// Reads the Editor Session `editor_session_id` in the transaction of a command that moves its
-/// base. The command response carries it (ADR 0106, ADR 0107). The two reads go together, and the
-/// first error in their order is the error of the one that failed.
+/// base to `base_snapshot_id`. The command response carries it (ADR 0106, ADR 0107). When the base
+/// did not move there, the read gives no row, and so not the text of another Chapter. The two reads
+/// go together, and the first error in their order is the error of the one that failed.
 pub(crate) async fn session_reads(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     editor_session_id: &str,
+    base_snapshot_id: &str,
 ) -> Result<SessionReads, EditorSessionError> {
-    let key: [&(dyn tokio_postgres::types::ToSql + Sync); 1] = [&editor_session_id];
+    let key: [&(dyn tokio_postgres::types::ToSql + Sync); 2] =
+        [&editor_session_id, &base_snapshot_id];
     let (row, author_undo_frontier) = tokio::join!(
         biased;
-        client.query_opt(session_query!(""), &key),
+        client.query_opt(session_query!(" AND snapshot.snapshot_id = $2::text::uuid"), &key),
         latest_open_author_action(client, scope),
     );
     Ok(SessionReads {

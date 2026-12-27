@@ -1,12 +1,28 @@
-//! The Proposal, Operation, and Chapter facts that one Acceptance classifies.
+//! The Proposal, Operation, and Chapter facts that one Acceptance classifies. The request has the key
+//! of each read, so the reads go in one trip to the database.
 
-use storyos_application::{AcceptProposalInput, ProjectCommandError, ProjectScope};
+use std::time::SystemTime;
+
+use storyos_application::{
+    AcceptProposalInput, ProjectCommandEnvelope, ProjectCommandError, ProjectScope,
+};
 use storyos_core::{
     AcceptedChange, ManuscriptBlock, ProposalOperationKind, StoredChapter, accepted_chapter_blocks,
     held_by_store, stored_chapter,
 };
 
 use crate::command_sequence::unavailable;
+use crate::manuscript_block::blocks_from_stored_payload;
+use crate::statement_cache::Client;
+use crate::validation_history::{HistoryExtent, history_is_damaged};
+
+pub(crate) struct AcceptanceReads {
+    /// `None` when the Project has no such Proposal.
+    pub(super) proposal: Option<LoadedProposal>,
+    /// Whether the Editor Session has the client binding of the request. `None` when the Project
+    /// has no such Editor Session.
+    pub(super) session_is_bound: Option<bool>,
+}
 
 pub(super) struct LoadedProposal {
     pub(super) current_revision_id: String,
@@ -28,8 +44,12 @@ pub(super) struct LoadedProposal {
     pub(super) base_is_head: bool,
     /// The Validation Receipt base is the Revision base.
     pub(super) receipt_base_matches_revision: bool,
+    /// The count of the Block members of the Chapter Head.
+    pub(super) member_count: usize,
     chapter_blocks: Vec<ManuscriptBlock>,
     manuscript_block_id: String,
+    /// The due time of the capture of the Chapter.
+    pub(super) capture_due_at: SystemTime,
 }
 
 pub(super) struct LoadedOperation {
@@ -140,18 +160,77 @@ pub(super) struct AcceptedChapter {
     pub(super) split_blocks: Option<Vec<ManuscriptBlock>>,
 }
 
-pub(super) async fn load_proposal(
-    client: &crate::statement_cache::Client,
+pub(super) async fn read_acceptance(
+    client: &Client,
+    envelope: &ProjectCommandEnvelope,
+    input: &AcceptProposalInput,
+) -> Result<AcceptanceReads, ProjectCommandError> {
+    let scope = &envelope.project_scope;
+    let (row, operations, history_is_damaged, session_is_bound) = tokio::join!(
+        biased;
+        load_proposal(client, scope, input),
+        load_operations(
+            client,
+            scope.owner_user_id.as_ref(),
+            scope.project_id.as_ref(),
+            &input.proposal_id,
+        ),
+        history_is_damaged(client, scope, HistoryExtent::PresentRevision(&input.proposal_id)),
+        session_is_bound(client, envelope, input),
+    );
+    let (row, operations) = (row?, operations?);
+    if history_is_damaged.map_err(unavailable)? {
+        return Err(unavailable(
+            "the validation history of the Proposal Revision is unavailable",
+        ));
+    }
+    Ok(AcceptanceReads {
+        proposal: row.map(|row| loaded_proposal(&row, operations)),
+        session_is_bound: session_is_bound?,
+    })
+}
+
+async fn session_is_bound(
+    client: &Client,
+    envelope: &ProjectCommandEnvelope,
+    input: &AcceptProposalInput,
+) -> Result<Option<bool>, ProjectCommandError> {
+    let binding = &envelope.client_binding;
+    let session = client
+        .query_opt(
+            "SELECT client_session_binding_ref = $4
+                    AND client_session_generation = $5::text::numeric
+                    AND client_contract_revision = $6 AND security_policy_revision = $7
+               FROM storyos.editor_sessions
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND editor_session_id = $3::text::uuid",
+            &[
+                &envelope.project_scope.owner_user_id.as_ref(),
+                &envelope.project_scope.project_id.as_ref(),
+                &input.editor_session_id.as_ref(),
+                &binding.binding_ref,
+                &binding.session_generation.to_string(),
+                &binding.client_contract_revision,
+                &binding.security_policy_revision,
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
+    Ok(session.map(|session| session.get(/*idx*/ 0)))
+}
+
+async fn load_proposal(
+    client: &Client,
     scope: &ProjectScope,
     input: &AcceptProposalInput,
-) -> Result<Option<LoadedProposal>, ProjectCommandError> {
-    let row = client
+) -> Result<Option<tokio_postgres::Row>, ProjectCommandError> {
+    client
         .query_opt(
             "SELECT head.current_revision_id::text, revision.generation, revision.closure,
                     revision.candidate_text, proposal.chapter_id::text,
                     receipt.validation_receipt_id::text, receipt.result,
                     receipt.proposal_revision_id::text, receipt.candidate_text,
-                    chapter_head.current_revision_id::text, revision.validation,
+                    revision.validation,
                     COALESCE(receipt.base_authoritative_revision_id = chapter_head.current_revision_id
                       AND revision.base_authoritative_revision_id = chapter_head.current_revision_id, false),
                     convert_from(payload.canonical_bytes, 'UTF8'),
@@ -159,7 +238,19 @@ pub(super) async fn load_proposal(
                     receipt.manuscript_block_id::text,
                     COALESCE(receipt.base_authoritative_revision_id =
                       revision.base_authoritative_revision_id, false),
-                    condition.validation, condition.condition_kind
+                    condition.validation, condition.condition_kind,
+                    ARRAY(SELECT member.manuscript_block_id::text
+                            FROM storyos.manuscript_revision_members AS member
+                           WHERE (member.owner_user_id, member.project_id,
+                                  member.manuscript_object_id, member.revision_id) =
+                                 (chapter_head.owner_user_id, chapter_head.project_id,
+                                  chapter_head.manuscript_object_id,
+                                  chapter_head.current_revision_id)
+                           ORDER BY member.block_order),
+                    clock_timestamp(),
+                    (SELECT max(capture.started_at) FROM storyos.memory_captures AS capture
+                      WHERE (capture.owner_user_id, capture.project_id, capture.chapter_id) =
+                            (proposal.owner_user_id, proposal.project_id, proposal.chapter_id))
                FROM storyos.proposals AS proposal
                JOIN storyos.proposal_heads AS head
                  ON (head.owner_user_id, head.project_id, head.proposal_id) =
@@ -206,69 +297,40 @@ pub(super) async fn load_proposal(
             ],
         )
         .await
-        .map_err(unavailable)?;
-    let Some(row) = row else {
-        return Ok(None);
-    };
-    let chapter_id: String = row.get(/*idx*/ 4);
-    let chapter_body: String = row.get::<_, Option<String>>(/*idx*/ 12).unwrap_or_default();
-    let current_head_revision_id: Option<String> = row.get(/*idx*/ 9);
-    let operations = load_operations(
-        client,
-        scope.owner_user_id.as_ref(),
-        scope.project_id.as_ref(),
-        &input.proposal_id,
-    )
-    .await?;
-    let chapter_blocks = match current_head_revision_id.as_deref() {
-        Some(revision_id) => crate::manuscript_block::load_revision_blocks(
-            client,
-            scope.owner_user_id.as_ref(),
-            scope.project_id.as_ref(),
-            &chapter_id,
-            revision_id,
-            &chapter_body,
-        )
-        .await
-        .map_err(unavailable)?,
-        None => Vec::new(),
-    };
-    let loaded = LoadedProposal {
+        .map_err(unavailable)
+}
+
+fn loaded_proposal(row: &tokio_postgres::Row, operations: Vec<LoadedOperation>) -> LoadedProposal {
+    let chapter_body: Option<String> = row.get(/*idx*/ 11);
+    let member_ids: Vec<String> = row.get(/*idx*/ 18);
+    LoadedProposal {
         current_revision_id: row.get(/*idx*/ 0),
         generation: row.get(/*idx*/ 1),
         closure: row.get(/*idx*/ 2),
         candidate_text: row.get(/*idx*/ 3),
-        chapter_id,
+        chapter_id: row.get(/*idx*/ 4),
         operations,
-        bundle_policy: row.get(/*idx*/ 14),
+        bundle_policy: row.get(/*idx*/ 13),
         receipt_id: row.get(/*idx*/ 5),
         receipt_result: row.get(/*idx*/ 6),
         receipt_revision_id: row.get(/*idx*/ 7),
-        receipt_block_id: row.get(/*idx*/ 15),
+        receipt_block_id: row.get(/*idx*/ 14),
         receipt_candidate_text: row.get(/*idx*/ 8),
-        validation: row.get(/*idx*/ 10),
+        validation: row.get(/*idx*/ 9),
         condition: row
-            .get::<_, Option<String>>(/*idx*/ 17)
-            .map(|validation| (validation, row.get(/*idx*/ 18))),
-        base_is_head: row.get(/*idx*/ 11),
-        receipt_base_matches_revision: row.get(/*idx*/ 16),
-        chapter_blocks,
-        manuscript_block_id: row.get::<_, Option<String>>(/*idx*/ 13).unwrap_or_default(),
-    };
-    if crate::validation_history::unavailable_revisions(client, scope)
-        .await
-        .map_err(unavailable)?
-        .contains(&loaded.current_revision_id)
-    {
-        return Err(unavailable(
-            "the validation history of the Proposal Revision is unavailable",
-        ));
+            .get::<_, Option<String>>(/*idx*/ 16)
+            .map(|validation| (validation, row.get(/*idx*/ 17))),
+        base_is_head: row.get(/*idx*/ 10),
+        receipt_base_matches_revision: row.get(/*idx*/ 15),
+        member_count: member_ids.len(),
+        chapter_blocks: blocks_from_stored_payload(&chapter_body.unwrap_or_default(), &member_ids),
+        manuscript_block_id: row.get::<_, Option<String>>(/*idx*/ 12).unwrap_or_default(),
+        capture_due_at: storyos_core::chapter_capture_due(row.get(/*idx*/ 19), row.get(/*idx*/ 20)),
     }
-    Ok(Some(loaded))
 }
 
 async fn load_operations(
-    client: &crate::statement_cache::Client,
+    client: &Client,
     owner_user_id: &str,
     project_id: &str,
     proposal_id: &str,

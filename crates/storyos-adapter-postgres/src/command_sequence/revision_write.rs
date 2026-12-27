@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::authoritative_revision::{
     RevisionBase, RevisionMembers, RevisionSequences, RevisionWrite,
 };
-use super::{insert_author_action, unavailable};
+use super::{insert_author_action, one_row, unavailable};
 use crate::chapter_capture_schedule::{chapter_due_at, write_due};
 use crate::editor_session::{SessionReads, session_reads};
 use crate::manuscript_block::{
@@ -56,7 +56,7 @@ pub(crate) async fn write_revision<E>(
 ) -> Result<RevisionApplied<E>, ProjectCommandError> {
     let (effect, write) = write.split_effect();
     // The box keeps the future of each command small on the stack.
-    let (copied_members, authority) = Box::pin(async {
+    let (memberless, authority) = Box::pin(async {
         let head = write_head(client, scope, ids, &sequences, &write);
         match write.capture_due_at {
             Some(due_at) => {
@@ -73,28 +73,24 @@ pub(crate) async fn write_revision<E>(
                     head,
                     chapter_due_at(client, scope, &write.chapter_id),
                 );
-                let copied_members = head?;
+                let memberless = head?;
                 let due_at = due_at.map_err(unavailable)?;
                 let authority =
                     write_authority(client, scope, ids, &sequences, &write, due_at).await?;
-                Ok((copied_members, authority))
+                Ok((memberless, authority))
             }
         }
     })
     .await?;
     let WrittenAuthority {
-        base_moved,
         mut member_ids,
-        mut session,
+        session,
     } = authority;
-    if !copied_members {
-        member_ids = upgraded_member_ids(client, scope, &sequences, &write).await?;
+    if let Some(memberless) = memberless {
+        member_ids =
+            upgraded_member_ids(client, scope, &sequences, &write.chapter_id, memberless).await?;
     }
     let blocks = blocks_from_stored_payload(&write.payload, &member_ids);
-    if session.is_none() && write.reports_session && base_moved {
-        let reads = session_reads(client, scope, &write.editor_session_id).await;
-        session = Some(reads.map_err(session_problem)?);
-    }
     let session = match session {
         Some(reads) => reads
             .session(client, scope, &write.editor_session_id, blocks.clone())
@@ -113,15 +109,15 @@ pub(crate) async fn write_revision<E>(
     })
 }
 
-/// The text, the Revision with its members, and the move of the Chapter head to it. It gives
-/// `false` when the Revision to copy has no members.
-async fn write_head(
+/// The text, the Revision with its members, and the move of the Chapter head to it. It gives the
+/// Revision to copy when that one has no members.
+async fn write_head<'a>(
     client: &Client,
     scope: &ProjectScope,
     ids: &AuthorCommandAdmissionIds,
     sequences: &RevisionSequences,
-    write: &RevisionWrite<()>,
-) -> Result<bool, ProjectCommandError> {
+    write: &'a RevisionWrite<()>,
+) -> Result<Option<&'a str>, ProjectCommandError> {
     let owner_user_id = scope.owner_user_id.as_ref();
     let project_id = scope.project_id.as_ref();
     let revision = &sequences.ids;
@@ -159,7 +155,10 @@ async fn write_head(
     };
     let member_rows = async {
         match &write.members {
-            RevisionMembers::CopyFrom(source_revision_id) => {
+            RevisionMembers::CopyFrom {
+                revision_id: source_revision_id,
+                ..
+            } => {
                 copy_revision_members(
                     client,
                     owner_user_id,
@@ -234,15 +233,27 @@ async fn write_head(
         head_updates,
         mark_passage_index_work(client, scope, MarkedChapters::Changed(&changed)),
     );
-    payload_row.map_err(unavailable)?;
-    revision_row.map_err(unavailable)?;
-    let has_members = member_rows.map_err(unavailable)? > 0;
-    envelope_row.map_err(unavailable)?;
+    one_row(payload_row, "the text of the Revision has no row")?;
+    one_row(revision_row, "the Revision has no row")?;
+    let member_rows = member_rows.map_err(unavailable)?;
+    let members_have_rows = match &write.members {
+        RevisionMembers::CopyFrom { count, .. } => {
+            count.is_none_or(|count| member_rows == count as u64)
+        }
+        RevisionMembers::Blocks(blocks) => !blocks.is_empty() && member_rows == blocks.len() as u64,
+    };
+    if !members_have_rows {
+        return Err(unavailable("the members of the Revision have no rows"));
+    }
+    one_row(envelope_row, "the envelope of the Revision has no row")?;
     if head_updates.map_err(unavailable)? != 1 {
         return Err(ProjectCommandError::BindingConflict);
     }
     index_work.map_err(unavailable)?;
-    Ok(has_members)
+    Ok(match &write.members {
+        RevisionMembers::CopyFrom { revision_id, .. } if member_rows == 0 => Some(revision_id),
+        RevisionMembers::CopyFrom { .. } | RevisionMembers::Blocks(_) => None,
+    })
 }
 
 /// Gives the earlier Revision that the write copies its one Block, and copies it. It gives the
@@ -251,44 +262,35 @@ async fn upgraded_member_ids(
     client: &Client,
     scope: &ProjectScope,
     sequences: &RevisionSequences,
-    write: &RevisionWrite<()>,
+    chapter_id: &str,
+    source_revision_id: &str,
 ) -> Result<Vec<String>, ProjectCommandError> {
     let owner_user_id = scope.owner_user_id.as_ref();
     let project_id = scope.project_id.as_ref();
     let revision_id = &sequences.ids.revision_id;
-    let copied = match &write.members {
-        RevisionMembers::CopyFrom(source_revision_id) => upgrade_and_copy_revision_members(
-            client,
-            owner_user_id,
-            project_id,
-            &write.chapter_id,
-            source_revision_id,
-            revision_id,
-        )
-        .await
-        .map_err(unavailable)?,
-        RevisionMembers::Blocks(_) => 0,
-    };
-    if copied == 0 {
-        return Err(unavailable("the new revision members were not copied"));
-    }
-    load_revision_member_ids(
+    let copied = upgrade_and_copy_revision_members(
         client,
         owner_user_id,
         project_id,
-        &write.chapter_id,
+        chapter_id,
+        source_revision_id,
         revision_id,
     )
     .await
-    .map_err(unavailable)
+    .map_err(unavailable)?;
+    if copied == 0 {
+        return Err(unavailable("the new revision members were not copied"));
+    }
+    load_revision_member_ids(client, owner_user_id, project_id, chapter_id, revision_id)
+        .await
+        .map_err(unavailable)
 }
 
 /// The answers of `write_authority`.
 struct WrittenAuthority {
-    base_moved: bool,
     /// The Block identities of the new Revision, in order.
     member_ids: Vec<String>,
-    /// `None` when the base of the Session can stay, or when the response has no Session.
+    /// `None` when the response has no Session. It has no row when the base of the Session stayed.
     session: Option<SessionReads>,
 }
 
@@ -386,7 +388,7 @@ async fn write_authority(
     };
     // The command wrote the members of its Blocks, so it does not read them back.
     let written_ids = match &write.members {
-        RevisionMembers::CopyFrom(_) => None,
+        RevisionMembers::CopyFrom { .. } => None,
         RevisionMembers::Blocks(blocks) => stored_block_ids(blocks),
     };
     let member_ids = async {
@@ -404,12 +406,9 @@ async fn write_authority(
             }
         }
     };
-    // A required base moves, or the command is refused, so the reads after the move can go with it.
-    // The base of an Acceptance can stay, and then the Session has no read.
-    let required = matches!(write.session_base, RevisionBase::Required);
     let session = async {
-        match write.reports_session && required {
-            true => session_reads(client, scope, &write.editor_session_id)
+        match write.reports_session {
+            true => session_reads(client, scope, &write.editor_session_id, &base_snapshot_id)
                 .await
                 .map(Some),
             false => Ok(None),
@@ -448,16 +447,15 @@ async fn write_authority(
         session,
     );
     capture_work.map_err(unavailable)?;
-    commit_row.map_err(unavailable)?;
+    one_row(commit_row, "the Authoritative Commit has no row")?;
     action_row?;
-    event_row.map_err(unavailable)?;
+    one_row(event_row, "the Project Activity event has no row")?;
     let base_moved = base_updates.map_err(unavailable)? == 1;
-    if required && !base_moved {
+    if !base_moved && matches!(write.session_base, RevisionBase::Required) {
         return Err(ProjectCommandError::BindingConflict);
     }
     snapshot_rows.map_err(unavailable)?;
     Ok(WrittenAuthority {
-        base_moved,
         member_ids: member_ids.map_err(unavailable)?,
         session: session.map_err(session_problem)?,
     })

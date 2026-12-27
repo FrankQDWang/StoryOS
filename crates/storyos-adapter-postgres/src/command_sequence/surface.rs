@@ -205,16 +205,9 @@ pub(crate) trait ProjectCommand: Sync {
         reads: Self::Reads,
     ) -> impl Future<Output = Result<Classification<Self>, Self::Error>> + Send;
 
-    /// The error of an Admission insert that inserts no row. It runs in the transaction of the
-    /// insert. A command that is `IN_ONE_GROUP` sends no statement here, because the Receipt of the
-    /// group already failed: it reads the facts of its diagnosis in `read`. The default is
-    /// `InvalidChallenge`.
-    fn diagnose_missing_admission(
-        &self,
-        _client: &Client,
-        _envelope: &ProjectCommandEnvelope,
-    ) -> impl Future<Output = Self::Error> + Send {
-        async { ProjectCommandError::InvalidChallenge.into() }
+    /// The error of an Admission insert that inserts no row.
+    fn missing_admission() -> Self::Error {
+        ProjectCommandError::InvalidChallenge.into()
     }
 
     /// The Domain Receipt of an applied outcome. The default gives the first applied variant, the
