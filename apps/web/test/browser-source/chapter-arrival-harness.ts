@@ -365,7 +365,7 @@ export function arrivalServer() {
   /** The first answer to an Undo, or to a save of a candidate, has the state of its Editor Session (ADR 0106). */
   const withState = async (response: Response, id: string | undefined): Promise<Response> => jsonResponse({
     ...await response.json() as object,
-    ...id === undefined ? {} : { editor_session_state: bases.has(id) ? await stateOf(id) : await session() } });
+    ...id === undefined || Object.keys(texts).length === 0 ? {} : { editor_session_state: bases.has(id) ? await stateOf(id) : await session() } });
   /** The Chapters of the tree in this order. */
   const order = (entries: readonly (readonly [string, Text])[]) => {
     for (const id of Object.keys(texts)) Reflect.deleteProperty(texts, id);

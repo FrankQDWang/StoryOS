@@ -399,8 +399,10 @@ export function createEditorSessionWritingController({
   };
   /** The press of the Undo that runs is the next one again, and it shows the change before when the page knows it. */
   const putBack = (): void => {
-    const { runs: press } = waiting;
-    if (press === undefined) return;
+    const { runs } = waiting;
+    if (runs === undefined) return;
+    // A new object, so the end of the Undo that ran does not end the press that goes on (`goingOnEnds`).
+    const press = { ...runs };
     // At an end of the input the next editor part does it.
     const here = heldWays !== undefined && !isOver();
     if (waiting.putBack(press, here ? waiting.shown + 1 : 0) && here) goesOn = press;
@@ -852,12 +854,11 @@ export function createEditorSessionWritingController({
           return undefined;
         }
         if (reason !== undefined) return stops(BigInt(frontier), reason);
-        const frontierIs = history?.acts.readFrontier();
         try {
           const settled = await undoOwnedLatestAuthorAction({ workspace, session: state.session, frontier,
             baseUrl, fetchImpl, cryptoImpl, isCurrent, pauses, isGone: () => stopped,
             onSession: (session) => {
-              frontierIs?.(session.author_undo_frontier_sequence);
+              history?.acts.frontierIs(session.author_undo_frontier_sequence);
               if (applied && isCurrent()) undoneSession = session;
               else texts.installs(session);
             },
@@ -873,7 +874,7 @@ export function createEditorSessionWritingController({
             onAnswer: (answer) => {
               const { effect } = answer;
               applied = effect.kind === "compensated" || effect.kind === "reversal_required";
-              if (effect.kind === "compensated") frontierIs?.(effect.author_undo_frontier_sequence);
+              if (effect.kind === "compensated") history?.acts.frontierIs(effect.author_undo_frontier_sequence);
               if (effect.kind !== "compensated" || effect.authoritative_revision === undefined) textRests = true;
               if (isCurrent() && leavesChapter(answer, state.session.base_snapshot.chapter_id)) onUndoLeaves?.();
               if (effect.kind === "compensated" && effect.authoritative_commit_id !== undefined

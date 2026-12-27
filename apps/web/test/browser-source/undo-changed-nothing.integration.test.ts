@@ -66,7 +66,6 @@ async function withLetter(prepare: (server: Server) => void) {
 }
 
 const NOTHING: Record<string, (server: Server) => void> = {
-  "a first read with no network": (server) => { server.refuse.add(SESSION_READ); },
   "a conflict of the Author Undo Frontier": answers(conflicted("frontier_mismatch")),
   "a refusal of StoryOS": answers(problem(404, "resource_unavailable")),
   "a refused key": answers(problem(422, "command_not_applied")),
@@ -80,7 +79,6 @@ it.each(Object.keys(NOTHING))("takes input after an Undo that changed nothing: %
   await expect.poll(() => page(workspace)).toEqual({ body: "Basex", editable: true, alert: UNCHANGED, save: "saved", footer: "" });
   expect(workspace.failure()).toBe("");
   // The next letter saves, and the sentence goes with it. A reload has the text of the Server.
-  server.refuse.clear();
   await userEvent.keyboard("y");
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState(), server.texts[CHAPTER]!.body])
     .toEqual([2, "saved", "Basexy"]);
@@ -226,11 +224,12 @@ it("shows the sentence after another tab removed the Chapter, and the next save 
   await expect.poll(() => [sent(workspace, AUTHOR_EDITS), workspace.saveState()]).toEqual([1, "saved"]);
   await again(workspace);
   server.deleteElsewhere(CHAPTER);
+  answers(conflicted("frontier_mismatch"))(server);
   await press();
   await expect.poll(() => page(workspace))
     .toEqual({ body: "Basex", editable: true, alert: UNCHANGED, save: "saved", footer: "" });
   await expect.poll(() => server.answered.includes(`GET ${P}/chapters/${CHAPTER}`)).toBe(true);
-  expect([sent(workspace, UNDO), workspace.shown().title]).toEqual([0, "Chapter A"]);
+  expect([sent(workspace, UNDO), workspace.shown().title]).toEqual([1, "Chapter A"]);
   await userEvent.keyboard("y");
   await expect.poll(() => [workspace.shown().title, page(workspace)], { timeout: 10_000 }).toEqual(["Chapter B",
     { body: "Beta", editable: true, alert: undefined, save: "saved", footer: "" }]);
@@ -313,8 +312,8 @@ it.each([
   const { server } = workspace;
   const sessions = sent(workspace, SESSION_READ);
   await press();
-  // The Undo reads the Editor Session, and the reopen reads it again at the same time as the Project.
-  await expect.poll(() => [server.isHeld(`GET ${P}`), sent(workspace, SESSION_READ)]).toEqual([true, sessions + 2]);
+  // The reopen reads the Editor Session at the same time as the Project.
+  await expect.poll(() => [server.isHeld(`GET ${P}`), sent(workspace, SESSION_READ)]).toEqual([true, sessions + 1]);
   const before = server.requests.length;
   const reads = sent(workspace, `GET ${P}`);
   await userEvent.click(workspace.button(id));

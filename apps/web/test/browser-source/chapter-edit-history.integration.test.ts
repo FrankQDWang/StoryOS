@@ -531,6 +531,16 @@ it("reaches a rename between two letters and their deletions, and no letter come
 });
 
 const NO_WAY_BACK = "无法继续撤销：更早的操作不能撤销。";
+const NOT_NOW = "这次没有撤销，请稍后再试。";
+/** The answer of a save has the latest open action, also one that the page did not make. */
+const learnsLatest = async (workspace: Workspace) => {
+  const text = body(workspace);
+  await end(0);
+  await userEvent.keyboard("z");
+  await saved(workspace, text.replace("\n", "z\n"));
+  await undo();
+  await saved(workspace, text);
+};
 it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
   ["a redo", async (workspace) => {
     await renameB(workspace);
@@ -596,17 +606,17 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
     await typed(workspace, 0, "a");
     await renameB(workspace);
     workspace.server.undoElsewhere();
-  }, ["Base"]],
+  }, [NOT_NOW, "Base"]],
   ["an action of another tab after a rename", async (workspace) => {
     await typed(workspace, 0, "a");
     await renameB(workspace);
     workspace.server.act("tree", () => { workspace.server.texts[CHAPTER_B]!.title = "Chapter B?"; });
-  }, ["Chapter B?", "Chapter B", "Base"]],
+  }, [NOT_NOW, "Chapter B?", "Chapter B", "Base"]],
   ["a Barrier after a rename", async (workspace) => {
     await typed(workspace, 0, "a");
     await renameB(workspace);
     workspace.server.act("barrier");
-  }, ["Base", NO_WAY_BACK]],
+  }, [NOT_NOW, "Base", NO_WAY_BACK]],
   ["an undo with an action of another tab in its range", async (workspace) => {
     await typed(workspace, 0, "a");
     workspace.server.act("tree", () => {});
@@ -623,19 +633,22 @@ it.each<[string, (workspace: Workspace) => Promise<unknown>, string[]]>([
 ])("changes something or shows a sentence at each press when the latest action is %s", async (_name, act, expected) => {
   const workspace = await start();
   await act(workspace);
-  const seen = () => [body(workspace).split("\n")[0], titleB(workspace), workspace.shown().alert,
+  const seen = () => [workspace.shown().alert, body(workspace).split("\n")[0], titleB(workspace),
     lines(workspace)[0] ?? "no first line"];
   const presses: unknown[] = [];
   for (const _press of expected) {
     const before = seen();
     await undo();
-    await expect.poll(seen).not.toEqual(before);
-    presses.push(seen().find((item, at) => item !== before[at]));
+    // The press ends an earlier sentence first.
+    const change = () => seen().find((item, at) => item !== undefined && item !== before[at]);
+    await expect.poll(change).toBeDefined();
     await expect.poll(() => [workspace.saveState(), workspace.footer()]).toEqual(["saved", ""]);
+    presses.push(change());
   }
   expect(presses).toEqual(expected);
-  // Only an act of the Server needs an Author Undo. A Barrier refuses the one for the rename before it.
-  expect(count(workspace, UNDO)).toBe(expected.filter((shown) => shown.startsWith("Chapter")).length
+  // Only an act of the Server needs an Author Undo. The first one after an act of another tab changes nothing, and its
+  // answer has the latest action. A Barrier refuses the one for the rename before it.
+  expect(count(workspace, UNDO)).toBe(expected.filter((shown) => shown.startsWith("Chapter") || shown === NOT_NOW).length
     + (_name === "a Barrier after a rename" ? 1 : 0));
 });
 
@@ -798,18 +811,17 @@ it("moves no other step from an Author Undo to its result on the page", async ()
   await typed(workspace, 0, "x");
   await withCandidate(workspace, { ...ONE, ...RECOVERY });
   await withdraw(workspace);
-  workspace.server.holdAnswer(UNDO);
-  await undo();
-  await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
+  // The answer of the repeat has no state, so the page reads the Editor Session.
+  workspace.server.lostUndo = 1;
   workspace.server.hold(SESSION_READ);
-  workspace.server.release(UNDO);
+  await undo();
   await expect.poll(() => workspace.server.isHeld(SESSION_READ)).toBe(true);
   for (const key of [undo, undo, redo]) await key();
   expect([body(workspace), workspace.footer()]).toEqual(["Basex\nSecondv\nThirdw", UNDOING]);
   workspace.server.release(SESSION_READ);
   await expect.poll(() => [cards(), workspace.server.texts[CHAPTER]!.body, workspace.saveState(), workspace.footer()])
     .toEqual([[FIRST_PART.operation_id], "Basex\nSecond\nThirdw", "saved", ""]);
-  expect(count(workspace, UNDO)).toBe(1);
+  expect(count(workspace, UNDO)).toBe(2);
 });
 
 it("keeps a step of the text when a letter comes before the result of an Author Undo", async () => {
@@ -821,12 +833,10 @@ it("keeps a step of the text when a letter comes before the result of an Author 
   await userEvent.keyboard("{Backspace}");
   await saved(workspace, "Basex\nSecond\nThirdw");
   await accept(workspace, "First new.");
-  server.holdAnswer(UNDO);
-  await undo();
-  await expect.poll(() => server.isHeld(UNDO)).toBe(true);
-  // The answer takes the act off the list, and the text of the Undo is still on its way.
+  // The answer of the repeat takes the act off the list, and the text of the Undo is still on its way.
+  server.lostUndo = 1;
   server.hold(SESSION_READ);
-  server.release(UNDO);
+  await undo();
   await expect.poll(() => server.isHeld(SESSION_READ)).toBe(true);
   await end(1);
   await userEvent.keyboard("z");
@@ -1071,6 +1081,7 @@ it("does a press of ⌘Z that came during an Author Undo after the first one pas
   await typed(workspace, 1, "y");
   await renameB(workspace);
   workspace.server.act("barrier");
+  await learnsLatest(workspace);
   workspace.server.hold(UNDO);
   await undo();
   await expect.poll(() => workspace.server.isHeld(UNDO)).toBe(true);
@@ -1538,28 +1549,6 @@ it("keeps the redo of a Chapter when the retry of 撤回 for another Chapter suc
   expect(body(workspace)).toBe("Betaw");
 });
 
-it("knows a new Volume when the read of the Frontier started before it", async () => {
-  const workspace = await start();
-  await renameB(workspace);
-  workspace.server.holdAnswer(SESSION_READ);
-  await undo();
-  await expect.poll(() => workspace.server.isHeld(SESSION_READ)).toBe(true);
-  await submitVolume();
-  await expect.poll(() => treeTitles().at(-1)).toBe("New");
-  // The command ends at the read of the tree after its answer.
-  await expect.poll(() => workspace.server.answered.slice(workspace.server.answered.indexOf(`POST ${P}/volumes`) + 1)
-    .includes(`GET ${P}/manuscript/tree`)).toBe(true);
-  await new Promise(requestAnimationFrame);
-  workspace.server.release(SESSION_READ);
-  // The command ended the Undo that did not go out, so the next press takes the new Volume back.
-  const renamed = FIRST_TREE.map((title) => title === "Chapter B" ? "Chapter B!" : title);
-  await expect.poll(() => [treeTitles(), workspace.footer()]).toEqual([[...renamed, "New"], ""]);
-  await undo();
-  await expect.poll(() => [treeTitles(), workspace.footer()]).toEqual([renamed, ""]);
-  await undo();
-  await expect.poll(treeTitles).toEqual(FIRST_TREE);
-});
-
 it("has a step of its own for the text from after the submit of a Volume that waits", async () => {
   const workspace = await start();
   const { server } = workspace;
@@ -1627,6 +1616,7 @@ it("sends one Author Undo for two renames before a Barrier", async () => {
   // The name shows at the press, and the Barrier comes after the answer.
   await expect.poll(() => workspace.server.answered.filter((name) => name === RENAME_B).length).toBe(2);
   workspace.server.act("barrier");
+  await learnsLatest(workspace);
   for (const _press of ["first", "second"]) {
     await undo();
     await expect.poll(() => [workspace.shown().alert, workspace.footer()]).toEqual([NO_WAY_BACK, ""]);

@@ -20,7 +20,7 @@ use crate::shared_tests::failing_write::{
     with_skipped_update, with_trigger,
 };
 use crate::statement_cache::Client;
-use crate::statement_cache::waits::counted_groups;
+use crate::statement_cache::waits::counted_round_trips;
 
 /// The index of the first part of the group and of the second one.
 const FIRST: usize = 0;
@@ -480,7 +480,12 @@ async fn an_exact_retry_of_the_undo_in_a_candidate_gives_the_first_answer() {
         author_command_admission_id: id(),
         receipt_id: id(),
     };
-    assert_eq!(store.apply_author_edit(&again).await.unwrap(), settled);
+    let stored = AuthorEditSettlement {
+        editor_session: None,
+        ..settled.clone()
+    };
+    assert_ne!(settled, stored, "the first answer has the state");
+    assert_eq!(store.apply_author_edit(&again).await.unwrap(), stored);
     assert_eq!(
         author.page.action(saved(&settled)).await,
         compensation(letter)
@@ -499,10 +504,10 @@ async fn a_save_of_a_candidate_takes_four_round_trips_on_a_warm_connection() {
     // The first pass prepares each statement on the connection.
     for _ in 0..2 {
         let letter = author.command(FIRST, (0, 0, "a"), None).await;
-        let (settled, letter_waits) = counted_groups(store.apply_author_edit(&letter)).await;
+        let (settled, letter_waits) = counted_round_trips(store.apply_author_edit(&letter)).await;
         let named = saved(&settled.unwrap());
         let back = author.command(FIRST, (0, 1, ""), Some(named)).await;
-        let (settled, back_waits) = counted_groups(store.apply_author_edit(&back)).await;
+        let (settled, back_waits) = counted_round_trips(store.apply_author_edit(&back)).await;
         let back = saved(&settled.unwrap());
         assert_eq!(author.page.action(back).await, compensation(named));
         waits = [letter_waits, back_waits];
