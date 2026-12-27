@@ -13,6 +13,7 @@ use crate::update_project_assistance::read_assistance_record;
 use crate::statement_cache::Client;
 
 use crate::command_sequence::unavailable;
+use crate::listed_chapters::WorkingChapters;
 
 /// The admission query of `place_admission`. The parameters are the owner, the Project, the named
 /// Conversation (`NULL` for a new one), the new `run_id`, and the named Run (`NULL` for none).
@@ -187,12 +188,13 @@ async fn turn_request(
 pub(super) async fn working_target_unavailable(
     client: &Client,
     scope: &ProjectScope,
+    working: &WorkingChapters,
     references: Option<&[storyos_core::SelectionReference]>,
     passages: Option<&[storyos_core::PassageContextTarget]>,
 ) -> Result<bool, CreateAgentRunError> {
     if let Some(references) = references {
         let resolution =
-            crate::selection_references::resolve(client, scope, references, &mut Vec::new())
+            crate::selection_references::resolve(client, scope, working, references, &mut vec![])
                 .await?;
         if storyos_core::selection_references_unavailable(
             &resolution.admitted,
@@ -201,14 +203,8 @@ pub(super) async fn working_target_unavailable(
             return Ok(true);
         }
     }
-    for target in passages.unwrap_or_default() {
-        let (_, _, available) =
-            crate::passage_collection::load_passage(client, scope, target).await?;
-        if !available {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    Ok((passages.unwrap_or_default().iter())
+        .any(|target| crate::passage_collection::available_chapter(working, target).is_none()))
 }
 
 /// The assistance of the Project for a new Run: unavailable when the author turned it off, or

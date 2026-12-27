@@ -202,6 +202,7 @@ mod export_work;
 mod get_proposal;
 mod intent_pass;
 mod list_projects;
+mod listed_chapters;
 mod listener_connection;
 mod manuscript_block;
 mod manuscript_search;

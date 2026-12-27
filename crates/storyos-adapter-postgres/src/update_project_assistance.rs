@@ -159,7 +159,20 @@ pub(crate) async fn read_assistance_record(
     client: &impl crate::statement_cache::GenericClient,
     scope: &ProjectScope,
 ) -> Result<Option<ProjectAssistanceRecord>, ProjectReadError> {
-    let row = client
+    let row = read_assistance_row(client, scope).await?;
+    row.as_ref().map(assistance_record).transpose()
+}
+
+/// The row of the current assistance of the Project. `assistance_record` reads the columns 0 to 9:
+/// availability, policy revision, registration, processing destination, its evidence revision,
+/// binding revision, grant, Decision, destination kind, and runtime qualification.
+/// `project_destination_binding::binding_offers` reads 2, 8, 9, and the last four: credential
+/// reference 10, budget bounds 11, qualification authorization 12, and grant scope 13.
+pub(crate) async fn read_assistance_row(
+    client: &impl crate::statement_cache::GenericClient,
+    scope: &ProjectScope,
+) -> Result<Option<tokio_postgres::Row>, ProjectReadError> {
+    client
         .query_opt(
             "SELECT policy.availability,
                     policy.policy_revision::text,
@@ -170,7 +183,17 @@ pub(crate) async fn read_assistance_record(
                     binding.grant_id::text,
                     decision.external_compatibility_decision::text,
                     identity.destination_kind,
-                    decision.runtime_qualification
+                    decision.runtime_qualification,
+                    binding.credential_reference,
+                    binding.budget_bounds,
+                    decision.qualification_authorization,
+                    (SELECT destination_grant.grant_scope
+                       FROM storyos.project_destination_grants AS destination_grant
+                      WHERE destination_grant.owner_user_id = binding.owner_user_id
+                        AND destination_grant.project_id = binding.project_id
+                        AND destination_grant.grant_id = binding.grant_id
+                        AND destination_grant.processing_destination_identity =
+                            binding.processing_destination_identity)
                FROM storyos.project_policy_revisions AS policy
                JOIN storyos.external_contract_compatibility_decisions AS decision
                  ON (decision.owner_user_id, decision.project_id,
@@ -203,11 +226,14 @@ pub(crate) async fn read_assistance_record(
             &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
         )
         .await
-        .map_err(read_error)?;
-    let Some(row) = row else {
-        return Ok(None);
-    };
-    Ok(Some(ProjectAssistanceRecord {
+        .map_err(read_error)
+}
+
+/// The assistance record of a row of `read_assistance_row`.
+pub(crate) fn assistance_record(
+    row: &tokio_postgres::Row,
+) -> Result<ProjectAssistanceRecord, ProjectReadError> {
+    Ok(ProjectAssistanceRecord {
         availability: parse_availability(&row.get::<_, String>(0))
             .map_err(ProjectReadError::unavailable)?,
         revision: parse_u64(row.get::<_, String>(1)).map_err(ProjectReadError::unavailable)?,
@@ -222,7 +248,7 @@ pub(crate) async fn read_assistance_record(
             .ok_or_else(|| ProjectReadError::unavailable(damaged("destination kind")))?,
         runtime_qualification: RuntimeQualification::parse(row.get(/*idx*/ 9))
             .ok_or_else(|| ProjectReadError::unavailable(damaged("runtime qualification")))?,
-    }))
+    })
 }
 
 fn damaged(field: &str) -> std::io::Error {

@@ -1,4 +1,5 @@
-//! The waits of one Run start on a connection that has each statement prepared, the reads that a
+//! The waits of one Run start on a connection that has each statement prepared, the text that it
+//! gets, the reads that a
 //! Run start does not send because its transaction has the value, and the errors of the statements
 //! that go together (#2061).
 
@@ -7,18 +8,29 @@ use std::sync::{Arc, Mutex};
 use storyos_application::{AgentRunReadSelection, AgentRunReadStore};
 use storyos_application::{
     ConversationSelection, CreateAgentRunApplied, CreateAgentRunError, CreateAgentRunInput,
+    EditorSessionId, ProjectScope, RunPlace,
 };
-use storyos_core::{CreateAgentRunRefusal, EarlierMessageKind, RESEARCH_TOOL_OFFER};
+use storyos_core::{
+    CreateAgentRunRefusal, EarlierMessageKind, HOST_FAKE_EMBEDDING_REGISTRATION,
+    RESEARCH_TOOL_OFFER, SelectionReference, TextPoint,
+};
 use tokio_postgres::error::SqlState;
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::chapter_list_context::{head, replace_text, select};
+use crate::shared_tests::command_sequence_memory_entry::seed_memory_entry;
+use crate::shared_tests::command_sequence_structure::titled_chapter;
 use crate::shared_tests::command_sequence_support::{CommandCall, stores};
 use crate::shared_tests::create_agent_run::refused;
-use crate::shared_tests::message_counting_proxy::{SentMessages, message_counting_proxy};
+use crate::shared_tests::create_agent_run_skill::{package, set, skill_md};
+use crate::shared_tests::message_counting_proxy::{
+    SentMessages, message_counting_proxy, recording_proxy,
+};
 use crate::shared_tests::model_gateway::{Admission, assisted_chapter};
-use crate::statement_cache::waits::counted;
+use crate::shared_tests::set_current_chapter_authority::open_session;
+use crate::statement_cache::waits::{counted, counted_round_trips};
 
 /// A Run start in `conversation` with the research offer of the personal instance.
 fn offered(conversation: ConversationSelection) -> Admission<'static> {
@@ -78,74 +90,196 @@ async fn requests_that_go_together_are_one_wait_and_requests_in_sequence_are_two
     assert_eq!((together, sequence), (1, 2));
 }
 
+/// One selected text of the only Block of the Current Chapter.
+async fn selected_text(
+    store: &PostgresProjectReader,
+    admin: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    chapter_id: &str,
+) -> SelectionReference {
+    let session = open_session(store, scope, "205a").await;
+    let edit = (session.as_str(), 1, "205b");
+    let edit = replace_text(store, admin, scope, edit, chapter_id, (0, "渡口的雨")).await;
+    store.apply_author_edit(&edit).await.unwrap();
+    let (revision_id, block_id) = head(admin, chapter_id).await;
+    let point = |offset| TextPoint {
+        manuscript_block_id: block_id.clone(),
+        offset,
+    };
+    SelectionReference::ChapterText {
+        chapter_id: chapter_id.to_owned(),
+        base_authoritative_revision_id: revision_id,
+        start: point(0),
+        end: point(2),
+    }
+}
+
+/// A start has three round trips: the claim with each read, each row with the Receipt, and the
+/// `COMMIT` alone. Before issue 2674 the first three rows had 18, 19, and 24 waits.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_14_times() {
+async fn a_run_start_on_a_warm_connection_has_a_fixed_number_of_round_trips() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (setup, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&setup, "205").await;
+    seed_memory_entry(&admin, &scope).await;
+    let selected = Some(vec![
+        selected_text(&setup, &admin, &scope, &chapter_id).await,
+    ]);
     let (store, messages) = counted_store();
-    let (scope, chapter_id) = assisted_chapter(&store, "206").await;
-    // The first Run start prepares each statement on the connection.
-    offered(ConversationSelection::New)
-        .admit(&store, &scope, &chapter_id, "207")
-        .await;
-
-    let call = offered(ConversationSelection::New)
-        .issued(&store, &scope, &chapter_id, "208")
-        .await;
-
-    let sent = counted_start(&store, &messages, &call).await;
+    let packages = ["a", "b"].map(|name| package(name, vec![skill_md(name)]));
+    let skill = packages[0].reference();
+    let skills = set(packages.to_vec());
+    let mut observed = Vec::new();
+    // The first pass prepares each statement on the connection.
+    for [first, next, selection, version, used] in [
+        ["206", "207", "208", "209", "20a"],
+        ["20b", "20c", "20d", "26a", "26b"],
+    ] {
+        observed.clear();
+        let mut run_id = String::new();
+        for (case, prefix, conversation, used_skills) in [
+            (
+                "a new Conversation",
+                first,
+                ConversationSelection::New,
+                vec![],
+            ),
+            (
+                "a message that continues",
+                next,
+                conversation_of(first),
+                vec![],
+            ),
+            ("a selected text", selection, conversation_of(first), vec![]),
+            (
+                "a version of that turn",
+                version,
+                conversation_of(first),
+                vec![],
+            ),
+            (
+                "a used Skill",
+                used,
+                ConversationSelection::New,
+                vec![skill.clone()],
+            ),
+        ] {
+            let admission = Admission {
+                research: Some(&RESEARCH_TOOL_OFFER),
+                embedding: Some(&HOST_FAKE_EMBEDDING_REGISTRATION),
+                skills: (Arc::clone(&skills), used_skills),
+                conversation,
+                references: selected
+                    .clone()
+                    .filter(|_| [selection, version].contains(&prefix)),
+                place: match prefix == version {
+                    true => RunPlace::VersionOf { run_id },
+                    false => RunPlace::AfterNewest,
+                },
+                ..Default::default()
+            };
+            let call = admission.issued(&store, &scope, &chapter_id, prefix).await;
+            *messages.lock().unwrap() = SentMessages::default();
+            let started = store.create_agent_run(&call.envelope, &call.input);
+            let (started, round_trips) = counted_round_trips(started).await;
+            started.unwrap();
+            let parsed = std::mem::take(&mut *messages.lock().unwrap()).parsed;
+            observed.push((case, round_trips, parsed.len()));
+            run_id = call.input.run_id;
+            complete(&setup, &admin, &scope, &run_id).await;
+        }
+    }
 
     assert_eq!(
-        sent,
-        (
-            SentMessages {
-                round_trips: 29,
-                simple_queries: 2,
-                parsed: Vec::new(),
-                executes: 27,
-            },
-            14
-        )
+        observed,
+        [
+            ("a new Conversation", 3, 0),
+            ("a message that continues", 3, 0),
+            ("a selected text", 3, 0),
+            ("a version of that turn", 3, 0),
+            ("a used Skill", 3, 0),
+        ]
     );
 }
 
+/// A start gets the text of another Chapter only when its message names that Chapter.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_start_of_a_conversation_with_one_settled_run_waits_15_times() {
+async fn a_run_start_gets_the_text_of_only_the_named_chapter() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (setup, admin) = stores().await;
-    let (scope, chapter_id) = assisted_chapter(&setup, "209").await;
-    let settled = offered(ConversationSelection::New)
-        .admit(&setup, &scope, &chapter_id, "20a")
-        .await;
-    complete(&setup, &admin, &scope, &settled).await;
-    let warm = offered(ConversationSelection::New)
-        .admit(&setup, &scope, &chapter_id, "20b")
-        .await;
-    complete(&setup, &admin, &scope, &warm).await;
-    let (store, messages) = counted_store();
-    // A start in the Conversation of `warm` prepares each statement on the connection.
-    offered(conversation_of("20b"))
-        .admit(&store, &scope, &chapter_id, "20c")
-        .await;
+    let (scope, first) = assisted_chapter(&setup, "26c").await;
+    let session = open_session(&setup, &scope, "26ca").await;
+    let edit = (session.as_str(), 1, "26cb");
+    let edit = replace_text(&setup, &admin, &scope, edit, &first, (0, "the first text")).await;
+    setup.apply_author_edit(&edit).await.unwrap();
+    let volume_id: String = admin
+        .query_one(
+            "SELECT parent_volume_id::text FROM storyos.manuscript_objects
+              WHERE manuscript_object_id = $1::text::uuid",
+            &[&first],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    let second = titled_chapter(&setup, &scope, "26cc", &volume_id, "Chapter B", 3).await;
+    let call = select(
+        &setup,
+        &admin,
+        &scope,
+        (&EditorSessionId::new(&session), 0x26cd),
+        &second,
+        &first,
+    )
+    .await;
+    setup
+        .set_current_chapter(&call.envelope, &call.input)
+        .await
+        .unwrap();
+    let session = open_session(&setup, &scope, "26ce").await;
+    let edit = (session.as_str(), 1, "26cf");
+    let edit = replace_text(
+        &setup,
+        &admin,
+        &scope,
+        edit,
+        &second,
+        (0, "the second text"),
+    )
+    .await;
+    setup.apply_author_edit(&edit).await.unwrap();
+    let url = std::env::var("STORYOS_TEST_DATABASE_URL").unwrap();
+    let (proxy_url, _messages, answers) = recording_proxy(&url);
+    let store = PostgresProjectReader::new(proxy_url);
 
-    let call = offered(conversation_of("20a"))
-        .issued(&store, &scope, &chapter_id, "20d")
-        .await;
-
-    let sent = counted_start(&store, &messages, &call).await;
+    let mut sent = Vec::new();
+    for (prefix, message) in [
+        ("26d", "Help with this passage."),
+        ("284", "润色这一章"),
+        ("285", "修改本章第1段"),
+        ("286", "修改\"Chapter A\"第1段"),
+    ] {
+        answers.lock().unwrap().clear();
+        let admission = Admission {
+            message,
+            ..offered(ConversationSelection::New)
+        };
+        admission.admit(&store, &scope, &second, prefix).await;
+        let answers = answers.lock().unwrap();
+        let has =
+            |text: &str| (answers.windows(text.len())).any(|window| window == text.as_bytes());
+        sent.push((message, has("the first text"), has("the second text")));
+    }
 
     assert_eq!(
         sent,
-        (
-            SentMessages {
-                round_trips: 30,
-                simple_queries: 2,
-                parsed: Vec::new(),
-                executes: 28,
-            },
-            15
-        )
+        [
+            ("Help with this passage.", false, true),
+            ("润色这一章", false, true),
+            ("修改本章第1段", false, true),
+            ("修改\"Chapter A\"第1段", true, true),
+        ]
     );
 }
 

@@ -436,12 +436,13 @@ fn required_string(value: &serde_json::Value, field: &str) -> Result<String, Cre
 /// Run is the Run of `placed_run_before`: the named Run of a message, the Run before the named Run
 /// of a version (ADR 0138), or the newest author Run of the Project Conversation. Each Run of the
 /// table passed Admission. A message that `createAgentRun` refused before Admission has no Run.
+/// Each value is the stored JSON, so a damaged one is no error of the read.
 pub(super) async fn earlier_skill_requirements(
     client: &Client,
     scope: &ProjectScope,
     conversation_id: Option<&str>,
     place: &storyos_application::RunPlace,
-) -> Result<Vec<Vec<storyos_core::SkillRequirement>>, ProjectCommandError> {
+) -> Result<Vec<String>, ProjectCommandError> {
     let (kind, named) = crate::agent_run_path::place_params(place);
     let rows = client
         .query(
@@ -477,7 +478,5 @@ pub(super) async fn earlier_skill_requirements(
         )
         .await
         .map_err(unavailable)?;
-    rows.iter()
-        .map(|row| serde_json::from_str(row.get::<_, &str>(/*idx*/ 0)).map_err(unavailable))
-        .collect()
+    Ok(rows.iter().map(|row| row.get(/*idx*/ 0)).collect())
 }
