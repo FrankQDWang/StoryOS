@@ -211,7 +211,8 @@ async function verifyNewChapterSelection(context: BrowserContext, origin: string
     await page.locator("[data-add-selection-reference]").click();
     await expect(page.locator("[data-selection-reference-label]")).toHaveCount(1);
     await expect(page.locator('[data-selection-reference-label="第 2 章 灯塔（第 1 段）"]')).toHaveCount(1);
-    assert.deepEqual({ lostTreeRead, recoveredTreeRead }, { lostTreeRead: true, recoveredTreeRead: true });
+    // The page knows the title of its new Chapter, so the label can show before the next read of the outline.
+    await expect.poll(() => ({ lostTreeRead, recoveredTreeRead })).toEqual({ lostTreeRead: true, recoveredTreeRead: true });
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
