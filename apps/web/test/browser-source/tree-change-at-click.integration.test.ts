@@ -824,13 +824,15 @@ describe("the rename of a Chapter in the queue of the page (ADR 0164)", () => {
       await page.treeGate.reached;
     }
     await rename(page, CHAPTER_B, "R");
-    const atPress = { outline: page.outline(), sentences: page.sentences(), commands: page.commands() };
+    const atPress = { outline: page.outline(), sentences: page.sentences() };
+    // The rename waits only for the answer of the command, and not for the tree read after it.
+    await expect.poll(() => page.commands()).toBe(holds === "read" ? 2 : 0);
     page.gate.release();
     page.treeGate.release();
     await expect.poll(() => page.readsAfter()).toBe(2);
     await expect.poll(() => page.outline()).toEqual([["Volume A", ["A", "C2", "R"]], ["Volume B", []]]);
     expect({ atPress, requests: flow(page) }).toEqual({
-      atPress: { outline: [["Volume A", ["A", "C", "R"]], ["Volume B", []]], sentences: [], commands: holds === "read" ? 2 : 0 },
+      atPress: { outline: [["Volume A", ["A", "C", "R"]], ["Volume B", []]], sentences: [] },
       requests: [PATCH(CHAPTER_C, "3"), "T", PATCH(CHAPTER_B, "4"), "T"] });
   });
 

@@ -271,6 +271,7 @@ pub(crate) fn decode_replay<C: ProjectCommand>(
     };
     Ok(ProjectCommandSettlement {
         zero_authority_effect,
+        editor_session: None,
         ids: replay.ids.clone(),
         receipt_created_at: replay.receipt_created_at.clone(),
         response: C::SPEC.response.replay(replay)?,

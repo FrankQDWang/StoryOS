@@ -36,7 +36,8 @@ use crate::shared_tests::command_sequence_support::{
     CommandCall, issued, run_without_foreign_keys, stores, two_chapter_writer,
 };
 use crate::shared_tests::command_sequence_undo::{
-    edit_in_chapter_of, issued_undo, latest_forward, resulting_revision, session_chapter_head, undo,
+    edit_in_chapter_of, issued_undo, latest_forward, resulting_revision, session_chapter_head,
+    stored_undo, undo,
 };
 use crate::shared_tests::create_volume_authority::{NamedEdit, adjusted_edit_command};
 use crate::shared_tests::test_leads::block_suffix;
@@ -917,8 +918,14 @@ async fn an_exact_retry_gives_the_first_answer_after_taken_back_saves() {
     let retry = |call: &CommandCall<UndoLatestAuthorActionInput>| {
         crate::shared_tests::command_sequence_support::with_new_request_ids(call)
     };
-    assert_eq!(undo(&store, &retry(&stale)).await.unwrap(), refused);
-    assert_eq!(undo(&store, &retry(&applied_call)).await.unwrap(), applied);
+    assert_eq!(
+        undo(&store, &retry(&stale)).await.unwrap(),
+        stored_undo(&refused)
+    );
+    assert_eq!(
+        undo(&store, &retry(&applied_call)).await.unwrap(),
+        stored_undo(&applied)
+    );
     let mut again = command.clone();
     again.ids = AuthorCommandAdmissionIds {
         command_id: Uuid::now_v7().to_string(),

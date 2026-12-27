@@ -360,18 +360,23 @@ where
         author_command_admission_id: Uuid::now_v7().to_string(),
         receipt_id: Uuid::now_v7().to_string(),
     };
-    assert_eq!(settle(store, &retry).await.unwrap(), first);
+    // A replay has no Editor Session (ADR 0106).
+    let stored = ProjectCommandSettlement {
+        editor_session: None,
+        ..first
+    };
+    assert_eq!(settle(store, &retry).await.unwrap(), stored);
     let result_kind = admin
         .query_one(
             "SELECT result_kind FROM storyos.domain_receipts WHERE receipt_id = $1::text::uuid",
-            &[&first.ids.receipt_id],
+            &[&stored.ids.receipt_id],
         )
         .await
         .unwrap()
         .get(/*idx*/ 0);
     (
         result_kind,
-        settlement_rows(admin, &first.ids.receipt_id).await,
+        settlement_rows(admin, &stored.ids.receipt_id).await,
     )
 }
 

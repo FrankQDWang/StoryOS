@@ -81,6 +81,8 @@ async function openWriting(options: { history?: ChapterHistory } = {}) {
       await waiting.shift()!(respond);
     },
     candidate: () => writing.snapshot().candidates.get(`${PROPOSAL}:${OPERATION}`),
+    /** The Editor Session on the text of the Server. */
+    shown: () => test.workspace.texts.snapshot().session!,
     async close() {
       writing.close();
       await test.close();
@@ -103,11 +105,11 @@ it("sends the Proposal heads of a rebound candidate edit in sorted order", async
     await session.sentCount(1);
     // The input during the request follows the group in the Journal.
     session.writing.capture(edit(" More", "Candidate!"), "typing");
-    await session.reply((request, init) => revisedResponse(request, init, second, "1"));
+    await session.reply((request, init) => revisedResponse(request, init, second, "1", session.shown()));
     await session.waitTimer(250);
     session.fire(250);
     await session.sentCount(2);
-    await session.reply((request, init) => revisedResponse(request, init, third, "2"));
+    await session.reply((request, init) => revisedResponse(request, init, third, "2", session.shown()));
     await session.writing.whenIdle();
     // The editor still shows the first Revision, so the controller rebinds the edit.
     session.writing.capture(edit(".", "Candidate! More"), "typing");
@@ -131,8 +133,8 @@ it("sends a candidate paste after typing against the Revision that the typing se
     await session.sentCount(1);
     // The paste comes during the save of the typing, so it is in the next one.
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", " pasted"), "paste");
-    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
-    await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
+    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1", session.shown()));
+    await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2", session.shown()));
     await session.writing.whenIdle();
     expect({ targets: session.sent.map(({ request }) =>
       (request.proposal_target as { revision_id: string }).revision_id), failures: session.failures })
@@ -156,8 +158,8 @@ it("counts each settled save of a candidate, which moves no authoritative revisi
       session.fire(250);
       await session.sentCount(1);
       session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", " pasted"), "paste");
-      await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
-      await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
+      await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1", session.shown()));
+      await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2", session.shown()));
       await session.writing.whenIdle();
 
       expect({ revisions: [...new Set(shown.map(([, revision]) => revision))].length,
@@ -176,10 +178,10 @@ it("accepts typing in a candidate right after a paste in it", async () => {
     expect(session.writing.canAcceptInput(CANDIDATE)).toBe(true);
     await session.sentCount(1);
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate pasted", "!"), "typing");
-    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1", session.shown()));
     await session.waitTimer(250);
     session.fire(250);
-    await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
+    await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2", session.shown()));
     await session.writing.whenIdle();
     expect({ targets: session.sent.map(({ request }) =>
       (request.proposal_target as { revision_id: string }).revision_id), text: session.candidate()?.text,
@@ -197,7 +199,7 @@ it("tells that the text from before a wait is at the Server also when a later le
     const flushed = session.writing.flush();
     await session.sentCount(1);
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", "?"), "typing");
-    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1", session.shown()));
     expect([await flushed, session.writing.snapshot().chapterSaved]).toEqual([true, false]);
   } finally {
     await session.close();
@@ -277,7 +279,7 @@ it("runs a settled command only after the captured input settles", async () => {
     });
     await session.reply(async (request, init) => {
       order.push("settlement");
-      return revisedResponse(request, init, SECOND_REVISION, "1");
+      return revisedResponse(request, init, SECOND_REVISION, "1", session.shown());
     });
     expect({ quiet: await quiet, order }).toEqual({ quiet: { kind: "ran", result: "saved" }, order: ["settlement", "command"] });
   } finally {
@@ -313,13 +315,13 @@ it("records the Revision pair of a candidate group that another candidate run fo
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", "?"), "typing");
     session.writing.capture(candidateEdit(OTHER_REVISION, "Other", "!", OTHER_OPERATION), "typing");
     await expect.poll(() => session.workspace.texts.snapshot().onlyOnPage).toBe(false);
-    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1", session.shown()));
     await session.sentCount(2);
-    await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
+    await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2", session.shown()));
     await session.waitTimer(250);
     session.fire(250);
     await session.sentCount(3);
-    await session.reply((request, init) => revisedResponse(request, init, "018f0000-0000-7001-8000-000000000c08", "3"));
+    await session.reply((request, init) => revisedResponse(request, init, "018f0000-0000-7001-8000-000000000c08", "3", session.shown()));
     await session.writing.whenIdle();
     // The editor shows the first Revision of the candidate. The controller binds it to the latest Revision.
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!?", "."), "typing");

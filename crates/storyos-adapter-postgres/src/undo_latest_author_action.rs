@@ -5,7 +5,7 @@ use storyos_contracts::CommandKind;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AuthorUndoFrontierPosition, ProjectCommandEnvelope, ProjectCommandError,
+    AuthorUndoFrontierPosition, EditorSessionId, ProjectCommandEnvelope, ProjectCommandError,
     UndoLatestAuthorActionInput, UndoLatestAuthorActionSettlement,
 };
 use storyos_core::{
@@ -236,6 +236,13 @@ impl ProjectCommand for UndoLatestAuthorAction {
             request: UndoRequest::new(envelope, &self.input),
             plan,
         }))
+    }
+
+    fn answer_session(&self) -> Option<&EditorSessionId> {
+        self.input
+            .editor
+            .as_ref()
+            .map(|editor| &editor.editor_session_id)
     }
 
     fn decode(&self, _replay: &CommandReplay) -> Result<(), ReplayFault> {

@@ -18,7 +18,7 @@ beforeAll(async () => { await browserPage.viewport(1_200, 860); });
 afterAll(async () => { await browserPage.viewport(width, height); });
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
-type Edit = { proposal_target?: object; expected_authoritative_revision_id: string;
+type Edit = { editor_session_id: string; proposal_target?: object; expected_authoritative_revision_id: string;
   author_edit_units: { normalized_primitives: { from: number; to: number; text: string }[] }[] };
 const OPERATION = proposalFixture.proposal.operations[0]!;
 const CANDIDATE = OPERATION.candidate_text;
@@ -60,7 +60,8 @@ async function open() {
       suggestBlockEdit(server, { revision_id: revision, candidate_text: text,
         operations: [{ ...OPERATION, manuscript_block_id: BLOCK, candidate_text: text }] });
       server.lists[CHAPTER] = revision;
-      return jsonResponse({ ...response, effect: { kind: "proposal_revised", proposal_revision_id: revision,
+      return jsonResponse({ ...response, editor_session_state: await server.stateOf(request.editor_session_id),
+        effect: { kind: "proposal_revised", proposal_revision_id: revision,
         author_action_sequence: "1" }, receipt: { ...kept, result: "proposal_revised",
         proposal_revision_ids: [revision], author_action_sequence: "1" } });
     });

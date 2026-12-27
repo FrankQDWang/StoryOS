@@ -68,7 +68,7 @@ fn author_edit_settlement(
 ) -> Result<AuthorEditSettlement, ProjectCommandError> {
     let missing = || unavailable("the Author Edit acknowledgement is incomplete");
     let zero = settled.zero_authority_effect;
-    let mut editor_session = None;
+    let mut editor_session = settled.editor_session.map(|session| *session);
     let (effect, record) = match settled.outcome {
         TransitionOutcome::Applied(AuthorEditProfileApplied::Revision(applied)) => (
             {

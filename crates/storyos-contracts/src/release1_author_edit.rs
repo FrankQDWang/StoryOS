@@ -312,8 +312,8 @@ pub struct ApplyAuthorEditResponse {
     pub effect: ApplyAuthorEditEffect,
     pub completed_intent_record_id: String,
     pub local_intent_sequence: String,
-    // Only the first run of an applied edit has it. A replay and a close have none. A doc comment would
-    // go into the generated client.
+    // The first answer to an applied edit of the Chapter, or to an edit of a candidate, has it. A replay
+    // and a close have none. A doc comment would go into the generated client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editor_session_state: Option<EditorSessionState>,
 }

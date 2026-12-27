@@ -292,7 +292,7 @@ it("keeps the frontier of the first answer for the press that goes on, with a se
   workspace.server.release(UNDO);
   await expect.poll(() => workspace.shown().alert).toBe("这次没有撤销，请稍后再试。");
   await frames(5);
-  expect([other, earlier.back, workspace.shown().editable, count(workspace, UNDO)]).toEqual([false, false, true, 1]);
+  expect([other, earlier.back, workspace.shown().editable, count(workspace, UNDO)]).toEqual([false, false, true, 2]);
 });
 
 it("keeps the decision of another tab above a letter in a candidate with no card, and takes the step before the letter", async () => {

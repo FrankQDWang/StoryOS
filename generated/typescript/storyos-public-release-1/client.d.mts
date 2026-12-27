@@ -351,7 +351,7 @@ export type UndoLatestAuthorActionUnavailableReason = "no_frontier" | "barrier" 
 
 export type UndoLatestAuthorActionEffect = { "kind": "compensated", source_sequence: string, author_action_sequence: string, authoritative_commit_id?: string, authoritative_revision?: AuthoritativeChapterRevision, project_activity_position: string, author_undo_frontier_sequence: string | null, } | { "kind": "reversal_required", proposal_id: string, proposal_revision_id: string, author_action_sequence: string, source_sequence: string, } | { "kind": "conflicted", reason: UndoLatestAuthorActionConflictReason, current_author_undo_frontier_sequence: string | null, } | { "kind": "unavailable", reason: UndoLatestAuthorActionUnavailableReason, };
 
-export type UndoLatestAuthorActionResponse = { proposal_id?: string | null, proposal_revision_id?: string | null, schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: UndoLatestAuthorActionEffect, };
+export type UndoLatestAuthorActionResponse = { proposal_id?: string | null, proposal_revision_id?: string | null, schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: UndoLatestAuthorActionEffect, editor_session_state?: EditorSessionState | null, };
 
 export type ConversationSelection = { "kind": "new", } | { "kind": "existing", conversation_id: string, after_run_id?: string, } | { "kind": "version", conversation_id: string, run_id: string, } | { "kind": "branch", run_id: string, };
 

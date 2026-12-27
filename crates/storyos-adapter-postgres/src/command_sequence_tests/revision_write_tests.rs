@@ -191,8 +191,7 @@ impl Writer {
 }
 
 /// The statements of the command, and its round trips to the database: the waits of the client. A
-/// save has the reads, the writes, and the `COMMIT` (ADR 0163). With no groups, it had 34 waits and
-/// the Undo had 29.
+/// save has the reads, the writes, and the `COMMIT` (ADR 0163). An Undo also reads its evidence.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_save_takes_three_round_trips_on_a_warm_connection() {
@@ -236,7 +235,7 @@ async fn a_save_takes_three_round_trips_on_a_warm_connection() {
         .await;
     }
 
-    assert_eq!(observed, [(34, 3), (35, 3), (34, 3), (33, 4)]);
+    assert_eq!(observed, [(34, 3), (35, 3), (34, 3), (36, 4)]);
 }
 
 /// A statement that fails: a write of a table, a read of a column, or a read of a column after the

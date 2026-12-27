@@ -15,6 +15,7 @@ import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixt
 import { SECOND_BLOCK, openBlocksWorkspace } from "./proposal-display-harness.ts";
 import { BLOCK, PROJECT, SESSION, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse,
   withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
+import { withCandidateState } from "./revised-response.ts";
 
 type Proposal = typeof proposalFixture.proposal;
 
@@ -191,11 +192,11 @@ it("accepts input in a candidate during and after its own settlement and keeps t
     const applied = createAppliedAuthorEditResponse({ request, receiptId: revised,
       commandDigest: await digestApplyAuthorEdit(request), idempotencyKey: new Headers(init?.headers).get("idempotency-key")! });
     const head = request.expected_authoritative_revision_id as string;
-    return jsonResponse({ ...applied, effect: { kind: "proposal_revised", proposal_revision_id: revised,
+    return jsonResponse(withCandidateState({ ...applied, effect: { kind: "proposal_revised", proposal_revision_id: revised,
       author_action_sequence: String(targets.length) },
     receipt: { ...applied.receipt, result: "proposal_revised", prior_heads: [head], resulting_heads: [head],
       proposal_revision_ids: [revised], authoritative_revision_ids: [], authoritative_commit_ids: [],
-      author_action_sequence: String(targets.length) } });
+      author_action_sequence: String(targets.length) } }, test.workspace.session, String(targets.length)));
   };
   await withActEnvironment(async () => {
     const view = await renderCandidate(test.workspace, proposal, fetchImpl, list);

@@ -417,7 +417,7 @@ async fn write_authority(
     })
 }
 
-fn session_problem(error: EditorSessionError) -> ProjectCommandError {
+pub(super) fn session_problem(error: EditorSessionError) -> ProjectCommandError {
     match error {
         EditorSessionError::Unavailable(source) => ProjectCommandError::Unavailable(source),
         _ => ProjectCommandError::BindingConflict,

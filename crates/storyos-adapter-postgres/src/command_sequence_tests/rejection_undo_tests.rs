@@ -20,7 +20,7 @@ use crate::shared_tests::command_sequence_secondary_operation::{
 use crate::shared_tests::command_sequence_support::{
     run_without_foreign_keys, stores, with_new_request_ids,
 };
-use crate::shared_tests::command_sequence_undo::{latest_forward, undo};
+use crate::shared_tests::command_sequence_undo::{latest_forward, stored_undo, undo};
 use crate::statement_cache::Client;
 
 pub(super) const PENDING: &str = "pending unresolved";
@@ -126,7 +126,7 @@ async fn author_undo_opens_a_rejected_operation_that_an_acceptance_then_applies(
         (compensated(&undone), &retried, answered, after_rejection),
         (
             (rejected, Some(prior)),
-            &undone,
+            &stored_undo(&undone),
             &opened,
             [REJECTED, PENDING].map(str::to_owned)
         )
@@ -347,7 +347,7 @@ async fn author_undo_takes_a_rejection_back_with_no_card_when_it_cannot_open() {
                     proposal_revision_id: None,
                     project_activity_position: 0,
                 },
-                &undone,
+                &stored_undo(&undone),
                 head,
                 [REJECTED, REJECTED].map(str::to_owned),
             ),
@@ -394,7 +394,7 @@ async fn author_undo_passes_the_letters_in_a_candidate_that_stays_rejected() {
         let retried = undo(&store, &with_new_request_ids(&call)).await.unwrap();
         assert_eq!(
             (records(&undone), &retried),
-            (&no_card, &undone),
+            (&no_card, &stored_undo(&undone)),
             "{suffix:x}"
         );
     }

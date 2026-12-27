@@ -174,9 +174,10 @@ test("gives the end of an applied save when the read of the Editor Session has n
   }
 });
 
-test("gives the new Revision of a candidate", async () => {
-  expect(await run(candidate, [saves(revised)], (text, options) => sendText(text, { ...options, first: true })))
-    .toEqual({ kind: "revised", action: ACTION, revision: NEXT });
+test.each([["first", [saves(revised, { state: true })]], ["stored", [saves(revised), at(READ, read())]]] as const)(
+  "gives the new Revision of a candidate, and the Editor Session, from the %s answer", async (_name, exchanges) => {
+  expect(await run(candidate, exchanges, (text, options) => sendText(text, { ...options, first: true })))
+    .toEqual({ kind: "revised", action: ACTION, revision: NEXT, session: WITH_SESSION.session });
 });
 
 test("closes the key of a text before the text goes to another place, and takes the result that the Server has", async () => {

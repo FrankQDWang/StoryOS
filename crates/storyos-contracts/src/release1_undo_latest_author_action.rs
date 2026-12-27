@@ -10,7 +10,7 @@ use crate::release1_author_edit::DomainReceipt;
 pub const UNDO_LATEST_AUTHOR_ACTION_REQUEST_SCHEMA_ID: &str =
     "storyos.command.undo-latest-author-action.request.v1";
 pub const UNDO_LATEST_AUTHOR_ACTION_RESPONSE_SCHEMA_ID: &str =
-    "storyos.command.undo-latest-author-action.response.v1";
+    "storyos.command.undo-latest-author-action.response.v2";
 pub const UNDO_LATEST_AUTHOR_ACTION_DIGEST_PROFILE: &str =
     "storyos.command.undoLatestAuthorAction.jcs.v1";
 
@@ -128,4 +128,7 @@ pub struct UndoLatestAuthorActionResponse {
     pub receipt: DomainReceipt,
     pub project: ControlledProject,
     pub effect: UndoLatestAuthorActionEffect,
+    // Each first answer to a request with an Editor Session has it. A replay has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor_session_state: Option<crate::release1::EditorSessionState>,
 }

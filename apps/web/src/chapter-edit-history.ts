@@ -53,14 +53,19 @@ export interface HistoryEdit {
 /** The adjacent Blocks after the Block `anchor` that one step changed. */
 export interface HistoryStep extends HistoryEdit { readonly anchor: string | undefined }
 
+interface ServerAct {
+  readonly action: bigint;
+  readonly chapterId: string | undefined;
+  readonly letter: boolean;
+  readonly leaves: string | true | undefined;
+}
+
 /**
  * The Author Actions that only Author Undo takes back, by their Author Action Sequence (ADR 0151): a command of the
  * tree, an Acceptance, a Rejection, or a Withdrawal. One list for the page, and it has an action until the Frontier is below it.
  */
 export class ServerActs {
-  #acts: { readonly action: bigint; readonly chapterId: string | undefined; readonly at: number; readonly letter: boolean;
-    readonly leaves: string | true | undefined }[] = [];
-  #count = 0;
+  #acts: ServerAct[] = [];
   #known = 0n;
   /** The act that the page shows as taken back while its Author Undo runs. It is no next act then. */
   shownBack: bigint | undefined;
@@ -71,7 +76,7 @@ export class ServerActs {
    */
   add(action: bigint, chapterId?: string, letter = false, leaves?: string | true): void {
     this.see(action);
-    if (!this.#acts.some((act) => act.action === action)) this.#acts.push({ action, chapterId, at: this.#count++, letter, leaves });
+    if (!this.#acts.some((act) => act.action === action)) this.#acts.push({ action, chapterId, letter, leaves });
   }
 
   isLetter(action: bigint | undefined): boolean { return this.#acts.some((act) => act.letter && act.action === action); }
@@ -95,6 +100,12 @@ export class ServerActs {
     return this.#acts.some((act) => act.action > action && act.chapterId !== undefined && act.chapterId !== chapterId);
   }
 
+  /** The latest act of the list, with its Chapter. A command of the tree has none. */
+  get latestOpen(): { readonly action: bigint; readonly chapterId: string | undefined } | undefined {
+    return this.#acts.reduce<ServerAct | undefined>((latest, act) =>
+      latest === undefined || act.action > latest.action ? act : latest, undefined);
+  }
+
   /** `taken` has the acts of the presses that the page shows and did not send. */
   latest(chapterId: string | undefined, taken?: ReadonlySet<bigint>): bigint | undefined {
     return this.#acts.reduce<bigint | undefined>((latest, { action, chapterId: of }) =>
@@ -104,13 +115,10 @@ export class ServerActs {
   /** No Author Undo goes back past `action`, so it and each act before it leave. */
   noWayPast(action: bigint): void { this.#acts = this.#acts.filter((act) => act.action > action); }
 
-  /** Starts a read of the Author Undo Frontier. Its answer tells nothing about an act that came after this start. */
-  readFrontier(): (frontier: string | null | undefined) => void {
-    const started = this.#count;
-    return (frontier) => {
-      const open = BigInt(frontier ?? 0);
-      this.#acts = this.#acts.filter(({ action, at }) => at >= started || action <= open);
-    };
+  /** The answer of an Author Undo gives the Author Undo Frontier. Each command waits for an Undo that is out, so each later act is closed. */
+  frontierIs(frontier: string | null | undefined): void {
+    const open = BigInt(frontier ?? 0);
+    this.#acts = this.#acts.filter(({ action }) => action <= open);
   }
 }
 
