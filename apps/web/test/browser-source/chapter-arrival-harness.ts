@@ -315,6 +315,15 @@ export function arrivalServer() {
       treeRevision += 1;
       return author_action_sequence;
     },
+    /** The Server has the Editor Session `id` with this base, and the Chapter has the text of the base. No save of `keys` arrived. */
+    adoptSession(id: string, base: { chapter_id: string; snapshot_id: string; project_activity_position: string;
+      materialized_revision: { revision_id: string; body: string; blocks: ManuscriptBlock[] } }, keys: readonly string[]) {
+      for (const key of keys) sentKeys.add(key);
+      const { revision_id: revision, body, blocks } = base.materialized_revision;
+      const text = texts[base.chapter_id] = { ...texts[base.chapter_id]!, revision, body, blocks };
+      snapshot = { id: base.snapshot_id, position: base.project_activity_position };
+      bases.set(id, { chapter: base.chapter_id, text: { ...text }, snapshot: snapshot.id, position: snapshot.position });
+    },
     /** The Editor Sessions of `sessionBases` that the Server no longer has. */
     closedSessions: new Set<string>(),
     /** The identity of each Editor Session, in the order of creation. */
@@ -372,7 +381,16 @@ export function arrivalServer() {
     }));
   };
   /** The answer of an Author Edit on an earlier Chapter Head than `head`, or of a conflict with another `reason`. */
-  /** Each replacement is in the text that it changes. */
+  /** The page does not see a fault of its request as "no network". */
+  const apply = (blocks: ManuscriptBlock[], primitives: readonly Primitive[]) => {
+    for (const primitive of primitives) {
+      try { applyAuthorEditPrimitive(blocks, primitive as AuthorEditPrimitive); } catch (error) {
+        server.unexpected.push(`${AUTHOR_EDITS} of ${JSON.stringify(primitive)}`);
+        throw error;
+      }
+    }
+  };
+  /** Each replacement is in the text of the candidate. */
   const inText = (text: string, primitives: readonly Primitive[]) => {
     let { length } = text;
     for (const { from, to, text: put } of primitives) {
@@ -646,13 +664,8 @@ export function arrivalServer() {
       // The places of a primitive are in its Block, and the one Block of a text with no `blocks` is its body.
       const prior = texts[request.chapter_id]!;
       const blocks = (prior.blocks ?? [{ manuscript_block_id: BLOCK, text: prior.body }]).map((block) => ({ ...block }));
-      for (const primitive of units.flatMap((unit) => unit.normalized_primitives)) {
-        if (primitive.kind !== "replace_block_selection") throw new Error(`unexpected primitive: ${primitive.kind}`);
-        const block = prior.blocks === undefined ? blocks[0]!
-          : blocks.find((item) => item.manuscript_block_id === primitive.manuscript_block_id)!;
-        inText(block.text, [primitive]);
-        block.text = `${block.text.slice(0, primitive.from)}${primitive.text}${block.text.slice(primitive.to)}`;
-      }
+      apply(blocks as ManuscriptBlock[], units.flatMap((unit) => unit.normalized_primitives).map((primitive) =>
+        prior.blocks === undefined ? { ...primitive, manuscript_block_id: BLOCK } : primitive));
       const body = blocks.map((block) => block.text).join("\n");
       // As the Server does, an edit that leaves the text as it is has no effect (`manuscript_payload.rs:117`).
       if (body === texts[request.chapter_id]!.body) {
@@ -737,9 +750,7 @@ export function arrivalServer() {
             authoritative_commit_ids: [], author_action_sequence: null } });
       }
       const blocks = revisionOf(texts[current]!).blocks.map((block) => ({ ...block })) as ManuscriptBlock[];
-      for (const primitive of units.flatMap((unit) => unit.normalized_primitives)) {
-        applyAuthorEditPrimitive(blocks, primitive as AuthorEditPrimitive);
-      }
+      apply(blocks, units.flatMap((unit) => unit.normalized_primitives));
       const body = blocks.map((block) => block.text).join("\n");
       const prior = texts[current]!.revision;
       const revision = `018f0000-0000-7001-8000-00000096${String(server.editRequests.length).padStart(4, "0")}`;
