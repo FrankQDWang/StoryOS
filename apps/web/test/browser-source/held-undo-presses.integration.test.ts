@@ -251,28 +251,6 @@ it("does a press that waits for the read of the card with the next step", async 
   await rests(workspace, { undos: 1 });
 });
 
-it("keeps a press while the page looks in the Journal after a 拒绝 that the Server refused", async () => {
-  const workspace = await typedInCard();
-  reroute(workspace.server, ROUTES.reject, async (_before, init) => jsonResponse(await rejectionAnswer(String(init?.body),
-    keyOf(init), SESSION, PROPOSAL, { kind: "refused", reason: "operation_not_pending" })));
-  workspace.server.holdAnswer(ROUTES.reject);
-  await click("[data-proposal-reject]");
-  await held(workspace, ROUTES.reject);
-  expect(cards()).toEqual([]);
-  // The editor takes input again, and the buttons of the card still wait for that look.
-  const atPress: unknown[] = [];
-  const shows = new MutationObserver(() => {
-    if (!workspace.shown().editable) return;
-    shows.disconnect();
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true, cancelable: true }));
-    atPress.push(buttons(), candidate());
-  });
-  shows.observe(document.body, { attributes: true, subtree: true });
-  workspace.server.release(ROUTES.reject);
-  await expect.poll(() => [candidate(), workspace.footer(), workspace.saveState()]).toEqual(["First new.", "", "saved"]);
-  expect([atPress, workspace.shown().alert]).toEqual([[WAITING, "First new.y"], undefined]);
-});
-
 it("ends a press with a sentence when the read of the card with the next step fails", async () => {
   const workspace = await heldCardRead();
   workspace.server.refuse.add(list);
@@ -304,19 +282,6 @@ it("does a press while the page opens a later text of another tab", async () => 
   server.release(`GET ${P}`);
   await expect.poll(() => body(workspace)).toBe(`${OLD}~`);
   await rests(workspace, { text: `${OLD}~` });
-});
-
-it("does a press during the first checks of a Chapter that opened", async () => {
-  // The page knows the Proposal from its Run, so the editor waits for its read.
-  const workspace = await typed(fromRun);
-  await opens(workspace, "Chapter B");
-  workspace.server.hold(PROPOSAL_READ);
-  await opens(workspace, "Chapter A", false);
-  await undo();
-  expect([body(workspace), workspace.footer()]).toEqual([`${OLD}x`, UNDOING]);
-  workspace.server.release(PROPOSAL_READ);
-  await expect.poll(() => body(workspace)).toBe(OLD);
-  await rests(workspace, {});
 });
 
 /** The latest action is a 拒绝 from before the load, so the page cannot show its undo. */
@@ -571,22 +536,6 @@ it("does the press in a Chapter after a press of the Chapter that the author lef
   workspace.server.release(UNDO);
   await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", LEFT, "saved"]);
   expect([serverText(workspace), count(workspace, UNDO)]).toEqual([OLD, 1]);
-});
-
-it("keeps a press of the Chapter that the author left before a press in the arriving one", async () => {
-  const workspace = await typed(fromRun);
-  await opens(workspace, "Chapter B");
-  await letter(workspace, 0, "b");
-  workspace.server.hold(PROPOSAL_READ);
-  await opens(workspace, "Chapter A", false);
-  await undo();
-  workspace.server.hold(READ_B);
-  await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => [body(workspace), workspace.shown().editable]).toEqual(["Betab", true]);
-  await undo();
-  expect([body(workspace), "arriving" in workspace.ready()]).toEqual(["Betab", true]);
-  for (const name of [PROPOSAL_READ, READ_B]) workspace.server.release(name);
-  await expect.poll(() => inB(workspace)).toEqual(["Chapter B", "Beta", "", LEFT, "saved"]);
 });
 
 /** The author opens a search result in Chapter B, and the request `name` of the open waits. */

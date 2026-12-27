@@ -15,6 +15,8 @@ Each act of the author that shows at the click ([ADR 0123](0123-show-an-action-o
 9. What belongs to the page at the end of an act goes to the view that shows at that moment: the Author Action, the tree read, and the end of the shown work. Only what belongs to the form of the press stays with the press: its sentence and its typed title.
 10. When an act got no answer at all, its form keeps the request. An Enter with the same title sends it again with its key, and no compare with `confirmed` ends it, because only the Server knows its result.
 
+11. The tries of rule 5 are one function (`apps/web/src/command-tries.ts`). 接受, 拒绝, and 撤回 use it too, with the read of their Proposal. They are not yet kinds of the queue: one of them runs at a time.
+
 The kinds are the commands of the manuscript tree: the rename, the move, the delete, and the create of a Chapter or a Volume. A move names its neighbour and not a number, so an earlier act does not change its result. A create gets its id from its answer. Its row shows at the press, and `confirmed` gets the item at the landing. The queue waits for an Author Undo that shows.
 
 ## Considered Options
@@ -36,7 +38,6 @@ The kinds are the commands of the manuscript tree: the rename, the move, the del
   - A click on a Chapter does nothing while a delete waits, and a new Chapter does not open then. That click is a choice too, so a new Chapter whose Enter came before the click does not open after the delete.
   - A move of the item directly below a row that waits for its create goes one place too far, because the new row has no id.
   - A create with no answer, then another command, and then an Enter in its form shows that the tree changed, when the Server does not have the create. The next Enter works.
-  - A delete directly after ⌘Z of a tree command can fail with its sentence until the tree read of that Undo comes.
   - The open of the Project after a delete, and after each command in the view with no Chapter, has no time limit, so a read with no answer holds the queue.
   - When 接受 opens the page again during a composition for which a delete waits, the delete does not end, and no later command goes until a reload.
   - A second delete whose turn comes during a decision comes back with the sentence of that decision.

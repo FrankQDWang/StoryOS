@@ -164,35 +164,29 @@ it.each([
       expect(shownFromClick(view, atClick)).toEqual([]);
       fake.release();
       await ended(fake, route);
-      // `正在同步正文。` comes only from a read after the settlement, which shows no pending Operation: it is the
-      // status of `main` while the acceptance check runs.
-      expect(shownFromClick(view, atClick).filter((item) => item.cards.length > 0
-        || item.statuses.some(([, text]) => text !== "正在同步正文。"))).toEqual([]);
+      expect(shownFromClick(view, atClick)).toEqual([]);
     }, { props: { get refreshKey() { return refreshKey; } } });
 });
 
 // Each end that is not resolved: the candidate shows again with the page of that end. A Withdrawal that did not change
 // the Proposal shows its sentence after the sentence of the condition (#2295, decision of the coordinator).
-const unconfirmed = (route: Route) => route === "rejections"
-  ? { controls: [[ID, "重试拒绝"]], editable: "false",
-    statuses: [[ID, "拒绝结果尚未确认。请重试同一操作。重试拒绝", ["重试拒绝"]]] }
-  : { controls: [[ID, "拒绝"], [ID, "复制"]], statuses: [[ID, "撤回结果尚未确认。请重试同一操作。重试撤回", ["重试撤回"]]] };
+const NOT_SENT = "本次请求未能执行。";
 const condition = (sentence: string) => ({ statuses: [[ID, `${RECOVERY}${sentence}`, []]] });
 it.each([
   { route: "rejections" as const, name: "conflicted", answers: [{ kind: "conflicted", reason: "changed_head" }],
     after: { statuses: [[ID, "正文已变化，拒绝结果请检查。", []]] } },
   { route: "rejections" as const, name: "refused", answers: [{ kind: "refused", reason: "not_eligible" }],
     after: { statuses: [[ID, REJECT_REFUSED, []]] } },
-  { route: "rejections" as const, name: "a 503", answers: ["503"], after: unconfirmed("rejections") },
-  { route: "rejections" as const, name: "no answer", answers: ["lost", "lost"], after: unconfirmed("rejections") },
+  { route: "rejections" as const, name: "a 503", answers: ["503", "503", "503"], after: { statuses: [[ID, NOT_SENT, []]] } },
+  { route: "rejections" as const, name: "no answer", answers: ["lost", "lost", "lost"], after: { statuses: [[ID, NOT_SENT, []]] } },
   { route: "withdrawals" as const, name: "conflicted", answers: [{ kind: "conflicted", reason: "changed_head" }],
     after: condition("正文已变化，撤回未完成。") },
   { route: "withdrawals" as const, name: "no effect", answers: [{ kind: "no_effect", reason: "closure_not_open" }],
     after: condition("此次撤回没有改变候选文字。") },
   { route: "withdrawals" as const, name: "refused", answers: [{ kind: "refused", reason: "wrong_admission" }],
     after: condition("撤回未生效，请检查当前候选文字。") },
-  { route: "withdrawals" as const, name: "a 503", answers: ["503"], after: unconfirmed("withdrawals") },
-  { route: "withdrawals" as const, name: "no answer", answers: ["lost"], after: unconfirmed("withdrawals") },
+  { route: "withdrawals" as const, name: "a 503", answers: ["503", "503", "503"], after: condition(NOT_SENT) },
+  { route: "withdrawals" as const, name: "no answer", answers: ["lost", "lost", "lost"], after: condition(NOT_SENT) },
 ] as { route: Route; name: string; answers: Answer[]; after: object }[])(
   "shows the candidate of a $route again at the end $name, with the sentence of that end", async ({ route, answers,
     after }) => {
@@ -339,15 +333,12 @@ it("keeps the other Operation of the Proposal and its status while the reject of
 
 // A later decision on the Proposal ends the empty status of a resolved click.
 it.each([
-  { name: "a reject with no answer", control: "reject" as const, later: [rejected("lost"), rejected("lost")],
-    statuses: [[ID, "拒绝结果尚未确认。请重试同一操作。重试拒绝", ["重试拒绝"]]] },
-  { name: "an Accept with no answer", control: "accept" as const, later: [accepted("lost"), accepted("lost")],
-    statuses: [[ID, "接受结果暂不可确认。请刷新检查，或重试同一操作。重试接受", ["重试接受"]]] },
-  { name: "an applied Accept with no answer", control: "accept" as const,
-    later: [accepted({ kind: "lost", applies: true }), accepted({ kind: "lost", applies: true })],
-    statuses: [[ID, "正文已变化；此次接受结果尚未确认。请重试同一操作。重试接受", ["重试接受"]]] },
+  { name: "a reject with no answer", control: "reject" as const, later: Array(3).fill(rejected("lost")) as Planned[],
+    statuses: [[ID, NOT_SENT, []]] },
+  { name: "an Accept with no answer", control: "accept" as const, later: Array(3).fill(accepted("lost")) as Planned[],
+    statuses: [[ID, NOT_SENT, []]] },
 ] as { name: string; control: "reject" | "accept"; later: Planned[]; statuses: unknown[] }[])(
-  "shows the page of main for $name of the other Operation after a resolved reject", async ({
+  "shows the sentence of $name of the other Operation after a resolved reject", async ({
   control, later, statuses }) => {
   await withDisplay((workspace) => twoOperations(workspace, "independent"),
     [rejected({ kind: "resolved" }), ...later], async (view, fake) => {
@@ -363,7 +354,7 @@ it.each([
       await expect.poll(fake.held).toBe(1);
       fake.release();
       await expect.poll(() => ({ statuses: page(view.tab.host).statuses, editable: page(view.tab.host).editable }))
-        .toEqual({ statuses, editable: "false" });
+        .toEqual({ statuses, editable: "true" });
     }, { two: true });
 });
 
@@ -384,9 +375,9 @@ const references = (workspace: EditorReadyState) => draftEntries(workspace.parti
   .map((entry) => entry.reference);
 
 it.each([
-  { name: "a 503", answers: ["503"] as Answer[], removed: false, kept: true, cards: [ID] },
+  { name: "no answer", answers: ["503", "503", "503"] as Answer[], removed: false, kept: true, cards: [ID] },
   { name: "a resolved answer", answers: [{ kind: "resolved" }] as Answer[], removed: false, kept: false, cards: [] },
-  { name: "a 503 after the author removed it", answers: ["503"] as Answer[], removed: true, kept: false, cards: [ID] },
+  { name: "no answer after the author removed it", answers: ["503", "503", "503"] as Answer[], removed: true, kept: false, cards: [ID] },
 ])("keeps the candidate reference of the message draft during the wait of a reject, and ends it as main at $name",
   async ({ answers, removed, kept, cards }) => {
     await withDisplay(candidateFor, answers.map((answer) => rejected(answer)), async (view, fake, workspace) => {
@@ -399,7 +390,7 @@ it.each([
       // The page ends the reference after the answer of the command (issue 2313).
       await expect.poll(() => ({ commands: answered(fake), cards: page(view.tab.host).cards,
         references: references(workspace) }))
-        .toEqual({ commands: 1, cards, references: kept ? [referenceOf(workspace)] : [] });
+        .toEqual({ commands: answers.length, cards, references: kept ? [referenceOf(workspace)] : [] });
     }, { references: true });
   });
 
@@ -503,9 +494,6 @@ const removal = (workspace: EditorReadyState) => {
   return { ...base, operations: base.operations.map((operation) => ({ ...operation, operation_kind: "removal",
     candidate_text: "", explanation: "Not needed." })) } as Proposal;
 };
-/** The path of `main` for a result that is not confirmed: the candidate with the retry control. */
-const ACCEPT_UNCONFIRMED = { controls: [[ID, "重试接受"]], editable: "false",
-  statuses: [[ID, "接受结果暂不可确认。请刷新检查，或重试同一操作。重试接受", ["重试接受"]]] };
 const authorEdits = (fake: Fake) => fake.requests.filter((request) => request.endsWith("/author-edits"));
 /** The text of each Block of the document of the editor: the saved text under a held form. */
 const savedTexts = (view: View) => {
@@ -552,8 +540,8 @@ it.each([
   { name: "invalid", answers: [accepted({ kind: "invalid" })], after: { statuses: [[ID, INVALID, []]] } },
   { name: "refused", answers: [accepted({ kind: "refused", reason: "not_eligible" })],
     after: { statuses: [[ID, "此次接受已被拒绝，候选文字仍保留。", []]] } },
-  { name: "a 503", answers: [accepted("503")], after: ACCEPT_UNCONFIRMED },
-  { name: "no answer", answers: [accepted("lost"), accepted("lost")], after: ACCEPT_UNCONFIRMED },
+  { name: "a 503", answers: Array(3).fill(accepted("503")) as Planned[], after: { statuses: [[ID, NOT_SENT, []]] } },
+  { name: "no answer", answers: Array(3).fill(accepted("lost")) as Planned[], after: { statuses: [[ID, NOT_SENT, []]] } },
 ] as { name: string; answers: Planned[]; after: object }[])(
   "shows the accepted text at the click of Accept, and the candidate again at the end $name", async ({ answers,
     after }) => {
@@ -646,137 +634,6 @@ it("takes no input and starts no other decision after an applied Accept whose re
       others: otherProposal });
 });
 
-it.each([
-  { name: "the card", place: "card", answer: { kind: "applied" } },
-  { name: "the status line", place: "status", answer: { kind: "applied" } },
-  { name: "the status line with a 503", place: "status", answer: "503" },
-] as { name: string; place: "card" | "status"; answer: Answer }[])("shows the accepted text at the click of the retry "
-  + "of $name, and keeps it until the install or the failure", async ({ place, answer }) => {
-  const reopen = heldReopen();
-  await withDisplay(candidateFor, [accepted("lost"), accepted("lost"), accepted(answer)],
-    async (view, fake) => {
-      await view.click("accept");
-      await expect.poll(fake.held).toBe(1);
-      fake.release();
-      await expect.poll(() => acceptPage(view)).toMatchObject({ ...ACCEPT_UNCONFIRMED, texts: ["Base", "Second"] });
-      const shown = firstTexts(view);
-      fake.holdNextAnswer();
-      if (place === "card") await view.click("accept");
-      else {
-        await act(async () => {
-          view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
-        });
-      }
-      expect(acceptPage(view)).toMatchObject({ cards: [], controls: [], editable: "false",
-        statuses: [[ID, ACCEPTED, []]], texts: [CANDIDATE, "Second"] });
-      await expect.poll(fake.heldAnswers).toBe(1);
-      fake.releaseAnswers();
-      if (answer === "503") {
-        await expect.poll(() => acceptPage(view)).toMatchObject({ cards: [ID], controls: [[ID, "重试接受"]],
-          statuses: [[ID, "接受结果暂不可确认。请重试同一操作。重试接受", ["重试接受"]]], texts: ["Base", "Second"] });
-        expect(shown.stop()).toEqual(["Base", CANDIDATE, "Base"]);
-        return;
-      }
-      await expect.poll(reopen.calls).toBe(1);
-      expect(acceptPage(view)).toMatchObject({ editable: "false", texts: [CANDIDATE, "Second"] });
-      reopen.release();
-      await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
-        .toMatchObject({ form: null, page: { editable: "true", cards: [], texts: [CANDIDATE, "Second"] } });
-      expect(shown.stop()).toEqual(["Base", CANDIDATE]);
-    }, { two: true, onAccepted: reopen.onAccepted });
-});
-
-// ADR 0123 rule 4: the retry of the status line also shows the sentence of an answer that did not accept. As the
-// sentence of a refused click, it ends at the next click on a control of the Proposal.
-it.each([
-  { name: "conflicted", kind: "conflicted", sentence: CONFLICTED },
-  { name: "invalid", kind: "invalid", sentence: INVALID },
-] as const)("shows the sentence of a $name answer to the retry of the status line until the next click",
-  async ({ kind, sentence }) => {
-    await withDisplay(candidateFor, [accepted("lost"), accepted("lost"), accepted({ kind }), accepted({ kind })],
-      async (view, fake) => {
-        const before = acceptPage(view);
-        await view.click("accept");
-        await expect.poll(fake.held).toBe(1);
-        fake.release();
-        await expect.poll(() => acceptPage(view)).toMatchObject(ACCEPT_UNCONFIRMED);
-        fake.holdNextAnswer();
-        await act(async () => {
-          view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
-        });
-        expect(acceptPage(view)).toMatchObject({ cards: [], texts: [CANDIDATE, "Second"] });
-        await expect.poll(fake.heldAnswers).toBe(1);
-        fake.releaseAnswers();
-        await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, sentence, []]] });
-        await view.click("accept");
-        expect(acceptPage(view)).toMatchObject({ statuses: [[ID, ACCEPTED, []]] });
-        await expect.poll(fake.held).toBe(1);
-        fake.release();
-        await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, sentence, []]] });
-      }, { two: true });
-  });
-
-// ADR 0123: the stored command of an independent group has one Operation. The retry of the status line shows its accepted
-// form, and the other Block never shows its candidate as accepted. The card of the other Operation has no retry.
-it("shows the accepted form of the stored Operation at the retry of the status line of an independent group", async () => {
-  const reopen = heldReopen();
-  await withDisplay((workspace) => twoOperations(workspace, "independent"),
-    [accepted("lost"), accepted("lost"), accepted({ kind: "applied" })], async (view, fake) => {
-      await view.click("accept");
-      await expect.poll(fake.held).toBe(1);
-      fake.release();
-      // The cards, their controls, and the input show in effects after the status line (issue 2313).
-      await expect.poll(() => acceptPage(view)).toEqual({ ...ACCEPT_UNCONFIRMED, cards: [ID, ID],
-        controls: [[ID, "重试接受"]], texts: ["Base", "Second"] });
-      const before = acceptPage(view);
-      const second = [blockTexts(view)[1]];
-      const record = new MutationObserver(() => {
-        const now = blockTexts(view)[1];
-        if (second.at(-1) !== now) second.push(now);
-      });
-      record.observe(view.tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
-      fake.holdNextAnswer();
-      await act(async () => {
-        view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
-      });
-      const atRetry = acceptPage(view);
-      await expect.poll(fake.heldAnswers).toBe(1);
-      fake.releaseAnswers();
-      await expect.poll(reopen.calls).toBe(1);
-      reopen.release();
-      await expect.poll(() => acceptPage(view)).toMatchObject({ editable: "true", texts: [CANDIDATE, "Second"] });
-      record.disconnect();
-      expect({ atRetry, held: view.tab.host.querySelector("[data-accepted-text]"), second, commands: answered(fake) })
-        .toEqual({ atRetry: { ...before, cards: [ID], controls: [], statuses: [[ID, ACCEPTED, []]],
-          texts: [CANDIDATE, "Second"] }, held: null, second: ["Second"], commands: 3 });
-    }, { two: true, onAccepted: reopen.onAccepted });
-});
-
-// The stored command of an atomic group has each Operation, so the retry of its status line shows the accepted form.
-// The fake gives a `conflicted` answer, so the candidates come back with the sentence at the end.
-it("shows the accepted form at the retry of the status line of an atomic group", async () => {
-  await withDisplay((workspace) => twoOperations(workspace, "atomic"),
-    [accepted("lost"), accepted("lost"), accepted({ kind: "conflicted" })], async (view, fake) => {
-      const before = acceptPage(view);
-      await view.click("accept");
-      await expect.poll(fake.held).toBe(1);
-      fake.release();
-      await expect.poll(() => page(view.tab.host).statuses.map(([, , buttons]) => buttons)).toEqual([["重试接受"]]);
-      fake.holdNextAnswer();
-      await act(async () => {
-        view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
-      });
-      expect(acceptPage(view)).toMatchObject({ cards: [], controls: [], editable: "false",
-        texts: [CANDIDATE, "Second."] });
-      await expect.poll(fake.heldAnswers).toBe(1);
-      fake.releaseAnswers();
-      await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, CONFLICTED, []]] });
-      expect(answered(fake)).toBe(3);
-    }, { two: true });
-});
-
-// After an Acceptance with no answer that the Server applied, the page can show the Revision of the Acceptance with the
-// retry. The retry then gets an applied answer with the Revision that the display shows.
 it("ends the accepted form of an applied Accept whose answer has the Revision that the display shows", async () => {
   await withDisplay(candidateFor, [accepted({ kind: "applied" })], async (view, fake) => {
     await view.click("accept");

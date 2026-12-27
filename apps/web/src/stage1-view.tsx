@@ -26,7 +26,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import { openControlledProject, readCurrentChapter, reopenControlledProject } from "./boot.ts";
 import { type ActEnd, type AuthorQueue, createAuthorQueue, type QueueView } from "./author-queue.ts";
 import { DECISION_SEND_LIMIT_MS, limitedFetch, stoppedFetch } from "./decision-request-limit.ts";
-import { acceptedProjectState, hasStoredDecision, nameEditorSession } from "./editor-session.ts";
+import { acceptedProjectState, nameEditorSession } from "./editor-session.ts";
 import type { UnsavedTexts } from "./text-owner.ts";
 import { closeUnsavedTexts, leaveProject } from "./unsaved-texts.ts";
 import {
@@ -38,7 +38,7 @@ import {
 import { ArrivalNoticeSlot, type ArrivalNotice, type UnsavedArrival } from "./arrival-notice.tsx";
 import { acceptedRemovalCaret, reopenWithCaret, type BlockCaret } from "./accepted-removal-caret.ts";
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
-import type { PageDecisionCall } from "./proposal-decision-flow.ts";
+import type { PageDecisionCall } from "./proposal-decision.ts";
 import { ManuscriptMore, type HistoryControls } from "./manuscript-more.tsx";
 import { type ProjectOpen, useEmptyProjectUndo } from "./empty-project-undo.ts";
 import { AUTHOR_UNDO_UNAVAILABLE_MESSAGES, AUTHOR_UNDO_UNCHANGED_MESSAGE } from "./undo-sentences.ts";
@@ -716,9 +716,7 @@ function ProjectEditorView({
   // A decision can start in an earlier editor part. While it waits for its answer, this part refuses a switch too.
   const decisionWaits = decisionCalls.some((call) => call.phase === "waits");
   useLayoutEffect(() => decisionWaits ? writing?.startDecision() : undefined, [writing, decisionWaits]);
-  // Also for an end between the read of the Journal by the open and the start of this part.
-  const decisionEnds = decisionCalls.filter((call) => call.phase === "ended").length;
-  useLayoutEffect(() => { if (decisionEnds > 0) writing?.decisionEnded(); }, [writing, decisionEnds]);
+  const decisionSent = decisionCalls.some((call) => call.phase === "waits" || call.phase === "released");
   const handsOverRef = useRef(false);
   // Ends the hand-over: each held edit goes to the normal capture entry in its order, or the notice shows the input.
   const endHandOver = (typed: ArrivalInput, capture: boolean) => {
@@ -735,7 +733,7 @@ function ProjectEditorView({
   };
   // The answer of the read of the open suggestions of this editor decides the hand-over, after an open IME
   // composition ended. A complete list with no Proposal gives the input to the writing controller. A Proposal, an
-  // incomplete list, a failed read, a Local Edit Journal that stops input, an editor that accepts no input, or a refusal
+  // incomplete list, a failed read, a decision that waits, an editor that accepts no input, or a refusal
   // sends the input to the notice.
   // The report of a Proposal starts a new read of the list, and an answer of an earlier read does not decide.
   const reportedRef = useRef(0);
@@ -867,9 +865,6 @@ function ProjectEditorView({
     editorState.database.close();
     return true;
   };
-  /** Whether each decision of a page that opened for one is settled: then the page opens again (#2562). */
-  const decisionSettled = async () => state.atDecision === true && state.editor.kind === "editor-ready"
-    && !await hasStoredDecision(state.editor);
   // During a structural command, the catch-up waits for the end of the command, also when its quiet step refuses with
   // `earlier_base`. With `replaced`, another editor part or a hand-over goes on after the command.
   const catchUpWaitsRef = useRef(false);
@@ -1674,16 +1669,12 @@ function ProjectEditorView({
           sentenceStore={decisionSentenceStore}
           onDecisionEnd={() => {
             copies.proposalsChanged();
-            // The author stays in this Chapter, and the text that is not saved goes to the later Revision (ADR 0107).
-            void decisionSettled().then((settled) => { if (settled) catchUp(); }, () => {});
           }}
           shownWork={shownWork}
           decisionCall={decisionCall}
           onDecisionPhase={onDecisionPhase}
           decisionCalls={decisionCalls}
           onAccepted={async (settled, accepted, removed, limit) => {
-            // The end of the decision opens this page again.
-            if (await decisionSettled()) return;
             // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
             // Editor Session (ADR 0106). A decision with no settled response opens the Project with each check of the
             // first open.
@@ -1791,7 +1782,8 @@ function ProjectEditorView({
         data-arrival-no-open-suggestion={arriving !== undefined ? String(arriving.noOpenSuggestion)
           : handOver === undefined ? "" : String(copies.get(currentChapterId)?.noOpenSuggestion === true)}
       >
-        <SaveStateText state={shownSaveState} revision={authoritativeRevision} settlements={settlements}
+        <SaveStateText state={decisionSent && shownSaveState === "saved" ? "saving" : shownSaveState}
+          revision={authoritativeRevision} settlements={settlements}
           opening={arrival !== undefined && !accepting && !hasArrivalInput}
           undoing={undoing || histories.waiting.hiddenWaits} />
       </small>
@@ -2262,7 +2254,7 @@ function Stage1View({
     started: lastTreeRead,
     read: (projectId) => startTreeRead({ baseUrl, projectId,
       fetchImpl: limitedFetch(fetchImpl, DECISION_SEND_LIMIT_MS, () => {}) }),
-    send: (request, key, tries) => sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }, request, key, tries),
+    send: (request, key, limitMs) => sendTreeCommand({ baseUrl, fetchImpl, cryptoImpl }, request, key, limitMs),
     newKey: () => uuidV7(cryptoImpl),
   }));
   // The next workspace of this Project starts with the caret at the start of its Chapter.

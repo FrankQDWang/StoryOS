@@ -96,8 +96,6 @@ export interface EditorReadyState extends EditorWorkspace {
   kind: "editor-ready";
   /** The owner of the unsaved text. The editor part of this state adopts at its start. */
   readonly texts: UnsavedTexts;
-  /** The store has an Acceptance or a Rejection with no result. */
-  readonly openDecision: boolean;
 }
 
 interface EditorReadOnlyState {
@@ -229,11 +227,6 @@ export interface ProjectReadyState {
   revision: string;
   chapter: GetChapterResponse;
   editor: EditorState;
-  /**
-   * The page opened for a decision with no known result, at the Chapter and the base of its Editor Session. Another tab
-   * made a later Revision or set another Chapter current. The page opens again when the decision settles (#2562).
-   */
-  atDecision?: true;
   /** The reads of the Project that the open started early. The view takes each one one time (#1937). */
   reads?: ProjectReads;
 }

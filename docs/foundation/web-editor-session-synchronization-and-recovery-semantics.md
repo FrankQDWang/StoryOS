@@ -88,8 +88,7 @@ Revision gets `stale_authoritative_head`, and the tab catches up (section
 At a load, the stored Editor Session of a tab can have a base that is not the
 Chapter that the Server reads now, because another Editor Session wrote. The
 load then opens a new Editor Session, and the unsaved text goes on in it
-(section 2.2.1). A decision with no known result keeps the stored Session until
-the author repeats it or the Server tells its result.
+(section 2.2.1).
 
 A command of an Editor Session moves only the base Snapshot of that Editor
 Session. An applied Author Edit or Undo moves that base to the new Revision
@@ -142,7 +141,7 @@ The following orders are not interchangeable:
 
 | Order | Scope and owner | Permitted use |
 | --- | --- | --- |
-| `local_intent_sequence` | one Project-scoped IndexedDB allocator | the order of the unsaved texts and of the records of decisions |
+| `local_intent_sequence` | one Project-scoped IndexedDB allocator | the order of the unsaved texts |
 | `AuthorActionSequence` | one Project Scope, Core-owned | order successful author-owned Core Transitions and undo |
 | Project Activity position | one Project Scope, protocol/Core-owned | order public committed activity and resume projection |
 | Authoritative and Proposal Heads | exact durable objects, Core-owned | prove current state and command preconditions |
@@ -155,15 +154,11 @@ SSE arrival never establish Project authority order.
 The Protected Web Client has one IndexedDB database for each Project. It has:
 
 - the unsaved text, one row for each save (ADR 0167);
-- the rows of 本地恢复内容;
-- the records of each decision (Acceptance, rejection, withdrawal), with the exact
-  request, its idempotency key, and its Chapter from before the first send. They are bound to one
-  partition: the Project Scope, the Editor Session, the Client Session binding and
-  generation, and the client contract and security policy revisions.
+- the rows of 本地恢复内容.
 
-A decision whose delivery is not known goes again only as the same request with
-the same key. A changed Project Scope, key, digest, or Receipt relation is
-corruption evidence: the page does not send, and it keeps the record.
+It has no record of a decision (Acceptance, rejection, withdrawal). A decision
+with no answer goes again as the same request with the same key while the page is
+open (ADR 0164, rule 5). A load shows what the Server has.
 
 The Web has no upgrade from a Journal version before 5
 ([ADR 0099](../adr/0099-remove-the-compatibility-with-earlier-local-edit-journal-versions.md)).
@@ -184,9 +179,9 @@ The author-facing save state is derived:
 
 | State | Exact meaning |
 | --- | --- |
-| `saving` | the page has a text with no end, or a write of the store runs, or a decision has no known result |
+| `saving` | the page has a text with no end, or a write of the store runs, or a decision waits for its answer. For a decision, only the status line shows it, and `data-save-state` stays `saved` |
 | `saved` | the Server or 本地恢复内容 has each text, and the store has the last state |
-| `needs_attention` | the Server refused a request and the page does not know why, the store takes no write, another page has the texts, or the page cannot read a decision |
+| `needs_attention` | the Server refused a request and the page does not know why, the store takes no write, or another page has the texts |
 
 The status line below the manuscript shows this state by the rule of
 [UI standards](../design/ui-standards.md) ("Manuscript"): `saved` has no text,
@@ -242,7 +237,7 @@ or irreconcilable Head pauses submission and enters resync.
 
 Resync:
 
-1. keeps each unsaved text and each record of a decision;
+1. keeps each unsaved text;
 2. requests an authorized bounded canonical Snapshot with its Project Activity
    position and replay generation; and
 3. resumes strictly after the Snapshot position.
@@ -295,8 +290,8 @@ label.
 | `superseded` Proposal | immutable history/copy only; no accept, reject, or withdraw |
 | Removal Operation of an ordinary Proposal | its target Block in grey with a strike-through; a card with the sentence 建议删除这一段, the explanation of the Operation, accept, and reject; no candidate text, candidate edit, or copy; on an earlier base, a short note that Acceptance removes the current text of its Block (ADR 0064); a location link marks the card and puts the caret at the start of the target Block. After an applied Acceptance, the editor takes the caret of a Block Join of the removed Block when it accepts input, unless the author acted before (ADR 0116) |
 
-Each state-changing control stores one record of its command before the send. Copy
-remains read-only.
+A state-changing control stores no record of its command (ADR 0123). Copy remains
+read-only.
 
 The result consumer is likewise closed:
 
@@ -305,7 +300,7 @@ The result consumer is likewise closed:
 | `AcceptProposal.Applied` | project the exact Commit, applied Operation resolutions, Heads, and remaining Proposal axes; remove controls for applied Operations and derive any remaining controls only from the returned current state |
 | `AcceptProposal.Invalid` | project current Proposal with validation `invalid`; remove accept until a new current Revision validates |
 | `AcceptProposal.Conflicted` | project its exact `ProposalConflict`; expose accept/reject/copy as the `ProposalConflict` row above |
-| `AcceptProposal.Refused` | project the exact returned current target; expose only controls permitted by that current state and never imply Acceptance. After a Core refusal, the status line of the open Proposal shows the refusal text until the next decision or a new Proposal Revision. For `missing_target`, the text tells that the target paragraph is not in the Chapter and that Reject closes the Proposal. For `chapter_too_large`, the text tells that the Chapter is too long and that the candidate stays, and it shows before an earlier recovery state of the Proposal. getProposal does not return the Core refusal, so the text stays through a reload only from the Local Edit Journal of the same browser profile and journal partition. |
+| `AcceptProposal.Refused` | project the exact returned current target; expose only controls permitted by that current state and never imply Acceptance. After a Core refusal, the status line of the open Proposal shows the refusal text until the next decision or a new Proposal Revision. For `missing_target`, the text tells that the target paragraph is not in the Chapter and that Reject closes the Proposal. For `chapter_too_large`, the text tells that the Chapter is too long and that the candidate stays, and it shows before an earlier recovery state of the Proposal. After a reload it shows only when `getProposal` gives the refusal. |
 | `RejectProposalOperations` applied | selected Operations become `rejected`; remove their accept/reject controls |
 | `WithdrawProposal` applied | closure becomes `withdrawn`; remove each Operation of the Proposal and its controls from the display |
 | `SupersedeProposal` applied | project terminal `superseded`; remove every active Proposal control |
@@ -329,9 +324,7 @@ not know all Proposal heads, and the Proposal decision controls stay
 unavailable.
 
 Text input does not wait for the list read. Only the Proposal decision
-controls wait for a complete list. Only a Proposal that the Local Edit Journal
-records can hold a local Acceptance. Thus a Proposal that a later list read
-adds does not stop text input.
+controls wait for a complete list.
 
 ### 6.4 Undo and reversal
 

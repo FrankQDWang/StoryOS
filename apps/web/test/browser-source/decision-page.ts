@@ -316,16 +316,14 @@ export async function answer(workspace: Workspace, control: Control) {
   workspace.server.release(ROUTES[control]);
   await expect.poll(() => count(workspace.server.answered, ROUTES[control])).toBe(before + 1);
 }
-export const buttons = (text: string, place: "card" | "status line") => [...document.querySelectorAll<HTMLButtonElement>("button")]
-  .filter((button) => button.textContent === text && !button.disabled
-    && (button.closest("[data-manuscript-editor]") !== null) === (place === "card"));
-export const retries = () => [...document.querySelectorAll("button")].filter((button) => button.textContent?.startsWith("重试")).length;
+/** The sentences of the decisions below the editor. */
+export const sentences = () => [...document.querySelectorAll("[data-proposal-decision]")].map((status) => status.textContent);
 /** The Operations of the cards on the page. */
 export const cards = () => [...document.querySelectorAll("[data-proposal-operation-id].block-proposal")]
   .map((card) => card.getAttribute("data-proposal-operation-id"));
-/** The page after a decision that the Server resolved: the editor takes input, with no 需要处理 and no retry. */
-export const READY = { editable: true, save: "saved", retries: 0 };
-export const page = (workspace: Workspace) => ({ editable: workspace.shown().editable, save: workspace.saveState(), retries: retries() });
+/** The page after a decision: the editor takes input, with no 需要处理. */
+export const READY = { editable: true, save: "saved" };
+export const page = (workspace: Workspace) => ({ editable: workspace.shown().editable, save: workspace.saveState() });
 /** Types at the end of a paragraph. The text shows it, and one Author Edit saves it. */
 export async function takesInput(workspace: Workspace, block = 2) {
   await expect.poll(() => page(workspace)).toEqual(READY);

@@ -279,8 +279,6 @@ describe("the card of the editor", () => {
     // 拒绝 takes the place of 接受, so the pointer is then beside it.
     { name: "拒绝 while 接受 goes away", selector: "[data-proposal-reject]", next: { eligible: false }, clicked: [] },
     { name: "接受, which goes away", selector: "[data-proposal-accept]", next: { eligible: false }, clicked: [] },
-    { name: "the symbol of 接受, which becomes 重试接受", selector: "[data-proposal-accept]", symbol: true,
-      next: { eligible: false, retryPending: true }, clicked: ["重试接受"] },
     { name: "the symbol of 接受 at a new revision", selector: "[data-proposal-accept]", symbol: true,
       next: { revisionId: R2 }, clicked: ["接受"] },
   ])("gives the click of a press on $name", async ({ selector, symbol, next, clicked }) => {

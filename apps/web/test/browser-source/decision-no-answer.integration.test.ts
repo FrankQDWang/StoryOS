@@ -2,202 +2,190 @@ import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS } from "../../src/decision-request-limit.ts";
-import { AUTHOR_EDITS, CHAPTER_B, P } from "./chapter-arrival-harness.ts";
-import { FIRST_PART, ONE, READY, RECOVERY, ROUTES, buttons, cards, click, count, lostAnswer, open, page, reroute, sends, takesInput,
-  useDecisionPage, type Control, type Workspace } from "./decision-page.ts";
+import { SLOW_SAVE_MS } from "../../src/save-state-line.tsx";
+import { CHAPTER_B, P } from "./chapter-arrival-harness.ts";
+import { type Control, FIRST_PART, ONE, PROPOSAL_READ, READY, RECOVERY, ROUTES, THIRD, type Workspace, answer, cards, click, count,
+  decide, element, keyOf, lostAnswer, open, page, reroute, sends, sentences, takesInput, useDecisionPage } from "./decision-page.ts";
+import { CHAPTER, jsonResponse } from "./scenario.ts";
 
-// Issue 2562, row 12: the Server gives no answer to a decision. The page ends each request after its limit.
+// Issue 2712: the page keeps no record of a decision. Each state of a card from the press to the result, for each decision
+// (ADR 0123, ADR 0164 rule 5).
 
 useDecisionPage();
 const CONTROLS = ["accept", "reject", "withdraw"] as const;
-const RETRY = { accept: "重试接受", reject: "重试拒绝", withdraw: "重试撤回" };
-/** The sentence of an Acceptance names the refresh only after a click on the card. */
-const SENTENCE = { accept: /接受结果暂不可确认。请(刷新检查，或)?重试同一操作。/,
-  reject: /拒绝结果尚未确认。请重试同一操作。/, withdraw: /撤回结果尚未确认。请重试同一操作。/ };
-/** The sends of the command that the page makes by itself: a Withdrawal has no second one. */
-const SENDS = { accept: 2, reject: 2, withdraw: 1 };
+const CONFLICT = "候选文字的恢复材料冲突，正文保持不变。";
+/** The candidate with the sentence `text`. The condition of the Withdrawal comes first. */
+const candidate = (control: Control, text: string | undefined) => ({ cards: [FIRST_PART.operation_id],
+  sentences: control === "withdraw" ? [`${CONFLICT}${text ?? ""}`] : text === undefined ? [] : [text], ...READY });
+/** The page after the decision applied. */
+const result = (control: Control, third = "Third") => ({ body: `${control === "accept" ? "First new." : "Base"}\nSecond\n${third}`,
+  cards: [], sentences: [], ...READY });
+const shows = (workspace: Workspace) => ({ body: workspace.shown().body, cards: cards(), sentences: sentences(), ...page(workspace) });
+const notApplied = (control: Control, text: string | undefined, third = "Third") =>
+  ({ body: `Base\nSecond\n${third}`, ...candidate(control, text) });
+const start = (control: Control, prepare?: Parameters<typeof open>[1]) =>
+  open(control === "withdraw" ? { ...ONE, ...RECOVERY } : ONE, prepare);
 
-const PROJECT_READ = `GET ${P}`;
 /** The limits in the tests. Each other timer of the page keeps its time. */
-const SEND_MS = 400;
-const RETRY_MS = 2_400;
-const SHORT = new Map([[DECISION_SEND_LIMIT_MS, SEND_MS], [DECISION_RETRY_LIMIT_MS, RETRY_MS]]);
-/** A wait for a state after limits: the longest sequence is a retry and one more send. The page has 4 s for its work. */
-const AFTER_LIMITS = { timeout: RETRY_MS + SEND_MS + 4_000 };
-const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
-/** Makes the limits short, and gives the limits that the page starts from now on. */
+const SHORT = new Map([[DECISION_SEND_LIMIT_MS, 400], [DECISION_RETRY_LIMIT_MS, 900], [SLOW_SAVE_MS, 200]]);
+const AFTER_LIMITS = { timeout: 7_000 };
+/** Makes the limits short, and gives the limits of the requests that the page starts from now on. */
 function shortLimits() {
   const started: number[] = [];
   const timeout = window.setTimeout.bind(window);
   vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
     const short = SHORT.get(ms ?? 0);
-    if (short !== undefined) started.push(ms!);
+    if (short !== undefined && ms !== SLOW_SAVE_MS) started.push(ms!);
     return timeout(run, short ?? ms);
   }) as typeof window.setTimeout);
   return started;
 }
 afterEach(() => { vi.restoreAllMocks(); });
-const start = (control: Control) => open(control === "withdraw" ? { ...ONE, ...RECOVERY } : ONE);
-/** The page after the limits: the candidate is back, and the author can press the retry. The state is as after a lost answer. */
-const expected = (control: Control) => ({ cards: [FIRST_PART.operation_id], retries: control === "withdraw" ? [0, 1] : [1, 1],
-  // A Withdrawal does not stop the input, as at a lost answer.
-  sentence: true, editable: control === "withdraw", save: control === "withdraw" ? "saved" : "needs_attention" });
-const shows = (workspace: Workspace, control: Control) => ({ cards: cards(),
-  retries: [buttons(RETRY[control], "card").length, buttons(RETRY[control], "status line").length],
-  sentence: SENTENCE[control].test(document.querySelector(".editor-panel")!.textContent),
-  editable: workspace.shown().editable, save: workspace.saveState() });
-const retry = (control: Control) => userEvent.click(buttons(RETRY[control], "status line")[0]!);
-
-it.each(CONTROLS)(
-  "shows the retry of %s when no request gets an answer from the command on", async (control) => {
-    const workspace = await start(control);
-    workspace.server.silent = () => true;
-    const started = shortLimits();
-    await click(`[data-proposal-${control}]`);
-    await expect.poll(() => cards()).toEqual([]);
-    await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
-    // Each send of the page has the short limit.
-    expect([sends(workspace, ROUTES[control]), started]).toEqual([SENDS[control],
-      Array.from({ length: SENDS[control] }, () => DECISION_SEND_LIMIT_MS)]);
-    workspace.server.silent = undefined;
-    await retry(control);
-    await takesInput(workspace);
-    expect(workspace.shown().body.split("\n")[0]).toBe(control === "accept" ? "First new." : "Base");
+/** The keys of the requests of the decision. `loses` tells which ones get no answer, from 1, and `received` if the Server has them. */
+function lose(workspace: Workspace, control: Control, loses: (request: number) => boolean, received: boolean) {
+  const keys: string[] = [];
+  reroute(workspace.server, ROUTES[control], async (before, init) => {
+    keys.push(keyOf(init));
+    if (!loses(keys.length)) return before(init);
+    if (received) await before(init);
+    return lostAnswer();
   });
+  return keys;
+}
 
-// The page does not open the Project again at the end of a limit. The answer of the retry does it, as the answer of an
-// ordinary decision.
-it.each(CONTROLS.flatMap((control) => [[control, "with an answer"], [control, "after a time with no answers"]] as const))(
-  "gives the same page after %s %s", async (control, order) => {
+it.each(CONTROLS)("gives the candidate of %s back after the limits when the Server gives no answer, and the next press ends it",
+  async (control) => {
     const workspace = await start(control);
     const { server } = workspace;
-    if (order !== "with an answer") {
-      server.silent = () => true;
-      shortLimits();
-    }
-    const from = server.answered.length;
+    const keys = lose(workspace, control, () => false, true);
+    server.silent = () => true;
+    const limits = shortLimits();
     await click(`[data-proposal-${control}]`);
-    if (order !== "with an answer") {
-      await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
-      server.silent = undefined;
-      await retry(control);
-    }
-    // A Rejection does not open the Project again.
-    await expect.poll(() => ({ page: page(workspace), cards: cards(), body: workspace.shown().body,
-      sentences: [...document.querySelectorAll("[data-proposal-decision]")].map((status) => status.textContent),
-      opens: count(server.answered.slice(from), PROJECT_READ) }))
-      .toEqual({ page: READY, cards: [], body: `${control === "accept" ? "First new." : "Base"}\nSecond\nThird`,
-        sentences: [], opens: control === "reject" ? 0 : 1 });
+    await expect.poll(() => cards()).toEqual([]);
+    await expect.poll(() => shows(workspace), AFTER_LIMITS).toEqual(notApplied(control, "本次请求未能执行。"));
+    // The read of the Proposal has no answer too, so no third request goes, and the Project does not open again.
+    expect([sends(workspace, ROUTES[control]), limits, sends(workspace, `GET ${P}`)])
+      .toEqual([2, [DECISION_SEND_LIMIT_MS, DECISION_RETRY_LIMIT_MS, DECISION_SEND_LIMIT_MS], 1]);
+    server.silent = undefined;
+    await takesInput(workspace);
+    await click(`[data-proposal-${control}]`);
+    await expect.poll(() => shows(workspace)).toEqual(result(control, "Thirdw"));
+    expect(keys.length).toBe(1);
+  });
+
+// The number of the requests that get no answer.
+it.each(CONTROLS.flatMap((control) => [[control, 1], [control, 2]] as const))(
+  "finds the result of %s that the Server applied and whose answer is lost %i times, with no press", async (control, lost) => {
+    const workspace = await start(control);
+    const keys = lose(workspace, control, (request) => request <= lost, true);
+    await click(`[data-proposal-${control}]`);
+    await expect.poll(() => shows(workspace)).toEqual(result(control));
+    expect([keys.length, new Set(keys).size]).toEqual([lost + 1, 1]);
     await takesInput(workspace);
   });
 
-it.each(CONTROLS)("settles %s that the Server applied before the limit with the stored answer", async (control) => {
-  const bodies: string[] = [];
+it.each(CONTROLS)("shows the state of the Server with no sentence when each answer of an applied %s is lost", async (control) => {
   const workspace = await start(control);
-  const { server } = workspace;
-  reroute(server, ROUTES[control], (before, init) => { bodies.push(String(init?.body)); return before(init); });
-  shortLimits();
-  server.holdAnswer(ROUTES[control]);
+  const keys = lose(workspace, control, () => true, true);
   await click(`[data-proposal-${control}]`);
-  if (control === "withdraw") {
-    await expect.poll(() => buttons(RETRY[control], "status line").length, AFTER_LIMITS).toBe(1);
-    await retry(control);
-  }
-  // The page sends an Acceptance or a Rejection again by itself.
-  await expect.poll(() => page(workspace), AFTER_LIMITS).toEqual(READY);
-  // The late answer of the first send changes nothing.
-  const { body } = workspace.shown();
-  server.release(ROUTES[control]);
-  await pause(300);
-  expect([page(workspace), workspace.shown().body]).toEqual([READY, body]);
+  await expect.poll(() => shows(workspace)).toEqual(result(control));
+  expect([keys.length, new Set(keys).size]).toEqual([3, 1]);
   await takesInput(workspace);
-  expect([bodies.length, new Set(bodies).size]).toEqual([2, 1]);
 });
 
-it.each(CONTROLS)("gives the retry of %s more time than the sends of the page", async (control) => {
+it.each(CONTROLS)("sends %s that the Server did not get again with its key at the next press", async (control) => {
   const workspace = await start(control);
-  const { server } = workspace;
-  server.silent = (name) => name === ROUTES[control];
-  const started = shortLimits();
+  const keys = lose(workspace, control, (request) => request <= 3, false);
   await click(`[data-proposal-${control}]`);
-  await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
-  // The first retry ends at its own limit.
-  const from = started.length;
-  await retry(control);
-  await pause(1_200);
-  expect(shows(workspace, control).retries).toEqual([0, 0]);
-  await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
-  expect(started.slice(from)).toEqual([DECISION_RETRY_LIMIT_MS,
-    ...control === "withdraw" ? [] : [DECISION_SEND_LIMIT_MS]]);
-  server.silent = undefined;
-  // The second one gets its answer after the time of a send of the page.
-  server.hold(ROUTES[control]);
-  await retry(control);
-  await pause(1_200);
-  expect(shows(workspace, control).retries).toEqual([0, 0]);
-  server.release(ROUTES[control]);
-  await takesInput(workspace);
+  await expect.poll(() => shows(workspace)).toEqual(notApplied(control, "本次请求未能执行。"));
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => shows(workspace)).toEqual(result(control));
+  expect([keys.length, new Set(keys).size]).toEqual([4, 1]);
 });
+
+it.each(CONTROLS.flatMap((control) => [[control, false], [control, true]] as const))(
+  "shows what the Server has after a load during %s, applied %s, and sends nothing", async (control, received) => {
+    const workspace = await start(control);
+    let answers = 0;
+    reroute(workspace.server, ROUTES[control], async (before, init) => {
+      if (received) await before(init);
+      answers += 1;
+      return new Promise<Response>(() => {});
+    });
+    await click(`[data-proposal-${control}]`);
+    await expect.poll(() => answers).toBe(1);
+    await workspace.reload();
+    await expect.poll(() => shows(workspace)).toEqual(received ? result(control) : notApplied(control, undefined));
+    await takesInput(workspace);
+    expect(sends(workspace, ROUTES[control])).toBe(1);
+  });
 
 it.each(CONTROLS)("ends %s when its answer starts and does not end", async (control) => {
   const workspace = await start(control);
-  let stops = true;
-  reroute(workspace.server, ROUTES[control], (before, init) => stops ? new Response(new ReadableStream({
-    start(body) { body.enqueue(new TextEncoder().encode("{")); } }),
-  { headers: { "content-type": "application/json" } }) : before(init));
+  let request = 0;
+  reroute(workspace.server, ROUTES[control], (before, init) => (request += 1) === 1 ? new Response(new ReadableStream({
+    start(body) { body.enqueue(new TextEncoder().encode("{")); } }), { headers: { "content-type": "application/json" } })
+    : before(init));
   shortLimits();
   await click(`[data-proposal-${control}]`);
-  await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
-  expect(sends(workspace, ROUTES[control])).toBe(SENDS[control]);
-  stops = false;
-  await retry(control);
-  await takesInput(workspace);
+  await expect.poll(() => shows(workspace), AFTER_LIMITS).toEqual(result(control));
 });
 
-it.each(["accept", "reject"] as const)("does not open the Project again when %s has no answer and then no connection", async (control) => {
-  const workspace = await start(control);
+const REFUSED = { accept: "上次接受请求已被拒绝，候选文字仍保留。", reject: "此次拒绝未生效，请检查当前候选文字。",
+  withdraw: "撤回未生效，请检查当前候选文字。" };
+it.each(CONTROLS.flatMap((control) => (["command_not_applied", "acceptance_session_ineligible"] as const)
+  .map((code) => [control, code] as const)))(
+  "gives the candidate of %s back with its sentence after the refusal %s, and the next press has a new key", async (control, code) => {
+    const workspace = await start(control);
+    const keys: string[] = [];
+    reroute(workspace.server, ROUTES[control], (before, init) => {
+      keys.push(keyOf(init));
+      return keys.at(-1) !== keys[0] ? before(init)
+        : jsonResponse({ schema_id: "storyos.problem.v1", code, message: "No." }, code === "command_not_applied" ? 422 : 409);
+    });
+    await click(`[data-proposal-${control}]`);
+    await expect.poll(() => shows(workspace)).toEqual(notApplied(control, REFUSED[control]));
+    await takesInput(workspace);
+    await click(`[data-proposal-${control}]`);
+    await expect.poll(() => shows(workspace)).toEqual(result(control, "Thirdw"));
+    expect([keys.length, new Set(keys).size]).toEqual([2, 2]);
+  });
+
+it.each(CONTROLS)("gives the candidate of %s back with its sentence on a later text of another browser", async (control) => {
+  const workspace = await start(control, (server) => { server.sessionBases = true; });
   const { server } = workspace;
-  let sent = 0;
-  reroute(server, ROUTES[control], () => { sent += 1; return sent === 1 ? new Promise(() => {}) : lostAnswer(); });
+  const blocks = server.texts[CHAPTER]!.blocks!.map((block) =>
+    block.manuscript_block_id === THIRD ? { ...block, text: "Third elsewhere" } : block);
+  server.editElsewhere(CHAPTER);
+  server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, blocks, body: "Base\nSecond\nThird elsewhere" };
+  await click(`[data-proposal-${control}]`);
+  await expect.poll(() => shows(workspace)).toEqual(notApplied(control, { accept: "正文已变化，候选文字尚未接受。",
+    reject: "正文已变化，拒绝结果请检查。", withdraw: "正文已变化，撤回未完成。" }[control], "Third elsewhere"));
+});
+
+it.each(CONTROLS)("shows 保存中 while %s waits a long time for its answer", async (control) => {
+  const workspace = await start(control);
   shortLimits();
-  // The reopen would wait for this read.
-  server.silent = (name) => name === PROJECT_READ;
-  await click(`[data-proposal-${control}]`);
-  await expect.poll(() => sent, AFTER_LIMITS).toBe(2);
-  await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
-  expect(sends(workspace, PROJECT_READ)).toBe(1);
+  SHORT.delete(DECISION_SEND_LIMIT_MS);
+  const line = () => element("[data-save-state]")?.textContent;
+  await decide(workspace, control);
+  await expect.poll(line).toBe("保存中");
+  await answer(workspace, control);
+  await expect.poll(line).toBe("");
+  await expect.poll(() => shows(workspace)).toEqual(result(control));
+  SHORT.set(DECISION_SEND_LIMIT_MS, 400);
 });
 
-it.each(["accept", "reject"] as const)("shows the retry of %s after a lost connection when the reopen gets no answer", async (control) => {
-  const workspace = await start(control);
-  const { server } = workspace;
-  let loses = true;
-  reroute(server, ROUTES[control], (before, init) => loses ? lostAnswer() : before(init));
-  const started = shortLimits();
-  server.silent = (name) => name === PROJECT_READ;
-  await click(`[data-proposal-${control}]`);
-  await expect.poll(() => sends(workspace, PROJECT_READ)).toBe(2);
-  await expect.poll(() => shows(workspace, control), AFTER_LIMITS).toEqual(expected(control));
-  // The limit of a send of the page also ends the reopen: the two sends, and the reopen.
-  expect(started).toEqual(Array.from({ length: 3 }, () => DECISION_SEND_LIMIT_MS));
-  // The open that ended changes nothing later, and the retry does its work.
-  server.silent = undefined;
-  loses = false;
-  await retry(control);
-  await takesInput(workspace);
-});
-
-it("shows the retry of a Withdrawal in Chapter B, where the author went before the limit", async () => {
+it("shows no sentence of a 撤回 in the Chapter where the author went before its end", async () => {
   const workspace = await start("withdraw");
-  shortLimits();
-  workspace.server.silent = (name) => name === ROUTES.withdraw;
+  const keys = lose(workspace, "withdraw", () => true, false);
+  workspace.server.holdAnswer(PROPOSAL_READ);
   await click("[data-proposal-withdraw]");
-  await expect.poll(() => sends(workspace, ROUTES.withdraw)).toBe(1);
+  await expect.poll(() => keys.length).toBe(2);
   await userEvent.click(workspace.button(CHAPTER_B));
-  await expect.poll(() => [workspace.shown().title, page(workspace)], AFTER_LIMITS).toEqual(["Chapter B",
-    { editable: true, save: "saved", retries: 1 }]);
-  workspace.server.silent = undefined;
-  await retry("withdraw");
+  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+  workspace.server.release(PROPOSAL_READ);
+  await expect.poll(() => keys.length).toBe(3);
   await takesInput(workspace, 0);
-  expect([workspace.shown().title, count(workspace.server.answered, AUTHOR_EDITS)]).toEqual(["Chapter B", 1]);
+  expect([workspace.shown().title, sentences(), count(workspace.server.requests, ROUTES.withdraw)]).toEqual(["Chapter B", [], 3]);
 });

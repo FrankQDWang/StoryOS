@@ -11,7 +11,7 @@ After a conflict or a refusal that no catch-up could correct, a tab stopped at �
 4. Input in a candidate goes to the list, one row for each candidate, after a conflict, a refusal, or a closed key, and when the candidate has other text now. When a second browser set another Chapter current, the load opens that Chapter, and the input goes to the list too (rule 9 of ADR 0166).
 5. A request or a write that fails during the open changes nothing of the stored Session, and no text that the page can save goes into a row. The page is read-only for that load.
 6. Each part of the text that the tab showed goes to one place: a new Author Edit, or one row. The reason of a row is a fact of the Server: 所在章节已被删除 only when the manuscript tree does not have the Chapter, and 未能保存 in each other case. The refusal `target_mismatch` is no proof of a delete, because the Server also gives it for other targets (`manuscript_payload.rs` of `storyos-core`, `author_edit.rs` of `storyos-adapter-postgres`).
-7. A save or a decision with no known result waits for its answer and does not change.
+7. A save with no known result waits for its answer and does not change.
 
 ## Why a Save With No Admission Cannot Apply Later
 
@@ -29,4 +29,4 @@ The save and the close write the same row of the idempotency key, and the second
 
 - The writing controller no longer reads the manuscript tree after a refusal. The open reads it, and a Chapter that another tab deleted keeps its line 所在章节已被删除 (#2606).
 - `invalid_selection`, `unsupported_intent_shape`, and `ownership_changed` show a defect of the client. A defect that repeats gives one row for each refused save, and no longer a stop.
-- 需要处理 stays for a refusal with no Receipt until the next load ([ADR 0167](0167-store-the-unsaved-text-as-the-whole-text.md)), for a store that takes no write, and for a decision with no known result.
+- 需要处理 stays for a refusal with no Receipt until the next load ([ADR 0167](0167-store-the-unsaved-text-as-the-whole-text.md)) and for a store that takes no write.

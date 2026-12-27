@@ -132,32 +132,6 @@ it("keeps the editor editable and the caret in place while the Proposal checks r
   });
 });
 
-it("keeps the editor read-only after an Acceptance with an unknown result until the Journal check finds it", async () => {
-  const test = await openJournalAppendTestWorkspace();
-  const scenario = createBrowserScenario();
-  const proposal = candidateFor(test.workspace);
-  const fetchImpl: typeof fetch = async (input) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith(`/proposals/${proposal.proposal_id}`)) {
-      return jsonResponse({ ...proposalFixture, project_scope: scenario.project.project_scope, proposal });
-    }
-    if (path.endsWith(`/proposals/${proposal.proposal_id}/acceptances`)) throw new TypeError("Failed to fetch");
-    throw new Error(`No request handler: ${path}`);
-  };
-  await withActEnvironment(async () => {
-    const view = await renderCandidate(test.workspace, proposal, fetchImpl);
-    try {
-      await act(async () => { view.surface.querySelector<HTMLButtonElement>("button[data-proposal-accept]")!.click(); });
-      await expect.poll(() => view.host.querySelector(`[data-proposal-decision="${proposal.proposal_id}"] button`)?.textContent)
-        .toBe("重试接受");
-      expect({ editable: [...new Set(view.transitions())], failures: view.failures })
-        .toEqual({ editable: ["false"], failures: [] });
-    } finally {
-      await view.unmount(); await test.close();
-    }
-  });
-});
-
 it("accepts input in a candidate during and after its own settlement and keeps the text when the new Revision shows", async () => {
   const test = await openJournalAppendTestWorkspace();
   const scenario = createBrowserScenario();

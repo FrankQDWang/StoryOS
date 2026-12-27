@@ -1,11 +1,9 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { acceptanceAnswer } from "./decision-answer-fixture.ts";
 import { CHAPTER_B, CHAPTER_C, PROPOSAL, READ_B, RETURN_C, SWITCH, VOLUME, seedRun, suggestBlockEdit } from "./chapter-arrival-harness.ts";
-import { answer, buttons, cards, click, decide, element, FIRST_PART, keyOf, lostAnswer, ONE, open, OTHER_PART, page,
-  PROPOSAL_READ, R2, READY, RECOVERY, reroute, retries, ROUTES, sends, SESSION, suggest, takesInput, TWO,
+import { answer, cards, click, decide, element, FIRST_PART, keyOf, lostAnswer, ONE, open, OTHER_PART, page,
+  PROPOSAL_READ, R2, READY, RECOVERY, reroute, ROUTES, sends, SESSION, suggest, takesInput, TWO,
   useDecisionPage, type Workspace, type Server, type Control }
   from "./decision-page.ts";
 import { CHAPTER, jsonResponse } from "./scenario.ts";
@@ -15,7 +13,6 @@ import { CHAPTER, jsonResponse } from "./scenario.ts";
 useDecisionPage();
 
 const WAITS = "请等这次操作完成。";
-const RETRY_FIRST = "无法切换章节：请先重试未确认的操作。";
 const alert = (workspace: Workspace) => workspace.shown().alert;
 /** Asks to remove Chapter C or the volume, and answers the question. */
 async function remove(kind: "chapter" | "volume") {
@@ -130,117 +127,4 @@ it.each(ACTS)("row 2: %s during 拒绝 says that the operation runs", async (act
   await expect.poll(() => alert(workspace)).toBe(`${refusal}：${WAITS}`);
   await answer(workspace, "reject");
   await takesInput(workspace);
-});
-
-// A stored decision with no known result.
-/** The answers of the first `lost` requests of a decision do not arrive. */
-const loses = (control: Control, lost: number) => (server: Server) => {
-  reroute(server, ROUTES[control], (before, init) => (lost -= 1) >= 0 ? lostAnswer() : before(init));
-};
-/** The call sends its command one more time after a lost answer. */
-const TWICE = 2;
-it.each([["a switch", RETRY_FIRST], ...ACTS.map(([act, refusal]) =>
-  [act, act === "a return to a candidate" ? RETRY_FIRST : `${refusal}。`] as const)] as const)(
-  "refuses %s after a 拒绝 with no known result, and takes input after 重试拒绝", async (act, refusal) => {
-    const workspace = await open(ONE, (server) => {
-      if (act === "a return to a candidate") withReturn(server);
-      loses("reject", TWICE)(server);
-    });
-    await click("[data-proposal-reject]");
-    await expect.poll(() => [workspace.saveState(), buttons("重试拒绝", "status line").length]).toEqual(["needs_attention", 1]);
-    if (act === "a switch") await userEvent.click(workspace.button(CHAPTER_B));
-    else await doAct(act);
-    await expect.poll(() => alert(workspace)).toBe(refusal);
-    await userEvent.click(buttons("重试拒绝", "status line")[0]!);
-    await takesInput(workspace);
-    expect(cards()).toEqual([]);
-  });
-// A Server before ADR 0165 recorded the refusal.
-it("takes input after a load whose check settles an Acceptance that the Server refused", async () => {
-  let correlation: string | undefined;
-  const workspace = await open(ONE, (server) => {
-    reroute(server, ROUTES.accept, (_before, init) => {
-      correlation = (JSON.parse(String(init?.body)) as { accept_proposal_input: { correlation_id: string } })
-        .accept_proposal_input.correlation_id;
-      return lostAnswer();
-    });
-  });
-  await click("[data-proposal-accept]");
-  await expect.poll(() => buttons("重试接受", "status line").length).toBe(1);
-  const { partition } = workspace.workspace();
-  reroute(workspace.server, PROPOSAL_READ, async (before) => {
-    const read = await (await before()).json() as { proposal: object };
-    return jsonResponse({ ...read, proposal: { ...read.proposal, latest_acceptance_refusal: { kind: "present",
-      refusal_id: "018f0000-0000-7001-8000-000000256205", correlation_id: correlation, reason: "invalid_challenge",
-      boundary: "challenge", command_schema: "storyos.command.accept-proposal.request.v1",
-      refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1",
-      client_contract_revision: partition.client_contract_revision,
-      security_policy_revision: partition.security_policy_revision,
-      limit_profile_revision: partition.limit_profile_revision,
-      challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1",
-      recorded_at: "2026-12-09T08:00:00.000Z" } } });
-  });
-  await workspace.reload();
-  await expect.poll(() => element("[data-proposal-decision]")?.textContent).toBe("上次接受请求已被拒绝，候选文字仍保留。");
-  await takesInput(workspace);
-  expect([cards(), sends(workspace, ROUTES.accept)]).toEqual([[FIRST_PART.operation_id], TWICE]);
-});
-
-// Row 6.
-const accepted = () => [...document.querySelectorAll("[data-accepted-text]")].map((item) => item.textContent);
-it.each(["card", "status line"] as const)("row 6: 重试接受 of the %s sends the stored command and shows its part as accepted", async (place) => {
-  const sent: string[] = [];
-  const workspace = await open(TWO, (server) => {
-    loses("accept", TWICE)(server);
-    reroute(server, ROUTES.accept, (before, init) => { sent.push(`${keyOf(init)} ${String(init?.body)}`); return before(init); });
-  });
-  await click(`[data-proposal-operation-id="${FIRST_PART.operation_id}"] [data-proposal-accept]`);
-  await expect.poll(() => buttons("重试接受", "status line").length).toBe(1);
-  // The stored command is of the first part, so the card of the other part has no retry.
-  await expect.poll(() => [cards(), buttons("重试接受", "card").map((button) =>
-    button.closest("[data-proposal-operation-id]")!.getAttribute("data-proposal-operation-id"))])
-    .toEqual([[FIRST_PART.operation_id, OTHER_PART.operation_id], [FIRST_PART.operation_id]]);
-  workspace.server.holdAnswer(ROUTES.accept);
-  await userEvent.click(buttons("重试接受", place)[0]!);
-  await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
-  expect([accepted(), cards()]).toEqual([["First new."], [OTHER_PART.operation_id]]);
-  await answer(workspace, "accept");
-  await expect.poll(() => [page(workspace), workspace.shown().body, cards()])
-    .toEqual([READY, "First new.\nSecond\nThird", [OTHER_PART.operation_id]]);
-  expect([sent.length, new Set(sent).size]).toEqual([3, 1]);
-});
-it.each(["", " and a load of the page"])("row 6: 重试接受 sends the stored command after a later Revision%s", async (loads) => {
-  const sent: string[] = [];
-  const workspace = await open(ONE, (server) => {
-    server.routes.set(ROUTES.accept, async (init) => {
-      sent.push(`${keyOf(init)} ${String(init?.body)}`);
-      if (sent.length === 1) {
-        const decide = server.routes.get(ROUTES.accept)!;
-        suggest(server, { ...ONE, revision_id: R2, candidate_text: "Later text.",
-          operations: [{ ...FIRST_PART, candidate_text: "Later text." }] });
-        server.lists[CHAPTER] = R2;
-        server.routes.set(ROUTES.accept, decide);
-        return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable", message: "No." }, 503);
-      }
-      return jsonResponse(await acceptanceAnswer(String(init?.body), keyOf(init), SESSION, PROPOSAL,
-        { kind: "refused", reason: "stale_proposal_revision" }));
-    });
-  });
-  await click("[data-proposal-accept]");
-  await expect.poll(() => element(".block-proposal")?.textContent).toContain("Later text.");
-  await expect.poll(() => buttons("重试接受", "status line").length).toBe(1);
-  if (loads !== "") {
-    await workspace.reload();
-    await expect.poll(() => [cards().length, buttons("重试接受", "status line").length]).toEqual([1, 1]);
-  }
-  // The card has the later text, which the stored command does not accept.
-  await expect.poll(() => buttons("重试接受", "card").length).toBe(0);
-  workspace.server.holdAnswer(ROUTES.accept);
-  await userEvent.click(buttons("重试接受", "status line")[0]!);
-  await expect.poll(() => workspace.server.isHeld(ROUTES.accept)).toBe(true);
-  expect([accepted(), cards()]).toEqual([[], [FIRST_PART.operation_id]]);
-  await answer(workspace, "accept");
-  await expect.poll(() => [page(workspace), element("[data-proposal-decision]")?.textContent])
-    .toEqual([READY, "候选文字已变化。请检查当前版本。"]);
-  expect([sent.length, new Set(sent).size]).toEqual([2, 1]);
 });

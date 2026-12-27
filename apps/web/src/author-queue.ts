@@ -1,7 +1,8 @@
+import { tryCommand } from "./command-tries.ts";
 import { historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import type { TreeRead } from "./manuscript-tree-read.ts";
 import { type AuthorAct, kindOf, type Tree } from "./tree-acts.ts";
-import { refusedByServer, type SendTries, type TreeEffect, type TreeRequest, type TreeResponse } from "./tree-command.ts";
+import { type TreeEffect, type TreeRequest, type TreeResponse } from "./tree-command.ts";
 
 /** A request that the page sent, with its idempotency key. */
 export interface SentRequest { key: string; request: TreeRequest }
@@ -74,8 +75,8 @@ export interface AuthorQueue {
 export function createAuthorQueue({ started, read, send, newKey }: {
   started: () => number;
   read: (projectId: string) => TreeRead;
-  /** Sends one request with its key. `twice`: again with the same key after no answer. */
-  send: (request: TreeRequest, key: string, tries: SendTries) => Promise<TreeResponse>;
+  /** Sends one request with its key one time. */
+  send: (request: TreeRequest, key: string, limitMs: number) => Promise<TreeResponse>;
   newKey: () => string;
 }): AuthorQueue {
   let state: QueueState = { confirmed: undefined, entries: [], runs: false };
@@ -128,18 +129,12 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     taken = sequence;
     return { now, treeRead: true };
   };
-  type Answer = { applied: { effect?: TreeEffect; action: string | null } } | { failure: ActFailure; lost: boolean };
-  const ask = async ({ key, request }: SentRequest, tries: SendTries): Promise<Answer> => {
+  const ask = async ({ key, request }: SentRequest, limitMs: number): Promise<TreeResponse> => {
     inFlight = true;
     try {
-      const { effect, receipt } = await send(request, key, tries);
-      if (effect.kind === "no_effect") return { applied: { action: null } };
-      if (effect.kind !== "authoritative_applied") return { failure: effect.kind, lost: false };
-      taken = Math.max(taken, started());
-      return { applied: { effect, action: receipt.author_action_sequence } };
-    } catch (error) {
-      return historicalAcknowledgementUnavailable(error) ? { failure: "historical", lost: false }
-        : { failure: "unconfirmed", lost: !refusedByServer(error) };
+      const answer = await send(request, key, limitMs);
+      if (answer.effect.kind === "authoritative_applied") taken = Math.max(taken, started());
+      return answer;
     } finally {
       inFlight = false;
     }
@@ -154,16 +149,19 @@ export function createAuthorQueue({ started, read, send, newKey }: {
       if (!kind.fits(confirmed, act)) return end(head, { kind: "conflicted", treeRead: true }, confirmed);
     }
     const sent = { key, request: head.request ?? kind.request(confirmed, act) };
-    let answer = await ask(sent, "twice");
-    let known = { now: state.confirmed!, treeRead: true };
-    if ("failure" in answer) {
+    let known: Awaited<ReturnType<typeof readAgain>> | undefined;
+    const tries = await tryCommand((limitMs) => ask(sent, limitMs), async () => {
       known = await readAgain(sent.request.projectId);
-      // The read came, so the Server answers again: the same request tells whether it was applied, and its Author Action.
-      if (answer.lost && known.treeRead) answer = await ask(sent, "once");
-    }
-    const { now, treeRead } = known;
-    if ("applied" in answer) {
-      const { effect, action } = answer.applied;
+      return known.treeRead;
+    });
+    const answer = "answer" in tries ? tries.answer : undefined;
+    const failure: ActFailure | undefined = answer?.effect.kind === "refused" || answer?.effect.kind === "conflicted" ? answer.effect.kind
+      : !("error" in tries) ? undefined : historicalAcknowledgementUnavailable(tries.error) ? "historical" : "unconfirmed";
+    if (failure !== undefined) known ??= await readAgain(sent.request.projectId);
+    const { now, treeRead } = known ?? { now: state.confirmed!, treeRead: true };
+    if (failure === undefined) {
+      const effect = answer!.effect.kind === "authoritative_applied" ? answer!.effect : undefined;
+      const action = effect === undefined ? null : answer!.receipt.author_action_sequence;
       const id = act.kind === "create-chapter" && effect !== undefined && "chapter_id" in effect ? effect.chapter_id
         : act.kind === "create-volume" && effect !== undefined && "volume_id" in effect ? effect.volume_id : undefined;
       // The tree can have the act already, from the read or from later acts when the answer is a stored one.
@@ -172,7 +170,7 @@ export function createAuthorQueue({ started, read, send, newKey }: {
     }
     // An act that the read shows as done leaves with no sentence.
     return end(head, kind.done(now, act) ? APPLIED
-      : { kind: answer.failure, treeRead, lost: answer.lost ? sent : undefined }, now);
+      : { kind: failure, treeRead, lost: "error" in tries && tries.lost ? sent : undefined }, now);
   };
   const run = async () => {
     // The end of an act comes after its press returned.

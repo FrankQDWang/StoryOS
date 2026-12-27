@@ -389,16 +389,6 @@ it("sends 撤回 during a composition in a candidate after a save that failed", 
   }, undefined, { refuseEdits: true });
 });
 
-it("takes no input at the first open before the read of each Proposal", async () => {
-  await withCards("accept", async (view) => {
-    await expect.poll(view.listAnswered).toBe(true);
-    await view.tab.rerender();
-    expect(view.dom.contentEditable).toBe("false");
-    view.fake.releaseProposalRead();
-    await expect.poll(() => view.dom.contentEditable).toBe("true");
-  }, undefined, { holdFirstReads: true });
-});
-
 it.each([["not_eligible", "此次接受已被拒绝"], ["chapter_too_large", "这一章已经太长"]])(
   "shows only the sentence of a failed 复制 after a 接受 that the Server refused with %s", async (reason, earlier) => {
     await withCards("accept", async (view) => {
@@ -626,7 +616,7 @@ it.each([{ control: "accept" as const, answer: accepted({ kind: "conflicted" }) 
     }, undefined, { answers: [answer], onAccepted: () => opened });
   });
 
-it.each(DECISIONS)("ends %s when the page goes away and its read has no answer, and sends and stores nothing",
+it.each(DECISIONS)("ends %s when the page goes away and its read has no answer, and sends nothing",
   async (control) => {
     let opens = 0;
     await withCards(control, async (view) => {
@@ -636,8 +626,7 @@ it.each(DECISIONS)("ends %s when the page goes away and its read has no answer, 
       await expect.poll(view.running).toBe(0);
       view.fake.releaseProposalRead();
       await frames(2);
-      expect({ stored: await view.stored(), keys: view.fake.keys, opens })
-        .toEqual({ stored: [], keys: [], opens: 0 });
+      expect({ keys: view.fake.keys, opens }).toEqual({ keys: [], opens: 0 });
     }, undefined, { onAccepted: async () => { opens += 1; } });
   });
 

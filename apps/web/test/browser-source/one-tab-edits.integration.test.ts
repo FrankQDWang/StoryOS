@@ -127,7 +127,7 @@ it("ends a save that was in flight when another tab took the edit with one store
   await expect.poll(() => page.server.texts[CHAPTER]!.body).toBe("Base and more!");
 });
 
-it("offers the retry of a decision that was in flight when another tab took the edit", async () => {
+it("shows the result of a decision that was in flight when another tab took the edit", async () => {
   const keys: string[] = [];
   const page = await open(ONE, (server) => {
     server.sessionBases = true;
@@ -138,11 +138,10 @@ it("offers the retry of a decision that was in flight when another tab took the 
   await expect.poll(line).toBe(LINE);
   await answer(page, "accept");
   await click("[data-edit-here]");
-  // The tab that takes the edit does not know the answer, as after a reload.
-  await click("[data-proposal-decision] button");
+  // The tab that takes the edit shows what the Server has, as after a reload.
   await expect.poll(() => [page.shown(), cards()]).toEqual(
     [{ title: "Chapter A", body: "First new.\nSecond\nThird", editable: true, alert: undefined }, []]);
-  expect([page.server.texts[CHAPTER]!.body, keys.length, new Set(keys).size]).toEqual(["First new.\nSecond\nThird", 2, 1]);
+  expect([page.server.texts[CHAPTER]!.body, keys.length, new Set(keys).size]).toEqual(["First new.\nSecond\nThird", 1, 1]);
 });
 
 it("edits when the author comes to it after the tab that edited closed, and not before, at its own Chapter", async () => {

@@ -15,30 +15,22 @@ import { editorParagraphs } from "./chapter-copies.ts";
 import type { ChapterHistories } from "./chapter-edit-history.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
-import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
+import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
 import { endTakenAway, proposalTakenAway, takenAwayAtClick, type TakenAway } from "./taken-away-at-click.ts";
 import { admittedOutcome } from "./assistant-versions.ts";
 import { authorEditHeads, hidesProposal, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
   from "./replaced-answer-candidates.ts";
-import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
-  retryPendingDisplayedAcceptance, retryPendingDisplayedRejection, type DecisionMarks, type PageDecisionCall }
-  from "./proposal-decision-flow.ts";
-import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
-  knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
-  settledDisplayedAcceptance, type StoredAcceptance } from "./acceptance-journal.ts";
+import { type DecisionAnswers, type DecisionFailure, type DecisionKind, type PageDecisionCall, sendDecision }
+  from "./proposal-decision.ts";
 import { editsProject } from "./project-edit-lock.ts";
 import { ACCEPTANCE_REFUSED_SENTENCE, proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
-import { proposalCardControls, type ProposalCardFacts } from "./proposal-card-controls.ts";
+import { proposalCardControls } from "./proposal-card-controls.ts";
 import { proposalForDecision } from "./proposal-for-decision.ts";
 import { DECISION_SEND_LIMIT_MS } from "./decision-request-limit.ts";
-import { dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry, pendingWithdrawIds, WITHDRAW_UNCHANGED_MESSAGES,
-  WITHDRAWN_MESSAGE } from "./withdraw-block-proposal.ts";
 import { ProposalDecisionStatus, refusalText, type AcceptanceRefusalStatus }
   from "./proposal-decision-status.tsx";
-import {
-  HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable,
-} from "./historical-acknowledgement.ts";
+import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "./historical-acknowledgement.ts";
 import { currentRead, ProposalReadCache, readProposal, type ProposalLocator, type ProposalRead }
   from "./proposal-read-cache.ts";
 import { readOpenProposalList, type OpenProposalList } from "./open-proposal-list.ts";
@@ -54,11 +46,10 @@ const NOT_ACCEPTED_SENTENCES = {
 
 export type { ProposalLocator } from "./proposal-read-cache.ts";
 
+/** The sentence of each decision that the Server refused. */
+const REFUSED_SENTENCES: Record<DecisionKind, string> = { accept: ACCEPTANCE_REFUSED_SENTENCE,
+  reject: "此次拒绝未生效，请检查当前候选文字。", withdraw: "撤回未生效，请检查当前候选文字。" };
 /** The sentences of a click that sent no command (#2541, #2561). */
-/** The sentences of an Acceptance whose error answer proves that it did not apply (`notApplied` of its marks). */
-const NOT_APPLIED_SENTENCES = { refused: ACCEPTANCE_REFUSED_SENTENCE, session_refused: ACCEPTANCE_REFUSED_SENTENCE,
-  later_revision: NOT_ACCEPTED_SENTENCES.conflicted } as const;
-const NOT_REJECTED_SENTENCE = "此次拒绝未生效，请检查当前候选文字。";
 const CHANGED_SENTENCE = "候选文字已变化。请检查当前版本。";
 const NOT_SENT_SENTENCE = "本次请求未能执行。";
 const CHAPTER_NOT_SAVED_SENTENCE = "稿件还没有保存好，这次没有执行。";
@@ -125,10 +116,8 @@ export function BlockProposalDisplay({
     history?: ManuscriptEditorProps["history"]; commandRuns?: ManuscriptEditorProps["commandRuns"] } | undefined;
   /**
    * Each answer of the read of the open suggestions of this Chapter: the Proposal heads of a complete list, or
-   * `undefined` for an incomplete list, a failed read, or a Local Edit Journal that stops input. It comes after the
-   * input check of the Local Edit Journal, and it uses the input rule of the editor, so input that the answer starts
-   * does not stop the editor. The hand-over of Arrival Input waits for it (ADR 0105). `refreshKey` is the key of the
-   * read that gave the answer.
+   * `undefined` for an incomplete list, a failed read, or a decision that stops input. The hand-over of Arrival Input waits
+   * for it (ADR 0105). `refreshKey` is the key of the read that gave the answer.
    */
   onSuggestionList?: ((heads: readonly string[] | undefined, refreshKey: number) => void) | undefined;
   /** The end of the list read or of the Proposal reads of the current refresh: `failed` when a read failed. */
@@ -183,10 +172,8 @@ export function BlockProposalDisplay({
       if (hold !== "ended") releaseCandidateReferences(scope, proposalId, false);
     }
   }, []);
-  const [decisionMessages, setDecisionMessages] = useState<Record<string, string>>({});
-  // The message of a settled decision. While it is the message of its Proposal, it shows only for a Proposal that the
-  // complete list has, as each status of a settled decision (#2105).
-  const [settledMessages, setSettledMessages] = useState<Record<string, string>>({});
+  // The Proposals whose candidate the author copied.
+  const [copied, setCopied] = useState<readonly string[]>([]);
   // The sentence of the last click on a control of each Proposal that the page refused, or of a failed copy (#2190).
   // The next click on a control of that Proposal removes it. A click that returns because another decision runs is
   // not such a click: the sentence stays.
@@ -202,6 +189,7 @@ export function BlockProposalDisplay({
     lastClicks.current.set(proposalId, click);
     if (sentenceStore !== undefined) sentenceStore.current = undefined;
     setRefusedClicks((current) => ({ ...current, [proposalId]: undefined }));
+    setCopied((current) => current.filter((id) => id !== proposalId));
     return click;
   };
   const refuseClick = (proposalId: string, click: number, sentence: string) => {
@@ -218,32 +206,9 @@ export function BlockProposalDisplay({
     refuseClick(proposalId, click, sentence);
     keepSentence(proposalId, sentence);
   };
-  // null: a later decision replaced the refusal, so the journal read does not bring it back.
-  const [acceptanceRefusals, setAcceptanceRefusals] = useState<Record<string, AcceptanceRefusalStatus | null>>({});
-  const [knownProblems, setKnownProblems] = useState<Record<string, {
-    status: number; code: string; message: string;
-  }>>({});
+  const [acceptanceRefusals, setAcceptanceRefusals] = useState<Record<string, AcceptanceRefusalStatus | undefined>>({});
   const [accepting, setAccepting] = useState<string>();
-  const [pendingAcceptances, setPendingAcceptances] = useState<string[]>([]);
-  const [decisionGeneration, setDecisionGeneration] = useState(0);
-  const [acceptanceCheck, setAcceptanceCheck] = useState<{
-    workspace: EditorReadyState | undefined; proposalIds: string; generation: number;
-  }>();
-  const [recoveredProposalIds, setRecoveredProposalIds] = useState<string[]>([]);
   const [openList, setOpenList] = useState<OpenProposalList>({ kind: "reading" });
-  const [journalPendingIds, setJournalPendingIds] = useState<string[]>([]);
-  // A new read of the Journal: the counter directly starts only the Journal check (#2192).
-  const [journalRefresh, setJournalRefresh] = useState(0);
-  // The command of each stored Acceptance that waits for its retry, by its Proposal.
-  const [storedAcceptances, setStoredAcceptances] = useState<Record<string, StoredAcceptance>>({});
-  const [pendingRejections, setPendingRejections] = useState<string[]>([]);
-  const [pendingWithdrawals, setPendingWithdrawals] = useState<string[]>([]);
-  const [sessionBlockedIds, setSessionBlockedIds] = useState<string[]>([]);
-  const [settledRejections, setSettledRejections] = useState<Record<string,
-    "resolved" | "conflicted" | "refused" | "pre_admission_problem">>({});
-  const [recoveryUnavailable, setRecoveryUnavailable] = useState(false);
-  const [recoveryCheck, setRecoveryCheck] = useState<{ workspace: EditorReadyState; generation: number }>();
-  const refreshedAcceptance = useRef(new Set<string>());
   const acceptingRef = useRef(false);
   // A settled decision of this display takes Operations of a Proposal out of the shown suggestions. A Proposal read or a
   // list of the open suggestions that started before the settlement can still show them, so the display does not show
@@ -332,7 +297,7 @@ export function BlockProposalDisplay({
   const busy = () => !editsProject(scope.project_id) || acceptingRef.current || shownHeld.length > 0 || editorProps.writing?.undoInProgress() === true
     || editorProps.history?.waiting.undoWaits === true;
   /**
-   * Shows the accepted form of the Operations at the click of an Accept or of its retry (ADR 0123), and gives the
+   * Shows the accepted form of the Operations at the click of an Accept (ADR 0123), and gives the
    * token of the entry.
    */
   const holdAtClick = (proposalId: string, revisionIds: readonly string[], operationIds: readonly string[]) => {
@@ -351,7 +316,6 @@ export function BlockProposalDisplay({
     setHeld((current) => current.filter((item) => item.token !== token));
     endTakeAway(proposalId, false);
   };
-  /** After a reload the page can retry a decision of an unknown Chapter. No step is from before it then. */
   const historyOfProposal = (proposalId: string) => {
     if (histories === undefined) return editorProps.history;
     const own = histories.proposalChapters.get(proposalId);
@@ -393,8 +357,8 @@ export function BlockProposalDisplay({
     earlierReadsShown(item) && item.proposalId === proposal.proposal_id
       && (item.revisionId === undefined || item.revisionId === proposal.revision_id)
       && (item.operationIds === "*" || item.operationIds.includes(operationId)));
-  // The editor reads a Proposal of the complete list and a Proposal of a decision that is not settled. A locator
-  // starts an earlier read only before the list of its report answers (#2105).
+  // The editor reads each Proposal of the complete list. A locator starts an earlier read only before the list of its
+  // report answers (#2105).
   const [listAnsweredKey, setListAnsweredKey] = useState<number>();
   const listComplete = openList.kind === "listed" && openList.complete;
   // The hold of a Proposal of a replaced answer ends only at an answer (#2417): (1) a read of the Proposal, when it is
@@ -429,28 +393,11 @@ export function BlockProposalDisplay({
   }, [replacedIds.join("|"), reads, listComplete, openList, listChapter, shownListStart]);
   const earlyLocators = listComplete ? locators.filter((locator) =>
     (reportedAt?.get(locator.proposalId) ?? -1) > (listAnsweredKey ?? -1)) : locators;
-  const neededIds = [...new Set([...earlyLocators.map((item) => item.proposalId),
-    ...(openList.kind === "listed" ? openList.locators.map((item) => item.proposalId) : []), ...recoveredProposalIds])];
-  const effectiveLocators = neededIds.map((proposalId) => locators.find((item) => item.proposalId === proposalId)
-    ?? (openList.kind === "listed" ? openList.locators.find((item) => item.proposalId === proposalId) : undefined)
-    ?? { proposalId, runId: "", decisionId: "" });
+  const listLocators = openList.kind === "listed" ? openList.locators : [];
+  const effectiveLocators = [...new Set([...earlyLocators, ...listLocators].map((item) => item.proposalId))]
+    .map((proposalId) => [...locators, ...listLocators].find((item) => item.proposalId === proposalId)!);
   const locatorKey = effectiveLocators.map((item) =>
     `${item.proposalId}:${item.runId}:${item.decisionId}`).join("|");
-  const proposalIdsKey = (items: readonly { proposalId: string }[]) =>
-    [...new Set(items.map((item) => item.proposalId))].sort().join("|");
-  // A re-check keeps the last result. After a new workspace, a new Proposal, or a completed decision, a new check is necessary.
-  const recoveryChecked = editorProps.persistWorkspace === undefined
-    || (recoveryCheck?.workspace === editorProps.persistWorkspace
-      && recoveryCheck.generation === decisionGeneration);
-  const acceptanceChecked = acceptanceCheck !== undefined
-    && acceptanceCheck.workspace === editorProps.persistWorkspace
-    && acceptanceCheck.proposalIds === proposalIdsKey(effectiveLocators)
-    && acceptanceCheck.generation === decisionGeneration;
-  // Only a Proposal that the Local Edit Journal knows can hold a local Acceptance. A Proposal that a later read adds does not stop text input.
-  const journalProposalsChecked = acceptanceCheck !== undefined
-    && acceptanceCheck.workspace === editorProps.persistWorkspace
-    && acceptanceCheck.generation === decisionGeneration
-    && recoveredProposalIds.every((id) => acceptanceCheck.proposalIds.split("|").includes(id));
   // The Proposals of an applied Acceptance whose reopen failed. The message to reload stays also when the list does
   // not have the Proposal, until the page gets the new text (#2105).
   const [reloadIds, setReloadIds] = useState<readonly string[]>([]);
@@ -494,11 +441,9 @@ export function BlockProposalDisplay({
   };
   // The calls that this display started, by their end functions. It handles their results itself.
   const ownCalls = useRef(new Set<() => void>());
-  /** True while a call of an earlier display waits for its answer: its record has no result yet, and no retry. */
+  /** True while a call of an earlier display waits for its answer. */
   const decidedElsewhere = (proposalId: string) => decisionCalls.some((call) => call.proposalId === proposalId
     && !hasAnswer(call) && !ownCalls.current.has(call.end));
-  const noResult = (pending: readonly string[], proposalId: string) => pending.includes(proposalId)
-    && !decidedElsewhere(proposalId);
   // At the answer of such a call, each read of its Proposal can have the state before it. This display started its reads
   // after the answers that it knows from its start.
   const knownAnswers = useRef<ReadonlySet<() => void>>(undefined);
@@ -531,13 +476,13 @@ export function BlockProposalDisplay({
     acceptingRef.current = true;
     setKeptCards(projections);
     setAccepting(proposalId);
-    setAcceptanceRefusals((current) => ({ ...current, [proposalId]: null }));
+    setAcceptanceRefusals((current) => ({ ...current, [proposalId]: undefined }));
     return clickControl(proposalId);
   };
   // A refusal shows only for the Proposal Revision that it refused.
   const currentRefusal = (proposalId: string, proposal: BlockProposalInspect | undefined) => {
     const refusal = acceptanceRefusals[proposalId];
-    return refusal != null && refusal.revisionId === proposal?.revision_id ? refusal : undefined;
+    return refusal !== undefined && refusal.revisionId === proposal?.revision_id ? refusal : undefined;
   };
   const onDecisionEndRef = useRef(onDecisionEnd);
   onDecisionEndRef.current = onDecisionEnd;
@@ -549,15 +494,13 @@ export function BlockProposalDisplay({
     onDecisionEndRef.current?.();
     acceptingRef.current = false;
     setAccepting(undefined);
-    setDecisionGeneration((value) => value + 1);
   };
-  /** Opens the Project again in the time of one send, so that no retry waits longer (#2562). False after that time. */
-  const openAgain = async (settled: boolean) => {
+  /** Opens the Project again in the time of one send, so that the page does not wait longer (#2562). */
+  const openAgain = async () => {
     const limit = new AbortController();
     const timer = setTimeout(() => { limit.abort(new DOMException("The open got no answer in time", "TimeoutError")); },
       DECISION_SEND_LIMIT_MS);
-    try { await onAccepted(settled, undefined, undefined, limit.signal); } finally { clearTimeout(timer); }
-    return !limit.signal.aborted;
+    try { await onAccepted(false, undefined, undefined, limit.signal); } finally { clearTimeout(timer); }
   };
   // The end of the display ends the read of a decision, which can have no answer (#2541).
   const displayEnded = useRef(false);
@@ -569,34 +512,6 @@ export function BlockProposalDisplay({
       endRead.current?.();
     };
   }, []);
-  /** The marks of one call of a decision of `proposalId`. */
-  const marksOf = (proposalId: string, phase: "released" | "answered" = "answered"): DecisionMarks =>
-    ({ released: () => { callPhase(proposalId, phase); } });
-
-  useEffect(() => {
-    let active = true;
-    const workspace = editorProps.persistWorkspace;
-    if (workspace === undefined) return () => { active = false; };
-    const generation = decisionGeneration;
-    void Promise.all([acceptanceJournalProposals(workspace), rejectionJournalState(workspace),
-      pendingWithdrawIds(workspace)])
-      .then(([acceptance, rejection, withdrawals]) => {
-      if (!active) return;
-      // Only a decision that is not settled needs the Operations of its Proposal (#2105).
-      const unsettled = [...new Set([...acceptance.unresolvedIds, ...rejection.pendingIds])];
-      setRecoveredProposalIds(unsettled);
-      setJournalPendingIds(unsettled);
-      setPendingRejections(rejection.pendingIds);
-      setPendingWithdrawals(withdrawals);
-      setSettledRejections(rejection.settledResults);
-      setRecoveryUnavailable(false);
-    }).catch(() => {
-      if (active) setRecoveryUnavailable(true);
-    }).finally(() => {
-      if (active) setRecoveryCheck({ workspace, generation });
-    });
-    return () => { active = false; };
-  }, [editorProps.persistWorkspace, settlementRefresh, settlements, decisionGeneration, journalRefresh]);
 
   const startSuggestionReadRef = useRef(startSuggestionRead);
   startSuggestionReadRef.current = startSuggestionRead;
@@ -628,17 +543,14 @@ export function BlockProposalDisplay({
     });
     return () => { active = false; };
   }, [scope.owner_user_id, scope.project_id, chapterId, refreshKey, settlementRefresh, settlements,
-    decisionGeneration, locators.map((locator) => locator.proposalId).join("|"),
+    locators.map((locator) => locator.proposalId).join("|"),
     editorProps.baseUrl, editorProps.fetchImpl]);
-  const inputChecked = acceptanceChecked || journalProposalsChecked;
-  // The Local Edit Journal lets the editor accept input: the part of the input rule of the editor below that does not
-  // depend on the input itself.
-  const journalAccepts = !recoveryUnavailable && journalPendingIds.length === 0 && accepting === undefined
-    && pendingAcceptances.length === 0 && shownHeld.length === 0;
+  // The part of the input rule of the editor below that does not depend on the input itself.
+  const takesInput = accepting === undefined && shownHeld.length === 0;
   useEffect(() => {
-    if (suggestionList === undefined || !inputChecked) return;
-    onSuggestionListRef.current?.(journalAccepts ? suggestionList.heads : undefined, suggestionList.refreshKey);
-  }, [suggestionList, inputChecked]);
+    if (suggestionList === undefined) return;
+    onSuggestionListRef.current?.(takesInput ? suggestionList.heads : undefined, suggestionList.refreshKey);
+  }, [suggestionList]);
 
   // The Proposal reads of this display (#2105): `ProposalReadCache` gives the rules of a refresh and of a current read.
   const proposalReads = useRef<ProposalReadCache>(undefined);
@@ -693,130 +605,25 @@ export function BlockProposalDisplay({
   /** The last list read and the last Proposal reads ended, also when one failed. */
   const readsEnded = () => suggestionList?.start === listReadStarts.current && shownReadStart === proposalReadStarts.current;
   // An Author Undo waits here until the page has its candidates. Each entry has the last list read before that Undo.
-  // With `checks`, it waits also until the page checked each candidate, so that the buttons of a card can work.
-  const readWaits = useRef<{ list: number; checks: boolean; end: () => void }[]>([]);
-  /** The page looked in the Journal for a decision of each Proposal that it read. */
-  const checksEnded = () => recoveryUnavailable || acceptanceCheck?.generation === decisionGeneration
-    && reads.every(({ locator }) => acceptanceCheck.proposalIds.split("|").includes(locator.proposalId));
-  /** A read or a check of the candidates runs, or the list has a Proposal whose read starts now. */
-  const candidatesRead = () => !readsEnded() || !checksEnded() || openList.kind === "listed"
+  const readWaits = useRef<{ list: number; end: () => void }[]>([]);
+  /** A read of the candidates runs, or the list has a Proposal whose read starts now. */
+  const candidatesRead = () => !readsEnded() || openList.kind === "listed"
     && openList.locators.some((item) => !reads.some(({ locator }) => locator.proposalId === item.proposalId));
   /** The page has each open candidate of the Chapter. */
   const candidatesRest = () => readsEnded() && openList.kind === "listed" && openList.locators.every((item) =>
     reads.some(({ proposal }) => proposal?.proposal_id === item.proposalId));
   useEffect(() => {
     if (!readsEnded()) return;
-    const checked = checksEnded();
-    readWaits.current = readWaits.current.filter(({ list, checks, end }) => {
-      if (list === listReadStarts.current || checks && !checked) return true;
+    readWaits.current = readWaits.current.filter(({ list, end }) => {
+      if (list === listReadStarts.current) return true;
       end();
       return false;
     });
-    if (readWaits.current.length > 0 || !checked || runs || pressWaits || !candidatesRest()) return;
+    if (readWaits.current.length > 0 || runs || pressWaits || !candidatesRest()) return;
     if (keptCards.length > 0) setKeptCards([]);
     if (histories !== undefined) histories.openCards = undefined;
   });
   useEffect(() => () => { for (const { end } of readWaits.current) end(); }, []);
-
-  useEffect(() => {
-    let active = true;
-    const workspace = editorProps.persistWorkspace;
-    const needed = proposalIdsKey(effectiveLocators);
-    const readKey = proposalIdsKey(reads.map(({ locator }) => locator));
-    // Only the first check waits for each read. A later one does not wait for the read of a new Proposal (#2541).
-    const first = acceptanceCheck === undefined || acceptanceCheck.workspace !== workspace;
-    if (!recoveryChecked || (first && readKey !== needed)) return () => { active = false; };
-    const checked = { workspace, proposalIds: readKey, generation: decisionGeneration };
-    if (workspace === undefined) {
-      setPendingAcceptances([]);
-      setSessionBlockedIds([]);
-      setAcceptanceCheck(checked);
-      return () => { active = false; };
-    }
-    const blockedIds: string[] = [];
-    const stored: Record<string, StoredAcceptance> = {};
-    // The Acceptances that the Journal check found not settled. A Proposal with a Rejection that waits is not one.
-    const listedAcceptances = journalPendingIds.filter((id) => !pendingRejections.includes(id));
-    const checks = reads.map(async ({ locator, proposal }) => {
-      if (await acceptanceSessionBlocked(workspace, locator.proposalId)) {
-        blockedIds.push(locator.proposalId);
-      }
-      const problem = await knownProblemDisplayedAcceptance(workspace, locator.proposalId);
-      if (active) {
-        setKnownProblems((current) => {
-          const next = { ...current };
-          if (problem === undefined) delete next[locator.proposalId];
-          else next[locator.proposalId] = problem;
-          return next;
-        });
-      }
-      const settled = await settledDisplayedAcceptance(workspace, locator.proposalId);
-      if (settled !== undefined && active) {
-        const message = settled.kind === "refused"
-          ? ACCEPTANCE_REFUSED_SENTENCE
-          : {
-            applied: "已接受，正文已更新。",
-            invalid: "候选文字的验证已失效，请检查当前结果。",
-            conflicted: "正文已变化，候选文字尚未接受。",
-            refused: "上次接受已被拒绝，候选文字仍保留。",
-          }[settled.response.effect.kind];
-        setDecisionMessages((current) => ({ [locator.proposalId]: message, ...current }));
-        setSettledMessages((current) => ({ [locator.proposalId]: message, ...current }));
-        if (settled.kind === "settled" && settled.response.effect.kind === "refused"
-          && await latestDisplayedDecisionIsAcceptance(workspace, locator.proposalId) && active) {
-          const refusal = { revisionId: settled.response.receipt.proposal_revision_id,
-            reason: settled.response.effect.reason, earlier: true };
-          setAcceptanceRefusals((current) => ({ [locator.proposalId]: refusal, ...current }));
-        }
-      }
-      if (proposal === undefined) return await hasPendingDisplayedAcceptance(workspace,
-        locator.proposalId) ? locator.proposalId : undefined;
-      // The open of this view read the Chapter. Only when that read came before the Server applied the Acceptance,
-      // the view opens the Project again (#1876).
-      const result = await reconcileDisplayedAcceptance(workspace, proposal, authoritativeRevisionId);
-      // This check settled the Acceptance: the Server recorded a refusal.
-      if (result === "refused") {
-        editorProps.writing?.decisionEnded();
-        onDecisionEndRef.current?.();
-      }
-      if (active && !acceptingRef.current && result === "applied_not_shown"
-        && !refreshedAcceptance.current.has(proposal.proposal_id)) {
-        refreshedAcceptance.current.add(proposal.proposal_id);
-        // The applied Acceptance changed a Proposal of the Project, as the end of a decision does (ADR 0105).
-        onDecisionEndRef.current?.();
-        await openAgain(true);
-      }
-      if (typeof result === "object") stored[proposal.proposal_id] = result;
-      return typeof result === "object" || result === "applied" || result === "applied_not_shown"
-        ? proposal.proposal_id : undefined;
-    });
-    void Promise.all(checks).then((values) => {
-      if (!active) return;
-      setSessionBlockedIds([...new Set(blockedIds)]);
-      setStoredAcceptances(stored);
-      setPendingAcceptances([...new Set([...listedAcceptances,
-        ...values.filter((value) => value !== undefined)])]);
-    }).catch(() => {
-      if (!active) return;
-      setStoredAcceptances({});
-      setPendingAcceptances(reads.map(({ locator }) => locator.proposalId));
-    }).finally(() => {
-      if (active) setAcceptanceCheck(checked);
-    });
-    // After all checks of the run ended, also after a failed check: a listed Acceptance with no Acceptance that waits
-    // was settled after the Journal check, by this check or by another tab. The Journal check reads the Journal again,
-    // so the page shows the result on this load (#2192). Also a replaced run: a later run can have read the flight
-    // before the write of this run.
-    void Promise.allSettled(checks).then((answers) => {
-      if (reads.some(({ locator }, index) => {
-        const answer = answers[index];
-        return answer?.status === "fulfilled" && answer.value === undefined
-          && listedAcceptances.includes(locator.proposalId);
-      })) setJournalRefresh((value) => value + 1);
-    });
-    return () => { active = false; };
-  }, [reads, editorProps.persistWorkspace, recoveryChecked, decisionGeneration, proposalIdsKey(effectiveLocators),
-    journalPendingIds.join("|"), pendingRejections.join("|")]);
 
   const blockCounts = new Map<string, number>();
   for (const block of editorProps.blocks) {
@@ -827,20 +634,15 @@ export function BlockProposalDisplay({
   let unavailable: ProposalRead[] = [];
   // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it.
   const absentTargets: { proposalId: string; operationId: string; blockId: string;
-    rejectEligible: boolean; retryRejection: boolean }[] = [];
+    rejectEligible: boolean }[] = [];
   // An Operation whose target left the Chapter keeps its surface and Reject, also when the first Operation is applied.
   const absentTarget = (proposalId: string) => absentTargets.some((item) => item.proposalId === proposalId);
   // The complete Server list decides which Proposals the editor shows. A locator only causes an earlier read.
   const listedIds = openList.kind === "listed" && openList.complete
     ? new Set(openList.locators.map((item) => item.proposalId)) : undefined;
   // The controls depend only on the listed Proposals: an early read of an unlisted Proposal does not stop them (#2105).
-  const listed = recoveryChecked && listedIds !== undefined;
-  const allRead = listed && [...listedIds].every((id) => reads.some(({ proposal }) => proposal?.proposal_id === id));
-  // The Journal check of a Proposal, and of each Proposal of a decision that is not settled.
-  const checkedIds = acceptanceCheck !== undefined && acceptanceCheck.workspace === editorProps.persistWorkspace
-    && acceptanceCheck.generation === decisionGeneration ? acceptanceCheck.proposalIds.split("|") : [];
-  const journalChecked = (proposalId: string) => checkedIds.includes(proposalId)
-    && recoveredProposalIds.every((id) => checkedIds.includes(id));
+  const allRead = listedIds !== undefined
+    && [...listedIds].every((id) => reads.some(({ proposal }) => proposal?.proposal_id === id));
   const expectedHeads = authorEditHeads(reads.map(({ proposal }) => proposal), chapterId, outcome);
   // The candidates that the Server counts as Proposal heads of an Author Edit, also while the page draws no card. The
   // Server counts a Proposal that is not a Block edit, for example a Reversal Proposal, as a head of each Author Edit of
@@ -875,11 +677,10 @@ export function BlockProposalDisplay({
           .some((item) => item.proposalId === proposal.proposal_id)));
   // The facts of the display for one pending Operation of a read Proposal.
   const controlsOf = (proposal: BlockProposalInspect, operation: BlockProposalInspect["operations"][number],
-    condition: ProposalConditionKind, local: Partial<ProposalCardFacts["local"]> = {}) => proposalCardControls({
+    condition: ProposalConditionKind) => proposalCardControls({
     proposal: {
       generation: proposal.generation, validation: proposal.validation, closure: proposal.closure, condition,
       receiptResult: proposal.validation_receipt.kind === "present" ? proposal.validation_receipt.result : undefined,
-      problemCode: knownProblems[proposal.proposal_id]?.code,
     },
     operation: { reservationState: operation.reservation_state, removal: operation.operation_kind === "removal",
       candidateEmpty: operation.candidate_text.length === 0,
@@ -887,16 +688,10 @@ export function BlockProposalDisplay({
         && operation.base_text !== editorProps.blocks.find((block) =>
           block.manuscript_block_id === operation.manuscript_block_id)?.text },
     local: {
-      allRead, journalChecked: journalChecked(proposal.proposal_id), recoveryUnavailable,
-      journalPending: journalPendingIds.length > 0, sessionOpen: editorProps.persistWorkspace !== undefined,
+      allRead, sessionOpen: editorProps.persistWorkspace !== undefined,
       // While a Block is held, no decision starts (ADR 0123).
-      sessionBlocked: sessionBlockedIds.includes(proposal.proposal_id),
       editable: editorProps.editable && shownHeld.length === 0,
       clickInFlight: accepting === proposal.proposal_id || decidedElsewhere(proposal.proposal_id),
-      pendingAcceptance: pendingAcceptances.includes(proposal.proposal_id),
-      pendingRejection: pendingRejections.includes(proposal.proposal_id),
-      pendingWithdraw: pendingWithdrawals.includes(proposal.proposal_id),
-      ...local,
     },
   });
   const savedBlocks = editorParagraphs(
@@ -924,15 +719,14 @@ export function BlockProposalDisplay({
       unavailable.push({ locator, proposal });
       if (proposal !== undefined && operation !== undefined && safeToProject
         && !blockCounts.has(operation.manuscript_block_id)) {
-        const { rejectEligible, retryRejection } = controlsOf(proposal, operation, condition);
+        const { rejectEligible } = controlsOf(proposal, operation, condition);
         absentTargets.push({ proposalId: proposal.proposal_id, operationId: operation.operation_id,
-          blockId: operation.manuscript_block_id, rejectEligible, retryRejection });
+          blockId: operation.manuscript_block_id, rejectEligible });
       }
       continue;
     }
     const localText = candidateText(proposal, operation.operation_id);
     const controls = controlsOf(proposal, operation, condition);
-    const stored = storedAcceptances[proposal.proposal_id];
     projections.push({
       proposalId: proposal.proposal_id,
       operationId: operation.operation_id,
@@ -950,11 +744,6 @@ export function BlockProposalDisplay({
       text: localText ?? operation.candidate_text,
       ...controls,
       reversal: proposal.kind === "reversal",
-      beforeRetry: controls.retryRejection ? cardAtClick(controlsOf(proposal, operation, condition, { allRead: true,
-        journalChecked: true, journalPending: false, editable: true, pendingRejection: false })) : undefined,
-      // The retry is of the stored command, so only the card of one of its Operations, in its Revision, has it.
-      retryPending: controls.retryPending && (stored === undefined || (stored.revisionId === proposal.revision_id
-        && stored.operationIds.includes(operation.operation_id))),
       conditionKind: condition,
       validity: proposal.validation,
       expectedHeads,
@@ -973,7 +762,7 @@ export function BlockProposalDisplay({
   const shown = withKeptCards({ cards: projections, kept: keptCards, undone: writing?.undone?.cards ?? [], openCandidates,
     runs, pressWaits,
     // In 需要处理 a read-only editor has no 接受, 拒绝, or 撤回.
-    stopped: !runs && !pressWaits && !(editorProps.editable && journalAccepts) && writing?.projection.save_state === "needs_attention",
+    stopped: !runs && !pressWaits && !(editorProps.editable && takesInput) && writing?.projection.save_state === "needs_attention",
     isGone: (card) => hidesProposal(replaced, card.sourceRunId, card.reversal === true) || takenAway.some((entry) => ofDecision(entry)(card))
       // A read from before the Undo has the Rejection that it takes back.
       || ended(card) && writing?.undone?.cards.some(samePart(card)) !== true });
@@ -1005,9 +794,11 @@ export function BlockProposalDisplay({
   const revisionsAtClick = (proposalId: string, revisionId: string) => [revisionId,
     ...(openList.kind === "listed" ? openList.heads : []).flatMap((head) => head.startsWith(`${proposalId}@`)
       ? [head.slice(proposalId.length + 1)] : [])];
-  /** The Proposal and the Chapter Head for the command of a click on `control`, or the sentence of a refused click. */
-  const decisionProposal = async (target: DecisionTarget, click: number,
-    shown: AnsweredRead, marks: DecisionMarks,
+  /**
+   * The Proposal and the Chapter Head for the command of a click on `control`, or the sentence of a refused click.
+   * `undefined`: the display ended before the read of the Proposal.
+   */
+  const decisionProposal = async (target: DecisionTarget, shown: AnsweredRead,
     control: "eligible" | "rejectEligible" | "withdrawEligible") => {
     await editorProps.writing?.flush();
     holdSends();
@@ -1018,9 +809,7 @@ export function BlockProposalDisplay({
     if (!saved && editorProps.writing?.stopsDecision() === true) return "请先完成当前输入。";
     // A Withdrawal takes the candidate away, so it does not need the saved text.
     if (!saved && control !== "withdrawEligible") {
-      if (editorProps.writing?.chapterTextWaits()) return CHAPTER_NOT_SAVED_SENTENCE;
-      refuseClick(target.proposalId, click, "请先保存候选文字。");
-      throw new Error("请先保存候选文字。");
+      return editorProps.writing?.chapterTextWaits() ? CHAPTER_NOT_SAVED_SENTENCE : "请先保存候选文字。";
     }
     const { proposal: displayed } = shown;
     const current = revisionsAtClick(target.proposalId, target.revisionId).every((head) => currentRead(shown, head))
@@ -1032,11 +821,7 @@ export function BlockProposalDisplay({
     if (current || cache === undefined) return { proposal: displayed, headRevisionId };
     const answer = displayEnded.current ? undefined : await Promise.race([cache.readForDecision(shown.locator),
       new Promise<undefined>((resolve) => { endRead.current = () => resolve(undefined); })]);
-    if (answer === undefined) {
-      // The display ended before the answer: the decision wrote nothing, and it sends nothing.
-      marks.cancelled = true;
-      throw new Error("The display of the decision ended");
-    }
+    if (answer === undefined) return undefined;
     const { proposal } = answer.read;
     if (proposal === undefined) return NOT_SENT_SENTENCE;
     // The display takes the latest read, and the click hides the Revision of the decision too.
@@ -1054,183 +839,116 @@ export function BlockProposalDisplay({
     });
     return decided === undefined ? CHANGED_SENTENCE : { proposal: decided, headRevisionId };
   };
-  /** The end of a click that sent no command: the candidate shows again with `sentence`. */
-  const notSent = (proposalId: string, click: number, sentence: string) => {
-    setDecisionMessages((current) => ({ ...current, [proposalId]: sentence }));
-    refuseClick(proposalId, click, sentence);
-  };
   /** A click that the page refuses at once. */
   const refuseAtOnce = (proposalId: string, sentence: string) => {
-    notSent(proposalId, clickControl(proposalId), sentence);
+    refuseClick(proposalId, clickControl(proposalId), sentence);
     setSettlementRefresh((value) => value + 1);
   };
   const shownRead = (proposalId: string) => reads.find((read): read is AnsweredRead =>
     read.proposal?.proposal_id === proposalId);
 
   /**
-   * Opens the Project again after an Acceptance or a Rejection that failed. When a time limit ended a request of the
-   * call, the page does not: its retry would wait for more answers of a Server that gives none. A page that stays shows
-   * the state that the reopen would give (#2562).
+   * Shows the candidate again with `sentence` after a decision that did not apply, reads the suggestions again, and opens
+   * the Project again, except when the Server gives no answer.
    */
-  const reopenAfterFailure = async (marks: DecisionMarks) => {
-    const opened = (marks.notApplied !== undefined || marks.limited !== true) && await openAgain(false).catch(() => false);
-    if (!opened) editorProps.writing?.decisionUnconfirmed();
-  };
-  /** The end of an Acceptance call that failed: with no known result, or with an answer that it did not apply. */
-  const acceptanceFailed = async (proposalId: string, click: number, marks: DecisionMarks, message: () => string) => {
-    const sentence = marks.notApplied === undefined ? undefined : NOT_APPLIED_SENTENCES[marks.notApplied];
-    setDecisionMessages((current) => ({ ...current, [proposalId]: sentence ?? message() }));
-    // The status of the candidate says itself that the Server refused the Editor Session.
-    if (sentence !== undefined && marks.notApplied !== "session_refused") notApplied(proposalId, click, sentence);
+  const decisionFailed = async (kind: DecisionKind, proposalId: string, click: number, failed: DecisionFailure) => {
+    const { failure } = failed;
+    const sentence = failure === "closed" ? undefined : failure === "no_answer" ? NOT_SENT_SENTENCE
+      : failure === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
+        : failure === "later_revision" ? NOT_ACCEPTED_SENTENCES.conflicted : REFUSED_SENTENCES[kind];
+    if (sentence !== undefined) notApplied(proposalId, click, sentence);
     setSettlementRefresh((value) => value + 1);
-    await reopenAfterFailure(marks);
-  };
-
-  /** The sentence of an Acceptance call of the card that failed. */
-  const acceptanceFailure = (error: unknown) => historicalAcknowledgementUnavailable(error)
-    ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-    : error instanceof Error && error.message === "Acceptance session is closed" ? "请先恢复写作会话。系统不会自动提交。"
-      : error instanceof Error && error.message.startsWith("请先") ? error.message
-        : "接受结果暂不可确认。请刷新检查，或重试同一操作。";
-
-  const acceptDisplayed = (target: DecisionTarget) => {
-    if (busy()) return;
-    if (pendingAcceptances.includes(target.proposalId)) {
-      retryPending(target.proposalId, "card");
-      return;
-    }
-    const shown = shownRead(target.proposalId);
-    const displayed = shown?.proposal;
-    const receipt = displayed?.validation_receipt;
-    const projection = projections.find((item) => item.proposalId === target.proposalId
-      && item.operationId === target.operationId);
-    const workspace = editorProps.persistWorkspace;
-    if (shown === undefined || displayed === undefined || projection?.eligible !== true
-      || displayed.revision_id !== target.revisionId
-      || changedSincePress(target)
-      || receipt?.kind !== "present"
-      || (receipt.result !== "valid" && receipt.result !== "conflicted")
-      || displayed.operations.find((item) => item.operation_id === target.operationId
-        && item.manuscript_block_id === projection.blockId) === undefined
-      || workspace === undefined) {
-      refuseAtOnce(target.proposalId, CHANGED_SENTENCE);
-      return;
-    }
-    if (editorProps.writing?.stopsDecision()) {
-      refuseAtOnce(target.proposalId, "请先完成当前输入。");
-      return;
-    }
-    const click = startDecision(target.proposalId);
-    const marks = marksOf(target.proposalId);
-    const operationIds = target.operationIds ?? [target.operationId];
-    let token: number | undefined;
-    let applied = false;
-    void (async () => {
-      try {
-        if (editorProps.writing?.hasIncompleteInput()) {
-          refuseClick(target.proposalId, click, "请先完成当前输入。");
-          throw new Error("请先完成当前输入。");
-        }
-        // The accepted form shows at the click, before the first wait (ADR 0123).
-        token = holdAtClick(target.proposalId, revisionsAtClick(target.proposalId, target.revisionId), operationIds);
-        const decided = await decisionProposal(target, click, shown, marks, "eligible");
-        if (typeof decided === "string") {
-          endHeld(token, target.proposalId);
-          notSent(target.proposalId, click, decided);
-          return;
-        }
-        const response = await acceptDisplayedBlockProposal({
-          baseUrl: editorProps.baseUrl,
-          fetchImpl: editorProps.fetchImpl,
-          cryptoImpl: editorProps.cryptoImpl,
-          workspace,
-          proposalId: target.proposalId,
-          operationId: target.operationId,
-          operationIds: target.operationIds,
-          proposalRevisionId: decided.proposal.revision_id,
-          validationReceiptId: decided.proposal.validation_receipt.kind === "present"
-            ? decided.proposal.validation_receipt.validation_receipt_id : "",
-          authoritativeRevisionId: decided.headRevisionId,
-          marks,
-        });
-        if (response.project_scope.owner_user_id !== scope.owner_user_id
-          || response.project_scope.project_id !== scope.project_id
-          || response.receipt.proposal_id !== target.proposalId
-          || response.receipt.proposal_revision_id !== decided.proposal.revision_id
-          || JSON.stringify(response.receipt.selected_operation_ids)
-            !== JSON.stringify(target.operationIds ?? [target.operationId])) {
-          throw new Error("接受结果的身份不匹配。");
-        }
-        const message = {
-          applied: "已接受，正文已更新。",
-          ...NOT_ACCEPTED_SENTENCES,
-          refused: "此次接受已被拒绝，候选文字仍保留。",
-        }[response.effect.kind];
-        const refresh = response.effect.kind !== "applied" || !refreshedAcceptance.current.has(target.proposalId);
-        applied = response.effect.kind === "applied";
-        // The Server has the text of an applied Acceptance before the reopen shows it.
-        if (applied) decisionWork.current?.("saved");
-        if (!applied) endHeld(token, target.proposalId);
-        if (response.effect.kind === "applied") {
-          refreshedAcceptance.current.add(target.proposalId);
-          // A reference to the accepted candidate text now refers to the same text in the Chapter.
-          acceptDraftCandidates(scope, response.receipt, await acceptedCandidates(target.proposalId,
-            response.receipt, decided.proposal), response.effect.authoritative_revision.revision_id);
-          appliedHeld(token, response);
-        }
-        setDecisionMessages((current) => ({ ...current, [target.proposalId]: message }));
-        setSettledMessages((current) => ({ ...current, [target.proposalId]: message }));
-        notAccepted(target.proposalId, click, response);
-        // The reopen of an applied Acceptance shows a new editor part, which reads the open suggestions and the
-        // Proposals. This display reads them again only when it stays (#1937). When it stays, the accepted Operations
-        // do not show from the reads before the Acceptance (#1979).
-        const reopens = refresh && applied;
-        const readAgain = () => {
-          if (applied) {
-            settleOperations(target.proposalId, response.receipt.proposal_revision_id,
-              response.receipt.selected_operation_ids);
-          }
-          setSettlementRefresh((value) => value + 1);
-        };
-        if (!reopens) readAgain();
-        try { if (refresh) await onAccepted(true, response, acceptedRemovals(target.proposalId, response.receipt)); }
-        catch {
-          endPresses();
-          if (applied) acceptedNotShown(target.proposalId);
-        }
-        if (reopens) readAgain();
-      } catch (error) {
-        // The display is gone, and nothing of the page changes (#2188 rule 4).
-        if (marks.cancelled === true) return;
-        if (!applied) endHeld(token, target.proposalId);
-        await acceptanceFailed(target.proposalId, click, marks, () => acceptanceFailure(error));
-      } finally {
-        if (!applied) endPresses();
-        if (marks.cancelled !== true) finishDecision(applied);
-        else endCall();
-      }
-    })();
+    if (failure !== "no_answer" || failed.answers) await openAgain().catch(() => {});
   };
 
   /**
-   * The candidate text of each accepted Operation. The displayed read can be of another Proposal Revision, for
-   * example after a retry of an acceptance whose read failed, so the display then reads the Proposal again.
+   * One decision of the author, from the press to its end. `show` shows an answer, and tells if it applied. The page keeps
+   * no record of the decision: a reload before its answer shows what the Server has (ADR 0123).
    */
-  const acceptedCandidates = async (proposalId: string,
-    receipt: { proposal_revision_id: string; selected_operation_ids: readonly string[] },
-    displayed = reads.find(({ proposal }) => proposal?.proposal_id === proposalId)?.proposal) => {
-    if (displayed?.revision_id === receipt.proposal_revision_id) return acceptedCandidateTexts(displayed, receipt);
-    const current = await getProposal({ baseUrl: editorProps.baseUrl, fetchImpl: editorProps.fetchImpl,
-      projectId: scope.project_id, proposalId }).catch(() => undefined);
-    return acceptedCandidateTexts(proposalOfRead(current, scope, proposalId), receipt);
+  const decide = <Kind extends DecisionKind>(kind: Kind, target: DecisionTarget,
+    show: (answer: DecisionAnswers[Kind], press: { click: number; token: number | undefined; proposal: BlockProposalInspect;
+      atClick: readonly BlockProposalProjection[] }) => Promise<boolean>) => {
+    if (busy()) return;
+    const { proposalId } = target;
+    const operationIds = target.operationIds ?? [target.operationId];
+    const shown = shownRead(proposalId);
+    const workspace = editorProps.persistWorkspace;
+    const control = ({ accept: "eligible", reject: "rejectEligible", withdraw: "withdrawEligible" } as const)[kind];
+    const card: Partial<BlockProposalProjection> | undefined = [...projections, ...kind === "reject" ? absentTargets : []]
+      .find((item) => item.proposalId === proposalId && item.operationId === target.operationId);
+    if (shown === undefined || workspace === undefined || card?.[control] !== true
+      || shown.proposal.revision_id !== target.revisionId || changedSincePress(target)) {
+      refuseAtOnce(proposalId, CHANGED_SENTENCE);
+      return;
+    }
+    if (editorProps.writing?.stopsDecision() || kind !== "withdraw" && editorProps.writing?.hasIncompleteInput()) {
+      refuseAtOnce(proposalId, "请先完成当前输入。");
+      return;
+    }
+    const atClick = shownCards.current;
+    const click = startDecision(proposalId);
+    // The result shows at the click, before the first wait (ADR 0123).
+    const revisionIds = revisionsAtClick(proposalId, target.revisionId);
+    const token = kind === "accept" ? holdAtClick(proposalId, revisionIds, operationIds) : undefined;
+    if (kind !== "accept") takeAway({ proposalId, revisionIds, operationIds: kind === "withdraw" ? "*" : operationIds });
+    const comesBack = () => { if (kind === "accept") endHeld(token, proposalId); else endTakeAway(proposalId, false); };
+    void (async () => {
+      const decided = await decisionProposal(target, shown, control).catch(() => NOT_SENT_SENTENCE);
+      // The display ended before the decision had its Proposal, so nothing goes, and nothing of the page changes (#2188).
+      if (decided === undefined) {
+        endCall();
+        return;
+      }
+      let applied = false;
+      if (typeof decided === "string") {
+        comesBack();
+        refuseClick(proposalId, click, decided);
+      } else {
+        if (kind === "withdraw") callPhase(proposalId, "released");
+        const end = await sendDecision(kind, { ...decided, operationIds }, { baseUrl: editorProps.baseUrl,
+          projectId: scope.project_id, fetchImpl: editorProps.fetchImpl, cryptoImpl: editorProps.cryptoImpl,
+          editorSessionId: workspace.partition.editor_session_id });
+        callPhase(proposalId, "answered");
+        if ("answer" in end) {
+          applied = await show(end.answer, { click, token, proposal: decided.proposal, atClick });
+        } else {
+          comesBack();
+          await decisionFailed(kind, proposalId, click, end);
+        }
+      }
+      // With no result of a decision, a press of ⌘Z that waits for it has nothing to take back.
+      if (!applied) endPresses();
+      finishDecision(applied);
+    })();
   };
 
-  /** The target Blocks of the accepted removal Operations of a Receipt, from the shown Proposal. */
-  const acceptedRemovals = (proposalId: string, receipt: { selected_operation_ids: readonly string[] }) =>
-    (reads.find(({ proposal }) => proposal?.proposal_id === proposalId)?.proposal?.operations ?? [])
-      .filter((operation) => operation.operation_kind === "removal"
-        && receipt.selected_operation_ids.includes(operation.operation_id))
-      .map((operation) => operation.manuscript_block_id);
+  const acceptDisplayed = (target: DecisionTarget) => {
+    decide("accept", target, async (response, { click, token, proposal }) => {
+      const { effect, receipt } = response;
+      const { proposalId } = target;
+      if (effect.kind !== "applied") {
+        endHeld(token, proposalId);
+        notAccepted(proposalId, click, response);
+        setSettlementRefresh((value) => value + 1);
+        await onAccepted(true, response).catch(() => {});
+        return false;
+      }
+      // The Server has the text of an applied Acceptance before the reopen shows it.
+      decisionWork.current?.("saved");
+      // A reference to the accepted candidate text now refers to the same text in the Chapter.
+      acceptDraftCandidates(scope, receipt, acceptedCandidateTexts(proposal, receipt), effect.authoritative_revision.revision_id);
+      appliedHeld(token, response);
+      const removed = proposal.operations.filter((operation) => operation.operation_kind === "removal"
+        && receipt.selected_operation_ids.includes(operation.operation_id)).map((operation) => operation.manuscript_block_id);
+      // The reopen shows a new editor part, which reads the suggestions. This display reads them again when it stays (#1937).
+      try { await onAccepted(true, response, removed); } catch {
+        endPresses();
+        acceptedNotShown(proposalId);
+      }
+      setSettlementRefresh((value) => value + 1);
+      return true;
+    });
+  };
 
   /** The sentence of an answer that did not accept the candidate, after the candidate comes back (ADR 0123 rule 4). */
   const notAccepted = (proposalId: string, click: number, { effect, receipt }: AcceptProposalResponse) => {
@@ -1239,282 +957,58 @@ export function BlockProposalDisplay({
     } else if (effect.kind === "refused" && effect.reason === "stale_proposal_revision") {
       notApplied(proposalId, click, CHANGED_SENTENCE);
     } else if (effect.kind === "refused") {
-      const refusal = { revisionId: receipt.proposal_revision_id, reason: effect.reason, earlier: false };
+      const refusal = { revisionId: receipt.proposal_revision_id, reason: effect.reason };
       keepSentence(proposalId, refusalText(refusal));
       setAcceptanceRefusals((current) => ({ ...current, [proposalId]: refusal }));
     }
   };
 
-  /** Sends the stored Acceptance again, from the retry of a card or of the status line. */
-  const retryPending = (proposalId: string, place: "card" | "status line") => {
-    const workspace = editorProps.persistWorkspace;
-    if (busy() || workspace === undefined) return;
-    const click = startDecision(proposalId);
-    const marks = marksOf(proposalId);
-    holdSends();
-    // The retry shows the accepted form at the click when the page has each Operation of the stored command (ADR 0123).
-    const stored = storedAcceptances[proposalId];
-    const retried = projections.filter((item) => item.proposalId === proposalId && item.retryPending === true);
-    const token = stored === undefined || retried.length !== stored.operationIds.length ? undefined
-      : holdAtClick(proposalId, revisionsAtClick(proposalId, stored.revisionId), stored.operationIds);
-    let applied = false;
-    void (async () => {
-      try {
-        const response = await retryPendingDisplayedAcceptance({
-          baseUrl: editorProps.baseUrl,
-          fetchImpl: editorProps.fetchImpl,
-          cryptoImpl: editorProps.cryptoImpl,
-          workspace,
-          proposalId,
-          marks,
-        });
-        if (response.project_scope.owner_user_id !== scope.owner_user_id
-          || response.project_scope.project_id !== scope.project_id
-          || response.receipt.proposal_id !== proposalId) {
-          throw new Error("Acceptance result identity changed");
-        }
-        const refresh = response.effect.kind !== "applied" || !refreshedAcceptance.current.has(proposalId);
-        applied = response.effect.kind === "applied";
-        // The Server has the text of an applied Acceptance before the reopen shows it.
-        if (applied) decisionWork.current?.("saved");
-        if (!applied) endHeld(token, proposalId);
-        if (response.effect.kind === "applied") {
-          refreshedAcceptance.current.add(proposalId);
-          acceptDraftCandidates(scope, response.receipt, await acceptedCandidates(proposalId, response.receipt),
-            response.effect.authoritative_revision.revision_id);
-          appliedHeld(token, response);
-        }
-        notAccepted(proposalId, click, response);
-        // Also when the reopen fails, the accepted Operations do not show from the reads before the Acceptance.
-        // A failed reopen of a result that is not applied goes to the handler below, as on `main`.
-        try { if (refresh) await onAccepted(true, response, acceptedRemovals(proposalId, response.receipt)); }
-        catch (error) {
-          endPresses();
-          if (response.effect.kind !== "applied") throw error;
-          acceptedNotShown(proposalId);
-        } finally {
-          if (response.effect.kind === "applied") {
-            settleOperations(proposalId, response.receipt.proposal_revision_id, response.receipt.selected_operation_ids);
-          }
-        }
-        setSettlementRefresh((value) => value + 1);
-      } catch (error) {
-        if (!applied) endHeld(token, proposalId);
-        await acceptanceFailed(proposalId, click, marks, () => place === "card" ? acceptanceFailure(error)
-          : "接受结果暂不可确认。请重试同一操作。");
-      } finally {
-        if (!applied) endPresses();
-        finishDecision(applied);
-      }
-    })();
-  };
-
   /**
-   * Shows a settled Rejection (#1876). A resolved Rejection does not change the Chapter text, so the view reads the
-   * open suggestions again, and the rejected Operations do not show from the reads before it (#1979). A changed Chapter
-   * Head or a refusal opens the Project again: another tab can have applied the Operation. A refusal also reads the
-   * Proposal again before the reopen, as a refused acceptance does, so the card shows its current revision (#1900).
-   * `atClick` has the cards of the page at the click: ⌘Z gives the rejected ones back (ADR 0153).
+   * A resolved Rejection does not change the Chapter text, so the view reads the open suggestions again, and the rejected
+   * Operations do not show from the reads before it (#1979). A changed Chapter Head or a refusal opens the Project again:
+   * another tab can have applied the Operation. `atClick` has the cards of the page at the click: ⌘Z gives the rejected
+   * ones back (ADR 0153).
    */
-  const showRejection = async (response: RejectProposalOperationsResponse, atClick: readonly BlockProposalProjection[]) => {
-    const { proposal_id: proposalId, proposal_revision_id: revisionId, selected_pending_operation_ids: operationIds }
-      = response.receipt;
-    endTakeAway(proposalId, response.effect.kind === "resolved");
-    if (response.effect.kind !== "resolved") {
-      if (response.effect.kind === "refused") setSettlementRefresh((value) => value + 1);
-      await onAccepted(true);
-      return;
-    }
-    const { author_action_sequence: action } = response.effect;
-    historyOfProposal(proposalId)?.decided(action);
-    const own = histories?.proposalChapters.get(proposalId);
-    const cards = atClick.filter(ofDecision({ proposalId, operationIds }));
-    if (own !== undefined && cards.length === operationIds.length) {
-      histories!.of(own).decisions.set(action, { cards: cards.map(unrejectedCard) });
-    }
-    settleOperations(proposalId, revisionId, operationIds);
-    setSettlementRefresh((value) => value + 1);
-  };
-
   const rejectDisplayed = (target: DecisionTarget) => {
-    if (busy()) return;
-    if (pendingRejections.includes(target.proposalId)) {
-      retryRejection(target.proposalId);
-      return;
-    }
-    const shown = shownRead(target.proposalId);
-    const displayed = shown?.proposal;
-    const projection = [...projections, ...absentTargets].find((item) => item.proposalId === target.proposalId
-      && item.operationId === target.operationId);
-    const workspace = editorProps.persistWorkspace;
-    if (shown === undefined || displayed === undefined || workspace === undefined
-      || projection?.rejectEligible !== true
-      || displayed.revision_id !== target.revisionId
-      || changedSincePress(target)
-      || displayed.operations.find((item) => item.operation_id === target.operationId
-        && item.manuscript_block_id === projection.blockId) === undefined) {
-      refuseAtOnce(target.proposalId, CHANGED_SENTENCE);
-      return;
-    }
-    if (editorProps.writing?.stopsDecision()) {
-      refuseAtOnce(target.proposalId, "请先完成当前输入。");
-      return;
-    }
-    const atClick = shownCards.current;
-    const click = startDecision(target.proposalId);
-    const marks = marksOf(target.proposalId);
-    let resolved = false;
-    void (async () => {
-      try {
-        if (editorProps.writing?.hasIncompleteInput()) {
-          refuseClick(target.proposalId, click, "请先完成当前输入。");
-          throw new Error("请先完成当前输入。");
-        }
-        takeAway({ proposalId: target.proposalId, revisionIds: revisionsAtClick(target.proposalId, target.revisionId),
-          operationIds: target.operationIds ?? [target.operationId] });
-        const decided = await decisionProposal(target, click, shown, marks, "rejectEligible");
-        if (typeof decided === "string") {
-          endTakeAway(target.proposalId, false);
-          notSent(target.proposalId, click, decided);
-          return;
-        }
-        const response = await rejectDisplayedBlockProposal({
-          baseUrl: editorProps.baseUrl, fetchImpl: editorProps.fetchImpl, cryptoImpl: editorProps.cryptoImpl,
-          workspace, proposalId: target.proposalId, operationId: target.operationId, operationIds: target.operationIds,
-          proposalRevisionId: decided.proposal.revision_id, targetRevisionId: decided.headRevisionId,
-          marks });
-        if (response.project_scope.owner_user_id !== scope.owner_user_id
-          || response.project_scope.project_id !== scope.project_id
-          || response.receipt.proposal_id !== target.proposalId
-          || response.receipt.proposal_revision_id !== decided.proposal.revision_id
-          || JSON.stringify(response.receipt.selected_pending_operation_ids)
-            !== JSON.stringify(target.operationIds ?? [target.operationId])) {
-          throw new Error("拒绝结果的身份不匹配。");
-        }
-        resolved = response.effect.kind === "resolved";
-        const message = { resolved: "已拒绝，正文保持不变。",
-          conflicted: "正文已变化，拒绝结果请检查。",
-          refused: NOT_REJECTED_SENTENCE }[response.effect.kind];
-        setDecisionMessages((current) => ({ ...current, [target.proposalId]: message }));
-        setSettledMessages((current) => ({ ...current, [target.proposalId]: message }));
-        // This page has the sentence from the stored answer.
-        if (!resolved) keepSentence(target.proposalId, message);
-        await showRejection(response, atClick);
-      } catch (error) {
-        if (marks.cancelled === true) return;
-        endTakeAway(target.proposalId, false);
-        setDecisionMessages((current) => ({ ...current,
-          [target.proposalId]: historicalAcknowledgementUnavailable(error)
-            ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-            : error instanceof Error && error.message.startsWith("请先")
-              ? error.message : "拒绝结果暂不可确认。请刷新检查，或重试同一操作。" }));
-        if (marks.notApplied !== undefined) notApplied(target.proposalId, click, NOT_REJECTED_SENTENCE);
+    decide("reject", target, async ({ effect, receipt }, { click, atClick }) => {
+      const { proposal_id: proposalId, selected_pending_operation_ids: operationIds } = receipt;
+      const resolved = effect.kind === "resolved";
+      endTakeAway(proposalId, resolved);
+      if (!resolved) {
+        notApplied(proposalId, click, effect.kind === "conflicted" ? "正文已变化，拒绝结果请检查。" : REFUSED_SENTENCES.reject);
         setSettlementRefresh((value) => value + 1);
-        await reopenAfterFailure(marks);
-      } finally {
-        if (!resolved) endPresses();
-        if (marks.cancelled !== true) finishDecision(resolved);
-        else endCall();
+        await onAccepted(true).catch(() => {});
+        return false;
       }
-    })();
-  };
-
-  const retryRejection = (proposalId: string) => {
-    const workspace = editorProps.persistWorkspace;
-    if (busy() || workspace === undefined) return;
-    const atClick = shownCards.current;
-    const click = startDecision(proposalId);
-    const marks = marksOf(proposalId);
-    holdSends();
-    let resolved = false;
-    void (async () => {
-      try {
-        const response = await retryPendingDisplayedRejection({
-          baseUrl: editorProps.baseUrl, fetchImpl: editorProps.fetchImpl,
-          cryptoImpl: editorProps.cryptoImpl, workspace, proposalId, marks,
-        });
-        if (response.project_scope.owner_user_id !== scope.owner_user_id
-          || response.project_scope.project_id !== scope.project_id
-          || response.receipt.proposal_id !== proposalId) {
-          throw new Error("Rejection result identity changed");
-        }
-        resolved = response.effect.kind === "resolved";
-        const message = { resolved: "已拒绝，正文保持不变。", conflicted: "正文已变化，拒绝结果请检查。",
-          refused: NOT_REJECTED_SENTENCE }[response.effect.kind];
-        setDecisionMessages((current) => ({ ...current, [proposalId]: message }));
-        setSettledMessages((current) => ({ ...current, [proposalId]: message }));
-        if (!resolved) keepSentence(proposalId, message);
-        await showRejection(response, atClick);
-      } catch {
-        setDecisionMessages((current) => ({ ...current,
-          [proposalId]: "拒绝结果暂不可确认。请重试同一操作。" }));
-        if (marks.notApplied !== undefined) notApplied(proposalId, click, NOT_REJECTED_SENTENCE);
-        setSettlementRefresh((value) => value + 1);
-      } finally {
-        if (!resolved) endPresses();
-        finishDecision(resolved);
-      }
-    })();
-  };
-
-  const sessionReady = () => editorProps.persistWorkspace !== undefined;
-
-  const withdrawControl = {
-    baseUrl: editorProps.baseUrl, fetchImpl: editorProps.fetchImpl,
-    cryptoImpl: editorProps.cryptoImpl, workspace: editorProps.persistWorkspace,
-    markBusy: startDecision,
-    markIdle: finishDecision,
-    report: (proposalId: string, message: string) => {
-      proposalReads.current?.discardOpen(proposalId);
-      endTakeAway(proposalId, message === WITHDRAWN_MESSAGE);
-      if (message !== WITHDRAWN_MESSAGE) endPresses();
-      setDecisionMessages((current) => ({ ...current, [proposalId]: message }));
-      // The sentence of the refused check, and of a Withdrawal that did not change the Proposal: the condition
-      // sentence of the candidate comes first.
-      if ([CHANGED_SENTENCE, NOT_SENT_SENTENCE, CHAPTER_NOT_SAVED_SENTENCE, ...WITHDRAW_UNCHANGED_MESSAGES]
-        .includes(message)) {
-        (WITHDRAW_UNCHANGED_MESSAGES.includes(message) ? notApplied : refuseClick)(proposalId,
-          clickControl(proposalId), message);
-      }
-    },
-    refresh: () => setSettlementRefresh((value) => value + 1),
-    withdrawn: (proposalId: string, action: string | null) => {
+      const { author_action_sequence: action } = effect;
       historyOfProposal(proposalId)?.decided(action);
-      settleOperations(proposalId, undefined, "*");
-    },
-    // A withdrawal opens the Project with each check of the first open, as before #1875.
-    onAccepted: () => onAccepted(false),
-  };
-  /** The control of one Withdrawal call, with its own marks. */
-  const withdrawCall = (proposalId: string) =>
-    ({ ...withdrawControl, marks: marksOf(proposalId, "released"), endAfterCancel: endCall });
-  const withdrawDisplayed = (target: DecisionTarget) => {
-    const shown = shownRead(target.proposalId);
-    const projection = projections.find((item) => item.proposalId === target.proposalId
-      && item.operationId === target.operationId);
-    if (busy()) return;
-    const pending = pendingWithdrawals.includes(target.proposalId);
-    const eligible = projection?.withdrawEligible === true && !changedSincePress(target);
-    if (!pending && eligible && editorProps.writing?.stopsDecision()) {
-      refuseAtOnce(target.proposalId, "请先完成当前输入。");
-      return;
-    }
-    const call = withdrawCall(target.proposalId);
-    dispatchDisplayedWithdraw({
-      ...call, target, pending,
-      // The checks of the call refuse a target that the page does not show.
-      decisionProposal: () => decisionProposal(target, lastClicks.current.get(target.proposalId) ?? 0, shown!, call.marks,
-        "withdrawEligible"),
-      takeAway: (proposalId) => takeAway({ proposalId,
-        revisionIds: revisionsAtClick(proposalId, target.revisionId), operationIds: "*" }),
-      busy: busy(), displayedRevisionId: shown?.proposal.revision_id,
-      eligible, sessionReady: sessionReady(),
+      const own = histories?.proposalChapters.get(proposalId);
+      const cards = atClick.filter(ofDecision({ proposalId, operationIds }));
+      if (own !== undefined && cards.length === operationIds.length) {
+        histories!.of(own).decisions.set(action, { cards: cards.map(unrejectedCard) });
+      }
+      settleOperations(proposalId, receipt.proposal_revision_id, operationIds);
+      setSettlementRefresh((value) => value + 1);
+      return true;
     });
   };
-  const retryWithdraw = (proposalId: string) => {
-    if (busy()) return;
-    dispatchDisplayedWithdrawRetry({
-      ...withdrawCall(proposalId), proposalId, busy: busy(),
+
+  const withdrawDisplayed = (target: DecisionTarget) => {
+    decide("withdraw", target, async ({ effect }, { click }) => {
+      const { proposalId } = target;
+      const resolved = effect.kind === "resolved";
+      endTakeAway(proposalId, resolved);
+      if (resolved) {
+        historyOfProposal(proposalId)?.decided(effect.author_action_sequence);
+        settleOperations(proposalId, undefined, "*");
+      } else {
+        notApplied(proposalId, click, effect.kind === "conflicted" ? "正文已变化，撤回未完成。"
+          : effect.kind === "no_effect" ? "此次撤回没有改变候选文字。" : REFUSED_SENTENCES.withdraw);
+      }
+      setSettlementRefresh((value) => value + 1);
+      // A withdrawal opens the Project with each check of the first open, as before #1875.
+      await onAccepted(false).catch(() => {});
+      return resolved;
     });
   };
 
@@ -1530,10 +1024,8 @@ export function BlockProposalDisplay({
       if (current.project_scope.project_id !== scope.project_id
         || current.proposal.proposal_id !== proposalId) return;
       await navigator.clipboard.writeText(current.proposal.candidate_text);
-      setDecisionMessages((current) => ({ ...current, [proposalId]: "已复制候选文字。" }));
+      setCopied((current) => [...current, proposalId]);
     })().catch(() => {
-      setDecisionMessages((current) => ({ ...current,
-        [proposalId]: "候选文字暂不能复制。请检查当前版本。" }));
       refuseClick(proposalId, click, "候选文字暂不能复制。请检查当前版本。");
     });
   };
@@ -1551,88 +1043,48 @@ export function BlockProposalDisplay({
   return (
     <>
       <ManuscriptEditor key="editor" {...editorProps}
-        // While a hand-over waits, the input goes to the Arrival Input, and the hand-over waits for the input check.
-        editable={editorProps.editable && journalAccepts && writing?.undone?.answered !== false
-          && writing?.textUndone !== true
-          && (editorProps.arrival !== undefined || inputChecked || (locators.length === 0
-            && recoveredProposalIds.length === 0 && writing?.projection.unsettled_intent_count === 0))}
+        editable={editorProps.editable && takesInput && writing?.undone?.answered !== false
+          && writing?.textUndone !== true}
         proposals={projections}
         heldBlocks={shownHeld.flatMap((item) => item.blocks)}
         openCandidates={openCandidates}
-        onCandidateSettled={(proposalId) => {
+        onCandidateSettled={() => {
           // An arriving Chapter can show, so the last render does not tell the Undo that got its answer.
           const undone = editorProps.writing?.snapshot().undone;
-          // The card of an Undo that already shows does not need the first read of its Proposal, so the editor takes input.
-          if (typeof proposalId === "string" && proposalId.length > 0 && undone === undefined) {
-            setRecoveredProposalIds((current) => current.includes(proposalId)
-              ? current : [...current, proposalId]);
-          }
           setSettlementRefresh((value) => value + 1);
-          const checks = undone !== undefined;
-          if (checks) {
+          if (undone !== undefined) {
             const { sent: cards } = undone;
             const proposalIds = cards.map((card) => card.proposalId);
             dropReads(proposalIds);
-            for (const set of [setDecisionMessages, setSettledMessages]) {
-              set((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !proposalIds.includes(id))));
-            }
             setKeptCards((current) => [...current, ...cards]);
           }
-          return new Promise((end) => { readWaits.current.push({ list: listReadStarts.current, checks, end }); });
+          return new Promise((end) => { readWaits.current.push({ list: listReadStarts.current, end }); });
         }}
         candidatesRest={candidatesRest} candidatesRead={candidatesRead}
-        editorStopped={() => editorProps.editorStopped?.() === true || recoveryUnavailable
+        editorStopped={() => editorProps.editorStopped?.() === true
           // An applied 接受 whose page did not open again keeps its Block until a reload.
-          || inputChecked && accepting === undefined && (shownHeld.length === 0 || reloadIds.length > 0) && !journalAccepts
+          || accepting === undefined && shownHeld.length > 0 && reloadIds.length > 0
             && decisionCalls.every(({ phase }) => phase === "ended")}
         onAcceptProposal={acceptDisplayed} onRejectProposal={rejectDisplayed}
         onWithdrawProposal={withdrawDisplayed}
         onCopyProposal={copyDisplayed} />
-      {recoveryUnavailable ? <p role="alert">接受记录暂不可读取，请检查本地数据。</p> : null}
       {reads.map(({ locator, proposal }) => (
-        // The status of a settled decision shows only for a Proposal that the complete list has (#2105).
         <ProposalDecisionStatus key={locator.proposalId} proposalId={locator.proposalId}
           proposal={proposal} reload={reloadIds.includes(locator.proposalId) ? RELOAD_MESSAGE : undefined}
-          problem={listedIds?.has(locator.proposalId) === true ? knownProblems[locator.proposalId] : undefined}
-          rejectionResult={listedIds?.has(locator.proposalId) === true ? settledRejections[locator.proposalId]
-            : undefined}
           sessionOpen={editorProps.persistWorkspace !== undefined}
-          sessionBlocked={sessionBlockedIds.includes(locator.proposalId)}
-          pendingRejection={noResult(pendingRejections, locator.proposalId)}
-          pendingWithdraw={noResult(pendingWithdrawals, locator.proposalId)}
-          pendingAcceptance={noResult(pendingAcceptances, locator.proposalId)}
           away={awayAtClick(proposal) || isHeld(locator.proposalId)}
           accepted={isHeld(locator.proposalId)}
-          decisionMessage={listedIds?.has(locator.proposalId) !== true
-            && decisionMessages[locator.proposalId] === settledMessages[locator.proposalId]
-            ? undefined : decisionMessages[locator.proposalId]}
+          copied={copied.includes(locator.proposalId)}
           acceptanceRefusal={currentRefusal(locator.proposalId, proposal)}
           // A closed Proposal has no card, so its refused click shows nothing.
           refusedClick={proposal === undefined || proposal.closure === "open" ? refusedClicks[locator.proposalId]
-            : undefined}
-          acceptanceChecked={acceptanceChecked}
-          // A retry of a change that a 重新生成 hides waits for the read of its outcome (#2425).
-          retryDisabled={accepting !== undefined || replacedIds.includes(locator.proposalId)}
-          onRetryPending={() => retryPending(locator.proposalId, "status line")}
-          onRetryRejection={() => retryRejection(locator.proposalId)}
-          onRetryWithdraw={() => retryWithdraw(locator.proposalId)} />
+            : undefined} />
       ))}
-      {/* The stored decision is sufficient for the retry of a Withdrawal: the list does not have a Proposal whose
-          Withdrawal applied, and its read can have no answer (#2562). */}
-      {pendingWithdrawals.filter((proposalId) => !reads.some(({ locator }) => locator.proposalId === proposalId))
-        .map((proposalId) => (
-          <ProposalDecisionStatus key={proposalId} proposalId={proposalId} proposal={undefined} reload={undefined}
-            problem={undefined} rejectionResult={undefined} sessionOpen={editorProps.persistWorkspace !== undefined}
-            sessionBlocked={false} pendingRejection={false} pendingWithdraw={noResult(pendingWithdrawals, proposalId)}
-            pendingAcceptance={false} away={false} accepted={false} decisionMessage={undefined}
-            acceptanceRefusal={undefined} refusedClick={undefined} acceptanceChecked
-            retryDisabled={accepting !== undefined} onRetryPending={() => {}}
-            onRetryRejection={() => {}} onRetryWithdraw={() => retryWithdraw(proposalId)} />))}
       {reloadIds.filter((proposalId) => !reads.some(({ locator }) => locator.proposalId === proposalId))
         .map((proposalId) => (
           <p key={proposalId} data-proposal-decision={proposalId} role="status">{RELOAD_MESSAGE}</p>))}
       {unavailable.filter(({ locator, proposal }) => proposal?.operation_resolution !== "applied"
-        || !acceptanceChecked || pendingAcceptances.includes(locator.proposalId) || absentTarget(locator.proposalId))
+        || absentTarget(locator.proposalId))
         .map(({ locator, proposal }) => (
         <p className="block-proposal-unavailable" data-proposal-unavailable={locator.proposalId}
           data-proposal-revision-id={proposal?.revision_id ?? ""}
@@ -1641,20 +1093,15 @@ export function BlockProposalDisplay({
           data-proposal-source-decision-id={proposal?.source.kind === "agent_run_decision" ? proposal.source.decision_id : locator.decisionId}
           data-proposal-eligibility="unavailable"
           key={locator.proposalId}>
-          {proposal?.operation_resolution === "applied" && !absentTarget(locator.proposalId)
-            ? !acceptanceChecked ? "正在同步正文。"
-              : pendingAcceptances.includes(locator.proposalId)
-                ? "正文已变化；此次接受结果尚未确认。" : "已接受，正文已更新。"
-            : "候选文字暂不可用，请检查当前章节和正文。"}
-          {absentTargets.filter((item) => item.proposalId === locator.proposalId
-            && (item.rejectEligible || item.retryRejection)).map((item) => (
+          候选文字暂不可用，请检查当前章节和正文。
+          {absentTargets.filter((item) => item.proposalId === locator.proposalId && item.rejectEligible).map((item) => (
             <button type="button" className="block-proposal-reject" data-proposal-reject={item.proposalId}
               key={item.operationId} disabled={accepting !== undefined}
               onClick={() => rejectDisplayed({ proposalId: item.proposalId, operationId: item.operationId,
                 revisionId: proposal?.revision_id ?? "",
                 ...(proposal?.bundle_policy === "atomic" ? { operationIds: proposal.operations
                   .filter((operation) => operation.resolution === "pending").map((operation) => operation.operation_id).sort() } : {}) })}>
-              {item.retryRejection ? "重试拒绝" : <><RemoveSymbol />拒绝</>}</button>))}
+              <RemoveSymbol />拒绝</button>))}
         </p>
       ))}
     </>

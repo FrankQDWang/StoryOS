@@ -231,14 +231,20 @@ it("keeps the other card at a failed read of the list after a Rejection", async 
   await expect.poll(() => buttons()).toEqual(READY);
 });
 
-it("shows no button of a decision on the other card when 接受 has no result and the list read fails", async () => {
+it("keeps the cards waiting when 接受 has no answer and the list read fails, until the list comes", async () => {
   const workspace = await start("another Proposal");
   workspace.server.refuse.add(LIST);
   workspace.server.routes.set(ROUTES.accept, lostAnswer);
   await click("[data-proposal-accept]");
-  await expect.poll(() => [workspace.footer(), workspace.shown().editable]).toEqual(["需要处理", false]);
+  await expect.poll(() => element(`[data-proposal-id="${PROPOSAL}"]`)).not.toBeNull();
+  await expect.poll(() => [workspace.footer(), workspace.shown().editable, workspace.saveState()]).toEqual(["", true, "saved"]);
   await frames(5);
-  expect([element(OTHER)?.textContent, buttons()]).toEqual(["Second new.", []]);
+  expect([element(OTHER)?.textContent?.startsWith("Second new."), buttons()]).toEqual([true, WAITING]);
+  // The sentence of a card shows with its read.
+  workspace.server.refuse.delete(LIST);
+  globalThis.dispatchEvent(new Event("online"));
+  await expect.poll(() => buttons()).toEqual(READY);
+  expect(document.body.textContent).toContain("本次请求未能执行。");
 });
 
 it("keeps the other card at a failed read of the list after a Withdrawal", async () => {

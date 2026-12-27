@@ -1528,23 +1528,21 @@ it.each([["接受", "accept", ONE], ["撤回", "withdraw", { ...ONE, ...RECOVERY
   expect(count(workspace, UNDO)).toBe(0);
 });
 
-it("keeps the redo of a Chapter when the retry of 撤回 for another Chapter succeeds there", async () => {
+it("keeps the step and the redo of a Chapter when the answer of 撤回 for another Chapter comes there", async () => {
   const workspace = await start();
   await withCandidate(workspace, { ...ONE, ...RECOVERY });
-  let lost = true;
-  reroute(workspace.server, ROUTES.withdraw, (before, init) => lost ? lostAnswer() : before(init));
+  workspace.server.holdAnswer(ROUTES.withdraw);
   await click("[data-proposal-withdraw]");
-  await expect.poll(() => document.body.textContent).toContain("撤回结果尚未确认。请重试同一操作。");
+  await expect.poll(() => workspace.server.isHeld(ROUTES.withdraw)).toBe(true);
   await openChapter(workspace, CHAPTER_B, "Chapter B");
   await userEvent.click(workspace.editor());
   await userEvent.keyboard("{End}w");
   await expect.poll(() => [workspace.server.texts[CHAPTER_B]!.body, workspace.saveState()]).toEqual(["Betaw", "saved"]);
+  // ⌘Z waits for the end of the decision.
   await undo();
-  await expect.poll(() => [workspace.server.texts[CHAPTER_B]!.body, workspace.saveState()]).toEqual(["Beta", "saved"]);
-  lost = false;
-  await userEvent.click([...document.querySelectorAll("button")].find((button) => button.textContent === "重试撤回")!);
-  await expect.poll(() => [document.body.textContent!.includes("重试撤回"), workspace.shown().editable, shownTitle(workspace)])
-    .toEqual([false, true, "Chapter B"]);
+  workspace.server.release(ROUTES.withdraw);
+  await expect.poll(() => [workspace.server.texts[CHAPTER_B]!.body, workspace.saveState(), workspace.shown().editable,
+    shownTitle(workspace)]).toEqual(["Beta", "saved", true, "Chapter B"]);
   await redo();
   expect(body(workspace)).toBe("Betaw");
 });

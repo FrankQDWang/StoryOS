@@ -28,7 +28,7 @@ const project = (workspace: AnswerWorkspace) => ({ project_id: workspace.partiti
  */
 export async function acceptanceAnswer(body: string, key: string, workspace: AnswerWorkspace, proposalId: string,
   effect: { kind: string; reason?: string; authoritative_commit_id?: string;
-    authoritative_revision?: { revision_id: string } }) {
+    authoritative_revision?: { revision_id: string; body?: string; blocks?: readonly object[] } }) {
   const request = JSON.parse(body) as AcceptProposalRequest;
   const input = request.accept_proposal_input;
   const scope = workspace.partition.project_scope;
