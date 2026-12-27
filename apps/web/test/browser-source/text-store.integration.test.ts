@@ -102,9 +102,9 @@ it.each((Object.keys(EARLIER) as State[]).flatMap((state) => [true, false].map((
     const added = EARLIER[state][named ? 0 : 1];
     const before = await list(database);
     // With no name, the text of a save that had an end is in the list already, and it gets the same row again.
-    expect(await moveEarlierTexts(database, session)).toBe(added.length > 0 || !named && before.length > 0);
+    expect(await moveEarlierTexts(database, session)).toEqual({ moved: added.length > 0 || !named && before.length > 0, unread: false });
     expect((await list(database)).sort()).toEqual([...before, ...added].sort());
-    expect(await moveEarlierTexts(database, session)).toBe(false);
+    expect(await moveEarlierTexts(database, session)).toEqual({ moved: false, unread: false });
     expect((await list(database)).sort()).toEqual([...before, ...added].sort());
   });
 
@@ -115,7 +115,7 @@ it("lists a text that the author changed back while its save has no answer, and 
     const rows = structuredClone(stored.states[state]) as Record<string, object[]>;
     (rows.metadata as Row[]).find(({ key }) => key.startsWith("active_base:"))!.value.materialized_revision.blocks[1]!.text = "Seconda";
     const database = await store({ ...rows, intents: rows.intents!.slice(0, 1) });
-    return [await moveEarlierTexts(database, null), await list(database)];
+    return [(await moveEarlierTexts(database, null)).moved, await list(database)];
   };
   expect(await changedBack("a save did not start")).toEqual([false, []]);
   open!.close();
@@ -139,13 +139,14 @@ it("leaves a partition with a row of the list that the page cannot read, and mov
   const chapter = (stored.states[state].intents as { chapter_object_id: string }[])[0]!.chapter_object_id;
   const database = await store({ ...stored.states[state], metadata: [...stored.states[state].metadata,
     { key: `${recoveryPrefix}${first!.journal_partition_id}:removed_chapter:${chapter}:1`, value: { format_version: 9 } }] });
-  expect(await moveEarlierTexts(database, null)).toBe(true);
+  expect(await moveEarlierTexts(database, null)).toEqual({ moved: true, unread: true });
   expect((await list(database)).filter((text) => text !== undefined)).toHaveLength(1);
 });
 
 it("moves nothing for an empty name, and leaves text that the page cannot read", async () => {
   const { payload_chains: _chains, ...rows } = stored.states["a save did not start"] as Record<string, object[]>;
   const database = await store(rows);
-  expect([await moveEarlierTexts(database, ""), await moveEarlierTexts(database, null), await list(database)]).toEqual([false, false, []]);
+  expect([await moveEarlierTexts(database, ""), await moveEarlierTexts(database, null), await list(database)])
+    .toEqual([{ moved: false, unread: false }, { moved: false, unread: true }, []]);
   expect(await requestResult(database.transaction("intents").objectStore("intents").getAll())).toEqual(rows.intents);
 });
