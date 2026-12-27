@@ -163,17 +163,14 @@ async fn migration_0023_closes_the_save_keys_that_can_have_no_effect() {
     let expected =
         CASES.map(|(.., (outcome, reference))| (outcome.to_owned(), reference.map(str::to_owned)));
     assert_eq!(keys, expected);
-    let forced: Vec<bool> = admin
-        .query(
+    let forced: bool = admin
+        .query_one(
             "SELECT relforcerowsecurity FROM pg_class
-              WHERE relnamespace = 'storyos'::regnamespace
-                AND relname IN ('command_idempotency', 'project_command_challenges')",
+              WHERE oid = 'storyos.command_idempotency'::regclass",
             &[],
         )
         .await
         .unwrap()
-        .iter()
-        .map(|row| row.get(/*idx*/ 0))
-        .collect();
-    assert_eq!(forced, [true, true]);
+        .get(/*idx*/ 0);
+    assert!(forced);
 }

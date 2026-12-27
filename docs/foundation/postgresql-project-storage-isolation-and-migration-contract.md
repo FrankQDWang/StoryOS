@@ -699,9 +699,7 @@ fallback join, or guessed current Head.
 A command claims the row of its idempotency key in the first group of its one
 transaction, after the lock of its Project
 ([ADR 0165](../adr/0165-admit-each-command-with-no-command-challenge.md)).
-A rollback leaves no row. `project_command_challenges`,
-`create_project_challenges`, and the two rate tables get no new row, and a later
-migration removes them.
+A rollback leaves no row.
 
 ### 5.5 Leases and fencing
 

@@ -150,10 +150,6 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
         .collect();
     table_paths.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
     assert_eq!(paths, table_paths);
-    assert!(
-        !paths.iter().any(|path| path.contains("challenge")),
-        "challenge secrets must stay out of the archive: {paths:?}"
-    );
     let packed = files
         .iter()
         .find(|(path, _)| path == RECONFIRMATION_PATH)

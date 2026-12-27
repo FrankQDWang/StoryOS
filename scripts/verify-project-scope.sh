@@ -951,8 +951,8 @@ STORYOS_STORAGE_UPGRADE=from $source_count files to $source_count files" ]; then
   upgrade_state=$(provider_psql -c "SELECT (SELECT count(*) FROM storyos.schema_migrations)::text || '/' ||
       (SELECT string_agg(title, ',') FROM storyos.projects) || '/' ||
       COALESCE(to_regclass('storyos.passage_vectors')::text, 'absent')")
-  if [ "$upgrade_state" != "4/Empty Novel/storyos.passage_vectors" ]; then
-    echo "The upgraded provider database has not the attempts, the Project, or the vector table: $upgrade_state" >&2
+  if [ "$upgrade_state" != "4/Empty Novel,Empty Novel/storyos.passage_vectors" ]; then
+    echo "The upgraded provider database has not the attempts, the two Projects, or the vector table: $upgrade_state" >&2
     exit 1
   fi
   if [ "$(docker exec "$provider_container" psql -X -v ON_ERROR_STOP=1 -At \

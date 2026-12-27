@@ -30,8 +30,8 @@ const DELETE_PROJECT: Route = Route {
 /// A User of `tests/fixture.sql` other than the owner of the Projects of the undo cases.
 const OTHER_USER: &str = "018f0000-0000-7001-8000-000000000101";
 
-/// The two user-scoped tables that keep the creation of a Project by its identity.
-const CREATION_TABLES: [&str; 2] = ["create_project_challenges", "create_project_idempotency"];
+/// The user-scoped table that keeps the creation of a Project by its identity.
+const CREATION_TABLE: &str = "create_project_idempotency";
 
 fn repository_file(path: &str) -> String {
     std::fs::read_to_string(
@@ -107,7 +107,7 @@ fn the_delete_names_each_project_table_once_and_each_child_before_its_parent() {
     let mut expected = tables
         .keys()
         .map(String::as_str)
-        .chain(CREATION_TABLES)
+        .chain([CREATION_TABLE])
         .collect::<Vec<_>>();
     expected.sort_unstable();
     let mut named = deleted.iter().map(String::as_str).collect::<Vec<_>>();
@@ -127,16 +127,14 @@ fn the_delete_names_each_project_table_once_and_each_child_before_its_parent() {
     assert_eq!(late_parents, [("projects", "manuscript_objects")]);
 }
 
-/// The rows of `scope` in each Project table and each creation table.
+/// The rows of `scope` in each Project table and the creation table.
 async fn rows(admin: &Client, scope: &ProjectScope) -> BTreeMap<String, i64> {
     let mut counts = BTreeMap::new();
     let tables = project_tables()
         .into_keys()
         .map(|table| (table, "project_id"));
-    let creation = CREATION_TABLES
-        .into_iter()
-        .map(|table| (table.to_owned(), "prospective_project_id"));
-    for (table, column) in tables.chain(creation) {
+    let creation = (CREATION_TABLE.to_owned(), "prospective_project_id");
+    for (table, column) in tables.chain([creation]) {
         let count: i64 = admin
             .query_one(
                 &format!("SELECT count(*) FROM storyos.{table} WHERE {column} = $1::text::uuid"),

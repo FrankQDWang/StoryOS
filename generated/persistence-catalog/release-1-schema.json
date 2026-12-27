@@ -263,7 +263,6 @@
         "acceptance_refusals_command_kind_check": "CHECK ((command_kind = 'acceptProposal'::text))",
         "acceptance_refusals_command_schema_check": "CHECK ((command_schema = 'storyos.command.accept-proposal.request.v1'::text))",
         "acceptance_refusals_limit_profile_revision_check": "CHECK ((limit_profile_revision = 'storyos.foundation.absolute.v1'::text))",
-        "acceptance_refusals_owner_user_id_project_id_command_kind__fkey": "FOREIGN KEY (owner_user_id, project_id, command_kind, idempotency_key) REFERENCES storyos.project_command_challenges(owner_user_id, project_id, command_kind, idempotency_key) MATCH FULL",
         "acceptance_refusals_owner_user_id_project_id_proposal_id_fkey": "FOREIGN KEY (owner_user_id, project_id, proposal_id) REFERENCES storyos.proposals(owner_user_id, project_id, proposal_id) MATCH FULL",
         "acceptance_refusals_owner_user_id_project_id_refusal_id_key": "UNIQUE (owner_user_id, project_id, refusal_id)",
         "acceptance_refusals_pkey": "PRIMARY KEY (owner_user_id, project_id, idempotency_key)",
@@ -1055,16 +1054,6 @@
           "nullable": false,
           "type": "text"
         },
-        "challenge_consumed_at": {
-          "default": null,
-          "nullable": true,
-          "type": "timestamp with time zone"
-        },
-        "challenge_expires_at": {
-          "default": null,
-          "nullable": true,
-          "type": "timestamp with time zone"
-        },
         "chapter_object_id": {
           "default": null,
           "nullable": true,
@@ -1194,7 +1183,7 @@
       "constraints": {
         "author_command_admissions_client_session_generation_check": "CHECK (((client_session_generation >= (0)::numeric) AND (client_session_generation <= '18446744073709551615'::numeric)))",
         "author_command_admissions_command_payload_check": "CHECK ((jsonb_typeof(command_payload) = 'object'::text))",
-        "author_command_admissions_command_shape": "CHECK (((((((command_kind)::text = 'applyAuthorEdit'::text) AND ((action_class)::text = 'direct_editor_action'::text) AND (editor_session_id IS NOT NULL) AND (chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL) AND (observed_ownership_partition = ANY (ARRAY['authoritative'::text, 'mixed'::text])) AND (((observed_ownership_partition = 'authoritative'::text) AND (expected_proposal_head_revision_ids = '{}'::uuid[])) OR ((observed_ownership_partition = 'mixed'::text) AND (cardinality(expected_proposal_head_revision_ids) >= 1))) AND (undo_group_id IS NOT NULL) AND (completed_intent_record_id IS NOT NULL) AND (local_intent_sequence IS NOT NULL)) OR (((command_kind)::text = 'takeOverProjectWriter'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'createProject'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL) AND (challenge_consumed_at IS NULL) AND (challenge_expires_at IS NULL)) OR (((command_kind)::text = 'updateProject'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'createVolume'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'createChapter'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'updateVolume'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'updateChapter'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = ANY (ARRAY['deleteChapter'::text, 'deleteVolume'::text, 'exportHumanReadableManuscript'::text, 'exportProjectArchive'::text, 'updateProjectAssistance'::text, 'updateProjectInstruction'::text, 'deleteMemoryEntry'::text, 'updateMemoryEntry'::text])) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'setCurrentChapter'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (((chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL)) OR ((chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL))) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'undoLatestAuthorAction'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (((chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL)) OR ((chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL))) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'createAgentRun'::text) AND ((action_class)::text = 'agent_run_start'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = ANY (ARRAY['pauseAgentRun'::text, 'cancelAgentRun'::text])) AND ((action_class)::text = 'agent_run_control'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'acceptProposal'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'rejectProposalOperations'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'withdrawProposal'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'steerAgentRun'::text) AND ((action_class)::text = 'agent_run_control'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL))) IS TRUE) OR ((((command_kind)::text = 'undoLatestAuthorAction'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) IS TRUE)))",
+        "author_command_admissions_command_shape": "CHECK (((((((command_kind)::text = 'applyAuthorEdit'::text) AND ((action_class)::text = 'direct_editor_action'::text) AND (editor_session_id IS NOT NULL) AND (chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL) AND (observed_ownership_partition = ANY (ARRAY['authoritative'::text, 'mixed'::text])) AND (((observed_ownership_partition = 'authoritative'::text) AND (expected_proposal_head_revision_ids = '{}'::uuid[])) OR ((observed_ownership_partition = 'mixed'::text) AND (cardinality(expected_proposal_head_revision_ids) >= 1))) AND (undo_group_id IS NOT NULL) AND (completed_intent_record_id IS NOT NULL) AND (local_intent_sequence IS NOT NULL)) OR (((command_kind)::text = 'takeOverProjectWriter'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'createProject'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'updateProject'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'createVolume'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'createChapter'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'updateVolume'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'updateChapter'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = ANY (ARRAY['deleteChapter'::text, 'deleteVolume'::text, 'exportHumanReadableManuscript'::text, 'exportProjectArchive'::text, 'updateProjectAssistance'::text, 'updateProjectInstruction'::text, 'deleteMemoryEntry'::text, 'updateMemoryEntry'::text])) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'setCurrentChapter'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (((chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL)) OR ((chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL))) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'undoLatestAuthorAction'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (((chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL)) OR ((chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL))) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'createAgentRun'::text) AND ((action_class)::text = 'agent_run_start'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = ANY (ARRAY['pauseAgentRun'::text, 'cancelAgentRun'::text])) AND ((action_class)::text = 'agent_run_control'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'acceptProposal'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'rejectProposalOperations'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'withdrawProposal'::text) AND ((action_class)::text = 'explicit_editor_command'::text) AND (editor_session_id IS NOT NULL) AND (chapter_object_id IS NOT NULL) AND (expected_authoritative_revision_id IS NOT NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) OR (((command_kind)::text = 'steerAgentRun'::text) AND ((action_class)::text = 'agent_run_control'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL))) IS TRUE) OR ((((command_kind)::text = 'undoLatestAuthorAction'::text) AND ((action_class)::text = 'explicit_project_command'::text) AND (editor_session_id IS NULL) AND (chapter_object_id IS NULL) AND (expected_authoritative_revision_id IS NULL) AND (expected_proposal_head_revision_ids = '{}'::uuid[]) AND (target_refs = '{}'::text[]) AND (observed_ownership_partition IS NULL) AND (undo_group_id IS NULL) AND (completed_intent_record_id IS NULL) AND (local_intent_sequence IS NULL)) IS TRUE)))",
         "author_command_admissions_editor_session_fkey": "FOREIGN KEY (owner_user_id, project_id, editor_session_id) REFERENCES storyos.editor_sessions(owner_user_id, project_id, editor_session_id)",
         "author_command_admissions_local_intent_sequence_check": "CHECK (((local_intent_sequence >= (1)::numeric) AND (local_intent_sequence <= '18446744073709551615'::numeric)))",
         "author_command_admissions_no_draft_retry_source": "CHECK ((NOT (command_payload ? 'retry_source'::text)))",
@@ -1203,8 +1192,7 @@
         "author_command_admissions_owner_user_id_project_id_command__key": "UNIQUE (owner_user_id, project_id, command_id)",
         "author_command_admissions_owner_user_id_project_id_command_fkey": "FOREIGN KEY (owner_user_id, project_id, command_kind, idempotency_key) REFERENCES storyos.command_idempotency(owner_user_id, project_id, command_kind, idempotency_key) MATCH FULL",
         "author_command_admissions_owner_user_id_project_id_command_key1": "UNIQUE (owner_user_id, project_id, command_kind, idempotency_key)",
-        "author_command_admissions_pkey": "PRIMARY KEY (owner_user_id, project_id, author_command_admission_id)",
-        "author_command_admissions_project_command_challenge_fkey": "FOREIGN KEY (owner_user_id, project_id, command_kind, idempotency_key, challenge_consumed_at, challenge_expires_at) REFERENCES storyos.project_command_challenges(owner_user_id, project_id, command_kind, idempotency_key, consumed_at, expires_at)"
+        "author_command_admissions_pkey": "PRIMARY KEY (owner_user_id, project_id, author_command_admission_id)"
       },
       "indexes": {
         "author_command_admissions_editor_session_fk_idx": "CREATE INDEX author_command_admissions_editor_session_fk_idx ON storyos.author_command_admissions USING btree (owner_user_id, project_id, editor_session_id)",
@@ -2191,127 +2179,6 @@
       "privileges": [
         "storyos_owner=arwdDxtm/storyos_owner",
         "storyos_runtime=ar/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {}
-    },
-    "create_project_challenges": {
-      "columns": {
-        "canonical_command_digest": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "client_contract_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "client_session_binding_digest": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "client_session_generation": {
-          "default": null,
-          "nullable": false,
-          "type": "numeric(20,0)"
-        },
-        "command_kind": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "command_schema": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "consumed_at": {
-          "default": null,
-          "nullable": true,
-          "type": "timestamp with time zone"
-        },
-        "expires_at": {
-          "default": "(clock_timestamp() + '00:05:00'::interval)",
-          "nullable": false,
-          "type": "timestamp with time zone"
-        },
-        "idempotency_key": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "issued_at": {
-          "default": "clock_timestamp()",
-          "nullable": false,
-          "type": "timestamp with time zone"
-        },
-        "limit_profile_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "method": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "nonce_digest": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "prospective_project_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "route_template": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "security_policy_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "user_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        }
-      },
-      "constraints": {
-        "create_project_challenges_client_session_generation_check": "CHECK (((client_session_generation >= (0)::numeric) AND (client_session_generation <= '18446744073709551615'::numeric)))",
-        "create_project_challenges_command_kind_check": "CHECK ((command_kind = 'createProject'::text))",
-        "create_project_challenges_nonce_digest_key": "UNIQUE (nonce_digest)",
-        "create_project_challenges_pkey": "PRIMARY KEY (user_id, idempotency_key)",
-        "create_project_challenges_user_id_idempotency_key_fkey": "FOREIGN KEY (user_id, idempotency_key) REFERENCES storyos.create_project_idempotency(user_id, idempotency_key)"
-      },
-      "indexes": {
-        "create_project_challenges_nonce_digest_key": "CREATE UNIQUE INDEX create_project_challenges_nonce_digest_key ON storyos.create_project_challenges USING btree (nonce_digest)",
-        "create_project_challenges_pkey": "CREATE UNIQUE INDEX create_project_challenges_pkey ON storyos.create_project_challenges USING btree (user_id, idempotency_key)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "create_project_challenges_exact_user": {
-          "command": "ALL",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "(user_id = (NULLIF(current_setting('storyos.user_id'::text, true), ''::text))::uuid)",
-          "with_check": "(user_id = (NULLIF(current_setting('storyos.user_id'::text, true), ''::text))::uuid)"
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=arw/storyos_owner"
       ],
       "row_level_security": {
         "enabled": true,
@@ -5073,256 +4940,6 @@
       "privileges": [
         "storyos_owner=arwdDxtm/storyos_owner",
         "storyos_runtime=ar/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {}
-    },
-    "project_command_challenge_rate_guards": {
-      "columns": {
-        "client_session_generation": {
-          "default": null,
-          "nullable": false,
-          "type": "numeric(20,0)"
-        },
-        "owner_user_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "policy_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "project_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        }
-      },
-      "constraints": {
-        "project_command_challenge_rate__client_session_generation_check": "CHECK (((client_session_generation >= (0)::numeric) AND (client_session_generation <= '18446744073709551615'::numeric)))",
-        "project_command_challenge_rate_gu_owner_user_id_project_id_fkey": "FOREIGN KEY (owner_user_id, project_id) REFERENCES storyos.projects(owner_user_id, project_id)",
-        "project_command_challenge_rate_guards_pkey": "PRIMARY KEY (owner_user_id, project_id, client_session_generation, policy_revision)"
-      },
-      "indexes": {
-        "project_command_challenge_rate_guards_pkey": "CREATE UNIQUE INDEX project_command_challenge_rate_guards_pkey ON storyos.project_command_challenge_rate_guards USING btree (owner_user_id, project_id, client_session_generation, policy_revision)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "project_command_challenge_rate_guards_exact_scope": {
-          "command": "ALL",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "((owner_user_id = (current_setting('storyos.owner_user_id'::text))::uuid) AND (project_id = (current_setting('storyos.project_id'::text))::uuid))",
-          "with_check": "((owner_user_id = (current_setting('storyos.owner_user_id'::text))::uuid) AND (project_id = (current_setting('storyos.project_id'::text))::uuid))"
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=arw/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {}
-    },
-    "project_command_challenge_rate_windows": {
-      "columns": {
-        "client_session_generation": {
-          "default": null,
-          "nullable": false,
-          "type": "numeric(20,0)"
-        },
-        "issued_count": {
-          "default": "0",
-          "nullable": false,
-          "type": "smallint"
-        },
-        "owner_user_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "policy_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "project_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "window_started_at": {
-          "default": null,
-          "nullable": false,
-          "type": "timestamp with time zone"
-        }
-      },
-      "constraints": {
-        "project_command_challenge_rat_owner_user_id_project_id_cli_fkey": "FOREIGN KEY (owner_user_id, project_id, client_session_generation, policy_revision) REFERENCES storyos.project_command_challenge_rate_guards(owner_user_id, project_id, client_session_generation, policy_revision)",
-        "project_command_challenge_rate_client_session_generation_check1": "CHECK (((client_session_generation >= (0)::numeric) AND (client_session_generation <= '18446744073709551615'::numeric)))",
-        "project_command_challenge_rate_windows_issued_count_check": "CHECK ((((policy_revision = 'storyos.project-command-challenge-rate.fixed-window.v1'::text) AND ((issued_count >= 0) AND (issued_count <= 10))) OR ((policy_revision = 'storyos.project-command-challenge-rate.author-edit.fixed-window.v1'::text) AND ((issued_count >= 0) AND (issued_count <= 120)))))",
-        "project_command_challenge_rate_windows_pkey": "PRIMARY KEY (owner_user_id, project_id, client_session_generation, policy_revision, window_started_at)"
-      },
-      "indexes": {
-        "project_command_challenge_rate_windows_pkey": "CREATE UNIQUE INDEX project_command_challenge_rate_windows_pkey ON storyos.project_command_challenge_rate_windows USING btree (owner_user_id, project_id, client_session_generation, policy_revision, window_started_at)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "project_command_challenge_rate_windows_exact_scope": {
-          "command": "ALL",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "((owner_user_id = (current_setting('storyos.owner_user_id'::text))::uuid) AND (project_id = (current_setting('storyos.project_id'::text))::uuid))",
-          "with_check": "((owner_user_id = (current_setting('storyos.owner_user_id'::text))::uuid) AND (project_id = (current_setting('storyos.project_id'::text))::uuid))"
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=arw/storyos_owner"
-      ],
-      "row_level_security": {
-        "enabled": true,
-        "forced": true
-      },
-      "triggers": {}
-    },
-    "project_command_challenges": {
-      "columns": {
-        "canonical_command_digest": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "challenge_rate_policy_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "challenge_rate_window_started_at": {
-          "default": null,
-          "nullable": false,
-          "type": "timestamp with time zone"
-        },
-        "client_contract_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "client_session_binding_digest": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "client_session_generation": {
-          "default": null,
-          "nullable": false,
-          "type": "numeric(20,0)"
-        },
-        "command_kind": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "command_schema": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "consumed_at": {
-          "default": null,
-          "nullable": true,
-          "type": "timestamp with time zone"
-        },
-        "expires_at": {
-          "default": "(clock_timestamp() + '00:05:00'::interval)",
-          "nullable": false,
-          "type": "timestamp with time zone"
-        },
-        "idempotency_key": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "issued_at": {
-          "default": "clock_timestamp()",
-          "nullable": false,
-          "type": "timestamp with time zone"
-        },
-        "limit_profile_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "method": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "nonce_digest": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "owner_user_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "project_id": {
-          "default": null,
-          "nullable": false,
-          "type": "uuid"
-        },
-        "route_template": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        },
-        "security_policy_revision": {
-          "default": null,
-          "nullable": false,
-          "type": "text"
-        }
-      },
-      "constraints": {
-        "project_command_challenges_client_session_generation_check": "CHECK (((client_session_generation >= (0)::numeric) AND (client_session_generation <= '18446744073709551615'::numeric)))",
-        "project_command_challenges_consumption_key": "UNIQUE (owner_user_id, project_id, command_kind, idempotency_key, consumed_at, expires_at)",
-        "project_command_challenges_nonce_digest_key": "UNIQUE (nonce_digest)",
-        "project_command_challenges_owner_user_id_project_id_client_fkey": "FOREIGN KEY (owner_user_id, project_id, client_session_generation, challenge_rate_policy_revision, challenge_rate_window_started_at) REFERENCES storyos.project_command_challenge_rate_windows(owner_user_id, project_id, client_session_generation, policy_revision, window_started_at)",
-        "project_command_challenges_owner_user_id_project_id_comman_fkey": "FOREIGN KEY (owner_user_id, project_id, command_kind, idempotency_key) REFERENCES storyos.command_idempotency(owner_user_id, project_id, command_kind, idempotency_key)",
-        "project_command_challenges_pkey": "PRIMARY KEY (owner_user_id, project_id, command_kind, idempotency_key)"
-      },
-      "indexes": {
-        "project_command_challenges_consumption_key": "CREATE UNIQUE INDEX project_command_challenges_consumption_key ON storyos.project_command_challenges USING btree (owner_user_id, project_id, command_kind, idempotency_key, consumed_at, expires_at)",
-        "project_command_challenges_nonce_digest_key": "CREATE UNIQUE INDEX project_command_challenges_nonce_digest_key ON storyos.project_command_challenges USING btree (nonce_digest)",
-        "project_command_challenges_pkey": "CREATE UNIQUE INDEX project_command_challenges_pkey ON storyos.project_command_challenges USING btree (owner_user_id, project_id, command_kind, idempotency_key)"
-      },
-      "owner": "storyos_owner",
-      "policies": {
-        "project_command_challenges_exact_scope": {
-          "command": "ALL",
-          "permissive": "PERMISSIVE",
-          "roles": [
-            "public"
-          ],
-          "using": "((owner_user_id = (current_setting('storyos.owner_user_id'::text))::uuid) AND (project_id = (current_setting('storyos.project_id'::text))::uuid))",
-          "with_check": "((owner_user_id = (current_setting('storyos.owner_user_id'::text))::uuid) AND (project_id = (current_setting('storyos.project_id'::text))::uuid))"
-        }
-      },
-      "privileges": [
-        "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=arw/storyos_owner"
       ],
       "row_level_security": {
         "enabled": true,

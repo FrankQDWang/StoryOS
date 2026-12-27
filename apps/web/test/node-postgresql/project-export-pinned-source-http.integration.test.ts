@@ -631,8 +631,6 @@ test("the in-process Worker settles an admitted Project Export Archive to ready"
       throw new Error("the archive must pack Reconfirmation evidence");
     }
     assert.equal(new TextDecoder().decode(reconfirmation), "[]");
-    assert.equal(zipFiles.has("canonical/project_command_challenges.json"), false);
-    assert.equal(zipFiles.has("canonical/create_project_challenges.json"), false);
     const zipRepeatResponse = await first.fetchImpl(exportUrl, { headers: { Accept: ARCHIVE_MEDIA } });
     assert.equal(zipRepeatResponse.status, 200);
     assert.deepEqual(
