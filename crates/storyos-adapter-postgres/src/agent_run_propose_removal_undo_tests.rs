@@ -2,7 +2,7 @@
 //! Derived Proposal that the Undo places.
 
 use serde_json::{Value, json};
-use storyos_application::{ProjectScope, ProposalReader};
+use storyos_application::ProjectScope;
 use storyos_core::{
     PROSE_CHANGE_TEXT,
     ProposalOperationKind::{Removal, Replacement},
@@ -505,7 +505,7 @@ async fn placement(
     proposal_id: &str,
 ) -> (Option<usize>, String, Option<String>, bool) {
     let record = store
-        .read_proposal(&fixture.scope, proposal_id)
+        .open_proposal(&fixture.scope, proposal_id)
         .await
         .unwrap()
         .unwrap();
@@ -734,7 +734,8 @@ async fn explanations(
     fixture: &crate::shared_tests::agent_run_propose_edit_revise::Fixture,
     proposal_id: &str,
 ) -> Vec<String> {
-    let record = storyos_application::open_proposal(store, &fixture.scope, proposal_id)
+    let record = store
+        .open_proposal(&fixture.scope, proposal_id)
         .await
         .unwrap()
         .unwrap();
@@ -786,6 +787,9 @@ async fn get_proposal_gives_the_explanation_of_each_operation() {
         &store, &admin, 0x7a8, TOOL_LOOP,
     )
     .await;
+    // Another Project of the same User does not read the first Proposal.
+    let elsewhere = store.open_proposal(&fixture.scope, &proposal_id).await;
+    assert_eq!(elsewhere.unwrap(), None);
     let mut references = fixture.candidates(&admin).await;
     references.insert(0, fixture.chapter_text(1, 2));
     let message = format!("{REVISE} SCRIPT:grow_mixed");

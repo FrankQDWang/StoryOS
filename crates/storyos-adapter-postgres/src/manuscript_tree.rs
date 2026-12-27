@@ -1,18 +1,19 @@
 use crate::statement_cache::GenericClient;
 use storyos_application::{
-    CanonicalTreeFacts, CanonicalTreeRead, ChapterFact, ChapterId, ManuscriptTreeReader,
-    ProjectReadError, ProjectScope, VolumeFact, VolumeId,
+    CanonicalManuscriptTree, ChapterId, ChapterNode, GetManuscriptTree, ProjectReadError,
+    ProjectScope, VolumeId, VolumeNode,
 };
 
 use super::{PostgresProjectReader, read_error, set_scope};
 use crate::open_author_action::latest_open_author_action;
 use crate::snapshot::CanonicalSnapshotQuery;
 
-impl ManuscriptTreeReader for PostgresProjectReader {
-    async fn read_canonical_tree_facts(
+impl PostgresProjectReader {
+    /// Reads the live tree with the latest Snapshot.
+    pub async fn get_manuscript_tree(
         &self,
         scope: &ProjectScope,
-    ) -> Result<CanonicalTreeRead, ProjectReadError> {
+    ) -> Result<GetManuscriptTree, ProjectReadError> {
         let client = self.connect().await?;
         client
             .batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -31,11 +32,11 @@ impl ManuscriptTreeReader for PostgresProjectReader {
                 .await
                 .map_err(read_error)?
             else {
-                return Ok(CanonicalTreeRead::Missing);
+                return Ok(GetManuscriptTree::Missing);
             };
             match crate::snapshot::load_latest_canonical_snapshot_query(&*client, scope).await? {
-                CanonicalSnapshotQuery::Missing => Ok(CanonicalTreeRead::Missing),
-                CanonicalSnapshotQuery::Expired => Ok(CanonicalTreeRead::SnapshotExpired),
+                CanonicalSnapshotQuery::Missing => Ok(GetManuscriptTree::Missing),
+                CanonicalSnapshotQuery::Expired => Ok(GetManuscriptTree::SnapshotExpired),
                 CanonicalSnapshotQuery::Available(snapshot) => {
                     let mut facts = load_live_tree_facts(&*client, scope, snapshot).await?;
                     if project.get(/*idx*/ 0) {
@@ -47,7 +48,7 @@ impl ManuscriptTreeReader for PostgresProjectReader {
                                 })?
                                 .map(|frontier| frontier.sequence);
                     }
-                    Ok(CanonicalTreeRead::Found(Box::new(facts)))
+                    Ok(GetManuscriptTree::Found(Box::new(facts)))
                 }
             }
         }
@@ -66,7 +67,7 @@ pub(crate) async fn load_live_tree_facts(
     client: &impl GenericClient,
     scope: &ProjectScope,
     snapshot: storyos_application::CanonicalSnapshot,
-) -> Result<CanonicalTreeFacts, ProjectReadError> {
+) -> Result<CanonicalManuscriptTree, ProjectReadError> {
     let tree_revision = client
         .query_one(
             "SELECT tree_revision::text FROM storyos.projects
@@ -117,13 +118,12 @@ pub(crate) async fn load_live_tree_facts(
         )
         .await
         .map_err(read_error)?;
-    let mut chapters_by_volume = std::collections::BTreeMap::<String, Vec<ChapterFact>>::new();
+    let mut chapters_by_volume = std::collections::BTreeMap::<String, Vec<ChapterNode>>::new();
     for chapter in chapter_rows {
         let volume_id = chapter.get::<_, String>(0);
         let chapters = chapters_by_volume.entry(volume_id).or_default();
         let next_order = chapters.len() as u64 + 1;
-        chapters.push(ChapterFact {
-            project_scope: scope.clone(),
+        chapters.push(ChapterNode {
             chapter_id: ChapterId::new(chapter.get::<_, String>(1)),
             title: chapter.get(2),
             order: next_order,
@@ -133,16 +133,14 @@ pub(crate) async fn load_live_tree_facts(
     for volume in volume_rows {
         let volume_id = volume.get::<_, String>(0);
         let next_order = volumes.len() as u64 + 1;
-        volumes.push(VolumeFact {
-            project_scope: scope.clone(),
+        volumes.push(VolumeNode {
             chapters: chapters_by_volume.remove(&volume_id).unwrap_or_default(),
             volume_id: VolumeId::new(volume_id),
             title: volume.get(1),
             order: next_order,
         });
     }
-    Ok(CanonicalTreeFacts {
-        project_scope: scope.clone(),
+    Ok(CanonicalManuscriptTree {
         snapshot,
         tree_revision,
         volumes,

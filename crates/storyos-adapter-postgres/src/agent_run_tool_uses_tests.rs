@@ -3,7 +3,7 @@
 
 use storyos_adapter_fake_destination::EMBEDDING_REJECTION_MARKER;
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, ConversationSelection, ProjectScope, RunTimelineItem,
+    AgentRunReadSelection, ConversationSelection, ProjectScope, RunTimelineItem,
 };
 use storyos_core::{
     AgentRunStatus, NO_SEARCH_BY_MEANING, PROPOSE_EDIT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC,

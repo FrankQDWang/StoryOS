@@ -5,7 +5,7 @@ use crate::statement_cache::Client;
 use storyos_application::{
     ContractFaultObserver, ContractFaultPoint, DestinationRequest, ModelProviderAdapter,
     ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest,
-    ProjectAssistanceRecord, ProjectScope, complete_agent_run, open_project_assistance,
+    ProjectAssistanceRecord, ProjectScope, complete_agent_run,
 };
 use storyos_core::{
     AGENT_PLAN_REGISTRATION, AssistanceAvailability, DeploymentDestination, DestinationKind,
@@ -94,7 +94,8 @@ async fn a_new_deployment_destination_rebinds_the_project_and_refuses_stale_and_
     let (store, admin) = stores().await;
     let (scope, chapter_id, fake_run) =
         queued_run(&store, "e7a", DeploymentDestination::HostFakeToolLoop).await;
-    let fake_binding = open_project_assistance(&store, &scope)
+    let fake_binding = store
+        .read_project_assistance(&scope)
         .await
         .unwrap()
         .unwrap();
@@ -105,7 +106,8 @@ async fn a_new_deployment_destination_rebinds_the_project_and_refuses_stale_and_
     }
     .admit(&store, &scope, &chapter_id, "e7b")
     .await;
-    let current = open_project_assistance(&store, &scope)
+    let current = store
+        .read_project_assistance(&scope)
         .await
         .unwrap()
         .unwrap();
@@ -231,7 +233,8 @@ async fn a_binding_with_earlier_bounds_or_an_earlier_registration_gets_new_recor
     ];
     let mut rebound = Vec::new();
     for (prefix, registration, bounds) in earlier {
-        let before = open_project_assistance(&store, &scope)
+        let before = store
+            .read_project_assistance(&scope)
             .await
             .unwrap()
             .unwrap();
@@ -252,7 +255,8 @@ async fn a_binding_with_earlier_bounds_or_an_earlier_registration_gets_new_recor
         }
         .admit(&store, &scope, &chapter_id, prefix)
         .await;
-        let current = open_project_assistance(&store, &scope)
+        let current = store
+            .read_project_assistance(&scope)
             .await
             .unwrap()
             .unwrap();
@@ -330,7 +334,8 @@ async fn a_head_test_body() {
         ))
         .await
         .unwrap();
-    let earlier = open_project_assistance(&store, &scope)
+    let earlier = store
+        .read_project_assistance(&scope)
         .await
         .unwrap()
         .unwrap();
@@ -345,7 +350,8 @@ async fn a_head_test_body() {
     .admit(&store, &scope, &chapter_id, "b06")
     .await;
     let stale = refusal(&store, &admin, &scope, &stale_run).await;
-    let current = open_project_assistance(&store, &scope)
+    let current = store
+        .read_project_assistance(&scope)
         .await
         .unwrap()
         .unwrap();

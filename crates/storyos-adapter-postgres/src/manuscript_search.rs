@@ -62,7 +62,6 @@ impl ManuscriptSearchReader for PostgresProjectReader {
                     }
                 };
                 ManuscriptSearchRead::Ready(Box::new(ManuscriptSearchFacts {
-                    project_scope: scope.clone(),
                     snapshot,
                     current_chapter_id,
                     chapters,
@@ -203,7 +202,6 @@ pub(crate) async fn read_live_chapter_blocks(
         let member_ids: Vec<String> = row.get(3);
         let blocks = crate::manuscript_block::blocks_from_stored_payload(&stored, &member_ids);
         chapters.push(ManuscriptSearchChapterFact {
-            project_scope: scope.clone(),
             chapter_id: ChapterId::new(chapter_id),
             volume_order,
             chapter_order,

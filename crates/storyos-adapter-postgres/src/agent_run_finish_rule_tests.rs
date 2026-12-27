@@ -2,9 +2,9 @@ use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::{FakeDestination, LIMIT_ANSWER};
 use storyos_application::{
-    AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, CacheUse, CreateRequest,
-    DestinationRequest, ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage,
-    NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, complete_agent_run,
+    AgentRunDecisionInspect, AgentRunReadSelection, CacheUse, CreateRequest, DestinationRequest,
+    ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage, NoContractFaults,
+    Observation, PreDispatchRefusal, PreparedRequest, complete_agent_run,
 };
 use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{
@@ -29,15 +29,11 @@ async fn result_kinds(
     scope: &storyos_application::ProjectScope,
     run_id: &str,
 ) -> Value {
-    let record = storyos_application::inspect_agent_run(
-        store,
-        scope,
-        run_id,
-        &AgentRunReadSelection::Current,
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let record = store
+        .read_agent_run(scope, run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
     let results = record.results.unwrap_or_default();
     let kinds = results.iter().map(|result| match result {
         AgentRunResultInspect::Proposal { .. } => json!("proposal"),

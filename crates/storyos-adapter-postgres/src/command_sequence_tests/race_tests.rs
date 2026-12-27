@@ -5,7 +5,7 @@ use std::future::Future;
 use storyos_application::{
     AcceptProposalInput, ApplyAuthorEditCommand, AuthorEditSettlementEffect, CancelAgentRunInput,
     ChapterId, CreateChapterInput, DeleteChapterInput, EditorSessionId, ProjectCommandError,
-    ProjectScope, UpdateChapterInput, UpdateProjectInput, create_editor_session,
+    ProjectScope, UpdateChapterInput, UpdateProjectInput,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{
@@ -599,8 +599,8 @@ async fn two_requests_with_one_key_open_one_editor_session() {
     let (keys, opened, repeated) = tokio::join!(
         biased;
         while_two_wait(&admin, &scope, "UPDATE", name),
-        create_editor_session(&waiting, &request),
-        create_editor_session(&waiting, &repeat),
+        waiting.create_editor_session(&request),
+        waiting.create_editor_session(&repeat),
     );
     assert_eq!((keys, opened.unwrap()), (2, repeated.unwrap()));
 }

@@ -255,7 +255,7 @@ async fn to_entry(f: &Fixture, chapter_a: &str, during: During) -> (Value, Vec<E
             break;
         }
     }
-    let entries = storyos_application::list_memory_entries(&f.store, &f.scope).await;
+    let entries = f.store.read_memory_entries(&f.scope).await;
     let entries = entries.unwrap().unwrap().into_iter();
     let entries = entries.map(|entry| (entry.number, entry.origin, entry.source));
     (Value::from(states), entries.collect())

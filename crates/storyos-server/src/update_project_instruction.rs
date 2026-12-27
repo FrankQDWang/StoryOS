@@ -1,6 +1,4 @@
-use storyos_application::{
-    RefusableCommandError, UpdateProjectInstructionInput, open_project_instruction,
-};
+use storyos_application::{RefusableCommandError, UpdateProjectInstructionInput};
 use storyos_core::{TransitionOutcome, UpdateProjectInstructionRefusal};
 
 use super::command_admission::{
@@ -22,14 +20,16 @@ pub(super) async fn get_project_instruction(
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
     let reader = project_reader(&state).await?;
-    if open_project(&reader, &scope)
+    if reader
+        .read_project(&scope)
         .await
         .map_err(service_unavailable)?
         .is_none()
     {
         return Err(resource_unavailable());
     }
-    let instruction = open_project_instruction(&reader, &scope)
+    let instruction = reader
+        .read_project_instruction(&scope)
         .await
         .map_err(service_unavailable)?;
     Ok(Json(contracts::GetProjectInstructionResponse {

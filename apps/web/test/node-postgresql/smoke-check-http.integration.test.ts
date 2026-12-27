@@ -684,3 +684,17 @@ for (const [operation, row] of Object.entries(COMMANDS)) {
 for (const [operation, row] of Object.entries(READS)) {
   test(`${operation} answers`, () => checkRead(operation, row));
 }
+
+test("a Chapter and a Proposal of another Project of the same User are unavailable", async () => {
+  const { story, proposal } = await reads();
+  const other = await createProject(server, { title: "Smoke Other Novel" });
+  const of = (projectId: string) => ({ baseUrl: story.baseUrl, projectId, fetchImpl: server.fetch() });
+  const named = [
+    (projectId: string) => client.getChapter({ ...of(projectId), chapterId: story.chapterIds[0] ?? "" }),
+    (projectId: string) => client.getProposal({ ...of(projectId), proposalId: proposal.proposal_id }),
+  ];
+  for (const read of named) {
+    await read(story.projectId);
+    assert.equal((await problemOf(read(other.projectId))).status, 404);
+  }
+});

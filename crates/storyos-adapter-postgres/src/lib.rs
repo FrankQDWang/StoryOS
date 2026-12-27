@@ -278,8 +278,8 @@ use std::time::Duration;
 pub use connection_pool::MaxConnections;
 use connection_pool::{ConnectionPool, PooledClient};
 use storyos_application::{
-    Chapter, ChapterId, CommandTransactionError, OpenedProject, Project, ProjectId,
-    ProjectReadError, ProjectReader, ProjectScope, RevisionId,
+    ChapterId, CommandTransactionError, OpenedProject, Project, ProjectId, ProjectReadError,
+    ProjectScope,
 };
 
 pub use create_agent_run::{
@@ -407,10 +407,9 @@ impl PostgresProjectReader {
     pub(crate) async fn connect(&self) -> Result<PooledClient, ProjectReadError> {
         self.pool.checkout().await.map_err(read_error)
     }
-}
 
-impl ProjectReader for PostgresProjectReader {
-    async fn read_project(
+    /// The Project of `scope`. A Project of another User reads as `None`.
+    pub async fn read_project(
         &self,
         scope: &ProjectScope,
     ) -> Result<Option<OpenedProject>, ProjectReadError> {
@@ -451,81 +450,7 @@ impl ProjectReader for PostgresProjectReader {
         Ok(project)
     }
 
-    async fn read_chapter(
-        &self,
-        scope: &ProjectScope,
-        chapter_id: &ChapterId,
-    ) -> Result<Option<Chapter>, ProjectReadError> {
-        let mut client = self.connect().await?;
-        let transaction = client.transaction().await.map_err(read_error)?;
-        set_scope(&transaction, scope).await?;
-        let row = transaction
-            .query_opt(
-                "SELECT object.manuscript_object_id::text, object.title, \
-                        revision.revision_id::text, convert_from(payload.canonical_bytes, 'UTF8'), \
-                        COALESCE(counters.project_activity_position, 0)::text \
-                 FROM storyos.manuscript_objects AS object \
-                 JOIN storyos.projects AS project \
-                   ON (project.owner_user_id, project.project_id, project.current_chapter_id) = \
-                      (object.owner_user_id, object.project_id, object.manuscript_object_id) \
-                 JOIN storyos.authoritative_heads AS head \
-                   ON (head.owner_user_id, head.project_id, head.manuscript_object_id) = \
-                      (object.owner_user_id, object.project_id, object.manuscript_object_id) \
-                 JOIN storyos.authoritative_revisions AS revision \
-                   ON (revision.owner_user_id, revision.project_id, revision.manuscript_object_id, revision.revision_id) = \
-                      (head.owner_user_id, head.project_id, head.manuscript_object_id, head.current_revision_id) \
-                 JOIN storyos.authoritative_payloads AS payload \
-                   ON (payload.owner_user_id, payload.project_id, payload.payload_id) = \
-                      (revision.owner_user_id, revision.project_id, revision.payload_id) \
-                 LEFT JOIN storyos.scope_counters AS counters \
-                   ON (counters.owner_user_id, counters.project_id) = \
-                      (object.owner_user_id, object.project_id) \
-                 WHERE object.owner_user_id = $1::text::uuid AND object.project_id = $2::text::uuid \
-                   AND object.manuscript_object_id = $3::text::uuid AND object.object_kind = 'chapter'",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &chapter_id.as_ref(),
-                ],
-            )
-            .await
-            .map_err(read_error)?;
-        let chapter = match row {
-            None => None,
-            Some(row) => {
-                let chapter_id = ChapterId::new(row.get::<_, String>(0));
-                let title = row.get(1);
-                let revision_id = RevisionId::new(row.get::<_, String>(2));
-                let stored: String = row.get(3);
-                let project_activity_position = row
-                    .get::<_, String>(4)
-                    .parse()
-                    .map_err(ProjectReadError::unavailable)?;
-                let blocks = crate::manuscript_block::load_or_upgrade_blocks(
-                    &transaction,
-                    scope.owner_user_id.as_ref(),
-                    scope.project_id.as_ref(),
-                    chapter_id.as_ref(),
-                    revision_id.as_ref(),
-                    &stored,
-                )
-                .await
-                .map_err(read_error)?;
-                Some(Chapter {
-                    chapter_id,
-                    title,
-                    revision_id,
-                    body: crate::manuscript_block::display_body_from_stored(&stored, &blocks),
-                    blocks,
-                    project_activity_position,
-                })
-            }
-        };
-        transaction.commit().await.map_err(read_error)?;
-        Ok(chapter)
-    }
-
-    async fn read_project_assistance(
+    pub async fn read_project_assistance(
         &self,
         scope: &ProjectScope,
     ) -> Result<Option<storyos_application::ProjectAssistanceRecord>, ProjectReadError> {
@@ -538,7 +463,8 @@ impl ProjectReader for PostgresProjectReader {
         Ok(assistance)
     }
 
-    async fn read_project_instruction(
+    /// The current Revision of the Project Instruction, or `None` when the Project has none.
+    pub async fn read_project_instruction(
         &self,
         scope: &ProjectScope,
     ) -> Result<Option<storyos_application::ProjectInstructionRevision>, ProjectReadError> {

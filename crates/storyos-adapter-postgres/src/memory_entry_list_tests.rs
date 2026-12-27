@@ -5,7 +5,6 @@
 use crate::statement_cache::Client;
 use storyos_application::{
     MemoryEntryListOrigin, MemoryEntrySourceItem, ProjectId, ProjectScope, UserId,
-    list_memory_entries,
 };
 use storyos_core::{
     MEMORY_CHARACTER_TEXT_MAX_CHARS, MEMORY_DESCRIPTION_MAX_CHARS, MEMORY_TITLE_MAX_CHARS,
@@ -73,7 +72,7 @@ fn chapter(id: &str) -> String {
 /// Each listed entry as one line: the number, the version, the type, the origin, the title, the
 /// text, and the source with its availability.
 async fn listed(store: &PostgresProjectReader, scope: &ProjectScope) -> Option<Vec<String>> {
-    let entries = list_memory_entries(store, scope).await.unwrap()?;
+    let entries = store.read_memory_entries(scope).await.unwrap()?;
     let line = |entry: storyos_application::MemoryEntryListItem| {
         let source = match entry.source {
             None => "none".to_owned(),
@@ -170,7 +169,7 @@ async fn the_list_has_the_current_entries_in_index_order_with_their_sources() {
         UserId::new(scope.owner_user_id.as_ref()),
         ProjectId::new("018f0000-0000-7001-8000-0000000b74ff"),
     );
-    let entries = list_memory_entries(&store, &scope).await.unwrap().unwrap();
+    let entries = store.read_memory_entries(&scope).await.unwrap().unwrap();
     let times: Vec<String> = entries.into_iter().map(|entry| entry.changed_at).collect();
 
     assert_eq!(
@@ -281,7 +280,7 @@ async fn the_list_holds_300_entries_of_the_longest_permitted_text() {
         )
         .await
         .unwrap();
-    let entries = list_memory_entries(&store, &scope).await.unwrap().unwrap();
+    let entries = store.read_memory_entries(&scope).await.unwrap().unwrap();
     let longest = entries.iter().all(|entry| {
         entry.title.chars().count() == MEMORY_TITLE_MAX_CHARS
             && entry.description.chars().count() == MEMORY_DESCRIPTION_MAX_CHARS

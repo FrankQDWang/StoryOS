@@ -5,7 +5,6 @@ use storyos_application::{
     AuthorEditSettlementEffect, ChapterId, EditorSessionId, ExportHumanReadableManuscriptInput,
     OpenChapter, ProjectScope, ReadableExportExtent, UndoEditor, UndoLatestAuthorActionInput,
     UpdateProjectInput, VerifiedExportArchive, claim_next_archive_export, complete_archive_export,
-    get_verified_export_archive, open_chapter, open_project,
 };
 use storyos_core::{
     AuthorEditConflict, AuthorEditPrimitive, AuthorEditUnit, FirstLine, ManuscriptBlock,
@@ -43,14 +42,14 @@ pub(super) async fn read_blocks(
     scope: &ProjectScope,
     chapter_id: &str,
 ) -> Vec<ManuscriptBlock> {
-    let OpenChapter::Found(opened) =
-        open_chapter(store, scope, &ChapterId::new(chapter_id.to_owned()))
-            .await
-            .unwrap()
+    let OpenChapter::Found(opened) = store
+        .open_chapter(scope, &ChapterId::new(chapter_id.to_owned()))
+        .await
+        .unwrap()
     else {
         panic!("the Chapter must open");
     };
-    opened.chapter.blocks
+    opened.blocks
 }
 
 fn first_lines(blocks: &[ManuscriptBlock]) -> Vec<(String, Option<FirstLine>)> {
@@ -355,10 +354,10 @@ async fn the_export_archive_keeps_the_default_and_the_first_line_in_a_round_trip
         .unwrap()
         .expect("the admitted archive must be claimable");
     complete_archive_export(&store, &claimed).await.unwrap();
-    let VerifiedExportArchive::Ready(zip_bytes) =
-        get_verified_export_archive(&store, &scope, &input.export_id)
-            .await
-            .unwrap()
+    let VerifiedExportArchive::Ready(zip_bytes) = store
+        .read_verified_export_archive(&scope, &input.export_id)
+        .await
+        .unwrap()
     else {
         panic!("Project Export must return verified ZIP bytes");
     };
@@ -397,7 +396,8 @@ async fn the_export_archive_keeps_the_default_and_the_first_line_in_a_round_trip
         ))
         .await
         .unwrap();
-    let opened = open_project(&store, &scope)
+    let opened = store
+        .read_project(&scope)
         .await
         .unwrap()
         .expect("the Project must open");

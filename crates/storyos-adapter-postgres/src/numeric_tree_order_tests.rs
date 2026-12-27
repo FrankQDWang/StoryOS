@@ -11,7 +11,7 @@ use crate::shared_tests::command_sequence_support::{applied, seed_project, store
 use crate::shared_tests::test_leads::block_suffix;
 use crate::shared_tests::update_structure::{settle_update_chapter, settle_update_volume};
 use storyos_application::{
-    CanonicalManuscriptTree, GetManuscriptTree, ProjectScope, get_manuscript_tree,
+    CanonicalManuscriptTree, GetManuscriptTree, ProjectScope,
     render_readable_manuscript_from_pinned_source,
 };
 
@@ -67,7 +67,7 @@ async fn seed_long_tree(
 }
 
 async fn read_tree(store: &PostgresProjectReader, scope: &ProjectScope) -> CanonicalManuscriptTree {
-    let GetManuscriptTree::Found(tree) = get_manuscript_tree(store, scope).await.unwrap() else {
+    let GetManuscriptTree::Found(tree) = store.get_manuscript_tree(scope).await.unwrap() else {
         panic!("the Project has a Canonical Query");
     };
     *tree

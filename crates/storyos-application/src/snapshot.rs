@@ -1,7 +1,4 @@
-use std::future::Future;
-
 use crate::ProjectScope;
-use crate::project_activity::ProjectActivityEvent;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CanonicalSnapshot {
@@ -39,36 +36,3 @@ impl std::fmt::Display for SnapshotReadError {
 }
 
 impl std::error::Error for SnapshotReadError {}
-
-/// Reads catalogued Canonical Query Snapshots and Activity replay eligibility.
-pub trait SnapshotStore {
-    fn read_snapshot(
-        &self,
-        lookup: &SnapshotLookup,
-    ) -> impl Future<Output = Result<Option<CanonicalSnapshot>, SnapshotReadError>> + Send;
-
-    fn activity_resume(
-        &self,
-        lookup: &SnapshotLookup,
-    ) -> impl Future<Output = Result<CanonicalSnapshot, SnapshotReadError>> + Send;
-
-    fn list_project_activity(
-        &self,
-        lookup: &SnapshotLookup,
-        after_position: u64,
-    ) -> impl Future<Output = Result<Vec<ProjectActivityEvent>, SnapshotReadError>> + Send;
-}
-
-pub async fn get_snapshot(
-    store: &impl SnapshotStore,
-    lookup: &SnapshotLookup,
-) -> Result<Option<CanonicalSnapshot>, SnapshotReadError> {
-    store.read_snapshot(lookup).await
-}
-
-pub async fn activity_stream_resume(
-    store: &impl SnapshotStore,
-    lookup: &SnapshotLookup,
-) -> Result<CanonicalSnapshot, SnapshotReadError> {
-    store.activity_resume(lookup).await
-}

@@ -3,9 +3,7 @@
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
-use storyos_application::{
-    ConversationSelection, CreateChapterInput, EditorSessionStore, ProjectScope,
-};
+use storyos_application::{ConversationSelection, CreateChapterInput, ProjectScope};
 use storyos_core::{
     ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX, CreateChapterPlacement,
     TransitionOutcome, hex_sha256,

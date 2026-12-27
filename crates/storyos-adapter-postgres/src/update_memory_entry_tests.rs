@@ -7,9 +7,8 @@ use std::convert::Infallible;
 
 use serde_json::{Value, json};
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, ConversationSelection, MemoryEntryChanged,
-    MemoryEntryListOrigin, ProjectScope, RefusableCommandError, UpdateMemoryEntryInput,
-    list_memory_entries,
+    AgentRunReadSelection, ConversationSelection, MemoryEntryChanged, MemoryEntryListOrigin,
+    ProjectScope, RefusableCommandError, UpdateMemoryEntryInput,
 };
 use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{
@@ -74,7 +73,7 @@ async fn listed(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
 ) -> Vec<(String, String, bool)> {
-    let entries = list_memory_entries(store, scope).await.unwrap().unwrap();
+    let entries = store.read_memory_entries(scope).await.unwrap().unwrap();
     entries
         .into_iter()
         .map(|entry| {

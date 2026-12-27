@@ -1,5 +1,5 @@
 use storyos_application::{
-    BlockProposalRecord, ProjectReadError, ProjectScope, ProposalOperationRecord, ProposalReader,
+    BlockProposalRecord, ProjectReadError, ProjectScope, ProposalOperationRecord,
 };
 use storyos_core::{
     ExactRevisionTexts, ManuscriptBlock, RevisionComparisonAccess, inspect_revision_comparison,
@@ -8,8 +8,10 @@ use storyos_core::{
 use super::{PostgresProjectReader, read_error, set_scope};
 use crate::validation_history::{HistoryExtent, history_is_damaged};
 
-impl ProposalReader for PostgresProjectReader {
-    async fn read_proposal(
+impl PostgresProjectReader {
+    /// One current Block Proposal as the author sees it. A Proposal of another Project or User reads
+    /// as `None`.
+    pub async fn open_proposal(
         &self,
         scope: &ProjectScope,
         proposal_id: &str,
@@ -94,13 +96,21 @@ impl ProposalReader for PostgresProjectReader {
             }
             None => Vec::new(),
         };
-        let operations = read_operations(&transaction, scope, proposal_id, &base_blocks).await?;
+        let mut operations =
+            read_operations(&transaction, scope, proposal_id, &base_blocks).await?;
         transaction.commit().await.map_err(read_error)?;
         row.map(|row| {
+            let kind: String = row.get(1);
+            // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision
+            // is not its reason.
+            if kind == "reversal" {
+                for operation in &mut operations {
+                    operation.explanation.clear();
+                }
+            }
             Ok(BlockProposalRecord {
-                project_scope: scope.clone(),
                 proposal_id: row.get(0),
-                kind: row.get(1),
+                kind,
                 revision_id: row.get(2),
                 generation: row.get(3),
                 validation: row.get(4),

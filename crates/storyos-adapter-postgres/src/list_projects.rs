@@ -1,11 +1,11 @@
 use storyos_application::{
-    ChapterId, ProjectId, ProjectLibrary, ProjectListItem, ProjectReadError, ProjectScope, UserId,
+    ChapterId, ProjectId, ProjectListItem, ProjectReadError, ProjectScope, UserId,
 };
 
 use super::{PostgresProjectReader, read_error};
 
-impl ProjectLibrary for PostgresProjectReader {
-    async fn list_owned_projects(
+impl PostgresProjectReader {
+    pub async fn list_owned_projects(
         &self,
         owner_user_id: &UserId,
     ) -> Result<Vec<ProjectListItem>, ProjectReadError> {

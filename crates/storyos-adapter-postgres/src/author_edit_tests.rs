@@ -1,7 +1,6 @@
 use storyos_application::{
     ApplyAuthorEditOutcome, CommittedApplyAuthorEdit, EditorClientBinding, EditorSessionId,
     EditorSessionLookup, EditorSessionSnapshot, OpenEditorSession, ProjectId, ProjectScope, UserId,
-    create_editor_session, get_editor_session,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
@@ -43,9 +42,8 @@ async fn the_close_of_a_used_key_gives_the_receipt_of_a_lost_answer_and_keeps_th
         session_key,
     );
     let editor_session_id = "018f0000-0000-7001-8000-000000000702";
-    create_editor_session(
-        &store,
-        &OpenEditorSession {
+    store
+        .create_editor_session(&OpenEditorSession {
             project_scope: scope.clone(),
             editor_session_id: EditorSessionId::new(editor_session_id),
             snapshot_id: "018f0000-0000-7001-8000-000000000703".to_owned(),
@@ -56,10 +54,9 @@ async fn the_close_of_a_used_key_gives_the_receipt_of_a_lost_answer_and_keeps_th
                 security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
             },
             command_binding: session_binding,
-        },
-    )
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
 
     let command = author_command(
         &scope,
@@ -111,9 +108,8 @@ async fn the_close_of_a_used_key_gives_the_receipt_of_a_lost_answer_and_keeps_th
         }
     );
     assert_eq!(replay.ids, command.ids);
-    let refreshed_session = get_editor_session(
-        &store,
-        &EditorSessionLookup {
+    let refreshed_session = store
+        .read_editor_session(&EditorSessionLookup {
             project_scope: scope.clone(),
             editor_session_id: EditorSessionId::new(editor_session_id),
             client_binding: EditorClientBinding {
@@ -122,11 +118,10 @@ async fn the_close_of_a_used_key_gives_the_receipt_of_a_lost_answer_and_keeps_th
                 client_contract_revision: "storyos.web-client.release-1.v1".to_owned(),
                 security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
             },
-        },
-    )
-    .await
-    .unwrap()
-    .unwrap();
+        })
+        .await
+        .unwrap()
+        .unwrap();
     assert_ne!(
         refreshed_session.base_snapshot.snapshot_id,
         "018f0000-0000-7001-8000-000000000703"

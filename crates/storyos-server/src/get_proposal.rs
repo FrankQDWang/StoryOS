@@ -1,4 +1,3 @@
-use storyos_application::open_proposal;
 use storyos_core::ProposalOperationKind;
 
 use super::*;
@@ -16,7 +15,8 @@ pub(super) async fn get_proposal(
     )?;
     valid_uuid(&proposal_id)?;
     let reader = project_reader(&state).await?;
-    let Some(record) = open_proposal(&reader, &scope, &proposal_id)
+    let Some(record) = reader
+        .open_proposal(&scope, &proposal_id)
         .await
         .map_err(service_unavailable)?
     else {

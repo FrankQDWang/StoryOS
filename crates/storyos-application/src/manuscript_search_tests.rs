@@ -46,7 +46,6 @@ fn chapter(
     text: &str,
 ) -> ManuscriptSearchChapterFact {
     ManuscriptSearchChapterFact {
-        project_scope: owned_scope(),
         chapter_id: ChapterId::new(id),
         volume_order,
         chapter_order,
@@ -64,7 +63,6 @@ fn chapter(
 
 fn facts(chapters: Vec<ManuscriptSearchChapterFact>) -> ManuscriptSearchFacts {
     ManuscriptSearchFacts {
-        project_scope: owned_scope(),
         snapshot: snapshot(),
         current_chapter_id: Some(ChapterId::new("chapter-a")),
         chapters,
@@ -103,7 +101,6 @@ async fn astral_unicode_before_and_inside_matches_keeps_exact_utf16_ranges() {
     assert_eq!(
         result,
         SearchManuscript::Ready(ManuscriptSearchPage {
-            project_scope: scope,
             source_snapshot: snapshot,
             projection_kind: MANUSCRIPT_SEARCH_PROJECTION_KIND.to_owned(),
             projection_generation: 4,

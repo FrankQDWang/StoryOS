@@ -43,7 +43,6 @@ pub struct ManuscriptSearchBlockFact {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptSearchChapterFact {
-    pub project_scope: ProjectScope,
     pub chapter_id: ChapterId,
     pub volume_order: u64,
     pub chapter_order: u64,
@@ -56,7 +55,6 @@ pub struct ManuscriptSearchChapterFact {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptSearchFacts {
-    pub project_scope: ProjectScope,
     pub snapshot: CanonicalSnapshot,
     pub current_chapter_id: Option<ChapterId>,
     pub chapters: Vec<ManuscriptSearchChapterFact>,
@@ -109,7 +107,6 @@ pub enum ManuscriptSearchCompleteness {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptSearchPage {
-    pub project_scope: ProjectScope,
     pub source_snapshot: CanonicalSnapshot,
     pub projection_kind: String,
     pub projection_generation: u64,
@@ -145,16 +142,7 @@ pub async fn search_manuscript(
     match reader.read_search_facts(scope, fact_extent).await? {
         ManuscriptSearchRead::Missing => Ok(SearchManuscript::Missing),
         ManuscriptSearchRead::SnapshotExpired => Ok(SearchManuscript::SnapshotExpired),
-        ManuscriptSearchRead::Ready(facts)
-            if &facts.project_scope == scope
-                && facts
-                    .chapters
-                    .iter()
-                    .all(|chapter| &chapter.project_scope == scope) =>
-        {
-            Ok(evaluate_search(*facts, request))
-        }
-        ManuscriptSearchRead::Ready(_) => Ok(SearchManuscript::Missing),
+        ManuscriptSearchRead::Ready(facts) => Ok(evaluate_search(*facts, request)),
     }
 }
 
@@ -242,7 +230,6 @@ fn evaluate_search(
     }
     let page_count = items.len() as u64;
     SearchManuscript::Ready(ManuscriptSearchPage {
-        project_scope: facts.project_scope,
         source_snapshot: facts.snapshot,
         projection_kind: MANUSCRIPT_SEARCH_PROJECTION_KIND.to_owned(),
         projection_generation: projection_watermark,

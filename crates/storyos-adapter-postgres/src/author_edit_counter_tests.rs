@@ -1,6 +1,6 @@
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorEditSettlementEffect, EditorClientBinding, EditorSessionId,
-    OpenEditorSession, ProjectCommandError, ProjectId, ProjectScope, UserId, create_editor_session,
+    OpenEditorSession, ProjectCommandError, ProjectId, ProjectScope, UserId,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::AuthorEditPrimitive;
@@ -295,9 +295,8 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         "storyos.command.create-editor-session.request.v1",
         &Uuid::now_v7().to_string(),
     );
-    create_editor_session(
-        &store,
-        &OpenEditorSession {
+    store
+        .create_editor_session(&OpenEditorSession {
             project_scope: scope.clone(),
             editor_session_id: EditorSessionId::new(&editor_session_id),
             snapshot_id: Uuid::now_v7().to_string(),
@@ -308,10 +307,9 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
                 security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
             },
             command_binding: session_binding,
-        },
-    )
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
 
     // The Editor Session gives the Chapter its one Block.
     let block_id = revision_member_block_id(

@@ -5,9 +5,7 @@
 //! deletes like any other entry.
 
 use serde_json::{Value, json};
-use storyos_application::{
-    ConversationSelection, MemoryEntryDeleted, ProjectScope, list_memory_entries,
-};
+use storyos_application::{ConversationSelection, MemoryEntryDeleted, ProjectScope};
 use storyos_core::{
     DeleteMemoryEntryConflict, DeleteMemoryEntryNoEffect, DeleteMemoryEntryRefusal,
     MemoryWriteRefusal, TransitionOutcome,
@@ -38,7 +36,7 @@ const TWO_ENTRIES: [Version<'static>; 3] = [
 
 /// The number of each entry that the settings card lists in the Project of `scope`.
 async fn listed(store: &PostgresProjectReader, scope: &ProjectScope) -> Vec<u64> {
-    let entries = list_memory_entries(store, scope).await.unwrap().unwrap();
+    let entries = store.read_memory_entries(scope).await.unwrap().unwrap();
     entries.iter().map(|entry| entry.number).collect()
 }
 

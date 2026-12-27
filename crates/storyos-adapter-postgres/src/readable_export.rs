@@ -3,9 +3,9 @@ use storyos_application::{
     CanonicalSnapshot, ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptError,
     ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
     HumanReadableManuscriptExportPage, HumanReadableManuscriptExportProgress,
-    HumanReadableManuscriptExportReader, ProjectCommandEnvelope, ProjectCommandError,
-    ProjectReadError, ProjectScope, ReadableExportOperation, RefusableCommandError,
-    readable_volumes_from_canonical_facts, tree_of_readable_export_extent,
+    ProjectCommandEnvelope, ProjectCommandError, ProjectReadError, ProjectScope,
+    ReadableExportOperation, RefusableCommandError, readable_volumes_from_canonical_facts,
+    tree_of_readable_export_extent,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{READABLE_EXPORT_PROFILE, ReadableExportVolume};
@@ -185,8 +185,8 @@ LEFT JOIN storyos.replay_floors AS current_floor
     AND operation.project_id = $2::text::uuid
     AND operation.author_command_admission_id = $3::text::uuid";
 
-impl HumanReadableManuscriptExportReader for PostgresProjectReader {
-    async fn read_human_readable_manuscript_export(
+impl PostgresProjectReader {
+    pub async fn read_human_readable_manuscript_export(
         &self,
         scope: &ProjectScope,
         export_id: &str,

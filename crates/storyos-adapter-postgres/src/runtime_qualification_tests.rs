@@ -5,7 +5,7 @@ use storyos_application::{
     ConversationSelection, DestinationRequest, ModelProviderAdapter, ModelResponse,
     ModelStreamSink, ModelUsage, NoContractFaults, Observation, PreDispatchRefusal,
     PreparedRequest, ProjectAssistanceRecord, ProjectScope, RequestRoute, UserId,
-    complete_agent_run, open_project_assistance,
+    complete_agent_run,
 };
 use storyos_core::{
     AGENT_PLAN_ENDPOINT, AGENT_PLAN_REGISTRATION, AssistanceAvailability, BudgetBounds,
@@ -100,7 +100,8 @@ async fn a_head_test_body() {
     let (store, admin) = stores().await;
     let (scope, chapter_id, early_run) = queued_run(&store, "e9a", authorized()).await;
     pin_pending_registration(&admin, &scope, &early_run).await;
-    let earlier = open_project_assistance(&store, &scope)
+    let earlier = store
+        .read_project_assistance(&scope)
         .await
         .unwrap()
         .unwrap();
@@ -118,7 +119,8 @@ async fn a_head_test_body() {
     }
     .admit(&store, &scope, &chapter_id, "e9b")
     .await;
-    let current = open_project_assistance(&store, &scope)
+    let current = store
+        .read_project_assistance(&scope)
         .await
         .unwrap()
         .unwrap();
@@ -152,7 +154,7 @@ async fn a_head_test_body() {
     assert_eq!(
         (
             current.clone(),
-            open_project_assistance(&store, &wrong_scope).await.unwrap(),
+            store.read_project_assistance(&wrong_scope).await.unwrap(),
             decision_facts(current.external_compatibility_decision.clone()).await,
             decision_facts(earlier.external_compatibility_decision.clone()).await,
         ),
@@ -734,7 +736,8 @@ async fn real_attempt_evidence(
         .unwrap();
     let (scope, run_id) = (&scope, &run_id);
     let read = |selection| async move {
-        storyos_application::inspect_agent_run(store, scope, run_id, &selection)
+        store
+            .read_agent_run(scope, run_id, &selection)
             .await
             .unwrap()
             .unwrap()

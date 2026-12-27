@@ -1,7 +1,7 @@
 //! The shared test support from `grant_scope_tests.rs`.
 
 use crate::statement_cache::Client;
-use storyos_application::{ProjectScope, open_project_assistance};
+use storyos_application::ProjectScope;
 
 /// The current grant of the Project and its recorded scope.
 pub(crate) async fn current_grant(
@@ -9,7 +9,8 @@ pub(crate) async fn current_grant(
     admin: &Client,
     scope: &ProjectScope,
 ) -> (String, Option<String>) {
-    let grant_id = open_project_assistance(store, scope)
+    let grant_id = store
+        .read_project_assistance(scope)
         .await
         .unwrap()
         .unwrap()

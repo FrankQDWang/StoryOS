@@ -1,8 +1,7 @@
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    AgentRunDecisionInspect, ConversationSelection, NoContractFaults, ResearchArtifactReadStore,
-    complete_agent_run,
+    AgentRunDecisionInspect, ConversationSelection, NoContractFaults, complete_agent_run,
 };
 use storyos_core::{
     Citation, FINISH_DOES_NOT_COUNT_RESULT, RESEARCH_RECORDED_RESULT, ResearchClaim,

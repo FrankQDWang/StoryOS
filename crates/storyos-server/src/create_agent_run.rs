@@ -1,7 +1,5 @@
 use axum::extract::Query;
-use storyos_application::{
-    CreateAgentRunError, ProjectCommandError, RefusableCommandError, inspect_agent_run,
-};
+use storyos_application::{CreateAgentRunError, ProjectCommandError, RefusableCommandError};
 use storyos_core::{CreateAgentRunRefusal, TransitionOutcome};
 
 use super::command_admission::{
@@ -157,7 +155,8 @@ pub(super) async fn read_agent_run(
     let selection = model_attempt_id
         .map(storyos_application::AgentRunReadSelection::ModelAttempt)
         .unwrap_or(storyos_application::AgentRunReadSelection::Current);
-    let Some(record) = inspect_agent_run(&reader, &scope, run_id, &selection)
+    let Some(record) = reader
+        .read_agent_run(&scope, run_id, &selection)
         .await
         .map_err(agent_run_read_error)?
     else {

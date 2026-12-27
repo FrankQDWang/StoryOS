@@ -1,6 +1,6 @@
 use storyos_application::{
     ActivityAggregateRef, CanonicalSnapshot, ProjectActivityEvent, ProjectActivityKind,
-    ProjectReadError, ProjectScope, SnapshotLookup, SnapshotReadError, SnapshotStore,
+    ProjectReadError, ProjectScope, SnapshotLookup, SnapshotReadError,
 };
 
 use tokio_postgres::types::ToSql;
@@ -286,15 +286,15 @@ pub(super) async fn load_latest_canonical_snapshot_query(
     ))
 }
 
-impl SnapshotStore for PostgresProjectReader {
-    async fn read_snapshot(
+impl PostgresProjectReader {
+    pub async fn read_snapshot(
         &self,
         lookup: &SnapshotLookup,
     ) -> Result<Option<CanonicalSnapshot>, SnapshotReadError> {
         load_snapshot(self, lookup, SnapshotEligibility::CanonicalQuery).await
     }
 
-    async fn activity_resume(
+    pub async fn activity_resume(
         &self,
         lookup: &SnapshotLookup,
     ) -> Result<CanonicalSnapshot, SnapshotReadError> {
@@ -305,7 +305,7 @@ impl SnapshotStore for PostgresProjectReader {
             })
     }
 
-    async fn list_project_activity(
+    pub async fn list_project_activity(
         &self,
         lookup: &SnapshotLookup,
         after_position: u64,

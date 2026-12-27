@@ -9,7 +9,7 @@ use storyos_application::MemoryEntryListOrigin;
 use storyos_application::{
     ContractFaultObserver, ContractFaultPoint, ConversationSelection, MemoryCaptureSource,
     MemoryEntrySourceItem, NoContractFaults, ProjectScope, StartedMemoryConsolidation,
-    ToolDispatchStore, complete_agent_run, list_memory_entries,
+    ToolDispatchStore, complete_agent_run,
 };
 use storyos_core::AGENT_PLAN_REGISTRATION;
 use tokio::sync::Mutex;
@@ -421,7 +421,8 @@ async fn the_next_run_and_the_settings_page_read_the_entries_of_a_pass() {
     else {
         panic!("the source is a Conversation")
     };
-    let listed: Vec<_> = list_memory_entries(&store, &scope)
+    let listed: Vec<_> = store
+        .read_memory_entries(&scope)
         .await
         .unwrap()
         .unwrap()

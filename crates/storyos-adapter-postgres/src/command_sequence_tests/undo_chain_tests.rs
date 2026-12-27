@@ -4,7 +4,7 @@
 use crate::statement_cache::Client;
 use storyos_application::{
     AcceptProposalInput, EditorSessionId, ProjectScope, UndoEditor, UndoLatestAuthorActionInput,
-    UndoLatestAuthorActionSettlement, UndoRecords, open_project,
+    UndoLatestAuthorActionSettlement, UndoRecords,
 };
 use storyos_core::{AcceptanceTargetResolution, TransitionOutcome, UndoLatestAuthorActionConflict};
 
@@ -426,7 +426,7 @@ async fn author_undo_takes_a_text_and_the_creation_of_its_chapter_back() {
     let first = compensated(undo_latest(&store, &admin, scope, session, 0x1a9b).await);
     let after_first = (first, chapter_content(&admin, session).await);
     let second = compensated(undo_latest(&store, &admin, scope, session, 0x1a9c).await);
-    let project = open_project(&store, scope).await.unwrap().unwrap().project;
+    let project = store.read_project(scope).await.unwrap().unwrap().project;
 
     assert_eq!(after_first, ((edited, Some(created)), new_chapter));
     assert_eq!(second.0, created);

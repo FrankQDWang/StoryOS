@@ -3,9 +3,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{
     create_project_command, create_project_issue, stores,
 };
-use storyos_application::{
-    CreateProjectCommand, CreateProjectError, FirstChapterTitles, create_project,
-};
+use storyos_application::{CreateProjectCommand, CreateProjectError, FirstChapterTitles, UserId};
 use tokio_postgres::NoTls;
 
 const USER_A: &str = "018f0000-0000-7001-8000-000000000001";
@@ -23,20 +21,16 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
     let store = PostgresProjectReader::new(runtime_url.clone());
     let first_binding =
         create_project_issue(USER_A, "018f0000-0000-7001-8000-000000000401", "0401");
-    let first = create_project(
-        &store,
-        &create_project_command(first_binding.clone(), "0402"),
-    )
-    .await
-    .unwrap();
+    let first = store
+        .create_project(&create_project_command(first_binding.clone(), "0402"))
+        .await
+        .unwrap();
     assert_eq!(first.title, TITLE);
     assert_eq!(first.project_activity_position, 1);
-    let replay = create_project(
-        &store,
-        &create_project_command(first_binding.clone(), "0499"),
-    )
-    .await
-    .unwrap();
+    let replay = store
+        .create_project(&create_project_command(first_binding.clone(), "0499"))
+        .await
+        .unwrap();
     assert_eq!(replay, first);
 
     let mut changed_digest = first_binding.clone();
@@ -48,13 +42,15 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
     let taken_by_another_user =
         create_project_issue(USER_B, "018f0000-0000-7001-8000-000000000404", "0401");
     let refusals = [
-        create_project(&store, &create_project_command(changed_digest, "0403")).await,
-        create_project(&store, &create_project_command(taken, "0404")).await,
-        create_project(
-            &store,
-            &create_project_command(taken_by_another_user, "0404"),
-        )
-        .await,
+        store
+            .create_project(&create_project_command(changed_digest, "0403"))
+            .await,
+        store
+            .create_project(&create_project_command(taken, "0404"))
+            .await,
+        store
+            .create_project(&create_project_command(taken_by_another_user, "0404"))
+            .await,
     ];
     assert!(matches!(
         refusals,
@@ -81,7 +77,9 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
         .await
         .unwrap();
     assert!(matches!(
-        create_project(&store, &create_project_command(existing_binding, "0406")).await,
+        store
+            .create_project(&create_project_command(existing_binding, "0406"))
+            .await,
         Err(CreateProjectError::ExistingProject)
     ));
 
@@ -151,11 +149,9 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
         .await
         .unwrap();
     assert!(matches!(
-        create_project(
-            &store,
-            &create_project_command(first_binding.clone(), "0498")
-        )
-        .await,
+        store
+            .create_project(&create_project_command(first_binding.clone(), "0498"))
+            .await,
         Err(CreateProjectError::Unavailable(_))
     ));
     let damaged = admin.query_one(payloads, &[&project_id]).await.unwrap();
@@ -170,11 +166,9 @@ async fn create_project_is_atomic_empty_replayable_and_fail_closed() {
         .await
         .unwrap();
     assert!(matches!(
-        create_project(
-            &store,
-            &create_project_command(first_binding.clone(), "0497")
-        )
-        .await,
+        store
+            .create_project(&create_project_command(first_binding.clone(), "0497"))
+            .await,
         Err(CreateProjectError::BindingConflict)
     ));
     let removed = admin.query_one(payloads, &[&project_id]).await.unwrap();
@@ -194,11 +188,8 @@ async fn the_first_chapter_is_a_record_of_the_project_and_no_act_of_the_author()
         }),
         ..create_project_command(binding.clone(), ids_suffix)
     };
-    let first = create_project(&store, &command("f601")).await.unwrap();
-    assert_eq!(
-        create_project(&store, &command("f602")).await.unwrap(),
-        first
-    );
+    let first = store.create_project(&command("f601")).await.unwrap();
+    assert_eq!(store.create_project(&command("f602")).await.unwrap(), first);
 
     let project_id = binding.prospective_project_id.as_ref();
     let records = admin
@@ -262,7 +253,39 @@ async fn the_first_chapter_is_a_record_of_the_project_and_no_act_of_the_author()
         .await
         .unwrap();
     assert!(matches!(
-        create_project(&store, &command("f603")).await,
+        store.create_project(&command("f603")).await,
         Err(CreateProjectError::Unavailable(_))
     ));
+}
+
+/// The store refuses each command that its binding does not describe.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_binding_of_another_command_creates_no_project() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, _) = stores().await;
+    let binding = create_project_issue(USER_A, "018f0000-0000-7001-8000-000000002400", "2400");
+    let command = create_project_command(binding, "2401");
+    let faults: [fn(&mut CreateProjectCommand); 6] = [
+        |command| command.command_binding.owner_user_id = UserId::new(USER_B),
+        |command| {
+            command.command_binding.prospective_project_id =
+                ProjectId::new("018f0000-0000-7001-8000-000000002402");
+        },
+        |command| command.command_binding.method = "PATCH".to_owned(),
+        |command| command.command_binding.route_template = "/api/v1/project".to_owned(),
+        |command| command.command_binding.command_schema.push('0'),
+        |command| command.title.clear(),
+    ];
+    for (index, fault) in faults.into_iter().enumerate() {
+        let mut wrong = command.clone();
+        fault(&mut wrong);
+        let refused = store.create_project(&wrong).await;
+        assert!(
+            matches!(refused, Err(CreateProjectError::BindingConflict)),
+            "{index}: {refused:?}"
+        );
+    }
+    let created = store.create_project(&command).await.unwrap();
+    assert_eq!(created.project_activity_position, 1);
 }

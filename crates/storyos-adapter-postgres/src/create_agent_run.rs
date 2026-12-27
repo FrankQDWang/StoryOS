@@ -2,9 +2,9 @@ use storyos_contracts::CommandKind;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AgentRunReadStore, AgentRunRecord, CommandTransactionError, CreateAgentRunApplied,
-    CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput, CreateAgentRunSettlement,
-    ProjectCommandEnvelope, ProjectCommandError, ProjectScope, RefusableCommandError, SubrunRecord,
+    AgentRunRecord, CommandTransactionError, CreateAgentRunApplied, CreateAgentRunCommandError,
+    CreateAgentRunError, CreateAgentRunInput, CreateAgentRunSettlement, ProjectCommandEnvelope,
+    ProjectCommandError, ProjectScope, RefusableCommandError, SubrunRecord,
 };
 use storyos_core::{
     ChapterAdmission, CreateAgentRun as CoreCreateAgentRun, CreateAgentRunRefusal, create_agent_run,
@@ -86,10 +86,8 @@ impl PostgresProjectReader {
     ) -> Result<CreateAgentRunSettlement, CreateAgentRunCommandError> {
         settle_project_command(self, envelope, input).await
     }
-}
 
-impl AgentRunReadStore for PostgresProjectReader {
-    async fn read_agent_run(
+    pub async fn read_agent_run(
         &self,
         scope: &ProjectScope,
         run_id: &str,
@@ -100,7 +98,9 @@ impl AgentRunReadStore for PostgresProjectReader {
         end_agent_run_read(&client, result).await
     }
 
-    async fn read_subrun(
+    /// The Subrun `subrun_id` of a Run of the author of the Project, or `None` for each other
+    /// identity.
+    pub async fn read_subrun(
         &self,
         scope: &ProjectScope,
         subrun_id: &str,

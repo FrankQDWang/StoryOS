@@ -9,7 +9,7 @@ use crate::shared_tests::command_sequence_support::{
 use crate::*;
 use storyos_application::{
     ChapterCreated, CreateChapterInput, CreateVolumeInput, EditorClientBinding, EditorSessionId,
-    OpenEditorSession, ProjectScope, VolumeCreated, create_editor_session,
+    OpenEditorSession, ProjectScope, VolumeCreated,
 };
 
 pub(crate) const VOLUME_BYTES: &[u8] = br#"{"expected_tree_revision":"1","title":"Volume A"}"#;
@@ -96,7 +96,7 @@ pub(crate) async fn open_session(
     suffix: &str,
 ) -> String {
     let request = open_session_request(store, scope, suffix).await;
-    create_editor_session(store, &request).await.unwrap();
+    store.create_editor_session(&request).await.unwrap();
     request.editor_session_id.as_ref().to_owned()
 }
 

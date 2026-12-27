@@ -6,8 +6,7 @@ use std::sync::Arc;
 use crate::statement_cache::Client;
 use serde_json::json;
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, ConversationSelection, ProjectScope,
-    SteerAgentRunInput,
+    AgentRunReadSelection, ConversationSelection, ProjectScope, SteerAgentRunInput,
 };
 use storyos_core::{
     ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX, SKILL_MD_PATH,
