@@ -1,4 +1,6 @@
+use crate::command_sequence::one_row;
 use crate::statement_cache::{Client, GenericClient};
+use storyos_application::ProjectCommandError;
 use storyos_core::{ManuscriptBlock, chapter_display_body, upgrade_legacy_manuscript};
 use tokio_postgres::types::ToSql;
 use uuid::Uuid;
@@ -230,33 +232,22 @@ pub(crate) async fn copy_revision_members(
             .await
 }
 
-/// Gives the earlier Revision `from_revision_id` with no members its one Block, and copies it.
-pub(crate) async fn upgrade_and_copy_revision_members(
-    client: &impl GenericClient,
+/// Gives an earlier Revision with no members its one Block, in one group.
+pub(crate) async fn give_one_block(
+    client: &Client,
     owner_user_id: &str,
     project_id: &str,
     chapter_id: &str,
-    from_revision_id: &str,
-    to_revision_id: &str,
-) -> Result<u64, tokio_postgres::Error> {
-    insert_paragraph_block(
-        client,
-        owner_user_id,
-        project_id,
-        chapter_id,
-        from_revision_id,
-        &Uuid::now_v7().to_string(),
-    )
-    .await?;
-    copy_revision_members(
-        client,
-        owner_user_id,
-        project_id,
-        chapter_id,
-        from_revision_id,
-        to_revision_id,
-    )
-    .await
+    revision_id: &str,
+) -> Result<(), ProjectCommandError> {
+    let block_id = Uuid::now_v7().to_string();
+    let (block, member) = tokio::join!(
+        biased;
+        insert_paragraph(client, owner_user_id, project_id, chapter_id, &block_id),
+        insert_only_member(client, owner_user_id, project_id, chapter_id, revision_id, &block_id),
+    );
+    one_row(block, "the Block of the earlier Revision has no row")?;
+    one_row(member, "the member of the earlier Revision has no row")
 }
 
 #[cfg(test)]

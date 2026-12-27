@@ -80,6 +80,7 @@ impl ProjectCommand for UndoLatestAuthorAction {
     type Applied = ();
     type Settlement = UndoLatestAuthorActionSettlement;
     type Reads = UndoReads;
+    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,

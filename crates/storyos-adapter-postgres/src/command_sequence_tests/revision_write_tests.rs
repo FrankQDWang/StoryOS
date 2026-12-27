@@ -236,7 +236,7 @@ async fn a_save_takes_three_round_trips_on_a_warm_connection() {
         .await;
     }
 
-    assert_eq!(observed, [(34, 3), (35, 3), (34, 3), (33, 7)]);
+    assert_eq!(observed, [(34, 3), (35, 3), (34, 3), (33, 4)]);
 }
 
 /// A statement that fails: a write of a table, a read of a column, or a read of a column after the
@@ -398,9 +398,8 @@ async fn a_save_with_a_stale_head_gives_an_earlier_revision_its_block() {
     assert_eq!(writer.member_count(&head).await, 1);
 }
 
-/// The members of an earlier Revision with no Block come after the statements of the first group. A
-/// failed statement of the group gives its own error, and the Undo then gives the Revision its
-/// Block and copies it.
+/// The Undo gives an earlier Revision with no Block its one Block in the group of the writes, and
+/// copies it. A failed statement of the group gives its own error.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn an_undo_to_an_earlier_revision_with_no_block_gives_it_one() {
@@ -431,7 +430,7 @@ async fn an_undo_to_an_earlier_revision_with_no_block_gives_it_one() {
         [1, 1]
     );
 
-    // The same Undo on the warm connection: four more round trips than the Undo of another text.
+    // The same Undo on the warm connection: as many round trips as the Undo of another text.
     let command = writer.edit("2012", 2).await;
     writer.store.apply_author_edit(&command).await.unwrap();
     let call = writer.undo_of_latest(0x2013).await;
@@ -442,7 +441,7 @@ async fn an_undo_to_an_earlier_revision_with_no_block_gives_it_one() {
             assert!(matches!(settled.outcome, TransitionOutcome::Applied(_)));
         })
         .await;
-    assert_eq!(waits, 11);
+    assert_eq!(waits, 4);
 }
 
 /// The spellings of an identity that are not its stored form. Rust does not read the last two.

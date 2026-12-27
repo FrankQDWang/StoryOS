@@ -16,9 +16,8 @@ use super::{insert_author_action, one_row, unavailable};
 use crate::chapter_capture_schedule::write_due;
 use crate::editor_session::{SessionReads, session_reads};
 use crate::manuscript_block::{
-    blocks_from_stored_payload, copy_revision_members, display_body_from_stored,
+    blocks_from_stored_payload, copy_revision_members, display_body_from_stored, give_one_block,
     load_revision_member_ids, persist_revision_members_from_blocks, stored_block_ids,
-    upgrade_and_copy_revision_members,
 };
 use crate::passage_index_work::{MarkedChapters, mark_passage_index_work};
 use crate::snapshot::persist_canonical_snapshot;
@@ -54,23 +53,20 @@ pub(crate) async fn write_revision<E>(
 ) -> Result<RevisionApplied<E>, ProjectCommandError> {
     let (effect, write) = write.split_effect();
     // The box keeps the future of each command small on the stack.
-    let (memberless, authority) = Box::pin(async {
+    let authority = Box::pin(async {
         let (head, authority) = tokio::join!(
             biased;
             write_head(client, scope, ids, &sequences, &write),
             write_authority(client, scope, ids, &sequences, &write),
         );
-        Ok::<_, ProjectCommandError>((head?, authority?))
+        head?;
+        authority
     })
     .await?;
     let WrittenAuthority {
-        mut member_ids,
+        member_ids,
         session,
     } = authority;
-    if let Some(memberless) = memberless {
-        member_ids =
-            upgraded_member_ids(client, scope, &sequences, &write.chapter_id, memberless).await?;
-    }
     let blocks = blocks_from_stored_payload(&write.payload, &member_ids);
     let session = match session {
         Some(reads) => reads
@@ -90,15 +86,14 @@ pub(crate) async fn write_revision<E>(
     })
 }
 
-/// The text, the Revision with its members, and the move of the Chapter head to it. It gives the
-/// Revision to copy when that one has no members.
-async fn write_head<'a>(
+/// The text, the Revision with its members, and the move of the Chapter head to it.
+async fn write_head(
     client: &Client,
     scope: &ProjectScope,
     ids: &AuthorCommandAdmissionIds,
     sequences: &RevisionSequences,
-    write: &'a RevisionWrite<()>,
-) -> Result<Option<&'a str>, ProjectCommandError> {
+    write: &RevisionWrite<()>,
+) -> Result<(), ProjectCommandError> {
     let owner_user_id = scope.owner_user_id.as_ref();
     let project_id = scope.project_id.as_ref();
     let revision = &sequences.ids;
@@ -138,29 +133,44 @@ async fn write_head<'a>(
         match &write.members {
             RevisionMembers::CopyFrom {
                 revision_id: source_revision_id,
-                ..
+                count,
             } => {
-                copy_revision_members(
+                let given = async {
+                    match count {
+                        0 => {
+                            give_one_block(
+                                client,
+                                owner_user_id,
+                                project_id,
+                                &write.chapter_id,
+                                source_revision_id,
+                            )
+                            .await
+                        }
+                        _ => Ok(()),
+                    }
+                };
+                let copied = copy_revision_members(
                     client,
                     owner_user_id,
                     project_id,
                     &write.chapter_id,
                     source_revision_id,
                     &revision.revision_id,
-                )
-                .await
+                );
+                let (given, copied) = tokio::join!(biased; given, copied);
+                given.and(copied.map_err(unavailable))
             }
-            RevisionMembers::Blocks(blocks) => {
-                persist_revision_members_from_blocks(
-                    client,
-                    owner_user_id,
-                    project_id,
-                    &write.chapter_id,
-                    &revision.revision_id,
-                    blocks,
-                )
-                .await
-            }
+            RevisionMembers::Blocks(blocks) => persist_revision_members_from_blocks(
+                client,
+                owner_user_id,
+                project_id,
+                &write.chapter_id,
+                &revision.revision_id,
+                blocks,
+            )
+            .await
+            .map_err(unavailable),
         }
     };
     let envelope_row = async {
@@ -216,9 +226,10 @@ async fn write_head<'a>(
     );
     one_row(payload_row, "the text of the Revision has no row")?;
     one_row(revision_row, "the Revision has no row")?;
-    let member_rows = member_rows.map_err(unavailable)?;
+    let member_rows = member_rows?;
     let members_have_rows = match &write.members {
-        RevisionMembers::CopyFrom { count, .. } => member_rows == *count as u64,
+        // An earlier Revision with no members got its one Block.
+        RevisionMembers::CopyFrom { count, .. } => member_rows == (*count).max(1) as u64,
         RevisionMembers::Blocks(blocks) => !blocks.is_empty() && member_rows == blocks.len() as u64,
     };
     if !members_have_rows {
@@ -229,40 +240,7 @@ async fn write_head<'a>(
         return Err(ProjectCommandError::BindingConflict);
     }
     index_work.map_err(unavailable)?;
-    Ok(match &write.members {
-        RevisionMembers::CopyFrom { revision_id, .. } if member_rows == 0 => Some(revision_id),
-        RevisionMembers::CopyFrom { .. } | RevisionMembers::Blocks(_) => None,
-    })
-}
-
-/// Gives the earlier Revision that the write copies its one Block, and copies it. It gives the
-/// Block identities of the new Revision.
-async fn upgraded_member_ids(
-    client: &Client,
-    scope: &ProjectScope,
-    sequences: &RevisionSequences,
-    chapter_id: &str,
-    source_revision_id: &str,
-) -> Result<Vec<String>, ProjectCommandError> {
-    let owner_user_id = scope.owner_user_id.as_ref();
-    let project_id = scope.project_id.as_ref();
-    let revision_id = &sequences.ids.revision_id;
-    let copied = upgrade_and_copy_revision_members(
-        client,
-        owner_user_id,
-        project_id,
-        chapter_id,
-        source_revision_id,
-        revision_id,
-    )
-    .await
-    .map_err(unavailable)?;
-    if copied == 0 {
-        return Err(unavailable("the new revision members were not copied"));
-    }
-    load_revision_member_ids(client, owner_user_id, project_id, chapter_id, revision_id)
-        .await
-        .map_err(unavailable)
+    Ok(())
 }
 
 /// The answers of `write_authority`.
