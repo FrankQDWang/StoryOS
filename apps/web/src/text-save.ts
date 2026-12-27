@@ -99,10 +99,10 @@ export function requestOf(text: UnsavedText, { editor_session: session, base_sna
  */
 export type SaveEnd =
   /**
-   * A Receipt with `authoritative_applied`. `session` is the Editor Session on the Revision of the save. With none, the page
+   * A Receipt with `authoritative_applied`. `position` is its place among the activities of the Project. `session` is the Editor Session on the Revision of the save. With none, the page
    * reads the Project again: the caller gave none, or the read of the Session after the save failed or has another base.
    */
-  | { kind: "applied"; action: string; session?: GetEditorSessionResponse }
+  | { kind: "applied"; action: string; position: bigint; session?: GetEditorSessionResponse }
   /** A Receipt with `proposal_revised`: the text of the candidate is in a new Revision of its Proposal. */
   | { kind: "revised"; action: string; revision: string }
   /** A Receipt with `no_effect`: the Server has this text. */
@@ -139,7 +139,7 @@ type SentText = UnsavedText & { sent: ApplyAuthorEditRequest };
 const same = (left: unknown, right: unknown) => canonicalValue(left) === canonicalValue(right);
 
 /** No answer of the Server, or the answer of another hop, for example a proxy with a page or a 429. */
-const unanswered = (error: unknown): boolean => isNoAnswer(error) || error instanceof DOMException
+export const unanswered = (error: unknown): boolean => isNoAnswer(error) || error instanceof DOMException
   || commandRefusalCode(error) !== undefined && !refusedByStoryOS(error);
 const noAnswer = (error: unknown): SaveEnd => {
   if (unanswered(error)) return { kind: "no_answer" };
@@ -193,7 +193,8 @@ async function endOf(text: SentText, { schema_id: schema, effect, receipt, proje
   if (effect.kind === "proposal_revised") return { kind: "revised", action: effect.author_action_sequence, revision: effect.proposal_revision_id };
   if (effect.kind === "conflicted") return { kind: "conflicted", reason: effect.reason };
   if (effect.kind !== "authoritative_applied") return { kind: effect.kind };
-  const applied = { kind: "applied" as const, action: effect.author_action_sequence };
+  const applied = { kind: "applied" as const, action: effect.author_action_sequence,
+    position: BigInt(effect.project_activity_position) };
   if (session === undefined) return applied;
   // The first answer has the state of the Editor Session. The stored answer of a key has none (ADR 0106). The Server has the
   // text, so no fault of this read changes the end.
