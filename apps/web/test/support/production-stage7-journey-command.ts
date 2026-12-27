@@ -175,8 +175,9 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await expect(bell.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("你让助手记住的");
     assert.equal(await bell.locator(".memory-entry-text").textContent(), BELL);
 
-    // 3. A message of Conversation A and a line of Chapter B hold the capture scripts. Statement 1 makes the two rows due, the Conversation first. Each capture records one fact, and
-    // the pass applies one create operation for each fact.
+    // 3. A message of Conversation A and a line of Chapter B hold the capture scripts. Statement 1 makes the two rows
+    // due, the Conversation first. Each capture records one fact, and the pass applies one create operation for each
+    // fact.
     await page.goto(workspace);
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const talk = await message(`整理一下这段对话。\n${capture([scripted("relationship", "林舟与阿禾", 1)])}`);
