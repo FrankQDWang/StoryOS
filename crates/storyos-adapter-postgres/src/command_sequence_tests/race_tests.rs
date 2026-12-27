@@ -71,7 +71,7 @@ async fn counting(
         &format!("NEW.project_id = '{}'::uuid", scope.project_id.as_ref()),
         "PERFORM nextval('public.storyos_inserts'); RETURN NEW;",
     ];
-    let counted = with_trigger(admin, trigger, body);
+    let counted = Box::pin(with_trigger(admin, trigger, body));
     with_sequence(admin, "storyos_inserts", counted).await.1
 }
 
@@ -134,20 +134,21 @@ async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
         let head = session_chapter_head(&admin, &session).await;
         let save = save_call(&store, &scope, base + 9, (&session, &chapter, &head), 1).await;
         let rename = rename_call(&store, &scope, base + 10, &chapter).await;
-        let rename = async {
+        // A boxed future keeps the stack of the test small.
+        let rename = Box::pin(async {
             let renamed = rename_store.update_chapter(&rename.envelope, &rename.input);
             matches!(
                 renamed.await.unwrap().outcome,
                 TransitionOutcome::Applied(_)
             )
-        };
-        let save = async {
+        });
+        let save = Box::pin(async {
             let saved = save_store.apply_author_edit(&save).await.unwrap().effect;
             matches!(
                 saved,
                 AuthorEditSettlementEffect::AuthoritativeApplied { .. }
             )
-        };
+        });
         // Each run claims its key.
         let runs = counting(&admin, "storyos.command_idempotency", &scope, async {
             let applied = if save_is_first {
