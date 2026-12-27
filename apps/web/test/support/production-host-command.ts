@@ -234,7 +234,8 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
 
 /**
  * Two browsers of one author (ADR 0166). Page 1 has unsent text on Chapter A, and page 2 writes on A and then selects
- * Chapter B. A new load of page 1 opens B, shows its text in 本地恢复内容, and sends no command.
+ * Chapter B. A new load of page 1 opens B, shows its text in 本地恢复内容, and does not
+ * set Chapter A current.
  *
  * With `held` "response" (#1972), the Server applies the Author Edit of page 1, page 1 gets no response, and page 1
  * leaves its document, so the group has an unknown result. The new load of page 1 asks the outcome first, settles the
@@ -300,8 +301,7 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
       window.getSelection()?.removeAllRanges();
       window.getSelection()?.addRange(range);
     });
-    // Page 1 types on the second block, and page 2 types on the first block (only with the clock pause), so both edits
-    // stay (ADR 0107).
+    // Page 1 types on the second block, and page 2 types on the first block (only with the clock pause).
     await writer.keyboard.insertText(" Unsent on page one.");
     await writer.locator('[data-save-state="saving"][data-unsettled-intent-count="1"]').waitFor();
     if (held === "response") {
@@ -331,7 +331,8 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
     assert.equal(await manuscriptBody(writer), "");
     assert.deepEqual(await writer.locator("[data-local-recovery-text]").allTextContents(),
       held === "clock" ? ["The first block.\nThe second block. Unsent on page one."] : []);
-    assert.deepEqual(commands, []);
+    // The new Editor Session of the Current Chapter is the one command: no page sets a Chapter current at a load.
+    assert.deepEqual(commands, [`POST /api/v1/projects/${projectId}/editor-sessions`]);
     const afterLoad = `${held === "clock" ? "Later: " : ""}The first block.\nThe second block.${
       held === "clock" ? "" : " Unsent on page one."}`;
     await writer.locator("button[data-chapter-id]", { hasText: "Chapter A" }).click();
