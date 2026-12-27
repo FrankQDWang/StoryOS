@@ -21,7 +21,14 @@ let server: TextServer;
 let texts: UnsavedTexts;
 let history: ChapterHistory;
 let opens = 0;
+const listeners = new Set<() => void>();
+const onChange = () => { for (const listener of [...listeners]) listener(); };
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
 beforeEach(() => {
+  listeners.clear();
   server = createTextServer();
   history = createChapterHistories().of(CHAPTER);
   opens = 0;
@@ -46,7 +53,7 @@ async function openProject(chapterId: string | null = CHAPTER, limitMs = 3_000):
   opens += 1;
   texts = await openTexts(server);
   await texts.sentEnds(limitMs);
-  texts.adopt(chapterId === null ? undefined : server.open(chapterId), { history, onEarlierBase: () => { void openProject(chapterId); } });
+  texts.adopt(chapterId === null ? undefined : server.open(chapterId), { history, onChange, onEarlierBase: () => { void openProject(chapterId); } });
 }
 /** The page ends, and a new page opens the Project. */
 async function load(chapterId?: string | null): Promise<void> {
@@ -112,11 +119,31 @@ it("saves the letters of one pause one time, and no letter with its deletion", a
   expect(server.text()).toBe("Baseabcd");
 });
 
+it("ends a wait for the letters from before it while the author writes on", async () => {
+  await openProject();
+  network("save", async (work) => { await pause(60); return work(); });
+  const word = () => {
+    const [{ text }] = texts.snapshot().blocks as [ManuscriptParagraph];
+    texts.join(captureManuscriptChange(texts.snapshot().blocks, blockTexts({ [BLOCK]: `${text}a` }))!, { atOnce: true });
+  };
+  word();
+  let ended: boolean | undefined;
+  void texts.flush().then((end) => { ended = end; });
+  let words = 0;
+  for (; ended === undefined && words < 30; words += 1) {
+    await pause(20);
+    word();
+  }
+  expect([ended, words < 30, texts.snapshot().saveState]).toEqual([true, true, "saving"]);
+  await saved();
+  expect([server.text().length, await list()]).toEqual([5 + words, []]);
+});
+
 it("saves a letter that comes while the row of the request goes into the store, and one while the request runs", async () => {
   await openProject();
   type("Basea");
   let count = 0;
-  texts.subscribe(() => {
+  subscribe(() => {
     if (count > 0 || texts.snapshot().texts.at(-1)?.sent === undefined) return;
     count = 1;
     type("Baseab");
@@ -133,6 +160,18 @@ it("saves a letter that comes while the row of the request goes into the store, 
   expect([server.requests.map(({ request }) => request.author_edit_units[0]!.normalized_primitives[0]), await list(), opens]).toEqual([[
     { kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 4, to: 4, text: "a" },
     { kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 5, to: 5, text: "bc" }], [], 1]);
+});
+
+it("is the one place of a letter only until its first write ends, and not during the later writes of its save", async () => {
+  await openProject();
+  const seen: boolean[] = [];
+  subscribe(() => {
+    const { onlyOnPage } = texts.snapshot();
+    if (seen.at(-1) !== onlyOnPage) seen.push(onlyOnPage);
+  });
+  type("Basea");
+  await saved();
+  expect(seen).toEqual([true, false]);
 });
 
 it("puts the text of an editor that does not have the text of the page into the list", async () => {
@@ -182,6 +221,33 @@ it("puts a letter on the next Revision of a candidate that the editor does not h
   expect([server.candidates.get(OPERATION)!.text, await list(), opens]).toEqual(["xyz12", [], 1]);
 });
 
+it("saves a letter in a candidate from before a load when another candidate changes during its read", async () => {
+  const [other, third] = [id("0d4"), id("0b3")];
+  server.write(CHAPTER, [paragraph("Base"), paragraph("Two", SECOND), paragraph("Three", third)]);
+  server.candidates.set(OPERATION, { target: candidateTarget(id("0f1")), text: "x" });
+  const target = { proposal_id: id("0d7"), operation_id: other, revision_id: id("0f7"), manuscript_block_id: third };
+  server.candidates.set(other, { target, text: "y" });
+  await openProject();
+  const works = network("save", offline);
+  typeCandidate("x", "xa", id("0f1"), [id("0f1"), id("0f7")]);
+  await texts.written();
+  await texts.close();
+  works();
+  let read = 0;
+  network("candidate", async (work) => {
+    const answer = await work();
+    read += 1;
+    await expect.poll(() => server.candidates.get(other)!.text).toBe("yb");
+    return answer;
+  });
+  await openProject();
+  await expect.poll(() => read).toBe(1);
+  texts.join({ kind: "candidate_selection", target, expectedProposalHeads: [id("0f1"), id("0f7")], from: 1, to: 1, text: "b",
+    priorText: "y", resultingBody: "yb" } as CandidateSelectionEdit, { atOnce: true });
+  await saved();
+  expect([server.candidates.get(OPERATION)!.text, await list()]).toEqual(["xa", []]);
+});
+
 it("waits while a command runs, and saves the letter when the command gets no answer", async () => {
   await openProject();
   const command = async (step: () => Promise<void>) => {
@@ -203,14 +269,14 @@ it("waits while a command runs, and saves the letter when the command gets no an
   const goes = texts.pause();
   type("Baseab");
   server.write(CHAPTER, [...server.chapters.get(CHAPTER)!.blocks, paragraph("new", SECOND)]);
-  texts.adopt(server.open(), { history, onEarlierBase: () => { opens += 1; } });
+  texts.adopt(server.open(), { history, onChange, onEarlierBase: () => { opens += 1; } });
   goes();
   await saved();
   expect([server.text(), await list(), opens]).toEqual(["Baseab\nnew", [], 1]);
   // A command starts while the row of the request goes into the store. Its Session puts the letter on the accepted text at once.
   let held = () => {};
   let paused = false;
-  const subscribed = texts.subscribe(() => {
+  const subscribed = subscribe(() => {
     if (texts.snapshot().texts[0]?.sent === undefined) return;
     subscribed();
     held = texts.pause();
@@ -325,6 +391,26 @@ it("keeps a text that StoryOS does not take, and saves it at the next load", asy
   expect([server.text(), await list(), opens]).toEqual(["Baseab", [], 1]);
 });
 
+it.each([[401, "needs_attention", []], [422, "saved", ["Baseab"]]] as const)(
+  "after a load, a second refusal with the status %s gives the state %s, and one row at most", async (status, end, rows) => {
+    await openProject();
+    const works = network("save", problem("refused", status));
+    type("Basea");
+    await state("needs_attention");
+    network("save", async () => {
+      if (texts.snapshot().texts.length === 1) type("Baseab");
+      return problem("refused", status)();
+    });
+    await load();
+    await state(end);
+    works();
+    expect([await list(), server.text()]).toEqual([rows, "Base"]);
+    if (rows.length === 0) return;
+    type("Basec");
+    await saved();
+    expect([await list(), server.text()]).toEqual([rows, "Basec"]);
+  });
+
 it("keeps the request of a text when the Server refuses its repeat and the close of its key", async () => {
   await openProject();
   let saves = 0;
@@ -375,7 +461,7 @@ it("puts the text of a candidate into the list when another browser changed the 
 it("opens the Project one time when each open gives the Session from before a save", async () => {
   await openProject();
   const same = server.open();
-  const mount = () => { texts.adopt(same, { history, onEarlierBase: () => { opens += 1; setTimeout(mount, 5); } }); };
+  const mount = () => { texts.adopt(same, { history, onChange, onEarlierBase: () => { opens += 1; setTimeout(mount, 5); } }); };
   mount();
   let saves = 0;
   network("save", (work) => { saves += 1; return saves === 1 ? lost(work) : work(); });
@@ -400,11 +486,13 @@ it("saves the open Chapter while the text of another Chapter waits, and then put
   await openProject(OTHER_CHAPTER, 100);
   saves();
   typeBlocks(blockTexts({ [SECOND]: "Otherb" }));
-  await saved();
-  expect([server.text(OTHER_CHAPTER), (await store()).texts, await list()]).toEqual(["Otherb", 1, []]);
+  // The Chapter is saved, so an act can go. The page does not say so, because the store has a text with no end.
+  await expect.poll(() => texts.snapshot().chapterSaved).toBe(true);
+  expect([texts.snapshot().saveState, server.text(OTHER_CHAPTER), (await store()).texts, await list()]).toEqual(["saving", "Otherb", 1, []]);
   closes();
   texts.tryNow();
-  await expect.poll(list).toEqual(["Basea"]);
+  await saved();
+  expect(await list()).toEqual(["Basea"]);
   expect([server.text(), server.requests.length, (await store()).texts, opens]).toEqual(["Base", 1, 0, 1]);
 });
 
@@ -424,14 +512,14 @@ it("waits for the save on its way before it moves the later letters of a Chapter
   type("Basea");
   await expect.poll(() => texts.snapshot().texts[0]?.sent).toBeDefined();
   type("Baseab");
-  const leave = () => texts.adopt(server.open(OTHER_CHAPTER), { onEarlierBase: () => { opens += 1; } });
+  const leave = () => texts.adopt(server.open(OTHER_CHAPTER), { onChange, onEarlierBase: () => { opens += 1; } });
   leave();
   expect(await list()).toEqual([]);
   await expect.poll(() => { answers(); return server.text(); }).toBe("Basea");
   await expect.poll(list).toEqual(["Baseab"]);
   expect([closes, (await store()).texts, opens]).toEqual([[], 0, 1]);
   // StoryOS does not take the save on its way. The other Chapter saves its letters.
-  texts.adopt(server.open(), { onEarlierBase: () => { opens += 1; } });
+  texts.adopt(server.open(), { onChange, onEarlierBase: () => { opens += 1; } });
   type("Based");
   await expect.poll(() => texts.snapshot().texts[0]?.sent).toBeDefined();
   leave();
@@ -548,6 +636,25 @@ it("gives the next owner the letters of an owner that still writes at its end", 
   expect([server.text(), await list(), opens]).toEqual(["Baseab", [], 2]);
 });
 
+it("opens the Project no second time when an open on a later Revision comes before the conflict of a save", async () => {
+  await openProject();
+  let answers = () => {};
+  const works = network("save", async (work) => {
+    await new Promise<void>((resolve) => { answers = resolve; });
+    return work();
+  });
+  type("Basea");
+  await expect.poll(() => texts.snapshot().texts[0]?.sent).toBeDefined();
+  type("Baseab");
+  server.write(CHAPTER, [paragraph("Base"), paragraph("new", SECOND)]);
+  texts.adopt(server.newSession(), { history, onChange, onEarlierBase: () => { opens += 1; } });
+  expect(shown()).toBe("Baseab");
+  works();
+  answers();
+  await saved();
+  expect([server.text(), shown(), await list(), opens]).toEqual(["Baseab\nnew", "Baseab\nnew", [], 1]);
+});
+
 it("changes nothing after its end, and the next page gets the Receipt of the same key", async () => {
   await openProject();
   let answers = () => {};
@@ -561,7 +668,7 @@ it("changes nothing after its end, and the next page gets the Receipt of the sam
   await texts.close();
   const [ended, view] = [texts, texts.snapshot()];
   let changes = 0;
-  ended.subscribe(() => { changes += 1; });
+  subscribe(() => { changes += 1; });
   works();
   answers();
   const edit = captureManuscriptChange(view.blocks, [paragraph("Baseab")])!;
@@ -570,10 +677,52 @@ it("changes nothing after its end, and the next page gets the Receipt of the sam
   ended.installs(server.newSession());
   ended.tryNow();
   await ended.sentEnds(60_000);
+  expect(changes).toBe(0);
   await load();
   await saved();
-  expect([changes, ended.snapshot() === view, server.text(), server.requests[0]!.key === server.requests[1]!.key, server.requests.length])
-    .toEqual([0, true, "Basea", true, 2]);
+  expect([ended.snapshot() === view, server.text(), server.requests[0]!.key === server.requests[1]!.key, server.requests.length])
+    .toEqual([true, "Basea", true, 2]);
+});
+
+it("is the one place of a deletion that the store does not take", async () => {
+  await openProject();
+  type("Basea");
+  await texts.written();
+  const room = fullDisk();
+  const noDelete = vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+  type("Base");
+  expect([await texts.written(), texts.snapshot().onlyOnPage]).toEqual([false, true]);
+  noDelete.mockRestore();
+  room();
+  expect([await texts.written(), texts.snapshot().onlyOnPage]).toEqual([true, false]);
+  await load();
+  expect([shown(), server.requests]).toEqual(["Base", []]);
+});
+
+it("ends with the texts of a deleted Project, and writes and sends nothing after that", async () => {
+  await openProject();
+  const room = fullDisk();
+  type("Basea");
+  await state("needs_attention");
+  room();
+  expect(await texts.close(true)).toBe(true);
+  texts.tryNow();
+  globalThis.dispatchEvent(new Event("online"));
+  await pause(400);
+  expect([server.requests, await store()]).toEqual([[], { texts: 0, list: [] }]);
+});
+
+it("keeps the paragraph with no first line of its own after a load", async () => {
+  server.write(CHAPTER, [{ ...paragraph("Base"), first_line: "flush" }]);
+  await openProject();
+  const works = network("save", offline);
+  typeBlocks([paragraph("Base")]);
+  await texts.flush();
+  await texts.close();
+  works();
+  await openProject();
+  await saved();
+  expect([texts.snapshot().blocks, server.chapters.get(CHAPTER)!.blocks]).toEqual([[paragraph("Base")], [paragraph("Base")]]);
 });
 
 it("does not end, and keeps the other Project closed, when no place takes the last letters", async () => {
@@ -606,7 +755,7 @@ async function saveEndsBeforeMount(letter: () => void): Promise<void> {
   const read = server.open();
   goes();
   await expect.poll(() => texts.snapshot().texts.filter(({ sent }) => sent !== undefined)).toEqual([]);
-  texts.adopt(read, { history, onEarlierBase: () => { void openProject(); } });
+  texts.adopt(read, { history, onChange, onEarlierBase: () => { void openProject(); } });
 }
 it("keeps the text of a save that ends between the read of an open and the mount", async () => {
   await saveEndsBeforeMount(() => { type("Base one"); });
@@ -618,7 +767,7 @@ it("keeps the text of a save that ends between the read of an open and the mount
 it("keeps one paragraph when the save of a new one ends before the mount and a letter waits in it", async () => {
   await saveEndsBeforeMount(() => {
     typeBlocks([...texts.snapshot().blocks, paragraph("Two", SECOND)]);
-    const subscribed = texts.subscribe(() => {
+    const subscribed = subscribe(() => {
       if (texts.snapshot().texts.length !== 1 || texts.snapshot().texts[0]!.sent === undefined) return;
       subscribed();
       typeBlocks(blockTexts({ [SECOND]: "Twox" }));
@@ -630,7 +779,7 @@ it("keeps one paragraph when the save of a new one ends before the mount and a l
 
 it("takes no read from before a save of the page, also of a new Editor Session", async () => {
   await openProject();
-  const part = { history, onEarlierBase: () => { opens += 1; } };
+  const part = { history, onChange, onEarlierBase: () => { opens += 1; } };
   const [same, other] = [server.open(), server.newSession()];
   type("Basea");
   await saved();
@@ -649,14 +798,14 @@ it("opens the Project one time when an open decision keeps the base of a conflic
   await openProject();
   const same = server.open();
   server.write(CHAPTER, [paragraph("Base"), paragraph("new", SECOND)]);
-  const mount = () => { texts.adopt(same, { history, onEarlierBase: () => { opens += 1; setTimeout(mount, 5); } }); };
+  const mount = () => { texts.adopt(same, { history, onChange, onEarlierBase: () => { opens += 1; setTimeout(mount, 5); } }); };
   mount();
   type("Basea");
   await state("needs_attention");
   await pause(100);
   expect([opens, server.requests.length, shown(), await list()]).toEqual([2, 1, "Basea", []]);
   // The decision has its end, and the next part has the new base.
-  texts.adopt(server.open(), { history, onEarlierBase: () => { opens += 1; } });
+  texts.adopt(server.open(), { history, onChange, onEarlierBase: () => { opens += 1; } });
   await saved();
   expect([server.text(), opens]).toEqual(["Basea\nnew", 2]);
 });

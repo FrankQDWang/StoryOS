@@ -18,8 +18,13 @@ export interface TextWrites {
   add(change: TextChange): Promise<boolean>;
   /** Writes what waits. True when the store has everything. */
   write(): Promise<boolean>;
-  /** The page is the one place of a change. */
+  /** The store does not have the last state of the page. */
   readonly waits: boolean;
+  /**
+   * The page is the one place of a text, or of the deletion of a text that the store has and that never went out: it would
+   * come back at a load. A row that only gets its request, or leaves after its end, changes no text.
+   */
+  readonly onlyOnPage: boolean;
   /** The last write failed, for example on a full disk. The change waits for the next `add` or `write`. */
   readonly failed: boolean;
   /** Another page has the edit. */
@@ -43,6 +48,8 @@ export function createTextWrites({ database: opened, openDatabase, page, texts, 
 }): TextWrites {
   let database: IDBDatabase | undefined = opened;
   let pending: TextChange = {};
+  // The change of the write that runs.
+  let current: TextChange = {};
   let writing: Promise<boolean> | undefined;
   let [failed, lost, listWrites] = [false, false, 0];
   const stored = new Map(texts.map(({ sequence, after }) => [sequence, after]));
@@ -60,7 +67,7 @@ export function createTextWrites({ database: opened, openDatabase, page, texts, 
   };
   const writeAll = async (): Promise<boolean> => {
     do {
-      const change = pending;
+      const change = current = pending;
       pending = {};
       try {
         await writeOnce(change);
@@ -72,6 +79,7 @@ export function createTextWrites({ database: opened, openDatabase, page, texts, 
         database?.close();
         database = undefined;
       }
+      current = {};
     } while (!failed && hasChange(pending));
     writing = undefined;
     onEnd();
@@ -85,6 +93,11 @@ export function createTextWrites({ database: opened, openDatabase, page, texts, 
     },
     write: () => write() ?? Promise.resolve(true),
     get waits() { return writing !== undefined || hasChange(pending); },
+    get onlyOnPage() {
+      return [current, pending].some(({ remove = [], put = [], list = [] }) => list.length > 0
+        || remove.some(({ sequence, sent }) => sent === undefined && stored.has(sequence))
+        || put.some(({ sequence, after }) => stored.get(sequence) !== after));
+    },
     get failed() { return failed; },
     get lost() { return lost; },
     get listWrites() { return listWrites; },

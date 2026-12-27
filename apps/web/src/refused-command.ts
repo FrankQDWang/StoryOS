@@ -28,6 +28,10 @@ export function refusedByStoryOS(error: unknown): boolean {
   return problem.schema_id === "storyos.problem.v1";
 }
 
+/** Whether the Server refuses the request itself, and not the login: the same request gets the same refusal later. */
+export const refusesRequest = (error: unknown): boolean =>
+  error instanceof StoryOSProtocolError && [400, 409, 413, 422].includes(error.status ?? 0);
+
 function problemCode(body: string | undefined): string | undefined {
   if (typeof body !== "string") return undefined;
   try {
