@@ -14,36 +14,44 @@ pub(crate) fn agent_plan() -> DeploymentDestination {
     }
 }
 
-/// Runs `body` and puts back the Model Registration head of the Agent Plan as it was before,
-/// also when `body` fails. A new fixture has no head row, and the first Agent Plan binding adds it.
+/// [`keeping_registration_head`] of the Agent Plan.
 pub(crate) async fn keeping_agent_plan_head(body: impl Future<Output = ()> + Send + 'static) {
-    let (_, admin) = stores().await;
-    let head = agent_plan_head(&admin).await;
-    put_back_after(body, restore_agent_plan_head(&admin, head)).await;
+    keeping_registration_head("volcengine_agent_plan_responses", body).await;
 }
 
-async fn agent_plan_head(admin: &Client) -> Option<String> {
+/// Runs `body` and puts back the Model Registration head of `kind` as it was before, also when `body`
+/// fails. A new fixture has no head row, and the first binding of the kind adds it.
+pub(crate) async fn keeping_registration_head(
+    kind: &'static str,
+    body: impl Future<Output = ()> + Send + 'static,
+) {
+    let (_, admin) = stores().await;
+    let head = registration_head(&admin, kind).await;
+    put_back_after(body, restore_registration_head(&admin, kind, head)).await;
+}
+
+async fn registration_head(admin: &Client, kind: &str) -> Option<String> {
     admin
         .query_opt(
             "SELECT model_registration_revision::text FROM storyos.model_registration_heads
-              WHERE model_kind = 'volcengine_agent_plan_responses'",
-            &[],
+              WHERE model_kind = $1",
+            &[&kind],
         )
         .await
         .unwrap()
         .map(|row| row.get(0))
 }
 
-async fn restore_agent_plan_head(admin: &Client, head: Option<String>) {
+async fn restore_registration_head(admin: &Client, kind: &str, head: Option<String>) {
     let statement = match head {
         Some(_) => {
             "UPDATE storyos.model_registration_heads SET model_registration_revision = $1::text::uuid
-              WHERE model_kind = 'volcengine_agent_plan_responses'"
+              WHERE model_kind = $2"
         }
         None => {
             "DELETE FROM storyos.model_registration_heads
-              WHERE model_kind = 'volcengine_agent_plan_responses' AND $1::text IS NULL"
+              WHERE model_kind = $2 AND $1::text IS NULL"
         }
     };
-    admin.execute(statement, &[&head]).await.unwrap();
+    admin.execute(statement, &[&head, &kind]).await.unwrap();
 }

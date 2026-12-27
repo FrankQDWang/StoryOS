@@ -89,7 +89,6 @@ impl ProjectCommand for AcceptProposal {
     type Applied = ();
     type Settlement = AcceptProposalSettlement;
     type Reads = AcceptanceReads;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -218,9 +217,8 @@ impl ProjectCommand for AcceptProposal {
         })
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ProfileSequences<Self>,

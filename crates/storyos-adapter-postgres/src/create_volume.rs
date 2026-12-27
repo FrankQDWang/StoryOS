@@ -54,7 +54,6 @@ impl ProjectCommand for CreateVolumeInput {
     type Plan = NewVolumeOrder;
     type Settlement = CreateVolumeSettlement;
     type Reads = NewVolumeOrder;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -112,9 +111,8 @@ impl ProjectCommand for CreateVolumeInput {
         }
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &StructureTransitionSequences,

@@ -51,7 +51,6 @@ impl ProjectCommand for SteerAgentRunInput {
     type Applied = Infallible;
     type Settlement = SteerAgentRunSettlement;
     type Reads = SteeringReads;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -121,9 +120,8 @@ impl ProjectCommand for SteerAgentRunInput {
         Ok(classification)
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,

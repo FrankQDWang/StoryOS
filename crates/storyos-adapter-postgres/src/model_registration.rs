@@ -99,40 +99,43 @@ pub(crate) async fn insert_model_registration(
 ) -> Result<(), tokio_postgres::Error> {
     let profile = registration.capability_profile;
     let profile_json = serde_json::to_value(profile).expect("a static profile serializes");
-    client
-        .execute(
+    let profiled = async {
+        client.execute(
             "INSERT INTO storyos.model_capability_profiles (capability_profile_revision, profile)
              VALUES ($1, $2::text::jsonb)
              ON CONFLICT (capability_profile_revision) DO NOTHING",
             &[&profile.revision, &profile_json.to_string()],
-        )
-        .await?;
-    client
-        .execute(
-            "INSERT INTO storyos.model_registration_revisions
-               (model_registration_revision, model_kind, api_surface, provider_model_id,
-                capability_profile_revision)
-             VALUES ($1::text::uuid, $2, $3, $4, $5)
-             ON CONFLICT (model_registration_revision) DO NOTHING",
-            &[
-                &registration.revision,
-                &registration.adapter.kind(),
-                &registration.api_surface,
-                &registration.provider_model_id,
-                &profile.revision,
-            ],
-        )
-        .await?;
-    client
-        .execute(
+        ).await
+    };
+    let registered = async {
+        client
+            .execute(
+                "INSERT INTO storyos.model_registration_revisions
+                   (model_registration_revision, model_kind, api_surface, provider_model_id,
+                    capability_profile_revision)
+                 VALUES ($1::text::uuid, $2, $3, $4, $5)
+                 ON CONFLICT (model_registration_revision) DO NOTHING",
+                &[
+                    &registration.revision,
+                    &registration.adapter.kind(),
+                    &registration.api_surface,
+                    &registration.provider_model_id,
+                    &profile.revision,
+                ],
+            )
+            .await
+    };
+    let current = async {
+        client.execute(
             "INSERT INTO storyos.model_registration_heads (model_kind, model_registration_revision)
              VALUES ($1, $2::text::uuid)
              ON CONFLICT (model_kind)
              DO UPDATE SET model_registration_revision = EXCLUDED.model_registration_revision",
             &[&registration.adapter.kind(), &registration.revision],
-        )
-        .await?;
-    Ok(())
+        ).await
+    };
+    let (profiled, registered, current) = tokio::join!(biased; profiled, registered, current);
+    profiled.and(registered).and(current).map(drop)
 }
 
 #[cfg(test)]

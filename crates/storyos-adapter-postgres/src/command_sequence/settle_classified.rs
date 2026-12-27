@@ -7,13 +7,13 @@ use storyos_core::TransitionOutcome;
 
 use super::admission::insert_admission;
 use super::records::{ReceiptRecord, insert_activity_payload, insert_receipt, write_counters};
+use super::surface::RowsWrite;
 use super::*;
 use crate::statement_cache::Client;
 
-/// Writes the Domain Receipt, the counters, the profile or zero-authority records, and the fence of
-/// one classified command. The writes of a command that settles `IN_ONE_GROUP` go together with its
-/// Admission. The database runs them in their order, and the first error in this order is the
-/// error of the command.
+/// Writes the Admission, the Domain Receipt, the counters, the profile or zero-authority records, and
+/// the fence of one classified command in one group. The database runs them in their order, and the
+/// first error in this order is the error of the command (ADR 0165, rule 7).
 pub(super) async fn settle_classified<C: ProjectCommand>(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
@@ -71,12 +71,7 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
     let write_receipt = async |receipt: &ReceiptRecord, commit_ids: &[String]| {
         let (admitted, receipt_created_at, settled) = tokio::join!(
             biased;
-            async {
-                match C::IN_ONE_GROUP {
-                    true => insert_admission(client, envelope, C::SPEC.kind, &admission).await,
-                    false => Ok(true),
-                }
-            },
+            insert_admission(client, envelope, C::SPEC.kind, &admission),
             insert_receipt(client, envelope, receipt, commit_ids),
             C::SPEC.response.settle_with_the_receipt(client, envelope, C::SPEC.kind.as_str()),
         );
@@ -87,18 +82,10 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         settled?;
         Ok(receipt_created_at)
     };
-    // The response reads the Project after each write of the command, so it is the last statement.
-    let settle_key = || {
-        C::SPEC
-            .response
-            .settle(client, envelope, C::SPEC.kind.as_str())
-    };
-    let settle_key_in_the_group = async {
-        match C::IN_ONE_GROUP {
-            true => settle_key().await.map(Some),
-            false => Ok(None),
-        }
-    };
+    // The response reads the Project after the writes of the group.
+    let settle_key = C::SPEC
+        .response
+        .settle(client, envelope, C::SPEC.kind.as_str());
     let mut taken = counters;
     let applied_or_zero = match classified {
         TransitionOutcome::Applied(applied) => Ok(applied),
@@ -128,46 +115,39 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
             }
             receipt.revision_ids = revision_ids;
             let commit_ids = C::Profile::commit_ids(&sequences);
-            let applied_rows = async {
-                let CommandWrite {
-                    rows,
-                    profile,
-                    after_authority,
-                } = command
-                    .apply(client, envelope, project, &sequences, plan, applied)
-                    .await?;
-                let input = PersistInput::from_facts(&PersistFacts {
-                    project,
-                    activity_kind: C::SPEC.activity_kind,
-                    variant,
-                });
-                let (written, applied) = tokio::join!(
-                    biased;
-                    async {
-                        match rows {
-                            Some(rows) => rows(command, client, envelope).await,
-                            None => Ok(()),
-                        }
-                    },
-                    C::Profile::persist(client, envelope, input, sequences, profile),
-                );
-                written?;
-                let applied = applied?;
-                if let Some(after_authority) = after_authority {
-                    after_authority(command, client, envelope, &applied).await?;
-                }
-                Ok::<_, C::Error>(applied)
-            };
-            let (receipt_created_at, counted, applied, response) = tokio::join!(
+            let CommandWrite {
+                rows,
+                profile,
+                after_authority,
+            } = command.apply(envelope, project, &sequences, plan, applied)?;
+            let input = PersistInput::from_facts(&PersistFacts {
+                project,
+                activity_kind: C::SPEC.activity_kind,
+                variant,
+            });
+            let (receipt_created_at, counted, written, applied, referred, response) = tokio::join!(
                 biased;
                 write_receipt(&receipt, &commit_ids),
                 write_counters(client, &envelope.project_scope, counters, taken),
-                applied_rows,
-                settle_key_in_the_group,
+                write_rows(client, envelope, command, rows),
+                C::Profile::persist(client, envelope, input, sequences, profile),
+                write_rows(client, envelope, command, after_authority),
+                settle_key,
             );
             let receipt_created_at = receipt_created_at?;
             counted?;
-            let outcome = TransitionOutcome::Applied(applied?);
+            written?;
+            let applied = applied?;
+            // `after_authority` can send a statement after the response, so an error of the response
+            // that is its own comes first.
+            let response = match response {
+                Err(error) if !contention::after_earlier_failure(&error) => {
+                    return Err(error.into());
+                }
+                response => response,
+            };
+            referred?;
+            let outcome = TransitionOutcome::Applied(applied);
             (receipt_created_at, outcome, None, response?)
         }
         Err(outcome) => {
@@ -181,7 +161,7 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
                     }
                 },
                 write_zero_activity::<C>(client, envelope, &receipt, zero_activity, counters),
-                settle_key_in_the_group,
+                settle_key,
             );
             let receipt_created_at = receipt_created_at?;
             rows?;
@@ -190,10 +170,6 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
             (receipt_created_at, outcome, zero_effect, response?)
         }
     };
-    let response = match response {
-        Some(response) => response,
-        None => settle_key().await?,
-    };
     Ok(ProjectCommandSettlement {
         ids: envelope.ids.clone(),
         receipt_created_at,
@@ -201,6 +177,18 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
         response,
         zero_authority_effect,
     })
+}
+
+async fn write_rows<C: ProjectCommand>(
+    client: &Client,
+    envelope: &ProjectCommandEnvelope,
+    command: &C,
+    rows: Option<RowsWrite<'_, C>>,
+) -> Result<(), ProjectCommandError> {
+    match rows {
+        Some(rows) => rows(command, client, envelope).await,
+        None => Ok(()),
+    }
 }
 
 /// Writes the Activity record of a zero-authority outcome that has one.

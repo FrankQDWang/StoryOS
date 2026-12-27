@@ -14,7 +14,7 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     ActivityOnly, ActivitySequences, ActivityWrite, AppliedVariant, Classification,
     CommandResponse, CommandSpec, CommandWrite, LockedProject, ProjectCommand, ReplayEffect,
-    settle_project_command, unavailable,
+    one_row, settle_project_command, unavailable,
 };
 
 impl PostgresProjectReader {
@@ -43,20 +43,14 @@ impl ProjectCommand for UpdateProjectInput {
     type Applied = UpdateProjectApplied;
     type Plan = ();
     type Settlement = UpdateProjectSettlement;
-    type Reads = ();
+    type Reads = tokio_postgres::Row;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
-    async fn classify(
+    async fn read(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        _project: &LockedProject,
-        (): (),
-    ) -> Result<Classification<Self>, ProjectCommandError> {
-        let row = client
+    ) -> Result<Self::Reads, Self::Error> {
+        client
             .query_one(
                 "SELECT title, revision::text, archived, paragraph_first_line FROM storyos.projects
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
@@ -66,7 +60,16 @@ impl ProjectCommand for UpdateProjectInput {
                 ],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(unavailable)
+    }
+
+    async fn classify(
+        &self,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
+        _project: &LockedProject,
+        row: tokio_postgres::Row,
+    ) -> Result<Classification<Self>, ProjectCommandError> {
         let classified = classify_update_project(&CoreUpdateProject {
             expected_revision: self.expected_revision,
             current_revision: row
@@ -98,48 +101,50 @@ impl ProjectCommand for UpdateProjectInput {
         Ok(Classification::project_command(outcome))
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,
         _plan: (),
         applied: UpdateProjectApplied,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        let updated = client
-            .execute(
-                "UPDATE storyos.projects
-                    SET title = $3, revision = $4::text::bigint, archived = coalesce($6, archived),
-                        paragraph_first_line = coalesce($7, paragraph_first_line)
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND revision = $5::text::bigint",
-                &[
-                    &envelope.project_scope.owner_user_id.as_ref(),
-                    &envelope.project_scope.project_id.as_ref(),
-                    &applied.title,
-                    &applied.revision.to_string(),
-                    &self.expected_revision.to_string(),
-                    &self
-                        .listing
-                        .map(|listing| listing == ProjectListing::Archived),
-                    &self
-                        .paragraph_first_line
-                        .map(crate::manuscript_block::first_line_text),
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        if updated != 1 {
-            return Err(unavailable("Project revision changed under FOR UPDATE"));
-        }
-        Ok(CommandWrite::new(ActivityWrite {
-            activity: serde_json::json!({
-                "title": applied.title,
-                "revision": applied.revision.to_string(),
-            }),
+        let (title, revision) = (applied.title.clone(), applied.revision.to_string());
+        let write = ActivityWrite {
+            activity: serde_json::json!({ "title": title, "revision": revision }),
             effect: applied,
-        }))
+        };
+        Ok(CommandWrite::with_rows(
+            write,
+            move |input: &Self, client, envelope| {
+                Box::pin(async move {
+                    let updated = client
+                        .execute(
+                            "UPDATE storyos.projects
+                                SET title = $3, revision = $4::text::bigint,
+                                    archived = coalesce($6, archived),
+                                    paragraph_first_line = coalesce($7, paragraph_first_line)
+                              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                                AND revision = $5::text::bigint",
+                            &[
+                                &envelope.project_scope.owner_user_id.as_ref(),
+                                &envelope.project_scope.project_id.as_ref(),
+                                &title,
+                                &revision,
+                                &input.expected_revision.to_string(),
+                                &input
+                                    .listing
+                                    .map(|listing| listing == ProjectListing::Archived),
+                                &input
+                                    .paragraph_first_line
+                                    .map(crate::manuscript_block::first_line_text),
+                            ],
+                        )
+                        .await;
+                    one_row(updated, "Project revision changed under FOR UPDATE")
+                })
+            },
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<UpdateProjectApplied, ReplayFault> {

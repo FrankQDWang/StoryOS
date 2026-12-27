@@ -63,7 +63,6 @@ impl ProjectCommand for DeleteChapterInput {
     type Plan = Removal;
     type Settlement = DeleteChapterSettlement;
     type Reads = RemovalReads;
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -162,9 +161,8 @@ impl ProjectCommand for DeleteChapterInput {
         ))
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         project: &LockedProject,
         _sequences: &StructureTransitionSequences,

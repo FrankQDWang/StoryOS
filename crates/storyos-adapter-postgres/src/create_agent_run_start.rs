@@ -47,7 +47,7 @@ pub(crate) struct StartPlan {
 
 impl StartPlan {
     /// Writes the rows of the start in one group. The first start after a change of the
-    /// destination of the deployment writes its new binding first, statement by statement.
+    /// destination of the deployment writes its new binding first (ADR 0165, rule 7).
     pub(super) async fn write(
         mut self,
         client: &Client,
@@ -220,7 +220,8 @@ async fn bind_deployment_destination(
 ) -> Result<ProjectAssistanceRecord, ProjectCommandError> {
     let destination = (command.destination.as_ref())
         .ok_or_else(|| unavailable("a start with no destination is refused"))?;
-    let decision = insert_destination_binding(client, envelope, destination)
+    let decision = uuid::Uuid::now_v7().to_string();
+    insert_destination_binding(client, envelope, destination, &decision)
         .await
         .map_err(unavailable)?;
     insert_policy_revision(

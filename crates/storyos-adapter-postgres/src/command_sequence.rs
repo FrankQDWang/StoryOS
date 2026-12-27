@@ -33,7 +33,6 @@ mod surface;
 use crate::command_replay::{CommandReplay, EffectKey, ReplayFault, read_command_replay};
 pub(crate) use action_only::{ActionOnly, ActionSequence};
 pub(crate) use activity_only::{ActivityOnly, ActivitySequences, ActivityWrite};
-use admission::insert_admission;
 pub(crate) use admit::{AdmitCommand, AdmitSpec, admit_project_command};
 pub(crate) use applied_variant::AppliedVariant;
 pub(crate) use authoritative_revision::{
@@ -175,11 +174,11 @@ struct Settle<'c, C>(&'c C);
 impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
     type Output = SettledCommand<C>;
     type Error = C::Error;
-    /// A command that settles `IN_ONE_GROUP` also reads the counters, after the rows that `read` locks.
-    /// The Undo of a rename locks the live siblings later, in `classify`.
+    /// The counters come after the rows that `read` locks. The Undo of a rename locks the live
+    /// siblings later, in `classify`.
     type Reads = (
         Result<C::Reads, C::Error>,
-        Option<Result<CommitCounters, ProjectCommandError>>,
+        Result<CommitCounters, ProjectCommandError>,
     );
     const REFUSAL_ON_CONTENTION: Option<fn() -> C::Error> = C::SPEC.contention_refusal;
 
@@ -187,12 +186,7 @@ impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
         tokio::join!(
             biased;
             self.0.read(client, envelope),
-            async {
-                match C::IN_ONE_GROUP {
-                    true => Some(read_counters(client, &envelope.project_scope).await),
-                    false => None,
-                }
-            },
+            read_counters(client, &envelope.project_scope),
         )
     }
 
@@ -208,24 +202,9 @@ impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
             &envelope.ids.author_command_admission_id,
         );
         let command = self.0;
-        // A failed read ends the transaction, and the next steps can send one more read.
-        let (reads, counters) = (reads?, counters.transpose()?);
+        // A failed read ends the transaction, and `classify` can send one more read.
+        let (reads, counters) = (reads?, counters?);
         let classified = command.classify(client, envelope, &project, reads).await?;
-        let counters = match counters {
-            Some(counters) => counters,
-            None => {
-                let (admitted, counters) = tokio::join!(
-                    biased;
-                    insert_admission(client, envelope, C::SPEC.kind, &classified.admission),
-                    read_counters(client, &envelope.project_scope),
-                );
-                let (admitted, counters) = (admitted?, counters?);
-                if !admitted {
-                    return Err(C::missing_admission());
-                }
-                counters
-            }
-        };
         settle_classified(client, envelope, command, &project, classified, counters).await
     }
 }

@@ -11,8 +11,8 @@ use storyos_application::{
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{
-    DeleteMemoryEntry as CoreDeleteMemoryEntry, MemoryVersionWrite, TransitionOutcome,
-    delete_memory_entry,
+    DeleteMemoryEntry as CoreDeleteMemoryEntry, LastMemoryVersion, MemoryVersionWrite,
+    TransitionOutcome, delete_memory_entry,
 };
 
 use crate::PostgresProjectReader;
@@ -23,7 +23,7 @@ use crate::command_sequence::{
     settle_project_command, unavailable,
 };
 use crate::memory_entries::{
-    VersionSource, last_entry_version, lock_memory_head, write_memory_version,
+    SourceReferences, VersionSource, last_entry_version, lock_memory_head, write_memory_version,
 };
 
 impl PostgresProjectReader {
@@ -55,24 +55,29 @@ impl ProjectCommand for DeleteMemoryEntryInput {
     /// The Memory revision of the Project before the delete, and the version to write.
     type Plan = (u64, MemoryVersionWrite);
     type Settlement = DeleteMemoryEntrySettlement;
-    type Reads = ();
+    type Reads = (u64, Option<LastMemoryVersion>);
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
+    async fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> Result<Self::Reads, Self::Error> {
+        let scope = &envelope.project_scope;
+        let (revision, last) = tokio::join!(
+            biased;
+            lock_memory_head(client, scope),
+            last_entry_version(client, scope, &self.memory_entry_id),
+        );
+        Ok((revision.map_err(unavailable)?, last.map_err(unavailable)?))
     }
 
     async fn classify(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-        (): (),
+        (revision, last): (u64, Option<LastMemoryVersion>),
     ) -> Result<Classification<Self>, DeleteMemoryEntryError> {
-        let scope = &envelope.project_scope;
-        let revision = lock_memory_head(client, scope).await.map_err(unavailable)?;
-        let last = last_entry_version(client, scope, &self.memory_entry_id)
-            .await
-            .map_err(unavailable)?;
         let outcome = match delete_memory_entry(&CoreDeleteMemoryEntry {
             last,
             expected_version: self.expected_version,
@@ -94,40 +99,51 @@ impl ProjectCommand for DeleteMemoryEntryInput {
         Ok(Classification::project_command(outcome))
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,
         (revision, version): (u64, MemoryVersionWrite),
         applied: MemoryEntryDeleted,
     ) -> Result<CommandWrite<'_, Self>, storyos_application::ProjectCommandError> {
-        // The cause names the Domain Receipt of the command. The mark of the delete is the title,
-        // the description, and the cause of this version (ADR 0094).
-        let source = VersionSource {
-            origin: "author_request",
-            cause: json!({ "kind": "author_delete", "receipt_id": envelope.ids.receipt_id }),
-            source_references: json!([]),
-        };
-        let written = (revision, &version, self.memory_entry_id.as_str());
-        write_memory_version(client, &envelope.project_scope, written, &source)
-            .await
-            .map_err(unavailable)?;
-        // A delete of a character entry can need an intent pass (ADR 0101).
-        if storyos_core::write_can_change_character(&version, &[]) {
-            crate::intent_pass::mark_due_when_needed(client, &envelope.project_scope)
-                .await
-                .map_err(unavailable)?;
-        }
-        Ok(CommandWrite::new(ActivityWrite {
+        let write = ActivityWrite {
             activity: json!({
                 "memory_entry_id": applied.memory_entry_id,
                 "version": applied.version.to_string(),
                 "memory_revision": applied.memory_revision.to_string(),
             }),
             effect: applied,
-        }))
+        };
+        let character = storyos_core::write_can_change_character(&version, &[]);
+        let mut written = CommandWrite::with_rows(write, move |input: &Self, client, envelope| {
+            Box::pin(async move {
+                // The cause names the Domain Receipt of the command. The mark of the delete is the
+                // title, the description, and the cause of this version (ADR 0094).
+                let receipt_id = &envelope.ids.receipt_id;
+                let source = VersionSource {
+                    origin: "author_request",
+                    cause: json!({ "kind": "author_delete", "receipt_id": receipt_id }),
+                    source_references: SourceReferences::Set(json!([])),
+                };
+                let written = (revision, &version, input.memory_entry_id.as_str());
+                write_memory_version(client, &envelope.project_scope, written, &source)
+                    .await
+                    .map_err(unavailable)
+            })
+        });
+        // A delete of a character entry can need an intent pass (ADR 0101). The mark waits for its
+        // reads, so it is the last row.
+        if character {
+            written.after_authority = Some(Box::new(|_, client, envelope| {
+                Box::pin(async move {
+                    crate::intent_pass::mark_due_when_needed(client, &envelope.project_scope)
+                        .await
+                        .map_err(unavailable)
+                })
+            }));
+        }
+        Ok(written)
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<MemoryEntryDeleted, ReplayFault> {

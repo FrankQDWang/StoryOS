@@ -50,7 +50,6 @@ impl ProjectCommand for DeleteVolumeInput {
     type Plan = ();
     type Settlement = DeleteVolumeSettlement;
     type Reads = (Option<Row>, VolumeChildPolicy);
-    const IN_ONE_GROUP: bool = true;
 
     async fn read(
         &self,
@@ -129,9 +128,8 @@ impl ProjectCommand for DeleteVolumeInput {
         ))
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        _client: &Client,
         _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &StructureTransitionSequences,

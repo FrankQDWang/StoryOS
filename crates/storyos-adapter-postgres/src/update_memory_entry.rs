@@ -11,8 +11,8 @@ use storyos_application::{
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{
-    MemoryVersionWrite, TransitionOutcome, UpdateMemoryEntry as CoreUpdateMemoryEntry,
-    update_memory_entry,
+    CurrentMemoryEntry, LastMemoryVersion, MemoryVersionWrite, TransitionOutcome,
+    UpdateMemoryEntry as CoreUpdateMemoryEntry, update_memory_entry,
 };
 
 use crate::PostgresProjectReader;
@@ -23,7 +23,8 @@ use crate::command_sequence::{
     settle_project_command, unavailable,
 };
 use crate::memory_entries::{
-    VersionSource, current_memory, last_entry_version, lock_memory_head, write_memory_version,
+    SourceReferences, VersionSource, current_memory, last_entry_version, lock_memory_head,
+    write_memory_version,
 };
 
 impl PostgresProjectReader {
@@ -55,26 +56,39 @@ impl ProjectCommand for UpdateMemoryEntryInput {
     /// The Memory revision of the Project before the change, and the version to write.
     type Plan = (u64, MemoryVersionWrite);
     type Settlement = UpdateMemoryEntrySettlement;
-    type Reads = ();
+    /// The Memory revision, the next entry number, the current entries, and the last version of the
+    /// entry.
+    type Reads = (u64, u64, Vec<CurrentMemoryEntry>, Option<LastMemoryVersion>);
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
+    async fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> Result<Self::Reads, Self::Error> {
+        let scope = &envelope.project_scope;
+        let (locked, memory, last) = tokio::join!(
+            biased;
+            lock_memory_head(client, scope),
+            current_memory(client, scope),
+            last_entry_version(client, scope, &self.memory_entry_id),
+        );
+        locked.map_err(unavailable)?;
+        let (revision, next_entry_number, entries) = memory.map_err(unavailable)?;
+        Ok((
+            revision,
+            next_entry_number,
+            entries,
+            last.map_err(unavailable)?,
+        ))
     }
 
     async fn classify(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-        (): (),
+        (revision, next_entry_number, entries, last): Self::Reads,
     ) -> Result<Classification<Self>, UpdateMemoryEntryError> {
-        let scope = &envelope.project_scope;
-        lock_memory_head(client, scope).await.map_err(unavailable)?;
-        let last = last_entry_version(client, scope, &self.memory_entry_id)
-            .await
-            .map_err(unavailable)?;
-        let (revision, next_entry_number, entries) =
-            current_memory(client, scope).await.map_err(unavailable)?;
         let outcome = match update_memory_entry(&CoreUpdateMemoryEntry {
             last,
             entries,
@@ -100,51 +114,41 @@ impl ProjectCommand for UpdateMemoryEntryInput {
         Ok(Classification::project_command(outcome))
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ActivitySequences,
         (revision, version): (u64, MemoryVersionWrite),
         applied: MemoryEntryChanged,
     ) -> Result<CommandWrite<'_, Self>, storyos_application::ProjectCommandError> {
-        // The origin `author_request` makes the entry an entry of the author, so background work
-        // only flags it (ADR 0094). The cause names the Domain Receipt of the command, and the
-        // source references of the replaced version stay.
-        let scope = &envelope.project_scope;
-        let kept: String = client
-            .query_one(
-                "SELECT source_references::text FROM storyos.memory_entry_versions
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND memory_entry_id = $3::text::uuid AND version = $4::text::numeric",
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &self.memory_entry_id,
-                    &(version.version - 1).to_string(),
-                ],
-            )
-            .await
-            .map_err(unavailable)?
-            .get(/*idx*/ 0);
-        let source = VersionSource {
-            origin: "author_request",
-            cause: json!({ "kind": "author_edit", "receipt_id": envelope.ids.receipt_id }),
-            source_references: serde_json::from_str(&kept).map_err(unavailable)?,
-        };
-        let written = (revision, &version, self.memory_entry_id.as_str());
-        write_memory_version(client, scope, written, &source)
-            .await
-            .map_err(unavailable)?;
-        Ok(CommandWrite::new(ActivityWrite {
+        let write = ActivityWrite {
             activity: json!({
                 "memory_entry_id": applied.memory_entry_id,
                 "version": applied.version.to_string(),
                 "memory_revision": applied.memory_revision.to_string(),
             }),
             effect: applied,
-        }))
+        };
+        Ok(CommandWrite::with_rows(
+            write,
+            move |input: &Self, client, envelope| {
+                Box::pin(async move {
+                    // The origin `author_request` makes the entry an entry of the author, so
+                    // background work only flags it (ADR 0094). The cause names the Domain Receipt.
+                    let receipt_id = &envelope.ids.receipt_id;
+                    let source = VersionSource {
+                        origin: "author_request",
+                        cause: json!({ "kind": "author_edit", "receipt_id": receipt_id }),
+                        source_references: SourceReferences::KeepPrior,
+                    };
+                    let written = (revision, &version, input.memory_entry_id.as_str());
+                    write_memory_version(client, &envelope.project_scope, written, &source)
+                        .await
+                        .map_err(unavailable)
+                })
+            },
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<MemoryEntryChanged, ReplayFault> {
