@@ -69,13 +69,14 @@ impl ProposalReader for PostgresProjectReader {
             )
             .await
             .map_err(read_error)?;
-        let unavailable = crate::validation_history::unavailable_revisions(&transaction, scope)
-            .await
-            .map_err(read_error)?;
-        if row
-            .as_ref()
-            .is_some_and(|row| unavailable.contains(&row.get::<_, String>(2)))
-        {
+        let unavailable = crate::validation_history::unavailable_revisions(
+            &transaction,
+            scope,
+            Some(proposal_id),
+        )
+        .await
+        .map_err(read_error)?;
+        if !unavailable.is_empty() {
             return Err(ProjectReadError::unavailable(std::io::Error::other(
                 "the validation history of the Proposal Revision is unavailable",
             )));

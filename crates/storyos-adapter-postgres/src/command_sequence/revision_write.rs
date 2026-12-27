@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::authoritative_revision::{
     RevisionBase, RevisionMembers, RevisionSequences, RevisionWrite,
 };
-use super::{insert_author_action, unavailable};
+use super::{insert_author_action, one_row, unavailable};
 use crate::chapter_capture_schedule::{chapter_due_at, write_due};
 use crate::editor_session::{SessionReads, session_reads};
 use crate::manuscript_block::{
@@ -83,18 +83,13 @@ pub(crate) async fn write_revision<E>(
     })
     .await?;
     let WrittenAuthority {
-        base_moved,
         mut member_ids,
-        mut session,
+        session,
     } = authority;
     if !copied_members {
         member_ids = upgraded_member_ids(client, scope, &sequences, &write).await?;
     }
     let blocks = blocks_from_stored_payload(&write.payload, &member_ids);
-    if session.is_none() && write.reports_session && base_moved {
-        let reads = session_reads(client, scope, &write.editor_session_id).await;
-        session = Some(reads.map_err(session_problem)?);
-    }
     let session = match session {
         Some(reads) => reads
             .session(client, scope, &write.editor_session_id, blocks.clone())
@@ -234,10 +229,14 @@ async fn write_head(
         head_updates,
         mark_passage_index_work(client, scope, MarkedChapters::Changed(&changed)),
     );
-    payload_row.map_err(unavailable)?;
-    revision_row.map_err(unavailable)?;
-    let has_members = member_rows.map_err(unavailable)? > 0;
-    envelope_row.map_err(unavailable)?;
+    one_row(payload_row, "the text of the Revision has no row")?;
+    one_row(revision_row, "the Revision has no row")?;
+    let member_rows = member_rows.map_err(unavailable)?;
+    let has_members = match &write.members {
+        RevisionMembers::CopyFrom(_) => member_rows > 0,
+        RevisionMembers::Blocks(blocks) => member_rows == blocks.len() as u64,
+    };
+    one_row(envelope_row, "the envelope of the Revision has no row")?;
     if head_updates.map_err(unavailable)? != 1 {
         return Err(ProjectCommandError::BindingConflict);
     }
@@ -285,10 +284,9 @@ async fn upgraded_member_ids(
 
 /// The answers of `write_authority`.
 struct WrittenAuthority {
-    base_moved: bool,
     /// The Block identities of the new Revision, in order.
     member_ids: Vec<String>,
-    /// `None` when the base of the Session can stay, or when the response has no Session.
+    /// `None` when the base of the Session stayed, or when the response has no Session.
     session: Option<SessionReads>,
 }
 
@@ -404,11 +402,8 @@ async fn write_authority(
             }
         }
     };
-    // A required base moves, or the command is refused, so the reads after the move can go with it.
-    // The base of an Acceptance can stay, and then the Session has no read.
-    let required = matches!(write.session_base, RevisionBase::Required);
     let session = async {
-        match write.reports_session && required {
+        match write.reports_session {
             true => session_reads(client, scope, &write.editor_session_id)
                 .await
                 .map(Some),
@@ -448,18 +443,17 @@ async fn write_authority(
         session,
     );
     capture_work.map_err(unavailable)?;
-    commit_row.map_err(unavailable)?;
+    one_row(commit_row, "the Authoritative Commit has no row")?;
     action_row?;
-    event_row.map_err(unavailable)?;
+    one_row(event_row, "the Project Activity event has no row")?;
     let base_moved = base_updates.map_err(unavailable)? == 1;
-    if required && !base_moved {
+    if !base_moved && matches!(write.session_base, RevisionBase::Required) {
         return Err(ProjectCommandError::BindingConflict);
     }
     snapshot_rows.map_err(unavailable)?;
     Ok(WrittenAuthority {
-        base_moved,
         member_ids: member_ids.map_err(unavailable)?,
-        session: session.map_err(session_problem)?,
+        session: session.map_err(session_problem)?.filter(|_| base_moved),
     })
 }
 

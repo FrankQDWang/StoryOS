@@ -1,9 +1,12 @@
 use storyos_application::ProjectScope;
 use storyos_core::AcceptanceTargetResolution;
 
+/// The Proposal Revisions with an applied Acceptance whose evidence is damaged: the current Revision
+/// of `proposal_id`, or with `None` each Revision of the Project.
 pub(super) async fn unavailable_revisions(
     client: &impl crate::statement_cache::GenericClient,
     scope: &ProjectScope,
+    proposal_id: Option<&str>,
 ) -> Result<Vec<String>, tokio_postgres::Error> {
     let rows = client
         .query(
@@ -22,13 +25,17 @@ pub(super) async fn unavailable_revisions(
                      acceptance.proposal_id, acceptance.proposal_revision_id)
               WHERE acceptance.owner_user_id = $1::text::uuid
                 AND acceptance.project_id = $2::text::uuid AND acceptance.result = 'authoritative_applied'
+                AND ($3::text IS NULL OR acceptance.proposal_revision_id =
+                  (SELECT current_revision_id FROM storyos.proposal_heads
+                    WHERE (owner_user_id, project_id, proposal_id) =
+                          ($1::text::uuid, $2::text::uuid, $3::text::uuid)))
                 AND (revision.revision_id IS NULL OR validation.validation_receipt_id IS NULL
                   OR validation.reservation_state <> 'unresolved'
                   OR domain.prior_heads <> ARRAY[acceptance.applied_authoritative_revision_id]
                   OR (acceptance.target_resolution = 'exact_base') <>
                      (acceptance.applied_authoritative_revision_id = revision.base_authoritative_revision_id)
                   OR validation.base_authoritative_revision_id <> revision.base_authoritative_revision_id)",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
+            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref(), &proposal_id],
         )
         .await?;
     Ok(rows.iter().map(|row| row.get(0)).collect())

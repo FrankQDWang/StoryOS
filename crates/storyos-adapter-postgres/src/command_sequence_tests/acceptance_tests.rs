@@ -1,6 +1,8 @@
-use storyos_application::ProjectCommandError;
+use storyos_application::{ProjectCommandError, ProposalReader as _};
 use storyos_core::{AcceptProposalRefusal, AcceptanceTargetResolution, TransitionOutcome};
 use uuid::Uuid;
+
+use super::proposal_acceptance_undo_chain::{accept, derivable_proposal, undo_source};
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{
@@ -9,8 +11,10 @@ use crate::shared_tests::command_sequence_acceptance::{
 };
 use crate::shared_tests::command_sequence_damaged_evidence::{ReplayError, damaged_replay};
 use crate::shared_tests::command_sequence_replay::move_to_earlier_base;
-use crate::shared_tests::command_sequence_support::{issued, stores};
-use crate::shared_tests::failing_write::with_hidden_column;
+use crate::shared_tests::command_sequence_secondary_operation::proposal_head_revision;
+use crate::shared_tests::command_sequence_support::{issued, run_without_foreign_keys, stores};
+use crate::shared_tests::failing_write::with_failing_write;
+use crate::validation_history::unavailable_revisions;
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -247,7 +251,7 @@ async fn an_acceptance_that_expects_an_earlier_head_applies_nothing_at_each_use(
 /// The head of the Chapter refuses the Acceptance before a later statement of its write can fail.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_stale_acceptance_is_a_conflict_also_when_the_read_of_the_last_capture_fails() {
+async fn a_stale_acceptance_is_a_conflict_also_when_a_later_write_fails() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, input, _chapter_a_head) = acceptable_proposal(&store, &admin, 0x2390).await;
@@ -256,12 +260,10 @@ async fn a_stale_acceptance_is_a_conflict_also_when_the_read_of_the_last_capture
     let call = issued(&store, &scope, 0x2399, &ACCEPT_PROPOSAL, input).await;
     advance_chapter_head(&admin, &earlier, &[(target, "The other tab".to_owned())]).await;
 
-    let accepted = with_hidden_column(
-        &admin,
-        ("storyos.memory_captures", "started_at"),
-        accept_proposal(&store, &call),
-    )
-    .await;
+    let when = format!("NEW.project_id = '{}'::uuid", scope.project_id.as_ref());
+    let table = "storyos.authoritative_commits";
+    let accept = accept_proposal(&store, &call);
+    let accepted = with_failing_write(&admin, table, "INSERT", &when, accept).await;
 
     let error = accepted.unwrap_err();
     assert!(
@@ -270,25 +272,37 @@ async fn a_stale_acceptance_is_a_conflict_also_when_the_read_of_the_last_capture
     );
 }
 
-/// The Editor Session of the Acceptance has its base on another Chapter, so the response has no
-/// Session, and the command does not read it.
+/// Damaged evidence of an earlier Revision of the Proposal does not stop an Acceptance of the present
+/// one, and the database gives no row of the earlier one.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn an_acceptance_that_moves_no_base_reads_no_editor_session() {
+async fn the_validation_history_of_an_acceptance_is_that_of_its_proposal_revision() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, input, _chapter_a_head) = acceptable_proposal(&store, &admin, 0x23a0).await;
-    let call = issued(&store, &scope, 0x23a9, &ACCEPT_PROPOSAL, input).await;
+    let mut proposal = derivable_proposal(&store, &admin, /*base*/ 0x23a0).await;
+    let scope = proposal.scope.clone();
+    let earlier = proposal_head_revision(&admin, &proposal.proposal_id).await;
+    accept(&store, &admin, &mut proposal, &[0], 0x23a9).await;
+    let damage = format!(
+        "UPDATE storyos.validation_receipts SET reservation_state = 'resolved'
+          WHERE proposal_revision_id = '{earlier}'"
+    );
+    run_without_foreign_keys(&admin, &damage).await;
+    let id = proposal.proposal_id.clone();
+    let damaged = async |proposal_id| {
+        let damaged = unavailable_revisions(&admin, &scope, proposal_id).await;
+        damaged.unwrap()
+    };
+    let before = [damaged(Some(&id)).await, damaged(None).await];
+    let read = store.read_proposal(&scope, &id).await;
+    undo_source(&store, &admin, &mut proposal, 0x23aa).await;
+    let after = [damaged(Some(&id)).await, damaged(None).await];
+    accept(&store, &admin, &mut proposal, &[0], 0x23ab).await;
 
-    let accepted = with_hidden_column(
-        &admin,
-        ("storyos.editor_sessions", "opened_at"),
-        accept_proposal(&store, &call),
-    )
-    .await;
-
-    match accepted.unwrap().outcome {
-        TransitionOutcome::Applied(applied) => assert!(applied.session.is_none()),
-        other => panic!("the Acceptance must apply, got {other:?}"),
-    }
+    let earlier = || vec![earlier.clone()];
+    assert!(read.is_err());
+    assert_eq!(
+        (before, after),
+        ([earlier(), earlier()], [Vec::new(), earlier()])
+    );
 }

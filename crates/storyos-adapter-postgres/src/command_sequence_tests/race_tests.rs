@@ -13,6 +13,9 @@ use storyos_core::{CreateChapterPlacement, TransitionOutcome};
 use crate::PostgresProjectReader;
 use crate::create_agent_run_tests::{named_store, wait_for_row_lock_of};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_acceptance::{
+    ACCEPT_PROPOSAL, accept_proposal, acceptable_proposal,
+};
 use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_structure::{
@@ -317,6 +320,38 @@ async fn a_rejection_that_waited_for_a_command_applies_with_the_next_number() {
         .await;
     let renamed: u64 = sequence.unwrap().get::<_, String>(0).parse().unwrap();
     assert_eq!(rejected.author_action_sequence, renamed + 1);
+}
+
+/// An Acceptance that waited for the save of another Chapter runs again and applies.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_acceptance_that_waited_for_a_save_applies() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_save", "storyos_one_acceptance"];
+    let [save_store, accept_store] = names.map(named);
+    let (scope, input, head) = acceptable_proposal(&store, &admin, /*base*/ 0x44e0).await;
+    let session = input.editor_session_id.as_ref().to_owned();
+    let chapter = current_chapter(&admin, &scope).await;
+    let place = (session.as_str(), chapter.as_str(), head.as_str());
+    let save = save_call(&store, &scope, /*key*/ 0x44e9, place, 1).await;
+    let accept = issued(&store, &scope, 0x44ea, &ACCEPT_PROPOSAL, input).await;
+
+    let save = Box::pin(save_store.apply_author_edit(&save));
+    let accept = Box::pin(accept_proposal(&accept_store, &accept));
+    let (saved, accepted) = in_turn(&admin, &scope, names, save, accept).await;
+
+    let saved = saved.unwrap().effect;
+    let applied = matches!(
+        saved,
+        AuthorEditSettlementEffect::AuthoritativeApplied { .. }
+    );
+    assert!(applied, "{saved:?}");
+    let accepted = accepted.unwrap().outcome;
+    assert!(
+        matches!(accepted, TransitionOutcome::Applied(_)),
+        "{accepted:?}"
+    );
 }
 
 /// Holds the row of the Project with `lock` until two sessions of `name` wait. Gives the count of

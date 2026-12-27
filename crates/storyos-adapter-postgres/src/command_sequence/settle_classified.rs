@@ -75,7 +75,7 @@ pub(super) async fn settle_classified<C: ProjectCommand>(
             C::SPEC.response.settle_with_the_receipt(client, envelope, C::SPEC.kind.as_str()),
         );
         if !admitted? {
-            return Err(command.diagnose_missing_admission(client, envelope).await);
+            return Err(C::missing_admission());
         }
         let receipt_created_at = receipt_created_at?;
         settled?;

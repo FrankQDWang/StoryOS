@@ -6,15 +6,19 @@ use storyos_application::{
     create_editor_session, create_project,
 };
 
+use crate::command_sequence::settle_project_command;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_acceptance::{ACCEPT_PROPOSAL, acceptable_proposal};
+use crate::shared_tests::command_sequence_acceptance::{
+    accept_proposal_call, invalid_acceptance_call,
+};
 use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_structure::{
     create_chapter_call, create_volume_call, delete_chapter_call, delete_volume_call,
     set_current_chapter_call, update_chapter_call, update_volume_call,
 };
 use crate::shared_tests::command_sequence_support::{
-    create_project_command, create_project_issue, issued, seed_project, settlement_rows, stores,
+    SequenceError, create_project_command, create_project_issue, seed_project, settlement_rows,
+    stores,
 };
 use crate::shared_tests::failing_write::{
     FAILED_WRITE, sqlstate, with_failing_write, with_skipped_update, with_trigger,
@@ -25,27 +29,20 @@ use crate::statement_cache::waits::counted;
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_command_on_a_warm_connection_has_a_fixed_number_of_waits() {
+async fn a_change_of_the_current_chapter_has_a_fixed_number_of_waits() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, admin) = stores().await;
-    // The first command of each kind prepares each statement on the connection.
-    let mut waits = [0; 2];
-    for (at, base) in [0x7e40, 0x7e60].into_iter().enumerate() {
+    let (store, _admin) = stores().await;
+    // The first command prepares each statement on the connection.
+    let mut waits = 0;
+    for base in [0x7e40, 0x7e60] {
         let call = set_current_chapter_call(&store, base).await;
         let (settled, count) =
             counted(store.set_current_chapter(&call.envelope, &call.input)).await;
         settled.unwrap();
-        waits[0] = count;
-        let base = [0x1360, 0x14a0][at];
-        let (scope, input, _) = acceptable_proposal(&store, &admin, base).await;
-        let call = issued(&store, &scope, base + 9, &ACCEPT_PROPOSAL, input).await;
-        let (settled, count) = counted(store.accept_proposal(&call.envelope, &call.input)).await;
-        settled.unwrap();
-        waits[1] = count;
+        waits = count;
     }
 
-    // The change of the Current Chapter, and the Acceptance.
-    assert_eq!(waits, [6, 12]);
+    assert_eq!(waits, 6);
 }
 
 /// Each write of a group goes before the answers of the group, and the `COMMIT` comes after them.
@@ -146,6 +143,92 @@ async fn a_tree_command_with_a_skipped_write_gives_its_fault_and_writes_no_row()
         observed,
         faults.map(|fault| (fault.to_owned(), [0; 5], true))
     );
+}
+
+/// A write of an Acceptance that changes no row stops the `COMMIT`.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_acceptance_with_a_skipped_write_gives_its_fault_and_writes_no_row() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let applied = accept_proposal_call(&store, &admin, 0x1360).await;
+    let invalid = invalid_acceptance_call(&store, &admin, 0x14a0).await;
+    let conflict = ProjectCommandError::BindingConflict.to_string();
+    for (call, event, table, fault) in [
+        (
+            &applied,
+            "INSERT",
+            "acceptance_receipts",
+            "the Acceptance Receipt has no row",
+        ),
+        (&applied, "UPDATE", "proposal_operations", &conflict),
+        (
+            &applied,
+            "INSERT",
+            "authoritative_payloads",
+            "the text of the Revision has no row",
+        ),
+        (
+            &applied,
+            "INSERT",
+            "authoritative_revisions",
+            "the Revision has no row",
+        ),
+        (
+            &applied,
+            "INSERT",
+            "authoritative_revision_envelopes",
+            "the envelope of the Revision has no row",
+        ),
+        (&applied, "UPDATE", "authoritative_heads", &conflict),
+        (
+            &applied,
+            "INSERT",
+            "authoritative_commits",
+            "the Authoritative Commit has no row",
+        ),
+        (
+            &applied,
+            "INSERT",
+            "project_activity_events",
+            "the Project Activity event has no row",
+        ),
+        (
+            &invalid,
+            "INSERT",
+            "acceptance_receipts",
+            "the Acceptance Receipt has no row",
+        ),
+        (
+            &invalid,
+            "INSERT",
+            "proposal_validation_conditions",
+            "the condition of the Acceptance has no row",
+        ),
+    ] {
+        let event = format!("BEFORE {event} ON storyos.{table}");
+        let project_id = call.envelope.project_scope.project_id.as_ref();
+        let when = format!("NEW.project_id = '{project_id}'::uuid");
+        let trigger = [
+            "storyos_skip_acceptance_write",
+            &event,
+            &when,
+            "RETURN NULL;",
+        ];
+        let accept = settle_project_command(&store, &call.envelope, &call.input);
+        let skipped = with_trigger(&admin, trigger, accept).await;
+        let error = match skipped.err().map(SequenceError::sequence) {
+            Some(ProjectCommandError::Unavailable(source)) => source.to_string(),
+            other => other.unwrap().to_string(),
+        };
+        let rows = settlement_rows(&admin, &call.envelope.ids.receipt_id).await;
+        assert_eq!((error.as_str(), rows), (fault, [0; 5]), "{event}");
+    }
+
+    for call in [&applied, &invalid] {
+        let settled = settle_project_command(&store, &call.envelope, &call.input).await;
+        assert!(settled.is_ok());
+    }
 }
 
 /// A pending key of an old page had a Command Challenge and has no effect, so its command applies.

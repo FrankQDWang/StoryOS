@@ -44,7 +44,7 @@ pub(super) async fn collect_exportable_families(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
 ) -> Result<Vec<PinnedArchiveFamily>, ArchiveBuildError> {
-    if !crate::validation_history::unavailable_revisions(client, scope)
+    if !crate::validation_history::unavailable_revisions(client, scope, /*proposal_id*/ None)
         .await
         .map_err(|error| archive_table_error("validation_receipts", error))?
         .is_empty()

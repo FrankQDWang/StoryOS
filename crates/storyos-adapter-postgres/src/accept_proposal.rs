@@ -1,6 +1,8 @@
 //! `acceptProposal`: one Acceptance of selected pending Proposal Operations through the command
 //! sequence (ADR 0076). A refusal before Admission writes no row (ADR 0165).
 
+use std::time::SystemTime;
+
 use crate::statement_cache::Client;
 use storyos_application::{
     AcceptProposalInput, AcceptProposalSettlement, AcceptanceRefusalReason, ProjectCommandEnvelope,
@@ -20,7 +22,7 @@ use crate::command_sequence::{
     ActionDisposition, Admission, AppliedVariant, AuthoritativeRevision, Classification,
     CommandResponse, CommandSpec, CommandWrite, EditorAdmission, LockedProject, ProfileSequences,
     ProjectCommand, ReceiptHeads, ReceiptRefs, ReplayEffect, RevisionBase, RevisionMembers,
-    RevisionWrite, ZeroAuthority, ZeroAuthorityRows, ZeroOutcome, ZeroReceipt,
+    RevisionWrite, ZeroAuthority, ZeroAuthorityRows, ZeroOutcome, ZeroReceipt, one_row,
     settle_project_command, unavailable,
 };
 use crate::undo_compensation::ForwardCommand;
@@ -32,7 +34,7 @@ pub(crate) use compensation::{
     AcceptanceCompensation, LoadedAcceptance, persist_reversal, record_unavailable,
     reservation_blocked, reversal_blocks,
 };
-use facts::load_proposal;
+use facts::{AcceptanceReads, read_acceptance};
 
 impl PostgresProjectReader {
     pub async fn accept_proposal(
@@ -61,6 +63,7 @@ pub(crate) struct AcceptedRevision {
     chapter_id: String,
     chapter: facts::AcceptedChapter,
     resolution: AcceptanceTargetResolution,
+    capture_due_at: SystemTime,
 }
 
 impl ProjectCommand for AcceptProposal {
@@ -84,23 +87,34 @@ impl ProjectCommand for AcceptProposal {
     type Plan = AcceptedRevision;
     type Applied = ();
     type Settlement = AcceptProposalSettlement;
-    type Reads = ();
+    type Reads = AcceptanceReads;
+    const IN_ONE_GROUP: bool = true;
 
-    async fn read(&self, _: &Client, _: &ProjectCommandEnvelope) -> Result<(), Self::Error> {
-        Ok(())
+    async fn read(
+        &self,
+        client: &Client,
+        envelope: &ProjectCommandEnvelope,
+    ) -> Result<AcceptanceReads, Self::Error> {
+        Ok(read_acceptance(client, envelope, &self.input).await?)
     }
 
     async fn classify(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-        (): (),
+        reads: AcceptanceReads,
     ) -> Result<Classification<Self>, Self::Error> {
         let input = &self.input;
-        let loaded = load_proposal(client, &envelope.project_scope, input)
-            .await?
-            .ok_or(ProjectCommandError::MissingProject)?;
+        let loaded = reads.proposal.ok_or(ProjectCommandError::MissingProject)?;
+        if reads.session_is_bound != Some(true) {
+            return Err(RefusableCommandError::RefusedBeforeAdmission(
+                match reads.session_is_bound {
+                    Some(_) => AcceptanceRefusalReason::SessionChanged,
+                    None => AcceptanceRefusalReason::InvalidChallenge,
+                },
+            ));
+        }
         let selection = classify_proposal_selection(
             &input.selected_operation_ids,
             &loaded
@@ -171,6 +185,7 @@ impl ProjectCommand for AcceptProposal {
                     chapter,
                     chapter_id: loaded.chapter_id.clone(),
                     resolution,
+                    capture_due_at: loaded.capture_due_at,
                 },
             )),
             TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
@@ -201,99 +216,18 @@ impl ProjectCommand for AcceptProposal {
         })
     }
 
-    async fn diagnose_missing_admission(
-        &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
-    ) -> Self::Error {
-        let binding = &envelope.client_binding;
-        let session = match client
-            .query_opt(
-                "SELECT client_session_binding_ref = $4
-                        AND client_session_generation = $5::text::numeric
-                        AND client_contract_revision = $6 AND security_policy_revision = $7
-                   FROM storyos.editor_sessions
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND editor_session_id = $3::text::uuid",
-                &[
-                    &envelope.project_scope.owner_user_id.as_ref(),
-                    &envelope.project_scope.project_id.as_ref(),
-                    &self.input.editor_session_id.as_ref(),
-                    &binding.binding_ref,
-                    &binding.session_generation.to_string(),
-                    &binding.client_contract_revision,
-                    &binding.security_policy_revision,
-                ],
-            )
-            .await
-        {
-            Ok(session) => session,
-            Err(error) => return unavailable(error).into(),
-        };
-        RefusableCommandError::RefusedBeforeAdmission(match session {
-            Some(session) if !session.get::<_, bool>(/*idx*/ 0) => {
-                AcceptanceRefusalReason::SessionChanged
-            }
-            _ => AcceptanceRefusalReason::InvalidChallenge,
-        })
-    }
-
     async fn apply(
         &self,
-        client: &Client,
-        envelope: &ProjectCommandEnvelope,
+        _client: &Client,
+        _envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
         _sequences: &ProfileSequences<Self>,
         plan: AcceptedRevision,
         (): (),
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
         let input = &self.input;
-        client
-            .execute(
-                "INSERT INTO storyos.acceptance_receipts
-                   (owner_user_id, project_id, acceptance_receipt_id, proposal_id,
-                    proposal_revision_id, validation_receipt_id, selected_operation_ids, result,
-                    applied_authoritative_revision_id, target_resolution)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                         $5::text::uuid, $6::text::uuid, $7::text[]::uuid[],
-                         'authoritative_applied', $8::text::uuid, $9)",
-                &[
-                    &envelope.project_scope.owner_user_id.as_ref(),
-                    &envelope.project_scope.project_id.as_ref(),
-                    &envelope.ids.receipt_id,
-                    &input.proposal_id,
-                    &input.proposal_revision_id,
-                    &input.validation_receipt_id,
-                    &input.selected_operation_ids,
-                    &input.expected_authoritative_revision_id,
-                    &plan.resolution.code(),
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        let updated = client
-            .execute(
-                "UPDATE storyos.proposal_operations
-                    SET resolution = 'applied', reservation_state = 'resolved'
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND proposal_id = $3::text::uuid
-                    AND operation_id = ANY($4::text[]::uuid[])
-                    AND resolution = 'pending'",
-                &[
-                    &envelope.project_scope.owner_user_id.as_ref(),
-                    &envelope.project_scope.project_id.as_ref(),
-                    &input.proposal_id,
-                    &input.selected_operation_ids,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        if updated
-            != u64::try_from(input.selected_operation_ids.len()).unwrap_or(/*default*/ 0)
-        {
-            return Err(ProjectCommandError::BindingConflict);
-        }
-        Ok(CommandWrite::new(RevisionWrite {
+        let resolution = plan.resolution.code();
+        let revision = RevisionWrite {
             effect: plan.resolution,
             chapter_id: plan.chapter_id,
             prior_revision_id: input.expected_authoritative_revision_id.clone(),
@@ -308,9 +242,29 @@ impl ProjectCommand for AcceptProposal {
             disposition: ActionDisposition::Forward,
             editor_session_id: input.editor_session_id.as_ref().to_owned(),
             session_base: RevisionBase::WhenOnPrior,
-            capture_due_at: None,
+            capture_due_at: Some(plan.capture_due_at),
             reports_session: true,
-        }))
+        };
+        Ok(CommandWrite::with_rows(
+            revision,
+            move |command: &Self, client, envelope| {
+                Box::pin(async move {
+                    let (receipt, operations) = tokio::join!(
+                        biased;
+                        insert_acceptance_receipt(
+                            client,
+                            envelope,
+                            &command.input,
+                            "authoritative_applied",
+                            Some(resolution),
+                        ),
+                        apply_operations(client, envelope, &command.input),
+                    );
+                    receipt?;
+                    operations
+                })
+            },
+        ))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<AcceptanceTargetResolution, ReplayFault> {
@@ -347,52 +301,30 @@ impl ZeroAuthority<Self> for AcceptProposal {
         envelope: &ProjectCommandEnvelope,
         outcome: &ZeroOutcome<'_, Self>,
     ) -> Result<Vec<String>, ProjectCommandError> {
-        let result = outcome.receipt_result_kind();
-        client
-            .execute(
-                "INSERT INTO storyos.acceptance_receipts
-                   (owner_user_id, project_id, acceptance_receipt_id, proposal_id,
-                    proposal_revision_id, validation_receipt_id, selected_operation_ids, result)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                         $5::text::uuid, $6::text::uuid, $7::text[]::uuid[], $8)",
-                &[
-                    &envelope.project_scope.owner_user_id.as_ref(),
-                    &envelope.project_scope.project_id.as_ref(),
-                    &envelope.ids.receipt_id,
-                    &self.input.proposal_id,
-                    &self.input.proposal_revision_id,
-                    &self.input.validation_receipt_id,
-                    &self.input.selected_operation_ids,
-                    &result,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        match outcome {
-            ZeroOutcome::NoEffect(_) => {}
-            // Since ADR 0064 no Acceptance gives a conflict. Only earlier Receipts record one.
-            ZeroOutcome::Conflicted(_) => {
-                return Err(unavailable("only an invalid Acceptance writes a condition"));
-            }
-            ZeroOutcome::Refused(_) => return Ok(Vec::new()),
+        // Since ADR 0064 no Acceptance gives a conflict. Only earlier Receipts record one.
+        if let ZeroOutcome::Conflicted(_) = outcome {
+            return Err(unavailable("only an invalid Acceptance writes a condition"));
         }
-        client
-            .execute(
-                "INSERT INTO storyos.proposal_validation_conditions
-                   (owner_user_id, project_id, proposal_id, proposal_revision_id,
-                    acceptance_receipt_id, validation)
-                 VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                         $5::text::uuid, 'invalid')",
-                &[
-                    &envelope.project_scope.owner_user_id.as_ref(),
-                    &envelope.project_scope.project_id.as_ref(),
-                    &self.input.proposal_id,
-                    &self.input.proposal_revision_id,
-                    &envelope.ids.receipt_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
+        let (receipt, condition) = tokio::join!(
+            biased;
+            insert_acceptance_receipt(
+                client,
+                envelope,
+                &self.input,
+                outcome.receipt_result_kind(),
+                /*resolution*/ None,
+            ),
+            async {
+                match outcome {
+                    ZeroOutcome::NoEffect(_) => {
+                        insert_invalid_condition(client, envelope, &self.input).await
+                    }
+                    ZeroOutcome::Conflicted(_) | ZeroOutcome::Refused(_) => Ok(()),
+                }
+            },
+        );
+        receipt?;
+        condition?;
         Ok(Vec::new())
     }
 
@@ -402,4 +334,92 @@ impl ZeroAuthority<Self> for AcceptProposal {
     ) -> Result<Option<Vec<String>>, ReplayFault> {
         Ok(Some(replay.condition_refs.clone()))
     }
+}
+
+/// Inserts the Acceptance Receipt of one outcome. An applied one has the resolution of its target.
+async fn insert_acceptance_receipt(
+    client: &Client,
+    envelope: &ProjectCommandEnvelope,
+    input: &AcceptProposalInput,
+    result: &str,
+    resolution: Option<&str>,
+) -> Result<(), ProjectCommandError> {
+    let applied_revision_id = resolution.map(|_| &input.expected_authoritative_revision_id);
+    let inserted = client
+        .execute(
+            "INSERT INTO storyos.acceptance_receipts
+               (owner_user_id, project_id, acceptance_receipt_id, proposal_id,
+                proposal_revision_id, validation_receipt_id, selected_operation_ids, result,
+                applied_authoritative_revision_id, target_resolution)
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
+                     $5::text::uuid, $6::text::uuid, $7::text[]::uuid[], $8, $9::text::uuid, $10)",
+            &[
+                &envelope.project_scope.owner_user_id.as_ref(),
+                &envelope.project_scope.project_id.as_ref(),
+                &envelope.ids.receipt_id,
+                &input.proposal_id,
+                &input.proposal_revision_id,
+                &input.validation_receipt_id,
+                &input.selected_operation_ids,
+                &result,
+                &applied_revision_id,
+                &resolution,
+            ],
+        )
+        .await;
+    one_row(inserted, "the Acceptance Receipt has no row")
+}
+
+/// Resolves the selected Operations as applied.
+async fn apply_operations(
+    client: &Client,
+    envelope: &ProjectCommandEnvelope,
+    input: &AcceptProposalInput,
+) -> Result<(), ProjectCommandError> {
+    let updated = client
+        .execute(
+            "UPDATE storyos.proposal_operations
+                SET resolution = 'applied', reservation_state = 'resolved'
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND proposal_id = $3::text::uuid
+                AND operation_id = ANY($4::text[]::uuid[])
+                AND resolution = 'pending'",
+            &[
+                &envelope.project_scope.owner_user_id.as_ref(),
+                &envelope.project_scope.project_id.as_ref(),
+                &input.proposal_id,
+                &input.selected_operation_ids,
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
+    if usize::try_from(updated).ok() != Some(input.selected_operation_ids.len()) {
+        return Err(ProjectCommandError::BindingConflict);
+    }
+    Ok(())
+}
+
+/// Inserts the condition of an invalid Acceptance.
+async fn insert_invalid_condition(
+    client: &Client,
+    envelope: &ProjectCommandEnvelope,
+    input: &AcceptProposalInput,
+) -> Result<(), ProjectCommandError> {
+    let inserted = client
+        .execute(
+            "INSERT INTO storyos.proposal_validation_conditions
+               (owner_user_id, project_id, proposal_id, proposal_revision_id,
+                acceptance_receipt_id, validation)
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
+                     $5::text::uuid, 'invalid')",
+            &[
+                &envelope.project_scope.owner_user_id.as_ref(),
+                &envelope.project_scope.project_id.as_ref(),
+                &input.proposal_id,
+                &input.proposal_revision_id,
+                &envelope.ids.receipt_id,
+            ],
+        )
+        .await;
+    one_row(inserted, "the condition of the Acceptance has no row")
 }

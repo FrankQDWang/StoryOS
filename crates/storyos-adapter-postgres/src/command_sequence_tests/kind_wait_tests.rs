@@ -1,14 +1,18 @@
-//! The waits of a Rejection and of each kind of tree command on a warm connection (#2672).
+//! The waits of a Rejection, of an Acceptance, and of each kind of tree command on a warm connection
+//! (#2672, #2673).
 
 use storyos_application::{
     ChapterId, CreateChapterInput, CreateVolumeInput, DeleteChapterInput, DeleteVolumeInput,
     GetManuscriptTree, ProjectScope, UpdateChapterInput, UpdateVolumeInput, VolumeId,
     get_manuscript_tree, open_project,
 };
-use storyos_core::{CreateChapterPlacement, ReceiptResult};
+use storyos_core::{CreateChapterPlacement, ReceiptResult, TransitionOutcome};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_acceptance::{
+    ACCEPT_PROPOSAL, accept_proposal, acceptable_proposal,
+};
 use crate::shared_tests::command_sequence_proposal_decision::{
     REJECT_PROPOSAL_OPERATIONS, reject_proposal_operations_call, select_a_later_operation_first,
 };
@@ -17,6 +21,7 @@ use crate::shared_tests::command_sequence_structure::{
     new_volume,
 };
 use crate::shared_tests::command_sequence_support::{applied, issued, seed_project, stores};
+use crate::shared_tests::command_sequence_undo::edit_in_chapter_of;
 use crate::shared_tests::set_current_chapter_authority::open_session;
 use crate::shared_tests::test_leads::block_suffix;
 use crate::statement_cache::waits::counted_groups;
@@ -252,6 +257,57 @@ async fn a_rejection_on_a_warm_connection_has_a_fixed_number_of_waits() {
             (1, ReceiptResult::Refused, 3),
             (3, ReceiptResult::AuthoritativeApplied, 3),
             (3, ReceiptResult::Refused, 3),
+        ]
+    );
+}
+
+/// The response has the Editor Session only when its base was on the Chapter of the Acceptance.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_acceptance_on_a_warm_connection_has_a_fixed_number_of_waits() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    // The first pass prepares each statement on the connection.
+    for [moves_its_base, keeps_its_base, invalid] in
+        [[0x4400, 0x44b0, 0x4520], [0x44c0, 0x44d0, 0x4530]]
+    {
+        observed.clear();
+        for base in [moves_its_base, keeps_its_base, invalid] {
+            let (scope, mut input, _) = acceptable_proposal(&store, &admin, base).await;
+            if base == moves_its_base {
+                let head = &input.expected_authoritative_revision_id;
+                edit_in_chapter_of(&admin, input.editor_session_id.as_ref(), head).await;
+            } else if base == invalid {
+                input.validation_receipt_id = uuid::Uuid::now_v7().to_string();
+            }
+            for key in [
+                block_suffix(base, /*offset*/ 9),
+                block_suffix(base, /*offset*/ 10),
+            ] {
+                let call = issued(&store, &scope, key, &ACCEPT_PROPOSAL, input.clone()).await;
+                let (settled, waits) = counted_groups(accept_proposal(&store, &call)).await;
+                let outcome = settled.unwrap().outcome;
+                let result = outcome.receipt_result_kind();
+                let session = match outcome {
+                    TransitionOutcome::Applied(applied) => applied.session.is_some(),
+                    _ => false,
+                };
+                observed.push((result, session, waits));
+            }
+        }
+    }
+
+    // The second Acceptance of the same Proposal Revision is refused.
+    assert_eq!(
+        observed,
+        [
+            ("authoritative_applied", true, 3),
+            ("refused", false, 3),
+            ("authoritative_applied", false, 3),
+            ("refused", false, 3),
+            ("invalid", false, 3),
+            ("refused", false, 3),
         ]
     );
 }
