@@ -16,7 +16,7 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     AppliedVariant, Classification, CommandResponse, CommandSpec, CommandWrite,
     CurrentChapterChange, LockedProject, ProjectCommand, ReplayEffect, SessionBase, Structural,
-    StructureIdentity, StructureWrite, settle_project_command, unavailable,
+    StructureIdentity, StructureWrite, one_row, settle_project_command, unavailable,
 };
 use crate::structural_authority_settlement::StructureTransitionSequences;
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
@@ -154,7 +154,7 @@ impl ProjectCommand for DeleteVolumeInput {
             move |input: &Self, client, envelope| {
                 Box::pin(async move {
                     let scope = &envelope.project_scope;
-                    client
+                    let inserted = client
                         .execute(
                             "INSERT INTO storyos.volume_removal_decisions
                                (owner_user_id, project_id, volume_removal_decision_id, receipt_id,
@@ -170,9 +170,8 @@ impl ProjectCommand for DeleteVolumeInput {
                                 &tree_revision,
                             ],
                         )
-                        .await
-                        .map_err(unavailable)?;
-                    Ok(())
+                        .await;
+                    one_row(inserted, "the removal of the Volume has no row")
                 })
             },
         ))

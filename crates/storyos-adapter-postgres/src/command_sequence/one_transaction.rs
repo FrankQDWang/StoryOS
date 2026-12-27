@@ -47,6 +47,7 @@ pub(crate) async fn settle_in_one_transaction<C: ProjectCommand>(
             AppliedVariant::all_name_kind(C::SPEC.applied, C::SPEC.kind),
             "a Forward applied variant names the Forward command of the command kind"
         );
+        assert!(C::IN_ONE_GROUP, "its Admission goes with its Receipt");
     }
     record_ids(
         &envelope.ids.command_id,
@@ -93,14 +94,16 @@ async fn claim_and_settle<C: ProjectCommand>(
             KeyState::Closed => return Err(ProjectCommandError::InvalidChallenge.into()),
         }
         let project = project?;
-        let classification = command.classify(client, envelope, &project, reads?).await?;
+        // A failed read ends the transaction, and `classify` can send one more read.
+        let (reads, counters) = (reads?, counters?);
+        let classification = command.classify(client, envelope, &project, reads).await?;
         Box::pin(settle_classified(
             client,
             envelope,
             command,
             &project,
             classification,
-            counters?,
+            counters,
         ))
         .await
         .map(Claimed::Settled)

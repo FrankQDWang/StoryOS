@@ -15,7 +15,7 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     AppliedReceipt, AppliedVariant, Classification, CommandResponse, CommandSpec, CommandWrite,
     CurrentChapterChange, LockedProject, ProjectCommand, ReceiptRefs, ReplayEffect, SessionBase,
-    Structural, StructureIdentity, StructureWrite, settle_project_command, unavailable,
+    Structural, StructureIdentity, StructureWrite, one_row, settle_project_command, unavailable,
 };
 use crate::structural_authority_settlement::StructureTransitionSequences;
 use crate::undo_compensation::{ForwardCommand, StructureCommand};
@@ -140,9 +140,9 @@ impl ProjectCommand for CreateVolumeInput {
             },
             move |input: &Self, client, envelope| {
                 Box::pin(async move {
-                    insert_volume(client, &envelope.project_scope, &inserted, &input.title)
-                        .await
-                        .map_err(unavailable)
+                    let scope = &envelope.project_scope;
+                    let inserted = insert_volume(client, scope, &inserted, &input.title).await;
+                    one_row(inserted, "the new Volume has no row")
                 })
             },
         ))
@@ -168,13 +168,13 @@ impl ProjectCommand for CreateVolumeInput {
     }
 }
 
-/// Inserts a Volume after the last one.
+/// Inserts a Volume after the last one, and gives the count of the rows.
 pub(crate) async fn insert_volume(
     client: &Client,
     scope: &ProjectScope,
     volume_id: &str,
     title: &str,
-) -> Result<(), tokio_postgres::Error> {
+) -> Result<u64, tokio_postgres::Error> {
     client
         .execute(
             "INSERT INTO storyos.manuscript_objects
@@ -191,6 +191,5 @@ pub(crate) async fn insert_volume(
                 &title,
             ],
         )
-        .await?;
-    Ok(())
+        .await
 }

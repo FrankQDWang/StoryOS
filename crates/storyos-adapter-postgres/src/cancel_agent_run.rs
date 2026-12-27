@@ -153,20 +153,16 @@ impl ProjectCommand for CancelAgentRunInput {
         for subrun in working_subruns(client, scope, &self.run_id).await? {
             cancel_run(client, scope, &subrun).await?;
         }
-        Ok(CommandWrite {
-            rows: None,
-            profile: ActivityWrite {
-                activity: serde_json::json!({
-                    "run_id": self.run_id,
-                    "fence_generation": fence_generation.to_string(),
-                }),
-                effect: CancelAgentRunApplied {
-                    run_id: self.run_id.clone(),
-                    fence_generation,
-                },
+        Ok(CommandWrite::new(ActivityWrite {
+            activity: serde_json::json!({
+                "run_id": self.run_id,
+                "fence_generation": fence_generation.to_string(),
+            }),
+            effect: CancelAgentRunApplied {
+                run_id: self.run_id.clone(),
+                fence_generation,
             },
-            after_authority: None,
-        })
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<CancelAgentRunApplied, ReplayFault> {

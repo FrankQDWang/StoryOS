@@ -114,17 +114,13 @@ impl ProjectCommand for UpdateProjectInstructionInput {
             )
             .await
             .map_err(unavailable)?;
-        Ok(CommandWrite {
-            rows: None,
-            profile: ActivityWrite {
-                activity: serde_json::json!({
-                    "instruction_revision_id": applied.instruction_revision_id,
-                    "revision": applied.revision.to_string(),
-                }),
-                effect: applied,
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(ActivityWrite {
+            activity: serde_json::json!({
+                "instruction_revision_id": applied.instruction_revision_id,
+                "revision": applied.revision.to_string(),
+            }),
+            effect: applied,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<ProjectInstructionSaved, ReplayFault> {

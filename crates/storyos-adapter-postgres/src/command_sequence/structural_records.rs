@@ -4,7 +4,9 @@ use crate::statement_cache::Client;
 use storyos_application::{ProjectCommandEnvelope, ProjectCommandError};
 
 use super::records::insert_applied_activity;
-use super::{ActionDisposition, PersistFacts, PersistInput, insert_author_action, unavailable};
+use super::{
+    ActionDisposition, PersistFacts, PersistInput, insert_author_action, one_row, unavailable,
+};
 use crate::structural_authority_settlement::{
     StructureCommitBinding, StructureTransitionSequences, persist_structure_commit,
     rebind_sessions, update_session_bases,
@@ -168,13 +170,12 @@ pub(super) async fn persist_structural_records(
         crate::snapshot::persist_canonical_snapshot(client, scope, records.snapshot_id, position),
         session_base,
     );
-    if updated.map_err(unavailable)? != 1 {
-        return Err(unavailable(
-            "tree revision or Current Chapter changed under FOR UPDATE",
-        ));
-    }
+    one_row(
+        updated,
+        "tree revision or Current Chapter changed under FOR UPDATE",
+    )?;
     activity?;
-    commit.map_err(unavailable)?;
+    commit?;
     action?;
     snapshot.map_err(unavailable)?;
     session_base

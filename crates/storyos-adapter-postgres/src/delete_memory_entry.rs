@@ -120,18 +120,14 @@ impl ProjectCommand for DeleteMemoryEntryInput {
                 .await
                 .map_err(unavailable)?;
         }
-        Ok(CommandWrite {
-            rows: None,
-            profile: ActivityWrite {
-                activity: json!({
-                    "memory_entry_id": applied.memory_entry_id,
-                    "version": applied.version.to_string(),
-                    "memory_revision": applied.memory_revision.to_string(),
-                }),
-                effect: applied,
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(ActivityWrite {
+            activity: json!({
+                "memory_entry_id": applied.memory_entry_id,
+                "version": applied.version.to_string(),
+                "memory_revision": applied.memory_revision.to_string(),
+            }),
+            effect: applied,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<MemoryEntryDeleted, ReplayFault> {

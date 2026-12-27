@@ -125,17 +125,13 @@ impl ProjectCommand for UpdateProjectAssistanceInput {
                 (availability, revision)
             }
         };
-        Ok(CommandWrite {
-            rows: None,
-            profile: ActivityWrite {
-                effect: applied,
-                activity: serde_json::json!({
-                    "availability": availability_text(availability),
-                    "revision": revision.to_string(),
-                }),
-            },
-            after_authority: None,
-        })
+        Ok(CommandWrite::new(ActivityWrite {
+            effect: applied,
+            activity: serde_json::json!({
+                "availability": availability_text(availability),
+                "revision": revision.to_string(),
+            }),
+        }))
     }
 
     fn decode(

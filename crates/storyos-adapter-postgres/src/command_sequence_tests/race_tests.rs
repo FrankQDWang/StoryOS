@@ -3,8 +3,8 @@
 use std::future::Future;
 
 use storyos_application::{
-    AuthorEditSettlementEffect, ChapterId, ProjectScope, UpdateChapterInput, UpdateProjectInput,
-    create_editor_session,
+    ApplyAuthorEditCommand, AuthorEditSettlementEffect, ChapterId, ProjectScope,
+    UpdateChapterInput, UpdateProjectInput, create_editor_session,
 };
 use storyos_core::TransitionOutcome;
 
@@ -12,13 +12,14 @@ use crate::PostgresProjectReader;
 use crate::create_agent_run_tests::{named_store, wait_for_row_lock_of};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
+use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_structure::{UPDATE_CHAPTER, update_chapter_call};
 use crate::shared_tests::command_sequence_support::{
-    issued, settlement_rows, stores, two_chapter_writer,
+    CommandCall, issued, settlement_rows, stores, two_chapter_writer,
 };
 use crate::shared_tests::command_sequence_undo::session_chapter_head;
 use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
-use crate::shared_tests::failing_write::with_trigger;
+use crate::shared_tests::failing_write::{with_sequence, with_trigger};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
 
@@ -26,8 +27,8 @@ fn named(name: &str) -> PostgresProjectReader {
     named_store(&std::env::var("STORYOS_TEST_DATABASE_URL").unwrap(), name)
 }
 
-/// Runs `first` until the command of `names[0]` waits at its write of the counters, where it holds
-/// the Project, and `second` until the command of `names[1]` waits for the Project.
+/// Runs `first` until the command of `names[0]` waits at its read of the counters, which locks them
+/// after the Project, and `second` until the command of `names[1]` waits for the Project.
 async fn in_turn<A, B>(
     admin: &Client,
     scope: &ProjectScope,
@@ -57,33 +58,66 @@ async fn in_turn<A, B>(
 }
 
 /// Runs `body` and gives the count of the inserts of a row of the Project into `table`, also of
-/// those that a rollback took back: a sequence keeps its value after a rollback.
+/// those that a rollback took back.
 async fn counting(
     admin: &Client,
     table: &str,
     scope: &ProjectScope,
     body: impl Future<Output = ()>,
 ) -> i64 {
-    admin
-        .batch_execute("CREATE SEQUENCE public.storyos_inserts MINVALUE 0 START 0")
-        .await
-        .unwrap();
     let trigger = [
         "storyos_count_inserts",
         &format!("BEFORE INSERT ON {table}"),
         &format!("NEW.project_id = '{}'::uuid", scope.project_id.as_ref()),
         "PERFORM nextval('public.storyos_inserts'); RETURN NEW;",
     ];
-    with_trigger(admin, trigger, body).await;
-    let inserts = admin
-        .query_one("SELECT nextval('public.storyos_inserts')", &[])
-        .await
-        .unwrap();
-    admin
-        .batch_execute("DROP SEQUENCE public.storyos_inserts")
-        .await
-        .unwrap();
-    inserts.get(/*idx*/ 0)
+    let counted = Box::pin(with_trigger(admin, trigger, body));
+    with_sequence(admin, "storyos_inserts", counted).await.1
+}
+
+/// The rename of a Chapter of `two_chapter_writer`.
+async fn rename_call(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+    key: u16,
+    chapter: &str,
+) -> CommandCall<UpdateChapterInput> {
+    let input = UpdateChapterInput {
+        chapter_id: ChapterId::new(chapter),
+        title: "Renamed".to_owned(),
+        order: 1,
+        expected_tree_revision: 4,
+    };
+    issued(store, scope, key, &UPDATE_CHAPTER, input).await
+}
+
+async fn current_chapter(admin: &Client, scope: &ProjectScope) -> String {
+    let current = "SELECT current_chapter_id::text FROM storyos.projects
+                    WHERE project_id = $1::text::uuid";
+    let row = admin
+        .query_one(current, &[&scope.project_id.as_ref()])
+        .await;
+    row.unwrap().get(/*idx*/ 0)
+}
+
+/// The save `key` of the text `x` in the Chapter of `session`.
+async fn save_call(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+    key: u16,
+    (session, chapter, head): (&str, &str, &str),
+    local_intent_sequence: u64,
+) -> ApplyAuthorEditCommand {
+    let edit = NamedEdit {
+        editor_session_id: session,
+        chapter_id: chapter,
+        expected_revision_id: head,
+        suffix: &format!("{key:04x}"),
+        local_intent_sequence,
+        text: "x",
+        proposal_target: None,
+    };
+    named_edit_command(store, scope, edit).await
 }
 
 /// A rename and a save of one Project run at the same time, in each order. Each one applies: the one
@@ -98,38 +132,23 @@ async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
     for (base, save_is_first) in [(0x16e0, false), (0x17e0, true)] {
         let (scope, chapter, _, _, session) = two_chapter_writer(&store, base).await;
         let head = session_chapter_head(&admin, &session).await;
-        let suffix = format!("{:04x}", base + 9);
-        let edit = NamedEdit {
-            editor_session_id: &session,
-            chapter_id: &chapter,
-            expected_revision_id: &head,
-            suffix: &suffix,
-            local_intent_sequence: 1,
-            text: "x",
-            proposal_target: None,
-        };
-        let save = named_edit_command(&store, &scope, edit).await;
-        let input = UpdateChapterInput {
-            chapter_id: ChapterId::new(&chapter),
-            title: "Renamed".to_owned(),
-            order: 1,
-            expected_tree_revision: 4,
-        };
-        let rename = issued(&store, &scope, base + 10, &UPDATE_CHAPTER, input).await;
-        let rename = async {
+        let save = save_call(&store, &scope, base + 9, (&session, &chapter, &head), 1).await;
+        let rename = rename_call(&store, &scope, base + 10, &chapter).await;
+        // A boxed future keeps the stack of the test small.
+        let rename = Box::pin(async {
             let renamed = rename_store.update_chapter(&rename.envelope, &rename.input);
             matches!(
                 renamed.await.unwrap().outcome,
                 TransitionOutcome::Applied(_)
             )
-        };
-        let save = async {
+        });
+        let save = Box::pin(async {
             let saved = save_store.apply_author_edit(&save).await.unwrap().effect;
             matches!(
                 saved,
                 AuthorEditSettlementEffect::AuthoritativeApplied { .. }
             )
-        };
+        });
         // Each run claims its key.
         let runs = counting(&admin, "storyos.command_idempotency", &scope, async {
             let applied = if save_is_first {
@@ -142,6 +161,82 @@ async fn a_command_and_a_save_of_one_project_at_the_same_time_both_apply() {
         .await;
         assert_eq!(runs, 3);
     }
+}
+
+/// A save that expects an earlier Revision reads the Blocks of the Head after its first group. When
+/// its read of the counters fails, it runs again and gives its conflict.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_save_with_a_stale_revision_that_waited_for_a_command_gives_its_conflict() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_rejection", "storyos_one_save"];
+    let [reject_store, save_store] = names.map(named);
+    // A Rejection does not change the row of the Project, so the save fails at the counters.
+    let reject = reject_proposal_operations_call(&store, &admin, /*base*/ 0x2100).await;
+    let scope = &reject.envelope.project_scope;
+    let session = reject.input.editor_session_id.as_ref();
+    let chapter = current_chapter(&admin, scope).await;
+    let head = session_chapter_head(&admin, session).await;
+    let place = (session, chapter.as_str(), head.as_str());
+    let stale = save_call(&store, scope, /*key*/ 0x210a, place, 1).await;
+    let newer = save_call(&store, scope, /*key*/ 0x210b, place, 2).await;
+    store.apply_author_edit(&newer).await.unwrap();
+
+    let (rejected, saved) = in_turn(
+        &admin,
+        scope,
+        names,
+        reject_store.reject_proposal_operations(&reject.envelope, &reject.input),
+        save_store.apply_author_edit(&stale),
+    )
+    .await;
+
+    assert!(matches!(
+        rejected.unwrap().outcome,
+        TransitionOutcome::Applied(_)
+    ));
+    let saved = saved.unwrap().effect;
+    let conflicted = matches!(saved, AuthorEditSettlementEffect::Conflicted { .. });
+    assert!(conflicted, "{saved:?}");
+}
+
+/// A Rejection that waited for a rename applies, with the number after the one of the rename.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_rejection_that_waited_for_a_command_applies_with_the_next_number() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let names = ["storyos_one_rename", "storyos_one_rejection"];
+    let [rename_store, reject_store] = names.map(named);
+    let reject = reject_proposal_operations_call(&store, &admin, /*base*/ 0x2200).await;
+    let scope = &reject.envelope.project_scope;
+    let chapter = current_chapter(&admin, scope).await;
+    let rename = rename_call(&store, scope, /*key*/ 0x220a, &chapter).await;
+
+    let (renamed, rejected) = in_turn(
+        &admin,
+        scope,
+        names,
+        rename_store.update_chapter(&rename.envelope, &rename.input),
+        reject_store.reject_proposal_operations(&reject.envelope, &reject.input),
+    )
+    .await;
+
+    assert!(matches!(
+        renamed.unwrap().outcome,
+        TransitionOutcome::Applied(_)
+    ));
+    let TransitionOutcome::Applied(rejected) = rejected.unwrap().outcome else {
+        panic!("the Rejection must apply");
+    };
+    let sequence = "SELECT author_action_sequence::text FROM storyos.author_action_entries
+                     WHERE receipt_id = $1::text::uuid";
+    let sequence = admin
+        .query_one(sequence, &[&rename.envelope.ids.receipt_id])
+        .await;
+    let renamed: u64 = sequence.unwrap().get::<_, String>(0).parse().unwrap();
+    assert_eq!(rejected.author_action_sequence, renamed + 1);
 }
 
 /// Holds the row of the Project with `lock` until two sessions of `name` wait. Gives the count of
@@ -244,11 +339,6 @@ async fn a_rename_whose_commit_fails_one_time_applies_one_time() {
     let (store, admin) = stores().await;
     let rename = update_chapter_call(&store, /*base*/ 0x1aa0).await;
     let receipt_id = &rename.envelope.ids.receipt_id;
-    // A sequence keeps its value after a rollback.
-    admin
-        .batch_execute("CREATE SEQUENCE public.storyos_commits")
-        .await
-        .unwrap();
     let trigger = [
         "storyos_fail_one_commit",
         "AFTER INSERT ON storyos.domain_receipts DEFERRABLE INITIALLY DEFERRED",
@@ -259,18 +349,9 @@ async fn a_rename_whose_commit_fails_one_time_applies_one_time() {
          RETURN NULL;",
     ];
     let renamed = store.update_chapter(&rename.envelope, &rename.input);
-    let renamed = with_trigger(&admin, trigger, renamed).await;
-    let runs = admin
-        .query_one("SELECT last_value FROM public.storyos_commits", &[])
-        .await;
-    admin
-        .batch_execute("DROP SEQUENCE public.storyos_commits")
-        .await
-        .unwrap();
+    let renamed = with_trigger(&admin, trigger, renamed);
+    let (renamed, runs) = with_sequence(&admin, "storyos_commits", renamed).await;
     let applied = matches!(renamed.unwrap().outcome, TransitionOutcome::Applied(_));
     let [receipts, ..] = settlement_rows(&admin, receipt_id).await;
-    assert_eq!(
-        (applied, runs.unwrap().get(/*idx*/ 0), receipts),
-        (true, 2_i64, 1)
-    );
+    assert_eq!((applied, runs, receipts), (true, 2, 1));
 }

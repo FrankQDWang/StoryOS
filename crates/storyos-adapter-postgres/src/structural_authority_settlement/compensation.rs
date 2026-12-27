@@ -68,8 +68,7 @@ impl CompensationAdapter for StructureCompensation {
             &command.ids.receipt_id,
             compensation_commit_binding(frontier),
         )
-        .await
-        .map_err(undo_database_error)?;
+        .await?;
         insert_author_action(
             client,
             &command.project_scope,

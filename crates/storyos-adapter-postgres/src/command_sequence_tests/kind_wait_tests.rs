@@ -2,7 +2,8 @@
 
 use storyos_application::{
     ChapterId, CreateChapterInput, CreateVolumeInput, DeleteChapterInput, DeleteVolumeInput,
-    ProjectScope, UpdateChapterInput, UpdateVolumeInput, VolumeId,
+    GetManuscriptTree, ProjectScope, UpdateChapterInput, UpdateVolumeInput, VolumeId,
+    get_manuscript_tree, open_project,
 };
 use storyos_core::{CreateChapterPlacement, ReceiptResult};
 
@@ -29,7 +30,8 @@ struct Tree<'s> {
     waits: Vec<(&'static str, usize)>,
 }
 
-/// Settles one applied command, counts its waits under `name`, and gives its effect.
+/// Settles one applied command, counts its waits under `name`, compares its response with the stored
+/// Project, and gives its effect.
 macro_rules! settle {
     ($tree:ident, $name:literal, $method:ident, $route:ident, $input:ident { $($field:tt)* }) => {{
         let input = $input { expected_tree_revision: $tree.revision, $($field)* };
@@ -38,7 +40,16 @@ macro_rules! settle {
         let (settled, count) = counted_groups($tree.store.$method(&call.envelope, &call.input)).await;
         $tree.revision += 1;
         $tree.waits.push(($name, count));
-        applied(&settled.unwrap()).0
+        let settled = settled.unwrap();
+        // The response reads the Project after each write of the command.
+        let opened = open_project($tree.store, &$tree.scope).await.unwrap().unwrap();
+        assert_eq!(settled.response, opened.project, "{}", $name);
+        let tree = get_manuscript_tree($tree.store, &$tree.scope).await.unwrap();
+        let GetManuscriptTree::Found(tree) = tree else {
+            panic!("the Project has a tree");
+        };
+        assert_eq!(tree.tree_revision, $tree.revision, "{}", $name);
+        applied(&settled).0
     }};
 }
 

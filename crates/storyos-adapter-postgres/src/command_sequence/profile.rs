@@ -13,8 +13,9 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 ///
 /// A command names one profile. The plan takes the profile sequences (`SelectsRecords`) from the
 /// counters that the sequence read under their lock, and the sequence calls `persist` after the
-/// command effect rows. On an exact retry, it calls `replay` instead. Implementations never run transaction control
-/// and never write the Admission, Receipt, settlement link, or idempotency rows.
+/// command effect rows. On an exact retry, it calls `replay` instead. Implementations never run
+/// transaction control and never write the Admission, Receipt, settlement link, or idempotency
+/// rows.
 pub(crate) trait SettlementProfile {
     type Sequences: Send + Sync;
     /// The applied writes that a command of this profile returns.
@@ -78,8 +79,8 @@ pub(crate) trait SingleRecordSet: SettlementProfile {
     fn allocate(counters: &mut CommitCounters) -> Self::Sequences;
 }
 
-/// Takes the next numbers of the counters for the sequences of the record set of the settlement profile `P` that one applied plan
-/// selects.
+/// Takes the next numbers of the counters for the record set of the settlement profile `P` that one
+/// applied plan selects.
 ///
 /// A profile of one record set has a blanket implementation for every plan. A profile of more
 /// than one record set selects the set from the plan.

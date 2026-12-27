@@ -78,7 +78,7 @@ pub(super) async fn insert_receipt(
     let receipt_created_at = inserted_receipt
         .map_err(unavailable)?
         .get::<_, String>(/*idx*/ 0);
-    inserted_link.map_err(unavailable)?;
+    one_row(inserted_link, "the settlement of the Admission has no row")?;
     Ok(receipt_created_at)
 }
 
@@ -123,7 +123,7 @@ pub(super) async fn insert_activity_payload(
     event_id: &str,
     payload: serde_json::Value,
 ) -> Result<(), ProjectCommandError> {
-    client
+    let inserted = client
         .execute(
             "INSERT INTO storyos.project_activity_event_payloads
                (owner_user_id, project_id, project_activity_position,
@@ -142,9 +142,8 @@ pub(super) async fn insert_activity_payload(
                 &payload.to_string(),
             ],
         )
-        .await
-        .map_err(unavailable)?;
-    Ok(())
+        .await;
+    one_row(inserted, "the Activity record has no row")
 }
 
 /// The last used numbers of the scope: Author Action, Authoritative Commit, and Project Activity.
@@ -175,14 +174,15 @@ impl CommitCounters {
     }
 }
 
-/// Writes the numbers that one command took from the counters that it read under their lock.
+/// Writes the numbers `taken` of one command, which it took from the counters `read` under their lock.
 pub(super) async fn write_counters(
     client: &Client,
     scope: &ProjectScope,
+    read: CommitCounters,
     taken: CommitCounters,
 ) -> Result<(), ProjectCommandError> {
-    let row = client
-        .query_one(
+    let written = client
+        .execute(
             "INSERT INTO storyos.scope_counters AS counters
                (owner_user_id, project_id, author_action_sequence,
                 authoritative_commit_sequence, project_activity_position)
@@ -193,25 +193,36 @@ pub(super) async fn write_counters(
                author_action_sequence = EXCLUDED.author_action_sequence,
                authoritative_commit_sequence = EXCLUDED.authoritative_commit_sequence,
                project_activity_position = EXCLUDED.project_activity_position
-             RETURNING counters.author_action_sequence::text,
-                       counters.authoritative_commit_sequence::text,
-                       counters.project_activity_position::text",
+             WHERE (counters.author_action_sequence, counters.authoritative_commit_sequence,
+                    counters.project_activity_position) =
+                   ($6::text::numeric, $7::text::numeric, $8::text::numeric)",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &taken.author_action_sequence.to_string(),
                 &taken.authoritative_commit_sequence.to_string(),
                 &taken.project_activity_position.to_string(),
+                &read.author_action_sequence.to_string(),
+                &read.authoritative_commit_sequence.to_string(),
+                &read.project_activity_position.to_string(),
             ],
         )
-        .await
-        .map_err(unavailable)?;
-    if commit_counters(&row)? != taken {
-        return Err(unavailable(
-            "the counters of the Project moved under their lock",
-        ));
+        .await;
+    one_row(
+        written,
+        "the counters of the Project moved under their lock",
+    )
+}
+
+/// The result of a write that changes one row. Another count is the fault `fault` of the store.
+pub(crate) fn one_row(
+    written: Result<u64, tokio_postgres::Error>,
+    fault: &'static str,
+) -> Result<(), ProjectCommandError> {
+    match written.map_err(unavailable)? {
+        1 => Ok(()),
+        _ => Err(unavailable(fault)),
     }
-    Ok(())
 }
 
 fn commit_counters(row: &tokio_postgres::Row) -> Result<CommitCounters, ProjectCommandError> {
@@ -254,7 +265,7 @@ pub(crate) async fn insert_author_action(
     receipt_id: &str,
 ) -> Result<(), ProjectCommandError> {
     let (disposition, source_sequence) = disposition.columns();
-    client
+    let inserted = client
         .execute(
             "INSERT INTO storyos.author_action_entries
                (owner_user_id, project_id, author_action_sequence, disposition,
@@ -272,9 +283,8 @@ pub(crate) async fn insert_author_action(
                 &receipt_id,
             ],
         )
-        .await
-        .map_err(unavailable)?;
-    Ok(())
+        .await;
+    one_row(inserted, "the Author Action has no row")
 }
 
 /// The read of the Project row before a command loads its own facts.

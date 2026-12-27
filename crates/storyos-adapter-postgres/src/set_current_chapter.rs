@@ -155,19 +155,15 @@ impl ProjectCommand for SetCurrentChapterInput {
         (): (),
         chapter_id: String,
     ) -> Result<CommandWrite<'_, Self>, ProjectCommandError> {
-        Ok(CommandWrite {
-            rows: None,
-            profile: ChapterSelectionWrite {
-                effect: CurrentChapterSelected {
-                    current_chapter_id: chapter_id.clone(),
-                    base_snapshot_id: sequences.snapshot_id.clone(),
-                },
-                editor_session_id: self.editor_session_id.as_ref().to_owned(),
-                prior_chapter_id: self.expected_current_chapter_id.clone(),
-                chapter_id,
+        Ok(CommandWrite::new(ChapterSelectionWrite {
+            effect: CurrentChapterSelected {
+                current_chapter_id: chapter_id.clone(),
+                base_snapshot_id: sequences.snapshot_id.clone(),
             },
-            after_authority: None,
-        })
+            editor_session_id: self.editor_session_id.as_ref().to_owned(),
+            prior_chapter_id: self.expected_current_chapter_id.clone(),
+            chapter_id,
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<CurrentChapterSelected, ReplayFault> {

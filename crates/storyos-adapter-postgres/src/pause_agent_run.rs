@@ -80,20 +80,16 @@ impl ProjectCommand for PauseAgentRunInput {
             FencedStatus::Paused,
         )
         .await?;
-        Ok(CommandWrite {
-            rows: None,
-            profile: ActivityWrite {
-                activity: serde_json::json!({
-                    "run_id": self.run_id,
-                    "fence_generation": fence_generation.to_string(),
-                }),
-                effect: PauseAgentRunApplied {
-                    run_id: self.run_id.clone(),
-                    fence_generation,
-                },
+        Ok(CommandWrite::new(ActivityWrite {
+            activity: serde_json::json!({
+                "run_id": self.run_id,
+                "fence_generation": fence_generation.to_string(),
+            }),
+            effect: PauseAgentRunApplied {
+                run_id: self.run_id.clone(),
+                fence_generation,
             },
-            after_authority: None,
-        })
+        }))
     }
 
     fn decode(&self, replay: &CommandReplay) -> Result<PauseAgentRunApplied, ReplayFault> {

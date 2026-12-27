@@ -40,7 +40,8 @@ pub(crate) async fn insert_paragraph_block(
         revision_id,
         manuscript_block_id,
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 /// Inserts one empty paragraph of a Chapter, which no Revision has yet.
@@ -50,7 +51,7 @@ pub(crate) async fn insert_paragraph(
     project_id: &str,
     chapter_id: &str,
     manuscript_block_id: &str,
-) -> Result<(), tokio_postgres::Error> {
+) -> Result<u64, tokio_postgres::Error> {
     client
         .execute(
             "INSERT INTO storyos.manuscript_blocks
@@ -63,8 +64,7 @@ pub(crate) async fn insert_paragraph(
                 &chapter_id,
             ],
         )
-        .await?;
-    Ok(())
+        .await
 }
 
 /// Makes the Block `manuscript_block_id` the only member of a Revision with no members.
@@ -75,7 +75,7 @@ pub(crate) async fn insert_only_member(
     chapter_id: &str,
     revision_id: &str,
     manuscript_block_id: &str,
-) -> Result<(), tokio_postgres::Error> {
+) -> Result<u64, tokio_postgres::Error> {
     client
         .execute(
             "INSERT INTO storyos.manuscript_revision_members
@@ -91,8 +91,7 @@ pub(crate) async fn insert_only_member(
                 &manuscript_block_id,
             ],
         )
-        .await?;
-    Ok(())
+        .await
 }
 
 pub(crate) async fn load_revision_blocks(

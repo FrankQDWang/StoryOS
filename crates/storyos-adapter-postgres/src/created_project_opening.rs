@@ -2,10 +2,14 @@
 //! (ADR 0156).
 
 use serde_json::{Value, json};
-use storyos_application::{CreateProjectCommand, CreateProjectError, FirstChapterTitles};
+use storyos_application::{
+    CreateProjectCommand, CreateProjectError, FirstChapterTitles, ProjectCommandError,
+};
 use uuid::Uuid;
 
 use super::*;
+use crate::command_sequence::one_row;
+use crate::create_volume::insert_volume;
 
 /// Writes the first Volume of a new Project and its one Chapter, and opens that Chapter. The two are
 /// part of the Project, so they get no Author Action, no commit, and no Receipt of their own, and
@@ -14,11 +18,12 @@ pub(crate) async fn insert_first_chapter(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     titles: &FirstChapterTitles,
-) -> Result<ChapterId, tokio_postgres::Error> {
+) -> Result<ChapterId, ProjectCommandError> {
     let volume_id = Uuid::now_v7().to_string();
     let chapter_id = Uuid::now_v7().to_string();
     let revision_id = Uuid::now_v7().to_string();
-    crate::create_volume::insert_volume(client, scope, &volume_id, &titles.volume).await?;
+    let volume = insert_volume(client, scope, &volume_id, &titles.volume).await;
+    one_row(volume, "the first Volume has no row")?;
     crate::create_chapter::insert_last_chapter(
         client,
         scope,
@@ -28,7 +33,7 @@ pub(crate) async fn insert_first_chapter(
         &titles.chapter,
     )
     .await?;
-    client
+    let opened = client
         .execute(
             "UPDATE storyos.projects SET current_chapter_id = $3::text::uuid
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
@@ -38,7 +43,8 @@ pub(crate) async fn insert_first_chapter(
                 &chapter_id,
             ],
         )
-        .await?;
+        .await;
+    one_row(opened, "the new Project has no row")?;
     Ok(ChapterId::new(chapter_id))
 }
 

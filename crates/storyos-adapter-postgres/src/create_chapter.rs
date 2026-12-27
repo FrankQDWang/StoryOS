@@ -18,7 +18,7 @@ use crate::command_replay::{CommandReplay, ReplayFault};
 use crate::command_sequence::{
     AppliedReceipt, AppliedVariant, Classification, CommandResponse, CommandSpec, CommandWrite,
     CurrentChapterChange, LockedProject, ProjectCommand, ReceiptRefs, ReplayEffect, SessionBase,
-    Structural, StructureIdentity, StructureWrite, settle_project_command, unavailable,
+    Structural, StructureIdentity, StructureWrite, one_row, settle_project_command, unavailable,
 };
 use crate::manuscript_block::{insert_only_member, insert_paragraph};
 use crate::structural_authority_settlement::StructureTransitionSequences;
@@ -218,8 +218,7 @@ impl ProjectCommand for CreateChapterInput {
                             }
                         },
                     );
-                    inserted.map_err(unavailable)?;
-                    ordered
+                    inserted.and(ordered)
                 })
             },
         ))
@@ -260,7 +259,7 @@ pub(crate) async fn insert_last_chapter(
     chapter_id: &str,
     revision_id: &str,
     title: &str,
-) -> Result<(), tokio_postgres::Error> {
+) -> Result<(), ProjectCommandError> {
     let owner = scope.owner_user_id.as_ref();
     let project_id = scope.project_id.as_ref();
     let payload_id = Uuid::now_v7().to_string();
@@ -307,10 +306,10 @@ pub(crate) async fn insert_last_chapter(
         insert_paragraph(client, owner, project_id, chapter_id, &block_id),
         insert_only_member(client, owner, project_id, chapter_id, revision_id, &block_id),
     );
-    chapter?;
-    payload?;
-    revision?;
-    head?;
-    paragraph?;
-    member
+    one_row(chapter, "the new Chapter has no row")?;
+    one_row(payload, "the empty payload has no row")?;
+    one_row(revision, "the first Revision has no row")?;
+    one_row(head, "the Head of the new Chapter has no row")?;
+    one_row(paragraph, "the first paragraph has no row")?;
+    one_row(member, "the first Revision has no member")
 }

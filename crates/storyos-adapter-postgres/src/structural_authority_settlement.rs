@@ -2,7 +2,7 @@ use crate::statement_cache::Client;
 use storyos_application::{ProjectCommandError, ProjectScope};
 use uuid::Uuid;
 
-use crate::command_sequence::{CommitCounters, unavailable};
+use crate::command_sequence::{CommitCounters, one_row, unavailable};
 
 mod compensation;
 pub(crate) use compensation::{ObservedStructureFrontier, StructureCompensation};
@@ -89,12 +89,8 @@ pub(crate) async fn rename_object(
                 &kind,
             ],
         )
-        .await
-        .map_err(unavailable)?;
-    match renamed {
-        1 => Ok(()),
-        _ => Err(unavailable(changed)),
-    }
+        .await;
+    one_row(renamed, changed)
 }
 
 /// Marks the changed Chapters for the passage index, and inserts the Authoritative Commit. The rows of
@@ -106,7 +102,7 @@ pub(crate) async fn persist_structure_commit(
     admission_id: &str,
     receipt_id: &str,
     binding: StructureCommitBinding<'_>,
-) -> Result<(), tokio_postgres::Error> {
+) -> Result<(), ProjectCommandError> {
     // Only the first Revision of a Chapter gives the Commit a Revision pair.
     let (volume_id, chapter_id, object_id, revision_id) = match binding.identity {
         StructureAffectedIdentity::Volume { volume_id } => (Some(volume_id), None, None, None),
@@ -162,8 +158,8 @@ pub(crate) async fn persist_structure_commit(
         ),
         commit,
     );
-    marked?;
-    inserted.map(|_| ())
+    marked.map_err(unavailable)?;
+    one_row(inserted, "the Authoritative Commit has no row")
 }
 
 /// Moves the base Snapshot of each Editor Session of `editor_session_ids` to its Snapshot of
