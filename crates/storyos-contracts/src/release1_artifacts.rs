@@ -26,7 +26,6 @@ use crate::release1_route_catalog::ROUTE_CATALOG_PATH;
 use crate::release1_wire::{json_bytes, schema_value};
 const FIXTURE_DIGEST_PLACEHOLDER: &str = "sha256:self-normalized";
 const GENERATED_DIRECTORY: &str = "generated";
-/// The PostgreSQL adapter writes this directory, so the check does not own its files.
 const OPENAPI_PATH: &str = "generated/openapi/storyos-public-release-1.yaml";
 const TYPESCRIPT_CLIENT_PATH: &str = "generated/typescript/storyos-public-release-1/client.mjs";
 const PROJECT_ACTIVITY_MODULE_PATH: &str =

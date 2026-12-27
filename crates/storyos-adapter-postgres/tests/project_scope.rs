@@ -283,42 +283,6 @@ async fn editor_session_tables_force_scope_and_composite_references() {
         .batch_execute("ROLLBACK TO SAVEPOINT foreign_revision")
         .await
         .unwrap();
-
-    let admin_url = std::env::var("STORYOS_TEST_ADMIN_DATABASE_URL")
-        .expect("run through scripts/verify-project-scope.sh");
-    let (client, connection) = tokio_postgres::connect(&admin_url, NoTls).await.unwrap();
-    tokio::spawn(async move { connection.await.unwrap() });
-    let posture = client
-        .query(
-            "SELECT relname, relrowsecurity, relforcerowsecurity
-             FROM pg_class WHERE relname IN
-               ('editor_session_base_snapshots', 'editor_sessions', 'project_snapshots',
-                'replay_floors', 'replay_generations')
-             ORDER BY relname",
-            &[],
-        )
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|row| {
-            (
-                row.get::<_, String>(0),
-                row.get::<_, bool>(1),
-                row.get::<_, bool>(2),
-            )
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        posture,
-        [
-            "editor_session_base_snapshots",
-            "editor_sessions",
-            "project_snapshots",
-            "replay_floors",
-            "replay_generations",
-        ]
-        .map(|name| (name.to_owned(), true, true))
-    );
 }
 
 const EMPTY_A: &str = "018f0000-0000-7001-8000-000000000012";

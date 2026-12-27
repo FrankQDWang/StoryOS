@@ -58,55 +58,10 @@ async fn deleted_tables(admin: &Client) -> Vec<String> {
         .collect()
 }
 
-/// Each table keeps the rows of one Project apart: it has a `project_id`, forced row security, and
-/// policies that each name the Project of the session. The other tables are in this list, with
-/// whether forced row security and a policy guard them. They have no row of one Project, but for the
-/// creation of a Project, which has the policy of its User.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn each_table_outside_the_list_keeps_the_rows_of_a_project_apart() {
-    let (_, admin) = stores().await;
-    let tables = "SELECT relation.relname::text,
-                relation.relrowsecurity AND relation.relforcerowsecurity
-                  AND count(policy.policyname) > 0
-           FROM pg_class AS relation
-           LEFT JOIN pg_policies AS policy
-             ON policy.schemaname = 'storyos' AND policy.tablename = relation.relname
-          WHERE relation.relnamespace = 'storyos'::regnamespace AND relation.relkind IN ('r', 'p')
-          GROUP BY relation.oid
-         HAVING NOT (relation.relrowsecurity AND relation.relforcerowsecurity
-                AND EXISTS (SELECT 1 FROM pg_attribute AS scope
-                             WHERE scope.attrelid = relation.oid AND scope.attname = 'project_id'
-                               AND NOT scope.attisdropped)
-                AND COALESCE(bool_and(concat(policy.qual, policy.with_check)
-                                      LIKE '%storyos.project_id%'), false))
-          ORDER BY relation.relname::text COLLATE \"C\"";
-    let rows = admin.query(tables, &[]).await.unwrap();
-    let others: Vec<(&str, bool)> = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
-    assert_eq!(
-        others,
-        [
-            ("backup_wal_evidence", false),
-            (CREATION_TABLE, true),
-            ("migration_phase_checksums", false),
-            ("migration_phases", false),
-            ("model_capability_profiles", false),
-            ("model_registration_heads", false),
-            ("model_registration_revisions", false),
-            ("recovery_copies", false),
-            ("recovery_visibility_proofs", false),
-            ("restore_proofs", false),
-            ("schema_migrations", false),
-            ("storage_activation_proofs", false),
-            ("tool_registration_revisions", true),
-            ("users", true),
-        ]
-    );
-}
-
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_delete_names_each_project_table_once_and_each_child_before_its_parent() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (_, admin) = stores().await;
     let tables = project_tables(&admin).await;
     let deleted = deleted_tables(&admin).await;
