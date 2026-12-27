@@ -3,15 +3,16 @@ import { expect, it } from "vitest";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import "../support/short-poll.ts";
-import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { CHAPTER, requestResult } from "./scenario.ts";
+import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, saveTries, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { frames } from "./frames.ts";
+import { CHAPTER, jsonResponse } from "./scenario.ts";
 
 // Issue 2628: a save of the page is one request, and the Server issues its Challenge to itself (ADR 0160). The harness
 // refuses a nonce on a save and on the read of its outcome.
 useArrivalWorkspace();
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
-type Row = Record<string, unknown>;
+type Answer = { receipt: { command_digest: { value_hex_lowercase: string } }; project_scope: { project_id: string } };
 const open = () => openWorkspace((server) => { Object.assign(server, { acceptEdits: true, sessionBases: true }); });
 const type = async (workspace: Workspace, text: string) => {
   focusManuscriptEnd(workspace.editor(), window);
@@ -23,9 +24,6 @@ const problem = (status: number, code: string, headers = {}) => () => new Respon
   code, message: code }), { status, headers: { "content-type": "application/json", ...headers } });
 /** An answer that is no problem of StoryOS, as a proxy on the way gives it. */
 const proxy = (status: number, headers = {}) => () => new Response("<html>", { status, headers: { "content-type": "text/html", ...headers } });
-const store = async (workspace: Workspace, name: string) => await requestResult(workspace.workspace().database
-  .transaction(name, "readonly").objectStore(name).getAll()) as Row[];
-const outcomeReads = ({ server }: Workspace) => server.requests.filter((name) => name.includes("/author-edit-outcomes/")).length;
 /** The page saves "Basea" with one effect, and the sends had `keys` keys. */
 async function savesOnce(workspace: Workspace, keys = 1) {
   await expect.poll(() => page(workspace), { timeout: 10_000 }).toEqual(["Basea", true, "saved"]);
@@ -56,34 +54,32 @@ it.each([[400, "invalid_request"], [401, "authentication_required"], [403, "requ
     server.saveAnswer = problem(status, code);
     await type(workspace, "a");
     await expect.poll(() => page(workspace)).toEqual(["Basea", false, "needs_attention"]);
-    expect([await store(workspace, "transport_capsules"), await store(workspace, "transport_attempts"), outcomeReads(workspace)])
-      .toEqual([[], [], 0]);
     server.saveAnswer = undefined;
     await workspace.reload(true);
     await savesOnce(workspace);
-    expect([server.saveKeys.length, outcomeReads(workspace)]).toEqual([2, 0]);
+    expect(server.saveKeys.length).toBe(2);
   });
 
 const UNKNOWN: [string, () => Response][] = [
   ...([[500, "internal"], [503, "author_edit_store_unavailable"]] as const)
     .map(([status, code]): [string, () => Response] => [`${status} ${code}`, problem(status, code)]),
   ...[404, 413, 422].map((status): [string, () => Response] => [`${status} of a proxy`, proxy(status)])];
-it.each(UNKNOWN)("reads the outcome after HTTP %s for the first send, and the text stays in the editor", async (_name, answer) => {
+it.each(UNKNOWN)("tries again after HTTP %s for the first send, and the text stays in the editor", async (_name, answer) => {
   const workspace = await open();
   const { server } = workspace;
   server.saveAnswer = answer;
   await type(workspace, "a");
   await expect.poll(() => server.saveKeys.length, { timeout: 5_000 }).toBeGreaterThan(2);
-  expect([...page(workspace), rows(), outcomeReads(workspace) > 1]).toEqual(["Basea", true, "saving", [], true]);
+  expect([...page(workspace), rows()]).toEqual(["Basea", true, "saving", []]);
   server.saveAnswer = undefined;
   await savesOnce(workspace);
 });
 
-/** The first save does not arrive, and the page read its outcome. */
+/** The first save does not arrive, and the page tries one more time. */
 async function losesFirst(workspace: Workspace) {
   workspace.server.refuse.add(AUTHOR_EDITS);
   await type(workspace, "a");
-  await expect.poll(() => outcomeReads(workspace)).toBeGreaterThan(0);
+  await expect.poll(() => saveTries(workspace.server)).toBeGreaterThan(1);
 }
 
 it.each(UNKNOWN)(
@@ -130,24 +126,32 @@ it.each(["first", "later"])("closes the key after HTTP 409 idempotency_binding_c
   await savesOnce(workspace, 2);
 });
 
-// The Server gives these answers for a key with a Challenge row, and the Query then has its end.
-it("puts the text in a new save after HTTP 422 challenge_invalid, when the Query gives the proof", async () => {
+// The Server gives this answer for a closed key.
+it("puts the text in a new save after HTTP 422 challenge_invalid", async () => {
   const workspace = await open();
   const { server } = workspace;
   server.outcomes = "rejected";
   server.saveAnswer = () => { server.saveAnswer = undefined; return problem(422, "challenge_invalid")(); };
   await type(workspace, "a");
   await savesOnce(workspace, 2);
-  expect([outcomeReads(workspace), server.closes]).toEqual([1, []]);
 });
-it("stops after HTTP 409 author_command_admission_expired, when the Query asks for a reconfirmation", async () => {
+// The page trusts only an answer for this save. The Server did it, so the next load finds it.
+it.each([["another command", (answer: Answer) => { answer.receipt.command_digest.value_hex_lowercase = "0".repeat(64); }],
+  ["another Project", (answer: Answer) => { answer.project_scope = { ...answer.project_scope, project_id: CHAPTER }; }],
+] as const)("does not count an answer for %s as the save", async (_name, change) => {
   const workspace = await open();
   const { server } = workspace;
-  server.outcomes = "reconfirmation";
-  server.saveAnswer = problem(409, "author_command_admission_expired");
+  server.changeAnswer = async (answer) => {
+    const changed = await answer.json() as Answer;
+    change(changed);
+    return jsonResponse(changed);
+  };
   await type(workspace, "a");
-  await expect.poll(() => [...page(workspace), rows()]).toEqual(["Basea", false, "needs_attention", ["Basea"]]);
-  expect([server.saveKeys.length, outcomeReads(workspace), server.closes]).toEqual([1, 1, []]);
+  await expect.poll(() => workspace.saveState()).toBe("needs_attention");
+  expect([server.answered.includes(AUTHOR_EDITS), workspace.shown().body]).toEqual([true, "Basea"]);
+  server.changeAnswer = undefined;
+  await workspace.reload(true);
+  await savesOnce(workspace);
 });
 
 // The Server refuses a save with U+0000, and the editor would stop at each load.
@@ -158,38 +162,4 @@ it("leaves U+0000 out of a pasted text", async () => {
   clipboardData.setData("text/plain", "\u0000a\u0000");
   workspace.editor().dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
   await savesOnce(workspace);
-});
-
-it.each(["first", "later", "first, from a proxy,"])("waits for Retry-After at HTTP 429 for the %s send, and sends the same save again", async (send) => {
-  const workspace = await open();
-  const { server } = workspace;
-  if (send === "later") await losesFirst(workspace);
-  const headers = { "retry-after": "7" };
-  server.saveAnswer = send.includes("proxy") ? proxy(429, headers) : problem(429, "challenge_rate_limited", headers);
-  server.refuse.delete(AUTHOR_EDITS);
-  if (send !== "later") await type(workspace, "a");
-  await expect.poll(() => workspace.waits.length).toBe(1);
-  expect([...page(workspace), (await store(workspace, "transport_capsules")).length]).toEqual(["Basea", true, "saving", send === "first" ? 0 : 1]);
-  // During the wait, the page sends nothing more for a first send.
-  if (send !== "later") expect([server.saveKeys.length, outcomeReads(workspace)]).toEqual([1, 0]);
-  server.saveAnswer = undefined;
-  workspace.waits[0]!();
-  await savesOnce(workspace);
-});
-
-it("sends a save that an earlier page sent with a nonce again with its key and no nonce", async () => {
-  const workspace = await open();
-  const { server } = workspace;
-  server.refuse.add(AUTHOR_EDITS);
-  server.outcomes = "challenge_issued";
-  await type(workspace, "a");
-  await expect.poll(() => outcomeReads(workspace)).toBeGreaterThan(0);
-  const [capsule] = await store(workspace, "transport_capsules");
-  await requestResult(workspace.workspace().database.transaction("transport_capsules", "readwrite").objectStore("transport_capsules")
-    .put({ ...capsule, challenge_expires_at: "2026-09-12T00:00:00.000Z", exact_client_controlled_headers: {
-      ...capsule!.exact_client_controlled_headers as object, "X-StoryOS-Anti-Forgery": "a".repeat(64) } }));
-  server.refuse.delete(AUTHOR_EDITS);
-  await workspace.reload(true);
-  await savesOnce(workspace);
-  expect(workspace.workspace().database.version).toBe(6);
 });

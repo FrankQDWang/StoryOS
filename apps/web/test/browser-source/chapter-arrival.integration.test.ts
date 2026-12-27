@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import { createChapterCopies } from "../../src/chapter-copies.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
@@ -20,6 +20,8 @@ import "../support/short-poll.ts";
 import { authorCanSend } from "./send-control.ts";
 
 useArrivalWorkspace();
+// The real pointer stays where the test file before this one clicked, and on a Chapter it starts a stay timer.
+beforeAll(async () => { await userEvent.hover(document.documentElement, { position: { x: 0, y: 0 } }); });
 
 /** The read of the outcome of the Author Edit that the network refused. */
 const outcomeRead = (server: { editKeys: Set<string> }) =>

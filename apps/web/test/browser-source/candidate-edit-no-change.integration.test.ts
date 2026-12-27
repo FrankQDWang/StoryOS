@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { AUTHOR_EDITS, CHAPTER_B, SWITCH, openWorkspace, suggestBlockEdit, useArrivalWorkspace }
+import { AUTHOR_EDITS, CHAPTER_B, SWITCH, asksToStay, openWorkspace, suggestBlockEdit, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER, createAppliedAuthorEditResponse, jsonResponse } from "./scenario.ts";
 
@@ -103,6 +103,11 @@ it("is as before after a reload that follows the letter and its deletion", async
   await expect.poll(() => page(workspace)).toEqual(saved(`${CANDIDATE}y`));
   await userEvent.click(workspace.button(CHAPTER_B));
   await expect.poll(() => [workspace.shown().title, workspace.saveState()]).toEqual(["Chapter B", "saved"]);
+  workspace.server.routes.delete(AUTHOR_EDITS);
+  workspace.server.acceptEdits = true;
+  await workspace.typeAtEnd("z");
+  await expect.poll(() => [workspace.shown().body, workspace.saveState(), workspace.server.texts[CHAPTER_B]!.body])
+    .toEqual(["Betaz", "saved", "Betaz"]);
 });
 
 it("saves a letter that comes while the save with no change waits for its answer", async () => {
@@ -137,20 +142,19 @@ it("keeps a letter that came during a save with no change on the later text of a
   hold.wait = new Promise((resolve) => { release = resolve; });
   await press("x{Backspace}");
   await expect.poll(() => answers).toEqual(["no effect"]);
-  // The save of the letter starts after the answer and gets HTTP 429, so only the Journal has the letter.
-  workspace.server.limited = true;
+  // The save of the letter does not start, so only the browser has the letter.
+  workspace.stopIdle();
   await applyTrustedInput({ operation: "click_block_end", block: 1 });
   await userEvent.keyboard("w");
-  const count = () => document.querySelector("[data-unsettled-intent-count]")?.getAttribute("data-unsettled-intent-count");
-  await expect.poll(count).toBe("3");
-  release();
-  await expect.poll(count).toBe("1");
-  await expect.poll(() => workspace.waits.length).toBe(1);
+  await expect.poll(() => [workspace.shown().body, asksToStay()]).toEqual(["Base\nSecondw", false]);
   const { server } = workspace;
+  release();
+  await expect.poll(() => server.answered.includes(AUTHOR_EDITS)).toBe(true);
   server.acceptEdits = true;
   server.editElsewhere(CHAPTER);
   server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, body: "Base elsewhere\nSecond", blocks: [
     { manuscript_block_id: BLOCK, text: "Base elsewhere" }, { manuscript_block_id: SECOND, text: "Second" }] };
+  workspace.stopIdle(false);
   await workspace.reload();
   await expect.poll(() => [workspace.shown().body, workspace.shown().editable])
     .toEqual(["Base elsewhere\nSecondw", true]);

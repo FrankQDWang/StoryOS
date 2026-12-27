@@ -23,7 +23,7 @@ async function type(editor: Awaited<ReturnType<typeof openWaitEditor>>, before: 
 }
 
 it("starts no append, send, or end of the input between two parts of a check", async () => {
-  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false });
+  const editor = await openWaitEditor({ times: [T0] });
   try {
     const body = await type(editor, "Base", "abcdef");
     // The send waits for the appends before it, so one save has all letters.
@@ -44,7 +44,7 @@ it("starts no append, send, or end of the input between two parts of a check", a
 });
 
 it("gives the same error for a wrong record, and keeps the base of the start of the check", async () => {
-  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false });
+  const editor = await openWaitEditor({ times: [T0] });
   try {
     const body = await type(editor, "Base", "abc");
     await editor.writing.whenIdle();

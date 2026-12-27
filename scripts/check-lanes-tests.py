@@ -216,7 +216,6 @@ class FunctionTests(unittest.TestCase):
     def test_each_browser_source_file_is_in_one_lane_also_a_new_file(self):
         module = runner_module()
         module.BROWSER_SOURCE_SHARDS = 3
-        separate = "journal-working-set.integration.test.ts"
         with tempfile.TemporaryDirectory(prefix="lanes-test-") as directory:
             files = Path(directory) / "apps/web/test/browser-source"
             files.mkdir(parents=True)
@@ -227,20 +226,14 @@ class FunctionTests(unittest.TestCase):
 
             for name in ("a", "b"):
                 (files / f"{name}.test.ts").touch()
-            with self.assertRaisesRegex(ValueError, "a separate file does not exist"):
-                lanes()
-            (files / separate).touch()
             # Fewer files than shards: no lane has no file.
-            self.assertEqual(lanes(), {"browser-journal-working-set": [separate], "browser-source-1": ["a.test.ts"],
-                                       "browser-source-2": ["b.test.ts"]})
+            self.assertEqual(lanes(), {"browser-source-1": ["a.test.ts"], "browser-source-2": ["b.test.ts"]})
             for name in ("c", "d"):
                 (files / f"{name}.test.ts").touch()
-            self.assertEqual(lanes(), {"browser-journal-working-set": [separate],
-                                       "browser-source-1": ["a.test.ts", "d.test.ts"],
+            self.assertEqual(lanes(), {"browser-source-1": ["a.test.ts", "d.test.ts"],
                                        "browser-source-2": ["b.test.ts"], "browser-source-3": ["c.test.ts"]})
             (files / "bb.test.ts").touch()
-            self.assertEqual(lanes(), {"browser-journal-working-set": [separate],
-                                       "browser-source-1": ["a.test.ts", "c.test.ts"],
+            self.assertEqual(lanes(), {"browser-source-1": ["a.test.ts", "c.test.ts"],
                                        "browser-source-2": ["b.test.ts", "d.test.ts"],
                                        "browser-source-3": ["bb.test.ts"]})
             # The files of a changed area go into one shard for each browser that can run.
