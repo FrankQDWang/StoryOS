@@ -120,7 +120,7 @@ impl StartPlan {
 }
 
 /// Sends the first statement of each read of a start with no wait between them, and each `?` comes
-/// in their order. Only a Chapter in the old form sends more: the read of its Blocks and their rows.
+/// in their order.
 pub(super) async fn read(
     client: &Client,
     envelope: &ProjectCommandEnvelope,

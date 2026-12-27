@@ -268,9 +268,10 @@ async fn only_a_passage_upgrades_another_chapter_in_the_old_form() {
     for (passages, references) in [(None, Some(&selection[..])), (Some(&passage[..]), None)] {
         begin(&admin).await;
         store_text(&admin, &old, "渡口", 0).await;
-        let working = WorkingChapters::read(&admin, &scope, &first, "", passages, references)
+        let mut working = WorkingChapters::read(&admin, &scope, &first, "", passages, references)
             .await
             .unwrap();
+        working.upgrade(&admin, &scope).await.unwrap();
         let chapter = available_chapter(&working, &passage[0]).unwrap();
         let texts: Vec<_> = (chapter.blocks.iter())
             .map(|block| block.text.clone())

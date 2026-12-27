@@ -69,7 +69,7 @@ pub(crate) async fn assemble(
     destination_identity: &str,
 ) -> Result<storyos_core::CurrentPassageAssemblyRecord, CreateAgentRunError> {
     let scope = command.project_scope;
-    let read;
+    let mut read;
     let working = match &command.run_facts {
         RunFacts::Start(facts) => &facts.working,
         RunFacts::Stored => {
@@ -77,6 +77,7 @@ pub(crate) async fn assemble(
             let (message, references) = (command.author_message, command.selection_references);
             read = WorkingChapters::read(client, scope, chapter_id, message, passages, references)
                 .await?;
+            read.upgrade(client, scope).await?;
             &read
         }
     };

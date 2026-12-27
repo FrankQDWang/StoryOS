@@ -20,7 +20,7 @@ pub(crate) struct ListedChapter {
     /// The Blocks of the head of a Chapter that the reader names. Empty for each other Chapter,
     /// and for a head in the old form with no member row.
     pub(crate) blocks: Vec<ManuscriptBlock>,
-    /// The stored text of a head whose Blocks are not in `blocks`.
+    /// The stored text of a head in the old form that `WorkingChapters::upgrade` gives its Block.
     old_form: Option<String>,
 }
 
@@ -63,14 +63,23 @@ impl WorkingChapters {
         let mut chapters =
             chapters.map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
         let reserved = reserved?;
-        // A head in the old form gets the rows of its one Block.
         for chapter in &mut chapters {
-            let id = &chapter.entry.chapter_id;
-            if upgraded.contains(&id.as_str())
-                && let Some(stored) = chapter.old_form.take()
-            {
-                let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
-                let revision = &chapter.head_revision_id;
+            let upgraded = upgraded.contains(&chapter.entry.chapter_id.as_str());
+            chapter.old_form = chapter.old_form.take().filter(|_| upgraded);
+        }
+        Ok(Self { chapters, reserved })
+    }
+
+    /// Writes the one Block of each `old_form`. A command calls it after its reads and refusals.
+    pub(crate) async fn upgrade(
+        &mut self,
+        client: &Client,
+        scope: &ProjectScope,
+    ) -> Result<(), CreateAgentRunError> {
+        let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
+        for chapter in &mut self.chapters {
+            let (id, revision) = (&chapter.entry.chapter_id, &chapter.head_revision_id);
+            if let Some(stored) = chapter.old_form.take() {
                 chapter.blocks =
                     load_or_upgrade_blocks(client, owner, project, id, revision, &stored)
                         .await
@@ -78,7 +87,7 @@ impl WorkingChapters {
                 chapter.entry.length = character_count(&chapter.blocks);
             }
         }
-        Ok(Self { chapters, reserved })
+        Ok(())
     }
 
     pub(crate) fn chapter(&self, chapter_id: &str) -> Option<&ListedChapter> {
@@ -109,7 +118,7 @@ pub(crate) async fn reserved_blocks(
 /// The database counts the characters of the two forms that the store writes: a versioned payload
 /// whose Blocks are the members of the Revision, and the raw text of one Block. The count is the
 /// count of `count_stored_texts`. For each other form the statement gives the text, and the reader
-/// counts it.
+/// counts it. Each `OFFSET 0` makes the database decode and parse a text one time and not three.
 pub(crate) async fn read_listed_chapters(
     client: &impl GenericClient,
     scope: &ProjectScope,
@@ -122,7 +131,7 @@ pub(crate) async fn read_listed_chapters(
                 counted.characters,
                 CASE WHEN named.text OR counted.characters IS NULL THEN live.stored END,
                 CASE WHEN named.text OR counted.characters IS NULL THEN live.member_ids END
-           FROM ({LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE}
+           FROM ({LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE} OFFSET 0
                 ) AS live(volume_id, chapter_id, stored, member_ids, volume_title, title,
                           revision_id, volume_order, chapter_order)
           CROSS JOIN LATERAL (
@@ -142,7 +151,7 @@ pub(crate) async fn read_listed_chapters(
                         THEN parsed.payload->'blocks' END) WITH ORDINALITY AS block(value, place)
                 HAVING array_agg(block.value->>'manuscript_block_id' ORDER BY block.place)
                        = live.member_ids)
-              END::bigint AS characters) AS counted
+              END::bigint AS characters OFFSET 0) AS counted
           ORDER BY live.volume_order, live.chapter_order"
     );
     let format = serde_json::json!({

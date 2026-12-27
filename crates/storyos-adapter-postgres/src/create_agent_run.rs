@@ -226,6 +226,8 @@ impl ProjectCommand for CreateAgentRunInput {
             )?;
         let applied = (reads.applied.take())
             .ok_or_else(|| unavailable("the Conversation has no Memory settings"))?;
+        let upgraded = reads.facts.working.upgrade(client, scope).await;
+        upgraded.map_err(sequence_error)?;
         // The Host refuses a Run whose Working Target has no text at the admission before a model
         // request, so a version of such a turn is refused before Admission (ADR 0138). A message
         // keeps the answer of the Host.
