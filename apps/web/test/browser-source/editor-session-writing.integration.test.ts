@@ -190,6 +190,20 @@ it("accepts typing in a candidate right after a paste in it", async () => {
   }
 });
 
+it("tells that the text from before a wait is at the Server also when a later letter waits", async () => {
+  const session = await openWriting();
+  try {
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
+    const flushed = session.writing.flush();
+    await session.sentCount(1);
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", "?"), "typing");
+    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+    expect([await flushed, session.writing.snapshot().chapterSaved]).toEqual([true, false]);
+  } finally {
+    await session.close();
+  }
+});
+
 it("shows the first line of a captured edit at once", async () => {
   const session = await openWriting();
   try {

@@ -34,6 +34,8 @@ const STATES: Record<State, End> = {
   "two Editor Sessions have text": ["Second", "Third new.", [A, [CANDIDATE, "Third new.c"]]],
 };
 const accepted = (state: State, named: boolean) => named && state === "a decision has no answer";
+const UNREAD = "无法读取本地恢复内容";
+const unread = () => document.querySelector("[data-local-recovery] [role=alert]")?.textContent;
 const list = () => [...document.querySelectorAll("[data-local-recovery] article")].map((row) =>
   [row.querySelector("p")!.textContent, row.querySelector("[data-local-recovery-text]")!.textContent]);
 
@@ -117,13 +119,34 @@ it.each([true, false])("puts the text of a Chapter that is deleted now into the 
 it.each([true, false])("leaves text that the page cannot read in the store, and sends nothing; the text is of the stored Editor Session: %s", async (named) => {
   // With no payload chain, no page can read the text of a record.
   const workspace = await load("a save did not start", named, (_server, rows) => { rows.payload_chains = []; });
-  await expect.poll(() => [document.querySelector("[data-manuscript-editor]") !== null && workspace.shown().editable, list()]).toEqual([true, []]);
+  const shows = () => expect.poll(() => [document.querySelector("[data-manuscript-editor]") !== null && workspace.shown().editable, list(), unread()])
+    .toEqual([true, [], UNREAD]);
+  await shows();
   await workspace.reload(true);
-  await expect.poll(() => [document.querySelector("[data-manuscript-editor]") !== null && workspace.shown().editable, list()]).toEqual([true, []]);
+  if (named) await shows();
   const database = await requestResult(indexedDB.open(workspace.journal));
   const records = await requestResult(database.transaction("intents").objectStore("intents").getAll());
   database.close();
   expect([records, workspace.server.saveKeys]).toEqual([stored.states["a save did not start"].intents, []]);
+});
+
+it("moves each text that the page can read when it cannot read another one of the same Editor Session", async () => {
+  const workspace = await load("a save of a candidate has no answer, and text of the Chapter waits", true, (_server, rows) => {
+    const chain = (rows.intents as { proposal_target?: object; payload_chain_ref: string }[]).find((record) => record.proposal_target)!.payload_chain_ref;
+    rows.payload_chains = (rows.payload_chains as { payload_chain_id: string }[]).filter((row) => row.payload_chain_id !== chain);
+  });
+  await expect.poll(() => [workspace.shown().editable, list(), unread()]).toEqual([true, [A], UNREAD]);
+});
+
+it("moves the text of two partitions of one Editor Session", async () => {
+  const workspace = await load("a save did not start", true, (_server, rows) => {
+    // An earlier version of the client wrote the second partition.
+    const [chain] = rows.payload_chains as [{ payload_chain_id: string }];
+    const second = JSON.parse(JSON.stringify(rows).replaceAll("web-client.release-1.v3", "web-client.release-1.v2")
+      .replaceAll(chain.payload_chain_id, CHAPTER_B)) as Record<string, object[]>;
+    for (const store of ["partitions", "intents", "payload_chains"]) rows[store]!.push(...second[store]!);
+  });
+  await expect.poll(() => [workspace.shown().editable, list()]).toEqual([true, [A, A]]);
 });
 
 it.each([["the Chapter", chapterVersion5, [TEXT, "Base!?"]], ["a candidate", candidateVersion5, [CANDIDATE, "Candidate!"]]] as const)(

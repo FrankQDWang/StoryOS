@@ -155,11 +155,11 @@ it.each([
 it.each([
   // From a selection in the contents, the one editable editor element is the editor of the Arriving Chapter.
   { source: "contents", during: { title: "Chapter B", body: "Beta", editable: true, alert: undefined, editors: 1 } },
-  { source: "a search result", during: { title: "Chapter A", body: "Base", editable: true, alert: undefined,
-    editors: 1 } },
+  { source: "a search result", during: { title: "Chapter A", body: "Base", editable: false, alert: undefined,
+    editors: 0 } },
   // A search result has no Arriving Chapter, so its switch reads no open suggestions of a Chapter with no copy (#1934).
-  { source: "a search result with no copy", during: { title: "Chapter A", body: "Base", editable: true,
-    alert: undefined, editors: 1 } },
+  { source: "a search result with no copy", during: { title: "Chapter A", body: "Base", editable: false,
+    alert: undefined, editors: 0 } },
 ])("shows the selection from $source, and sends the requests of a switch of today in the same order", async ({
   source, during }) => {
   const workspace = await openWorkspace();

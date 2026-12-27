@@ -222,6 +222,8 @@ export function arrivalServer() {
     // The query of each search, and the completeness of its answer.
     searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
+    /** The answer to each read of an Editor Session. */
+    sessionAnswer: undefined as (() => Response) | undefined,
     /** More routes of a test, as the settings card needs. */
     routes: new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>(),
     /** The requests that get no answer, also not later: the Server can drop the work of a request that the page ended. */
@@ -520,6 +522,7 @@ export function arrivalServer() {
         position: snapshot.position });
       return jsonResponse(await stateOf(id));
     }
+    if (name.startsWith(`GET ${P}/editor-sessions/`) && server.sessionAnswer !== undefined) return server.sessionAnswer();
     const sessionRead = [...bases.keys()].find((id) => name === `GET ${P}/editor-sessions/${id}`);
     if (sessionRead !== undefined && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (sessionRead !== undefined && server.closedSessions.has(sessionRead)) {

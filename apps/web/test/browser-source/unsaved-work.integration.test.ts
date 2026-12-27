@@ -10,7 +10,7 @@ import { AUTHOR_EDITS, CHAPTER_B, P, asksToStay, openWorkspace, refusedSave } fr
 import { FIRST_PART, ONE, SECOND, THIRD, open as openPage, useDecisionPage, type Workspace } from "./decision-page.ts";
 import { failWrite } from "./failed-write.ts";
 import { frames } from "./frames.ts";
-import { BLOCK, CHAPTER, createBrowserScenario, requestResult } from "./scenario.ts";
+import { BLOCK, CHAPTER, createBrowserScenario, jsonResponse, requestResult } from "./scenario.ts";
 
 // Work that the Server does not take goes to the recovery list with its line, and the page goes on at the text of the
 // Server. No page stays at 需要处理 with text that is in no list (ADR 0158).
@@ -250,6 +250,56 @@ it("keeps the text of a composition that the page cannot save on the page", asyn
   await applyTrustedInput({ operation: "insert_text", text: "中" });
   await expect.poll(workspace.footer).toBe("需要处理");
   expect([workspace.shown().body, workspace.shown().editable]).toEqual(["Base中\nThird\nSecond", false]);
+});
+
+it("asks before the page goes while a composition is open", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  focusManuscriptEnd(workspace.editor(), window);
+  const before = asksToStay();
+  await applyImeComposition({ text: "zhong", replacementStart: 4, replacementEnd: 4, selectionStart: 5, selectionEnd: 5 });
+  await expect.poll(() => workspace.shown().body).toBe("Basezhong");
+  const during = asksToStay();
+  await applyTrustedInput({ operation: "insert_text", text: "中" });
+  await expect.poll(() => workspace.server.texts[CHAPTER]!.body).toBe("Base中");
+  await expect.poll(asksToStay).toBe(false);
+  expect([before, during]).toEqual([false, true]);
+});
+
+it("keeps the letters on the page when the disk is full and the Project opens again with no editor", async () => {
+  const workspace = await open();
+  const { server } = workspace;
+  server.hold(AUTHOR_EDITS);
+  await typeInText("a");
+  await isHeld(workspace, AUTHOR_EDITS);
+  const spies = (["add", "put"] as const).map((name) => vi.spyOn(IDBObjectStore.prototype, name)
+    .mockImplementation(() => { throw new DOMException("The disk is full.", "QuotaExceededError"); }));
+  try {
+    await userEvent.keyboard("b");
+    server.editElsewhere(CHAPTER);
+    server.release(AUTHOR_EDITS);
+    // The new Editor Session needs a row in the store, so the open has no editor.
+    await expect.poll(() => [workspace.shown().editable, workspace.saveState()]).toEqual([false, "needs_attention"]);
+    await pause();
+    expect([workspace.shown().body, asksToStay()]).toEqual([`${BASE}ab`, true]);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+  document.dispatchEvent(new Event("visibilitychange"));
+  await goesOn(workspace, `${BASE}ab`, "First new.", []);
+});
+
+/** The answers of the read of the stored Editor Session that name no Session, and if the next load opens it again. */
+const READS = { "a page of a proxy": [() => new Response("<h1>Not Found</h1>", { status: 404 }), true],
+  "no base": [() => jsonResponse({ schema_id: "storyos.query.editor-session.response.v2" }), false] } as const;
+it.each(Object.entries(READS))("opens the Project after a read of the Editor Session with %s", async (_name, [answer, stays]) => {
+  const workspace = await open();
+  const session = workspace.workspace().partition.editor_session_id;
+  workspace.server.sessionAnswer = answer;
+  await workspace.reload(true);
+  workspace.server.sessionAnswer = undefined;
+  if (stays) await workspace.reload(true);
+  await expect.poll(() => [workspace.shown().editable, workspace.saveState()]).toEqual([true, "saved"]);
+  expect(workspace.workspace().partition.editor_session_id === session).toBe(stays);
 });
 
 it("copies the complete text of a row of the list", async () => {

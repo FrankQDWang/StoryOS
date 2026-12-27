@@ -55,6 +55,8 @@ export function navigateProposal(options: {
   onOpened: (state: ControlledProjectState, focus?: ProposalFocus, notice?: string) => void;
   onLocator: (locator: ProposalLocator) => void;
   onFailure: (message: string) => void;
+  /** The navigation ended, also when a later choice of the author made it stale. */
+  onEnded?: (() => void) | undefined;
 }): void {
   const { navigation, destination, state, baseUrl, fetchImpl, cryptoImpl } = options;
   const sequence = ++navigation.sequence;
@@ -149,5 +151,5 @@ export function navigateProposal(options: {
       goes?.();
       if (navigation.running === sequence) navigation.running = undefined;
     }
-  });
+  }).finally(options.onEnded);
 }
