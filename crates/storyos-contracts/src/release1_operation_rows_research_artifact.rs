@@ -15,22 +15,10 @@ use crate::release1_research_source::{
     SourceGapInspect, SourceGapReason, SourceSnapshotInspect, SourceSnapshotKind,
     UnknownResearchCallInspect,
 };
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 use crate::release1_wire::U64_WIRE;
 
 pub(super) const GET_RESEARCH_ARTIFACT_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_RESEARCH_ARTIFACT,
-        &[
-            "server_derived_project_scope",
-            "research_artifact_scope_join",
-        ],
-        OperationCatalog::new(
-            "research-artifact:read",
-            Owner::Context,
-            Binding::CANONICAL_QUERY,
-        ),
-    ),
+    operation: RegisteredOperation::query(&GET_RESEARCH_ARTIFACT),
     summary: "Read one Research Artifact with its claims and its citations resolved to locators",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(

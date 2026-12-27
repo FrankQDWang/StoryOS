@@ -1,75 +1,42 @@
 //! The registered operation of each row of the operation table, and the artifact parts that it gives.
 
 use crate::release1::QueryOperation;
-use crate::release1_route_catalog::OperationCatalog;
 
 pub(super) struct RegisteredOperation {
     pub(super) operation: &'static QueryOperation,
     pub(super) kind: OperationKind,
-    pub(super) graph: ContractGraphEntry,
-    pub(super) catalog: OperationCatalog,
     pub(super) client: ClientOverride,
 }
 
 impl RegisteredOperation {
-    pub(super) const fn query(
-        operation: &'static QueryOperation,
-        preconditions: &'static [&'static str],
-        catalog: OperationCatalog,
-    ) -> Self {
-        Self::graphed(operation, OperationKind::Query, preconditions, catalog)
+    pub(super) const fn query(operation: &'static QueryOperation) -> Self {
+        Self::of(operation, OperationKind::Query)
     }
 
-    pub(super) const fn command(
-        operation: &'static QueryOperation,
-        preconditions: &'static [&'static str],
-        catalog: OperationCatalog,
-    ) -> Self {
-        Self::graphed(operation, OperationKind::Command, preconditions, catalog)
+    pub(super) const fn command(operation: &'static QueryOperation) -> Self {
+        Self::of(operation, OperationKind::Command)
     }
 
-    pub(super) const fn stream(
-        operation: &'static QueryOperation,
-        preconditions: &'static [&'static str],
-        catalog: OperationCatalog,
-    ) -> Self {
-        Self::graphed(operation, OperationKind::Stream, preconditions, catalog)
+    pub(super) const fn stream(operation: &'static QueryOperation) -> Self {
+        Self::of(operation, OperationKind::Stream)
     }
 
     /// The Run Watch form of ADR 0112: the Server pushes the response of `query` again.
     pub(super) const fn watch(
         operation: &'static QueryOperation,
         query: &'static QueryOperation,
-        preconditions: &'static [&'static str],
-        catalog: OperationCatalog,
     ) -> Self {
-        Self::graphed(
-            operation,
-            OperationKind::Watch(query),
-            preconditions,
-            catalog,
-        )
+        Self::of(operation, OperationKind::Watch(query))
     }
 
-    pub(super) const fn command_key(
-        operation: &'static QueryOperation,
-        preconditions: &'static [&'static str],
-        catalog: OperationCatalog,
-    ) -> Self {
-        Self::graphed(operation, OperationKind::CommandKey, preconditions, catalog)
+    pub(super) const fn command_key(operation: &'static QueryOperation) -> Self {
+        Self::of(operation, OperationKind::CommandKey)
     }
 
-    const fn graphed(
-        operation: &'static QueryOperation,
-        kind: OperationKind,
-        preconditions: &'static [&'static str],
-        catalog: OperationCatalog,
-    ) -> Self {
+    const fn of(operation: &'static QueryOperation, kind: OperationKind) -> Self {
         Self {
             operation,
             kind,
-            graph: ContractGraphEntry::Preconditions(preconditions),
-            catalog,
             client: ClientOverride::None,
         }
     }
@@ -96,18 +63,6 @@ pub(super) enum ClientOverride {
         client: fn() -> String,
         declaration: &'static str,
     },
-}
-
-pub(super) enum ContractGraphEntry {
-    Preconditions(&'static [&'static str]),
-}
-
-impl ContractGraphEntry {
-    pub(super) fn preconditions(&self) -> &'static [&'static str] {
-        match self {
-            Self::Preconditions(preconditions) => preconditions,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]

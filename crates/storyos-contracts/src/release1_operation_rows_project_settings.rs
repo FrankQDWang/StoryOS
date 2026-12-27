@@ -11,7 +11,6 @@ use crate::release1_delete_project::{
     DeleteProjectRequest, DeleteProjectResponse,
 };
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_project_activity::ProjectActivityKind;
 use crate::release1_project_assistance::{
     GET_PROJECT_ASSISTANCE, GetProjectAssistanceResponse, ModelRuntimeQualification,
     ProjectAssistanceAvailability, ProjectAssistanceBinding, ProjectAssistanceModel,
@@ -20,7 +19,6 @@ use crate::release1_project_assistance::{
     UpdateProjectAssistanceNoEffectReason, UpdateProjectAssistanceRequest,
     UpdateProjectAssistanceResponse,
 };
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 use crate::release1_set_current_chapter::{
     SET_CURRENT_CHAPTER, SetCurrentChapterConflictReason, SetCurrentChapterEffect,
     SetCurrentChapterInput, SetCurrentChapterNoEffectReason, SetCurrentChapterRefusalReason,
@@ -32,16 +30,7 @@ use crate::release1_update_project::{
 };
 
 pub(super) const UPDATE_PROJECT_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &UPDATE_PROJECT,
-        &[
-            "server_derived_project_scope",
-            "expected_project_revision",
-            "project_active",
-        ],
-        OperationCatalog::new("project:update", Owner::Release, Binding::PROJECT_COMMAND)
-            .activity(&[ProjectActivityKind::ProjectUpdated], &[]),
-    ),
+    operation: RegisteredOperation::command(&UPDATE_PROJECT),
     summary: "Rename, archive, or restore one exact Project, or change its default first line",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -120,14 +109,7 @@ pub(super) const UPDATE_PROJECT_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const DELETE_PROJECT_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &DELETE_PROJECT,
-        &["server_derived_project_scope", "expected_project_revision"],
-        OperationCatalog::new("project:delete", Owner::Deletion, Binding::PROJECT_DELETE).notes(
-            "One transaction removes each row of the Project. The delete removes the admission and Receipt rows too, \
-             so it writes no Receipt, and a retry after a lost response gets the status 404.",
-        ),
-    ),
+    operation: RegisteredOperation::command(&DELETE_PROJECT),
     summary: "Delete one exact Project and all its records permanently",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -165,11 +147,7 @@ pub(super) const DELETE_PROJECT_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const GET_PROJECT_ASSISTANCE_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_PROJECT_ASSISTANCE,
-        &["server_derived_project_scope", "project_visibility"],
-        OperationCatalog::new("project:assistance", Owner::Release, Binding::PROJECT_QUERY),
-    ),
+    operation: RegisteredOperation::query(&GET_PROJECT_ASSISTANCE),
     summary: "Inspect Project assistance and its Host-owned fake binding",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -215,20 +193,7 @@ pub(super) const GET_PROJECT_ASSISTANCE_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const UPDATE_PROJECT_ASSISTANCE_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &UPDATE_PROJECT_ASSISTANCE,
-        &[
-            "server_derived_project_scope",
-            "expected_assistance_revision",
-            "project_active",
-        ],
-        OperationCatalog::new(
-            "project:assistance",
-            Owner::Release,
-            Binding::PROJECT_COMMAND,
-        )
-        .activity(&[ProjectActivityKind::ProjectAssistanceUpdated], &[]),
-    ),
+    operation: RegisteredOperation::command(&UPDATE_PROJECT_ASSISTANCE),
     summary: "Prepare or change Project assistance availability",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -318,22 +283,7 @@ pub(super) const UPDATE_PROJECT_ASSISTANCE_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const SET_CURRENT_CHAPTER_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &SET_CURRENT_CHAPTER,
-        &[
-            "server_derived_project_scope",
-            "project_active",
-            "session_scope_join",
-            "expected_current_chapter",
-            "expected_authoritative_head",
-        ],
-        OperationCatalog::new(
-            "project:set-current-chapter",
-            Owner::Core,
-            Binding::EDITOR_COMMAND,
-        )
-        .activity(&[ProjectActivityKind::CurrentChapterSet], &[]),
-    ),
+    operation: RegisteredOperation::command(&SET_CURRENT_CHAPTER),
     summary: "Make one eligible Chapter current",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(

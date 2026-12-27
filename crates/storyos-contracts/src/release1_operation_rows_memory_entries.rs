@@ -18,15 +18,9 @@ use crate::release1_memory_entries::{
     UpdateMemoryEntryRefusalCode, UpdateMemoryEntryRequest, UpdateMemoryEntryResponse,
 };
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_project_activity::ProjectActivityKind;
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
 pub(super) const LIST_MEMORY_ENTRIES_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &LIST_MEMORY_ENTRIES,
-        &["server_derived_project_scope", "project_visibility"],
-        OperationCatalog::new("project:memory", Owner::Release, Binding::PROJECT_QUERY),
-    ),
+    operation: RegisteredOperation::query(&LIST_MEMORY_ENTRIES),
     summary: "List the current Memory Entries of a Project in the order of the Memory Index",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -116,17 +110,7 @@ const LIST_MEMORY_ENTRIES_RESPONSE: &[Patch] = &[
 ];
 
 pub(super) const DELETE_MEMORY_ENTRY_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &DELETE_MEMORY_ENTRY,
-        &[
-            "server_derived_project_scope",
-            "memory_entry_in_project",
-            "expected_memory_entry_version",
-            "project_active",
-        ],
-        OperationCatalog::new("project:memory", Owner::Release, Binding::PROJECT_COMMAND)
-            .activity(&[ProjectActivityKind::MemoryEntryDeleted], &[]),
-    ),
+    operation: RegisteredOperation::command(&DELETE_MEMORY_ENTRY),
     summary: "Delete one Memory Entry as one new version with the state deleted",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -240,17 +224,7 @@ const DELETE_MEMORY_ENTRY_RESPONSE: &[Patch] = &[
 ];
 
 pub(super) const UPDATE_MEMORY_ENTRY_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &UPDATE_MEMORY_ENTRY,
-        &[
-            "server_derived_project_scope",
-            "memory_entry_in_project",
-            "expected_memory_entry_version",
-            "project_active",
-        ],
-        OperationCatalog::new("project:memory", Owner::Release, Binding::PROJECT_COMMAND)
-            .activity(&[ProjectActivityKind::MemoryEntryChanged], &[]),
-    ),
+    operation: RegisteredOperation::command(&UPDATE_MEMORY_ENTRY),
     summary: "Change the title and the text of one Memory Entry as one new version",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(

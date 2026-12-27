@@ -19,7 +19,6 @@ use crate::release1_reject_proposal_operations::{
     RejectProposalOperationsRequest, RejectProposalOperationsResponse, RejectionReceipt,
     RejectionReceiptResult,
 };
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 use crate::release1_withdraw_proposal::{
     AuthorWithdrawalReason, WITHDRAW_PROPOSAL, WithdrawProposalConflictReason,
     WithdrawProposalEffect, WithdrawProposalInput, WithdrawProposalNoEffectReason,
@@ -28,21 +27,7 @@ use crate::release1_withdraw_proposal::{
 };
 
 pub(super) const ACCEPT_PROPOSAL_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &ACCEPT_PROPOSAL,
-        &[
-            "server_derived_project_scope",
-            "project_active",
-            "session_scope_join",
-            "current_open_ready_proposal_revision",
-            "valid_validation_receipt",
-            "selected_pending_operations",
-            "expected_target_revisions",
-            "acceptance_admission",
-        ],
-        OperationCatalog::new("proposal:accept", Owner::Core, Binding::EDITOR_COMMAND)
-            .notes(ACCEPT_PROPOSAL_NOTES),
-    ),
+    operation: RegisteredOperation::command(&ACCEPT_PROPOSAL),
     summary: "Accept a permitted pending Proposal Operation set",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -136,23 +121,7 @@ pub(super) const ACCEPT_PROPOSAL_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const REJECT_PROPOSAL_OPERATIONS_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &REJECT_PROPOSAL_OPERATIONS,
-        &[
-            "server_derived_project_scope",
-            "project_active",
-            "session_scope_join",
-            "current_open_ready_proposal_revision",
-            "selected_pending_operations",
-            "expected_target_revisions",
-            "explicit_editor_control",
-        ],
-        OperationCatalog::new(
-            "proposal:reject-operations",
-            Owner::Core,
-            Binding::EDITOR_COMMAND,
-        ),
-    ),
+    operation: RegisteredOperation::command(&REJECT_PROPOSAL_OPERATIONS),
     summary: "Reject one pending Proposal Operation",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -241,16 +210,7 @@ pub(super) const REJECT_PROPOSAL_OPERATIONS_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const WITHDRAW_PROPOSAL_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &WITHDRAW_PROPOSAL,
-        &[
-            "proposal_scope_join",
-            "current_open_proposal_revision",
-            "expected_target_revisions",
-            "explicit_editor_control",
-        ],
-        OperationCatalog::new("proposal:withdraw", Owner::Core, Binding::EDITOR_COMMAND),
-    ),
+    operation: RegisteredOperation::command(&WITHDRAW_PROPOSAL),
     summary: "Withdraw an open Proposal",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -333,8 +293,6 @@ pub(super) const WITHDRAW_PROPOSAL_ROW: OperationRow = OperationRow {
     }"#,
     ),
 };
-
-const ACCEPT_PROPOSAL_NOTES: &str = "Acceptance is the explicit author command; it never automatically replans or replaces validation.";
 
 const ACCEPT_PROPOSAL_REQUEST: &[Patch] = &[
     Patch(

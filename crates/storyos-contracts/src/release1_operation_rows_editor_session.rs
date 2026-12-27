@@ -11,40 +11,16 @@ use crate::release1::{
     GetEditorSessionResponse,
 };
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
-use crate::release1_route_catalog::{
-    ActionClass, Admission, Binding, EditorRule, ErrorProfile, Idempotency, OperationCatalog,
-    Owner, Settlement,
-};
 
 pub(super) const CREATE_EDITOR_SESSION_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &CREATE_EDITOR_SESSION,
-        &[
-            "server_derived_project_scope",
-            "strict_origin",
-            "protected_client_session_binding",
-            "idempotency_key",
-        ],
-        OperationCatalog::new(
-            "editor-session:open",
-            Owner::Editor,
-            Binding {
-                action_class: ActionClass::SessionControl,
-                admission: Admission::SessionControl,
-                editor: EditorRule::NewSession,
-                idempotency: Idempotency::HeaderAndOperationRecord,
-                settlement: Settlement::Committed,
-                error_profile: ErrorProfile::SessionControl,
-            },
-        )
-        .notes(CREATE_EDITOR_SESSION_NOTES),
-    )
-    .client(ClientOverride::DigestFields(&[
-        "client_contract_revision",
-        "command_schema",
-        "correlation_id",
-        "security_policy_revision",
-    ])),
+    operation: RegisteredOperation::command(&CREATE_EDITOR_SESSION).client(
+        ClientOverride::DigestFields(&[
+            "client_contract_revision",
+            "command_schema",
+            "correlation_id",
+            "security_policy_revision",
+        ]),
+    ),
     summary: "Create one Editor Session",
     headers: Headers::NONE.origin().idempotency_key(),
     schemas: SchemaSources::new(
@@ -116,26 +92,7 @@ pub(super) const CREATE_EDITOR_SESSION_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const GET_EDITOR_SESSION_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_EDITOR_SESSION,
-        &[
-            "server_derived_project_scope",
-            "session_scope_join",
-            "protected_client_session_binding",
-        ],
-        OperationCatalog::new(
-            "editor-session:read",
-            Owner::Editor,
-            Binding {
-                action_class: ActionClass::None,
-                admission: Admission::Query,
-                editor: EditorRule::Required,
-                idempotency: Idempotency::None,
-                settlement: Settlement::Read,
-                error_profile: ErrorProfile::QueryCanonical,
-            },
-        ),
-    ),
+    operation: RegisteredOperation::query(&GET_EDITOR_SESSION),
     summary: "Read one exact Editor Session",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -191,8 +148,6 @@ pub(super) const GET_EDITOR_SESSION_ROW: OperationRow = OperationRow {
     }"#,
     ),
 };
-
-const CREATE_EDITOR_SESSION_NOTES: &str = "Opening a session is a session Operational Record, not an author-owned Core command and not an Author Command Admission.";
 
 const CREATE_EDITOR_SESSION_RESPONSE: &[Patch] = &[Patch(
     U64,

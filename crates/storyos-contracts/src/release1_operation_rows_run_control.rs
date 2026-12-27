@@ -14,26 +14,9 @@ use crate::release1_agent_run_control::{
     SteerAgentRunEffect, SteerAgentRunInput, SteerAgentRunRequest, SteerAgentRunResponse,
 };
 use crate::release1_operation_registry::RegisteredOperation;
-use crate::release1_project_activity::ProjectActivityKind;
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
 pub(super) const STEER_AGENT_RUN_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &STEER_AGENT_RUN,
-        &[
-            "server_derived_project_scope",
-            "run_scope_join",
-            "exact_conversation",
-            "nonterminal_run",
-            "bounded_author_input",
-        ],
-        OperationCatalog::new(
-            "agent-run:steer",
-            Owner::Context,
-            Binding::AGENT_RUN_CONTROL,
-        )
-        .activity(&[ProjectActivityKind::AgentRunSteeringRetained], &[]),
-    ),
+    operation: RegisteredOperation::command(&STEER_AGENT_RUN),
     summary: "Retain guidance for the next safe decision",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -110,21 +93,7 @@ pub(super) const STEER_AGENT_RUN_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const PAUSE_AGENT_RUN_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &PAUSE_AGENT_RUN,
-        &[
-            "server_derived_project_scope",
-            "run_scope_join",
-            "current_run_state_pauseable",
-            "current_fence_generation",
-        ],
-        OperationCatalog::new(
-            "agent-run:pause",
-            Owner::Context,
-            Binding::AGENT_RUN_CONTROL,
-        )
-        .activity(&[ProjectActivityKind::AgentRunPaused], &[]),
-    ),
+    operation: RegisteredOperation::command(&PAUSE_AGENT_RUN),
     summary: "Pause one AgentRun without cancelling it",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -204,21 +173,7 @@ pub(super) const PAUSE_AGENT_RUN_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const CANCEL_AGENT_RUN_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &CANCEL_AGENT_RUN,
-        &[
-            "server_derived_project_scope",
-            "run_scope_join",
-            "current_run_state_cancellable",
-            "current_fence_generation",
-        ],
-        OperationCatalog::new(
-            "agent-run:cancel",
-            Owner::Context,
-            Binding::AGENT_RUN_CONTROL,
-        )
-        .activity(&[ProjectActivityKind::AgentRunCancelled], &[]),
-    ),
+    operation: RegisteredOperation::command(&CANCEL_AGENT_RUN),
     summary: "Cancel one AgentRun after a durable fence",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(

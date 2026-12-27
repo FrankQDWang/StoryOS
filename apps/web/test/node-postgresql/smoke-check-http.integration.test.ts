@@ -24,9 +24,9 @@ afterAll(() => drainLeftoverWork());
 
 const CATALOG = (JSON.parse(readFileSync(new URL(
   "../../../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json", import.meta.url), "utf8")) as {
-  operations: { operation_id: string; method: string; schemas: { response: string } }[];
+  operations: { operation_id: string; method: string; response_schema: string }[];
 }).operations;
-const RESPONSE_SCHEMA = new Map(CATALOG.map((operation) => [operation.operation_id, operation.schemas.response]));
+const RESPONSE_SCHEMA = new Map(CATALOG.map((operation) => [operation.operation_id, operation.response_schema]));
 /** Each route that is no GET changes state, but the search, which is a query with a body. */
 const STATE_CHANGING = new Set(CATALOG.filter((operation) => operation.method !== "GET"
   && operation.operation_id !== "searchManuscript").map((operation) => operation.operation_id));

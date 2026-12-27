@@ -1,8 +1,8 @@
-//! The command kinds of the Route Catalog: one for each command operation of the registry.
+//! The command kinds: one for each command operation of the operation table.
 
 macro_rules! command_kinds {
     ($( $variant:ident => $kind:literal, )*) => {
-        /// Names one command operation of the Route Catalog.
+        /// Names one command operation of the operation table.
         #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
         pub enum CommandKind {
             $( $variant, )*
@@ -12,7 +12,7 @@ macro_rules! command_kinds {
             /// Lists every command kind in the order of the operation registry.
             pub const ALL: &'static [Self] = &[ $( Self::$variant, )* ];
 
-            /// Returns the operation ID of the Route Catalog, which is also the stored command kind.
+            /// Returns the operation ID, which is also the stored command kind.
             pub const fn as_str(self) -> &'static str {
                 match self { $( Self::$variant => $kind, )* }
             }

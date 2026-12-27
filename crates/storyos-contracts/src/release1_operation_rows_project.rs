@@ -16,17 +16,10 @@ use crate::release1_create_project::{
 };
 use crate::release1_list_projects::{LIST_PROJECTS, ListProjectsResponse, ProjectListItem};
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
-use crate::release1_project_activity::ProjectActivityKind;
-use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
 pub(super) const GET_PROTOCOL_PROFILE_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_PROTOCOL_PROFILE,
-        &["active_public_release_profile"],
-        OperationCatalog::new("protocol:profile", Owner::Protocol, Binding::PROTOCOL_QUERY)
-            .notes(GET_PROTOCOL_PROFILE_NOTES),
-    )
-    .client(ClientOverride::ResponseType("Release1ProtocolProfile")),
+    operation: RegisteredOperation::query(&GET_PROTOCOL_PROFILE)
+        .client(ClientOverride::ResponseType("Release1ProtocolProfile")),
     summary: "Discover the active StoryOS Release 1 protocol profile",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -43,21 +36,7 @@ pub(super) const GET_PROTOCOL_PROFILE_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const CREATE_PROJECT_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::command(
-        &CREATE_PROJECT,
-        &[
-            "server_derived_user",
-            "prospective_project_scope",
-            "strict_origin",
-            "protected_client_session_binding",
-            "idempotency_key",
-            "expected_absent_project",
-        ],
-        OperationCatalog::new("project:create", Owner::Release, Binding::PROJECT_COMMAND)
-            .activity(&[ProjectActivityKind::ProjectCreated], &[])
-            .notes("The only command admitted against a prospective Project Scope."),
-    )
-    .client(ClientOverride::NoDigest),
+    operation: RegisteredOperation::command(&CREATE_PROJECT).client(ClientOverride::NoDigest),
     summary: "Create one Project, with its first Chapter when the request names it",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
@@ -128,15 +107,7 @@ pub(super) const CREATE_PROJECT_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const LIST_PROJECTS_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &LIST_PROJECTS,
-        &["server_derived_user"],
-        OperationCatalog::new(
-            "project:collection-read",
-            Owner::Release,
-            Binding::PROJECT_QUERY,
-        ),
-    ),
+    operation: RegisteredOperation::query(&LIST_PROJECTS),
     summary: "List Projects owned by the current User",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -181,15 +152,7 @@ pub(super) const LIST_PROJECTS_ROW: OperationRow = OperationRow {
 };
 
 pub(super) const GET_PROJECT_ROW: OperationRow = OperationRow {
-    operation: RegisteredOperation::query(
-        &GET_PROJECT,
-        &["server_derived_project_scope", "project_visibility"],
-        OperationCatalog::new(
-            "project:read",
-            Owner::Release,
-            Binding::CURRENT_PROJECT_QUERY,
-        ),
-    ),
+    operation: RegisteredOperation::query(&GET_PROJECT),
     summary: "Read one controlled StoryOS Project",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
@@ -220,9 +183,6 @@ pub(super) const GET_PROJECT_ROW: OperationRow = OperationRow {
     }"#,
     ),
 };
-
-const GET_PROTOCOL_PROFILE_NOTES: &str =
-    "Project-free profile discovery; no Project Scope or session authority is returned.";
 
 const CREATE_PROJECT_TITLES: &[&str] = &[
     "/$defs/CreateProjectInput/properties/title",
